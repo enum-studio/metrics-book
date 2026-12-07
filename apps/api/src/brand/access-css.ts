@@ -24,7 +24,11 @@
  * exception is the brand panel's eyebrow, `accent` on the dark `surface`, which
  * mb check measures when a brand sets one (brand/check.py) and nothing at
  * start does. The brand panel's headline and line sit on the dark `surface`
- * under the gradient glows, which no rule measures. Chromium measures the
+ * under the gradient glows, which no rule measures. Over a brand's photo they
+ * sit at the panel's foot on the surface at 0.85 (`.photo .hero::before`),
+ * the stop mb check measures them on (OVERLAY_DARKEST in brand/check.py);
+ * keep the two the same. The overlay is the surface role under opacity and
+ * masks, so this file still names no colour of its own. Chromium measures the
  * measured pairs under two hostile palettes (access-css_security_test.ts).
  */
 export const ACCESS_CSS = `:root {
@@ -166,5 +170,23 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 .brand-panel .eyebrow { margin: 0 0 18px; color: var(--mb-accent); font: italic 400 20px/1.3 var(--font-display); }
 .brand-panel .headline { margin: 0; color: var(--mb-ink); font-family: var(--font-display); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .brand-panel .tagline { max-width: 28rem; margin: 22px 0 0; color: var(--mb-ink-secondary); font-size: 17px; line-height: 1.6; }
+.brand-panel > .backdrop { position: absolute; inset: 0; }
+.backdrop img, .backdrop video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--sign-in-position, 50% 50%); }
+.backdrop .scrim { position: absolute; inset: 0; background: var(--mb-surface); opacity: 0.2; }
+.backdrop::after { position: absolute; inset: 0; background: var(--mb-surface); opacity: 0.44; content: ""; mask-image: linear-gradient(black, transparent 32%); }
+.brand-panel.photo::before { content: none; }
+.brand-panel.photo .hero { isolation: isolate; max-width: none; margin: auto -64px -56px; padding: 160px 64px 56px; }
+.brand-panel.photo .hero::before { position: absolute; inset: 0; z-index: -1; background: var(--mb-surface); opacity: 0.85; content: ""; mask-image: linear-gradient(to top, black calc(100% - 160px), transparent); }
+.brand-panel.photo .headline { max-width: 34rem; }
+.brand-panel.photo > div:empty:last-child { display: none; }
+.brand-panel > .motion { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; clip-path: inset(50%); }
+.brand-panel > .motion-toggle { position: absolute; z-index: 1; right: 24px; bottom: 24px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-pill); background: var(--mb-surface); box-shadow: inset 0 0 0 1px var(--mb-ink-muted); color: var(--mb-ink); cursor: pointer; }
+.motion-toggle span { display: grid; }
+.motion-toggle svg { fill: currentColor; }
+.motion-toggle .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.motion:checked + .motion-toggle .pause, .motion:not(:checked) + .motion-toggle .play { display: none; }
+.motion:focus-visible + .motion-toggle { outline: 2px solid var(--mb-ink); outline-offset: 2px; }
+.brand-panel:has(.motion:checked) video { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .backdrop video, .brand-panel > .motion, .brand-panel > .motion-toggle { display: none; } }
 @media (min-width: 1024px) { .brand-panel { display: flex; } }
 `;

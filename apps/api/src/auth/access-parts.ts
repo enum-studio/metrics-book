@@ -159,21 +159,91 @@ export function splitAccessPage(
 /** Whether the brand sets its own sign-in panel in place of the picture. */
 function hasPanel({ signIn }: Branding): boolean {
   return (
-    signIn.eyebrow !== "" || signIn.headline.length > 0 || signIn.line !== ""
+    signIn.eyebrow !== "" ||
+    signIn.headline.length > 0 ||
+    signIn.line !== "" ||
+    signIn.image !== null
   );
 }
 
 /**
+ * The video plays only where the panel shows and motion is welcome; elsewhere
+ * no source matches, so the browser asks for no video at all and shows the
+ * poster. A hidden <video> with a source would still fetch it.
+ */
+export const VIDEO_MEDIA =
+  "(min-width: 1024px) and (prefers-reduced-motion: no-preference)";
+
+/** Lucide's pause and play, drawn in the page. */
+const PAUSE = icon(
+  16,
+  html`<rect x="14" y="4" width="4" height="16" rx="1" />
+    <rect x="6" y="4" width="4" height="16" rx="1" />`,
+);
+const PLAY = icon(16, html`<path d="M6 3l14 9-14 9V3z" />`);
+
+/**
+ * The project's photo under the panel's text, and its silent loop over the
+ * photo: decoration, so an empty alt and hidden from assistive technology.
+ * A dark overlay of the surface keeps the text readable (access-css.ts). The
+ * pages run no script, so the control for the moving video is a checkbox:
+ * checked, the video is hidden and the still photo shows (WCAG 2.2.2's "hide"),
+ * for as long as the page is open. It is reachable by keyboard like any field,
+ * and form state is not restored (autocomplete="off").
+ */
+function backdrop({ image, video }: Branding["signIn"]) {
+  if (image === null) return "";
+  return html`<div class="backdrop">
+      <img src="${image}" alt="" />
+      ${
+        video === null
+          ? ""
+          : html`<video
+              muted
+              autoplay
+              loop
+              playsinline
+              disablepictureinpicture
+              disableremoteplayback
+              preload="metadata"
+              poster="${image}"
+              aria-hidden="true"
+              tabindex="-1"
+            >
+              <source src="${video}" type="video/mp4" media="${VIDEO_MEDIA}" />
+            </video>`
+      }
+      <div class="scrim"></div>
+    </div>
+    ${
+      video === null
+        ? ""
+        : html`<input
+              class="motion"
+              id="brand-motion"
+              type="checkbox"
+              autocomplete="off"
+            /><label class="motion-toggle" for="brand-motion"
+              ><span class="pause">${PAUSE}</span
+              ><span class="play">${PLAY}</span
+              ><span class="hidden">Pause the background video</span></label
+            >`
+    }`;
+}
+
+/**
  * The sign-in page's brand panel (components.sign_in), in the picture's place
- * and always in the palette's dark roles: the strip, the logo for a dark
- * ground (else the brand's name), then the eyebrow, the headline and the line.
- * It names nothing a person acts on, so it is an unlabelled aside beside the
- * main landmark, and its wordmark is decoration: the column's h1 already names
- * the brand.
+ * and always in the palette's dark roles: the project's photo and video under
+ * a dark overlay when it has them, the strip, the logo for a dark ground (else
+ * the brand's name), then the eyebrow, the headline and the line. It is an
+ * unlabelled aside beside the main landmark, and its wordmark is decoration:
+ * the column's h1 already names the brand. Its one control pauses the video.
  */
 export function brandPanel(brand: Branding) {
   const { eyebrow, headline, line } = brand.signIn;
-  return html`<aside class="brand-panel dark night">
+  const photo = brand.signIn.image !== null;
+  return html`<aside class="brand-panel dark night${photo ? " photo" : ""}">
+    ${backdrop(brand.signIn)}
     ${brand.strip ? html`<div class="strip"></div>` : ""}
     ${
       brand.logoOnDark === null

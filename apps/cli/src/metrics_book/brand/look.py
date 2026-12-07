@@ -14,6 +14,7 @@ from typing import TypedDict, cast
 
 from metrics_book.brand import BRAND_FOLDER, FONTS, FONTS_FOLDER, LOOK, Settings
 from metrics_book.brand.fonts import PINS
+from metrics_book.brand.media import check_sign_in_media
 from metrics_book.brand.rules import choice, nearest_name, verdict
 from metrics_book.output import codes
 from metrics_book.output.result import Check
@@ -77,7 +78,7 @@ KEYS = {
 COMPONENT_KEYS = {
     "rail": ("style", "active", "items", "logo_height"),
     "section_titles": ("numbered", *VARIANTS["section_titles"]),
-    "sign_in": tuple(SIGN_IN_TEXT),
+    "sign_in": (*SIGN_IN_TEXT, "image", "video", "position"),
 }
 FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
 WEIGHT_END = re.compile(r"-([1-9]00|regular|bold)$")
@@ -165,13 +166,15 @@ def slug(family: str) -> str:
 
 def check_look(settings: Settings, files: Mapping[str, bytes]) -> list[Check]:
     """The rules of every look key the project gives. files are the brand's files by
-    name, with the fonts as `fonts/<name>`."""
+    name, with the fonts as `fonts/<name>` and the sign-in photo and video by their
+    name under brand/ (brand/media.py)."""
     return [
         *_unknown(settings),
         *_modes(settings),
         *_fonts(settings, files),
         *_radius(settings),
         *_plain(settings),
+        *check_sign_in_media(settings, files),
     ]
 
 

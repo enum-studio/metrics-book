@@ -1169,7 +1169,8 @@ file and grants no read or write operation.
   slash, a different case and a file planted next to the real ones are 404 or 401. A literal `..` is resolved by the URL parser before routing, so
   `/brand/x/../mark.svg` is the request `/brand/mark.svg` and returns that
   file; a dot segment can only name another path, never reach a file. A link,
-  a folder, a file over 1 MiB or a `brand.json` that names a file the folder
+  a folder, a file over 1 MiB (4 MiB for the sign-in video), a sign-in photo
+  or video whose first bytes are not the kind its name says, or a `brand.json` that names a file the folder
   lacks stops the start. Every brand response carries
   `Content-Security-Policy: default-src 'none'; sandbox` after the api's own
   (which has no `style-src`, so no inline style is let in by either),
@@ -1183,7 +1184,7 @@ file and grants no read or write operation.
   `mb build` refuse anything else, and the api refuses to start on it), and
   carry an `og:image` address that is absolute under `PUBLIC_BASE_URL`, while
   their favicon links are relative to this site. Their policy gains `img-src
-<PUBLIC_BASE_URL origin>/brand/` to show the mark, which is images from the
+<PUBLIC_BASE_URL origin>/brand/` to show the mark and the sign-in photo, which is images from the
   brand's own folder and no other path, `style-src` naming exactly
   `<PUBLIC_BASE_URL origin>/brand/access.css`,
   `<PUBLIC_BASE_URL origin>/brand/palette.css` and
@@ -1219,8 +1220,32 @@ file and grants no read or write operation.
   measure it at start. Its headline and line sit on the dark `surface` under
   the `gradient-start` and `gradient-end` glows, which no rule measures: the
   glows are decoration drawn at half opacity, and a palette whose gradient
-  roles wash out that text passes every check. The panel holds no control and
-  nothing a person acts on. Chromium measures text, input values, placeholders and
+  roles wash out that text passes every check. A brand's sign-in photo
+  (`components.sign_in.image`) replaces the glows: the text sits at the
+  panel's foot on the overlay's darkest stop, the dark `surface` at 85%, and
+  `mb check` measures each text on that stop over a white and a black pixel,
+  whichever is worse (eyebrow and line 4.5:1, the 52 px headline 3:1). The
+  photo itself is not measured, and the overlay is drawn by `access.css` from
+  the `surface` role with opacity and masks, so no project CSS draws it. The
+  photo and video are the project's own files, reviewed in git, which `mb
+  check` and `mb build` know by their first bytes and headers only (JPEG,
+  PNG or WebP within 1 MiB and 1200 x 800 to 4096 px; an MP4 of H.264 with
+  no sound within 4 MiB and 30 s) and never decode; the browser decodes them,
+  as it does the logo. Each is served at one fixed path with its name's type,
+  `nosniff` and the sandbox policy, the video in byte ranges. The sign-in
+  page's policy gains `media-src <PUBLIC_BASE_URL origin>/brand/` only when the
+  brand has a video, and nothing else: no `script-src`, so the pause control
+  is a checkbox styled as a button that hides the moving video and shows the
+  still (WCAG 2.2.2's "hide"), by keyboard too, for the page's life. Hiding is
+  not pausing: the browser may keep decoding a hidden video, which costs power
+  and no privacy. The video's `<source>` carries
+  `media="(min-width: 1024px) and (prefers-reduced-motion: no-preference)"`,
+  so below 1024 px and under reduced motion no video is asked for, which
+  Chromium proves (`apps/api/src/brand/access-css_security_test.ts`). A
+  browser that ignores `media` on a video source (Chrome and Firefox before
+  120) fetches and plays it there, hidden by CSS; the photo is fetched below
+  1024 px in every browser. The panel's one control is that checkbox; it
+  posts nothing and sits outside every form. Chromium measures text, input values, placeholders and
   provider buttons at 4.5:1 or better, under the pointer too, with two palettes
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium

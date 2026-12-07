@@ -95,6 +95,16 @@ brand.outside_project
 brand.radius
 brand.reset_part
 brand.shadow
+brand.sign_in_image_missing
+brand.sign_in_image_too_large
+brand.sign_in_image_too_small
+brand.sign_in_image_type
+brand.sign_in_video_audio
+brand.sign_in_video_missing
+brand.sign_in_video_too_large
+brand.sign_in_video_too_long
+brand.sign_in_video_type
+brand.sign_in_video_without_image
 brand.source_not_regular
 brand.svg.not_clean
 brand.svg.processing_instruction

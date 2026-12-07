@@ -5,6 +5,7 @@ from pathlib import Path
 
 from metrics_book.brand import BRAND_FOLDER, FONTS_FOLDER
 from metrics_book.brand.assets import EXTENSIONS, FONT_EXTENSIONS
+from metrics_book.brand.media import PHOTO_EXTENSIONS, VIDEO_EXTENSIONS
 from metrics_book.checks.palette import is_report
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
@@ -17,7 +18,11 @@ def is_brand_svg(path: Path) -> bool:
 
 
 def is_brand_input(path: Path) -> bool:
-    in_folder = path.parent.name == BRAND_FOLDER and path.suffix in EXTENSIONS
+    in_folder = path.parent.name == BRAND_FOLDER and path.suffix in (
+        *EXTENSIONS,
+        *PHOTO_EXTENSIONS,
+        *VIDEO_EXTENSIONS,
+    )
     in_fonts = (
         path.parent.name == FONTS_FOLDER and path.parent.parent.name == BRAND_FOLDER
     )

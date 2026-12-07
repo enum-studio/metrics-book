@@ -6,10 +6,35 @@ import {
   BRAND_PREFIX,
   FONT_NAME,
   FONT_TYPES,
+  SIGN_IN_MEDIA,
+  SIGN_IN_VIDEO,
 } from "./paths.js";
 
 /** The size mb brand holds an image to; a bigger file was not made by mb build. */
 export const MAX_FILE_BYTES = 1024 * 1024;
+/** The sign-in video's limit (brand/media.py in the CLI): 4 MiB. */
+export const MAX_VIDEO_BYTES = 4 * MAX_FILE_BYTES;
+
+/**
+ * What each sign-in photo or video starts with. The type it is sent as is the
+ * name's, never sniffed; a file whose bytes disagree was not made by mb build.
+ */
+const MEDIA_STARTS: Readonly<Record<string, (body: Uint8Array) => boolean>> = {
+  "sign-in.jpg": (body) =>
+    body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff,
+  "sign-in.png": (body) =>
+    Buffer.from(body.subarray(0, 8)).equals(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ),
+  "sign-in.webp": (body) =>
+    ascii(body, 0, 4) === "RIFF" && ascii(body, 8, 12) === "WEBP",
+  "sign-in.mp4": (body) => ascii(body, 4, 8) === "ftyp",
+};
+
+function ascii(body: Uint8Array, start: number, end: number): string {
+  return Buffer.from(body.subarray(start, end)).toString("latin1");
+}
+
 /** Where mb build bakes the brand under the project's root: root's, so a change is a new image. */
 export const BRAND_FOLDER = "brand";
 
@@ -39,12 +64,16 @@ export type BrandFile = { body: Uint8Array<ArrayBuffer>; type: string };
 
 /**
  * The sign-in page's brand panel (stack.yml components.sign_in); headline is
- * its lines. All empty: the page keeps the core's picture.
+ * its lines, and image and video are paths under /brand/, or null. All empty:
+ * the page keeps the core's picture.
  */
 export type SignIn = {
   eyebrow: string;
   headline: readonly string[];
   line: string;
+  image: string | null;
+  /** Only with an image, which is its poster. */
+  video: string | null;
 };
 
 /** What the api shows of the project's brand; files is the whole of what it serves. */
@@ -81,7 +110,7 @@ export const DEFAULT_BRAND: Brand = {
   mark: null,
   markDark: null,
   logoOnDark: null,
-  signIn: { eyebrow: "", headline: [], line: "" },
+  signIn: { eyebrow: "", headline: [], line: "", image: null, video: null },
   strip: false,
   files: new Map(),
 };
@@ -101,11 +130,17 @@ export function loadBrand(projectRoot: string): Brand {
     if (found === undefined) continue;
     if (!found.isFile())
       throw new Error(`${path} is not a plain file: rebuild with mb build`);
-    if (found.size > MAX_FILE_BYTES)
+    const most = name === SIGN_IN_VIDEO ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+    if (found.size > most)
       throw new Error(
-        `${path} is ${String(found.size)} bytes, over ${String(MAX_FILE_BYTES)}: rebuild with mb build`,
+        `${path} is ${String(found.size)} bytes, over ${String(most)}: rebuild with mb build`,
       );
-    files.set(name, { body: new Uint8Array(readFileSync(path)), type });
+    const body = new Uint8Array(readFileSync(path));
+    if (MEDIA_STARTS[name]?.(body) === false)
+      throw new Error(
+        `${path} is not the ${type} its name says: rebuild with mb build`,
+      );
+    files.set(name, { body, type });
   }
   const json = files.get("brand.json");
   if (json === undefined)
@@ -159,7 +194,7 @@ const SIGN_IN_TEXT = {
 function componentsOf(
   value: unknown,
   fail: (field: string, rule: string) => never,
-): Pick<Brand, "signIn" | "strip"> {
+): { signIn: Omit<SignIn, "image" | "video">; strip: boolean } {
   const entry = (name: string): Record<string, unknown> => {
     const found: unknown =
       typeof value === "object" && value !== null && !Array.isArray(value)
@@ -266,6 +301,22 @@ function settingsOf(
       return fail(`paths.${role}`, "names no file the api serves");
     return value;
   };
+  const media = (key: "image" | "video"): string | null => {
+    const found = path(`sign_in_${key}`);
+    const name = found?.slice(BRAND_PREFIX.length);
+    if (
+      name !== undefined &&
+      (!Object.hasOwn(SIGN_IN_MEDIA, name) ||
+        (name === SIGN_IN_VIDEO) !== (key === "video"))
+    )
+      fail(`paths.sign_in_${key}`, `is not a sign-in ${key}`);
+    return found;
+  };
+  const image = media("image");
+  const video = media("video");
+  if (video !== null && image === null)
+    fail("paths.sign_in_video", "comes without a sign-in image, its poster");
+  const components = componentsOf(root.components, fail);
   return {
     modes,
     defaultMode,
@@ -280,7 +331,8 @@ function settingsOf(
     mark: path("mark"),
     markDark: path("mark_dark"),
     logoOnDark: path("logo_dark") ?? path("logo"),
-    ...componentsOf(root.components, fail),
+    ...components,
+    signIn: { ...components.signIn, image, video },
     files,
   };
 }

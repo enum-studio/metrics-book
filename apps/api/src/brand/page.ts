@@ -7,16 +7,22 @@ export const LOOK_STYLESHEET = "look.css";
 
 /**
  * The api's own pages load nothing but the brand's files, which is how they
- * show the mark, the favicons and the project's look: images from this site's
- * /brand/ and nowhere else, the three stylesheets by their exact names, and
- * the fonts mb build checked from /brand/fonts/, as the report frame loads
- * them (spa/report-frame.ts). No inline style passes. Sent after the api's
- * policy (security-headers.ts), so it can only tighten it. baseUrl is
+ * show the mark, the favicons, the sign-in photo and the project's look:
+ * images from this site's /brand/ and nowhere else, the three stylesheets by
+ * their exact names, and the fonts mb build checked from /brand/fonts/, as the
+ * report frame loads them (spa/report-frame.ts). A brand with a sign-in video
+ * adds media from /brand/ and nothing wider; without one, no media loads. No
+ * inline style and no script passes. Sent after the api's policy
+ * (security-headers.ts), so it can only tighten it. baseUrl is
  * PUBLIC_BASE_URL.
  */
-export function pageContentSecurityPolicy(baseUrl: URL): string {
+export function pageContentSecurityPolicy(
+  baseUrl: URL,
+  { video = false }: { video?: boolean } = {},
+): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
-  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}; frame-ancestors 'none'`;
+  const media = video ? `; media-src ${folder}` : "";
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}${media}; frame-ancestors 'none'`;
 }
 
 const ICONS = [
@@ -68,7 +74,9 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
   logoOnDark: brand.logoOnDark,
   signIn: brand.signIn,
   strip: brand.strip,
-  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
+  contentSecurityPolicy: pageContentSecurityPolicy(baseUrl, {
+    video: brand.signIn.video !== null,
+  }),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),
   stylesheets: [
     ...(brand.files.has("palette.css") ? ["palette.css"] : []),

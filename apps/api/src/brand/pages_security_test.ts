@@ -4,7 +4,14 @@ import { signInAudit } from "../../test/sign-in-audit.js";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { accessWith } from "../../test/access.js";
-import { bakedProject, brandJson, SVG } from "../../test/brand.js";
+import {
+  bakedProject,
+  brandJson,
+  SIGN_IN_JPEG,
+  SIGN_IN_MP4,
+  SVG,
+} from "../../test/brand.js";
+import { VIDEO_MEDIA } from "../auth/access-parts.js";
 import { roleUrl } from "../../test/database.js";
 import { createApp } from "../app.js";
 import { DEFAULT_BRAND, loadBrand } from "./load.js";
@@ -215,7 +222,13 @@ describe("the sign-in page with a brand panel", () => {
           {
             ...DEFAULT_BRAND,
             name: "Acme Metrics",
-            signIn: { eyebrow: "", headline: ["One source."], line: "" },
+            signIn: {
+              eyebrow: "",
+              headline: ["One source."],
+              line: "",
+              image: null,
+              video: null,
+            },
           },
           BASE,
         ),
@@ -234,6 +247,8 @@ describe("the sign-in page with a brand panel", () => {
           eyebrow: HOSTILE,
           headline: [HOSTILE, HOSTILE],
           line: HOSTILE,
+          image: null,
+          video: null,
         },
       },
       BASE,
@@ -241,6 +256,164 @@ describe("the sign-in page with a brand panel", () => {
     const page = String(await signInPage([], hostile));
     expect(page).not.toContain("<script>");
     expect(page).not.toContain("<img src=x");
+  });
+});
+
+describe("the sign-in panel's photo and video", () => {
+  const panel = (paths: Record<string, string>) =>
+    loadBrand(
+      bakedProject(
+        { "sign-in.jpg": SIGN_IN_JPEG, "sign-in.mp4": SIGN_IN_MP4 },
+        brandJson({
+          components: {
+            ...brandJson().components,
+            sign_in: { headline: "One company." },
+          },
+          paths: { ...brandJson().paths, ...paths },
+        }),
+      ),
+    );
+  const photo = panel({ sign_in_image: "/brand/sign-in.jpg" });
+  const moving = panel({
+    sign_in_image: "/brand/sign-in.jpg",
+    sign_in_video: "/brand/sign-in.mp4",
+  });
+  const appWith = (brand: typeof photo) =>
+    createApp({ pool, gitSha: "3b5aa24", logger, auth, brand });
+  const POLICY = `${CONTENT_SECURITY_POLICY}, ${pageContentSecurityPolicy(BASE)}`;
+
+  it("draws the photo behind the text, decorative, under the same policy as before", async () => {
+    const response = await appWith(photo).request("/sign-in");
+    const page = await response.text();
+    expect(page).toContain('<aside class="brand-panel dark night photo">');
+    expect(page).toMatch(
+      /<div class="backdrop">\s*<img src="\/brand\/sign-in\.jpg" alt="" \/>/,
+    );
+    expect(page).toContain('<div class="scrim"></div>');
+    expect(page).not.toMatch(/<video|class="motion|<script/);
+    expect(response.headers.get("content-security-policy")).toBe(POLICY);
+    expect(response.headers.get("content-security-policy")).not.toContain(
+      "media-src",
+    );
+  });
+
+  it("draws a panel for a photo alone, with no text", async () => {
+    const page = String(
+      await signInPage(
+        [],
+        pageBrand(
+          {
+            ...DEFAULT_BRAND,
+            signIn: {
+              ...DEFAULT_BRAND.signIn,
+              image: "/brand/sign-in.jpg",
+            },
+          },
+          BASE,
+        ),
+      ),
+    );
+    expect(page).toContain("brand-panel dark night photo");
+    expect(page).not.toContain('class="visual"');
+  });
+
+  it("loops the video muted with no controls, plays it only where it shows, and adds media from /brand/ alone to the policy", async () => {
+    const response = await appWith(moving).request("/sign-in");
+    const page = await response.text();
+    const video = /<video[^>]*>/.exec(page)?.[0] ?? "";
+    for (const attribute of [
+      "muted",
+      "autoplay",
+      "loop",
+      "playsinline",
+      'preload="metadata"',
+      'poster="/brand/sign-in.jpg"',
+      'aria-hidden="true"',
+      'tabindex="-1"',
+    ])
+      expect(video).toContain(attribute);
+    expect(video).not.toMatch(/controls|src=/);
+    expect(page).toContain(
+      `<source src="/brand/sign-in.mp4" type="video/mp4" media="${VIDEO_MEDIA}" />`,
+    );
+    expect(VIDEO_MEDIA).toBe(
+      "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
+    );
+    // The pause control: a labelled checkbox outside every form, no script.
+    expect(page).toMatch(
+      /<input\s+class="motion"\s+id="brand-motion"\s+type="checkbox"\s+autocomplete="off"\s*\/>/,
+    );
+    expect(page).toMatch(/<label class="motion-toggle" for="brand-motion"/);
+    expect(page).toContain("Pause the background video");
+    expect(page).not.toContain("<script");
+    expect(response.headers.get("content-security-policy")).toBe(
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+    );
+  });
+
+  it("serves the video whole and in byte ranges, as Safari needs to play it", async () => {
+    const app = appWith(moving);
+    const size = SIGN_IN_MP4.length;
+    const whole = await app.request("/brand/sign-in.mp4");
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(whole.headers.get("content-type")).toBe("video/mp4");
+    expect(whole.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await whole.arrayBuffer()).equals(SIGN_IN_MP4)).toBe(
+      true,
+    );
+    const etag = whole.headers.get("etag") ?? "";
+    const ranged = async (range: string, extra: Record<string, string> = {}) =>
+      app.request("/brand/sign-in.mp4", { headers: { range, ...extra } });
+
+    const first = await ranged("bytes=0-1");
+    expect(first.status).toBe(206);
+    expect(first.headers.get("content-range")).toBe(
+      `bytes 0-1/${String(size)}`,
+    );
+    expect(first.headers.get("content-type")).toBe("video/mp4");
+    expect(Buffer.from(await first.arrayBuffer())).toEqual(
+      SIGN_IN_MP4.subarray(0, 2),
+    );
+    const open = await ranged("bytes=100-");
+    expect(open.status).toBe(206);
+    expect(open.headers.get("content-range")).toBe(
+      `bytes 100-${String(size - 1)}/${String(size)}`,
+    );
+    const suffix = await ranged("bytes=-10");
+    expect(Buffer.from(await suffix.arrayBuffer())).toEqual(
+      SIGN_IN_MP4.subarray(size - 10),
+    );
+    const past = await ranged(`bytes=${String(size)}-`);
+    expect(past.status).toBe(416);
+    expect(past.headers.get("content-range")).toBe(`bytes */${String(size)}`);
+    expect((await ranged(`bytes=0-${"9".repeat(40)}`)).status).toBe(206);
+    // Several ranges, another unit or another version: the whole file.
+    for (const [range, extra] of [
+      ["bytes=0-1,4-5", {}],
+      ["items=0-1", {}],
+      ["bytes=0-1", { "if-range": '"another"' }],
+    ] as const)
+      expect((await ranged(range, extra)).status).toBe(200);
+    expect((await ranged("bytes=0-1", { "if-range": etag })).status).toBe(206);
+  });
+
+  it("serves the photo and video by their one name each and nothing near them", async () => {
+    const app = appWith(moving);
+    expect(
+      (await app.request("/brand/sign-in.jpg")).headers.get("content-type"),
+    ).toBe("image/jpeg");
+    for (const path of [
+      "/brand/sign-in.mp4/",
+      "/brand/Sign-in.mp4",
+      "/brand/sign-in.mov",
+      "/brand/sign-in.jpg.mp4",
+      "/brand/sub/sign-in.mp4",
+      "/brand/sign-in.webp",
+    ]) {
+      const response = await app.request(path);
+      expect(response.status, path).toBeGreaterThanOrEqual(401);
+    }
   });
 });
 

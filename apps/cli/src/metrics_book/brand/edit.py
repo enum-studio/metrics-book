@@ -24,6 +24,7 @@ from metrics_book.brand.assets import (
 )
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.look import merged, modes_of
+from metrics_book.brand.media import read_media
 from metrics_book.brand.svg import check_svg, clean_svg
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
@@ -72,9 +73,9 @@ def load(root: Path) -> Brand:
     own = read_folder(root / PALETTES_FOLDER, lambda name: name.endswith(".yml"))
     name, colours = resolve_project(root)
     stack = load_project(root).stack
-    return Brand(
-        root, dict(stack.brand), project_files(root), stack.name, name, colours, own
-    )
+    settings = dict(stack.brand)
+    files = project_files(root) | read_media(root, settings)
+    return Brand(root, settings, files, stack.name, name, colours, own)
 
 
 def set_settings(**values: str) -> Change:
@@ -161,6 +162,14 @@ def run(
             else:
                 refusals += outcome
     after = _in_modes(after)
+    # The sign-in photo and video the settings now name, where no change set them.
+    if not refusals:
+        try:
+            after = replace(
+                after, files={**read_media(root, after.settings), **after.files}
+            )
+        except BrandError as error:
+            refusals += error.refusals
     checks = check_brand(after.settings, after.files, after.colours)
     refusals += [check.refusal() for check in checks if not check.passed]
     text = (root / STACK_FILE).read_text()

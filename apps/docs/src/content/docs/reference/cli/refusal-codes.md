@@ -601,6 +601,16 @@ and add a line under Changes. Do not delete the row.
 | `brand.density` | current |
 | `brand.component` | current |
 | `brand.look_key` | current |
+| `brand.sign_in_image_missing` | current |
+| `brand.sign_in_image_type` | current |
+| `brand.sign_in_image_too_large` | current |
+| `brand.sign_in_image_too_small` | current |
+| `brand.sign_in_video_missing` | current |
+| `brand.sign_in_video_type` | current |
+| `brand.sign_in_video_too_large` | current |
+| `brand.sign_in_video_too_long` | current |
+| `brand.sign_in_video_audio` | current |
+| `brand.sign_in_video_without_image` | current |
 | `saved.target_unavailable` | current |
 | `saved.folder_unavailable` | current |
 | `saved.folder_limit` | current |

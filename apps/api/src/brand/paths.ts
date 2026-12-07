@@ -6,6 +6,19 @@ const PNG = "image/png";
 export const CSS = "text/css; charset=utf-8";
 
 /**
+ * The sign-in panel's photo and video (components.sign_in.image and .video),
+ * under the one name mb build gives each kind (brand/media.py in the CLI).
+ */
+export const SIGN_IN_MEDIA: Readonly<Record<string, string>> = {
+  "sign-in.jpg": "image/jpeg",
+  "sign-in.png": PNG,
+  "sign-in.webp": "image/webp",
+  "sign-in.mp4": "video/mp4",
+};
+/** The video: served in ranges, and the only brand file over 1 MiB. */
+export const SIGN_IN_VIDEO = "sign-in.mp4";
+
+/**
  * The only files the api serves from the brand folder, each with the type it
  * is sent as. A request path is never joined onto a folder and a type is never
  * sniffed: a request is matched against these names, so a file that is not
@@ -22,6 +35,7 @@ export const BRAND_FILE_TYPES: Readonly<Record<string, string>> = {
   "icon-512.png": PNG,
   "icon-maskable-512.png": PNG,
   "social.png": PNG,
+  ...SIGN_IN_MEDIA,
   ...Object.fromEntries(
     ["logo", "logo-dark", "mark", "mark-dark"].flatMap((role) => [
       [`${role}.svg`, SVG],

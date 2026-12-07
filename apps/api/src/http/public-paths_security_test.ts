@@ -652,6 +652,11 @@ describe("isPublic", () => {
         "icon-512.png",
         "icon-maskable-512.png",
         "social.png",
+        // The sign-in photo and video, one name for each kind.
+        "sign-in.jpg",
+        "sign-in.png",
+        "sign-in.webp",
+        "sign-in.mp4",
         ...["logo", "logo-dark", "mark", "mark-dark"].flatMap((role) => [
           `${role}.svg`,
           `${role}.png`,

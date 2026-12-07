@@ -36,7 +36,8 @@ the core fixes.
   refusals use the existing `brand.component`, `brand.radius` and
   `brand.shadow` codes; a contrast refusal uses `brand.contrast`; text uses the
   sign-in line's `sign_in_line_length` and `sign_in_line_control`. No new
-  refusal code.
+  refusal code for a choice, a range or a text; the sign-in photo and video
+  are files and have codes of their own (1b).
 - **D3 Contrast rules hold.** Where Privilee's own value fails a core rule, the
   project keeps the closest value that passes, and this spec says so:
   - the Teal current line (`#7ec5c5`) is 1.96:1 on white, below the 3:1 for
@@ -49,7 +50,20 @@ the core fixes.
   `access.css`. Every access page (sign-in, consent, device entry, review and
   answered) links `/brand/look.css` last, and their one policy names it in
   `style-src` and allows `font-src` for `/brand/fonts/` only, as core main
-  already does.
+  already does. A sign-in photo is an image from `/brand/`, which `img-src`
+  already allows; a sign-in video adds `media-src` for `/brand/` and nothing
+  wider, only when the brand has one.
+- **D5 The video's pause needs no script.** The access pages allow no script
+  and keep it that way. WCAG 2.2.2 asks for a way to pause, stop or hide
+  moving content that lasts over 5 seconds; a checkbox in the panel's corner,
+  styled as a round pause button, hides the moving video and shows the still
+  photo while it is checked. It is a native control, so it is reachable by
+  keyboard and announced as "Pause the background video", checked or not.
+  The trade-off: it hides rather than pauses, so the browser may go on
+  decoding the hidden video, and the choice lasts for the page's life only
+  (`autocomplete="off"`, nothing stored). The alternative, a small static
+  script from the api's origin under `script-src`, would open the pages'
+  first script door for a cosmetic control; it is left out.
 
 ## The gaps and what each becomes
 
@@ -67,6 +81,7 @@ the core fixes.
 | 10 | A display serif falls back to a sans | `fallback` on a font entry |
 | 11 | The home sheet is white while dashboards show the page colour | core fix under `page.inset: none` |
 | 12 | Filter chips with an icon, a label, a value and a count badge | not changed: see "Left out" |
+| 13 | Sign-in panel: Privilee's own photo, and its hero video, behind the message | look keys `components.sign_in.image`, `.video`, `.position` (1b) |
 
 ### 1. Sign-in page
 
@@ -104,6 +119,68 @@ alone. `mb brand preview` draws its sign-in card in the same fonts.
 Privilee's eyebrow is set in Juana italic in Teal (`#7ec5c5` on `#012533`,
 8.13:1), its headline in white, its line at 74% white. The dark `ink` and
 `ink-secondary` are the closest measured roles.
+
+### 1b. Sign-in photo and video
+
+On 7 December 2026 Martin asked for "the image at the top of
+https://privilee.ae/" on the sign-in page, then "maybe we can even have the
+video on the side on the login page". `components.sign_in` gains:
+
+| Key | Values | Default |
+|---|---|---|
+| `image` | a JPEG, PNG or WebP directly under `brand/`, at most 1 MiB, 1200 x 800 to 4096 px a side | none |
+| `video` | a silent MP4 (H.264) directly under `brand/`, at most 4 MiB and 30 s; only with `image` | none |
+| `position` | `center`, `top`, `bottom`, `left`, `right`, or two whole percentages across then down | `center` |
+
+- **Files.** Each names a plain file directly under `brand/`, in lower-case
+  letters, digits, hyphens and underscores; any other path, a link, a folder
+  or a logo's or social image's name is refused. The type is read from the
+  first bytes (and an MP4's boxes), never trusted from the extension, which
+  must agree. `mb build` bakes the photo as `sign-in.jpg`, `.png` or `.webp`
+  and the video as `sign-in.mp4`, writes their paths into `brand.json` as
+  `paths.sign_in_image` and `paths.sign_in_video`, and the focal point into
+  `look.css` as `--sign-in-position`. The api serves each at that one path,
+  refuses at start a file whose first bytes are another kind, holds the video
+  to 4 MiB, and answers it in byte ranges for Safari. `mb brand apply` takes
+  each as a path relative to its document, as for the logo, and copies it to
+  `brand/sign-in.<ext>`.
+- **Drawing.** A photo alone draws the panel. It fills the panel
+  (`object-fit: cover`) at `position`, with an empty `alt`, absolutely placed
+  in the panel's box, so nothing shifts. The palette's glows give way to an
+  overlay of the dark `surface`: 55% under the logo at the top, 20% over the
+  photo, and 85% behind the eyebrow, headline and line, which move to the
+  panel's foot. That band is the text block's own background, from 160 px
+  above the eyebrow to the panel's edges, so it holds however the headline
+  wraps. The overlay uses the `surface` role with opacity and masks, so
+  `access.css` still names no colour.
+- **Video.** `<video muted autoplay loop playsinline preload="metadata">`
+  with the photo as its poster, no controls, `aria-hidden` and out of the tab
+  order. Its one `<source>` carries `media="(min-width: 1024px) and
+  (prefers-reduced-motion: no-preference)"`, so below 1024 px, where the panel
+  is hidden, and under reduced motion no source matches, the browser asks for
+  no video, and the photo shows. The pause control is D5's checkbox; it is
+  not drawn under reduced motion. Privilee's file has no sound track; a file
+  with one is refused rather than stripped, so what is served is what was
+  reviewed.
+- **Contrast.** `mb check` cannot measure text over a photo. It measures each
+  text on the overlay's darkest stop over the photo's worst pixel, the dark
+  `surface` at 85% over white and over black: the eyebrow (`accent`) and the
+  line (`ink-secondary`) at 4.5:1, the 52 px headline (`ink`) at 3:1, as
+  `brand.contrast`. The photo itself is not measured. The existing eyebrow
+  check on the plain dark `surface` stays.
+- **Refusal codes.** `brand.sign_in_image_missing`,
+  `brand.sign_in_image_type`, `brand.sign_in_image_too_large` (bytes or
+  pixels), `brand.sign_in_image_too_small`, `brand.sign_in_video_missing`,
+  `brand.sign_in_video_type`, `brand.sign_in_video_audio`,
+  `brand.sign_in_video_too_large`, `brand.sign_in_video_too_long`,
+  `brand.sign_in_video_without_image`; a bad focal point is
+  `brand.component`.
+
+Privilee's photo is the still of two runners on the Palm promenade, 1900 x
+1248, and its video the 6.2 s, 1280 x 840 cut of privilee.ae's hero. Its
+focal point is `40% 50%`, which keeps both runners in view from a 560 px
+panel (1024 px wide) to an 816 px one (1440 px). The video is a montage, so
+the focal point suits the runners' shot and the still more than the others.
 
 ### 2. Rail
 
@@ -233,7 +310,13 @@ brand:
       eyebrow: Privilee Metrics
       headline: "One company.\nOne source of truth."
       line: Every team. Every metric. Live.
+      image: brand/sign-in.jpg
+      video: brand/sign-in.mp4
+      position: "40% 50%"
 ```
+
+with `brand/sign-in.jpg` and `brand/sign-in.mp4` in Privilee's project, not in
+the core.
 
 and in `palettes/privilee.yml`:
 
@@ -259,3 +342,13 @@ dark:
   the panel replaces the picture only when a brand sets its text, and the
   page keeps the dev sign-in and the notice; every access page links
   `look.css` last and its policy allows fonts from `/brand/fonts/` only.
+- Photo and video, CLI (`test_sign_in_media.py`): each refusal code, hostile
+  paths, a link, the apply copy, the baked names, paths and focal point, and
+  the contrast on the darkest stop, all on synthetic headers and boxes.
+- Photo and video, api: the loader's paths, first bytes and limits
+  (`load.test.ts`); the markup, `media-src` only with a video and byte ranges
+  (`pages_security_test.ts`); in Chromium, the photo from `/brand/` at its
+  focal point with no policy error, the video playing muted and looped from
+  ranges, no video request under reduced motion or below 1024 px, the text on
+  the 0.85 stop, and the pause by keyboard (`access-css_security_test.ts`),
+  on a synthetic 64 x 36 JPEG and a two-second H.264 clip.

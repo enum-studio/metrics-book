@@ -13,6 +13,7 @@ from metrics_book.brand.look import (
     family_name,
     with_defaults,
 )
+from metrics_book.brand.media import position_of
 from metrics_book.brand.rules import verdict
 from metrics_book.output import codes
 
@@ -115,6 +116,12 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
         **(
             {"logo-height": f"{rail['logo_height']}px"}
             if isinstance(own_rail, dict) and "logo_height" in own_rail
+            else {}
+        ),
+        # Only a focal point the project sets: left out, the photo is centred.
+        **(
+            {"sign-in-position": position}
+            if (position := position_of(look["components"]["sign_in"].get("position")))
             else {}
         ),
     }
