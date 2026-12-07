@@ -4,6 +4,7 @@ packages:
   - apps/site
   - apps/web
   - packages/charts
+  - packages/kit
   - packages/tokens
 
 allowBuilds:

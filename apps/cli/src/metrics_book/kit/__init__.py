@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 """The design kit's file checks (docs/specs/2026-12-07-design-kit.md, K6 layer 1):
 css reads the declarations of a report or a custom block, checks finds the literals
 and the misused roles in them, and files names what a project holds of both.
@@ -30,3 +31,8 @@ def is_kit_input(path: Path) -> bool:
 def files_of(root: Path) -> list[Path]:
     """Every report and custom block of the project at root."""
     return [*reports_of(root), *sorted((root / BLOCKS_FOLDER).glob(f"*{BLOCK_SUFFIX}"))]
+=======
+"""The design kit's components (docs/specs/2026-12-07-design-kit.md, K3): the kit
+block mb fmt writes into reports, and the manifest `mb help components` and
+`mb kit components` read."""
+>>>>>>> 96ca85e (Add the design kit's components and write them into reports)

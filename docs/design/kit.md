@@ -15,8 +15,8 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
 - **`look.css`**, the SPA's stylesheet of the look, carries the `--mb-` names
   beside its own unprefixed ones, in one `:root` rule. The sign-in, consent
   and device pages load it before a session exists, so it sets tokens and
-  changes no selector's rule. The SPA's dark shadows and reduced motion come
-  with the kit's static stylesheet in step 5.
+  changes no selector's rule. The SPA takes the kit's static stylesheet,
+  with its dark shadows and reduced motion, in step 5b.
 - **The look block.** `mb fmt` writes it into each report after the palette
   block, between `/* look <palette>: ... */` and `/* look end */`. A missing,
   doubled or stale block is a warning (`kit.look.missing`,
@@ -63,6 +63,39 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   the current page's row in the rail `soft` or `filled`, and `components.tooltip.style`
   draws tooltips, the charts' among them, `raised` or `inverse` through
   `--mb-tooltip-ground` and `--mb-tooltip-ink`.
+- **The components.** `packages/kit/kit.css` draws the twelve components of
+  K3 in `--mb-` tokens only, as the app draws them today: the KPI tile's
+  label, value and change, the table's tinted header and its cards below
+  1024, the button, the segmented control and the sheet take the SPA's
+  sizes. A variant the look sets is a data attribute named as the setting
+  (`data-layout`, `data-style`, `data-inset`, `data-numbered`), so the
+  markup reads as the setting does and no bare word collides with a
+  report's own classes; K3's primary button is the class `primary`. A
+  variant a token carries, such as the card's corner, needs no markup.
+  States mix the content over its ground at the state tokens, focus is the
+  ring on `:focus-visible` only, the shimmer holds still under reduced
+  motion, and more contrast draws `ink-muted` as `ink-secondary` and
+  `border` as `input`. Minified it is about 10.7 KB of its 12 KB budget,
+  which `packages/kit/kit.test.ts` holds, with no `url()`, `@import` or
+  literal where a token belongs.
+- **The manifest.** `packages/kit/components.yml` gives each component its
+  class, use, variants, do, don't and markup. A script writes
+  `mb help components` from it, and `mb kit components --json` returns it
+  with the variant the project chose.
+- **The kit block.** `mb fmt` writes `kit.css` into each report after the
+  look block, between `/* kit <version>: ... */` and `/* kit end */`, as
+  prettier lays it out inside a `<style>` (each line of `kit.css` fits 74
+  columns), so `mb fmt`'s prettier pass leaves it alone. A missing, doubled
+  or stale block is a warning (`kit.block.missing`, `kit.block.duplicate`,
+  `kit.block.stale`). Only this core's exact block, or one an earlier core
+  wrote (none yet), counts: other text between kit markers is the report's
+  own CSS, scanned and locked. The CLI carries copies of `kit.css` and the
+  manifest in `metrics_book/assets/kit`, which `sync_assets.py` keeps equal
+  to `packages/kit`.
+- **Beside the app.** `apps/web/src/shell/kit-browser.test.ts` draws each
+  component the SPA has beside the SPA's own, with the same tokens, and
+  holds the pixel difference to what step 5a measured. Step 5b moves the
+  built-in blocks onto the kit and brings each to zero.
 
 ## Where the values come from
 

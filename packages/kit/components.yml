@@ -1,0 +1,182 @@
+# The design kit's components (docs/specs/2026-12-07-design-kit.md, K3): what
+# `mb help components` and `mb kit components --json` say about each. kit.css
+# draws them. A variant is either a look setting that a token carries, which
+# reaches the component by itself, or a look setting the markup names with a
+# data attribute, as `mb kit components --json` gives it for the project.
+version: 0.1.0
+components:
+  - name: sheet
+    title: Sheet
+    class: mb-sheet
+    use_for: the page's main area, one per view
+    variants:
+      - setting: components.page.inset
+        attribute: data-inset
+        values: [normal, none]
+    do: put sections inside it
+    dont: nest a sheet in a sheet
+    markup: |
+      <main class="mb-sheet" data-inset="normal">
+        <h1>Sales held up in November</h1>
+        ...
+      </main>
+  - name: card
+    title: Card
+    class: mb-card
+    use_for: one chart, one table, one tile
+    variants:
+      - setting: radius.card
+        token: --mb-radius-card
+      - setting: shadow.card
+        token: --mb-shadow-card
+    do: one subject per card, its title inside it
+    dont: put a card inside a card
+    markup: |
+      <section class="mb-card">
+        <h3>Orders by week</h3>
+        ...
+      </section>
+  - name: panel
+    title: Panel
+    class: mb-panel
+    use_for: a quiet area inside a card or a page, such as filters or a note
+    variants: []
+    do: use the one grey (sunken), no border
+    dont: give it a border or a second grey
+    markup: |
+      <div class="mb-panel">Figures exclude test orders.</div>
+  - name: glow
+    title: Glow
+    class: mb-glow
+    use_for: the one lead picture of a reading page
+    variants: []
+    do: put one sheet or one figure on it
+    dont: put data on it, or use two on a page
+    markup: |
+      <figure class="mb-glow">
+        <svg class="mb-trend" viewBox="0 0 640 200" role="img">...</svg>
+      </figure>
+  - name: kpi
+    title: KPI tile
+    class: mb-kpi
+    use_for: "one metric: value, change, optional sparkline"
+    variants:
+      - setting: components.kpi_tiles.layout
+        attribute: data-layout
+        on: mb-kpis
+        values: [cards, joined]
+    do: the value in the numbers face, the change beside it
+    dont: colour the value
+    markup: |
+      <div class="mb-kpis" data-layout="cards">
+        <div class="mb-kpi">
+          <p class="mb-kpi-label">Net sales</p>
+          <p class="mb-kpi-value">DKK 1,204,330</p>
+          <p class="mb-change" data-direction="better">↑ +4.2%</p>
+        </div>
+      </div>
+  - name: change
+    title: Change
+    class: mb-change
+    use_for: a change against the comparison
+    variants:
+      - setting: radius.chip
+        token: --mb-radius-chip
+    do: an arrow, a sign and the value, better or worse by the metric's direction
+    dont: colour alone; colour a metric whose direction is neutral
+    markup: |
+      <span class="mb-change" data-direction="worse">↓ −1.8%</span>
+  - name: trend
+    title: Trend
+    class: mb-trend
+    use_for: a metric over time
+    variants: []
+    do: current solid, previous grey, plan dashed, one axis
+    dont: a second axis; more than eight series
+    markup: |
+      <svg class="mb-trend" viewBox="0 0 640 200" role="img"
+        aria-label="Net sales by week, this year and last">
+        <line class="grid" x1="0" y1="100" x2="640" y2="100" />
+        <path class="previous" d="M0 120 L640 90" />
+        <path class="current" d="M0 110 L640 60" />
+        <text x="0" y="196">Jan</text>
+      </svg>
+  - name: table
+    title: Table
+    class: mb-table
+    use_for: rows of an entity or a breakdown
+    variants:
+      - setting: density
+        token: --mb-density-row
+    do: numbers right-aligned in tabular figures, a sticky sunken header, cards below 1024
+    dont: scroll sideways on a phone; colour a whole row
+    markup: |
+      <div class="mb-table">
+        <table>
+          <thead><tr><th>Channel</th><th class="num">Net sales</th></tr></thead>
+          <tbody>
+            <tr><td>Web</td><td class="num" data-label="Net sales">812,400</td></tr>
+          </tbody>
+        </table>
+      </div>
+  - name: notice
+    title: Notice
+    class: mb-notice
+    use_for: "one sentence about the data: not final, missing, late"
+    variants: []
+    do: warning text on warning-soft, with a word, not only an icon
+    dont: use it for marketing or success messages
+    markup: |
+      <p class="mb-notice" role="note">
+        <strong>Not final.</strong> November closes on 5 December.
+      </p>
+  - name: button
+    title: Button
+    class: mb-button
+    use_for: an action
+    variants:
+      - setting: radius.control
+        token: --mb-radius-button
+      - class: primary
+        values: [primary]
+    do: one primary action per view, in accent
+    dont: two primary buttons; a button styled as a link
+    markup: |
+      <button class="mb-button primary" type="button">Download CSV</button>
+      <button class="mb-button" type="button">Copy link</button>
+  - name: segmented
+    title: Segmented
+    class: mb-segmented
+    use_for: two to five views of the same thing
+    variants:
+      - setting: components.segmented.style
+        attribute: data-style
+        values: [joined, pills]
+    do: short labels, one selected
+    dont: use it to move between pages
+    markup: |
+      <div class="mb-segmented" data-style="joined" role="group">
+        <button type="button" aria-pressed="true">Week</button>
+        <button type="button" aria-pressed="false">Month</button>
+      </div>
+  - name: section-title
+    title: Section title
+    class: mb-section-title
+    use_for: a section's name
+    variants:
+      - setting: components.section_titles.numbered
+        attribute: data-numbered
+        values: [true, false]
+    do: a claim or a question as the title
+    dont: a label over a single card
+    markup: |
+      <h2 class="mb-section-title" data-numbered="false">Web carried the month</h2>
+states: |
+  States belong to each component; never draw your own. Hover, pressed and
+  disabled mix the content's colour over its ground at --mb-state-hover,
+  -pressed and -disabled. Focus is the accent ring, on keyboard focus only.
+  Empty is `mb-empty`: one sentence on what is missing and one action.
+  Loading is `mb-loading`, the size of what it stands for; it holds still
+  under reduced motion. Error is `mb-error`: the engine's error, next to its
+  block. With more contrast asked for, muted text draws as secondary and a
+  hairline as an input edge.

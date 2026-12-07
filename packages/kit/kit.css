@@ -1,0 +1,657 @@
+/* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
+   K3), written only in --mb- tokens, drawn as the app draws them today.
+   Variants a project picks in its look are data attributes named as the
+   setting (data-layout, data-style, data-inset, data-numbered); K3's
+   primary button is the class `primary`. States mix the content role over
+   its ground at the state tokens; focus is the ring, on :focus-visible
+   only. It loads nothing. Each line fits 74 columns, so the block mb
+   fmt writes into a report is what prettier writes there too. */
+
+.mb-sheet,
+.mb-card,
+.mb-panel,
+.mb-glow,
+.mb-kpi,
+.mb-table,
+.mb-notice,
+.mb-button,
+.mb-segmented,
+.mb-section-title {
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Sheet: the page's main area, as the app's page sheet. */
+.mb-sheet {
+  min-width: 0;
+  padding: var(--mb-space-5) var(--mb-space-4)
+    calc(var(--mb-space-8) + 8px);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  counter-reset: mb-section;
+}
+
+@media (min-width: 640px) {
+  .mb-sheet {
+    padding-inline: var(--mb-space-6);
+  }
+}
+
+@media (min-width: 768px) {
+  .mb-sheet {
+    padding: var(--mb-space-7) var(--mb-space-8)
+      calc(var(--mb-space-8) + 8px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .mb-sheet {
+    margin: var(--mb-space-2);
+    padding: var(--mb-space-8) calc(var(--mb-space-8) + 8px)
+      calc(var(--mb-space-8) + 8px);
+    border-radius: var(--mb-radius-sheet);
+    box-shadow: var(--mb-shadow-sheet);
+  }
+
+  .mb-sheet[data-inset="none"] {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* Card: one chart, one table or one tile. */
+.mb-card {
+  min-width: 0;
+  padding: var(--mb-density-pad);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
+}
+
+.mb-card > :is(h2, h3, h4):first-child {
+  margin: 0 0 var(--mb-space-3);
+  color: var(--mb-ink);
+  font: 600 var(--mb-type-body) / var(--mb-leading-body)
+    var(--mb-font-display);
+}
+
+/* Panel: one quiet grey area, no border. */
+.mb-panel {
+  padding: var(--mb-density-pad);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+
+/* Glow: the soft accent ground of a reading page's one lead picture. */
+.mb-glow {
+  margin: 0;
+  padding: var(--mb-space-5);
+  border-radius: var(--mb-radius-sheet);
+  background:
+    radial-gradient(
+      70% 60% at 12% 8%,
+      color-mix(in oklab, var(--mb-accent) 32%, var(--mb-accent-soft)),
+      transparent 70%
+    ),
+    radial-gradient(
+      60% 60% at 92% 96%,
+      var(--mb-surface),
+      transparent 70%
+    ),
+    color-mix(in oklab, var(--mb-accent) 6%, var(--mb-accent-soft));
+}
+
+@media (min-width: 768px) {
+  .mb-glow {
+    padding: var(--mb-space-8);
+  }
+}
+
+.dark .mb-glow {
+  background:
+    radial-gradient(
+      70% 60% at 12% 8%,
+      color-mix(in oklab, var(--mb-accent) 38%, var(--mb-surface)),
+      transparent 70%
+    ),
+    radial-gradient(
+      60% 60% at 92% 96%,
+      color-mix(in oklab, var(--mb-accent) 6%, var(--mb-surface)),
+      transparent 70%
+    ),
+    color-mix(in oklab, var(--mb-accent) 14%, var(--mb-surface));
+}
+
+/* KPI tiles: a row that fills its width, each tile a label, a value in
+   the numbers face and its change. */
+.mb-kpis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--mb-density-pad) - var(--mb-space-1));
+}
+
+/* Two to a row from 640, so four tiles are two rows of two, never three
+   and one; from 1024 as many as fit at 14rem each. */
+@media (min-width: 640px) {
+  .mb-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .mb-kpis {
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+}
+
+.mb-kpi {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--mb-space-1);
+  padding: calc(var(--mb-density-pad) * 0.75);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
+  color: var(--mb-ink);
+}
+
+.mb-kpis[data-layout="joined"] {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
+}
+
+.mb-kpis[data-layout="joined"] > .mb-kpi {
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    -1px 0 0 var(--mb-border),
+    0 -1px 0 var(--mb-border);
+}
+
+.mb-kpi > * {
+  margin: 0;
+}
+
+.mb-kpi-label {
+  color: var(--mb-ink-secondary);
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-labels);
+  letter-spacing: var(--mb-label-tracking);
+  text-transform: var(--mb-label-case);
+}
+
+.mb-kpi-value {
+  overflow: hidden;
+  color: var(--mb-ink);
+  font: 400 var(--mb-type-title) / var(--mb-leading-title)
+    var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Change: an arrow, a sign and the value, coloured by the direction. */
+.mb-change {
+  color: var(--mb-ink-secondary);
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mb-change[data-direction="better"] {
+  color: var(--mb-better);
+}
+
+.mb-change[data-direction="worse"] {
+  color: var(--mb-worse);
+}
+
+/* Trend: an SVG of a metric over time. */
+.mb-trend {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--mb-chart-text);
+  font: 400 var(--mb-type-label) / 1 var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-trend text {
+  fill: var(--mb-chart-text);
+}
+
+.mb-trend .grid {
+  stroke: var(--mb-chart-grid);
+  stroke-width: 1;
+}
+
+.mb-trend .axis {
+  stroke: var(--mb-chart-axis);
+  stroke-width: 1;
+}
+
+.mb-trend :is(.current, .previous, .plan) {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mb-trend .current {
+  stroke: var(--mb-current);
+}
+
+.mb-trend .previous {
+  stroke: var(--mb-previous);
+  stroke-width: 1.5;
+}
+
+.mb-trend .plan {
+  stroke: var(--mb-plan);
+  stroke-dasharray: 4 4;
+  stroke-width: 1.5;
+}
+
+/* Table: rows of an entity or a breakdown, in a rounded frame. */
+.mb-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-surface);
+}
+
+.mb-table table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--mb-ink-secondary);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  text-align: left;
+}
+
+.mb-table thead th {
+  position: sticky;
+  top: 0;
+  padding: 6px var(--mb-space-3);
+  border-bottom: 1px solid var(--mb-border);
+  background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
+  font-size: var(--mb-type-meta);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mb-table tbody :is(th, td) {
+  padding: calc(var(--mb-density-pad) * 0.5)
+    calc(var(--mb-density-pad) * 0.75);
+  border-bottom: 1px solid var(--mb-border);
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.mb-table tbody tr {
+  height: var(--mb-density-row);
+}
+
+.mb-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.mb-table tbody tr:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-surface)
+  );
+}
+
+.mb-table tbody > tr > :first-child {
+  color: var(--mb-ink);
+}
+
+.mb-table .num {
+  font-family: var(--mb-font-numbers);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Below 1024 a table is one card per row, each value beside its column's
+   name (data-label). */
+@media (max-width: 1023px) {
+  .mb-table {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .mb-table :is(table, tbody, tr) {
+    display: block;
+  }
+
+  .mb-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mb-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px var(--mb-space-4);
+    align-items: baseline;
+    height: auto;
+    margin-top: var(--mb-space-3);
+    padding: var(--mb-density-pad);
+    border: 1px solid var(--mb-border);
+    border-radius: var(--mb-radius-control);
+    background: var(--mb-surface);
+  }
+
+  .mb-table tbody tr:first-child {
+    margin-top: 0;
+  }
+
+  .mb-table tbody tr:hover {
+    background: var(--mb-surface);
+  }
+
+  .mb-table tbody tr > *,
+  .mb-table tbody tr > .num {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+
+  .mb-table tbody tr > :first-child {
+    display: block;
+    font-weight: 500;
+  }
+
+  .mb-table tbody tr > [data-label]:not(:first-child)::before {
+    color: var(--mb-ink-muted);
+    font-size: var(--mb-type-meta);
+    content: attr(data-label);
+  }
+}
+
+/* Notice: one sentence about the data, its first word saying what. */
+.mb-notice {
+  margin: 0;
+  padding: var(--mb-space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-warning-soft);
+  color: var(--mb-warning);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+}
+
+.mb-notice > strong:first-child {
+  font-weight: 600;
+}
+
+/* Button: an action. One primary per view, in the accent. */
+.mb-button {
+  display: inline-flex;
+  height: 32px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 calc(var(--mb-density-pad) * 0.75);
+  border: 1px solid
+    color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
+  border-radius: var(--mb-radius-button);
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: 500 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--mb-motion-short) var(--mb-ease);
+}
+
+.mb-button:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-surface)
+  );
+}
+
+.mb-button:active {
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-pressed),
+    var(--mb-surface)
+  );
+}
+
+.mb-button.primary {
+  border-color: var(--mb-accent);
+  background: var(--mb-accent);
+  color: var(--mb-accent-ink);
+}
+
+.mb-button.primary:hover {
+  background: color-mix(
+    in srgb,
+    var(--mb-accent-ink) var(--mb-state-hover),
+    var(--mb-accent)
+  );
+}
+
+.mb-button.primary:active {
+  background: color-mix(
+    in srgb,
+    var(--mb-accent-ink) var(--mb-state-pressed),
+    var(--mb-accent)
+  );
+}
+
+.mb-button:disabled,
+.mb-button[aria-disabled="true"] {
+  border-color: transparent;
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-disabled-ground),
+    transparent
+  );
+  color: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-disabled),
+    transparent
+  );
+  cursor: default;
+}
+
+/* Segmented: two to five views of one thing, one selected. */
+.mb-segmented {
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  overflow-x: auto;
+  border-radius: var(--mb-radius-pill);
+  background: var(--mb-sunken);
+  scrollbar-width: none;
+}
+
+.mb-segmented > * {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--mb-radius-pill);
+  background: none;
+  color: var(--mb-ink-secondary);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mb-segmented > :hover {
+  color: var(--mb-ink);
+}
+
+.mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-sheet);
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.mb-segmented[data-style="pills"] {
+  gap: var(--mb-space-2);
+  padding: 0;
+  background: none;
+}
+
+.mb-segmented[data-style="pills"] > * {
+  border: 1px solid var(--mb-border);
+}
+
+.mb-segmented[data-style="pills"] > [aria-pressed="true"] {
+  border-color: var(--mb-accent);
+  background: var(--mb-accent-soft);
+  box-shadow: none;
+}
+
+/* Section title: a section's name, a claim or a question. */
+.mb-section-title {
+  margin: 0 0 var(--mb-space-3);
+  color: var(--mb-ink);
+  font: 600 var(--mb-type-body) / var(--mb-leading-body)
+    var(--mb-font-display);
+  letter-spacing: -0.01em;
+}
+
+.mb-section-title[data-numbered="true"]::before {
+  margin-right: var(--mb-space-2);
+  color: var(--mb-ink-muted);
+  font-family: var(--mb-font-numbers);
+  content: counter(mb-section, decimal-leading-zero);
+  counter-increment: mb-section;
+}
+
+/* Focus: one ring in the accent, on keyboard focus only. */
+:is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus {
+  outline: none;
+}
+
+:is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
+}
+
+/* Empty: one sentence on what is missing and one action. Error: the
+   engine's error beside its block. */
+.mb-empty,
+.mb-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mb-space-2);
+  margin: 0;
+  color: var(--mb-ink-secondary);
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+}
+
+.mb-error {
+  color: var(--mb-ink);
+}
+
+.mb-error code {
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta);
+  overflow-wrap: anywhere;
+}
+
+/* Loading: a shimmer the size of what it stands for. */
+.mb-loading {
+  display: block;
+  min-height: var(--mb-leading-ui);
+  border-radius: var(--mb-radius-control);
+  background: linear-gradient(
+      90deg,
+      var(--mb-sunken) 25%,
+      color-mix(in srgb, var(--mb-sunken) 35%, var(--mb-surface)) 50%,
+      var(--mb-sunken) 75%
+    )
+    0 0 / 200% 100%;
+  animation: mb-shimmer 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-loading {
+    animation: none;
+  }
+
+  .mb-button {
+    transition: none;
+  }
+}
+
+@keyframes mb-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* A menu or a tooltip floats over the page on surface-raised. */
+.mb-menu,
+.mb-tooltip {
+  box-sizing: border-box;
+  padding: var(--mb-space-2) var(--mb-space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-surface-raised);
+  box-shadow: var(--mb-shadow-sheet);
+  color: var(--mb-ink);
+  font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+    var(--mb-font-text);
+}
+
+/* Dark: a menu or a raised tooltip sits on surface-raised with a hairline
+   and no shadow. */
+.dark :is(.mb-menu, .mb-tooltip) {
+  border: 1px solid var(--mb-border);
+  background: var(--mb-surface-raised);
+  box-shadow: none;
+}
+
+/* More contrast: muted text as secondary, a hairline as an input edge. */
+@media (prefers-contrast: more) {
+  .mb-sheet,
+  .mb-card,
+  .mb-panel,
+  .mb-table,
+  .mb-kpis,
+  .mb-segmented {
+    --mb-ink-muted: var(--mb-ink-secondary);
+    --mb-border: var(--mb-input);
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@metrics-book/kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "exports": {
+    "./kit.css": "./kit.css",
+    "./components.yml": "./components.yml"
+  },
+  "files": [
+    "kit.css",
+    "components.yml"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "lightningcss": "1.33.0",
+    "vitest": "5.0.5",
+    "yaml": "2.9.1"
+  }
+}

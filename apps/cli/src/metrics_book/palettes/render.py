@@ -3,6 +3,7 @@ mb fmt writes into each report, and the palette.css the web app reads."""
 
 import re
 
+from metrics_book.kit import block as kit
 from metrics_book.palettes import ROLES, Palette
 
 START = "/* palette "
@@ -182,16 +183,18 @@ def _shadow(value: str) -> bool:
 
 
 def written(lines: list[str]) -> set[int]:
-    """The indexes of every line mb fmt writes into a report: its palette blocks, and
-    each look block made only of the kit's lines, so markers wrapped around the
-    report's own CSS hide nothing from the template lock."""
+    """The indexes of every line mb fmt writes into a report: its palette blocks,
+    each look block made only of the kit's lines, and each kit block a core wrote,
+    so markers wrapped around the report's own CSS hide nothing from the template
+    lock."""
     looks = [s for s in spans(lines, LOOK_START, LOOK_END) if look_shaped(lines, *s)]
     blocks = spans(lines) + looks
-    return {n for first, last in blocks for n in range(first, last + 1)}
+    found = {n for first, last in blocks for n in range(first, last + 1)}
+    return found | kit.written(lines)
 
 
 def strip_block(text: str) -> str:
-    """text without the blocks mb fmt writes, its palette and look blocks: what the
+    """text without the blocks mb fmt writes, its palette, look and kit blocks: what the
     template lock hashes, so a project that changes its brand still matches."""
     lines = text.splitlines(keepends=True)
     inside = written(lines)

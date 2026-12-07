@@ -60,6 +60,9 @@ and add a line under Changes. Do not delete the row.
 | `kit.literal.size` | current |
 | `kit.literal.space` | current |
 | `kit.literal.weight` | current |
+| `kit.block.duplicate` | current |
+| `kit.block.missing` | current |
+| `kit.block.stale` | current |
 | `kit.look.duplicate` | current |
 | `kit.look.missing` | current |
 | `kit.look.stale` | current |

@@ -2,7 +2,8 @@
 
 The CLI ships the docs' app guides compiled into guide pages,
 stack/compose.yml, the files it binds, docs/standards/*.md,
-.semgrep/rules/*.yml, the formatter and linter configs and the core's agent
+.semgrep/rules/*.yml, the design kit's stylesheet and manifest (packages/kit),
+the formatter and linter configs and the core's agent
 tool configs and devcontainer in metrics_book/assets, and the Dockerfiles and dev
 overlay in metrics_book/dev/shipped; examples/ecommerce holds the files mb
 manages in a project, the Claude Code settings a project gets (the core's
@@ -88,6 +89,9 @@ COPIED_FILES = (
         REPOSITORY / "apps/api/src/services/definition-paths.json",
     ),
     (".semgrep/upstream.json", ASSETS / "semgrep_rules.json"),
+    # The design kit's stylesheet and manifest, which mb fmt writes into reports.
+    ("packages/kit/kit.css", ASSETS / "kit/kit.css"),
+    ("packages/kit/components.yml", ASSETS / "kit/components.yml"),
     ("stack/compose.yml", ASSETS / "compose.yml"),
     ("stack/compose.warehouse_gateway.yml", ASSETS / "compose.warehouse_gateway.yml"),
     (
