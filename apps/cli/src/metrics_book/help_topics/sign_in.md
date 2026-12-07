@@ -58,8 +58,11 @@ which also prints a link.
 
 A password proves the address alone: domain and group rules never match a
 password person, only an email rule for `password`. Wrong answers all read
-"Email or password is wrong."; after five at one address, that address waits a
-minute, doubling to 15, until a right password or a quiet day clears it.
+"Email or password is wrong.". After five at one address from one network, that
+network waits a minute, doubling to 15, until a right password from it or a quiet
+day clears it; other networks are not slowed. Thirty from all networks in an
+hour hold the address until the hour ends. Either wait refuses the right password
+too. A new link clears both, so `mb access password-link` lets a person back in.
 
 The development sign-in is never declared here. It opens only when the api runs
 with `NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1` and a loopback

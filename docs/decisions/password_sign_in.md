@@ -82,12 +82,17 @@ admin who issued the link vouched for the address, not for the domain.
 Sign-in answers one sentence, "Email or password is wrong.", for an unknown
 address and a wrong password, and an unknown address pays one scrypt hash
 too, so neither the answer nor its time tells them apart. Attempts are
-counted per client address by Better Auth's limiter (5 a minute) and per
-typed address in `rate_limit`, under the address's SHA-256 digest: 5 free,
-then one attempt a minute, doubling to 15 minutes, cleared by a success and
-forgotten after a day. Anyone can therefore slow a password person's sign-in
-by guessing at their address; the cap keeps that to minutes and existing
-sessions are untouched. A new password is 12 to 128 characters, typed twice,
+counted per client address by Better Auth's limiter (5 a minute), and in
+`rate_limit` under the typed address's SHA-256 digest twice. Per address and
+client network (an IPv4 address, an IPv6 /64): 5 free, then one attempt a
+minute, doubling to 15 minutes, cleared by a success from that network and
+forgotten after a quiet day. Per address from every network: 30 in a fixed
+hour. Both refuse the right password too, or they would not stop guessing.
+Keying the backoff on the network means a guesser slows only their own
+network, never the person's; a guesser who holds several networks can reach
+the ceiling and hold the address for up to an hour at a time. A new link
+clears both counts of its address, so an admin can always let a person back
+in, and existing sessions are untouched. A new password is 12 to 128 characters, typed twice,
 not the address, and not on a short built-in list of common passwords.
 
 Stops being right: the stack starts sending email, a project needs

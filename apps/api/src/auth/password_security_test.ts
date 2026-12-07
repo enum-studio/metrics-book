@@ -19,6 +19,8 @@ import { createLogger } from "../log.js";
 import { createAuth } from "./auth.js";
 import { clientMetadataFetch } from "./oauth.js";
 import {
+  EMAIL_CEILING_ATTEMPTS,
+  EMAIL_CEILING_WINDOW_MS,
   EMAIL_FREE_ATTEMPTS,
   LINK_UNUSABLE,
   newLinkToken,
@@ -138,8 +140,11 @@ afterAll(async () => {
   await migrator.query("delete from rate_limit where key like any($1)", [
     addresses.map((address) => `${address}|%`),
   ]);
+  await migrator.query("delete from rate_limit where key like any($1)", [
+    emails.map((email) => `${emailKey(email)}|%`),
+  ]);
   await migrator.query("delete from rate_limit where key = any($1)", [
-    emails.map(emailKey),
+    emails.map(ceilingKey),
   ]);
   await migrator.query(`delete from "user" where email like $1`, [
     `%@${DOMAIN}`,
@@ -191,8 +196,19 @@ function form(
   );
 }
 
-function emailKey(email: string): string {
-  return `password-email|${createHash("sha256").update(email.toLowerCase()).digest("hex")}`;
+function digestOf(email: string): string {
+  return createHash("sha256").update(email.toLowerCase()).digest("hex");
+}
+
+/** The per-address count of one network, or the prefix of every network's. */
+function emailKey(email: string, address?: string): string {
+  const key = `password-email|${digestOf(email)}`;
+  return address === undefined ? key : `${key}|${address}`;
+}
+
+/** The address's ceiling across every network. */
+function ceilingKey(email: string): string {
+  return `password-address|${digestOf(email)}`;
 }
 
 function newEmail(): string {
@@ -465,19 +481,25 @@ describe("a wrong answer", () => {
 });
 
 describe("the rate limits", () => {
-  it("slow one address after five failures from any client, the right password included, in Postgres", async () => {
+  it("slow one address from one network after five failures, the right password included, in Postgres", async () => {
     const { email, password } = await withPassword();
+    const address = freshAddress();
     for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
-      expect((await signIn(email, newPassword())).status).toBe(401);
-    const slowed = await signIn(email, password, { through: otherApp });
+      expect((await signIn(email, newPassword(), { address })).status).toBe(
+        401,
+      );
+    const slowed = await signIn(email, password, {
+      address,
+      through: otherApp,
+    });
     expect(slowed.status).toBe(429);
     expect(Number(slowed.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await slowed.text()).toContain("Too many attempts");
     expect(slowed.headers.getSetCookie()).toEqual([]);
-    // The key is the address's digest; the table holds no address.
+    // The key is the address's digest and the network; the table holds no address.
     const { rows } = await owner.query<{ key: string; count: number }>(
       "select key, count from rate_limit where key = $1",
-      [emailKey(email)],
+      [emailKey(email, address)],
     );
     expect(rows[0]?.count).toBe(EMAIL_FREE_ATTEMPTS);
     const all = await owner.query<{ n: number }>(
@@ -487,16 +509,67 @@ describe("the rate limits", () => {
     expect(all.rows[0]?.n).toBe(0);
   });
 
-  it("let the right password through and clear the count before the limit", async () => {
+  it("leave the person's own network alone while another network is slowed", async () => {
     const { email, password } = await withPassword();
-    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS - 1; attempt += 1)
-      expect((await signIn(email, newPassword())).status).toBe(401);
+    const guesser = freshAddress();
+    for (let attempt = 0; attempt <= EMAIL_FREE_ATTEMPTS; attempt += 1)
+      await signIn(email, newPassword(), { address: guesser });
+    expect((await signIn(email, password, { address: guesser })).status).toBe(
+      429,
+    );
     expect((await signIn(email, password)).status).toBe(303);
+  });
+
+  it("hold one address after a ceiling of failures from any networks, the right password included", async () => {
+    const { email, password } = await withPassword();
+    for (let attempt = 0; attempt < EMAIL_CEILING_ATTEMPTS; attempt += 1)
+      expect((await signIn(email, newPassword())).status).toBe(401);
+    const held = await signIn(email, password, { through: otherApp });
+    expect(held.status).toBe(429);
+    const wait = Number(held.headers.get("retry-after"));
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThanOrEqual(EMAIL_CEILING_WINDOW_MS / 1000);
+    expect(held.headers.getSetCookie()).toEqual([]);
+    // The page names the wait Retry-After carries, not a minute.
+    expect(await held.text()).toContain(
+      `Too many attempts. Wait ${String(Math.ceil(wait / 60))} minutes and try again.`,
+    );
+  });
+
+  it("let the right password through and clear the network's count before the limit", async () => {
+    const { email, password } = await withPassword();
+    const address = freshAddress();
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS - 1; attempt += 1)
+      expect((await signIn(email, newPassword(), { address })).status).toBe(
+        401,
+      );
+    expect((await signIn(email, password, { address })).status).toBe(303);
     const { rows } = await owner.query(
       "select 1 from rate_limit where key = $1",
-      [emailKey(email)],
+      [emailKey(email, address)],
     );
     expect(rows).toEqual([]);
+  });
+
+  it("are cleared for the address by a new link, so an admin can let the person back in", async () => {
+    const { email, password } = await withPassword();
+    const address = freshAddress();
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+      await signIn(email, newPassword(), { address });
+    for (let attempt = 0; attempt < EMAIL_CEILING_ATTEMPTS; attempt += 1)
+      await signIn(email, newPassword());
+    expect((await signIn(email, password, { address })).status).toBe(429);
+    await issue(email);
+    const { rows } = await owner.query(
+      "select 1 from rate_limit where key like $1 or key = $2",
+      [`${emailKey(email)}|%`, ceilingKey(email)],
+    );
+    expect(rows).toEqual([]);
+    // Better Auth's per-client minute is its own limit; let it pass.
+    await migrator.query("delete from rate_limit where key like $1", [
+      `${address}|%`,
+    ]);
+    expect((await signIn(email, password, { address })).status).toBe(303);
   });
 
   it("slow one client after five attempts at any addresses, on every api", async () => {
