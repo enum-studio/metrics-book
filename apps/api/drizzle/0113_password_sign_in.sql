@@ -37,6 +37,11 @@ set local role access_owner;--> statement-breakpoint
 revoke execute on function public.access_write_lock() from migrator;--> statement-breakpoint
 reset role;--> statement-breakpoint
 revoke all on public.password_link, public.password_credential from public;--> statement-breakpoint
+-- backup_reader reads every table the migrator makes (stack/postgres/init). These
+-- hold credentials, like the tables migration 0036 closed: backups exclude their
+-- rows, so pg_dump only needs to lock them.
+revoke select on public.password_link, public.password_credential from backup_reader;--> statement-breakpoint
+grant maintain on public.password_link, public.password_credential to backup_reader;--> statement-breakpoint
 grant select, insert, update on public.password_link to access_owner;--> statement-breakpoint
 grant select, insert, update on public.password_credential to access_owner;--> statement-breakpoint
 -- An admin's link for an address: only one that may sign in with a password,
