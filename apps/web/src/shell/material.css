@@ -4,7 +4,8 @@
    popover and the command menu. The raised KPI hint is the one tooltip in CSS;
    ECharts draws its tooltips on the canvas (richText), where no backdrop reaches.
    look.css carries the tokens: the ground's opacity is computed per palette and
-   mode so ink-muted keeps 4.5:1 over anything behind it. Under `solid`, or with
+   mode so ink-muted keeps 4.5:1 over any large area of one colour behind it,
+   never text, whose strokes the blur averages away. Under `solid`, or with
    no look.css, nothing here applies. Glass takes no tint, text and icons keep
    their roles, and a primary button on it stays solid accent. Never content: no
    pane, card, table, chart, the rail, a scrim, a report or a custom block. */

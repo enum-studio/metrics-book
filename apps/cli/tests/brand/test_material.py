@@ -12,11 +12,9 @@ import testkit
 from brand_support import run
 
 from metrics_book.brand import tokens as kit
-from metrics_book.brand.look import check_look
+from metrics_book.brand.look import check_look, with_defaults
 from metrics_book.brand.look_css import stylesheet
 from metrics_book.brand.material import (
-    BEHIND,
-    GROUND,
     LEGIBLE,
     STEPS,
     material,
@@ -25,7 +23,7 @@ from metrics_book.brand.material import (
     warnings,
 )
 from metrics_book.output import codes
-from metrics_book.palettes.colour import contrast, over
+from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import CORE, resolve
 
 PALETTES = sorted(path.stem for path in CORE.glob("*.yml"))
@@ -33,12 +31,44 @@ PALETTES = sorted(path.stem for path in CORE.glob("*.yml"))
 # which ink-muted holds 4.5:1 over every role behind it. A palette change that moves
 # one is seen here, and in the pull request that makes it.
 CHOSEN = {
-    "bottle": {"light": 88, "dark": 100},
-    "fjord": {"light": 88, "dark": 100},
+    "bottle": {"light": 88, "dark": 88},
+    "fjord": {"light": 88, "dark": 88},
     "graphite": {"light": 88, "dark": 88},
-    "harbor": {"light": 88, "dark": 100},
+    "harbor": {"light": 88, "dark": 88},
     "iris": {"light": 88, "dark": 88},
 }
+# Written out here, apart from the module: what can sit behind the glass as a large
+# area of one colour (K10), never ink, whose thin strokes the blur averages away,
+# and the role the glass is mixed from in each mode.
+BEHIND = (
+    "page",
+    "surface",
+    "sunken",
+    "accent",
+    *(f"cat-{n}" for n in range(1, 9)),
+    "current",
+    "previous",
+    "plan",
+)
+GROUND = {"light": "surface", "dark": "surface-raised"}
+GROUNDS = ("page", "surface", "sunken", "surface-raised")
+# A made-up light palette for every step, so each one is exercised.
+AT_STEP = {72: "#404040", 80: "#505050", 88: "#5e5e5e", 100: "#707070"}
+
+
+def made_up(mode: str, ink_muted: str) -> dict[str, dict[str, str]]:
+    """A palette of one mode: every ground one grey, the accent at the far end of
+    the scale and so the role that forces the glass up, and the ink-muted given."""
+    light = mode == "light"
+    grey, raised, accent = (
+        ("#ffffff", "#ffffff", "#000000")
+        if light
+        else ("#202020", "#2c2c2c", "#ffffff")
+    )
+    colours = {role: grey for role in (*BEHIND, *GROUNDS)}
+    colours.update({"surface-raised": raised, "accent": accent, "ink-muted": ink_muted})
+    colours["ink"] = "#000000" if light else "#ffffff"
+    return {mode: colours}
 
 
 def least(colours: dict[str, str], mode: str, percent: int) -> float:
@@ -52,6 +82,19 @@ def least(colours: dict[str, str], mode: str, percent: int) -> float:
         mixed = over(ground + alpha, over(colours[role], page))
         ratios.append(contrast(over(colours["ink-muted"], mixed), mixed))
     return min(ratios)
+
+
+def assert_lowest_legible_step(
+    colours: dict[str, str], mode: str, percent: int, forced_by: str | None
+) -> None:
+    assert percent in STEPS
+    if percent < STEPS[-1]:
+        assert least(colours, mode, percent) >= LEGIBLE
+    # Every step below it fails, over the role it names.
+    for step in STEPS[: STEPS.index(percent)]:
+        assert least(colours, mode, step) < LEGIBLE
+    if percent > STEPS[0]:
+        assert forced_by in BEHIND
 
 
 def test_every_core_palette_has_its_recorded_opacity() -> None:
@@ -69,35 +112,70 @@ def test_the_opacity_is_the_lowest_step_that_keeps_ink_muted_legible(
     colours = dict(resolve(name)[mode])
     chosen = opacities({mode: colours})[mode]
 
-    assert chosen.percent in STEPS
-    if chosen.percent < STEPS[-1]:
-        assert least(colours, mode, chosen.percent) >= LEGIBLE
-    # Every step below it fails, over the role it names.
-    for step in STEPS[: STEPS.index(chosen.percent)]:
-        assert least(colours, mode, step) < LEGIBLE
-    if chosen.percent > STEPS[0]:
-        assert chosen.forced_by in BEHIND
+    assert_lowest_legible_step(colours, mode, chosen.percent, chosen.forced_by)
 
 
-def test_a_palette_that_needs_full_opacity_warns_with_the_role_that_forced_it() -> None:
-    palette = resolve("harbor")
+@pytest.mark.parametrize(("step", "ink_muted"), sorted(AT_STEP.items()))
+def test_a_made_up_palette_lands_on_each_step(step: int, ink_muted: str) -> None:
+    palette = made_up("light", ink_muted)
+
+    chosen = opacities(palette)["light"]
+
+    assert chosen.percent == step
+    assert chosen.forced_by == (None if step == STEPS[0] else "accent")
+    assert_lowest_legible_step(palette["light"], "light", step, chosen.forced_by)
+
+
+@pytest.mark.parametrize("ink", ["#000000", "#ffffff"])
+def test_ink_never_counts_as_behind_the_glass(ink: str) -> None:
+    # Text is thin strokes the blur averages away, never a large area of one
+    # colour, so no ink moves the glass.
+    palette = made_up("light", AT_STEP[72])
+    palette["light"]["ink"] = ink
+
+    assert opacities(palette)["light"].percent == 72
+
+
+@pytest.mark.parametrize(
+    ("mode", "ink_muted"), [("light", AT_STEP[100]), ("dark", "#8a8a8a")]
+)
+def test_a_palette_that_needs_full_opacity_warns_with_an_ink_muted_that_passes(
+    mode: str, ink_muted: str
+) -> None:
+    palette = made_up(mode, ink_muted)
+    assert opacities(palette)[mode].percent == STEPS[-1]
 
     found = list(warnings({"material": "glass"}, palette))
 
     assert [f.refusal.code for f in found] == [codes.BRAND_MATERIAL_OPAQUE]
-    refusal = found[0].refusal
     assert found[0].warning
-    assert refusal.field == "dark.ink"
-    assert refusal.value == 100
+    refusal = found[0].refusal
+    assert refusal.field == f"{mode}.ink-muted"
+    # The measured value: the contrast at the last translucent step, over the role
+    # that forced it.
+    measured = math.floor(least(palette[mode], mode, STEPS[-2]) * 100) / 100
+    assert refusal.value == measured
+    assert measured < LEGIBLE
+    assert "accent" in refusal.rule
     assert "4.5:1" in refusal.rule
-    assert refusal.suggestion
+    # The suggestion is a colour; applied, the glass is translucent again.
+    suggested = str(refusal.suggestion)
+    assert re.fullmatch(r"#[0-9a-f]{6}", suggested)
+    fixed = {mode: {**palette[mode], "ink-muted": suggested}}
+    assert opacities(fixed)[mode].percent < STEPS[-1]
+    assert least(fixed[mode], mode, STEPS[-2]) >= LEGIBLE
+    assert list(warnings({"material": "glass"}, fixed)) == []
+    # Darker on a light ground, lighter on a dark one.
+    before, after = oklch(ink_muted)[0], oklch(suggested)[0]
+    assert after < before if mode == "light" else after > before
     # Solid, or unset, says nothing: the glass is not drawn.
     assert list(warnings({}, palette)) == []
     assert list(warnings({"material": "solid"}, palette)) == []
 
 
-def test_a_palette_whose_glass_stays_translucent_says_nothing() -> None:
-    assert list(warnings({"material": "glass"}, resolve("iris"))) == []
+@pytest.mark.parametrize("name", PALETTES)
+def test_a_palette_whose_glass_stays_translucent_says_nothing(name: str) -> None:
+    assert list(warnings({"material": "glass"}, resolve(name))) == []
 
 
 def test_the_ground_mixes_the_role_and_never_names_a_colour() -> None:
@@ -148,6 +226,14 @@ def test_both_values_pass(value: str) -> None:
 
 def test_unset_is_solid() -> None:
     assert material({}) == "solid"
+
+
+def test_a_null_setting_is_unset() -> None:
+    # A null that never passed load_project, such as settings built by hand, takes
+    # the default, so brand.json never carries a null the SPA cannot load.
+    assert with_defaults({"material": None})["material"] == "solid"
+    assert material({"material": None}) == "solid"
+    assert with_defaults({"density": None})["density"] == "comfortable"
 
 
 @pytest.mark.parametrize("value", ["frosted", "Glass", 1, True, ["glass"], {}])

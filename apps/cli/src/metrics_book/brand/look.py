@@ -114,11 +114,15 @@ class Look(TypedDict):
 
 def with_defaults(settings: Settings) -> Look:
     """Every look key as the project sets it, over today's look. The schema and
-    check_look hold the settings to this shape before a command draws them."""
+    check_look hold the settings to this shape before a command draws them. A null
+    is unset, as `merged` treats it, so one that reaches here without load_project
+    takes the default rather than writing null into brand.json."""
     return cast(
         Look,
         {
-            key: merged(default, settings.get(key)) if key in settings else default
+            key: default
+            if settings.get(key) is None
+            else merged(default, settings.get(key))
             for key, default in copy.deepcopy(LOOK).items()
         },
     )

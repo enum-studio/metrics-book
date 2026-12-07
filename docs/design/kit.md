@@ -69,8 +69,11 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   is `surface` (in dark `surface-raised`) as a `color-mix` with transparency,
   under `blur(20px) saturate(1.6)`, with the hairline in `border` and a
   lighter top rim. `brand/material.py` computes the opacity per palette and
-  mode, so `ink-muted` keeps 4.5:1 over every role behind it; a palette that
-  needs 100 percent warns `brand.material.opaque`. Glass is never content:
+  mode, so `ink-muted` keeps 4.5:1 over every role behind it as a large area
+  of one colour (`page`, `surface`, `sunken`, `accent` and the chart series;
+  not `ink`, whose strokes the blur averages away); a palette that needs 100
+  percent warns `brand.material.opaque` with the nearest `ink-muted` that
+  passes. Glass is never content:
   `--mb-material-ground`, `-blur` and `-edge` reach the app through
   `look.css` alone, and neither a report's look block nor a custom block's
   frame carries them. ECharts tooltips stay solid: they draw in rich text on

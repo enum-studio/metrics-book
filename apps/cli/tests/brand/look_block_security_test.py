@@ -303,7 +303,7 @@ def test_the_renderer_refuses_text_where_a_shape_belongs(
     with pytest.raises(BrandError):
         kit.tokens(settings)
     with pytest.raises(BrandError):
-        stylesheet(settings, {"fonts/x.woff2": b"wOF2" + bytes(60)})
+        stylesheet(settings, {"fonts/x.woff2": b"wOF2" + bytes(60)}, resolve("harbor"))
 
 
 @pytest.mark.parametrize(

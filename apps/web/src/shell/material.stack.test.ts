@@ -62,12 +62,20 @@ interface Open {
   width?: number;
   palette?: string;
   scheme?: "light" | "dark";
+  /** brand.json's component styles laid over the stack's own, group by group. */
+  components?: Record<string, unknown>;
 }
 
 /** A signed-in page whose brand asks for this material. */
 async function openWith(
   path: string,
-  { material, width = 1280, palette = "harbor", scheme = "light" }: Open,
+  {
+    material,
+    width = 1280,
+    palette = "harbor",
+    scheme = "light",
+    components = {},
+  }: Open,
 ): Promise<Page> {
   if (!stack || !browser) throw new Error("Stack did not start");
   const context = await browser.newContext({
@@ -80,7 +88,11 @@ async function openWith(
   await context.route("**/brand/brand.json", async (route) => {
     const response = await route.fetch();
     const brand = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({ response, json: { ...brand, material } });
+    const own = brand.components as Record<string, unknown>;
+    await route.fulfill({
+      response,
+      json: { ...brand, material, components: { ...own, ...components } },
+    });
   });
   for (const [name, body] of [
     ["look.css", css.look],
@@ -211,6 +223,161 @@ it("frosts the phone top bar under glass and draws it solid under solid", async 
   expect(solidBar.blur).toBe("none");
   expect(solidBar.translucent).toBe(false);
   await solid.context().close();
+});
+
+it("frosts only the phone bar at phone width, as the filter bar scrolls under it", async () => {
+  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const bar = page.locator("fieldset:has(legend)").first();
+  await bar.waitFor();
+  await page.mouse.move(187, 600);
+  // Below `sm` the filter bar is not sticky: it scrolls under the glass phone bar
+  // and away, and is never glass itself, at any point on the way (K10).
+  const seen = new Set<string>();
+  await expect
+    .poll(async () => {
+      seen.add(JSON.stringify(await frosted(page)));
+      await page.mouse.wheel(0, 120);
+      return bar.evaluate((element) => element.getBoundingClientRect().bottom);
+    })
+    .toBeLessThan(0);
+  seen.add(JSON.stringify(await frosted(page)));
+  expect([...seen]).toEqual([JSON.stringify(["phone bar"])]);
+  expect(await page.locator("fieldset[data-stuck]").count()).toBe(0);
+  await page.context().close();
+});
+
+it("keeps the dark rail's phone bar solid under glass", async () => {
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: { rail: { style: "dark" } },
+  });
+  await page.waitForSelector(":root[data-rail='dark'] header.look-rail.dark");
+  const bar = await ground(page, "header.look-rail");
+  expect(bar.blur).toBe("none");
+  expect(bar.translucent).toBe(false);
+  expect(await frosted(page)).toEqual([]);
+  await page.context().close();
+});
+
+/**
+ * The spread of grey along a one-pixel row of the viewport, from 0 to 255, as the
+ * compositor draws it: the whole viewport through CDP, then the row cut from it.
+ * A clipped capture, Playwright's or CDP's, draws the page's flow under the
+ * sticky glass bar without the blur, as text a reader never sees, so it cannot
+ * prove the blur either way.
+ */
+async function spread(page: Page, x: number, y: number, width: number) {
+  if (!browser) throw new Error("Stack did not start");
+  const cdp = await page.context().newCDPSession(page);
+  const shot: { data: string } = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: false,
+  });
+  await cdp.detach();
+  // Read in a blank page, so no app policy stands between the image and a canvas.
+  const blank = await browser.newPage();
+  try {
+    return await blank.evaluate(
+      async ({ data, row }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext("2d");
+        if (context === null) throw new Error("No canvas");
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(row.x, row.y, row.width, 1).data;
+        let low = 255;
+        let high = 0;
+        for (let index = 0; index < pixels.length; index += 4) {
+          const grey =
+            ((pixels[index] ?? 0) +
+              (pixels[index + 1] ?? 0) +
+              (pixels[index + 2] ?? 0)) /
+            3;
+          low = Math.min(low, grey);
+          high = Math.max(high, grey);
+        }
+        return high - low;
+      },
+      { data: shot.data, row: { x, y: Math.round(y), width } },
+    );
+  } finally {
+    await blank.close();
+  }
+}
+
+it("blurs what is behind the phone bar, not only tints it", async () => {
+  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const header = page.locator("header.look-rail");
+  await header.waitFor();
+  // Stripes of ink and page under the bar and below it, and the bar's own
+  // icons hidden, so a row of pixels across the bar sees only its backdrop.
+  const box = await header.evaluate((element) => {
+    const stripe = document.createElement("div");
+    stripe.style.cssText =
+      "position:fixed;left:0;top:0;width:100%;height:200px;z-index:15;" +
+      "pointer-events:none;" +
+      "background:repeating-linear-gradient(90deg,var(--mb-ink) 0 6px," +
+      "var(--mb-page) 6px 12px)";
+    element.before(stripe);
+    for (const child of element.children)
+      if (child instanceof HTMLElement) child.style.visibility = "hidden";
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom };
+  });
+  // Below the bar the stripes are sharp: ink against page, once both are drawn.
+  const below = () => spread(page, 24, box.bottom + 40, 327);
+  await expect.poll(below).toBeGreaterThan(150);
+  // At harbor's 88 percent, a tint alone would let 12 percent of the stripes
+  // through; the blur averages them to well under a quarter of that.
+  const tintOnly = (await below()) * 0.12;
+  await expect
+    .poll(() => spread(page, 24, Math.round(box.top + 26), 327))
+    .toBeLessThan(tintOnly / 4);
+  await page.context().close();
+});
+
+it("frosts the context menu", async () => {
+  const page = await openWith(
+    "/catalog/lineage/dbt_model:stg_orders_base__sample_ecommerce_order_lines",
+    { material: "glass" },
+  );
+  await page
+    .getByRole("navigation", { name: "Model views" })
+    .getByRole("link", { name: "Lineage" })
+    .click();
+  const card = page.locator(".lineage-card").first();
+  await card.waitFor();
+  await card.scrollIntoViewIfNeeded();
+  await expect
+    .poll(async () => {
+      if ((await page.getByRole("menu").count()) === 0)
+        await card.click({ button: "right" });
+      return frosted(page);
+    })
+    .toEqual(["context menu"]);
+  await page.context().close();
+});
+
+it("draws an open menu solid once its filter bar sticks to glass under it", async () => {
+  const page = await openWith(PAGE, { material: "glass" });
+  await page.locator("fieldset .chip").first().click();
+  await page.waitForSelector(".pop[data-panel]");
+  await expect.poll(() => frosted(page)).toEqual(["popover"]);
+  // The menu stays open as the page scrolls; when the bar sticks, the bar is the
+  // outermost floating thing and the menu turns solid (K10).
+  await page.mouse.move(1260, 780);
+  await expect
+    .poll(async () => {
+      await page.mouse.wheel(0, 200);
+      return page.locator("fieldset[data-stuck]").count();
+    })
+    .toBe(1);
+  expect(await page.locator(".pop[data-panel]").count()).toBe(1);
+  await expect.poll(() => frosted(page)).toEqual(["filter bar"]);
+  await page.context().close();
 });
 
 it("frosts the raised KPI hint", async () => {

@@ -25,11 +25,9 @@ def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, byte
     }
 
 
-def stylesheet(
-    settings: Settings, files: Mapping[str, bytes], palette: Palette | None = None
-) -> str:
-    """The app's look.css. With the palette, the glass's tokens too (K10), its
-    ground's opacity computed for that palette in each mode; they are the app's
+def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette) -> str:
+    """The app's look.css, the glass's tokens too (K10): its ground's opacity
+    computed for the palette in each mode it offers. They are the app's
     alone, so no report's look block or custom block's frame carries them."""
     refusals = [c.refusal() for c in check_look(settings, files) if not c.passed]
     if refusals:
@@ -79,10 +77,7 @@ def stylesheet(
         ":root {",
         *(f"  --{key}: {value};" for key, value in tokens.items()),
         *(f"  --mb-{key}: {value};" for key, value in resolved.items()),
-        *(
-            f"  --mb-{key}: {value};"
-            for key, value in (glass.tokens(palette) if palette else {}).items()
-        ),
+        *(f"  --mb-{key}: {value};" for key, value in glass.tokens(palette).items()),
         "}",
     ]
     for role in ("text", "display"):

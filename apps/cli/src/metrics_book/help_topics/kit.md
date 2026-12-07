@@ -36,7 +36,7 @@ Read the PNGs before you call a look done.
 | Motion | `--mb-duration-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
 | Tooltip ground | `--mb-tooltip-ground`: a tooltip's background, `surface-raised`, or `ink` when inverse | yes, by the look's `components.tooltip.style` |
 | Tooltip text | `--mb-tooltip-ink`: a tooltip's text, `ink`, or `surface` when inverse | yes, by the look's `components.tooltip.style` |
-| Glass (the app only) | `--mb-material-ground`, `--mb-material-blur`, `--mb-material-edge` | drawn by the look's `material: glass`; the ground's opacity is computed per palette |
+| Glass (the app only) | `--mb-material-ground`, `--mb-material-blur`, `--mb-material-edge` | drawn by the look's `material: glass`; the ground's opacity is computed per palette, over `page`, `surface`, `sunken`, `accent` and the chart series, never `ink` |
 
 Glass is the app's floating layer, never content: the stuck filter bar, the
 phone top bar, menus, popovers, the command menu and `raised` tooltips. The

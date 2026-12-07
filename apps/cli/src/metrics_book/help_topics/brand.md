@@ -96,9 +96,11 @@ glass surface is solid: only the outermost floating thing is glass.
 You choose only glass or solid. `mb build` computes the ground's opacity for
 the palette in each mode: the lowest of 72, 80, 88 and 100 percent at which
 `ink-muted` keeps 4.5:1 on the glass over every role that can sit behind it
-(`page`, `surface`, `sunken`, `accent`, `ink` and the chart series). A
-palette that needs 100 percent draws solid glass, and `mb brand check` warns
-`brand.material.opaque` with the role that forced it. `mb brand show --json`
+as a large area of one colour: `page`, `surface`, `sunken`, `accent` and the
+chart series. Not `ink`: text is thin strokes, which the blur averages away.
+A palette that needs 100 percent draws solid glass, and `mb brand check` warns
+`brand.material.opaque` on `ink-muted`, with the role that forced it, the
+contrast at 88 percent and the nearest `ink-muted` that passes. `mb brand show --json`
 returns each mode's `percent`, `forced_by` and least `contrast` under
 `material`. Readers who ask their system for less transparency or more
 contrast see it solid.

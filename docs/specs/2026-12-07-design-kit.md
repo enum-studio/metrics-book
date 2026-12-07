@@ -619,10 +619,13 @@ button on it stays solid `accent`.
 of one colour is still that colour. So the look block does not take an
 opacity from the project. `mb build` computes it per palette and mode: the
 lowest of 72, 80, 88 and 100 percent at which `ink-muted` keeps 4.5:1 on the
-ground blended over each role that can sit behind it (`page`, `surface`,
-`sunken`, `accent`, `ink` and the series colours). A palette that needs 100
+ground blended over each role that can sit behind it as a large area of one
+colour: `page`, `surface`, `sunken`, `accent` and the series colours. Not
+`ink`: text is thin strokes, which the blur averages into the ground around
+them, so it is never one colour under the glass. A palette that needs 100
 percent draws solid glass and `mb brand check` says so as a warning,
-`brand.material.opaque`, with the role that forced it. No render is needed
+`brand.material.opaque`, with the role that forced it, the contrast at 88
+percent and the nearest `ink-muted` that passes. No render is needed
 to prove it, and an agent cannot pick a tint that fails.
 
 **Settings and browsers.** Under `prefers-reduced-transparency: reduce`, and

@@ -50,8 +50,13 @@ frosted glass on what floats over content in the app: the filter bar once it
 sticks, the phone top bar, menus, popovers, the command menu and `raised`
 tooltips. Never content, so never a report or a custom block. A project picks
 only the setting; `mb build` computes the ground's opacity per palette and
-mode so `ink-muted` keeps 4.5:1 over anything behind it, and a palette that
-needs it solid warns `brand.material.opaque` (`kit.md`).
+mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
+`page`, `surface`, `sunken`, `accent` and the chart series. Not `ink`, whose
+thin strokes the blur averages away. A palette that needs it solid warns
+`brand.material.opaque` with the nearest `ink-muted` that passes (`kit.md`).
+A visible change for every project: under `solid`, or with `material` unset,
+the phone top bar is now solid `page`, where it was translucent with a blur.
+Only `glass` frosts it.
 
 Two things are left out on purpose:
 - **Custom CSS and custom script.** They would bypass the palette's checks, and

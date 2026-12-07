@@ -22,20 +22,22 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, over
+from metrics_book.palettes.suggest import nearest
 
 # The opacities the ground may take, most transparent first; 100 is solid.
 STEPS = (72, 80, 88, 100)
 LEGIBLE = 4.5
 # The role the ground is mixed from in each mode.
 GROUND = {"light": "surface", "dark": "surface-raised"}
-# What can sit behind the floating layer as content scrolls under it: the grounds,
-# the accent, text, and the chart series.
+# What can sit behind the floating layer as a large area of one colour as content
+# scrolls under it: the grounds, the accent and the chart series. Not `ink`: text is
+# thin strokes, which the blur averages into the ground around them, so it is never
+# one colour under the glass.
 BEHIND = (
     "page",
     "surface",
     "sunken",
     "accent",
-    "ink",
     *(f"cat-{n}" for n in range(1, 9)),
     "current",
     "previous",
@@ -120,24 +122,41 @@ def tokens(palette: Palette) -> dict[str, str]:
 
 def warnings(settings: Settings, palette: Palette) -> Iterator[Finding]:
     """brand.material.opaque for each mode whose glass draws solid, when the look
-    asks for glass: the role behind it that kept ink-muted from 4.5:1."""
+    asks for glass. It measures ink-muted's contrast at the last translucent step
+    over the role that forced it, and suggests the nearest ink-muted that passes."""
     if material(settings) != "glass":
         return
     for mode, found in opacities(palette).items():
         if found.percent < STEPS[-1]:
             continue
-        role = found.forced_by or GROUND[mode]
+        colours = palette[mode]
+        least, role = _least(colours, GROUND[mode], STEPS[-2])
         yield Finding(
             f"{mode}: the glass draws solid, since ink-muted falls below "
             f"{LEGIBLE:g}:1 on it over {role} at {STEPS[-2]} percent",
             Refusal(
                 codes.BRAND_MATERIAL_OPAQUE,
-                f"{mode}.{role}",
-                STEPS[-1],
-                f"ink-muted >= {LEGIBLE:g}:1 on the glass over every role "
-                f"behind it at {STEPS[-2]} percent or less",
-                f"give {mode} a darker ink-muted, or a {role} nearer the "
-                f"{GROUND[mode]}",
+                f"{mode}.ink-muted",
+                math.floor(least * 100) / 100,
+                f">= {LEGIBLE:g}:1 on the glass at {STEPS[-2]} percent over "
+                f"every role behind it; {role} is the least",
+                _legible_ink_muted(colours, GROUND[mode])
+                or f"give {mode} a {role} nearer the {GROUND[mode]}",
             ),
             warning=True,
         )
+
+
+def _legible_ink_muted(colours: Mapping[str, str], base: str) -> str | None:
+    """The nearest ink-muted at its hue and chroma that keeps 4.5:1 on the glass at
+    the last translucent step over every role behind it. The palette core steps its
+    lightness both ways, so a light ground gets a darker one and a dark ground a
+    lighter one."""
+    page = over(colours["page"], "#ffffff")
+    start = over(colours["ink-muted"], over(colours[base], page))
+
+    def passes(candidate: str) -> bool:
+        trial = {**colours, "ink-muted": candidate}
+        return _least(trial, base, STEPS[-2])[0] >= LEGIBLE
+
+    return nearest(start, "lightness", passes)
