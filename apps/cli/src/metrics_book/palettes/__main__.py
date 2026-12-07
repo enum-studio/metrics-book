@@ -30,7 +30,10 @@ def check_project(root: Path, *, write: bool) -> list[Finding]:
     except PaletteError as error:
         return [Finding(str(error), error.refusal, error.file)]
     file = str(palette_file(name, root))
-    found = [replace(finding, file=file) for finding in rules.check(palette)]
+    found = [
+        replace(finding, file=file)
+        for finding in [*rules.check(palette), *rules.warnings(palette)]
+    ]
     look = _look_block(root, name)
     return found + [
         finding

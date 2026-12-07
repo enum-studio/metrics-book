@@ -77,8 +77,8 @@ def spec_section(start: str, end: str) -> str:
         ("iris", "## Iris", "## Bottle", 25),
         ("bottle", "## Bottle (the default)", "## Harbor", 29),
         ("harbor", "## Harbor", "## Fjord and Graphite", 29),
-        ("fjord", "Fjord is Harbor with teal", "Graphite is Harbor with", 20),
-        ("graphite", "Graphite is Harbor with", "Both ramps keep", 19),
+        ("fjord", "Fjord is Harbor with teal", "Graphite is Harbor with", 21),
+        ("graphite", "Graphite is Harbor with", "Both ramps keep", 20),
     ],
 )
 def test_the_spec_tables_and_the_palette_files_say_the_same_thing(

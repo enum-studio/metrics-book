@@ -28,7 +28,9 @@ same `--mb-` tokens as reports, with `.dark` on the frame's root in dark mode.
    (`mb help brand`).
 5. Run `mb fmt`. It writes the palette, font and look blocks into each
    report. Never edit inside those blocks.
-6. Run `mb check` and fix every finding, warnings included.
+6. Run `mb kit check --json` and fix every warning: each names the file,
+   the line, the selector and the token to use instead. Then run
+   `mb check` and fix every finding, warnings included.
 7. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light
    and in dark, before you call it done. Show the person the PNGs.
 

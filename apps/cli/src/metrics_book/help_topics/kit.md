@@ -11,7 +11,8 @@ project's own font files is drawn in the `font` pin there too.
 ```bash
 mb brand show --json   # tokens: every --mb- token and its value, per mode
 mb fmt                 # writes the palette, font and look blocks into reports
-mb check               # a missing or stale look block is a warning
+mb kit check --json    # every literal and misused colour, with the token to use
+mb check               # runs the same checks; a stale look block is a warning
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
@@ -72,6 +73,44 @@ Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 
 The accent fills only the one primary action of a view. `better` and `worse`
 always come with an arrow and a sign, never colour alone.
+
+## What mb kit check finds
+
+`mb kit check` reads every report (`semantic/apps/**/*.html`) and every
+`blocks/*.js`: the CSS in `<style>`, in `style` attributes and in style
+strings in script (`el.style.cssText`, `el.style.padding`, `setProperty`).
+It skips the blocks `mb fmt` writes. `mb check` runs the same checks on
+the files you changed. Each finding is a warning, so both exit 0 for
+now; the next major version makes them refusals. Fix them anyway.
+
+| Code | Warns on | Suggests |
+|---|---|---|
+| `kit.literal.size` | a `font-size` that is not a type token, in `px` or `em` | the nearest, such as `var(--mb-type-ui)` for `14px` |
+| `kit.literal.space` | a `margin`, `padding` or `gap` that is not a space or density token | the nearest space token |
+| `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
+| `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
+| `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
+| `kit.literal.weight` | a `font-weight` under 400 or over 700, `lighter` or `bolder` | 400, or 700 |
+| `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
+| `kit.literal.motion` | a duration that is not a motion token, or an easing written out | `var(--mb-motion-short)` and `var(--mb-ease)` |
+| `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
+
+These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
+percentage, a token, and a negative token such as
+`calc(-1 * var(--mb-space-2))`. A weight of `normal` or `bold` passes, and
+so does an easing left out. Your own custom property carries what it is
+set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
+the accent as a fill. A shadow in `accent`, `border` or `input` is a
+focus ring or an inset line, and a colour mixed in at a `--mb-state-`
+strength is a state layer; neither warns. A value built at run time,
+such as `` `${pad}px` ``, is not read. A finding's `field` is the file,
+the line and the selector.
+
+The palette has three rules of the kit's own, also warnings: `input` at
+least 3:1 on `surface` (`palette.contrast.input`), `ink` at least 7:1 on
+`surface` (`palette.contrast.ink`), and in dark mode `page`, `surface`
+and `surface-raised` each lighter than the one before
+(`palette.grounds.order`). `mb check` and `mb brand theme` report them.
 
 ## Layout
 

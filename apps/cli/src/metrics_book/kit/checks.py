@@ -1,0 +1,458 @@
+"""The kit's file checks (docs/specs/2026-12-07-design-kit.md, K6 layer 1): every
+literal a report or a custom block writes where a kit token belongs, and every
+palette role used outside the properties its row of K1 allows.
+
+Each finding is a warning until the next major version (Compatibility): mb check
+lifts it and still exits 0. Its field is the file, the line and the selector, and
+its suggestion names the nearest token.
+"""
+
+import json
+import re
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from metrics_book.brand.look import with_defaults
+from metrics_book.brand.tokens import PILL_RADIUS, SHEET_RADIUS, SPACE, TYPE
+from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
+from metrics_book.palettes import Finding
+
+# The one list of properties each literal check reads, shared with the SPA's own
+# test (apps/web/src/look_tokens.test.ts).
+PROPERTIES_FILE = Path(__file__).with_name("properties.json")
+SHARED = json.loads(PROPERTIES_FILE.read_text())
+LITERAL: Mapping[str, tuple[str, ...]] = {
+    code: tuple(names) for code, names in SHARED["literal"].items()
+}
+KEYWORDS = frozenset({"0", "auto", "none", "inherit", "initial", "unset"})
+ZERO = re.compile(r"[+-]?0*\.?0+(?:[a-z]+)?")
+PERCENT = re.compile(r"[+-]?\d*\.?\d+%")
+LENGTH = re.compile(r"(-?\d*\.?\d+)(px|em|rem)")
+DURATION = re.compile(r"-?\d*\.?\d+m?s")
+VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,(.*))?\)", re.DOTALL)
+NEGATIVE = re.compile(r"calc\(\s*-1\s*\*\s*var\(\s*--mb-([\w-]+)\s*\)\s*\)")
+ROLE_REFERENCE = re.compile(r"var\(\s*--mb-([\w-]+)")
+OWN_REFERENCE = re.compile(r"var\(\s*(--(?!mb-)[\w-]+)")
+STATE_CONTENT = re.compile(r"var\(\s*--mb-[\w-]+\s*\)\s+var\(\s*--mb-state-[\w-]+\s*\)")
+EASINGS = frozenset(
+    {"ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"}
+)
+EASING_FUNCTION = re.compile(r"(?:cubic-bezier|steps|linear)\(")
+DRAWS_NOTHING = frozenset({"none", "0", "0px"})
+PX_PER_EM = 16
+# The display size is a clamp for a KPI figure, never the nearest to a literal.
+SIZES = {
+    name: float(value.removesuffix("px"))
+    for name, value in TYPE.items()
+    if value.endswith("px")
+}
+SPACES = {step: float(value.removesuffix("px")) for step, value in SPACE.items()}
+_RADIUS = with_defaults({})["radius"]
+RADII = {
+    "control": float(_RADIUS["control"]),
+    "card": float(_RADIUS["card"]),
+    "sheet": float(SHEET_RADIUS.removesuffix("px")),
+    "pill": float(PILL_RADIUS.removesuffix("px")),
+}
+# A corner this round or rounder draws a pill on anything the kit lays out.
+PILL_FROM = 100.0
+FOCUS_RING = "outline: var(--mb-focus-width) solid var(--mb-accent)"
+MOTION_TOKENS = "var(--mb-motion-short) and var(--mb-ease)"
+
+# K1: the properties each palette role may set, by property family.
+BACKGROUND = ("background",)
+ROLE_PROPERTIES: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        ("page", "surface", "surface-raised", "sunken", "accent-soft"), BACKGROUND
+    ),
+    **dict.fromkeys(("nav-highlight", "badge"), BACKGROUND),
+    **dict.fromkeys(("better-soft", "worse-soft", "warning-soft"), BACKGROUND),
+    **dict.fromkeys(("ink", "ink-secondary", "ink-muted"), ("color", "fill")),
+    "accent": ("background", "color", "outline", "border", "box-shadow"),
+    **dict.fromkeys(("accent-ink", "badge-ink"), ("color",)),
+    **dict.fromkeys(
+        ("border", "input"), ("border", "outline", "box-shadow", "background")
+    ),
+    **dict.fromkeys(
+        ("chart-text", "chart-grid", "chart-axis", "current", "previous", "plan"),
+        ("fill", "stroke"),
+    ),
+    **{f"cat-{n}": ("fill", "stroke") for n in range(1, 9)},
+    **{f"seq-{n}": ("fill", "background") for n in range(1, 8)},
+    **dict.fromkeys(("better", "worse", "warning"), ("color",)),
+}
+# The role a property's family takes when the one used is outside its row.
+FAMILY_ROLE = {
+    "color": "ink",
+    "background": "surface",
+    "border": "border",
+    "outline": "accent",
+    "box-shadow": "border",
+    "fill": "current",
+    "stroke": "current",
+}
+
+
+@dataclass(frozen=True)
+class Term:
+    """One part of a value after own custom properties are resolved: the literal
+    text, or the `--mb-` token it names, with `-` for a negative token."""
+
+    text: str
+    token: str | None = None
+
+
+def check_file(path: Path, name: str) -> list[Finding]:
+    """The kit's findings in one report or block; name is how the field names it."""
+    return check_text(path.read_text(), name)
+
+
+def check_text(text: str, name: str) -> list[Finding]:
+    found = declarations(text)
+    own: dict[str, list[str]] = {}
+    for declaration in found:
+        if declaration.property.startswith(
+            "--"
+        ) and not declaration.property.startswith("--mb-"):
+            own.setdefault(declaration.property, []).append(declaration.value)
+    checks: list[Callable[[Declaration, Mapping[str, list[str]]], Iterator[_Hit]]] = [
+        _size,
+        _space,
+        _radius_check,
+        _shadow,
+        _font,
+        _weight,
+        _motion,
+        _role,
+    ]
+    hits = [hit for d in found for check in checks for hit in check(d, own)]
+    hits += _focus(found)
+    return [hit.finding(name) for hit in hits]
+
+
+@dataclass(frozen=True)
+class _Hit:
+    declaration: Declaration
+    code: str
+    value: str
+    rule: str
+    suggestion: str | None
+    what: str
+
+    def finding(self, name: str) -> Finding:
+        where = f"{name}:{self.declaration.line} {self.declaration.selector}"
+        refusal = Refusal(self.code, where, self.value, self.rule, self.suggestion)
+        return Finding(
+            self.what, refusal, file=name, line=self.declaration.line, warning=True
+        )
+
+
+def _terms(value: str) -> list[str]:
+    """value split at top-level spaces and commas."""
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(value):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char in " ,\t\n" and depth == 0:
+            parts.append(value[start:index])
+            start = index + 1
+    parts.append(value[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _items(value: str) -> list[str]:
+    """value split at its top-level commas, as a transition lists its parts."""
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(value):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append(value[start:index])
+            start = index + 1
+    return [*parts, value[start:]]
+
+
+def _resolved(
+    value: str, own: Mapping[str, list[str]], seen: frozenset[str] = frozenset()
+) -> list[Term]:
+    """The terms of value, each own custom property replaced by what the file sets
+    it to. A property the file never sets, with no fallback, is not the file's to
+    judge, so it adds nothing."""
+    terms: list[Term] = []
+    for text in _terms(value):
+        negative = NEGATIVE.fullmatch(text)
+        variable = VARIABLE.fullmatch(text)
+        if negative:
+            terms.append(Term(text, f"-{negative.group(1)}"))
+        elif variable and variable.group(1).startswith("--mb-"):
+            terms.append(Term(text, variable.group(1).removeprefix("--mb-")))
+        elif variable:
+            name, fallback = variable.group(1), variable.group(2)
+            if name in own and name not in seen:
+                for each in own[name]:
+                    terms += _resolved(each, own, seen | {name})
+            elif fallback:
+                terms += _resolved(fallback, own, seen | {name})
+        else:
+            terms.append(Term(text))
+    return terms
+
+
+def _allowed(term: Term, prefixes: tuple[str, ...]) -> bool:
+    if term.token is not None:
+        token = term.token.removeprefix("-")
+        return any(token == p or token.startswith(f"{p}-") for p in prefixes)
+    text = term.text.lower()
+    return text in KEYWORDS or bool(ZERO.fullmatch(text) or PERCENT.fullmatch(text))
+
+
+def _px(text: str) -> float | None:
+    found = LENGTH.fullmatch(text.lower())
+    if found is None:
+        return None
+    number = float(found.group(1))
+    return number if found.group(2) == "px" else number * PX_PER_EM
+
+
+def _nearest(px: float | None, scale: Mapping[str, float]) -> str | None:
+    if px is None:
+        return None
+    return min(scale, key=lambda name: (abs(scale[name] - abs(px)), scale[name]))
+
+
+def _literal(
+    declaration: Declaration,
+    own: Mapping[str, list[str]],
+    code: str,
+    prefixes: tuple[str, ...],
+    rule: str,
+    suggest: Callable[[str], str],
+    noun: str,
+) -> Iterator[_Hit]:
+    if declaration.property not in LITERAL[code]:
+        return
+    for term in _resolved(declaration.value, own):
+        if not _allowed(term, prefixes):
+            yield _Hit(
+                declaration,
+                code,
+                term.text,
+                rule,
+                suggest(term.text),
+                f"{declaration.property} {term.text} is not {noun}",
+            )
+            return
+
+
+def _size(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    def suggest(text: str) -> str:
+        return f"var(--mb-type-{_nearest(_px(text), SIZES) or 'body'})"
+
+    rule = "a type token, var(--mb-type-...)"
+    yield from _literal(
+        d, own, codes.KIT_LITERAL_SIZE, ("type",), rule, suggest, "a type token"
+    )
+
+
+def _space(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    def suggest(text: str) -> str:
+        step = _nearest(_px(text), SPACES) or "4"
+        token = f"var(--mb-space-{step})"
+        return f"calc(-1 * {token})" if text.startswith("-") else token
+
+    rule = "a space or density token, var(--mb-space-...) or var(--mb-density-...)"
+    noun = "a space or density token"
+    yield from _literal(
+        d, own, codes.KIT_LITERAL_SPACE, ("space", "density"), rule, suggest, noun
+    )
+
+
+def _radius_check(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    def suggest(text: str) -> str:
+        px = _px(text)
+        pill = px is not None and px >= PILL_FROM
+        return (
+            f"var(--mb-radius-{'pill' if pill else _nearest(px, RADII) or 'control'})"
+        )
+
+    rule = "a radius token, var(--mb-radius-...)"
+    yield from _literal(
+        d, own, codes.KIT_LITERAL_RADIUS, ("radius",), rule, suggest, "a radius token"
+    )
+
+
+def _shadow(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    # A shadow in a palette role is a focus ring or an inset line, which K1 lets
+    # accent, border and input draw; the role check judges its colour.
+    if _roles(d.value, own):
+        return
+    if d.property not in LITERAL[codes.KIT_LITERAL_SHADOW]:
+        return
+    # A shadow is one literal however many lengths it lists, so its value is whole.
+    if not all(_allowed(term, ("shadow",)) for term in _resolved(d.value, own)):
+        yield _Hit(
+            d,
+            codes.KIT_LITERAL_SHADOW,
+            d.value,
+            "a shadow token, var(--mb-shadow-...)",
+            "var(--mb-shadow-card)",
+            f"box-shadow {d.value} is not a shadow token",
+        )
+
+
+def _font(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    rule = "a face token, var(--mb-font-...)"
+    yield from _literal(
+        d,
+        own,
+        codes.KIT_LITERAL_FONT,
+        ("font",),
+        rule,
+        lambda _: "var(--mb-font-text), or var(--mb-font-numbers) for figures",
+        "a face token",
+    )
+
+
+def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    if d.property not in LITERAL[codes.KIT_LITERAL_WEIGHT]:
+        return
+    for term in _resolved(d.value, own):
+        text = term.text.lower()
+        if term.token is not None or text in KEYWORDS | {"normal", "bold"}:
+            continue
+        number = float(text) if re.fullmatch(r"\d+(?:\.\d+)?", text) else None
+        if number is not None and 400 <= number <= 700:
+            continue
+        light = text == "lighter" or (number is not None and number < 400)
+        yield _Hit(
+            d,
+            codes.KIT_LITERAL_WEIGHT,
+            term.text,
+            "a weight from 400 to 700, normal or bold",
+            "400" if light else "700",
+            f"font-weight {term.text} is outside 400 to 700",
+        )
+        return
+
+
+def _motion(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    if d.property not in LITERAL[codes.KIT_LITERAL_MOTION]:
+        return
+    rule = "a motion token for a duration, and var(--mb-ease) or none for an easing"
+    for item in _items(d.value):
+        for term in _resolved(item, own):
+            text = term.text.lower()
+            if term.token is not None:
+                bad = not (term.token.startswith("motion-") or term.token == "ease")
+            elif DURATION.fullmatch(text):
+                bad = not ZERO.fullmatch(text)
+            else:
+                bad = text in EASINGS or bool(EASING_FUNCTION.match(text))
+                bad = bad or (
+                    d.property.endswith("timing-function") and text not in KEYWORDS
+                )
+            if bad:
+                yield _Hit(
+                    d,
+                    codes.KIT_LITERAL_MOTION,
+                    term.text,
+                    rule,
+                    MOTION_TOKENS,
+                    f"{d.property} {term.text} is not a motion token",
+                )
+                return
+
+
+def _focus(found: list[Declaration]) -> list[_Hit]:
+    """outline: none or 0 where no :focus-visible rule of the same selector draws an
+    outline in its place."""
+    drawn = {
+        d.selector
+        for d in found
+        if d.property in ("outline", "outline-style", "outline-width")
+        and d.value.lower() not in DRAWS_NOTHING
+    }
+    hits = []
+    for d in found:
+        if d.property not in LITERAL[codes.KIT_LITERAL_FOCUS]:
+            continue
+        if d.value.lower() not in DRAWS_NOTHING:
+            continue
+        scripted = d.selector == SCRIPT or STYLE_ATTRIBUTE in d.selector
+        parts = [part.strip() for part in d.selector.split(",")]
+        missing = [
+            visible
+            for part in parts
+            if (visible := _visible(part)) not in drawn or scripted
+        ]
+        if missing:
+            where = "the element" if scripted else missing[0]
+            hits.append(
+                _Hit(
+                    d,
+                    codes.KIT_LITERAL_FOCUS,
+                    d.value,
+                    "an outline removed only where a :focus-visible rule draws one",
+                    f"{FOCUS_RING} on {where if scripted else missing[0]}",
+                    f"outline {d.value} leaves {where} with no focus ring",
+                )
+            )
+    return hits
+
+
+def _visible(selector: str) -> str:
+    """The selector with :focus or nothing replaced by :focus-visible."""
+    selector = selector.replace(":not(:focus-visible)", "")
+    if ":focus-visible" in selector:
+        return selector
+    if ":focus" in selector:
+        return selector.replace(":focus", ":focus-visible", 1)
+    return f"{selector}:focus-visible"
+
+
+def _roles(
+    value: str, own: Mapping[str, list[str]], seen: frozenset[str] = frozenset()
+) -> list[str]:
+    """The palette roles value names, through any own custom property set to one.
+    The content of a state layer, the role mixed in at a `--mb-state-` strength, is
+    left out: the layer is drawn on its ground, which is what the property sets."""
+    value = STATE_CONTENT.sub("", value)
+    roles = [role for role in ROLE_REFERENCE.findall(value) if role in ROLE_PROPERTIES]
+    for name in OWN_REFERENCE.findall(value):
+        if name in own and name not in seen:
+            for each in own[name]:
+                roles += _roles(each, own, seen | {name})
+    return roles
+
+
+def _family(name: str) -> str:
+    if name.startswith("background"):
+        return "background"
+    if name.startswith("border") and not name.endswith("radius"):
+        return "border"
+    if name.startswith("outline"):
+        return "outline"
+    return name
+
+
+def _role(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+    if d.property.startswith("--"):
+        return
+    family = _family(d.property)
+    for role in dict.fromkeys(_roles(d.value, own)):
+        allowed = ROLE_PROPERTIES[role]
+        if family in allowed:
+            continue
+        fix = FAMILY_ROLE.get(family)
+        yield _Hit(
+            d,
+            codes.KIT_ROLE_PROPERTY,
+            role,
+            f"{role} only in {', '.join(allowed)}",
+            f"var(--mb-{fix})" if fix else f"{role} only in {', '.join(allowed)}",
+            f"{d.property} uses {role}, a role for {', '.join(allowed)}",
+        )

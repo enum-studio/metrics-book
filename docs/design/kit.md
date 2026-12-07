@@ -34,6 +34,23 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   and a kit it refuses fails that block alone.
 - **`mb brand show --json`** returns `tokens`: every `--mb-` token with its
   value in each mode the project offers.
+- **The file checks** of K6 layer 1, in `apps/cli/src/metrics_book/kit/`:
+  `css.py` reads the declarations of a report or a `blocks/*.js`
+  (`<style>`, `style` attributes, style strings in script) and skips the
+  blocks `mb fmt` writes; `checks.py` finds `kit.literal.size`, `.space`,
+  `.radius`, `.shadow`, `.font`, `.weight`, `.focus`, `.motion` and
+  `kit.role.property`. Every finding is a warning. `mb kit check` runs
+  them alone over the whole project, and `mb check` runs them on the
+  changed reports and blocks. `kit/properties.json` is the one list of
+  properties each literal check reads; `apps/web/src/look_tokens.test.ts`
+  reads it too and holds the SPA to the codes under `spa` (radius, shadow
+  and font today), so a code joins the SPA's rule as the SPA moves onto
+  the kit.
+- **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
+  and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
+  lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
+  Harbor, Fjord and Graphite's `input` moved to pass
+  (`docs/design/palettes.md`).
 
 ## Where the values come from
 

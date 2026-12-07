@@ -177,6 +177,15 @@ values below as that method's reference validator.
 | Marks | `current`, `previous`, `plan` at least 3:1 on `surface` |
 | Categorical | `cat-1` to `cat-8`: OKLCH L within 0.43 to 0.77 (light) or 0.48 to 0.67 (dark); chroma at least 0.10; neighbouring slots at least 8 apart under protanopia and deuteranopia, and at least 15 apart in normal vision |
 | Sequential | `seq-1` to `seq-7` strictly ordered in OKLCH lightness, light to dark in light mode and dark to light in dark mode |
+| Inputs (warning) | `input` at least 3:1 on `surface` |
+| Body text (warning) | `ink` at least 7:1 on `surface` |
+| Dark grounds (warning) | in dark mode, `page`, `surface` and `surface-raised` each strictly lighter in OKLCH lightness than the one before |
+
+The three rules marked warning come from the design kit
+(`docs/specs/2026-12-07-design-kit.md`, Compatibility). `mb check` and
+`mb brand theme` report them with `severity: warning` and still pass; the
+next major version makes the input and dark grounds rules refusals, and `ink`
+at 7:1 stays a warning.
 
 Categorical slots may sit below 3:1 on the surface: every chart that uses
 them carries a legend, and a table or tooltip gives each value.
@@ -278,7 +287,7 @@ method's validated eight-hue order for breakdowns.
 | `ink-secondary` | `#3f444c` | `#c8cdd4` |
 | `ink-muted` | `#5f6670` | `#9aa1ab` |
 | `border` | `#15171a1a` | `#ffffff17` |
-| `input` | `#15171a33` | `#ffffff29` |
+| `input` | `#949595` | `#63676b` |
 | `accent` | `#256abf` | `#3987e5` |
 | `accent-ink` | `#ffffff` | `#0e1013` |
 | `accent-soft` | `#eaf2fc` | `#16263b` |
@@ -310,6 +319,7 @@ Fjord is Harbor with teal in place of blue. It differs only in these roles:
 | `surface-raised` | `#ffffff` | `#1c2221` |
 | `surface` | `#ffffff` | `#161b1a` |
 | `sunken` | `#ecf0ef` | `#212827` |
+| `input` | `#949595` | `#626867` |
 | `ink` | `#121615` | `#edf1f0` |
 | `ink-secondary` | `#3c4644` | `#c5cfcc` |
 | `ink-muted`, `chart-text` | `#5a6461` | `#97a3a0` |
@@ -336,6 +346,7 @@ in the editorial look of print. It differs only in these roles:
 | `surface` | `#ffffff` | `#191919` |
 | `surface-raised` | `#ffffff` | `#202020` |
 | `sunken` | `#efefee` | `#252525` |
+| `input` | `#949595` | `#666666` |
 | `ink` | `#141414` | `#f0f0ef` |
 | `ink-secondary` | `#404040` | `#cfcfcd` |
 | `ink-muted`, `chart-text` | `#616161` | `#a3a3a0` |
@@ -355,8 +366,14 @@ in the editorial look of print. It differs only in these roles:
 Both ramps keep Harbor's lightness steps (OKLCH L) and change only the hue,
 teal for Fjord and none for Graphite; dark mode lists the same steps from the
 dark end, with `accent-soft` as the first. All three palettes pass every rule
-as written above, so no value was moved. Where a value later fails a rule, the
-implementer moves it the smallest step that passes and records the change here.
+as written above. One value moved: `input` was a translucent line
+(`#15171a33` light, `#ffffff29` dark) at about 1.5:1 to 1.65:1 on the
+surface, below the kit's 3:1. It is now the nearest grey at each palette's
+own hue that reaches 3:1, the colour `mb check` suggests: `#949595` in light
+mode for all three (3.00:1), and in dark mode `#63676b` for Harbor (3.05:1),
+`#626867` for Fjord (3.06:1) and `#666666` for Graphite (3.06:1). Where a
+value later fails a rule, the implementer moves it the smallest step that
+passes and records the change here.
 
 ## The block in a report
 
