@@ -283,7 +283,10 @@ On a branch you run the light set: `mb check`, which covers the test files
 you changed, the test beside each changed file, the fast suite, and lint and
 types for the files you touched. Add tier 2 for the area you changed when it
 is a dbt model, an api route or a security test. Never start a full run on
-a branch: the full suite, tier 3, runs once, alone, at the merge to `main`.
+a branch: the full suite, tier 3, runs once, alone, in the merge queue on the
+test VM, before a pull request lands on `main`. `gh pr merge` now adds a pull
+request to the queue; it does not merge at once. The queue's `Full suite`
+status comes from the VM (`docs/decisions/merge_queue.md`).
 Agent evals and the full numeric warning sweep run at release
 (`MB_TEST_ROTATION=all`). Why it is split this way: [D8](docs/specs/2026-11-17-test-architecture.md#d8-prove-each-thing-where-it-can-change-martin-17-november-2026), [D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026)
 and [D11](docs/specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026).

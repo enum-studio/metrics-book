@@ -78,6 +78,59 @@ it("refuses a rail item or tooltip style it does not know", () => {
   }
 });
 
+it("applies a house style's rail, strip, sections, tiles and charts", () => {
+  const house = {
+    ...brand,
+    components: {
+      ...brand.components,
+      rail: { style: "dark", active: "pill", items: "large", logo_height: 14 },
+      kpi_tiles: { layout: "cards", change: "inline", label: "dotted" },
+      section_titles: {
+        numbered: true,
+        number_font: "display",
+        number_style: "italic",
+        number_colour: "previous",
+      },
+      strip: { style: "gradient" },
+      charts: { line: "bold", tooltip: "inverse" },
+      sign_in: { headline: "One.\nTwo." },
+    },
+  };
+  applyBrand(parseBrand(house));
+  expect(document.documentElement.dataset).toMatchObject({
+    // A pill fills the current row as the look's filled rail item does.
+    navItem: "filled",
+    railItems: "large",
+    strip: "gradient",
+    kpiChangeStyle: "inline",
+    kpiLabelStyle: "dotted",
+    sectionNumberFont: "display",
+    sectionNumberStyle: "italic",
+    sectionNumberColour: "previous",
+    chartLine: "bold",
+    chartTooltip: "inverse",
+  });
+});
+
+it("reads a brand.json without the house style keys at their defaults", () => {
+  applyBrand(parseBrand(brand));
+  expect(document.documentElement.dataset).toMatchObject({
+    railItems: "regular",
+    strip: "none",
+    kpiChangeStyle: "pill",
+    chartTooltip: "raised",
+  });
+});
+
+it("refuses a house style key it does not know the value of", () => {
+  expect(() =>
+    parseBrand({
+      ...brand,
+      components: { ...brand.components, strip: { style: "rainbow" } },
+    }),
+  ).toThrow("brand.json has invalid strip");
+});
+
 it("fixes a one-mode project even when the saved choice asks for the other", () => {
   applyBrand(parseBrand({ ...brand, modes: ["dark"] }));
   chooseTheme("light");

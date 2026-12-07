@@ -3,7 +3,8 @@ mb fmt writes into each report, and the palette.css the web app reads."""
 
 import re
 
-from metrics_book.palettes import ROLES, Palette
+from metrics_book.kit import block as kit
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
 
 START = "/* palette "
 END = "/* palette end */"
@@ -62,7 +63,7 @@ SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
 
-def _rules(palette: Palette, indent: str) -> list[str]:
+def _rules(palette: Palette, indent: str, roles: tuple[str, ...] = ROLES) -> list[str]:
     lines = []
     # A palette of one mode is the whole look, so it sets :root.
     only = next(iter(palette)) if len(palette) == 1 else None
@@ -70,7 +71,11 @@ def _rules(palette: Palette, indent: str) -> list[str]:
         if mode not in palette:
             continue
         lines.append(f"{indent}{':root' if only else selector} {{")
-        lines += (f"{indent}  --mb-{role}: {palette[mode][role]};" for role in ROLES)
+        lines += (
+            f"{indent}  --mb-{role}: {palette[mode][role]};"
+            for role in roles
+            if role in palette[mode]
+        )
         lines.append(f"{indent}}}")
     return lines
 
@@ -182,16 +187,29 @@ def _shadow(value: str) -> bool:
 
 
 def written(lines: list[str]) -> set[int]:
-    """The indexes of every line mb fmt writes into a report: its palette blocks, and
-    each look block made only of the kit's lines, so markers wrapped around the
-    report's own CSS hide nothing from the template lock."""
+    """The indexes of every line mb fmt writes into a report: its palette blocks,
+    each look block made only of the kit's lines, and each kit block a core wrote,
+    so markers wrapped around the report's own CSS hide nothing from the template
+    lock."""
     looks = [s for s in spans(lines, LOOK_START, LOOK_END) if look_shaped(lines, *s)]
-    blocks = spans(lines) + looks
+    blocks = spans(lines) + looks + kit_blocks(lines)
     return {n for first, last in blocks for n in range(first, last + 1)}
 
 
+def kit_blocks(lines: list[str]) -> list[tuple[int, int]]:
+    """The span of each kit block a core wrote that stands alone: one inside palette
+    or look markers is part of the report's own CSS there, never a block."""
+    outer = spans(lines) + spans(lines, LOOK_START, LOOK_END)
+    return [
+        (first, last)
+        for first, last in kit.spans(lines)
+        if kit.is_kit(lines, first, last)
+        and not any(start < first and last < end for start, end in outer)
+    ]
+
+
 def strip_block(text: str) -> str:
-    """text without the blocks mb fmt writes, its palette and look blocks: what the
+    """text without the blocks mb fmt writes, its palette, look and kit blocks: what the
     template lock hashes, so a project that changes its brand still matches."""
     lines = text.splitlines(keepends=True)
     inside = written(lines)
@@ -212,14 +230,21 @@ def block(name: str, palette: Palette) -> str:
 
 
 def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
-    """The same properties as palette.css, with no markers. offered are the modes the
-    project offers, every mode of palette unless given. Under light only, a palette
-    that also has dark (brand.look.drawn_modes: a dark rail) keeps those roles under
-    `.dark` for the rail, and nothing follows the system into dark."""
-    lines = _rules(palette, "")
+    """The same properties as palette.css, with no markers, and the gradient's
+    two ends, which only the app draws. offered are the modes the project offers,
+    every mode of palette unless given. Under light only, a palette that also has
+    dark (brand.look.drawn_modes: a dark rail or the sign-in brand panel) keeps
+    those roles, the gradient's included, under `.dark`, and nothing follows the
+    system into dark."""
+    roles = (*ROLES, *GRADIENT_ROLES)
+    lines = _rules(palette, "", roles)
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]
-    lines += (f"    --mb-{role}: {palette['dark'][role]};" for role in ROLES)
+    lines += (
+        f"    --mb-{role}: {palette['dark'][role]};"
+        for role in roles
+        if role in palette["dark"]
+    )
     lines += ["  }", "}"]
     return "\n".join(lines) + "\n"

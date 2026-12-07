@@ -364,18 +364,30 @@ components` gives each the same, with its markup.
 
 | Component | Class | Use for | Variants (look setting) | Do | Don't |
 |---|---|---|---|---|---|
-| Sheet | `mb-sheet` | the page's main area, one per view | page `inset` | put sections inside it | nest a sheet in a sheet |
+| Pane | `mb-pane` | the page's main area, one per view (M3's main pane; a sheet is a modal in both kits) | page `inset` | put sections inside it | nest a pane in a pane |
 | Card | `mb-card` | one chart, one table, one tile | radius `card`, shadow `card` | one subject per card, its title inside it | put a card inside a card |
 | Panel | `mb-panel` | a quiet area inside a card or a page, such as filters or a note | none | use the one grey (`sunken`), no border | give it a border or a second grey |
-| Glow | `mb-glow` | the one lead picture of a reading page | none | put one sheet or one figure on it | put data on it, or use two on a page |
-| KPI tile | `mb-kpi` | one metric: value, change, optional sparkline | `kpi_tiles` `joined` or `cards`; `change` (K8) | the value in the numbers face, the change beside it | colour the value |
-| Change | `mb-change` | a change against the comparison | radius `chip` | an arrow, a sign and the value, `better` or `worse` by the metric's direction | colour alone; colour a metric whose direction is `neutral` |
-| Trend | `mb-trend` | a metric over time | none | `current` solid, `previous` grey, `plan` dashed, one axis | a second axis; more than eight series |
-| Table | `mb-table` | rows of an entity or a breakdown | density | numbers right-aligned in tabular figures, a sticky `sunken` header, cards below 1024 | scroll sideways on a phone; colour a whole row |
+| Glow | `mb-glow` | the one lead picture of a reading page: the accent's soft tint fading into the surface | none | a label, the one hero figure, its change, then its trend | a second figure or a table on it, or two glows on a page |
+| KPI tile | `mb-kpi` in a `mb-kpi-row` | one metric: value, change, optional sparkline | `kpi_tiles` `joined` or `cards`; `change` (K8) | the value in the numbers face, the change beside it | colour the value |
+| Change | `mb-change` | a change against the comparison | radius `chip` | an arrow, a sign and the value; `data-outcome` `better` or `worse`, the metric's direction applied to the change's sign | colour alone; colour a metric whose direction is `neutral` |
+| Trend | `mb-trend` | a metric over time | none | `current` solid, `previous` grey, `plan` dashed, `gridline`, one axis; labels as HTML in `mb-trend-axis` | a second axis; more than eight series |
+| Table | `mb-table` | rows of an entity or a breakdown | density | numbers right-aligned in tabular figures, a `sunken` header, a divided list below 1024 | scroll sideways on a phone; colour a whole row |
 | Notice | `mb-notice` | one sentence about the data: not final, missing, late | none | `warning` text on `warning-soft`, with a word, not only an icon | use it for marketing or success messages |
-| Button | `mb-button`, `mb-button primary` | an action | radius `button` (K8) | one primary action per view, in `accent` | two primary buttons; a button styled as a link |
+| Button | `mb-button`, `mb-button primary`, `mb-button destructive` | an action | radius `button` (K8) | one primary action per view, in `accent`; `destructive` is the plain button in `worse` text (HIG's destructive role) | two primary buttons; a button styled as a link; a filled red button |
 | Segmented | `mb-segmented` | two to five views of the same thing | `segmented` `joined` or `pills` | short labels, one selected | use it to move between pages |
 | Section title | `mb-section-title` | a section's name | `section_titles` numbered | a claim or a question as the title | a label over a single card |
+
+The variant rule follows Material 3 and Apple's kits. A class says what an
+instance is (`mb-button`, `primary`, `destructive`). A `data-` attribute
+named as the look setting says how the project draws it (`data-layout`,
+`data-style`, `data-inset`, `data-numbered`); one that differs from the look
+is the warning `kit.variant.stale`. Native and ARIA attributes carry state
+(`disabled`, `aria-pressed`, `aria-current`, `aria-busy`). A part class
+carries its component's name (`mb-kpi-label`, `mb-trend-axis`), except the
+trend's `current`, `previous` and `plan`, which repeat the palette's roles,
+and `gridline`, Swift Charts' word. Text outside a component takes a text
+style, `.mb-type-display` to `.mb-type-label`: size, line height, weight and
+face from the tokens, as material-web's `md-typescale-*` classes.
 
 States belong to each component, not to the agent's work. An agent never
 draws its own.

@@ -12,11 +12,32 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 
+from metrics_book.brand import Settings
 from metrics_book.checks.findings import render_finding
-from metrics_book.kit import is_kit_input
 from metrics_book.kit.checks import check_file
+from metrics_book.kit.files import is_kit_input
+from metrics_book.palettes.reports import project_of
+from metrics_book.project import STACK_FILE, ProjectError, load_project
+
+
+@cache
+def _brand(root: Path) -> Settings | None:
+    """The brand settings of the project at root, or None for a template or a
+    project that cannot be read: its own check says why."""
+    if not (root / STACK_FILE).is_file():
+        return None
+    try:
+        return load_project(root).stack.brand
+    except ProjectError:
+        return None
+
+
+def _settings(path: Path) -> Settings | None:
+    root = project_of(path)
+    return None if root is None else _brand(root.resolve())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -30,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         finding
         for path in dict.fromkeys(arguments.paths)
         if path.is_file() and is_kit_input(path)
-        for finding in check_file(path, str(path))
+        for finding in check_file(path, str(path), _settings(path))
     ]
     for finding in findings:
         print(

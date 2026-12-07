@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import testkit
 
+from metrics_book import __version__
 from metrics_book.dev.identity import derive_dev_identity
 from metrics_book.dev.images import core_build_commands, core_images
 from metrics_book.dev.workspace import Workspace, locate
@@ -84,7 +85,7 @@ def test_release_manifest_survives_a_wheel_built_from_the_sdist(
     if from_sdist:
         for arguments in (
             ["--package", "metrics-book", "--sdist"],
-            [str(tmp_path / "metrics_book-0.1.0.tar.gz"), "--wheel"],
+            [str(tmp_path / f"metrics_book-{__version__}.tar.gz"), "--wheel"],
         ):
             result = subprocess.run(
                 ["uv", "build", *arguments, "--out-dir", str(tmp_path)],
@@ -93,7 +94,7 @@ def test_release_manifest_survives_a_wheel_built_from_the_sdist(
                 capture_output=True,
             )
             assert result.returncode == 0, result.stderr.decode()
-        wheel_path = tmp_path / "metrics_book-0.1.0-py3-none-any.whl"
+        wheel_path = tmp_path / f"metrics_book-{__version__}-py3-none-any.whl"
     else:
         wheel_path = testkit.wheel().wheel
     with zipfile.ZipFile(wheel_path) as wheel:
@@ -116,9 +117,8 @@ print(core_images(Workspace(project, None)).jobs)
     result = subprocess.run(
         [sys.executable, "-I", "-c", script], check=True, capture_output=True, text=True
     )
-    assert (
-        result.stdout.strip() == "ghcr.io/enum-studio/metrics-book-jobs-bigquery:0.1.0"
-    )
+    image = f"ghcr.io/enum-studio/metrics-book-jobs-bigquery:{__version__}"
+    assert result.stdout.strip() == image
 
 
 def test_cloud_dependencies_are_optional_and_pinned(repo_root: Path) -> None:

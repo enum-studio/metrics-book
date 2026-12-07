@@ -111,6 +111,9 @@ def test_the_defaults_are_the_apps_round_corners() -> None:
         "card": int(corners["radius-card"].removesuffix("px")),
         "chip": "pill",
         "nav_item": int(corners["radius-control"].removesuffix("px")),
+        # A button and a field keep the control's corners until the look sets them.
+        "button": int(corners["radius-control"].removesuffix("px")),
+        "field": int(corners["radius-control"].removesuffix("px")),
     }
     resolved = kit.tokens({})["light"]
     assert (resolved["radius-control"], resolved["radius-card"]) == ("10px", "14px")
@@ -155,6 +158,35 @@ def test_the_projects_settings_reach_the_tokens() -> None:
         "uppercase",
         "0.1em",
     )
+
+
+def test_a_button_radius_and_a_serif_fallback_the_look_sets_reach_the_tokens() -> None:
+    resolved = kit.tokens(
+        {
+            "radius": {"control": 3, "button": "pill"},
+            "fonts": {
+                "display": {
+                    "family": "Acme Serif",
+                    "files": "brand/fonts/acme-serif-*.woff2",
+                    "fallback": "serif",
+                }
+            },
+        }
+    )["light"]
+
+    assert (resolved["radius-control"], resolved["radius-button"]) == ("3px", "9999px")
+    assert resolved["font-display"] == '"Acme Serif", ui-serif, Georgia, serif'
+
+
+def test_every_card_shadow_the_look_offers_has_a_kit_and_a_preview_shadow() -> None:
+    from metrics_book.brand import look, preview
+
+    for mode in kit.MODES:
+        assert tuple(kit.SHADOWS[mode]) == look.SHADOWS
+    assert tuple(preview.SHADOWS) == look.SHADOWS
+    # The kit's tinted shadow holds no palette reference, so a report's look block
+    # and a custom block's frame can carry it.
+    assert "var(" not in kit.SHADOWS["light"]["tinted"]
 
 
 def test_a_report_draws_the_projects_own_font_files_in_the_font_pin() -> None:

@@ -1,5 +1,5 @@
 import { html } from "hono/html";
-import type { Brand } from "./load.js";
+import type { Brand, SignIn } from "./load.js";
 import { ACCESS_STYLESHEET, BRAND_PREFIX } from "./paths.js";
 
 /** The project's look (radii, fonts: mb build's look.css), read after access.css so it wins. */
@@ -7,16 +7,22 @@ export const LOOK_STYLESHEET = "look.css";
 
 /**
  * The api's own pages load nothing but the brand's files, which is how they
- * show the mark, the favicons and the project's look: images from this site's
- * /brand/ and nowhere else, the three stylesheets by their exact names, and
- * the fonts mb build checked from /brand/fonts/, as the report frame loads
- * them (spa/report-frame.ts). No inline style passes. Sent after the api's
- * policy (security-headers.ts), so it can only tighten it. baseUrl is
+ * show the mark, the favicons, the sign-in photo and the project's look:
+ * images from this site's /brand/ and nowhere else, the three stylesheets by
+ * their exact names, and the fonts mb build checked from /brand/fonts/, as the
+ * report frame loads them (spa/report-frame.ts). A brand with a sign-in video
+ * adds media from /brand/ and nothing wider; without one, no media loads. No
+ * inline style and no script passes. Sent after the api's policy
+ * (security-headers.ts), so it can only tighten it. baseUrl is
  * PUBLIC_BASE_URL.
  */
-export function pageContentSecurityPolicy(baseUrl: URL): string {
+export function pageContentSecurityPolicy(
+  baseUrl: URL,
+  { video = false }: { video?: boolean } = {},
+): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
-  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}; frame-ancestors 'none'`;
+  const media = video ? `; media-src ${folder}` : "";
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}${media}; frame-ancestors 'none'`;
 }
 
 const ICONS = [
@@ -42,10 +48,18 @@ export type Branding = {
   support: string;
   mark: string | null;
   markDark: string | null;
+  /** The sign-in corner's logo, in place of mark and name: the light one, or the dark one under dark only. */
+  logo: string | null;
+  /** The corner's logo under a dark system setting, when the brand offers both modes. */
+  logoDark: string | null;
+  /** The logo the sign-in page's dark brand panel shows, or null. */
+  logoOnDark: string | null;
+  signIn: SignIn;
+  strip: boolean;
   /**
    * The body's class: "dark" lets the page follow a dark system setting
    * (access-css.ts); "" keeps a light only brand light, its palette's `.dark`
-   * being a dark rail's alone.
+   * being a dark rail's and the brand panel's alone.
    */
   bodyClass: "dark" | "";
   icons: readonly (typeof ICONS)[number][];
@@ -56,8 +70,10 @@ export type Branding = {
   stylesheets: readonly string[];
   /** Absolute, under PUBLIC_BASE_URL: a crawler reads it from another site. */
   socialImage: string | null;
-  /** The policy the pages are sent with. */
+  /** The policy consent and device pages are sent with: no media. */
   contentSecurityPolicy: string;
+  /** The sign-in page's policy: the same, plus /brand/ media when a video is set. */
+  signInContentSecurityPolicy: string;
 };
 
 /** What a page shows of the brand, made once at start; baseUrl is PUBLIC_BASE_URL. */
@@ -71,8 +87,22 @@ export const pageBrand = (brand: Brand, baseUrl: URL): Branding => ({
       ? (brand.markDark ?? brand.mark)
       : brand.mark,
   markDark: brand.modes.length === 1 ? null : brand.markDark,
+  logo:
+    brand.modes.length === 1 && brand.modes[0] === "dark"
+      ? (brand.logoOnDark ?? brand.logo)
+      : brand.logo,
+  logoDark:
+    brand.modes.length === 1 || brand.logoOnDark === brand.logo
+      ? null
+      : brand.logoOnDark,
+  logoOnDark: brand.logoOnDark,
+  signIn: brand.signIn,
+  strip: brand.strip,
   bodyClass: brand.modes.includes("dark") ? "dark" : "",
   contentSecurityPolicy: pageContentSecurityPolicy(baseUrl),
+  signInContentSecurityPolicy: pageContentSecurityPolicy(baseUrl, {
+    video: brand.signIn.video !== null,
+  }),
   icons: ICONS.filter(({ file }) => brand.files.has(file)),
   stylesheets: [
     ...(brand.files.has("palette.css") ? ["palette.css"] : []),
@@ -127,6 +157,30 @@ export function brandMark(brand: Branding) {
           srcset="${brand.markDark}"
         />
         ${mark}
+      </picture>`;
+}
+
+/**
+ * The logo as the sign-in corner draws it, the dark one under a dark colour
+ * scheme only when the brand offers both modes. It carries the brand's name,
+ * so its alt is the name. Only its height is reserved, as its width follows
+ * the file.
+ */
+export function brandLogo(brand: Branding) {
+  if (brand.logo === null) return "";
+  const logo = html`<img
+    src="${brand.logo}"
+    alt="${brand.name}"
+    height="24"
+  />`;
+  return brand.logoDark === null
+    ? logo
+    : html`<picture>
+        <source
+          media="(prefers-color-scheme: dark)"
+          srcset="${brand.logoDark}"
+        />
+        ${logo}
       </picture>`;
 }
 

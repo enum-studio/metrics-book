@@ -34,18 +34,41 @@ LOOK: dict[str, object] = {
         "numbers": "text",
         "labels": {"font": "text", "case": "none", "tracking": 0},
     },
-    "radius": {"control": 10, "card": 14, "chip": "pill", "nav_item": 10},
+    # A button and a field take the control's corners until the look sets their own.
+    "radius": {
+        "control": 10,
+        "card": 14,
+        "chip": "pill",
+        "nav_item": 10,
+        "button": 10,
+        "field": 10,
+    },
     "shadow": {"card": "none"},
     "density": "comfortable",
     "material": "solid",
     "components": {
-        "rail": {"style": "light"},
+        "rail": {
+            "style": "light",
+            "active": "tint",
+            "items": "regular",
+            "logo_height": 24,
+        },
         "page": {"inset": "normal"},
-        "kpi_tiles": {"layout": "cards"},
+        "kpi_tiles": {"layout": "cards", "change": "pill", "label": "plain"},
         "segmented": {"style": "joined"},
         "nav_item": {"style": "soft"},
         "tooltip": {"style": "raised"},
-        "section_titles": {"numbered": False},
+        "section_titles": {
+            "numbered": False,
+            "number_font": "numbers",
+            "number_style": "normal",
+            "number_colour": "muted",
+        },
+        "strip": {"style": "none"},
+        "charts": {"line": "regular", "tooltip": "raised"},
+        # eyebrow, headline and line have no default: a project that sets none
+        # of them keeps the core's picture beside the sign-in column.
+        "sign_in": {},
     },
 }
 # What `brand:` of a stack.yml holds once read: text for the flat keys, and lists

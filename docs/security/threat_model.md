@@ -1174,7 +1174,8 @@ file and grants no read or write operation.
   the fonts are public. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
-  `look.css` contains only generated root token values and font-face rules.
+  `look.css` contains only generated token values (on `:root`, and a tinted
+  card's dark shadow) and font-face rules.
   The build rechecks settings and quoted font families at the CSS writer,
   so project CSS cannot enter this path. The report frame's font-src adds
   only the configured public origin's `/brand/fonts/` path; the SPA already
@@ -1194,7 +1195,8 @@ file and grants no read or write operation.
   slash, a different case and a file planted next to the real ones are 404 or 401. A literal `..` is resolved by the URL parser before routing, so
   `/brand/x/../mark.svg` is the request `/brand/mark.svg` and returns that
   file; a dot segment can only name another path, never reach a file. A link,
-  a folder, a file over 1 MiB or a `brand.json` that names a file the folder
+  a folder, a file over 1 MiB (4 MiB for the sign-in video), a sign-in photo
+  or video whose first bytes are not the kind its name says, or a `brand.json` that names a file the folder
   lacks stops the start. Every brand response carries
   `Content-Security-Policy: default-src 'none'; sandbox` after the api's own
   (which has no `style-src`, so no inline style is let in by either),
@@ -1208,7 +1210,7 @@ file and grants no read or write operation.
   `mb build` refuse anything else, and the api refuses to start on it), and
   carry an `og:image` address that is absolute under `PUBLIC_BASE_URL`, while
   their favicon links are relative to this site. Their policy gains `img-src
-<PUBLIC_BASE_URL origin>/brand/` to show the mark, which is images from the
+<PUBLIC_BASE_URL origin>/brand/` to show the mark and the sign-in photo, which is images from the
   brand's own folder and no other path, `style-src` naming exactly
   `<PUBLIC_BASE_URL origin>/brand/access.css`,
   `<PUBLIC_BASE_URL origin>/brand/palette.css` and
@@ -1224,19 +1226,80 @@ file and grants no read or write operation.
   (`apps/cli/tests/dev/brand_image_security_test.py`), so a commit changes
   colours and nothing else in it. `look.css` reaches these pages under the same
   rule: `mb build` writes it, last, from checked settings, a file planted at
-  `brand/look.css` is ignored, and it holds only root token values and
+  `brand/look.css` is ignored, and it holds only generated token values and
   `@font-face` rules whose sources are checked font names under
-  `/brand/fonts/`. It has no selector but `:root`, so it can change corners, the card
-  shadow, the text and display fonts and the glass tokens (fixed values and an
-  opacity step computed from the checked palette, `brand/material.py`), and
-  cannot hide or move anything. The
+  `/brand/fonts/`. One token is the sign-in photo's focal point,
+  `--sign-in-position`, which the panel's `object-position` reads: it is
+  written only from `components.sign_in.position` after `mb check` has
+  accepted a keyword (`center`, `top`, `bottom`, `left`, `right`) or two whole
+  percentages from 0 to 100, and then as the canonical `N% N%` pair
+  (`apps/cli/src/metrics_book/brand/media.py`, `position_of`), never as the
+  project's own text, so no other CSS can ride in it. Its selectors are `:root`, and, for `shadow.card: tinted`,
+  `.dark` and `:root:not([data-theme])` inside a `prefers-color-scheme: dark`
+  rule, which set `--shadow-card` to a fixed value. So it can change corners,
+  the card shadow, the logo height, the text and display fonts and the glass tokens (fixed
+  values and an opacity step computed from the checked palette,
+  `brand/material.py`), and cannot hide or move anything. The
   redirect address, client ID and checked host are drawn in the system
   monospace, written as a literal in `access.css` rather than a token, so no
   project font draws them. A project font can draw the client's self-declared
   name and the page text; only the project that bakes the image chooses it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
-  on measured pairs. Chromium measures text, input values, placeholders and
+  on measured pairs, with two exceptions on the sign-in page's brand panel,
+  drawn in the picture's place when a brand sets `components.sign_in` text. Its eyebrow is the dark `accent`
+  on the dark `surface`, a pair only `mb check` measures when a brand sets an
+  eyebrow (`apps/cli/src/metrics_book/brand/check.py`); the api does not
+  measure it at start. Its headline and line sit on the dark `surface` under
+  the `gradient-start` and `gradient-end` glows, which no rule measures: the
+  glows are decoration drawn at half opacity, and a palette whose gradient
+  roles wash out that text passes every check. A brand's sign-in photo
+  (`components.sign_in.image`) replaces the glows: the text sits at the
+  panel's foot on the overlay's darkest stop, the dark `surface` at 85%, and
+  `mb check` measures each text on that stop over a white and a black pixel,
+  whichever is worse (eyebrow and line 4.5:1, the 52 px headline 3:1). The
+  photo itself is not measured, and the overlay is drawn by `access.css` from
+  the `surface` role with opacity and masks, so no project CSS draws it. The
+  photo and video are the project's own files, reviewed in git, which `mb
+  check` and `mb build` know by their first bytes and headers only (JPEG,
+  PNG or WebP within 1 MiB and 1200 x 800 to 4096 px; an MP4 of H.264 with
+  no sound within 4 MiB and 30 s) and never decode; the browser decodes them,
+  as it does the logo. They are served to anyone exactly as committed, and mb
+  strips nothing, so a file whose metadata gives a place is refused as
+  `brand.media_metadata`. In a photo: EXIF GPS latitude or longitude (the GPS
+  IFD's tags 2 and 4) and XMP GPS keys in the header chunks (a JPEG's APP1, a
+  PNG's `eXIf` and uncompressed text, a WebP's `EXIF` and `XMP `). In an MP4:
+  `©xyz`, `loci`, Apple location keys or XMP GPS keys in `moov`, a track's
+  `udta`, `meta` and `ilst` (where exiftool writes ItemList:GPSCoordinates),
+  or a top-level `meta`, `keys`, `XMP_` or `uuid` box; and any track whose
+  handler is not video, sound or timecode (a subtitle, `meta`, `gpmd` or
+  `camm` track, where a drone or action camera writes its GPS). It fails
+  closed: a metadata block that does not parse (an unknown EXIF byte order,
+  an IFD that runs past its block, an APP1 that starts `Exif` without its two
+  NULs, boxes that do not fit) and boxes nested more than 8 deep are refused
+  too, with the same code. The search uses `find` over the file's bytes
+  with bounds and a depth cap, so a hostile nesting costs neither stack nor
+  memory. It is a guard against an honest slip, not a scrubber: other
+  metadata (a camera model, a capture time, an encoder tag) and anything in
+  the image or video data itself are served as they are. Residual sources
+  that are not checked: a compressed PNG text chunk, IPTC place names, bytes
+  after a JPEG's EOI (an MPF or motion-photo trailer), EXIF's `GPSDest*` tags
+  alone (only latitude and longitude of the position are read), and MP4 `free`
+  boxes. Each is served at one fixed path with its name's type,
+  `nosniff` and the sandbox policy, the video in byte ranges. The sign-in
+  page's policy gains `media-src <PUBLIC_BASE_URL origin>/brand/` only when the
+  brand has a video, and nothing else: no `script-src`, so the pause control
+  is a checkbox styled as a button that hides the moving video and shows the
+  still (WCAG 2.2.2's "hide"), by keyboard too, for the page's life. Hiding is
+  not pausing: the browser may keep decoding a hidden video, which costs power
+  and no privacy. The video's `<source>` carries
+  `media="(min-width: 1024px) and (prefers-reduced-motion: no-preference)"`,
+  so below 1024 px and under reduced motion no video is asked for, which
+  Chromium proves (`apps/api/src/brand/access-css_security_test.ts`). A
+  browser that ignores `media` on a video source (Chrome and Firefox before
+  120) fetches and plays it there, hidden by CSS; the photo is fetched below
+  1024 px in every browser. The panel's one control is that checkbox; it
+  posts nothing and sits outside every form. Chromium measures text, input values, placeholders and
   provider buttons at 4.5:1 or better, under the pointer too, with two palettes
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium
@@ -7036,6 +7099,58 @@ The operator controls this launch material, including the Compose override;
 it is outside the project's governed files. Provisioning does not create the
 env provider's restore age identity; a follow-up owns that gap. The
 operator supplies it privately as `docs/operations/public-demo.md` describes.
+
+#### The test VM and the merge queue, 7 December 2026
+
+Crossing: GitHub's merge queue to the test VM, which also serves the public
+demo (`docs/decisions/merge_queue.md`).
+
+`stack/dev/merge-queue.sh` runs `test-vm.sh full <sha>` for queue commits. The
+test container is privileged and the checkouts are mounted read-write in it, so
+a queue commit runs as root-equivalent code on the VM. It can read the
+checkouts, the source repository and the Docker daemon, and it can rewrite the
+poller script and reach the demo's host. The service user can use Docker's
+socket, which is root-equivalent. The unit (`stack/dev/merge-queue.service`:
+`ProtectSystem=strict`, private `/tmp`, write access to the state folder, the
+source repository and the checkouts only) limits accidents, such as a script
+writing elsewhere. It does not contain a hostile queue commit or a compromised
+poller, which can start a privileged container. The state folder sits in the service user's home, outside the
+mounted checkouts. The poller script does not: a queue commit can rewrite it.
+
+Who may cause a run: only a repository writer. Writers can queue a fork's
+pull request, and the poller refuses it in two ways. A fork's head never gets
+`Full suite`: the pass-through goes only to heads with
+`isCrossRepository` false, and never to a commit under a
+`gh-readonly-queue` ref, a live entry's head commit or a finished commit, read
+in that order in the same cycle. Without that, anyone could open a fork pull
+request from a public queue commit and set `Full suite` on it. So a fork pull
+request cannot enter the queue. If a fork's entry is live anyway, the poller
+posts one `failure` on it and runs nothing that cycle, because a group queued
+behind it contains its code; GitHub rebuilds those groups when it leaves.
+Writers are trusted. A ref of the queue's shape can be pushed by any writer,
+so the poller trusts no ref: it asks GitHub's GraphQL API for the live queue
+entries, in queue order, and runs a commit only when it is an entry's head
+commit. A fork's entry is never fetched. An API error, a missing queue or an
+unexpected answer runs nothing. Open pull request heads only get a
+pass-through status, and nothing runs.
+
+The app key: the poller authenticates as a GitHub App that only the VM holds,
+installed on this repository with Commit statuses read and write, Pull requests
+read, Merge queues read and Metadata read. The required check `Full suite` is
+pinned to that app, so a workflow, a pull request or another token cannot post
+it. No workflow has a job or step named `Full suite` or `statuses: write`
+(`apps/cli/tests/release/test_ci_workflows.py`). The key is a file with mode
+600 in the service user's home; the script refuses a missing file, a symlink,
+a file another user owns, one group or others can read, and a folder for it
+that another user owns or group or others can write, and repeats those checks
+before each signing. The key, the JWT
+and the installation token are never in argv, logs or descriptions; headers and
+the signing input go over stdin. A queue commit can read the key, because it
+runs as root-equivalent code. The key can set statuses on this repository, so
+a stolen key could pass `Full suite` for a bad commit: rotate it in the app's
+settings and restart the service.
+
+Tests: `apps/cli/tests/dev/merge_queue_security_test.py`.
 
 ### B11: an anonymous flood and the demo server
 

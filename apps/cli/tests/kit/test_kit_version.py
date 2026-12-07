@@ -1,0 +1,58 @@
+"""The kit's version moves with kit.css (design kit, K2): a report's kit block is
+recognised by its exact text, so a kit.css that changes under the same version
+would leave older reports' blocks unrecognised, and a new version whose old text
+is not in EARLIER would turn every existing report's block into CSS of its own."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from metrics_book.checks import registry
+from metrics_book.kit import block as kit
+
+ROOT = Path(__file__).resolve().parents[4]
+# The sha256 of the kit block's lines between its markers (block._digest of
+# block._body), for every kit version the core has carried. Add a line when the
+# version changes and never change an earlier one; the entry of a version no release
+# carried yet may change with kit.css.
+SHIPPED = {
+    "0.1.0": "a8ddb5a1918286e05dbf952b92f2e6d711526cddf69e0622d6b4cd4bed33e084",
+}
+BUMP = (
+    "kit.css changed: raise version in packages/kit/components.yml and "
+    "packages/kit/package.json, put the old version's digest in EARLIER in "
+    "apps/cli/src/metrics_book/kit/block.py, and add the new one to SHIPPED here"
+)
+
+
+def current() -> str:
+    return kit._digest(kit._body(kit.css()))
+
+
+def test_kit_css_changes_only_with_its_version() -> None:
+    assert kit.version() in SHIPPED, BUMP
+    assert SHIPPED[kit.version()] == current(), BUMP
+    package = json.loads((ROOT / "packages/kit/package.json").read_text())
+    assert package["version"] == kit.version()
+
+
+def test_every_earlier_versions_block_is_in_earlier() -> None:
+    earlier = {sha for version, sha in SHIPPED.items() if version != kit.version()}
+    assert earlier <= kit.EARLIER, BUMP
+    assert current() not in kit.EARLIER
+
+
+def test_a_change_to_the_kit_reruns_the_asset_copy_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry.load_checks()
+    [check] = [c for c in registry._checks if c.name == "python_package_assets"]
+    monkeypatch.chdir(ROOT)
+    for path in (
+        "packages/kit/kit.css",
+        "packages/kit/components.yml",
+        "apps/cli/src/metrics_book/assets/kit/kit.css",
+        "apps/cli/src/metrics_book/assets/kit/components.yml",
+    ):
+        assert check.applies_to(Path(path)), path

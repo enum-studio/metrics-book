@@ -19,8 +19,9 @@ one per role, prefixed `--mb-`. It has two outputs:
   With both modes, light is on `:root`, dark on `.dark`, and dark again under
   `prefers-color-scheme: dark` until a person chooses. With one mode, that
   mode is on `:root` and nothing follows the system. A dark rail under light
-  only keeps its dark colours: the palette's dark roles stay on `.dark`, which
-  only the rail carries, and the palette rules check them as an offered mode's.
+  only keeps its dark colours, and so does the sign-in page's brand panel: the
+  palette's dark roles stay on `.dark`, which only the rail and the panel carry,
+  and the palette rules check them as an offered mode's.
   The report block below is unchanged by it: reports offer the project's
   modes alone.
   The SPA arrives in Phase 8; it uses these roles and adds none without adding
@@ -164,6 +165,20 @@ mixed over `surface` before its contrast is measured.
 | `better`, `better-soft` | a change that went the good way: text, and its badge background |
 | `worse`, `worse-soft` | a change that went the bad way |
 | `warning`, `warning-soft` | a notice, such as figures that are not final yet |
+
+Two more roles are optional, and only the app draws them:
+
+| Role | Used for |
+|---|---|
+| `gradient-start`, `gradient-end` | the two ends of the brand gradient: the strip across the top (`components.strip`) and the glows of the sign-in page's brand panel. Each defaults to the mode's `accent`, so a palette that names neither draws a flat accent |
+
+They are decoration and no rule measures them. Only the sign-in page's brand
+panel sets text over them: its headline and line sit on the dark `surface`
+under the glows, and that text is not measured over the glows. `mb brand
+theme` derives neither and keeps the ones the project's palette names when it
+writes the file again.
+`palette.css` carries them; a report's palette block leaves them out, so adding
+them changes no report.
 
 `better` and `worse` always come with an arrow and a sign, never colour alone.
 A metric whose direction is `neutral` (docs/design/ecommerce_template.md) gets

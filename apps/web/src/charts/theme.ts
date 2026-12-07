@@ -12,6 +12,7 @@ const ROLE_NAMES = [
   "better",
   "worse",
   "surface-raised",
+  "surface",
   "ink",
   "border",
 ] as const;
@@ -23,9 +24,17 @@ export type ChartTheme = {
   categorical: readonly string[];
   /** The look's tooltip style, raised or inverse, as the page shows it now. */
   tooltip: TooltipLook;
+  /** The current and comparison lines' widths in px, from the brand's charts.line. */
+  lines: { current: number; previous: number };
   /** The ECharts theme object for echarts.init, built from the roles above. */
   echarts: Record<string, unknown>;
 };
+
+/** The line widths of each charts.line setting (brand.ts sets data-chart-line). */
+const LINE_WIDTHS = {
+  regular: { current: 2, previous: 1 },
+  bold: { current: 2.5, previous: 1.5 },
+} as const;
 
 /**
  * The palette's roles as the page shows them now, read from the custom
@@ -48,14 +57,23 @@ export function readChartTheme(
   const categorical = Array.from({ length: 8 }, (_, index) =>
     read(`mb-cat-${String(index + 1)}`),
   );
+  const radius = (name: string) =>
+    Number.parseFloat(style.getPropertyValue(name)) || 0;
+  const bold = root.getAttribute("data-chart-line") === "bold";
   // look.css sets the tooltip's two tokens; one written before they existed draws raised.
   const optional = (name: string, fallback: string): string =>
     style.getPropertyValue(`--${name}`).trim() || fallback;
-  const inverse = root.getAttribute("data-tooltip") === "inverse";
-  const ground = optional("mb-tooltip-ground", roles["surface-raised"]);
+  // The brand's charts.tooltip turns a chart's tooltip around whatever the look's
+  // tooltip.style is: the palette's ink on its surface, a pair it holds to 4.5:1.
+  const chartInverse = root.getAttribute("data-chart-tooltip") === "inverse";
+  const inverse =
+    chartInverse || root.getAttribute("data-tooltip") === "inverse";
+  const ground = chartInverse
+    ? roles.ink
+    : optional("mb-tooltip-ground", roles["surface-raised"]);
   const tooltip: TooltipLook = {
     ground,
-    ink: optional("mb-tooltip-ink", roles.ink),
+    ink: chartInverse ? roles.surface : optional("mb-tooltip-ink", roles.ink),
     // An inverse tooltip is its own edge; a raised one has the hairline.
     border: inverse ? ground : roles.border,
   };
@@ -69,12 +87,20 @@ export function readChartTheme(
     roles,
     categorical,
     tooltip,
+    lines: LINE_WIDTHS[bold ? "bold" : "regular"],
     echarts: {
       color: categorical,
       backgroundColor: "transparent",
       textStyle: { color: roles["chart-text"], fontFamily: read("font-text") },
       legend: { textStyle: { color: roles["chart-text"] } },
-      tooltip: { renderMode: "richText", ...tooltipColours(tooltip) },
+      tooltip: {
+        renderMode: "richText",
+        ...tooltipColours(tooltip),
+        // charts.tooltip's inverse tooltip has the control's round corners.
+        ...(chartInverse
+          ? { borderRadius: radius("--radius-control"), padding: [8, 12] }
+          : {}),
+      },
       categoryAxis: axis,
       valueAxis: axis,
       timeAxis: axis,

@@ -1,22 +1,38 @@
 # Design kit: the tokens every report is written in
 
-Write every size, space, corner, shadow, face and colour as a `--mb-` token,
-never as a literal. The project's values sit in two blocks `mb fmt` writes
-into each report: the palette block (colours) and the look block (the rest).
+Build what people see from the kit's components first
+(`mb help components`), and write every size, space, corner, shadow, face
+and colour of your own CSS as a `--mb-` token, never as a literal. The project's values
+sit in two blocks `mb fmt` writes into each report: the palette block
+(colours) and the look block (the rest). After them `mb fmt` writes the kit
+block, the core's `kit.css`: the components, drawn only in those tokens.
 Change the brand to change a value, never a block (`mb help brand`).
-Custom blocks (`blocks/*.js`) get the same tokens: the host writes them into
-the block's frame, with `.dark` on its root in dark mode. A face from the
-project's own font files is drawn in the `font` pin there too.
+Custom blocks (`blocks/*.js`) get the same tokens, but not the components
+yet: the host writes the tokens into the block's frame, with `.dark` on its
+root in dark mode. A face from the project's own font files is drawn in the
+`font` pin there too.
 
 ```bash
-mb brand show --json   # tokens: every --mb- token and its value, per mode
-mb fmt                 # writes the palette, font and look blocks into reports
-mb kit check --json    # every literal and misused colour, with the token to use
-mb check               # runs the same checks; a stale look block is a warning
+mb help components         # the twelve components, their variants and markup
+mb kit components --json   # the same, with the variant this project chose
+mb brand show --json       # tokens: every --mb- token and its value, per mode
+mb fmt                     # writes the palette, font, look and kit blocks
+mb kit check --json        # every literal and misused colour, with the token to use
+mb check                   # runs the same checks; a stale look or kit block is a warning
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
 Read the PNGs before you call a look done.
+
+## The kit block
+
+`mb fmt` writes it after the look block, between `/* kit <version>: ... */`
+and `/* kit end */`, and replaces it when the core's kit changes. A missing,
+doubled or stale kit block is a warning (`kit.block.missing`,
+`kit.block.duplicate`, `kit.block.stale`) that `mb fmt` fixes; it never fails
+a check. Only the core's exact block counts as one: anything else between
+kit markers is the report's own CSS and is checked as such. The template
+lock leaves all three blocks out.
 
 ## The tokens
 
@@ -91,8 +107,12 @@ headline, and HIG's headline is body-sized bold. A KPI value is
 | M3 filled button; HIG prominent, primary role | `mb-button primary` |
 | M3 outlined button; SwiftUI `.bordered` | `mb-button` |
 | HIG destructive role | `mb-button destructive` |
-| M3 main pane (not a sheet, which is a modal in both kits) | `--mb-radius-pane`, `--mb-shadow-pane` |
+| M3 main pane (not a sheet, which is a modal in both kits) | `mb-pane`, with `--mb-radius-pane` and `--mb-shadow-pane` |
 | M3 connected button group, segmented button; HIG segmented control | `mb-segmented` |
+| M3 outlined cards in a row; SwiftUI `LazyVGrid` of `GroupBox`es | `mb-kpi-row` of `mb-kpi` tiles |
+| material-web `md-typescale-*` classes; SwiftUI `.font(.title)` text styles (size, leading and weight) | `.mb-type-display`, `-title`, `-heading`, `-body`, `-ui`, `-meta`, `-label` |
+| Swift Charts `AxisGridLine`, axis value labels | `.gridline` in `mb-trend`, labels in `mb-trend-axis` |
+| M3 and HIG selected or pressed state; HIG `isEnabled` | `aria-pressed`, `aria-current`, `disabled`: state is never a class |
 | M3 elevation level | `--mb-shadow-card` |
 | M3 corner-full; SwiftUI Capsule | `--mb-radius-pill` |
 | SwiftUI Circle | `--mb-radius-circle` |
@@ -143,12 +163,20 @@ now; the next major version makes them refusals. Fix them anyway.
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as
-`calc(-1 * var(--mb-space-2))`. A weight of `normal` or `bold` passes, and
-so does an easing left out. Your own custom property carries what it is
+`calc(-1 * var(--mb-space-2))`. Inside `calc()`, a token multiplied by a
+quarter step (0.25, 0.5, 0.75) or by 2 to 5, or divided by 2 or 4, passes, such as
+`calc(var(--mb-density-pad) * 0.75)` or `calc(var(--mb-space-1) / 2)`; other
+factors reach sizes off the scale and warn, and a type size is never scaled. A
+sum of terms that pass passes too, such as
+`calc(var(--mb-density-pad) - var(--mb-space-1))`; a length in the sum, as
+in `calc(var(--mb-space-8) + 8px)`, still warns. A weight of `normal` or
+`bold` passes, and so does an easing left out. Your own custom property carries what it is
 set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
 the accent as a fill. A shadow in `accent`, `border` or `input` is a
 focus ring or an inset line, and a colour mixed in at a `--mb-state-`
-strength is a state layer; neither warns. A value built at run time,
+strength is a state layer, also through your own property, as in
+`color-mix(in srgb, var(--_ink) var(--mb-state-hover), var(--_ground))`;
+neither warns. A value built at run time,
 such as `` `${pad}px` ``, is not read, and neither are the descriptors
 of `@font-face` and `@page`. A rule that sets `animation-timeline` to
 anything but `auto` runs on scroll, so its animation has no duration to
@@ -169,7 +197,7 @@ and `surface-raised` each lighter than the one before
 
 Lay out by the window's width: 375, 768, 1024, 1280 and 1920 pixels. From
 1024 a section is six columns; below 1024 every block is full width and a
-table becomes one card per row. A report opens with the question as its
+table becomes a list, one block per row with a hairline between. A report opens with the question as its
 title, then its filters, then the answer as one figure or table. A dashboard
 opens with its KPI row.
 

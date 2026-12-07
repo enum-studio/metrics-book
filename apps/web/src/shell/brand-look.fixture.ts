@@ -8,13 +8,20 @@ export const DEFAULT_LOOK = {
   density: "comfortable",
   material: "solid",
   components: {
-    rail: { style: "light" },
+    rail: { style: "light", active: "tint", items: "regular" },
     page: { inset: "normal" },
-    kpi_tiles: { layout: "joined" },
+    kpi_tiles: { layout: "joined", change: "pill", label: "plain" },
     segmented: { style: "joined" },
     nav_item: { style: "soft" },
     tooltip: { style: "raised" },
-    section_titles: { numbered: false },
+    section_titles: {
+      numbered: false,
+      number_font: "numbers",
+      number_style: "normal",
+      number_colour: "muted",
+    },
+    strip: { style: "none" },
+    charts: { line: "regular", tooltip: "raised" },
   },
 } satisfies Pick<
   Brand,

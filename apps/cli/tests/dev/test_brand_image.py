@@ -13,7 +13,7 @@ from metrics_book.dev.brand_image import STAGE, stage_brand
 from metrics_book.dev.images import build_images
 from metrics_book.dev.workspace import locate
 from metrics_book.output import codes
-from metrics_book.palettes import ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES
 from metrics_book.palettes.render import stylesheet
 from metrics_book.palettes.resolve import (
     CORE,
@@ -86,6 +86,7 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
             "components",
             "font_files",
             "kit",
+            "own_logo",
         )
     } | {"paths": None} == {
         "name": "Acme Metrics",
@@ -104,6 +105,24 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
     assert (folder / "mark.svg").read_bytes() == MARK
     for path in document["paths"].values():
         assert (folder / path.removeprefix("/brand/")).is_file()
+
+
+def test_brand_json_says_whether_the_logo_is_the_projects_own(acme: Path) -> None:
+    document = json.loads((stage_brand(acme) / "brand.json").read_text())
+    # The core's logo is named in paths either way: the flag tells them apart.
+    assert document["own_logo"] is False
+    assert document["paths"]["logo"] == "/brand/logo.svg"
+
+    (acme / "brand").mkdir()
+    (acme / "brand/logo.svg").write_bytes(MARK)
+    document = json.loads((stage_brand(acme) / "brand.json").read_text())
+    assert document["own_logo"] is True
+
+    # The dark logo is the project's own too: the sign-in panel draws it.
+    (acme / "brand/logo-dark.svg").write_bytes(MARK)
+    document = json.loads((stage_brand(acme) / "brand.json").read_text())
+    assert document["own_logo"] is True
+    assert document["paths"]["logo_dark"] == "/brand/logo-dark.svg"
 
 
 def test_a_second_build_leaves_nothing_of_the_first(acme: Path) -> None:
@@ -183,17 +202,22 @@ DARK_LOGO = clean_svg(
 
 
 def rule(selector: str, colours: Mapping[str, str], indent: str = "") -> list[str]:
-    """One rule as palette.css writes it, made here, not by the renderer."""
-    lines = [f"{indent}  --mb-{role}: {colours[role]};" for role in ROLES]
+    """One rule as palette.css writes it, made here, not by the renderer: the
+    roles, then the gradient's two ends, which the app draws too."""
+    roles = (*ROLES, *GRADIENT_ROLES)
+    lines = [f"{indent}  --mb-{role}: {colours[role]};" for role in roles]
     return [f"{indent}{selector} {{", *lines, f"{indent}}}"]
 
 
-def with_look(project: Path, palette: str, modes: str, rail: str) -> None:
+def with_look(
+    project: Path, palette: str, modes: str, rail: str, sign_in: str = ""
+) -> None:
     (project / "palettes").mkdir(exist_ok=True)
     (project / "palettes/acme.yml").write_text(palette)
     with (project / "stack.yml").open("a") as stack:
         stack.write("palette: acme\n")
-    set_brand(project, modes=modes, components=f"{{rail: {{style: {rail}}}}}")
+    panel = f", sign_in: {sign_in}" if sign_in else ""
+    set_brand(project, modes=modes, components=f"{{rail: {{style: {rail}}}{panel}}}")
 
 
 def test_a_dark_rail_under_light_only_keeps_the_dark_roles_under_dark(
@@ -277,3 +301,58 @@ def test_a_dark_rail_under_light_only_is_held_to_the_dark_rules(
     fields = {refusal.field for refusal in refused.value.refusals}
     assert "dark.ink-muted" in fields
     assert "brand/logo-dark.svg (dark)" in fields
+
+
+# The sign-in page's brand panel is `.dark.night` in both modes (api
+# brand/access-css.ts), so under light only it draws the palette's dark roles
+# as a dark rail does, whatever the rail's style.
+PANEL = "{headline: Numbers you trust.}"
+
+
+def test_the_sign_in_panel_under_light_only_keeps_the_dark_roles_under_dark(
+    acme: Path,
+) -> None:
+    with_look(acme, OWN_DARK, "[light]", "light", PANEL)
+    palette = resolve("acme", acme)
+
+    folder = stage_brand(acme)
+
+    # The gradient's two ends are in .dark too: the panel's glows read them there.
+    expected = rule(":root", palette["light"]) + rule(".dark", palette["dark"])
+    assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
+    assert "--mb-gradient-start" in rule(".dark", palette["dark"])[-3]
+    document = json.loads((folder / "brand.json").read_text())
+    assert document["modes"] == ["light"]
+
+
+def test_a_sign_in_position_alone_draws_no_panel_and_keeps_light_only_light(
+    acme: Path,
+) -> None:
+    with_look(acme, OWN_DARK, "[light]", "light", "{position: top}")
+    palette = resolve("acme", acme)
+
+    folder = stage_brand(acme)
+
+    expected = rule(":root", palette["light"])
+    assert (folder / "palette.css").read_text() == "\n".join(expected) + "\n"
+
+
+@pytest.mark.parametrize("sign_in", ["", PANEL])
+def test_the_sign_in_panel_under_light_only_is_held_to_the_dark_rules(
+    acme: Path, sign_in: str
+) -> None:
+    with_look(
+        acme,
+        'extends: harbor\ndark:\n  ink-muted: "#3a3f46"\n',
+        "[light]",
+        "light",
+        sign_in,
+    )
+
+    if not sign_in:
+        stage_brand(acme)
+        return
+    with pytest.raises(BrandError) as refused:
+        stage_brand(acme)
+
+    assert "dark.ink-muted" in {refusal.field for refusal in refused.value.refusals}

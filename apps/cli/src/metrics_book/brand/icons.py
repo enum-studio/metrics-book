@@ -151,7 +151,7 @@ def icon_source(
     return "core", pick(files, "mark", dark=dark)
 
 
-def _ratio(name: str, data: bytes) -> float | None:
+def ratio(name: str, data: bytes) -> float | None:
     if name.endswith(".svg"):
         size = size_of(data)
         return size[0] / size[1] if size else None
@@ -163,22 +163,22 @@ def icon_warnings(files: Mapping[str, bytes]) -> list[Check]:
     """A warning, never a refusal, when the icons come from a logo wider than
     WIDE_LOGO: files is the project's own, as brand.assets.project_files reads
     them. A broken file is left to check_brand, which refuses it."""
-    if any(Path(name).stem.startswith("mark") for name in files):
+    if any(Path(name).stem in ("mark", "mark-dark") for name in files):
         return []
     logos = [name for name in files if Path(name).stem == "logo"]
     if not logos:
         return []
     try:
-        ratio = _ratio(logos[0], files[logos[0]])
+        shape = ratio(logos[0], files[logos[0]])
     except (ValueError, SyntaxError, ZeroDivisionError):
         return []
-    if ratio is None or ratio <= WIDE_LOGO:
+    if shape is None or shape <= WIDE_LOGO:
         return []
     return [
         Check(
             codes.BRAND_ICON_WIDE_LOGO,
             f"brand/{logos[0]}",
-            f"{ratio:.1f}:1",
+            f"{shape:.1f}:1",
             f"icons drawn from a logo at most {WIDE_LOGO:g}:1, or from a square mark",
             False,
             "add a square mark, which every icon is then drawn from: "

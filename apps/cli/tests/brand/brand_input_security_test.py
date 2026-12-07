@@ -13,6 +13,7 @@ from metrics_book.brand import BrandError, icons, support_link
 from metrics_book.brand.assets import effective
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.icons import render_icons
+from metrics_book.brand.look import _sign_in_text
 from metrics_book.brand.preview import write_preview
 from metrics_book.output import codes
 
@@ -95,6 +96,19 @@ def test_the_sign_in_line_is_one_to_120_characters_without_control_characters(
     line: str, expected: list[str]
 ) -> None:
     assert failed({"sign_in_line": line}) == expected
+
+
+@pytest.mark.parametrize("char", ["\u202e", "\u2066", "\u200b", "\u200d", "\u00ad"])
+@pytest.mark.parametrize("key", ["eyebrow", "headline", "line"])
+def test_the_panel_text_refuses_bidirectional_and_format_characters(
+    key: str, char: str
+) -> None:
+    checks = _sign_in_text({key: f"Ab{char}cd"})
+
+    assert [c.code for c in checks if not c.passed] == [codes.SIGN_IN_LINE_CONTROL]
+    (control,) = (c for c in checks if c.code == codes.SIGN_IN_LINE_CONTROL)
+    assert char not in (control.suggestion or "")
+    assert not [c for c in _sign_in_text({key: "Plain text"}) if not c.passed]
 
 
 def test_the_icon_generator_refuses_a_file_no_check_has_passed(

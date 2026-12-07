@@ -4,7 +4,14 @@ import { signInAudit } from "../../test/sign-in-audit.js";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { accessWith } from "../../test/access.js";
-import { bakedProject, brandJson } from "../../test/brand.js";
+import {
+  bakedProject,
+  brandJson,
+  SIGN_IN_JPEG,
+  SIGN_IN_MP4,
+  SVG,
+} from "../../test/brand.js";
+import { VIDEO_MEDIA } from "../auth/access-parts.js";
 import { roleUrl } from "../../test/database.js";
 import { createApp } from "../app.js";
 import { DEFAULT_BRAND, loadBrand } from "./load.js";
@@ -90,6 +97,484 @@ describe("the sign-in page with a brand", () => {
     const page = await (await plain.request("/sign-in")).text();
     expect(page).toContain("<title>Sign in to Metrics Book</title>");
     expect(page).not.toMatch(/<img|rel="icon"|og:image|Need help/);
+  });
+});
+
+const brandless = brand;
+/** What mb build writes for a project with no logo: the core's, not its own. */
+const coreLogo = brandJson({
+  own_logo: false,
+  paths: {
+    ...brandJson().paths,
+    logo: "/brand/logo.svg",
+    logo_dark: "/brand/logo-dark.svg",
+  },
+});
+
+describe("the sign-in corner", () => {
+  const WIDE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 20"><rect width="240" height="20"/></svg>`;
+  const withLogo = loadBrand(
+    bakedProject(
+      { "logo.svg": WIDE, "logo-dark.svg": WIDE },
+      { ...coreLogo, own_logo: true },
+    ),
+  );
+  const noLogo = loadBrand(
+    bakedProject({ "logo.svg": WIDE, "logo-dark.svg": WIDE }, coreLogo),
+  );
+  const corner = (page: string) =>
+    /<p class="corner[^"]*">[\s\S]*?<\/p>/.exec(page)?.[0] ?? "";
+  const cornerOf = async (brand: ReturnType<typeof loadBrand>) =>
+    corner(
+      await (
+        await createApp({
+          pool,
+          gitSha: "3b5aa24",
+          logger,
+          auth,
+          brand,
+        }).request("/sign-in")
+      ).text(),
+    );
+
+  it("draws the logo alone, named for the brand, in both variants", async () => {
+    const shown = await cornerOf(withLogo);
+    expect(shown).toContain('<p class="corner logo">');
+    expect(shown).toMatch(
+      /<img\s+src="\/brand\/logo\.svg"\s+alt="Acme Metrics"/,
+    );
+    expect(shown).toMatch(
+      /<source\s+media="\(prefers-color-scheme: dark\)"\s+srcset="\/brand\/logo-dark\.svg"/,
+    );
+    expect(shown).not.toContain("mark.svg");
+    expect(shown).not.toContain("<span>");
+    expect(shown).not.toContain("Acme Metrics</");
+  });
+
+  it("is the mark and the name, as it was, without a logo", async () => {
+    expect(await cornerOf(noLogo)).toBe(
+      [
+        '<p class="corner">',
+        "              <picture>",
+        "        <source",
+        '          media="(prefers-color-scheme: dark)"',
+        '          srcset="/brand/mark-dark.svg"',
+        "        />",
+        '        <img src="/brand/mark.svg" alt="" width="40" height="40" />',
+        "      </picture>",
+        "              <span>Acme Metrics</span>",
+        "            </p>",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps the page's policy as it was", async () => {
+    const policy = async (brand: ReturnType<typeof loadBrand>) =>
+      (
+        await createApp({
+          pool,
+          gitSha: "3b5aa24",
+          logger,
+          auth,
+          brand,
+        }).request("/sign-in")
+      ).headers.get("content-security-policy");
+    expect(await policy(withLogo)).toBe(await policy(brandless));
+  });
+});
+
+describe("every access page draws in the brand's fonts", () => {
+  const withLook = loadBrand(
+    bakedProject({ "look.css": ':root { --font-text: "Acme Sans"; }\n' }),
+  );
+  const sheets = (page: string) =>
+    [...page.matchAll(/rel="stylesheet" href="([^"]+)"/g)].map(([, at]) => at);
+
+  it("links look.css last on sign-in, consent and device, under one policy that lets in /brand/fonts/ alone", async () => {
+    const shown = pageBrand(withLook, BASE);
+    expect(shown.contentSecurityPolicy).toBe(pageContentSecurityPolicy(BASE));
+    expect(shown.contentSecurityPolicy).toContain(
+      "font-src https://metrics.acme.example/brand/fonts/;",
+    );
+    const pages = [
+      String(await signInPage([], shown)),
+      String(await consentPage(request, shown)),
+      String(await deviceEntryPage(person, shown)),
+      String(await deviceAnsweredPage("approve", shown)),
+      String(
+        await deviceReviewPage(
+          {
+            person,
+            client: { id: "c1", name: "Claude" },
+            scopes: [],
+            resources: [],
+            userCode: "ABCD",
+            requestedFrom: null,
+            requestedAt: new Date(),
+            approvingFrom: null,
+          },
+          shown,
+        ),
+      ),
+    ];
+    for (const page of pages)
+      expect(sheets(page)).toEqual([
+        "/brand/palette.css",
+        "/brand/access.css",
+        "/brand/look.css",
+      ]);
+  });
+});
+
+describe("the sign-in page with a brand panel", () => {
+  const split = loadBrand(
+    bakedProject(
+      { "logo-dark.svg": SVG },
+      brandJson({
+        components: {
+          ...brandJson().components,
+          strip: { style: "gradient" },
+          sign_in: {
+            eyebrow: "Acme Metrics",
+            headline: "Numbers you trust.\nIn one place.",
+            line: "For every team.",
+          },
+        },
+        paths: { ...brandJson().paths, logo_dark: "/brand/logo-dark.svg" },
+        // Whatever the dark logo's path, own_logo decides which logo the page uses
+        // (the build itself needs a `logo` before it takes a `logo-dark`).
+        own_logo: true,
+      }),
+    ),
+  );
+  const splitApp = createApp({
+    pool,
+    gitSha: "3b5aa24",
+    logger,
+    auth,
+    brand: split,
+  });
+
+  it("draws the brand panel in the picture's place and keeps the development sign-in", async () => {
+    const page = await (await splitApp.request("/sign-in")).text();
+    // Main's split page, with the panel where the picture and agent were.
+    expect(page).toContain('<div class="split">');
+    expect(page).not.toContain('class="visual"');
+    expect(page).not.toContain('class="agent"');
+    // A decorative aside beside the one main landmark and the one h1.
+    expect(page).toContain('<aside class="brand-panel dark night">');
+    expect(page).not.toMatch(/<section[^>]*brand-panel/);
+    expect(
+      page.slice(page.indexOf("<aside"), page.indexOf("</aside>")),
+    ).not.toMatch(/aria-label|role=/);
+    expect(page.indexOf("</main>")).toBeLessThan(page.indexOf("<aside"));
+    expect(page.match(/<main[\s>]/g)).toHaveLength(1);
+    expect(page.match(/<h1[\s>]/g)).toHaveLength(1);
+    expect(page).toContain('<div class="strip"></div>');
+    expect(page).toMatch(
+      /<img class="wordmark" src="\/brand\/logo-dark\.svg" alt="" \/>/,
+    );
+    expect(page).toContain('<p class="eyebrow">Acme Metrics</p>');
+    expect(page).toMatch(/Numbers you trust\.\s*<br \/>\s*In one place\./);
+    expect(page).toContain('<p class="tagline">For every team.</p>');
+    // With no provider, the plain development form (#137) beside the panel.
+    expect(page).toContain('name="dev_email"');
+    expect(page).toContain(
+      "Development stack only: signs in by email, with no password.",
+    );
+    // The sign-in line once, in the footer, as on every split page.
+    expect(page.split("Sign in with your Acme account.").length).toBe(2);
+  });
+
+  it("draws the panel for an OAuth client's request too, beside the column that names whom it signs in for", async () => {
+    const page = await (
+      await splitApp.request(
+        `/sign-in?return=${encodeURIComponent("/api/auth/oauth2/authorize?client_id=c1")}`,
+      )
+    ).text();
+    expect(page).toContain('<aside class="brand-panel dark night">');
+    expect(page).toContain("An MCP client asks to connect as you.");
+  });
+
+  it("keeps the picture and the agent for a brand with no panel", async () => {
+    const page = await (await app.request("/sign-in")).text();
+    expect(page).toContain('<div class="visual" aria-hidden="true">');
+    expect(page).toContain('<figure class="agent">');
+    expect(page).not.toContain("brand-panel");
+  });
+
+  it("draws a panel of one headline with the brand's name when it has no dark logo", async () => {
+    const page = String(
+      await signInPage(
+        [],
+        pageBrand(
+          {
+            ...DEFAULT_BRAND,
+            name: "Acme Metrics",
+            signIn: {
+              eyebrow: "",
+              headline: ["One source."],
+              line: "",
+              image: null,
+              video: null,
+              pauseButton: true,
+            },
+          },
+          BASE,
+        ),
+      ),
+    );
+    expect(page).toContain('<aside class="brand-panel dark night">');
+    expect(page).toContain('<p class="name">Acme Metrics</p>');
+    expect(page).not.toMatch(/class="(eyebrow|tagline|strip|visual)"/);
+  });
+
+  it("draws the brand's name, not the core's logo, for a project with no logo of its own", async () => {
+    // mb build names the core's logo in paths.logo and paths.logo_dark then.
+    const coreLogoPanel = loadBrand(
+      bakedProject(
+        { "logo.svg": SVG, "logo-dark.svg": SVG },
+        {
+          ...coreLogo,
+          components: {
+            ...brandJson().components,
+            sign_in: { eyebrow: "", headline: "One source.", line: "" },
+          },
+        },
+      ),
+    );
+    const page = await (
+      await createApp({
+        pool,
+        gitSha: "3b5aa24",
+        logger,
+        auth,
+        brand: coreLogoPanel,
+      }).request("/sign-in")
+    ).text();
+    const panel = page.slice(page.indexOf("<aside"), page.indexOf("</aside>"));
+    expect(panel).toContain('<p class="name">Acme Metrics</p>');
+    expect(panel).not.toMatch(/<img|logo/);
+  });
+
+  it("escapes the panel's text", async () => {
+    const hostile = pageBrand(
+      {
+        ...DEFAULT_BRAND,
+        signIn: {
+          eyebrow: HOSTILE,
+          headline: [HOSTILE, HOSTILE],
+          line: HOSTILE,
+          image: null,
+          video: null,
+          pauseButton: true,
+        },
+      },
+      BASE,
+    );
+    const page = String(await signInPage([], hostile));
+    expect(page).not.toContain("<script>");
+    expect(page).not.toContain("<img src=x");
+  });
+});
+
+describe("the sign-in panel's photo and video", () => {
+  const panel = (
+    paths: Record<string, string>,
+    signIn: Record<string, unknown> = {},
+  ) =>
+    loadBrand(
+      bakedProject(
+        { "sign-in.jpg": SIGN_IN_JPEG, "sign-in.mp4": SIGN_IN_MP4 },
+        brandJson({
+          components: {
+            ...brandJson().components,
+            sign_in: { headline: "Numbers you trust.", ...signIn },
+          },
+          paths: { ...brandJson().paths, ...paths },
+        }),
+      ),
+    );
+  const photo = panel({ sign_in_image: "/brand/sign-in.jpg" });
+  const moving = panel({
+    sign_in_image: "/brand/sign-in.jpg",
+    sign_in_video: "/brand/sign-in.mp4",
+  });
+  const appWith = (brand: typeof photo) =>
+    createApp({ pool, gitSha: "3b5aa24", logger, auth, brand });
+  const POLICY = `${CONTENT_SECURITY_POLICY}, ${pageContentSecurityPolicy(BASE)}`;
+
+  it("draws the photo behind the text, decorative, under the same policy as before", async () => {
+    const response = await appWith(photo).request("/sign-in");
+    const page = await response.text();
+    expect(page).toContain('<aside class="brand-panel dark night photo">');
+    expect(page).toMatch(
+      /<div class="backdrop">\s*<img src="\/brand\/sign-in\.jpg" alt="" \/>/,
+    );
+    expect(page).toContain('<div class="scrim"></div>');
+    expect(page).not.toMatch(/<video|class="motion|<script/);
+    expect(response.headers.get("content-security-policy")).toBe(POLICY);
+    expect(response.headers.get("content-security-policy")).not.toContain(
+      "media-src",
+    );
+  });
+
+  it("draws a panel for a photo alone, with no text", async () => {
+    const page = String(
+      await signInPage(
+        [],
+        pageBrand(
+          {
+            ...DEFAULT_BRAND,
+            signIn: {
+              ...DEFAULT_BRAND.signIn,
+              image: "/brand/sign-in.jpg",
+            },
+          },
+          BASE,
+        ),
+      ),
+    );
+    expect(page).toContain("brand-panel dark night photo");
+    expect(page).not.toContain('class="visual"');
+    expect(page).not.toContain('class="hero"');
+  });
+
+  it("loops the video muted with no controls, plays it only where it shows, and adds media from /brand/ alone to the policy", async () => {
+    const response = await appWith(moving).request("/sign-in");
+    const page = await response.text();
+    const video = /<video[^>]*>/.exec(page)?.[0] ?? "";
+    for (const attribute of [
+      "muted",
+      "autoplay",
+      "loop",
+      "playsinline",
+      'preload="metadata"',
+      'poster="/brand/sign-in.jpg"',
+      'aria-hidden="true"',
+      'tabindex="-1"',
+    ])
+      expect(video).toContain(attribute);
+    expect(video).not.toMatch(/controls|src=/);
+    expect(page).toContain(
+      `<source src="/brand/sign-in.mp4" type="video/mp4" media="${VIDEO_MEDIA}" />`,
+    );
+    expect(VIDEO_MEDIA).toBe(
+      "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
+    );
+    // The pause control: a labelled checkbox outside every form, no script.
+    expect(page).toMatch(
+      /<input\s+class="motion"\s+id="brand-motion"\s+type="checkbox"\s+autocomplete="off"\s*\/>/,
+    );
+    expect(page).toMatch(/<label class="motion-toggle" for="brand-motion"/);
+    expect(page).toContain("Pause the background video");
+    expect(page).not.toContain("<script");
+    expect(response.headers.get("content-security-policy")).toBe(
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+    );
+  });
+
+  it("draws no pause control when the project leaves it out, and keeps the looping video", async () => {
+    const without = panel(
+      {
+        sign_in_image: "/brand/sign-in.jpg",
+        sign_in_video: "/brand/sign-in.mp4",
+      },
+      { pause_button: false },
+    );
+    const page = await (await appWith(without).request("/sign-in")).text();
+    expect(page).toMatch(/<video[^>]*\bautoplay\b[^>]*\bloop\b[^>]*>/);
+    expect(page).toMatch(/<video[^>]*\bmuted\b/);
+    expect(page).toContain(`media="${VIDEO_MEDIA}"`);
+    expect(page).not.toContain("motion-toggle");
+    expect(page).not.toContain("brand-motion");
+    const kept = await (await appWith(moving).request("/sign-in")).text();
+    expect(kept).toContain("motion-toggle");
+    expect(kept).toContain("brand-motion");
+  });
+
+  it("adds media-src to the sign-in page's policy and to no consent or device page's", () => {
+    const shown = pageBrand(
+      {
+        ...DEFAULT_BRAND,
+        signIn: {
+          ...DEFAULT_BRAND.signIn,
+          image: "/brand/sign-in.jpg",
+          video: "/brand/sign-in.mp4",
+        },
+      },
+      BASE,
+    );
+    expect(shown.signInContentSecurityPolicy).toContain(
+      "media-src https://metrics.acme.example/brand/;",
+    );
+    expect(shown.contentSecurityPolicy).not.toContain("media-src");
+    expect(shown.contentSecurityPolicy).toBe(pageContentSecurityPolicy(BASE));
+  });
+
+  it("serves the video whole and in byte ranges, as Safari needs to play it", async () => {
+    const app = appWith(moving);
+    const size = SIGN_IN_MP4.length;
+    const whole = await app.request("/brand/sign-in.mp4");
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(whole.headers.get("content-type")).toBe("video/mp4");
+    expect(whole.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await whole.arrayBuffer()).equals(SIGN_IN_MP4)).toBe(
+      true,
+    );
+    const etag = whole.headers.get("etag") ?? "";
+    const ranged = async (range: string, extra: Record<string, string> = {}) =>
+      app.request("/brand/sign-in.mp4", { headers: { range, ...extra } });
+
+    const first = await ranged("bytes=0-1");
+    expect(first.status).toBe(206);
+    expect(first.headers.get("content-range")).toBe(
+      `bytes 0-1/${String(size)}`,
+    );
+    expect(first.headers.get("content-type")).toBe("video/mp4");
+    expect(Buffer.from(await first.arrayBuffer())).toEqual(
+      SIGN_IN_MP4.subarray(0, 2),
+    );
+    const open = await ranged("bytes=100-");
+    expect(open.status).toBe(206);
+    expect(open.headers.get("content-range")).toBe(
+      `bytes 100-${String(size - 1)}/${String(size)}`,
+    );
+    const suffix = await ranged("bytes=-10");
+    expect(Buffer.from(await suffix.arrayBuffer())).toEqual(
+      SIGN_IN_MP4.subarray(size - 10),
+    );
+    const past = await ranged(`bytes=${String(size)}-`);
+    expect(past.status).toBe(416);
+    expect(past.headers.get("content-range")).toBe(`bytes */${String(size)}`);
+    expect((await ranged(`bytes=0-${"9".repeat(40)}`)).status).toBe(206);
+    // Several ranges, another unit or another version: the whole file.
+    for (const [range, extra] of [
+      ["bytes=0-1,4-5", {}],
+      ["items=0-1", {}],
+      ["bytes=0-1", { "if-range": '"another"' }],
+    ] as const)
+      expect((await ranged(range, extra)).status).toBe(200);
+    expect((await ranged("bytes=0-1", { "if-range": etag })).status).toBe(206);
+  });
+
+  it("serves the photo and video by their one name each and nothing near them", async () => {
+    const app = appWith(moving);
+    expect(
+      (await app.request("/brand/sign-in.jpg")).headers.get("content-type"),
+    ).toBe("image/jpeg");
+    for (const path of [
+      "/brand/sign-in.mp4/",
+      "/brand/Sign-in.mp4",
+      "/brand/sign-in.mov",
+      "/brand/sign-in.jpg.mp4",
+      "/brand/sub/sign-in.mp4",
+      "/brand/sign-in.webp",
+    ]) {
+      const response = await app.request(path);
+      expect(response.status, path).toBeGreaterThanOrEqual(401);
+    }
   });
 });
 

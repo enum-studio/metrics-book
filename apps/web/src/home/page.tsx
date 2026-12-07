@@ -104,7 +104,9 @@ export default function Home() {
     return <Loading what="your home" />;
   return (
     <>
-      <h1 className="page-title">Home</h1>
+      <h1 className="page-title" data-home-heading>
+        Home
+      </h1>
       {own ? (
         <PersonHome email={me.data.email} />
       ) : (

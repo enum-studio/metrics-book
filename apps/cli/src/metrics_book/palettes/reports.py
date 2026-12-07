@@ -1,10 +1,11 @@
-"""A project's reports and the blocks mb fmt writes into them, the palette block and
-after it the look block: which project a file belongs to, what is wrong with a
-report's colours, and writing the blocks in."""
+"""A project's reports and the blocks mb fmt writes into them, the palette block,
+after it the look block, then the kit block: which project a file belongs to, what
+is wrong with a report's colours, and writing the blocks in."""
 
 import re
 from pathlib import Path
 
+from metrics_book.kit import block as kit_block
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import ROLES, Finding, Palette
@@ -13,6 +14,7 @@ from metrics_book.palettes.render import (
     LOOK_END,
     LOOK_START,
     block,
+    kit_blocks,
     look_shaped,
     spans,
     written,
@@ -81,13 +83,19 @@ def reports_of(root: Path) -> list[Path]:
 
 
 def problems(
-    text: str, name: str, palette: Palette, look: str | None = None
+    text: str,
+    name: str,
+    palette: Palette,
+    look: str | None = None,
+    *,
+    kit: bool = False,
 ) -> list[Finding]:
     """What is wrong with a report's colours: its palette block, which must be there
     once and be the one mb fmt writes for palette, and any colour outside the blocks.
     With the look block a report should hold, a missing, doubled or stale one is a
     warning: the look changes with the brand and the core, and a stale block draws
-    nothing wrong until the report reads it (design kit, K2)."""
+    nothing wrong until the report reads it (design kit, K2). With kit, the same
+    holds for the kit block."""
     lines = text.splitlines()
     found = spans(lines)
     result: list[Finding] = []
@@ -107,10 +115,16 @@ def problems(
         block_problem(found[0][0] + 1, what, codes.PALETTE_REPORT_STALE)
     if look is not None:
         result += _look_problems(lines, look)
-    # The scan skips the palette blocks and each look block made only of the kit's
-    # lines, current or stale: text of any other shape between look markers is the
-    # report's own CSS, and is scanned.
-    inside = written(lines)
+    # The kit's blocks are read with each line's own end, which Python splits at
+    # as it does at a newline: a block holding a carriage return, form feed or line
+    # separator is not one a core wrote. Both splits give the same line numbers.
+    ended = text.splitlines(keepends=True)
+    if kit:
+        result += _kit_problems(ended)
+    # The scan skips the palette blocks, each look block made only of the kit's
+    # lines, current or stale, and each kit block a core wrote: text of any other
+    # shape between markers is the report's own CSS, and is scanned.
+    inside = written(ended)
     in_style = False
     for number, line in enumerate(lines):
         if number in inside:
@@ -141,18 +155,50 @@ def _look_problems(lines: list[str], look: str) -> list[Finding]:
         code, what, line = codes.KIT_LOOK_DUPLICATE, "has two look blocks", found[1][0]
     else:
         code, what, line = codes.KIT_LOOK_STALE, "look block is stale", found[0][0]
-    fix = "run mb fmt"
     # Look markers around the report's own CSS: mb fmt leaves them, so only taking
     # the markers away ends the warning.
     foreign = [first for first, last in found if not look_shaped(lines, first, last)]
     if foreign:
-        what, line = "has look markers around its own CSS", foreign[0]
-        fix = "remove the look markers around the report's own CSS, then run mb fmt"
-    refusal = Refusal(
-        code, "look-block", None, "one current block", fix.removeprefix("run ")
-    )
+        return [_foreign(lines, foreign, "look", codes.KIT_LOOK_FOREIGN)]
+    refusal = Refusal(code, "look-block", None, "one current block", "mb fmt")
     where = 1 + (line if line is not None else _style_line(lines))
-    return [Finding(f"{what}; {fix}", refusal, line=where, warning=True)]
+    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
+
+
+def _kit_problems(lines: list[str]) -> list[Finding]:
+    found = kit_block.spans(lines)
+    ours = kit_blocks(lines)
+    if len(found) == 1 and ours == found and kit_block.is_current(lines, *ours[0]):
+        return []
+    if not ours:
+        code, what, line = codes.KIT_BLOCK_MISSING, "has no kit block", None
+    elif len(ours) > 1:
+        code, what, line = codes.KIT_BLOCK_DUPLICATE, "has two kit blocks", ours[1][0]
+    else:
+        code, what, line = codes.KIT_BLOCK_STALE, "kit block is stale", ours[0][0]
+    # Kit markers around the report's own CSS: mb fmt leaves them, so only taking
+    # the markers away ends the warning.
+    foreign = [first for first, last in found if (first, last) not in ours]
+    if foreign:
+        return [_foreign(lines, foreign, "kit", codes.KIT_BLOCK_FOREIGN)]
+    refusal = Refusal(code, "kit-block", None, "one current block", "mb fmt")
+    where = 1 + (line if line is not None else _style_line(lines))
+    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
+
+
+def _foreign(lines: list[str], foreign: list[int], kind: str, code: str) -> Finding:
+    """Markers of the kind (look or kit) around the report's own CSS, foreign the
+    first line of each such span: one warning, measured in spans."""
+    fix = f"remove the {kind} markers around the report's own CSS, then run mb fmt"
+    refusal = Refusal(
+        code,
+        f"{kind}-block",
+        len(foreign),
+        f"{kind} markers only around the block mb fmt writes",
+        fix,
+    )
+    what = f"has {kind} markers around its own CSS; {fix}"
+    return Finding(what, refusal, line=1 + foreign[0], warning=True)
 
 
 def _nearest_role(palette: Palette, colour: str) -> str | None:
@@ -189,13 +235,19 @@ def _colours(line: str, css: list[str]) -> list[str]:
 
 
 def stamp(
-    text: str, name: str, palette: Palette, look: str | None = None
+    text: str,
+    name: str,
+    palette: Palette,
+    look: str | None = None,
+    *,
+    kit: bool = False,
 ) -> str | None:
-    """text with its palette block written or replaced, and the look block after it
-    when one is given, or None when it cannot be: a report with two palette blocks,
-    or with no <style> to put one in. Every look block of the kit's lines, however
-    many, becomes the one current block; markers around other text stay, for the
-    colour scan to read."""
+    """text with its palette block written or replaced, the look block after it when
+    one is given, and with kit the kit block after those, or None when it cannot be:
+    a report with two palette blocks, or with no <style> to put one in. Every look
+    block of the kit's lines and every kit block a core wrote, however many, becomes
+    the one current block; markers around other text stay, for the colour scan to
+    read."""
     lines = text.splitlines()
     found = spans(lines)
     new = block(name, palette).splitlines()
@@ -214,4 +266,14 @@ def stamp(
                 del lines[first : last + 1]
         after = spans(lines)[0][1] + 1
         lines[after:after] = look.splitlines()
+    if kit:
+        for first, last in reversed(kit_blocks(lines)):
+            del lines[first : last + 1]
+        looks = [
+            span
+            for span in spans(lines, LOOK_START, LOOK_END)
+            if look_shaped(lines, *span)
+        ]
+        after = (looks[0] if looks else spans(lines)[0])[1] + 1
+        lines[after:after] = kit_block.block().splitlines()
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
