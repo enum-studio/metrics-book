@@ -164,13 +164,13 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
   .visual { position: relative; display: block; margin: 12px; overflow: hidden; border-radius: 24px; background: var(--mb-accent-soft); }
 }
 @media (pointer: coarse) { button, input { min-height: var(--tap); } }
-.brand-panel { position: relative; display: none; flex-direction: column; justify-content: space-between; gap: 48px; margin: 12px; padding: 56px 64px; overflow: hidden; border-radius: 24px; background: var(--mb-surface); color: var(--mb-ink); }
+.brand-panel { position: relative; display: none; container-type: inline-size; flex-direction: column; justify-content: space-between; gap: 48px; margin: 12px; padding: 56px 64px; overflow: hidden; border-radius: 24px; background: var(--mb-surface); color: var(--mb-ink); }
 .brand-panel::before { position: absolute; inset: 0; background: radial-gradient(120% 90% at 12% 0%, var(--mb-gradient-start), transparent 60%), radial-gradient(120% 110% at 100% 100%, var(--mb-gradient-end), transparent 55%); opacity: 0.5; content: ""; pointer-events: none; }
 .brand-panel > * { position: relative; }
 .brand-panel > .strip { position: absolute; inset: 0 0 auto; height: 6px; background: linear-gradient(90deg, var(--mb-gradient-start), var(--mb-gradient-end)); }
 .brand-panel .hero { max-width: 34rem; margin-top: auto; }
 .brand-panel .eyebrow { margin: 0 0 18px; color: var(--mb-accent); font: italic 400 20px/1.3 var(--font-display); }
-.brand-panel .headline { margin: 0; color: var(--mb-ink); font-family: var(--font-display); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.brand-panel .headline { margin: 0; color: var(--mb-ink); font-family: var(--font-display); font-size: clamp(36px, 7.2cqi, 52px); font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .brand-panel .tagline { max-width: 28rem; margin: 22px 0 0; color: var(--mb-ink-secondary); font-size: 17px; line-height: 1.6; }
 .brand-panel > .backdrop { position: absolute; inset: 0; }
 .backdrop img, .backdrop video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--sign-in-position, 50% 50%); }
