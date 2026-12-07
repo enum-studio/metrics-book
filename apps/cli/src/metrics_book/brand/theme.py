@@ -28,7 +28,7 @@ from metrics_book.brand.edit import Brand, Change
 from metrics_book.brand.look import drawn_modes
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.palettes import MODES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, MODES, Palette
 from metrics_book.palettes.colour import (
     contrast,
     linear_rgb,
@@ -272,6 +272,20 @@ def _given_refusals(
     return list(unique.values())
 
 
+def _own_gradient(brand: Brand) -> dict[str, dict[str, str]]:
+    """The gradient's two ends the project's own palette names, by mode: brand
+    decoration the theme does not derive, so writing the file again keeps them."""
+    own = brand.palette_files.get(f"{brand.project}.yml")
+    document = yaml.safe_load(own) if own else None
+    if brand.palette != brand.project or not isinstance(document, dict):
+        return {}
+    return {
+        mode: {role: colours[role] for role in GRADIENT_ROLES if role in colours}
+        for mode in MODES
+        if isinstance(colours := document.get(mode), dict)
+    }
+
+
 def _base(brand: Brand) -> str:
     """The palette the theme extends: the one in use, or, when that is already the
     project's own file, what that file extends."""
@@ -328,16 +342,20 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
             neutral.lower() if neutral else None,
             dark.lower() if dark else None,
         )
-        # Every mode the screen draws, a dark rail's dark under light only too.
+        # Every mode the screen draws: under light only, a dark rail's or the
+        # sign-in brand panel's dark too.
         offered = drawn_modes(brand.settings)
-        colours = {m: {**base_colours[m], **roles[m]} for m in offered}
+        gradient = _own_gradient(brand)
+        colours = {
+            m: {**base_colours[m], **roles[m], **gradient.get(m, {})} for m in offered
+        }
         if findings := check(colours):
             fields = {"light": "primary", "dark": "--dark" if dark else "primary"}
             refusals = [finding.refusal for finding in findings]
             return _given_refusals(refusals, colours, derived, fields)
         document: dict[str, Any] = {"extends": base}
         for mode in offered:
-            document[mode] = roles[mode]
+            document[mode] = {**roles[mode], **gradient.get(mode, {})}
         file = f"{brand.project}.yml"
         return replace(
             brand,

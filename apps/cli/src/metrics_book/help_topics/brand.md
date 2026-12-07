@@ -12,6 +12,14 @@ mb brand theme "#0b6e4f" --neutral "#1b2a3a" --json
 mb brand preview --png .metrics_book/state/brand --json
 ```
 
+In a document for `mb brand apply`, `components.sign_in.image` and `.video` are
+paths relative to the document, copied to `brand/sign-in.*`; in stack.yml they
+are `brand/` paths. Both are served to anyone as committed, so a photo or video
+whose metadata gives a place (EXIF or XMP GPS, an MP4's `©xyz`, `loci` or
+Apple location key) is refused as `brand.media_metadata`; remove it with
+`exiftool -all= brand/sign-in.jpg` or
+`ffmpeg -i in.mp4 -map_metadata -1 -an -c:v copy out.mp4`.
+
 Read both PNGs before you call the brand done. Then check the running app
 (`mb help preview`).
 
@@ -62,7 +70,9 @@ person, or run again without `--dark` and let the theme derive it.
 
 ## Changing it later
 
-Run `mb brand theme` again: it writes `palettes/<project>.yml` whole. To set
+Run `mb brand theme` again: it writes `palettes/<project>.yml` whole, keeping
+only the `gradient-start` and `gradient-end` the file names (the strip and the
+sign-in panel's glows, which the theme does not derive). To set
 only the accent over a core palette, use `mb brand accent`. To go back to the
 core's colours, `mb brand palette bottle`.
 

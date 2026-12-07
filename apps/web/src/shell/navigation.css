@@ -72,6 +72,23 @@
   outline-offset: var(--mb-focus-offset, 2px);
 }
 
+/* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. */
+:root[data-rail-items="large"] .navigation-sidebar .nav-item {
+  block-size: 2.75rem;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  font-size: var(--type-body);
+}
+
+:root[data-rail-items="large"] .navigation-sidebar .nav-item > svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+:root[data-rail-items="large"] .navigation-sidebar nav li + li {
+  margin-block-start: var(--space-1);
+}
+
 /* The team picker reads as a quiet row of the column, not a form field. */
 .navigation-sidebar .team-switcher .select-input {
   border-color: transparent;
@@ -219,6 +236,12 @@
 .navigation-sidebar .nav-search {
   flex: none;
   block-size: 2.625rem;
+}
+
+/* The search row is a field, so it takes the field radius once a brand sets
+   one; until then it keeps the rail's item radius, a pill included. */
+.navigation-sidebar:not([data-compact]) .nav-search {
+  border-radius: var(--radius-nav-search);
 }
 
 @media (pointer: coarse) {

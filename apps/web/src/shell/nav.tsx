@@ -255,7 +255,11 @@ function Logo({
         <img src={mark} alt={brand.name} className="size-6" />
       ) : (
         <>
-          <img src={logo} alt={brand.name} className={`h-6 w-auto ${full}`} />
+          <img
+            src={logo}
+            alt={brand.name}
+            className={`h-(--logo-height) w-auto ${full}`}
+          />
           {phone && <img src={mark} alt="" className={`size-6 ${small}`} />}
         </>
       )}
@@ -286,7 +290,8 @@ function NavItem({
   }) => ReactNode;
 }) {
   return children({
-    className: `${shortcut ? CONTROL : ITEM} ${compact ? ICON_ONLY : ""}`,
+    // A named row of the column: `nav-item` is what a brand's large items size.
+    className: `${shortcut ? CONTROL : ITEM} ${compact ? ICON_ONLY : shortcut ? "" : "nav-item"}`,
     title: compact ? label : undefined,
     "aria-label": compact ? label : undefined,
     "aria-current": current ? "page" : undefined,

@@ -3,7 +3,7 @@ mb fmt writes into each report, and the palette.css the web app reads."""
 
 import re
 
-from metrics_book.palettes import ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
 
 START = "/* palette "
 END = "/* palette end */"
@@ -62,7 +62,7 @@ SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
 
-def _rules(palette: Palette, indent: str) -> list[str]:
+def _rules(palette: Palette, indent: str, roles: tuple[str, ...] = ROLES) -> list[str]:
     lines = []
     # A palette of one mode is the whole look, so it sets :root.
     only = next(iter(palette)) if len(palette) == 1 else None
@@ -70,7 +70,11 @@ def _rules(palette: Palette, indent: str) -> list[str]:
         if mode not in palette:
             continue
         lines.append(f"{indent}{':root' if only else selector} {{")
-        lines += (f"{indent}  --mb-{role}: {palette[mode][role]};" for role in ROLES)
+        lines += (
+            f"{indent}  --mb-{role}: {palette[mode][role]};"
+            for role in roles
+            if role in palette[mode]
+        )
         lines.append(f"{indent}}}")
     return lines
 
@@ -212,14 +216,21 @@ def block(name: str, palette: Palette) -> str:
 
 
 def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
-    """The same properties as palette.css, with no markers. offered are the modes the
-    project offers, every mode of palette unless given. Under light only, a palette
-    that also has dark (brand.look.drawn_modes: a dark rail) keeps those roles under
-    `.dark` for the rail, and nothing follows the system into dark."""
-    lines = _rules(palette, "")
+    """The same properties as palette.css, with no markers, and the gradient's
+    two ends, which only the app draws. offered are the modes the project offers,
+    every mode of palette unless given. Under light only, a palette that also has
+    dark (brand.look.drawn_modes: a dark rail or the sign-in brand panel) keeps
+    those roles, the gradient's included, under `.dark`, and nothing follows the
+    system into dark."""
+    roles = (*ROLES, *GRADIENT_ROLES)
+    lines = _rules(palette, "", roles)
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]
-    lines += (f"    --mb-{role}: {palette['dark'][role]};" for role in ROLES)
+    lines += (
+        f"    --mb-{role}: {palette['dark'][role]};"
+        for role in roles
+        if role in palette["dark"]
+    )
     lines += ["  }", "}"]
     return "\n".join(lines) + "\n"

@@ -1,4 +1,8 @@
-import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import {
+  changeText,
+  formatValue,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -12,7 +16,7 @@ import { verdict } from "../../charts/change";
 import { LineView } from "../../charts/line";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
-import { brandQuery } from "../../shell/brand";
+import { brandQuery, type Brand } from "../../shell/brand";
 import { Loading } from "../../shell/states";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
@@ -116,6 +120,9 @@ export function compactValue(
   return compact.length < full.length ? compact : null;
 }
 
+/** The number settings, and the look when the brand is known: how a change line reads. */
+type TileBrand = NumberBrand & Partial<Pick<Brand, "components">>;
+
 const VERDICT_CLASS = {
   better: "text-better",
   worse: "text-worse",
@@ -133,7 +140,7 @@ function Tile({
 }: {
   metric: MetricRef;
   props: BlockProps;
-  brand: NumberBrand;
+  brand: TileBrand;
   viewer: PageViewer | null | undefined;
   /** The tile's parts in the page read, when the page has one. */
   source?: PartSource;
@@ -167,7 +174,7 @@ function TileView({
   filters: PageFilters;
   data?: TileSummary;
   error: unknown;
-  brand: NumberBrand;
+  brand: TileBrand;
 }) {
   const key = morphKey(metric.dataset, metric.metric);
   const link = useRef<HTMLAnchorElement>(null);
@@ -285,7 +292,31 @@ function TileView({
             </>
           )}
         </p>
-        {delta !== null && (
+        {delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
+          // The brand's inline change: the arrow and the figure in the
+          // verdict's colour, then what it is measured against.
+          <p
+            data-kpi-change
+            data-kpi-inline
+            data-verdict={result ?? "none"}
+            className="text-meta tabular-nums"
+          >
+            <span className={VERDICT_CLASS[result ?? "none"]}>
+              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {percent !== null
+                ? changeText(percent, brand)
+                : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatValue(Math.abs(delta), format, brand)}`}
+            </span>
+            <span data-kpi-against className="text-ink-muted">
+              {filters.compare === "prior_year"
+                ? " vs last year"
+                : " vs prior period"}
+            </span>
+            {result !== null && result !== "flat" && (
+              <span data-kpi-verdict>{` ${result}`}</span>
+            )}
+          </p>
+        ) : delta !== null ? (
           <p
             data-kpi-change
             data-verdict={result ?? "none"}
@@ -299,7 +330,7 @@ function TileView({
               <span data-kpi-verdict>{` ${result}`}</span>
             )}
           </p>
-        )}
+        ) : null}
         {delta !== null && hint !== null && (
           <span id={hintId} role="tooltip" aria-hidden="true" data-kpi-hint>
             {hint}
@@ -356,7 +387,7 @@ function GroupedTiles({
 }: {
   metrics: MetricRef[];
   props: BlockProps;
-  brand: NumberBrand;
+  brand: TileBrand;
   viewer: PageViewer | null | undefined;
 }) {
   const descriptors = usePageMetricDescriptors(viewer);

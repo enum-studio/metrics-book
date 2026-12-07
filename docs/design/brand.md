@@ -24,9 +24,9 @@ layout or the components.
 | The full logo and the square mark, light and dark | Components and their states (focus, empty, error, loading) |
 | The palette: a core palette or its own (`palettes.md`) | What each colour role means: `better` is always the good way |
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
-| Corner radius for controls, cards, chips and nav items (0 to 32 px, or `pill`; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill), card shadow, density (`compact` or `comfortable`) | The component set and its states |
-| Named component variants: rail `light` or `dark`, page inset, KPI tiles `joined` or `cards`, segmented `joined` or `pills`, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, numbered section titles | Which components exist and where they sit |
-| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a dark rail under light only |
+| Corner radius for controls, cards, chips, nav items, buttons and text fields (0 to 32 px, or `pill` for chips, nav items, buttons and fields; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill, button and field the control's), card shadow (`none`, `soft`, `raised` or `tinted`), density (`compact` or `comfortable`) | The component set and its states |
+| Named component variants: the rail, page inset, KPI tiles, segmented controls, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, section titles, the strip, charts and the sign-in page ("Component variants", below) | Which components exist and where they sit |
+| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a dark rail or the sign-in panel under light only |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
 | A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
 | The image shown when a link is shared | The accessibility floors, which `mb check` enforces |
@@ -138,6 +138,108 @@ either when it differs from the script's output.
 The connector uses them too. The MCP server's `serverInfo` carries the brand's
 name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so
 Claude and other clients show the organisation's own icon beside its tools.
+
+## Component variants
+
+Each variant is a choice of a few words, a bounded number or a short line of
+text, never CSS. Left out, each is today's look.
+
+| Key | Values (default first) | What changes |
+|---|---|---|
+| `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles |
+| `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
+| `rail.items` | `regular`, `large` | `large`: 16 px text in 44 px rows, 20 px icons |
+| `rail.logo_height` | 24, or 12 to 32 | the logo's height in px; a wordmark keeps its proportions |
+| `page.inset` | `normal`, `none` | `none`: no sheet; the page, home included, sits on the page colour |
+| `kpi_tiles.layout` | `cards`, `joined` | separate cards or one joined strip |
+| `kpi_tiles.change` | `pill`, `inline` | `inline`: the arrow and the signed change in `better` or `worse`, then "vs prior period" in `ink-muted` |
+| `kpi_tiles.label` | `plain`, `dotted` | `dotted`: a dotted underline, as the tile opens the metric's definition |
+| `segmented.style` | `joined`, `pills` | |
+| `section_titles.numbered` | `false`, `true` | 01, 02 down the page |
+| `section_titles.number_font` | `numbers`, `display` | the number's family |
+| `section_titles.number_style` | `normal`, `italic` | `italic` sets the number at the regular weight |
+| `section_titles.number_colour` | `muted`, `previous` | `previous` must reach 4.5:1 on `page` and `surface` in each mode |
+| `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
+| `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
+| `charts.tooltip` | `raised`, `inverse` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is |
+| `sign_in.eyebrow` | 1 to 40 characters | the panel's eyebrow, in the display font, italic, in the dark `accent`, which must reach 4.5:1 on the dark `surface` |
+| `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline at 52 px |
+| `sign_in.line` | 1 to 120 characters | the panel's line under the headline |
+| `sign_in.image` | a JPEG, PNG or WebP directly under `brand/`, at most 1 MiB, 1200 x 800 to 4096 px a side | the panel's photo, filling it under a dark overlay |
+| `sign_in.video` | a silent MP4 (H.264) directly under `brand/`, at most 4 MiB and 30 s; only with `image` | a loop over the photo, which is its poster |
+| `sign_in.position` | `center` (default), `top`, `bottom`, `left`, `right`, or two whole percentages across then down, such as `30% 60%` | the photo's focal point, kept in view as the panel narrows |
+
+A font entry of the project's own files also takes `fallback`: `sans-serif`
+(default), `serif` or `monospace`, the generic family the browser uses while the
+file loads, so a display serif never falls back to a sans.
+
+A brand that sets any of the sign-in eyebrow, headline and line draws its own
+panel on the sign-in page in place of the core's picture, from 1024 px wide,
+for an OAuth client's request too. The panel is in the palette's dark roles in both
+modes: the dark `surface` with soft glows of the gradient roles, the strip when
+`strip.style` is `gradient`, the project's own dark logo at `rail.logo_height`
+(else the brand's name), then the eyebrow, headline and line. The column beside
+it is the core's: its logo, or the mark and name, top left, "Sign in to <name>", the pill provider
+buttons, the development sign-in, and the sign-in line and support contact at
+its foot. A brand that sets none of them keeps the
+picture. Choice and range refusals use `brand.component`, `brand.radius` and
+`brand.shadow`; an unknown key, `layout` included, uses `brand.look_key`; texts
+use `sign_in_line_length` and `sign_in_line_control_character`, which also
+refuses Unicode format characters such as bidirectional controls; a contrast uses
+`brand.contrast`.
+
+### The sign-in photo and video
+
+`sign_in.image` puts a project photo behind the panel's text, and
+`sign_in.video` a short silent loop over it. A photo alone draws the panel too.
+Each names a file directly under `brand/`, in lower case, such as
+`brand/sign-in.jpg`; `mb build` bakes it as `sign-in.jpg`, `.png`, `.webp` or
+`sign-in.mp4`, whatever the project called it, and the api serves it at that
+one path under `/brand/`. `mb brand apply` takes a path relative to its
+document, as for the logo, and copies the file to `brand/sign-in.<ext>`.
+
+- **The photo** is known by its first bytes, not its extension, which must
+  agree. It is at most 1 MiB and 4096 px a side, and at least 1200 x 800 so
+  it stays sharp beside the form at 1440 x 900. It fills the panel
+  (`object-fit: cover`) at `position`, has an empty `alt`, and holds its box,
+  so nothing moves as it loads.
+- **The overlay** is drawn from the dark `surface`, never project CSS: 55% at
+  the top under the logo, 20% over the photo, and 85% behind the eyebrow,
+  headline and line, which sit at the panel's foot over that darkest stop.
+  The palette's glows are not drawn over a photo.
+- **The video** is an MP4 (its `ftyp` box) of H.264 with no sound track: mb
+  strips nothing, so a file with sound is refused. It is at most 4 MiB and
+  30 s. It plays muted, looped and inline with no controls, hidden from
+  assistive technology, and the photo shows until it plays.
+- **Location.** Both files are served to anyone as committed, and a phone
+  writes where it was into each. A photo whose EXIF GPS block gives a latitude
+  or longitude, or whose XMP holds a GPS key, and a video with a `©xyz` or
+  `loci` box, an Apple location key or XMP GPS keys in its metadata, is
+  refused as `brand.media_metadata`, with `exiftool -all=` or
+  `ffmpeg -map_metadata -1` as the fix. Other metadata, such as an encoder's
+  name or an orientation, passes: nearly every exported file has some.
+- **Motion.** The video's source carries
+  `media="(min-width: 1024px) and (prefers-reduced-motion: no-preference)"`,
+  so below 1024 px, where the panel is hidden, and under reduced motion the
+  browser asks for no video at all and shows the photo. A round pause button
+  in the panel's corner hides the moving video and shows the still (WCAG
+  2.2.2), by keyboard too, for as long as the page is open. The access pages
+  run no script, so it is a checkbox styled as a button; nothing is stored.
+- **Contrast.** No rule can measure text over a photo, so `mb check` measures
+  each text on the overlay's darkest stop over the photo's worst pixel: the
+  dark `surface` at 85% over white and over black, whichever is worse. The
+  eyebrow (`accent`) and the line (`ink-secondary`) need 4.5:1 and the 52 px
+  headline (`ink`) 3:1, as `brand.contrast`. The photo itself is not
+  measured; a bright photo is safe only because the text sits on that stop.
+
+Refusal codes: `brand.sign_in_image_missing` (no such file, or a path that is
+not a plain name directly under `brand/`), `brand.sign_in_image_type`,
+`brand.sign_in_image_too_large` (bytes or pixels),
+`brand.sign_in_image_too_small`, `brand.sign_in_video_missing`,
+`brand.sign_in_video_type`, `brand.sign_in_video_audio`,
+`brand.sign_in_video_too_large`, `brand.sign_in_video_too_long`,
+`brand.sign_in_video_without_image` and `brand.media_metadata`. A focal point that is neither a keyword
+nor two percentages is `brand.component`.
 
 ## Built for agents first
 
@@ -280,16 +382,22 @@ type scale, and in tables with tabular figures.
 - **One mode on the api's pages:** a brand that offers light only gives the
   sign-in, consent and device pages no `dark` class, so they stay light under a
   dark system setting, and show the light mark alone; a dark only brand shows
-  its dark mark alone.
+  its dark mark alone. The sign-in page's brand panel (`components.sign_in`)
+  is `.dark.night` and keeps the palette's dark roles, the gradient's two ends
+  included, under light only too: `palette.css` holds them on `.dark` and the
+  checks measure them, as for a dark rail.
 - **The api's own pages:** sign-in, consent and device approval carry the mark,
   the name, the sign-in line, the support contact and the favicons, in the
   palette's colours and the project's `look.css` fonts and radii. Sign-in is a
-  split page: the mark and name top left, the form with no frame and pill
+  split page: the logo alone top left when the project has a logo of its own (24 px
+  high, at most 320 wide, its dark variant in dark mode when both modes are offered), else the mark and name; the form with no frame and pill
   buttons, and from 1024 pixels a picture beside it: a person's agent
   answering a question about a metric, over a line rising past last year's on
   the brand's `accent-soft` to a marked today and a dotted plan. It is drawn
   from palette roles only, its words on measured pairs and no figure a person
-  could take for their own data, so it follows any brand in both modes.
+  could take for their own data, so it follows any brand in both modes. A
+  brand's own sign-in panel (`components.sign_in`, above) takes its place,
+  over the brand's photo and video when it has them.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets
@@ -328,6 +436,16 @@ under `PUBLIC_BASE_URL`, which a crawler reads from another site. The
 connector's `serverInfo` carries the brand's name as `title` and `favicon.svg`,
 `icon-192.png` and `icon-512.png` as `icons`, each an absolute URL under
 `PUBLIC_BASE_URL`.
+
+The sign-in photo and video are four more names in that map: `sign-in.jpg`,
+`sign-in.png` and `sign-in.webp` for the photo and `sign-in.mp4` for the
+video, each sent as its name's type and refused at start if its first bytes
+are another kind. The video may be 4 MiB, every other file 1 MiB. It is
+answered in byte ranges (`Accept-Ranges: bytes`, `206` with
+`Content-Range`, `416` past its end), which Safari needs to play it. The
+sign-in page's policy gains `media-src <PUBLIC_BASE_URL origin>/brand/` only
+when the brand has a video; the photo is an image from `/brand/`, which the
+policy already allows.
 
 A support contact that is a URL must be `https:`; an email address becomes a
 `mailto:` link. `mb check` and `mb build` refuse `http:` by the same rule
