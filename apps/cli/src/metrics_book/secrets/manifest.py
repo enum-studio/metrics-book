@@ -451,7 +451,7 @@ def load_manifest(project_root: Path) -> SecretsManifest:
     notifications_enabled = isinstance(notifications, dict) and any(
         notifications.get(channel) is True for channel in NOTIFICATION_SECRET_NAMES
     )
-    required = set()
+    required: set[str] = set()
     # A declared sign-in option needs its client: the api refuses to start without it.
     sign_in = (
         stack_document.get("sign_in") if isinstance(stack_document, dict) else None
