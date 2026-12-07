@@ -25,9 +25,9 @@ The declaration is enforced both ways:
 - The api refuses to start when a declared option lacks its client id or
   secret, or when a client is set for an option the list does not declare.
 - A client secret of an undeclared option is inactive: `mb build` does not pass
-  it to the api, and `mb check` and `mb secrets check` refuse it where it is
-  stored. Under sops, `mb check` also refuses a declared option whose client is
-  not stored in `secrets/api.enc.yaml`.
+  it to the api, and `mb secrets check` refuses it where it is stored. Under
+  sops, `mb check` refuses it too, and also refuses a declared option whose
+  client is not stored in `secrets/api.enc.yaml`.
 
 Without a `sign_in` block, every option whose client is set is shown, as in
 releases before this setting; the api logs a warning at start. Declare the

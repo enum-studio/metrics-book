@@ -112,6 +112,14 @@ BASE = stack_yml("sops")
             "stack.yml:sign_in.oidc_label",
         ),
         (
+            'sign_in:\n  providers: [oidc]\n  oidc_label: "Acme\\u061cSSO"\n',
+            "stack.yml:sign_in.oidc_label",
+        ),
+        (
+            'sign_in:\n  providers: [oidc]\n  oidc_label: "Ac\\u00adme"\n',
+            "stack.yml:sign_in.oidc_label",
+        ),
+        (
             'sign_in:\n  providers: [oidc]\n  oidc_label: "Acme\\n"\n',
             "stack.yml:sign_in.oidc_label",
         ),

@@ -769,13 +769,16 @@ file and grants no read or write operation.
   reviewed `stack.yml` `sign_in.providers`, not which client secrets happen to
   be present: the api refuses to start when a declared option lacks its
   client or a client is set for an undeclared one, an undeclared option's
-  client names are inactive for `mb build`, `mb check` and
-  `mb secrets check`, and the page shows the declared options in their order
+  client names are never passed by `mb build` and are refused where stored by
+  `mb secrets check` (and `mb check` under sops), and the page shows the declared options in their order
   (`docs/decisions/auth.md`, "The project declares its sign-in options").
   A project without the block keeps 0.1.0's behaviour, every option whose
   client is set, and the api warns at start. The OIDC button's label is
-  plain text of at most 40 characters, with no control, format or direction
-  character, and the page escapes it. The dev sign-in exists only when
+  plain text of at most 40 characters, with no control, zero-width, line
+  separator or direction character in the Basic Multilingual Plane, and the
+  page escapes it. Tag characters (U+E0000 to U+E007F) are not refused: one
+  pattern cannot name them for both Python and JavaScript, and the label comes
+  from a reviewed file and decides nothing. The dev sign-in exists only when
   `NODE_ENV` is `development` or `test`, `ALLOW_DEV_SIGN_IN=1` and
   `PUBLIC_BASE_URL` is on a loopback host, each lock tested shut on its own.
   The sign-in page offers its form and prefills a provider: dev assignment address only while that route exists, and

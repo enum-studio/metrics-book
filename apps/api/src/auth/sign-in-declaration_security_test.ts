@@ -125,6 +125,15 @@ describe("stack.yml sign_in", () => {
       'providers: [oidc]\n  oidc_label: "Acme\\u202eOSS"',
     ],
     [
+      "an Arabic letter mark",
+      'providers: [oidc]\n  oidc_label: "Acme\\u061cSSO"',
+    ],
+    ["a soft hyphen", 'providers: [oidc]\n  oidc_label: "Ac\\u00adme"'],
+    [
+      "an interlinear annotation",
+      'providers: [oidc]\n  oidc_label: "Ac\\ufffame"',
+    ],
+    [
       "a label with a hidden character",
       'providers: [oidc]\n  oidc_label: "Ac\\u200bme"',
     ],

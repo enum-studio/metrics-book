@@ -128,9 +128,10 @@ was meant to be on.
 
 The core's `core.yml` gives each client name `only_when: {sign_in.providers:
 [<option>]}`. An undeclared option's names are inactive: `mb build` does not
-pass them to the api, and `mb check` and `mb secrets check` refuse them where
-they are stored. A declared option's names are required, and under sops
-`mb check` refuses a declared option whose client is not stored. So the file,
+pass them to the api, and `mb secrets check` refuses them where they are
+stored; under sops, so does `mb check`. A declared option's names are
+required, and under sops `mb check` refuses a declared option whose client is
+not stored. So the file,
 the stored names and the running api agree, and each layer refuses on its own.
 
 The development sign-in is not an option here. It keeps its three locks
