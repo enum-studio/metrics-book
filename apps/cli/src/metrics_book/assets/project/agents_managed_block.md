@@ -482,7 +482,7 @@ button. The api shows exactly that list: it refuses to start when a declared
 option lacks its client id or secret, or a client is set for an option not
 declared. Add or remove an option by pull request; a person sets its client
 with `mb secrets set`. The development sign-in is never declared: it opens in
-development alone. In full: `mb help sign-in`.
+development alone. In full: `mb help sign_in`.
 
 ### Check what people see
 

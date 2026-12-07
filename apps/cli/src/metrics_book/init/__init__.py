@@ -283,7 +283,7 @@ search:
   model: text-embedding-3-large
 sign_in:
   # The options the sign-in page shows, in this order: google, microsoft and
-  # oidc. Each needs its client id and secret; mb help sign-in says how.
+  # oidc. Each needs its client id and secret; mb help sign_in says how.
   providers: []
 checks:
   off: []
