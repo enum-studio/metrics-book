@@ -9,7 +9,6 @@ from metrics_book.brand import tokens
 from metrics_book.checks.findings import split_findings
 from metrics_book.checks.registry import checks_for, load_checks
 from metrics_book.cli import app
-from metrics_book.kit import files_of, is_kit_input
 from metrics_book.kit.__main__ import main
 from metrics_book.kit.checks import (
     FAMILY_ROLE,
@@ -20,6 +19,7 @@ from metrics_book.kit.checks import (
     check_text,
 )
 from metrics_book.kit.css import declarations
+from metrics_book.kit.files import files_of, is_kit_input
 from metrics_book.palettes import ROLES
 from metrics_book.palettes.render import block
 from metrics_book.palettes.resolve import resolve
@@ -576,3 +576,55 @@ def test_a_quoted_family_is_reported_whole(css: str) -> None:
     [(_code, value, _)] = [f for f in found(css) if f[0] == "kit.literal.font"]
 
     assert value == '"Helvetica Neue"'
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        "padding: calc(var(--mb-density-pad) * 0.75);",
+        "gap: calc(var(--mb-space-1) / 2);",
+        "padding: calc(2 * var(--mb-space-5)) calc(var(--mb-space-3) / 2);",
+        "gap: calc(var(--mb-density-pad) - var(--mb-space-1));",
+        "margin: calc(var(--mb-space-8) + var(--mb-space-2) * 0.5);",
+        "animation: spin calc(var(--mb-duration-medium) * 4) infinite;",
+    ],
+)
+def test_a_token_times_or_over_a_number_and_a_sum_of_them_pass(css: str) -> None:
+    assert found(css) == []
+
+
+@pytest.mark.parametrize(
+    ("css", "value"),
+    [
+        ("padding: calc(var(--mb-space-8) + 8px);", "8px"),
+        ("padding: calc(var(--mb-space-2) * 2px);", "calc(var(--mb-space-2) * 2px)"),
+        ("padding: calc(2 / var(--mb-space-2));", "calc(2 / var(--mb-space-2))"),
+        ("padding: calc(var(--mb-type-ui) * 2);", "calc(var(--mb-type-ui) * 2)"),
+        ("padding: calc(var(--x) * 2);", "calc(var(--x) * 2)"),
+    ],
+)
+def test_a_calc_with_a_literal_or_a_foreign_token_still_warns(
+    css: str, value: str
+) -> None:
+    assert [(code, v) for code, v, _ in found(css)] == [("kit.literal.space", value)]
+
+
+def test_kit_css_passes_the_kits_own_checks() -> None:
+    """The kit's stylesheet is held to the rule it holds a report to: one
+    definition of a literal, this checker's (packages/kit/kit.test.ts defers here)."""
+    kit = Path(__file__).resolve().parents[4] / "packages/kit/kit.css"
+    findings = check_text(f"<style>\n{kit.read_text()}</style>\n", "kit.css")
+    assert [f.refusal.field + " " + f.what for f in findings] == []
+
+
+def test_a_state_layers_content_through_an_own_property_is_left_out() -> None:
+    css = (
+        ".b { --_ink: var(--mb-ink); --_ground: var(--mb-surface); }\n"
+        ".b:hover { background: color-mix(in srgb,"
+        " var(--_ink) var(--mb-state-hover), var(--_ground)); }\n"
+        ".c { --_fill: var(--mb-ink); background: var(--_fill); }"
+    )
+    text = f"<style>\n{css}\n</style>\n"
+    assert [(f.refusal.code, f.refusal.value) for f in check_text(text, "a.html")] == [
+        ("kit.role.property", "ink")
+    ]

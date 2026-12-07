@@ -155,18 +155,14 @@ def _look_problems(lines: list[str], look: str) -> list[Finding]:
         code, what, line = codes.KIT_LOOK_DUPLICATE, "has two look blocks", found[1][0]
     else:
         code, what, line = codes.KIT_LOOK_STALE, "look block is stale", found[0][0]
-    fix = "run mb fmt"
     # Look markers around the report's own CSS: mb fmt leaves them, so only taking
     # the markers away ends the warning.
     foreign = [first for first, last in found if not look_shaped(lines, first, last)]
     if foreign:
-        what, line = "has look markers around its own CSS", foreign[0]
-        fix = "remove the look markers around the report's own CSS, then run mb fmt"
-    refusal = Refusal(
-        code, "look-block", None, "one current block", fix.removeprefix("run ")
-    )
+        return [_foreign(lines, foreign, "look", codes.KIT_LOOK_FOREIGN)]
+    refusal = Refusal(code, "look-block", None, "one current block", "mb fmt")
     where = 1 + (line if line is not None else _style_line(lines))
-    return [Finding(f"{what}; {fix}", refusal, line=where, warning=True)]
+    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
 
 
 def _kit_problems(lines: list[str]) -> list[Finding]:
@@ -174,7 +170,6 @@ def _kit_problems(lines: list[str]) -> list[Finding]:
     ours = kit_blocks(lines)
     if len(found) == 1 and ours == found and kit_block.is_current(lines, *ours[0]):
         return []
-    fix = "run mb fmt"
     if not ours:
         code, what, line = codes.KIT_BLOCK_MISSING, "has no kit block", None
     elif len(ours) > 1:
@@ -185,13 +180,25 @@ def _kit_problems(lines: list[str]) -> list[Finding]:
     # the markers away ends the warning.
     foreign = [first for first, last in found if (first, last) not in ours]
     if foreign:
-        what, line = "has kit markers around its own CSS", foreign[0]
-        fix = "remove the kit markers around the report's own CSS, then run mb fmt"
-    refusal = Refusal(
-        code, "kit-block", None, "one current block", fix.removeprefix("run ")
-    )
+        return [_foreign(lines, foreign, "kit", codes.KIT_BLOCK_FOREIGN)]
+    refusal = Refusal(code, "kit-block", None, "one current block", "mb fmt")
     where = 1 + (line if line is not None else _style_line(lines))
-    return [Finding(f"{what}; {fix}", refusal, line=where, warning=True)]
+    return [Finding(f"{what}; run mb fmt", refusal, line=where, warning=True)]
+
+
+def _foreign(lines: list[str], foreign: list[int], kind: str, code: str) -> Finding:
+    """Markers of the kind (look or kit) around the report's own CSS, foreign the
+    first line of each such span: one warning, measured in spans."""
+    fix = f"remove the {kind} markers around the report's own CSS, then run mb fmt"
+    refusal = Refusal(
+        code,
+        f"{kind}-block",
+        len(foreign),
+        f"{kind} markers only around the block mb fmt writes",
+        fix,
+    )
+    what = f"has {kind} markers around its own CSS; {fix}"
+    return Finding(what, refusal, line=1 + foreign[0], warning=True)
 
 
 def _nearest_role(palette: Palette, colour: str) -> str | None:

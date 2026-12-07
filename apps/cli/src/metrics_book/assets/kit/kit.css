@@ -1,5 +1,5 @@
 /* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
-   K3), written only in --mb- tokens, drawn as the app draws them today.
+   K3), written only in --mb- tokens, at the app's sizes.
    A class says what an instance is (mb-button, primary, destructive); a
    data attribute named as the look setting says how the project draws it
    (data-layout, data-style, data-inset, data-numbered); native and ARIA
@@ -18,20 +18,38 @@
 .mb-notice,
 .mb-button,
 .mb-segmented,
-.mb-section-title {
+.mb-section-title,
+.mb-menu,
+.mb-tooltip {
   box-sizing: border-box;
+}
+
+/* Text smooths once, on the roots: the pane, which holds the page's
+   components, and the floating layer. */
+.mb-pane,
+.mb-menu,
+.mb-tooltip {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* The ui text style, set once for the components whose text is in it. */
+.mb-pane,
+.mb-table table,
+.mb-notice,
+.mb-segmented > *,
+.mb-empty,
+.mb-error {
+  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
 }
 
 /* Pane: the page's main area, as the app's main pane. */
 .mb-pane {
   min-width: 0;
-  padding: var(--mb-space-5) var(--mb-space-4)
-    calc(var(--mb-space-8) + 8px);
+  padding: var(--mb-space-5) var(--mb-space-4);
+  padding-bottom: calc(var(--mb-space-5) * 2);
   background: var(--mb-surface);
   color: var(--mb-ink);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
   counter-reset: mb-section;
 }
 
@@ -43,16 +61,16 @@
 
 @media (min-width: 768px) {
   .mb-pane {
-    padding: var(--mb-space-7) var(--mb-space-8)
-      calc(var(--mb-space-8) + 8px);
+    padding-top: var(--mb-space-7);
+    padding-inline: var(--mb-space-8);
   }
 }
 
 @media (min-width: 1024px) {
   .mb-pane {
     margin: var(--mb-space-2);
-    padding: var(--mb-space-8) calc(var(--mb-space-8) + 8px)
-      calc(var(--mb-space-8) + 8px);
+    padding-top: var(--mb-space-8);
+    padding-inline: calc(var(--mb-space-5) * 2);
     border-radius: var(--mb-radius-pane);
     box-shadow: var(--mb-shadow-pane);
   }
@@ -90,23 +108,29 @@
   color: var(--mb-ink);
 }
 
-/* Glow: the soft accent ground of a reading page's one lead picture. */
+/* Glow: the soft accent ground of a reading page's one lead picture,
+   drawn as metricsbook.io's [data-glow] is, without the site's faint
+   third glow: a lead glow at the top left, a tail at the bottom right,
+   on a ground. Dark mode changes only the three colours. */
 .mb-glow {
+  --_lead: color-mix(
+    in oklab,
+    var(--mb-accent) 32%,
+    var(--mb-accent-soft)
+  );
+  --_tail: var(--mb-surface);
+  --_ground: color-mix(
+    in oklab,
+    var(--mb-accent) 6%,
+    var(--mb-accent-soft)
+  );
   margin: 0;
   padding: var(--mb-space-5);
   border-radius: var(--mb-radius-pane);
   background:
-    radial-gradient(
-      70% 60% at 12% 8%,
-      color-mix(in oklab, var(--mb-accent) 32%, var(--mb-accent-soft)),
-      transparent 70%
-    ),
-    radial-gradient(
-      60% 60% at 92% 96%,
-      var(--mb-surface),
-      transparent 70%
-    ),
-    color-mix(in oklab, var(--mb-accent) 6%, var(--mb-accent-soft));
+    radial-gradient(70% 60% at 12% 8%, var(--_lead), transparent 70%),
+    radial-gradient(60% 60% at 92% 96%, var(--_tail), transparent 70%),
+    var(--_ground);
 }
 
 @media (min-width: 768px) {
@@ -116,18 +140,9 @@
 }
 
 .dark .mb-glow {
-  background:
-    radial-gradient(
-      70% 60% at 12% 8%,
-      color-mix(in oklab, var(--mb-accent) 38%, var(--mb-surface)),
-      transparent 70%
-    ),
-    radial-gradient(
-      60% 60% at 92% 96%,
-      color-mix(in oklab, var(--mb-accent) 6%, var(--mb-surface)),
-      transparent 70%
-    ),
-    color-mix(in oklab, var(--mb-accent) 14%, var(--mb-surface));
+  --_lead: color-mix(in oklab, var(--mb-accent) 38%, var(--mb-surface));
+  --_tail: color-mix(in oklab, var(--mb-accent) 6%, var(--mb-surface));
+  --_ground: color-mix(in oklab, var(--mb-accent) 14%, var(--mb-surface));
 }
 
 /* KPI tiles: a row that fills its width, each tile a label, a value in
@@ -299,14 +314,11 @@
   width: 100%;
   border-collapse: collapse;
   color: var(--mb-ink-secondary);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
   text-align: left;
 }
 
 .mb-table thead th {
-  position: sticky;
-  top: 0;
-  padding: 6px var(--mb-space-3);
+  padding: calc(var(--mb-space-3) / 2) var(--mb-space-3);
   border-bottom: 1px solid var(--mb-border);
   background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
   font-size: var(--mb-type-meta);
@@ -350,7 +362,10 @@
 }
 
 /* Below 1024 a table is a divided list, one row a block of its values,
-   each beside its column's name (data-label). */
+   each beside its column's name (data-label). The app draws a card per
+   row on its pages; the kit's table sits inside a card, where a card per
+   row would nest borders. The label is read once: a screen reader hears
+   the cell, not its label too, where alternative text is supported. */
 @media (max-width: 1023px) {
   .mb-table {
     overflow: visible;
@@ -413,6 +428,7 @@
     color: var(--mb-ink-muted);
     font-size: var(--mb-type-meta);
     content: attr(data-label);
+    content: attr(data-label) / "";
   }
 }
 
@@ -424,80 +440,59 @@
   border-radius: var(--mb-radius-control);
   background: var(--mb-warning-soft);
   color: var(--mb-warning);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
 }
 
 .mb-notice > strong:first-child {
   font-weight: 600;
 }
 
-/* Button: an action. One primary per view, in the accent. */
+/* Button: an action. One primary per view, in the accent. A variant
+   sets its ink and ground; hover and press mix the ink over the ground,
+   on an enabled button only. */
 .mb-button {
+  --_ink: var(--mb-ink);
+  --_ground: var(--mb-surface);
   display: inline-flex;
   height: 32px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: calc(var(--mb-space-3) / 2);
   padding: 0 calc(var(--mb-density-pad) * 0.75);
   border: 1px solid
     color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
   border-radius: var(--mb-radius-button);
-  background: var(--mb-surface);
-  color: var(--mb-ink);
+  background: var(--_ground);
+  color: var(--_ink);
   font: 500 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--mb-duration-short) var(--mb-ease);
 }
 
-.mb-button:hover {
-  background: color-mix(
-    in srgb,
-    var(--mb-ink) var(--mb-state-hover),
-    var(--mb-surface)
-  );
-}
-
-.mb-button:active {
-  background: color-mix(
-    in srgb,
-    var(--mb-ink) var(--mb-state-pressed),
-    var(--mb-surface)
-  );
-}
-
 .mb-button.primary {
+  --_ink: var(--mb-accent-ink);
+  --_ground: var(--mb-accent);
   border-color: var(--mb-accent);
-  background: var(--mb-accent);
-  color: var(--mb-accent-ink);
-}
-
-.mb-button.primary:hover {
-  background: color-mix(
-    in srgb,
-    var(--mb-accent-ink) var(--mb-state-hover),
-    var(--mb-accent)
-  );
-}
-
-.mb-button.primary:active {
-  background: color-mix(
-    in srgb,
-    var(--mb-accent-ink) var(--mb-state-pressed),
-    var(--mb-accent)
-  );
 }
 
 .mb-button.destructive {
-  color: var(--mb-worse);
+  --_ink: var(--mb-worse);
 }
 
-.mb-button.destructive:hover {
+.mb-button:not(:disabled, [aria-disabled="true"]):hover {
   background: color-mix(
     in srgb,
-    var(--mb-worse) var(--mb-state-hover),
-    var(--mb-surface)
+    var(--_ink) var(--mb-state-hover),
+    var(--_ground)
+  );
+}
+
+.mb-button:not(:disabled, [aria-disabled="true"]):active {
+  background: color-mix(
+    in srgb,
+    var(--_ink) var(--mb-state-pressed),
+    var(--_ground)
   );
 }
 
@@ -521,8 +516,8 @@
 .mb-segmented {
   display: inline-flex;
   max-width: 100%;
-  gap: 2px;
-  padding: 2px;
+  gap: calc(var(--mb-space-1) / 2);
+  padding: calc(var(--mb-space-1) / 2);
   overflow-x: auto;
   border-radius: var(--mb-radius-pill);
   background: var(--mb-sunken);
@@ -534,12 +529,11 @@
   height: 28px;
   align-items: center;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 calc(var(--mb-space-5) / 2);
   border: 0;
   border-radius: var(--mb-radius-pill);
   background: none;
   color: var(--mb-ink-secondary);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -645,7 +639,6 @@
   gap: var(--mb-space-2);
   margin: 0;
   color: var(--mb-ink-secondary);
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
 }
 
 .mb-error {
@@ -658,7 +651,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Loading: a shimmer the size of what it stands for. */
+/* Loading: a shimmer the size of what it stands for, one sweep in four
+   medium steps; it holds still under reduced motion. */
 .mb-loading {
   display: block;
   min-height: var(--mb-leading-ui);
@@ -670,7 +664,7 @@
       var(--mb-sunken) 75%
     )
     0 0 / 200% 100%;
-  animation: mb-shimmer 1.1s linear infinite;
+  animation: mb-shimmer calc(var(--mb-duration-medium) * 4) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -696,7 +690,6 @@
 /* A menu or a tooltip floats over the page on surface-raised. */
 .mb-menu,
 .mb-tooltip {
-  box-sizing: border-box;
   padding: var(--mb-space-2) var(--mb-space-3);
   border: 1px solid var(--mb-border);
   border-radius: var(--mb-radius-control);
@@ -715,18 +708,25 @@
 /* Dark: a menu or a tooltip sits on its ground with a hairline and no
    shadow. */
 .dark :is(.mb-menu, .mb-tooltip) {
-  border: 1px solid var(--mb-border);
   box-shadow: none;
 }
 
-/* More contrast: muted text as secondary, a hairline as an input edge. */
+/* More contrast: muted text as secondary, a hairline as an input edge,
+   on each component's own class, so one outside a pane takes it too. */
 @media (prefers-contrast: more) {
   .mb-pane,
   .mb-card,
   .mb-panel,
-  .mb-table,
   .mb-kpi-row,
-  .mb-segmented {
+  .mb-kpi,
+  .mb-trend,
+  .mb-table,
+  .mb-notice,
+  .mb-button,
+  .mb-segmented,
+  .mb-section-title,
+  .mb-menu,
+  .mb-tooltip {
     --mb-ink-muted: var(--mb-ink-secondary);
     --mb-border: var(--mb-input);
   }

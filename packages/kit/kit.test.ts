@@ -16,31 +16,6 @@ const minified = (css: string) =>
   transform({ filename: "kit.css", code: Buffer.from(css), minify: true })
     .code;
 
-/**
- * Where a token belongs: a colour, a size, a space, a face, a corner or a
- * shadow. Step 3 of the design kit puts one shared property list at
- * apps/cli/src/metrics_book/kit/properties.json; once it is on main, this
- * list is read from there instead.
- */
-const TOKEN_PROPERTIES =
-  /^(color|background(-color)?|border(-(top|right|bottom|left))?(-color)?|outline(-color)?|fill|stroke|font(-size|-family)?|line-height|border-radius|box-shadow|padding(-(inline|block|top|right|bottom|left))?|margin(-(top|right|bottom|left))?|(row-|column-)?gap)$/;
-/**
- * What may stand beside the tokens: keywords, a weight, a factor or a mix's
- * share, a gradient's angle, and the hairlines and half steps the app draws
- * between the 4px steps.
- */
-const LITERAL =
-  /^(0|-?[12]px|6px|8px|10px|\d*\.?\d+%?|\d+deg|-0\.01em|-|\/|none|transparent|solid|in|srgb|oklab|at)$/;
-
-const declarations = (css: string) =>
-  [
-    ...css
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .matchAll(/([\w-]+)\s*:\s*([^;{}]+);/g),
-  ]
-    .map(([, property, value]) => ({ property, value: value.trim() }))
-    .filter(({ property }) => !property.startsWith("--"));
-
 describe("kit.css", () => {
   it("fits the 12 KB budget minified", () => {
     const size = minified(kit).length;
@@ -58,23 +33,9 @@ describe("kit.css", () => {
     expect(kit).not.toMatch(/\b(rgba?|hsla?|oklch|lab)\(/i);
   });
 
-  it("writes colours, sizes, faces, corners and shadows as --mb- tokens", () => {
-    const literal: string[] = [];
-    for (const { property, value } of declarations(kit)) {
-      if (!TOKEN_PROPERTIES.test(property)) continue;
-      const rest = value
-        .replace(/var\(--mb-[a-z0-9-]+\)/g, " ")
-        .replace(
-          /\b(calc|color-mix|radial-gradient|linear-gradient)\(/g,
-          " ",
-        )
-        .replace(/[(),*+]/g, " ")
-        .split(/\s+/)
-        .filter((word) => word !== "" && !LITERAL.test(word));
-      if (rest.length > 0) literal.push(`${property}: ${value}`);
-    }
-    expect(literal).toEqual([]);
-  });
+  // Literals where a token belongs: one definition, the kit's own checker
+  // (apps/cli/src/metrics_book/kit/checks.py, reading properties.json),
+  // which apps/cli/tests/kit/test_kit_checks.py runs over this file.
 
   it("names only --mb- tokens the look and the palette define", () => {
     const named = new Set(kit.match(/--mb-[a-z0-9-]+/g));

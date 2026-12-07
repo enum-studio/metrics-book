@@ -17,8 +17,8 @@ from pathlib import Path
 
 from metrics_book.brand import Settings
 from metrics_book.checks.findings import render_finding
-from metrics_book.kit import is_kit_input
 from metrics_book.kit.checks import check_file
+from metrics_book.kit.files import is_kit_input
 from metrics_book.palettes.reports import project_of
 from metrics_book.project import STACK_FILE, ProjectError, load_project
 

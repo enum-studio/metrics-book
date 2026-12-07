@@ -36,9 +36,20 @@ LENGTH = re.compile(r"(-?\d*\.?\d+)(px|em|rem)")
 DURATION = re.compile(r"-?\d*\.?\d+m?s")
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,(.*))?\)", re.DOTALL)
 NEGATIVE = re.compile(r"calc\(\s*-1\s*\*\s*var\(\s*--mb-([\w-]+)\s*\)\s*\)")
+# A calc() of scaled tokens (mb help kit): each summand a token times or over
+# unitless numbers, such as calc(var(--mb-space-1) / 2), or a plain value.
+CALC = re.compile(r"calc\((.*)\)", re.DOTALL)
+SUMMAND = re.compile(r"\s+[+-]\s+")
+_NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)"
+SCALED = re.compile(
+    rf"(?:{_NUMBER}\s*\*\s*)*var\(\s*--mb-([\w-]+)\s*\)(?:\s*[*/]\s*{_NUMBER})*"
+)
+PLAIN = re.compile(r"[^\s()*/]+")
 ROLE_REFERENCE = re.compile(r"var\(\s*--mb-([\w-]+)")
 OWN_REFERENCE = re.compile(r"var\(\s*(--(?!mb-)[\w-]+)")
-STATE_CONTENT = re.compile(r"var\(\s*--mb-[\w-]+\s*\)\s+var\(\s*--mb-state-[\w-]+\s*\)")
+# A state layer's content, a token or an own property set to one, mixed in at a
+# state strength: color-mix(in srgb, var(--_ink) var(--mb-state-hover), ...).
+STATE_CONTENT = re.compile(r"var\(\s*--[\w-]+\s*\)\s+var\(\s*--mb-state-[\w-]+\s*\)")
 EASINGS = frozenset(
     {"ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"}
 )
@@ -295,8 +306,11 @@ def _resolved(
     for text in _terms(value):
         negative = NEGATIVE.fullmatch(text)
         variable = VARIABLE.fullmatch(text)
+        summed = _sum(text)
         if negative:
             terms.append(Term(text, f"-{negative.group(1)}"))
+        elif summed is not None:
+            terms += summed
         elif variable and variable.group(1).startswith("--mb-"):
             terms.append(Term(text, variable.group(1).removeprefix("--mb-")))
         elif variable:
@@ -308,6 +322,26 @@ def _resolved(
                 terms += _resolved(fallback, own, seen | {name})
         else:
             terms.append(Term(text))
+    return terms
+
+
+def _sum(text: str) -> list[Term] | None:
+    """The terms of a calc() that is a sum of scaled tokens, each a var(--mb-...)
+    multiplied or divided by unitless numbers, or of plain values: one term a
+    summand, judged as if written alone. None for any other calc(), which is then
+    one term, judged whole."""
+    found = CALC.fullmatch(text.strip())
+    if found is None:
+        return None
+    terms = []
+    for summand in SUMMAND.split(found.group(1).strip()):
+        scaled = SCALED.fullmatch(summand)
+        if scaled:
+            terms.append(Term(text, scaled.group(1)))
+        elif PLAIN.fullmatch(summand):
+            terms.append(Term(summand))
+        else:
+            return None
     return terms
 
 

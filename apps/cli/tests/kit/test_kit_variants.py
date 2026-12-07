@@ -3,6 +3,7 @@ differs from the project's look is a warning with the look's value, never a
 refusal (design kit, K3; rule 16)."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -64,3 +65,45 @@ def test_the_check_module_mb_check_runs_warns_too(
         json.loads(line)["code"] for line in capsys.readouterr().out.split("\n") if line
     ]
     assert codes == ["kit.variant.stale"]
+
+
+SETTINGS = {"components": {"kpi_tiles": {"layout": "joined"}}}
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        '<!-- <div class="mb-kpi-row" data-layout="cards"></div> -->',
+        '<script>const row = `<div class="mb-kpi-row" data-layout="${l}">`;</script>',
+        '<script>el.innerHTML = "<div class=\\"mb-kpi-row\\" data-layout=\\"cards\\">";'
+        "</script>",
+        '<style>/* <div class="mb-kpi-row" data-layout="cards"> */</style>',
+        '<div class="mb-kpi-row" data-layout="${layout}"></div>',
+        '<div class="mb-kpi-row" data-layout=""></div>',
+    ],
+)
+def test_comments_script_style_and_built_values_are_not_read(hidden: str) -> None:
+    text = f"<!doctype html>\n{hidden}\n"
+    assert check_variants(text, "flash.html", SETTINGS) == []
+
+
+def test_line_numbers_survive_what_is_blanked() -> None:
+    text = (
+        "<!doctype html>\n<!-- one\ntwo -->\n<script>\nlet a = 1;\n</script>\n"
+        '<div class="mb-kpi-row" data-layout="cards"></div>\n'
+    )
+    [finding] = check_variants(text, "flash.html", SETTINGS)
+    assert finding.line == 7
+
+
+def test_a_large_report_with_many_findings_is_read_in_linear_time() -> None:
+    row = '<div class="mb-kpi-row" data-layout="cards"><p>x</p></div>\n'
+    rows = 2_000_000 // len(row)
+    # About 2 MB, each row a finding, and an unclosed tag at the end.
+    text = row * rows + "<div class=" + " a" * 50_000
+    start = time.perf_counter()
+    found = check_variants(text, "big.html", SETTINGS)
+    elapsed = time.perf_counter() - start
+    assert len(found) == rows
+    assert found[-1].line == rows
+    assert elapsed < 2

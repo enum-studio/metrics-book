@@ -70,6 +70,33 @@ def test_a_missing_stale_or_doubled_kit_block_is_only_a_warning() -> None:
     assert stamp(twice, "harbor", HARBOR, LOOK, kit=True) == text
 
 
+@pytest.mark.parametrize(
+    ("kind", "code"), [("kit", "kit.block.foreign"), ("look", "kit.look.foreign")]
+)
+def test_markers_around_own_css_beside_a_current_block_are_foreign_not_stale(
+    kind: str, code: str
+) -> None:
+    text = stamped()
+    lines = text.splitlines()
+    start = next(n for n, line in enumerate(lines) if f"/* {kind} " in line)
+    end = lines.index(f"      /* {kind} end */")
+    own = [lines[start], "      .x { color: var(--mb-ink); }", lines[end]]
+    style = lines.index("    </style>")
+    text = "\n".join([*lines[:style], *own, *own, *lines[style:]]) + "\n"
+
+    found = problems(text, "harbor", HARBOR, LOOK, kit=True)
+
+    [finding] = [f for f in found if f.refusal.code.startswith("kit.")]
+    assert finding.warning
+    assert (finding.refusal.code, finding.refusal.value) == (code, 2)
+    assert finding.line == style + 1
+    fix = f"remove the {kind} markers around the report's own CSS, then run mb fmt"
+    assert finding.refusal.suggestion == fix
+    # Taking the markers away passes.
+    bare = "\n".join([*lines[:style], own[1], own[1], *lines[style:]]) + "\n"
+    assert problems(bare, "harbor", HARBOR, LOOK, kit=True) == []
+
+
 def test_an_earlier_cores_kit_block_is_stale_and_replaced(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

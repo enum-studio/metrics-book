@@ -6,14 +6,17 @@ the look (docs/specs/2026-12-07-design-kit.md, K2 and K3).
 
 ## What is here
 
-- `kit.css`: the twelve components, written only in `--mb-` tokens and drawn
-  as the app draws them. `mb fmt` writes it into every report as the kit
-  block.
+- `kit.css`: the twelve components, written only in `--mb-` tokens at the
+  app's sizes. Below 1024 its table is a divided list, not the app's card
+  per row, because a report's table sits inside a card. `mb fmt` writes it
+  into every report as the kit block.
 - `components.yml`: the manifest. `mb help components` is written from it
   (`apps/cli/scripts/sync_components_topic.py`), and `mb kit components`
   reads it.
-- `kit.test.ts`: the 12 KB minified budget, no `url()` or `@import`, tokens
-  where a token belongs, and a manifest that matches the stylesheet.
+- `kit.test.ts`: the 12 KB minified budget, no `url()` or `@import`, and a
+  manifest that matches the stylesheet. Tokens where a token belongs are
+  the kit's own checker's to judge: `apps/cli/tests/kit/test_kit_checks.py`
+  runs it over `kit.css`, so a literal has one definition.
 
 ## Rules here
 

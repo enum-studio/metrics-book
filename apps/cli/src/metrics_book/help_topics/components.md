@@ -13,6 +13,9 @@ The variant rule, as Material 3 and Apple's kits split it:
   `kit.variant.stale` where a report's differs from the look.
 - Native and ARIA attributes carry state: `disabled`, `aria-pressed`,
   `aria-current`, `aria-busy`.
+- One other kind: a `data-` attribute that carries the data's own meaning,
+  which the report writes per row: `data-outcome` (`better` or `worse`) on a
+  change, `data-label` (the column's name) on a table cell.
 
 A look setting a token carries, such as the card's corner, needs nothing in
 the markup.
@@ -132,7 +135,7 @@ For a metric over time.
 
 For rows of an entity or a breakdown.
 
-- Do: numbers right-aligned in tabular figures, a sticky sunken header, a divided list below 1024.
+- Do: numbers right-aligned in tabular figures, a sunken header, a divided list below 1024.
 - Don't: scroll sideways on a phone; colour a whole row.
 - Variants: `density`, by `--mb-density-row`.
 

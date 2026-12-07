@@ -247,3 +247,54 @@ describe("kit.css beside the app", () => {
     }, 60_000);
   }
 });
+
+describe("a disabled kit button", () => {
+  const variants = ["", " primary", " destructive"];
+  // The first of each variant is enabled, to prove hover and press land.
+  const states = ["", "disabled", 'aria-disabled="true"'];
+
+  it("keeps its look on hover and press, where an enabled one changes", async () => {
+    const buttons = variants
+      .flatMap((variant) =>
+        states.map(
+          (state) =>
+            `<button class="mb-button${variant}" type="button" ${state}>Go</button>`,
+        ),
+      )
+      .join(" ");
+    const tab = await open("kit", `<div style="padding:8px">${buttons}</div>`);
+    try {
+      // The kit holds its transition still under reduced motion, so each
+      // state reads at once.
+      await tab.emulateMedia({ reducedMotion: "reduce" });
+      const look = (index: number) =>
+        tab.evaluate((at) => {
+          const button = document.querySelectorAll("button")[at];
+          if (!button) throw new Error("No button");
+          const style = getComputedStyle(button);
+          return `${style.backgroundColor} ${style.color} ${style.borderColor}`;
+        }, index);
+      for (let index = 0; index < variants.length * states.length; index += 1) {
+        const box = await tab.locator("button").nth(index).boundingBox();
+        if (!box) throw new Error("No box");
+        await tab.mouse.move(0, 0);
+        const rest = await look(index);
+        await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        const hovered = await look(index);
+        await tab.mouse.down();
+        const pressed = await look(index);
+        await tab.mouse.up();
+        const what = `button ${String(index)}`;
+        if (index % states.length === 0) {
+          expect(hovered, what).not.toBe(rest);
+          expect(pressed, what).not.toBe(hovered);
+        } else {
+          expect(hovered, what).toBe(rest);
+          expect(pressed, what).toBe(rest);
+        }
+      }
+    } finally {
+      await tab.close();
+    }
+  }, 60_000);
+});

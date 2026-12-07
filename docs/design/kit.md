@@ -64,10 +64,13 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   draws tooltips, the charts' among them, `raised` or `inverse` through
   `--mb-tooltip-ground` and `--mb-tooltip-ink`.
 - **The components.** `packages/kit/kit.css` draws the twelve components of
-  K3 in `--mb-` tokens only, as the app draws them today: the KPI tile's
-  label, value and change, the table's tinted header, the button, the
-  segmented control and the pane take the SPA's sizes. Below 1024 a table
-  is a divided list inside its card, two KPI tiles share a row from 640
+  K3 in `--mb-` tokens only, at the app's sizes: the KPI tile's label,
+  value and change, the table's tinted header, the button, the segmented
+  control and the pane take the SPA's sizes. Below 1024 the app draws a
+  card per row on its pages; the kit draws a table as a divided list,
+  because the kit's table sits inside a card, where a card per row would
+  nest borders. Its column labels have empty alternative text, so a
+  screen reader does not hear a label twice. Two KPI tiles share a row from 640
   (one below, where a title-size value would not fit), a trend's labels
   are HTML under a plot that stretches, so they stay 11px, and a panel
   keeps its own height beside a taller card. The names follow Material 3

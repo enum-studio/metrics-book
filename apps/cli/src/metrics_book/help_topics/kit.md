@@ -154,12 +154,19 @@ now; the next major version makes them refusals. Fix them anyway.
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as
-`calc(-1 * var(--mb-space-2))`. A weight of `normal` or `bold` passes, and
-so does an easing left out. Your own custom property carries what it is
+`calc(-1 * var(--mb-space-2))`. Inside `calc()`, a token multiplied or
+divided by a unitless number passes, such as
+`calc(var(--mb-density-pad) * 0.75)` or `calc(var(--mb-space-1) / 2)`, and
+so does a sum of terms that pass, such as
+`calc(var(--mb-density-pad) - var(--mb-space-1))`; a length in the sum, as
+in `calc(var(--mb-space-8) + 8px)`, still warns. A weight of `normal` or
+`bold` passes, and so does an easing left out. Your own custom property carries what it is
 set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
 the accent as a fill. A shadow in `accent`, `border` or `input` is a
 focus ring or an inset line, and a colour mixed in at a `--mb-state-`
-strength is a state layer; neither warns. A value built at run time,
+strength is a state layer, also through your own property, as in
+`color-mix(in srgb, var(--_ink) var(--mb-state-hover), var(--_ground))`;
+neither warns. A value built at run time,
 such as `` `${pad}px` ``, is not read, and neither are the descriptors
 of `@font-face` and `@page`. A rule that sets `animation-timeline` to
 anything but `auto` runs on scroll, so its animation has no duration to

@@ -3,7 +3,7 @@ custom block (metrics_book.kit). Every finding is a warning, so the check passes
 
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
-from metrics_book.kit import is_kit_input
+from metrics_book.kit.files import is_kit_input
 
 register(
     Check(

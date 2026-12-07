@@ -52,6 +52,7 @@ and add a line under Changes. Do not delete the row.
 | `brand.font_report_fallback` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
+| `kit.block.foreign` | current |
 | `kit.block.missing` | current |
 | `kit.block.stale` | current |
 | `kit.file.encoding` | current |
@@ -64,6 +65,7 @@ and add a line under Changes. Do not delete the row.
 | `kit.literal.space` | current |
 | `kit.literal.weight` | current |
 | `kit.look.duplicate` | current |
+| `kit.look.foreign` | current |
 | `kit.look.missing` | current |
 | `kit.look.stale` | current |
 | `kit.role.property` | current |

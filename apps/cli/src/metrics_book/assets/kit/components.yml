@@ -5,8 +5,10 @@
 # named as the look setting says how the project draws it (data-layout,
 # data-style, data-inset, data-numbered), as `mb kit components --json` gives it
 # for the project; native and ARIA attributes carry state (disabled,
-# aria-pressed, aria-current, aria-busy). A look setting a token carries reaches
-# the component by itself.
+# aria-pressed, aria-current, aria-busy). One other kind: a data attribute that
+# carries the data's own meaning, which the report writes per row (data-outcome,
+# better or worse, on a change; data-label, the column's name, on a table cell).
+# A look setting a token carries reaches the component by itself.
 version: 0.1.0
 components:
   - name: pane
@@ -115,7 +117,7 @@ components:
     variants:
       - setting: density
         token: --mb-density-row
-    do: numbers right-aligned in tabular figures, a sticky sunken header, a divided list below 1024
+    do: numbers right-aligned in tabular figures, a sunken header, a divided list below 1024
     dont: scroll sideways on a phone; colour a whole row
     markup: |
       <div class="mb-table">

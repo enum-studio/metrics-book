@@ -13,10 +13,10 @@ import typer
 
 from metrics_book.checks.findings import render_finding
 from metrics_book.commands import JsonOption, project_unusable
-from metrics_book.kit import files_of
 from metrics_book.kit.block import version
 from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
+from metrics_book.kit.files import files_of
 from metrics_book.output import codes
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project

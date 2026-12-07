@@ -228,6 +228,7 @@ init.code_owner_invalid
 init.name_invalid
 init.refused
 kit.block.duplicate
+kit.block.foreign
 kit.block.missing
 kit.block.stale
 kit.file.encoding
@@ -240,6 +241,7 @@ kit.literal.size
 kit.literal.space
 kit.literal.weight
 kit.look.duplicate
+kit.look.foreign
 kit.look.missing
 kit.look.stale
 kit.role.property
