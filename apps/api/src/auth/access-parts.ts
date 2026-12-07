@@ -157,16 +157,19 @@ export function splitAccessPage(
 }
 
 /** Whether the brand sets its own sign-in panel in place of the picture. */
-function hasPanel(brand: Branding): boolean {
-  return brand.signIn.layout === "split";
+function hasPanel({ signIn }: Branding): boolean {
+  return (
+    signIn.eyebrow !== "" || signIn.headline.length > 0 || signIn.line !== ""
+  );
 }
 
 /**
- * The split sign-in page's brand panel (components.sign_in), always in the
- * palette's dark roles: the strip, the logo for a dark ground, then the
- * eyebrow, the headline and the line. It names nothing a person acts on, so it
- * is an unlabelled aside beside the main landmark, and its wordmark is
- * decoration: the column's h1 already names the brand.
+ * The sign-in page's brand panel (components.sign_in), in the picture's place
+ * and always in the palette's dark roles: the strip, the logo for a dark
+ * ground (else the brand's name), then the eyebrow, the headline and the line.
+ * It names nothing a person acts on, so it is an unlabelled aside beside the
+ * main landmark, and its wordmark is decoration: the column's h1 already names
+ * the brand.
  */
 export function brandPanel(brand: Branding) {
   const { eyebrow, headline, line } = brand.signIn;

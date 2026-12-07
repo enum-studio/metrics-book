@@ -118,7 +118,7 @@ def test_build_writes_the_house_style_tokens(acme: Path) -> None:
         "shadow": {"card": "tinted"},
         "components": {
             "rail": {"logo_height": 14},
-            "sign_in": {"layout": "split", "headline": "One.\nTwo."},
+            "sign_in": {"headline": "One.\nTwo."},
         },
     }
     with (acme / "stack.yml").open("a") as stack:
@@ -133,14 +133,17 @@ def test_build_writes_the_house_style_tokens(acme: Path) -> None:
     palette = (folder / "palette.css").read_text()
     assert "--mb-gradient-start:" in palette and "--mb-gradient-end:" in palette
     baked = json.loads((folder / "brand.json").read_text())
-    assert baked["components"]["sign_in"] == {
-        "layout": "split",
-        "headline": "One.\nTwo.",
-    }
+    assert baked["components"]["sign_in"] == {"headline": "One.\nTwo."}
     assert baked["components"]["strip"] == {"style": "none"}
 
 
 def test_a_project_without_the_new_keys_writes_no_new_tokens(acme: Path) -> None:
-    css = (stage_brand(acme) / "look.css").read_text()
+    import json
+
+    folder = stage_brand(acme)
+    css = (folder / "look.css").read_text()
     assert "--logo-height" not in css and "--radius-button" not in css
     assert ".dark" not in css
+    # No panel text: the api keeps the core's picture beside sign-in.
+    baked = json.loads((folder / "brand.json").read_text())
+    assert baked["components"]["sign_in"] == {}

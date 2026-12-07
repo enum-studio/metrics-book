@@ -133,7 +133,7 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
         "change": "pill",
         "label": "plain",
     }
-    assert settings["components"]["value"]["sign_in"] == {"layout": "card"}
+    assert settings["components"]["value"]["sign_in"] == {}
 
     apply(project, "components: {kpi_tiles: {layout: joined}}\n")
     _, output = run("brand", "show", "--json")
@@ -240,8 +240,9 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.components.charts.tooltip",
         ),
         (
-            "components: {sign_in: {layout: hero}}",
-            "brand.component",
+            # Main's sign-in page is always split: there is no layout to choose.
+            "components: {sign_in: {layout: split}}",
+            "brand.look_key",
             "brand.components.sign_in.layout",
         ),
         (
@@ -655,7 +656,6 @@ components:
   kpi_tiles: {change: inline, label: dotted}
   charts: {line: bold, tooltip: inverse}
   sign_in:
-    layout: split
     eyebrow: Acme Metrics
     headline: "One company.\\nOne source of truth."
     line: Every team. Every metric.
@@ -738,17 +738,18 @@ def test_the_gradient_roles_default_to_the_accent_a_palette_ends_with(
     assert palette["dark"]["gradient-start"] == resolve("bottle")["dark"]["accent"]
 
 
-def test_a_split_eyebrow_is_held_to_text_contrast_on_the_dark_surface() -> None:
+def test_the_panel_eyebrow_is_held_to_text_contrast_on_the_dark_surface() -> None:
     from metrics_book.brand.check import check_brand
 
     palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
     palette["dark"]["accent"] = palette["dark"]["surface"]
-    eyebrow = {"components": {"sign_in": {"layout": "split", "eyebrow": "Acme"}}}
+    eyebrow = {"components": {"sign_in": {"eyebrow": "Acme"}}}
 
     failed = [c.refusal() for c in check_brand(eyebrow, {}, palette) if not c.passed]
-    card = {"components": {"sign_in": {"layout": "card", "eyebrow": "Acme"}}}
+    # A panel with a headline only has no eyebrow to measure.
+    headline = {"components": {"sign_in": {"headline": "Acme"}}}
 
     assert [(r.code, r.field) for r in failed] == [
         ("brand.contrast", "dark.accent (brand.components.sign_in.eyebrow)")
     ]
-    assert not [c for c in check_brand(card, {}, palette) if not c.passed]
+    assert not [c for c in check_brand(headline, {}, palette) if not c.passed]

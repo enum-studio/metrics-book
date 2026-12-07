@@ -37,9 +37,11 @@ function isModes(value: unknown): value is readonly [Mode, ...Mode[]] {
 
 export type BrandFile = { body: Uint8Array<ArrayBuffer>; type: string };
 
-/** The sign-in page's look (stack.yml components.sign_in); headline is its lines. */
+/**
+ * The sign-in page's brand panel (stack.yml components.sign_in); headline is
+ * its lines. All empty: the page keeps the core's picture.
+ */
 export type SignIn = {
-  layout: "card" | "split";
   eyebrow: string;
   headline: readonly string[];
   line: string;
@@ -79,7 +81,7 @@ export const DEFAULT_BRAND: Brand = {
   mark: null,
   markDark: null,
   logoOnDark: null,
-  signIn: { layout: "card", eyebrow: "", headline: [], line: "" },
+  signIn: { eyebrow: "", headline: [], line: "" },
   strip: false,
   files: new Map(),
 };
@@ -169,9 +171,6 @@ function componentsOf(
     return found as Record<string, unknown>;
   };
   const signIn = entry("sign_in");
-  const layout = signIn.layout ?? "card";
-  if (layout !== "card" && layout !== "split")
-    fail("components.sign_in.layout", "is not card or split");
   const text = (key: keyof typeof SIGN_IN_TEXT): string => {
     const given = signIn[key] ?? "";
     const [most, breaks] = SIGN_IN_TEXT[key];
@@ -194,7 +193,6 @@ function componentsOf(
   const headline = text("headline");
   return {
     signIn: {
-      layout: layout === "split" ? "split" : "card",
       eyebrow: text("eyebrow"),
       headline: headline === "" ? [] : headline.split("\n"),
       line: text("line"),

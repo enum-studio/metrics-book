@@ -1212,8 +1212,8 @@ file and grants no read or write operation.
   name and the page text; only the project that bakes the image chooses it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
-  on measured pairs, with two exceptions on the split sign-in page's brand
-  panel (`components.sign_in.layout: split`). Its eyebrow is the dark `accent`
+  on measured pairs, with two exceptions on the sign-in page's brand panel,
+  drawn in the picture's place when a brand sets `components.sign_in` text. Its eyebrow is the dark `accent`
   on the dark `surface`, a pair only `mb check` measures when a brand sets an
   eyebrow (`apps/cli/src/metrics_book/brand/check.py`); the api does not
   measure it at start. Its headline and line sit on the dark `surface` under

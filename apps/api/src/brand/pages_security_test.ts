@@ -136,7 +136,7 @@ describe("every access page draws in the brand's fonts", () => {
   });
 });
 
-describe("the split sign-in page", () => {
+describe("the sign-in page with a brand panel", () => {
   const split = loadBrand(
     bakedProject(
       { "logo-dark.svg": SVG },
@@ -145,7 +145,6 @@ describe("the split sign-in page", () => {
           ...brandJson().components,
           strip: { style: "gradient" },
           sign_in: {
-            layout: "split",
             eyebrow: "Acme Metrics",
             headline: "One company.\nOne source of truth.",
             line: "Every team.",
@@ -208,12 +207,30 @@ describe("the split sign-in page", () => {
     expect(page).not.toContain("brand-panel");
   });
 
+  it("draws a panel of one headline with the brand's name when it has no dark logo", async () => {
+    const page = String(
+      await signInPage(
+        [],
+        pageBrand(
+          {
+            ...DEFAULT_BRAND,
+            name: "Acme Metrics",
+            signIn: { eyebrow: "", headline: ["One source."], line: "" },
+          },
+          BASE,
+        ),
+      ),
+    );
+    expect(page).toContain('<aside class="brand-panel dark night">');
+    expect(page).toContain('<p class="name">Acme Metrics</p>');
+    expect(page).not.toMatch(/class="(eyebrow|tagline|strip|visual)"/);
+  });
+
   it("escapes the panel's text", async () => {
     const hostile = pageBrand(
       {
         ...DEFAULT_BRAND,
         signIn: {
-          layout: "split",
           eyebrow: HOSTILE,
           headline: [HOSTILE, HOSTILE],
           line: HOSTILE,

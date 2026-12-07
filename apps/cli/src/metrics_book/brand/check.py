@@ -100,11 +100,11 @@ def check_brand(
 
 
 def _eyebrow(settings: Settings, palette: Palette, broken: set[str]) -> list[Check]:
-    """The split sign-in page's eyebrow, set in the accent on the brand panel's
-    dark surface (the only mode's, for a palette of one), at text contrast."""
+    """The sign-in page's eyebrow, set in the accent on the brand panel's dark
+    surface (the only mode's, for a palette of one), at text contrast."""
     field = "brand.components.sign_in.eyebrow"
     sign_in = with_defaults(settings)["components"]["sign_in"]
-    if field in broken or sign_in["layout"] != "split" or not sign_in.get("eyebrow"):
+    if field in broken or not sign_in.get("eyebrow"):
         return []
     mode = "dark" if "dark" in palette else next(iter(palette))
     accent, surface = palette[mode]["accent"], palette[mode]["surface"]

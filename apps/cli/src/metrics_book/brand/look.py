@@ -60,7 +60,6 @@ VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "strip": {"style": ("none", "gradient")},
     "charts": {"line": ("regular", "bold"), "tooltip": ("raised", "inverse")},
-    "sign_in": {"layout": ("card", "split")},
 }
 # Each component's keys that are a whole number of px, with the least and most.
 SIZES = {("rail", "logo_height"): (12, 32)}
@@ -78,7 +77,7 @@ KEYS = {
 COMPONENT_KEYS = {
     "rail": ("style", "active", "items", "logo_height"),
     "section_titles": ("numbered", *VARIANTS["section_titles"]),
-    "sign_in": ("layout", *SIGN_IN_TEXT),
+    "sign_in": tuple(SIGN_IN_TEXT),
 }
 FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
 WEIGHT_END = re.compile(r"-([1-9]00|regular|bold)$")
@@ -211,7 +210,8 @@ def _unknown(settings: Settings) -> list[Check]:
 
 def _component_keys() -> dict[str, tuple[str, ...]]:
     return {
-        name: COMPONENT_KEYS.get(name, tuple(keys)) for name, keys in VARIANTS.items()
+        **{name: tuple(keys) for name, keys in VARIANTS.items()},
+        **COMPONENT_KEYS,
     }
 
 

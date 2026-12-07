@@ -513,11 +513,10 @@
               }
             },
             "sign_in": {
-              "description": "The sign-in page: layout card or split, and the split page's eyebrow, headline (one line break at most) and line.",
+              "description": "The sign-in page's brand panel, in place of the core's picture: its eyebrow, headline (one line break at most) and line. Left out, the picture stays.",
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "layout": { "type": "string" },
                 "eyebrow": { "type": "string" },
                 "headline": { "type": "string" },
                 "line": { "type": "string" }

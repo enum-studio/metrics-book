@@ -26,8 +26,8 @@ the core fixes.
   glows and the sign-in mark tile need a brand gradient. A palette gains two
   optional roles, `gradient-start` and `gradient-end`, each a solid colour.
   Left out, each is the mode's `accent`, so a gradient drawn from them is the
-  flat accent. They are decoration and no rule measures them. Only the split
-  sign-in page sets text over them: its headline and line sit on the dark
+  flat accent. They are decoration and no rule measures them. Only the
+  sign-in page's brand panel sets text over them: its headline and line sit on the dark
   `surface` under the half-opacity glows, and that text is not measured over
   the glows. They are written to `palette.css` and not to a report's
   palette block, so no report changes and no report needs `mb fmt`.
@@ -74,26 +74,27 @@ the core fixes.
 
 | Key | Values | Default |
 |---|---|---|
-| `layout` | `card` (today's centred column) or `split` | `card` |
 | `eyebrow` | 1 to 40 characters | none |
 | `headline` | 1 to 80 characters, at most one line break | none |
 | `line` | 1 to 120 characters | none |
 
-`split` draws two panels from 880 px wide, and the right panel alone below:
+Core main's sign-in page (#120, #121) is already split for every project: the
+mark and name top left, the form in a frameless column with pill buttons, the
+development sign-in and the "No way to sign in is set up yet" notice, the
+sign-in line and support contact at its foot, and from 1024 px a picture
+beside it, a person's agent over a rising chart. There is no layout to choose,
+so a `layout` key is refused as an unknown key (`brand.look_key`).
 
-- **The brand panel**, left, always in the palette's dark roles: its `surface`
-  with soft radial glows of `gradient-start` (top left) and `gradient-end`
-  (bottom right), the strip across its top when `strip.style` is `gradient`,
-  the dark logo at the rail's logo height, then the eyebrow in the display
-  font in italic in the dark `accent`, the headline at 52 px in the display
-  font in the dark `ink`, and the line in the dark `ink-secondary`. Each text
-  sits on a pair the palette measures. A panel without eyebrow, headline and
-  line shows the logo only.
-- **The sign-in panel**, right, on the light `surface`: the mark at 52 px with
-  a 14 px corner, "Sign in to <name>" at 27 px, the sign-in line as its lead,
-  one pill button per provider, the "Admins manage sign-in access" note in a
-  rounded box on `sunken`, then the development sign-in and the "No way to sign
-  in is set up yet" notice, as today, and the support contact.
+A project that sets any of the three texts gets **the brand panel** in the
+picture's place, from 1024 px wide and for a client's request too, in the
+same rounded inset frame: always in the palette's dark roles, its `surface`
+with soft radial glows of `gradient-start` (top left) and `gradient-end`
+(bottom right), the strip across its top when `strip.style` is `gradient`,
+the dark logo at the rail's logo height (else the brand's name), then the
+eyebrow in the display font in italic in the dark `accent`, the headline at
+52 px in the display font in the dark `ink`, and the line in the dark
+`ink-secondary`. A project that sets none of them keeps the picture, and its
+sign-in page is main's.
 
 The consent and device pages keep the centred column. All access pages draw
 in the brand's fonts: they link `/brand/look.css`, whose `@font-face` rules
@@ -124,7 +125,7 @@ Privilee sets `case: upper` and `tracking: 0.13`, in the dark `ink-muted`
 `components.strip.style`: `none` (default) or `gradient`. `gradient` draws a
 4 px band across the top of the app, from `gradient-start` on the left to
 `gradient-end` on the right, above the rail and the page, and a 6 px band
-across the top of the sign-in brand panel.
+across the top of the sign-in brand panel when it is drawn.
 
 ### 4. Section titles
 
@@ -229,7 +230,6 @@ brand:
     kpi_tiles: {layout: cards, change: inline, label: dotted}
     charts: {line: bold, tooltip: inverse}
     sign_in:
-      layout: split
       eyebrow: Privilee Metrics
       headline: "One company.\nOne source of truth."
       line: Every team. Every metric. Live.
@@ -256,5 +256,6 @@ dark:
 - Web: `brand.test.ts` parses and applies each new component; the section
   count across dashboard sections in a browser test; distinct axis labels.
 - API: `brand.json`'s sign-in settings are read and refused when malformed;
-  the split page renders its panels and keeps the dev sign-in and the notice;
-  the page policy allows fonts from `/brand/fonts/` only.
+  the panel replaces the picture only when a brand sets its text, and the
+  page keeps the dev sign-in and the notice; every access page links
+  `look.css` last and its policy allows fonts from `/brand/fonts/` only.

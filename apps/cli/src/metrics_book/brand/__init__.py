@@ -60,9 +60,9 @@ LOOK: dict[str, object] = {
         },
         "strip": {"style": "none"},
         "charts": {"line": "regular", "tooltip": "raised"},
-        # eyebrow, headline and line have no default: a split page without them
-        # shows the logo alone on its brand panel.
-        "sign_in": {"layout": "card"},
+        # eyebrow, headline and line have no default: a project that sets none
+        # of them keeps the core's picture beside the sign-in column.
+        "sign_in": {},
     },
 }
 # What `brand:` of a stack.yml holds once read: text for the flat keys, and lists

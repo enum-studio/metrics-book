@@ -148,7 +148,6 @@ text, never CSS. Left out, each is today's look.
 | `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
 | `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
 | `charts.tooltip` | `raised`, `inverse` | `inverse`: `surface` text on an `ink` ground |
-| `sign_in.layout` | `card`, `split` | `split`: a brand panel beside the sign-in column from 880 px wide |
 | `sign_in.eyebrow` | 1 to 40 characters | the panel's eyebrow, in the display font, italic, in the dark `accent`, which must reach 4.5:1 on the dark `surface` |
 | `sign_in.headline` | 1 to 80 characters, one line break at most | the panel's headline at 52 px |
 | `sign_in.line` | 1 to 120 characters | the panel's line under the headline |
@@ -157,15 +156,19 @@ A font entry of the project's own files also takes `fallback`: `sans-serif`
 (default), `serif` or `monospace`, the generic family the browser uses while the
 file loads, so a display serif never falls back to a sans.
 
-The split sign-in page draws its brand panel in the palette's dark roles in
-both modes: the dark `surface` with soft glows of the gradient roles, the strip
-when `strip.style` is `gradient`, and the dark logo at `rail.logo_height`. The
-column beside it has the mark, "Sign in to <name>", the sign-in line, the
-provider buttons in the button radius, and the development sign-in and the
-setup notice as before. A client's authorization request keeps the centred
-column. Choice and range refusals use `brand.component`, `brand.radius` and
-`brand.shadow`; texts use `sign_in_line_length` and
-`sign_in_line_control_character`; a contrast uses `brand.contrast`.
+A brand that sets any of the sign-in eyebrow, headline and line draws its own
+panel on the sign-in page in place of the core's picture, from 1024 px wide,
+for a client's request too. The panel is in the palette's dark roles in both
+modes: the dark `surface` with soft glows of the gradient roles, the strip when
+`strip.style` is `gradient`, the dark logo at `rail.logo_height` (else the
+brand's name), then the eyebrow, headline and line. The column beside it is
+the core's: the mark and name top left, "Sign in to <name>", the pill provider
+buttons, the development sign-in, the setup notice and the sign-in line and
+support contact at its foot. A brand that sets none of them keeps the
+picture. Choice and range refusals use `brand.component`, `brand.radius` and
+`brand.shadow`; an unknown key, `layout` included, uses `brand.look_key`; texts
+use `sign_in_line_length` and `sign_in_line_control_character`; a contrast uses
+`brand.contrast`.
 
 ## Built for agents first
 
@@ -306,7 +309,8 @@ type scale, and in tables with tabular figures.
   answering a question about a metric, over a line rising past last year's on
   the brand's `accent-soft` to a marked today and a dotted plan. It is drawn
   from palette roles only, its words on measured pairs and no figure a person
-  could take for their own data, so it follows any brand in both modes.
+  could take for their own data, so it follows any brand in both modes. A
+  brand's own sign-in panel (`components.sign_in`, above) takes its place.
 - **Reports:** they take the palette, typeface, locale and currency. The anfra
   viewer around them keeps anfra's own name and colours: anfra 0.13.3 has no
   setting for a viewer's name or logo (checked 2026-10-27, see "What anfra lets

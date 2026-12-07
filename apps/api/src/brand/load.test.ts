@@ -49,7 +49,7 @@ const withComponents = (extra: Record<string, unknown>) =>
     components: { ...brandJson().components, ...extra },
   });
 
-test("reads the split sign-in page and the strip", () => {
+test("reads the sign-in panel and the strip", () => {
   const brand = loadBrand(
     bakedProject(
       {},
@@ -57,7 +57,6 @@ test("reads the split sign-in page and the strip", () => {
         rail: { style: "dark", logo_height: 14 },
         strip: { style: "gradient" },
         sign_in: {
-          layout: "split",
           eyebrow: "Acme Metrics",
           headline: "One company.\nOne source of truth.",
           line: "Every team.",
@@ -66,7 +65,6 @@ test("reads the split sign-in page and the strip", () => {
     ),
   );
   expect(brand.signIn).toEqual({
-    layout: "split",
     eyebrow: "Acme Metrics",
     headline: ["One company.", "One source of truth."],
     line: "Every team.",
@@ -76,10 +74,9 @@ test("reads the split sign-in page and the strip", () => {
   expect(brand).not.toHaveProperty("logoHeight");
 });
 
-test("reads a brand.json without them as today's card page", () => {
+test("reads a brand.json without them as no panel, so the picture stays", () => {
   const brand = loadBrand(bakedProject());
   expect(brand.signIn).toEqual({
-    layout: "card",
     eyebrow: "",
     headline: [],
     line: "",
@@ -105,7 +102,7 @@ test("counts the sign-in text in characters, as mb check does: 40 emoji make an 
 });
 
 test.each([
-  ["a layout", { sign_in: { layout: "hero" } }],
+  ["a sign-in entry that is not an object", { sign_in: "split" }],
   ["a headline of three lines", { sign_in: { headline: "a\nb\nc" } }],
   ["a control character", { sign_in: { line: "a\u0007b" } }],
   ["an eyebrow too long", { sign_in: { eyebrow: "x".repeat(41) } }],

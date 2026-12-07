@@ -60,7 +60,7 @@ it("applies a house style's rail, strip, sections, tiles and charts", () => {
       },
       strip: { style: "gradient" },
       charts: { line: "bold", tooltip: "inverse" },
-      sign_in: { layout: "split", headline: "One.\nTwo." },
+      sign_in: { headline: "One.\nTwo." },
     },
   };
   applyBrand(parseBrand(house));
