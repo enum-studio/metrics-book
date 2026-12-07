@@ -383,8 +383,20 @@ function useStuck(
       { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
     );
     observer.observe(mark);
+    // A resize across `sm` turns sticky on or off without the mark crossing the
+    // line, so the observer stays quiet: decide again from where things are.
+    const resized = () => {
+      const edge = mark.getBoundingClientRect();
+      setStuck(
+        getComputedStyle(element).position === "sticky" &&
+          edge.bottom <= top + 1 &&
+          edge.top <= top + 1,
+      );
+    };
+    window.addEventListener("resize", resized);
     return () => {
       observer.disconnect();
+      window.removeEventListener("resize", resized);
     };
   }, [sentinel, bar]);
   return stuck;

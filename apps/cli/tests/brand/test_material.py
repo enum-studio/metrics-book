@@ -289,3 +289,21 @@ def test_a_value_the_check_refuses_never_reaches_stack_yml(project: Path) -> Non
     assert (refusal["code"], refusal["value"]) == ("brand.material", "frosted")
     assert refusal["suggestion"] in ("solid", "glass")
     assert (project / "stack.yml").read_text() == before
+
+
+def test_the_opaque_warning_names_the_palette_file_where_ink_muted_lives(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from metrics_book.brand import __main__ as brand_check
+    from metrics_book.palettes.resolve import resolve_project
+
+    found = list(warnings({"material": "glass"}, made_up("dark", "#8a8a8a")))
+    monkeypatch.setattr(brand_check, "material_warnings", lambda *_: iter(found))
+
+    assert brand_check.main([str(project / "stack.yml")]) == 0
+    (line,) = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert line["code"] == codes.BRAND_MATERIAL_OPAQUE
+    assert line["field"] == "dark.ink-muted"
+    name = resolve_project(project)[0]
+    # The project's own palette file, or the one it writes that extends the core's.
+    assert line["file"] == f"palettes/{name}.yml"

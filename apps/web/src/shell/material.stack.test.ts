@@ -368,17 +368,41 @@ it("draws an open menu solid once its filter bar sticks to glass under it", asyn
   await expect.poll(() => frosted(page)).toEqual(["popover"]);
   // The menu stays open as the page scrolls; when the bar sticks, the bar is the
   // outermost floating thing and the menu turns solid (K10).
-  await page.mouse.move(1260, 780);
-  await expect
-    .poll(async () => {
-      await page.mouse.wheel(0, 200);
-      return page.locator("fieldset[data-stuck]").count();
-    })
-    .toBe(1);
+  // One jump past the line and no more scrolling: the menu's own scroll handler
+  // runs before the bar sticks, so only its watch on the bar can turn it solid.
+  await jumpPastTheBar(page);
+  await expect.poll(() => page.locator("fieldset[data-stuck]").count()).toBe(1);
   expect(await page.locator(".pop[data-panel]").count()).toBe(1);
   await expect.poll(() => frosted(page)).toEqual(["filter bar"]);
   await page.context().close();
 });
+
+it("lets go of the stuck bar when the window narrows below sm", async () => {
+  const page = await openWith(PAGE, { material: "glass" });
+  await page.locator("fieldset:has(legend)").first().waitFor();
+  await jumpPastTheBar(page);
+  await expect.poll(() => page.locator("fieldset[data-stuck]").count()).toBe(1);
+  // Narrow without scrolling: the bar stops being sticky, so it is not glass.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect.poll(() => page.locator("fieldset[data-stuck]").count()).toBe(0);
+  await page.context().close();
+});
+
+/** Scrolls the page's scroller in one step to well past the filter bar. */
+async function jumpPastTheBar(page: Page): Promise<void> {
+  await page
+    .locator("fieldset:has(legend)")
+    .first()
+    .evaluate((bar) => {
+      let scroller: Element | null = bar.parentElement;
+      while (
+        scroller !== null &&
+        scroller.scrollHeight <= scroller.clientHeight
+      )
+        scroller = scroller.parentElement;
+      (scroller ?? document.scrollingElement)?.scrollBy(0, 600);
+    });
+}
 
 it("frosts the raised KPI hint", async () => {
   const page = await openWith(PAGE, { material: "glass" });
