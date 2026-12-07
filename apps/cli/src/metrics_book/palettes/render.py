@@ -2,6 +2,7 @@
 mb fmt writes into each report, and the palette.css the web app reads."""
 
 import re
+from functools import cache
 
 from metrics_book.palettes import ROLES, Palette
 
@@ -10,17 +11,21 @@ END = "/* palette end */"
 # The look block mb fmt writes after the palette block (brand.tokens).
 LOOK_START = "/* look "
 LOOK_END = "/* look end */"
-# Every line inside a look block as brand.tokens writes it: a declaration of a kit
-# token, one of the kit's selectors or at-rules, or a closing brace. A span between
-# look markers holding any other line is the report's own text, not the block.
-# A long value runs on below its name, as prettier lays it out, so a line may also
-# be a name alone or a run of the value with no colon or brace.
-LOOK_LINE = re.compile(
-    r"\s*(?:--mb-[a-z0-9-]+:(?: (?!.*(?:url|image|expression)\()[^;{}<>@\\]+;)?"
-    r"|(?!.*(?:url|image|expression)\()[^:;{}<>@\\]+[,;]"
-    r"|:root \{|\.dark \{|\}"
-    r"|@media \(prefers-reduced-motion: reduce\) \{)\s*"
-)
+# The look block's lines as brand.tokens writes them (look_shaped reads them back): its
+# two markers whole, the kit's three openers, closing braces, and declarations of the
+# kit's tokens, a long value running on below its name as prettier lays it out.
+LOOK_MARKER = re.compile(r"\s*/\* look [a-z0-9][a-z0-9_-]*: [^*]*\*/\s*")
+LOOK_END_LINE = re.compile(r"\s*/\* look end \*/\s*")
+REDUCED_MOTION = "@media (prefers-reduced-motion: reduce) {"
+# Each opener and the rule it may open inside: none, or the reduced-motion media.
+LOOK_OPENERS = {
+    ":root {": (None, REDUCED_MOTION),
+    ".dark {": (None,),
+    REDUCED_MOTION: (None,),
+}
+DECLARATION = re.compile(r"--mb-([a-z0-9-]+):(?: (.*))?")
+VALUE_TEXT = re.compile(r"[^:;{}<>@\\]+")
+BANNED_VALUE = re.compile(r"(?:url|image|image-set|expression)\(", re.IGNORECASE)
 SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
@@ -56,8 +61,73 @@ def spans(
 
 
 def look_shaped(lines: list[str], first: int, last: int) -> bool:
-    """Whether the look span from first to last holds only lines mb fmt writes."""
-    return all(LOOK_LINE.fullmatch(lines[n]) for n in range(first + 1, last))
+    """Whether the look span from first to last is a block brand.tokens writes, current
+    or stale: whole markers, then only the kit's rules holding declarations of the
+    kit's tokens, every brace closed. A colour only in a shadow, no URL, no palette
+    role. Anything else between look markers is the report's own CSS."""
+    if not (
+        LOOK_MARKER.fullmatch(lines[first]) and LOOK_END_LINE.fullmatch(lines[last])
+    ):
+        return False
+    opened: list[str] = []
+    name: str | None = None
+    value: list[str] = []
+    for line in lines[first + 1 : last]:
+        text = line.strip()
+        if name is not None:
+            if not VALUE_TEXT.fullmatch(text.rstrip(",;")):
+                return False
+            value.append(text)
+            if text.endswith(";"):
+                if not _look_value(name, " ".join(value)):
+                    return False
+                name, value = None, []
+            continue
+        if text in LOOK_OPENERS:
+            if (opened[-1] if opened else None) not in LOOK_OPENERS[text]:
+                return False
+            opened.append(text)
+        elif text == "}":
+            if not opened:
+                return False
+            opened.pop()
+        else:
+            declared = DECLARATION.fullmatch(text)
+            if not declared or not opened or opened[-1] == REDUCED_MOTION:
+                return False
+            name, rest = declared.groups()
+            if rest is None:
+                value = []
+            elif not _look_value(name, rest):
+                return False
+            else:
+                name = None
+    return not opened and name is None
+
+
+@cache
+def _kit_names() -> frozenset[str]:
+    # Imported here: brand.tokens imports this module's markers.
+    from metrics_book.brand.tokens import tokens
+
+    return frozenset(tokens({})["light"])
+
+
+def _look_value(name: str, value: str) -> bool:
+    """Whether value, ending in its semicolon, may be the kit token name's: a token
+    of the kit, never a palette role, no URL, a colour only in a shadow."""
+    # Imported here: both import this module.
+    from metrics_book.palettes.reports import FUNCTION, HEX
+
+    if name in ROLES or name not in _kit_names():
+        return False
+    body = value.removesuffix(";")
+    if not value.endswith(";") or not VALUE_TEXT.fullmatch(body):
+        return False
+    if BANNED_VALUE.search(body):
+        return False
+    coloured = HEX.search(body) or FUNCTION.search(body)
+    return not coloured or name.startswith("shadow-")
 
 
 def written(lines: list[str]) -> set[int]:

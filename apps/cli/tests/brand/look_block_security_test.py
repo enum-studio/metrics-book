@@ -34,22 +34,34 @@ HOSTILE = [
     f"brand:\n  modes: [{ESCAPE!r}]\n",
     f"brand:\n  font: {ESCAPE!r}\n",
 ]
-# A declaration of the kit, its name alone and a run of its value with no colon or
-# brace (a long value wrapped as prettier does), a selector or at-rule line, or a
-# closing brace.
+# After a long value's lines are joined back to its name: a declaration of the kit on
+# one line, one of the kit's selectors or at-rules, a closing brace, or a marker.
 LINE = re.compile(
-    r"\s*(--mb-[a-z0-9-]+: [^;{}<>@\\]+;|--mb-[a-z0-9-]+:|[^:;{}<>@\\]+[,;]|"
+    r"\s*(--mb-[a-z0-9-]+: [^;{}<>@\\:]+;|"
     r":root \{|\.dark \{|}|"
-    r"@media \((prefers-reduced-motion: reduce|prefers-color-scheme: dark)\) \{|"
-    r":root:not\(\[data-theme\]\) \{|/\* look [a-z0-9-]+: [^*]+\*/|/\* look end \*/)"
+    r"@media \(prefers-reduced-motion: reduce\) \{|"
+    r"/\* look [a-z0-9-]+: [^*]+\*/|/\* look end \*/)"
 )
 
 
-def assert_only_the_kits_declarations(block: str) -> None:
+def unwrapped(block: str) -> list[str]:
+    """The block's lines with each value that runs on below its name joined back."""
+    lines: list[str] = []
     for line in block.splitlines():
+        if lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+:", lines[-1]):
+            lines[-1] += " " + line.strip()
+        elif lines and re.fullmatch(r"\s*--mb-[a-z0-9-]+: [^;]*,", lines[-1]):
+            lines[-1] += " " + line.strip()
+        else:
+            lines.append(line)
+    return lines
+
+
+def assert_only_the_kits_declarations(block: str) -> None:
+    for line in unwrapped(block):
         assert LINE.fullmatch(line), line
     for banned in ("url(", "@import", "</", "expression(", "\\"):
-        assert banned not in block
+        assert banned not in block.lower()
 
 
 def report_in(tmp_path: Path, extra: str) -> Path:
@@ -154,6 +166,60 @@ def test_look_markers_around_a_reports_own_css_hide_nothing() -> None:
     # The block mb fmt writes is still skipped by both.
     assert strip_block(stamped) == report
     assert [f for f in problems(stamped, "harbor", palette, look)] == []
+
+
+FORGED = {
+    "the marker line carries CSS": (
+        "      /* look x: */ .x { color: #ff0000; }\n      /* look end */\n"
+    ),
+    "a palette role in a kit-shaped span": (
+        "      /* look x: */\n      :root {\n        --mb-ink: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a selector on a value's next line": (
+        "      /* look x: */\n      :root {\n        --mb-shadow-card:\n"
+        "          0 1px 2px;\n      }\n      .x { color: #ff0000; }\n"
+        "      :root {\n      }\n      /* look end */\n"
+    ),
+    "a colour in a token that is not a shadow": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "an unclosed rule": (
+        "      /* look x: */\n      .dark {\n        --mb-space-1: 4px;\n"
+        "      /* look end */\n      .x { color: #ff0000; }\n      }\n"
+    ),
+    "a token the kit does not have": (
+        "      /* look x: */\n      :root {\n        --mb-x: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a URL in capitals in a shadow": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-shadow-card: URL(//x.example.com) #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("forged", FORGED.values(), ids=FORGED.keys())
+def test_a_forged_look_span_is_read_as_the_reports_own_css(forged: str) -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {}, ("light", "dark"))
+    report = (
+        "<html><head>\n    <style>\n      body { color: var(--mb-ink); }\n"
+        "    </style>\n</head></html>\n"
+    )
+    stamped = stamp(report, "harbor", palette, look) or ""
+    text = stamped.replace("      body {", forged + "      body {")
+
+    found = problems(text, "harbor", palette, look)
+
+    assert "#ff0000" in [f.refusal.value for f in found if not f.warning]
+    assert strip_block(text) != strip_block(stamped)
+    # mb fmt leaves the forged span alone; the warning says how to end it.
+    assert stamp(text, "harbor", palette, look) is not None
+    warned = [f for f in found if f.warning]
+    assert warned and "remove the look markers" in warned[0].refusal.suggestion
 
 
 @pytest.mark.parametrize(

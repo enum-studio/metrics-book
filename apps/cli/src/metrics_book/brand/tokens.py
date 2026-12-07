@@ -19,7 +19,7 @@ from metrics_book.palettes.render import LOOK_END, LOOK_START
 
 BLOCK_INDENT = "      "
 
-# packages/tokens: the six sizes, each with its own line height, and the KPI figure.
+# packages/tokens: the six sizes, each with its own line height, and the hero figure.
 TYPE = {
     "title": "28px",
     "heading": "20px",
@@ -45,18 +45,22 @@ READ_MAX = "860px"
 SHEET_RADIUS = "18px"
 PILL_RADIUS = "9999px"
 ROUND_RADIUS = "50%"
+# A card's shadow, the look's `shadow.card`. `raised` is the tokens' own `--shadow`,
+# layered and tinted with the ink as the sheet's is; `soft` is its first, contact
+# layer alone. A single wide blur of black reads as a grey halo round a bordered
+# card, worst inside a sheet that casts its own shadow.
 SHADOWS = {
     "light": {
         "none": "none",
-        "soft": "0 1px 3px rgb(0 0 0 / 0.08)",
-        "raised": "0 4px 12px rgb(0 0 0 / 0.16)",
+        "soft": "0 1px 2px rgba(23, 27, 30, 0.06)",
+        "raised": "0 1px 1px rgba(23, 27, 30, 0.04), 0 8px 24px rgba(23, 27, 30, 0.06)",
     },
     # A shadow vanishes on a dark ground; in dark mode a raised thing is lighter
     # (palette rules), and its shadow only deepens the edge.
     "dark": {
         "none": "none",
-        "soft": "0 1px 3px rgb(0 0 0 / 0.4)",
-        "raised": "0 4px 12px rgb(0 0 0 / 0.5)",
+        "soft": "0 1px 2px rgba(0, 0, 0, 0.4)",
+        "raised": "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
     },
 }
 SHEET_SHADOW = {
@@ -281,9 +285,8 @@ def rules(
 ) -> list[str]:
     """The look as CSS rules: every token on :root in the first mode offered, the
     shadows again under `.dark` when dark is offered beside light, and motion still
-    under reduced motion. The same selectors as the palette's (palettes.render): the
-    app's stylesheet, not a report's block, also follows the system's dark setting
-    before a theme is chosen, as palette.css does."""
+    under reduced motion. The same selectors as the palette's block (palettes.render).
+    palettes.render.look_shaped reads exactly these shapes back."""
     by_mode = tokens(settings, report=report)
     first = by_mode[modes[0]]
     lines = [f"{indent}:root {{"]
@@ -295,20 +298,6 @@ def rules(
         for name in ("shadow-card", "shadow-sheet"):
             lines += declaration(f"{indent}  ", name, by_mode["dark"][name])
         lines.append(f"{indent}}}")
-        if not report:
-            lines += [
-                f"{indent}@media (prefers-color-scheme: dark) {{",
-                f"{indent}  :root:not([data-theme]) {{",
-                *(
-                    line
-                    for name in ("shadow-card", "shadow-sheet")
-                    for line in declaration(
-                        f"{indent}    ", name, by_mode["dark"][name]
-                    )
-                ),
-                f"{indent}  }}",
-                f"{indent}}}",
-            ]
     lines += [
         f"{indent}@media (prefers-reduced-motion: reduce) {{",
         f"{indent}  :root {{",

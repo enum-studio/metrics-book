@@ -21,7 +21,7 @@ Read the PNGs before you call a look done.
 | Group | Tokens | Set by the project |
 |---|---|---|
 | Colour | the palette's roles: `--mb-page`, `--mb-surface`, `--mb-ink`, `--mb-accent`, `--mb-better`, `--mb-cat-1` and the rest | yes, by `mb brand theme`, `accent` or `palette` |
-| Type size | `--mb-type-title` 28px, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (a KPI figure, capped) | no |
+| Type size | `--mb-type-title` 28px, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (one hero figure, capped) | no |
 | Line height | `--mb-leading-title` 36px, `-heading` 28, `-body` 22, `-ui` 18, `-meta` 16, `-label` 16, `-display` 1.1 | no |
 | Face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
 | Space | `--mb-space-1` to `--mb-space-8`, 4 to 32px in steps of 4 | no |
@@ -79,6 +79,12 @@ Lay out by the window's width: 375, 768, 1024, 1280 and 1920 pixels. From
 table becomes one card per row. A report opens with the question as its
 title, then its filters, then the answer as one figure or table. A dashboard
 opens with its KPI row.
+
+A KPI tile is a `meta` label in `ink-secondary`, a `title` figure in
+`--mb-font-numbers` with tabular figures, and its change in `meta` with an
+arrow. Tiles fill their row (`repeat(auto-fit, minmax(14rem, 1fr))`) and
+carry a hairline `border` with `--mb-shadow-card`. `display` is for one hero
+figure only. A number never wraps.
 
 ## What a brand change may touch
 
