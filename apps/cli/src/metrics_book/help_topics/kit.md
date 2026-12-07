@@ -36,6 +36,14 @@ Read the PNGs before you call a look done.
 | Motion | `--mb-duration-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
 | Tooltip ground | `--mb-tooltip-ground`: a tooltip's background, `surface-raised`, or `ink` when inverse | yes, by the look's `components.tooltip.style` |
 | Tooltip text | `--mb-tooltip-ink`: a tooltip's text, `ink`, or `surface` when inverse | yes, by the look's `components.tooltip.style` |
+| Glass (the app only) | `--mb-material-ground`, `--mb-material-blur`, `--mb-material-edge` | drawn by the look's `material: glass`; the ground's opacity is computed per palette |
+
+Glass is the app's floating layer, never content: the stuck filter bar, the
+phone top bar, menus, popovers, the command menu and `raised` tooltips. The
+three glass tokens reach the app through `look.css` alone. A report's look
+block and a custom block's frame do not carry them, so a report or a block
+never draws glass; `mb brand show --json` lists the opacity each mode keeps
+under `material`, not under `tokens`.
 
 A weight is a number from 400 to 700; small text is never thinner than 400.
 Text is never smaller than 11px, and only a label is that small.
@@ -88,6 +96,7 @@ headline, and HIG's headline is body-sized bold. A KPI value is
 | M3 elevation level | `--mb-shadow-card` |
 | M3 corner-full; SwiftUI Capsule | `--mb-radius-pill` |
 | SwiftUI Circle | `--mb-radius-circle` |
+| SwiftUI `.material` / `Material.regular`; Liquid Glass (M3 has no glass) | the look's `material: glass`, drawn through `--mb-material-ground`, `-blur` and `-edge` in the app only. Ours is the regular variant alone, and its opacity is computed per palette, not chosen |
 | M3 motion duration short and medium | `--mb-duration-short`, `--mb-duration-medium` |
 | M3 disabled container opacity | `--mb-state-disabled-container` |
 

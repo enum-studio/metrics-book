@@ -276,4 +276,9 @@ function place(element: HTMLElement, anchor: HTMLElement | null) {
       : below;
   element.style.setProperty("--pop-left", `${String(left)}px`);
   element.style.setProperty("--pop-top", `${String(top)}px`);
+  // Only the outermost floating thing is glass (K10): a panel opened from a glass
+  // surface, such as the stuck filter bar, is solid. material.css draws the rest.
+  if (anchor.closest("[data-material-layer]") === null)
+    element.setAttribute("data-material-layer", "panel");
+  else element.removeAttribute("data-material-layer");
 }

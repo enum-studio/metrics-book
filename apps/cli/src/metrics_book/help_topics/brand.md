@@ -84,6 +84,32 @@ mb brand apply look.yml --dry-run --json
 
 Another value is refused as `brand.component`, with the values that pass.
 
+## Glass on the floating layer
+
+`material`: `solid` (default) or `glass`, Apple's word (SwiftUI
+`.material`). Glass draws frosted glass, the regular material, on what floats
+over content: the filter bar once it sticks, the phone top bar, menus,
+popovers, the command menu and `raised` tooltips. Never a pane, a card, a
+table, a chart, the rail, a report or a custom block. A menu opened from a
+glass surface is solid: only the outermost floating thing is glass.
+
+You choose only glass or solid. `mb build` computes the ground's opacity for
+the palette in each mode: the lowest of 72, 80, 88 and 100 percent at which
+`ink-muted` keeps 4.5:1 on the glass over every role that can sit behind it
+(`page`, `surface`, `sunken`, `accent`, `ink` and the chart series). A
+palette that needs 100 percent draws solid glass, and `mb brand check` warns
+`brand.material.opaque` with the role that forced it. `mb brand show --json`
+returns each mode's `percent`, `forced_by` and least `contrast` under
+`material`. Readers who ask their system for less transparency or more
+contrast see it solid.
+
+```bash
+printf 'material: glass\n' > look.yml
+mb brand apply look.yml --dry-run --json
+```
+
+Another value is refused as `brand.material`, with the values that pass.
+
 Sources: [Material color utilities](https://github.com/material-foundation/material-color-utilities),
 [Material 3 color roles](https://m3.material.io/styles/color/roles),
 [OKLCH in CSS](https://www.w3.org/TR/css-color-4/#ok-lab),

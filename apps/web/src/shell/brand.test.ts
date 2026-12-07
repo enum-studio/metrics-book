@@ -11,6 +11,7 @@ const brand = {
   default_mode: "dark",
   week_starts: "sunday",
   density: "compact",
+  material: "glass",
   components: {
     rail: { style: "dark" },
     page: { inset: "none" },
@@ -33,6 +34,7 @@ it("applies the look as attributes and defaults before a person chooses", () => 
   expect(document.documentElement.dataset).toMatchObject({
     corners: "round",
     density: "compact",
+    material: "glass",
     rail: "dark",
     pageInset: "none",
     kpiLayout: "cards",

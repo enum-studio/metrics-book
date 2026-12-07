@@ -1227,7 +1227,9 @@ file and grants no read or write operation.
   `brand/look.css` is ignored, and it holds only root token values and
   `@font-face` rules whose sources are checked font names under
   `/brand/fonts/`. It has no selector but `:root`, so it can change corners, the card
-  shadow and the text and display fonts, and cannot hide or move anything. The
+  shadow, the text and display fonts and the glass tokens (fixed values and an
+  opacity step computed from the checked palette, `brand/material.py`), and
+  cannot hide or move anything. The
   redirect address, client ID and checked host are drawn in the system
   monospace, written as a literal in `access.css` rather than a token, so no
   project font draws them. A project font can draw the client's self-declared

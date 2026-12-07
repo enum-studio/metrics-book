@@ -64,7 +64,9 @@ def stage_brand(root: Path) -> Path:
         **render_icons(shown, brand.colours),
         # Written last, from checked settings, so no project file of these names
         # can stand in for them: the access pages load both (threat model, B1).
-        "look.css": look_stylesheet(brand.settings, brand.files).encode(),
+        "look.css": look_stylesheet(
+            brand.settings, brand.files, brand.colours
+        ).encode(),
         "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
     }
     paths = {
@@ -76,7 +78,7 @@ def stage_brand(root: Path) -> Path:
     document = {
         **{key: settings[key] for key in DEFAULTS if key != "support"},
         "support": link,
-        **{key: look[key] for key in ("modes", "density", "components")},
+        **{key: look[key] for key in ("modes", "density", "material", "components")},
         "default_mode": default_mode,
         "font_files": [name.removeprefix("fonts/") for name in fonts],
         # The values and pinned faces the SPA writes into a custom block's frame.

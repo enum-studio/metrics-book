@@ -1,0 +1,90 @@
+/* The look's `material: glass` (design kit, K10): Apple's regular material on the
+   floating layer, and only there. A surface marks itself `data-material-layer`:
+   `bar` for the phone top bar and the stuck filter bar, `panel` for a menu, a
+   popover and the command menu. The raised KPI hint is the one tooltip in CSS;
+   ECharts draws its tooltips on the canvas (richText), where no backdrop reaches.
+   look.css carries the tokens: the ground's opacity is computed per palette and
+   mode so ink-muted keeps 4.5:1 over anything behind it. Under `solid`, or with
+   no look.css, nothing here applies. Glass takes no tint, text and icons keep
+   their roles, and a primary button on it stays solid accent. Never content: no
+   pane, card, table, chart, the rail, a scrim, a report or a custom block. */
+
+html:root[data-material="glass"] {
+  --material-ground: var(--mb-material-ground, var(--mb-surface-raised));
+  --material-blur: var(--mb-material-blur, none);
+  --material-edge: var(--mb-material-edge, inset 0 0 0 1px var(--mb-border));
+}
+
+/* A bar spans the width: the blur, and its own hairline underneath. `html:root`
+   outweighs a page's own ground for its bar (dashboard.css), which loads later. */
+html:root[data-material="glass"] [data-material-layer="bar"] {
+  background-color: var(--material-ground);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+}
+
+/* The dark rail's phone bar floats over light content, where its dark glass would
+   lose the legibility computed for dark mode; it stays solid. */
+html:root[data-material="glass"] .look-rail.dark[data-material-layer="bar"] {
+  background-color: var(--mb-page);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* A panel floats: the hairline and the specular rim drawn as its edge, then the
+   panel's own shadow. On a phone, the command menu and a popover are sheets,
+   which are never glass (their sheet rules keep them solid). */
+html:root[data-material="glass"] [data-material-layer="panel"],
+html:root[data-material="glass"]:not([data-tooltip="inverse"]) [data-kpi-hint] {
+  border-color: transparent;
+  background-color: var(--material-ground);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  --material-box: var(--material-edge), var(--material-shadow, var(--shadow));
+  box-shadow: var(--material-box);
+}
+
+html:root[data-material="glass"] .command-menu,
+html:root[data-material="glass"] [data-kpi-hint] {
+  --material-shadow: var(--shadow-sheet);
+}
+
+@media (max-width: 639px) {
+  html:root[data-material="glass"] .command-menu[data-material-layer="panel"] {
+    border-color: transparent;
+    background-color: var(--mb-surface-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: var(--shadow-none);
+  }
+}
+
+/* Settings and browsers that ask for no transparency get the solid ground. */
+@media (prefers-reduced-transparency: reduce) {
+  html:root[data-material="glass"] {
+    --material-ground: var(--mb-surface-raised);
+    --material-blur: none;
+  }
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  html:root[data-material="glass"] {
+    --material-ground: var(--mb-surface-raised);
+    --material-blur: none;
+  }
+}
+
+/* More contrast: solid, with the input's stronger line for its edge. */
+@media (prefers-contrast: more) {
+  html:root[data-material="glass"] {
+    --material-ground: var(--mb-surface-raised);
+    --material-blur: none;
+    --material-edge: inset 0 0 0 1px var(--mb-input);
+  }
+
+  html:root[data-material="glass"] [data-material-layer="bar"] {
+    border-color: var(--mb-input);
+  }
+}

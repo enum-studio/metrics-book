@@ -617,6 +617,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.radius` | current |
 | `brand.shadow` | current |
 | `brand.density` | current |
+| `brand.material` | current |
+| `brand.material.opaque` | current |
 | `brand.component` | current |
 | `brand.look_key` | current |
 | `saved.target_unavailable` | current |

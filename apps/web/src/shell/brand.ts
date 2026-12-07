@@ -8,6 +8,8 @@ export type Brand = NumberBrand & {
   modes: ThemeModes;
   default_mode: ThemeChoice;
   density: "compact" | "comfortable";
+  /** Frosted glass on the floating layer, or solid as before (K10). */
+  material: "solid" | "glass";
   components: {
     rail: { style: "light" | "dark" };
     page: { inset: "normal" | "none" };
@@ -105,6 +107,7 @@ export function parseBrand(document: unknown): Brand {
     modes,
     default_mode: defaultMode,
     density,
+    material: readMaterial(Reflect.get(document, "material")),
     components: {
       rail: { style: read("rail", "style", ["light", "dark"]) },
       page: { inset: read("page", "inset", ["normal", "none"]) },
@@ -135,6 +138,13 @@ function isChoice(value: unknown): value is ThemeChoice {
   return value === "light" || value === "dark" || value === "system";
 }
 
+/** The look's material; a brand.json from before it draws solid. */
+function readMaterial(value: unknown): Brand["material"] {
+  if (value === undefined) return "solid";
+  if (value === "solid" || value === "glass") return value;
+  throw new Error("brand.json has invalid material");
+}
+
 function isDensity(value: unknown): value is Brand["density"] {
   return value === "compact" || value === "comfortable";
 }
@@ -153,6 +163,7 @@ export function applyBrand(brand: Brand): void {
   const { components } = brand;
   root.setAttribute("data-corners", "round");
   root.setAttribute("data-density", brand.density);
+  root.setAttribute("data-material", brand.material);
   root.setAttribute("data-rail", components.rail.style);
   root.setAttribute("data-page-inset", components.page.inset);
   root.setAttribute("data-kpi-layout", components.kpi_tiles.layout);

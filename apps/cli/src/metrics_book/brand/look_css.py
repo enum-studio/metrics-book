@@ -5,8 +5,10 @@ from collections.abc import Mapping
 from pathlib import PurePosixPath
 
 from metrics_book.brand import BrandError, Settings
+from metrics_book.brand import material as glass
 from metrics_book.brand import tokens as kit
 from metrics_book.brand.look import FILE_NAME, check_look, modes_of, with_defaults
+from metrics_book.palettes import Palette
 
 
 def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, bytes]:
@@ -23,7 +25,12 @@ def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, byte
     }
 
 
-def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
+def stylesheet(
+    settings: Settings, files: Mapping[str, bytes], palette: Palette | None = None
+) -> str:
+    """The app's look.css. With the palette, the glass's tokens too (K10), its
+    ground's opacity computed for that palette in each mode; they are the app's
+    alone, so no report's look block or custom block's frame carries them."""
     refusals = [c.refusal() for c in check_look(settings, files) if not c.passed]
     if refusals:
         raise BrandError(refusals)
@@ -72,6 +79,10 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
         ":root {",
         *(f"  --{key}: {value};" for key, value in tokens.items()),
         *(f"  --mb-{key}: {value};" for key, value in resolved.items()),
+        *(
+            f"  --mb-{key}: {value};"
+            for key, value in (glass.tokens(palette) if palette else {}).items()
+        ),
         "}",
     ]
     for role in ("text", "display"):

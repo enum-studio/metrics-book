@@ -20,6 +20,7 @@ from metrics_book.brand.assets import project_of
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.edit import drawn, load
 from metrics_book.brand.icons import icon_warnings
+from metrics_book.brand.material import warnings as material_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
 from metrics_book.brand.tokens import own_faces
 from metrics_book.output import codes
@@ -59,6 +60,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for warning in icon_warnings(brand.files):
             refusal = warning.refusal()
             where = {"file": warning.field, "line": 0, "what": sentence(refusal)}
+            print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
+        for finding in material_warnings(brand.settings, brand.colours):
+            refusal = finding.refusal
+            where = {"file": "stack.yml", "line": 0, "what": finding.what}
             print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
         if roles := own_faces(brand.settings):
             # A report cannot load the project's own font files yet (design kit,

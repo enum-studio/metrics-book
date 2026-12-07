@@ -717,6 +717,8 @@ BRAND_TRACKING: Final = "brand.tracking"
 BRAND_RADIUS: Final = "brand.radius"
 BRAND_SHADOW: Final = "brand.shadow"
 BRAND_DENSITY: Final = "brand.density"
+BRAND_MATERIAL: Final = "brand.material"
+BRAND_MATERIAL_OPAQUE: Final = "brand.material.opaque"
 BRAND_COMPONENT: Final = "brand.component"
 BRAND_LOOK_KEY: Final = "brand.look_key"
 

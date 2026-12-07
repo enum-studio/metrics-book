@@ -34,6 +34,7 @@ HOSTILE = [
     f"brand:\n  modes: [{ESCAPE!r}]\n",
     f"brand:\n  font: {ESCAPE!r}\n",
     f"brand:\n  components:\n    tooltip:\n      style: {ESCAPE!r}\n",
+    f"brand:\n  material: {ESCAPE!r}\n",
 ]
 # After a long value's lines are joined back to its name: a declaration of the kit on
 # one line, one of the kit's selectors or at-rules, a closing brace, or a marker.
@@ -249,6 +250,14 @@ FORGED = {
     "a comment carrying a value to the next token": (
         "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
         "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"
+    ),
+    # Glass is the app's floating layer, never content (K10): a look span that
+    # carries the app's glass is the report's own CSS, not a block of the kit's.
+    "the app's glass in a report": (
+        "      /* look x: */\n      :root {\n"
+        "        --mb-material-ground: color-mix(in srgb, var(--mb-surface) 72%, "
+        "transparent);\n"
+        "      }\n      /* look end */\n      .x { color: #ff0000; }\n"
     ),
     "a src in a face": (
         "      /* look x: */\n      :root {\n"

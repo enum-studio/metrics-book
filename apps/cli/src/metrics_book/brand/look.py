@@ -36,6 +36,8 @@ LABEL_CASES = ("none", "upper")
 LABEL_FONTS = ("text", "display")
 SHADOWS = ("none", "soft", "raised")
 DENSITIES = ("compact", "comfortable")
+# Apple's word (SwiftUI `.material`): solid, or glass on the floating layer (K10).
+MATERIALS = ("solid", "glass")
 RADIUS_MAX = 32
 TRACKING_MAX = 0.2
 VARIANTS = {
@@ -106,6 +108,7 @@ class Look(TypedDict):
     radius: dict[str, int | str]
     shadow: dict[str, str]
     density: str
+    material: str
     components: Components
 
 
@@ -422,6 +425,10 @@ def _plain(settings: Settings) -> list[Check]:
         )
     if (density := settings.get("density")) is not None:
         checks.append(choice(codes.BRAND_DENSITY, "brand.density", density, DENSITIES))
+    if (material := settings.get("material")) is not None:
+        checks.append(
+            choice(codes.BRAND_MATERIAL, "brand.material", material, MATERIALS)
+        )
     components = settings.get("components")
     if not isinstance(components, dict):
         return checks

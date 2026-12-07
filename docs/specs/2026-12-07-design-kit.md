@@ -603,9 +603,10 @@ it into line with the others.
 mode `surface-raised`, so it stays lighter than what it floats over) mixed
 with transparency, under `backdrop-filter: blur(20px) saturate(1.6)`, with a
 1 px hairline in `border` and a lighter top edge. Text and icons on it are
-the usual roles; no colour comes from the glass. The kit carries it as
-`--mb-material-ground`, `--mb-material-blur` and `--mb-material-edge` in the
-look block, so the shell and `kit.css` draw one glass.
+the usual roles; no colour comes from the glass. The app carries it as
+`--mb-material-ground`, `--mb-material-blur` and `--mb-material-edge` in
+`look.css`, never in a report's look block or a custom block's frame, since
+glass is never content.
 
 **Never glass on glass.** A menu opened from the glass filter bar is drawn
 solid on `surface-raised`. Only the outermost floating thing is glass.

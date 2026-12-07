@@ -104,6 +104,12 @@ are outline chips; the accent fills only the one primary action.
 Draw a tooltip on `var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`;
 the look's `components.tooltip.style` sets them.
 
+Never draw glass in a report or a custom block. The look's `material: glass`
+frosts only the app's floating layer; its `--mb-material-*` tokens are not
+in a report's look block or a block's frame. When a person asks for glass,
+set `material: glass` and run `mb brand check`: a palette whose glass draws
+solid warns `brand.material.opaque` with the role to change.
+
 ## Writing on screen
 
 A button starts with a verb and says what happens. An error sits next to its

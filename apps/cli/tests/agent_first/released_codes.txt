@@ -92,6 +92,8 @@ brand.icon_wide_logo
 brand.labels
 brand.logo.text
 brand.look_key
+brand.material
+brand.material.opaque
 brand.modes
 brand.outside_project
 brand.radius

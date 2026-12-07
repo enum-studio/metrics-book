@@ -37,6 +37,7 @@ LOOK: dict[str, object] = {
     "radius": {"control": 10, "card": 14, "chip": "pill", "nav_item": 10},
     "shadow": {"card": "none"},
     "density": "comfortable",
+    "material": "solid",
     "components": {
         "rail": {"style": "light"},
         "page": {"inset": "normal"},
