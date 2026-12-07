@@ -66,7 +66,6 @@ BEFORE_K8 = Path(__file__).with_name("fixtures") / "look_before_k8.txt"
 EXISTING_LOOK = {
     "radius": {"control": 6, "chip": 4},
     "density": "compact",
-    "shadow": {"card": "soft"},
     "components": {"rail": {"style": "dark"}, "segmented": {"style": "pills"}},
 }
 
