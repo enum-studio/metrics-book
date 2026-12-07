@@ -12,6 +12,7 @@ import {
   type PageReadContext,
 } from "./page-asks.js";
 import { ServiceError } from "./service-error.js";
+import { pageFilters, trendRanges } from "@metrics-book/charts/page-filters";
 
 const DATE = "dates.calendar_date";
 const SALES = { dataset: "sales", metric: "net_sales" };
@@ -73,7 +74,9 @@ const context = (
   filters: {
     range,
     comparison,
+    compare: "prior_period",
     input: { filters: [filter], conditions: [], sorts: [], dateDrills: [] },
+    weekStarts: "monday",
   },
   figures: { range: figureRange, comparison: figureComparison },
   parameter: null,
@@ -168,7 +171,7 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
-  it("asks a trend's windows as their own series at its grain, without a comparison when told", async () => {
+  it("asks a trend's ranges as their own series at its grain, a month trend against last year, without a comparison when told", async () => {
     const { asks } = await pageAsks(
       context([
         { trend: { metrics: [SALES], grain: "month" } },
@@ -183,7 +186,12 @@ describe("a page's blocks as asks", () => {
       [
         "0.0",
         "trend:0:comparison",
-        seriesAql("net_sales", DATE, comparison, "month"),
+        seriesAql(
+          "net_sales",
+          DATE,
+          { start: "2025-10-01", end: "2025-10-31" },
+          "month",
+        ),
       ],
       ["0.1", "trend:0:current", seriesAql("orders", DATE, range, "day")],
     ]);
@@ -461,7 +469,13 @@ describe("a page's blocks as asks", () => {
   it("asks a lone scalar in the exact text its block sends", async () => {
     const { asks } = await pageAsks(
       context([{ notice: { metric: SALES } }], {
-        filters: { range, comparison: null, input },
+        filters: {
+          range,
+          comparison: null,
+          compare: "none",
+          input,
+          weekStarts: "monday",
+        },
       }),
       lookups,
     );
@@ -471,6 +485,43 @@ describe("a page's blocks as asks", () => {
     expect(scalarAql(ask.metric, ask.date, ask.range)).toBe(
       scalarAql("net_sales", DATE, range),
     );
+  });
+});
+
+describe("a windowed trend", () => {
+  // The browser's trend block reads its series with `seriesAql` over
+  // `trendRanges` (apps/web/src/pages/blocks/trend.tsx); the planner must ask
+  // the exact same text, or the block waits for parts the read never sends.
+  it("asks the window's series and last year's in the exact text the block sends", async () => {
+    const filters = pageFilters(
+      [
+        { name: "period", kind: "period" },
+        { name: "compare", kind: "compare" },
+      ],
+      {},
+      { today: "2026-12-05", weekStarts: "monday" },
+    );
+    const inputs = { metrics: [SALES], grain: "month", window: 13 };
+    const { asks } = await pageAsks(
+      context([{ trend: inputs }], { filters }),
+      lookups,
+    );
+    const trend = trendRanges(inputs, filters);
+    expect(trend.range).toEqual({ start: "2025-12-01", end: "2026-12-05" });
+    expect(trend.comparison).toEqual({
+      start: "2024-12-01",
+      end: "2025-12-05",
+    });
+    if (trend.comparison === null) throw new Error("Expected a comparison");
+    expect(
+      asks.map((ask) => [ask.part, ask.kind === "own" && ask.aql]),
+    ).toEqual([
+      ["trend:0:current", seriesAql("net_sales", DATE, trend.range, "month")],
+      [
+        "trend:0:comparison",
+        seriesAql("net_sales", DATE, trend.comparison, "month"),
+      ],
+    ]);
   });
 });
 

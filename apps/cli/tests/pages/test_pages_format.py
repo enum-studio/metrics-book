@@ -387,6 +387,28 @@ def test_load_project_validates_pages(page_project: Path, document: object) -> N
         load_project(page_project)
 
 
+def test_trend_window_draws_steps_of_its_grain(page_project: Path) -> None:
+    trend = {"metrics": ["number_of_partners"], "grain": "month", "window": 13}
+    write_page(page_project, [{"trend": trend}])
+    load_project(page_project)
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    "trend",
+    [
+        {"metrics": ["number_of_partners"], "window": 13},
+        {"metrics": ["number_of_partners"], "grain": "month", "window": 1},
+        {"metrics": ["number_of_partners"], "grain": "month", "window": 61},
+    ],
+    ids=["without grain", "one step", "over 60 steps"],
+)
+def test_trend_window_is_refused(page_project: Path, trend: dict[str, object]) -> None:
+    write_page(page_project, [{"trend": trend}])
+    with pytest.raises(ProjectError, match=r"pages/partners/overview\.yml"):
+        load_project(page_project)
+
+
 @pytest.mark.parametrize("audience", ["everyone", ["viewer", "finance_viewer"]])
 def test_page_audience_is_everyone_or_role_names(
     page_project: Path, audience: str | list[str]
@@ -476,6 +498,9 @@ def test_blocks_list_and_page_commands(page_project: Path, path: str) -> None:
     listed = json.loads(result.output)["blocks"]
     assert {block["name"] for block in listed} == BLOCKS
     assert all(block["inputs"] and block["example"] is not None for block in listed)
+    trend = next(block for block in listed if block["name"] == "trend")
+    assert trend["inputs"]["properties"]["window"]["examples"] == [13]
+    assert trend["example"]["window"] == 13
     argv = ["page", "add", path, "--title", "Overview", "--json"]
     result = runner.invoke(app, [*argv, "--dry-run"])
     assert result.exit_code == 0, result.output

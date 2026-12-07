@@ -314,7 +314,7 @@ it("draws both signed-in trend lines and removes the note when the viewer become
     );
     const line = () => block("trend").querySelector("[data-line]");
     expect(line()?.getAttribute("data-lines")).toBe(
-      "Net sales|Comparison period*",
+      "Net sales|Previous period*",
     );
     expect(line()?.getAttribute("data-date-grain")).toBe("week");
     expect(line()?.getAttribute("data-markers")).toBe(

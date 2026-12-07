@@ -74,9 +74,11 @@ const FILE_IMPORTS = new Set(
     ["drizzle-orm/node-postgres/migrator", "db/migrate.ts", "migrate"],
     ["echarts", "services/metric-values.ts", "*"],
     ["@metrics-book/charts/page-filters", "services/page-exports.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-exports.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "rangeFilter"],
-    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendGrain"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendRanges"],
+    ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "trendComparisonName"],
     // page-filters.ts imports nothing: pure date-range helpers, no transport.
     ["@metrics-book/charts/page-filters", "services/book-values.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/metric-explain.ts", "guideRanges"],
@@ -84,7 +86,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-filters", "services/page-markdown.ts", "guideRanges"],
     // The page read's planner. page-queries.ts builds AQL text and imports
     // only page-filters.ts; this test scans both files for network calls too.
-    ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendGrain"],
+    ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
     ["@metrics-book/charts/page-filters", "packages/charts/src/page-queries.ts", "guideRanges"],

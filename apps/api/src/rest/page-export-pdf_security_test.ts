@@ -186,10 +186,15 @@ async function queue(
   format = "pdf",
   app = application(),
   filters: Record<string, string[]> = { channel: ["web"] },
+  session = cookie,
 ) {
   const response = await from(app, "/api/v1/pages/sales/overview/export", {
     method: "POST",
-    headers: { cookie, origin: BASE, "content-type": "application/json" },
+    headers: {
+      cookie: session,
+      origin: BASE,
+      "content-type": "application/json",
+    },
     body: JSON.stringify({ format, filters }),
   });
   expect(response.status).toBe(202);
@@ -771,6 +776,244 @@ it("pins the current and comparison dates before a browser can send AQL", async 
   expect(
     conditions.find((entry) => entry.dataset === "ecommerce_sales")?.condition,
   ).toMatch(/>= @\d{4}-\d{2}-\d{2} and .* <= @\d{4}-\d{2}-\d{2}/u);
+});
+
+it("pins a windowed month trend to its own months and last year's, and no earlier day", async () => {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  page.sections = [
+    {
+      blocks: [
+        { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+      ],
+    },
+  ];
+  try {
+    const runtime = application(undefined, {
+      now: () => new Date("2026-12-05T12:00:00Z"),
+    });
+    const { export_id } = await queue("pdf", runtime);
+    const { rows } = await pool.query<{ required_filters: unknown }>(
+      "select required_filters from page_export where id=$1",
+      [export_id],
+    );
+    const condition = z
+      .array(z.unknown())
+      .parse(rows[0]?.required_filters)
+      .flatMap((entry) => {
+        const parsed = z
+          .object({ dataset: z.string(), condition: z.string() })
+          .safeParse(entry);
+        return parsed.success && parsed.data.dataset === RULE.metric.dataset
+          ? [parsed.data.condition]
+          : [];
+      })[0];
+    if (condition === undefined) throw new Error("Missing pinned period");
+    // The window, 13 months to the period's end, and the same months a year earlier.
+    expect(condition).toContain(">= @2025-12-01 and");
+    expect(condition).toContain(">= @2024-12-01 and");
+    expect(condition).toContain("<= @2025-12-05)");
+    const earliest = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
+      .map((match) => match[1] ?? "")
+      .sort()[0];
+    expect(earliest).toBe("2024-12-01");
+    const latest = [...condition.matchAll(/@(\d{4}-\d{2}-\d{2})/gu)]
+      .map((match) => match[1] ?? "")
+      .sort()
+      .at(-1);
+    expect(latest).toBe("2026-12-05");
+  } finally {
+    page.sections = sections;
+  }
+});
+
+const NOW = () => new Date("2026-12-05T12:00:00Z");
+const NOTES = {
+  name: "annotation",
+  attach: {
+    metrics: [RULE.metric],
+    date: "point" as const,
+    narrow_by: ["orders.channel"],
+  },
+  fields: [{ name: "text", type: "text" as const }],
+  edit: "own" as const,
+};
+
+/** Draws `blocks` over the page's default `period`, restoring the page afterwards. */
+async function withBlocks(
+  blocks: PageCatalog["pages"][number]["sections"][number]["blocks"],
+  period: string,
+  run: () => Promise<void>,
+) {
+  const page = pages.pages[0];
+  if (!page) throw new Error("Missing test page");
+  const sections = page.sections;
+  const shown = page.filters;
+  const filters = pages.shell.filters;
+  const types = pages.record_types;
+  page.sections = [{ blocks }];
+  page.filters = [...shown, "period"];
+  pages.shell.filters = [
+    ...filters,
+    { name: "period", kind: "period", default: period },
+  ];
+  pages.record_types = [NOTES];
+  try {
+    await run();
+  } finally {
+    page.sections = sections;
+    page.filters = shown;
+    pages.shell.filters = filters;
+    pages.record_types = types;
+  }
+}
+
+/** Queues a PDF of the page as it stands and reads the export's notes for one `from` day. */
+async function notesReader() {
+  await migrator.query(
+    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do nothing",
+    [
+      NOTES.name,
+      JSON.stringify(NOTES.attach),
+      JSON.stringify(NOTES.fields),
+      NOTES.edit,
+    ],
+  );
+  const app = application(undefined, { now: NOW });
+  const { export_id } = await queue("pdf", app);
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  return async (day: string) => {
+    const input = new URLSearchParams({
+      metric: RULE.metric.metric,
+      from: day,
+      to: "2026-12-05",
+      "narrow.orders.channel": "web",
+    });
+    return (
+      await from(app, `/api/v1/records/annotation?${input.toString()}`, {
+        headers: { authorization: `Bearer ${access_token}` },
+      })
+    ).status;
+  };
+}
+
+it("lets a trend shorter than the page period read its own notes, and the page's trend its own", async () => {
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric], grain: "month", window: 6 } },
+      { trend: { metrics: [RULE.metric], grain: "month" } },
+    ],
+    "year_to_date",
+    async () => {
+      const read = await notesReader();
+      // The window's six months start in July; the page's year starts in January.
+      expect(await read("2026-07-01")).toBe(200);
+      expect(await read("2026-01-01")).toBe(200);
+      expect(await read("2026-04-01")).toBe(401);
+    },
+  );
+});
+
+it("lets two trends of one metric read notes from each window's own first day", async () => {
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric], grain: "month", window: 6 } },
+      { trend: { metrics: [RULE.metric], grain: "month", window: 3 } },
+      {
+        trend: {
+          metrics: [RULE.metric],
+          grain: "month",
+          window: 2,
+          annotations: false,
+        },
+      },
+    ],
+    "year_to_date",
+    async () => {
+      const read = await notesReader();
+      expect(await read("2026-07-01")).toBe(200);
+      expect(await read("2026-10-01")).toBe(200);
+      // No trend draws notes from the page's first day, nor from a trend
+      // that turns its notes off.
+      expect(await read("2026-01-01")).toBe(401);
+      expect(await read("2026-11-01")).toBe(401);
+    },
+  );
+});
+
+it("widens only the windowed trend's own dataset's pinned dates", async () => {
+  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+  const profit = {
+    dataset: "ecommerce_profit",
+    metric: "total_cost_of_goods_sold_excl_vat",
+  };
+  const pinned = async () => {
+    const app = application(undefined, { now: NOW });
+    const { export_id } = await queue("pdf", app, undefined, session);
+    return pinnedConditions(export_id);
+  };
+  let pageOnly: string | undefined;
+  await withBlocks(
+    [{ kpi_tiles: { metrics: [RULE.metric] } }],
+    "month_to_date",
+    async () => {
+      pageOnly = (await pinned()).find(
+        (entry) => entry.dataset === RULE.metric.dataset,
+      )?.condition;
+    },
+  );
+  if (pageOnly === undefined) throw new Error("Missing page period");
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric], grain: "month", window: 13 } },
+      { kpi_tiles: { metrics: [profit] } },
+    ],
+    "month_to_date",
+    async () => {
+      const conditions = await pinned();
+      const of = (dataset: string) =>
+        conditions.find((entry) => entry.dataset === dataset)?.condition;
+      expect(of(RULE.metric.dataset)).toContain(">= @2024-12-01 and");
+      // Both datasets share the date dimension, so the page's own pin is the same text.
+      expect(of(profit.dataset)).toBe(pageOnly);
+    },
+  );
+});
+
+it("pins nothing beyond the page's range for a malformed trend window", async () => {
+  let pageOnly: string | undefined;
+  const pinned = async () => {
+    const app = application(undefined, { now: NOW });
+    const { export_id } = await queue("pdf", app);
+    return (await pinnedConditions(export_id)).find(
+      (entry) => entry.dataset === RULE.metric.dataset,
+    )?.condition;
+  };
+  await withBlocks(
+    [{ kpi_tiles: { metrics: [RULE.metric] } }],
+    "month_to_date",
+    async () => {
+      pageOnly = await pinned();
+    },
+  );
+  if (pageOnly === undefined) throw new Error("Missing page period");
+  const malformed: Record<string, string | number>[] = [
+    { grain: "week", window: 61 },
+    { grain: "week", window: 13.5 },
+    { grain: "week", window: "13" },
+    { grain: "week", window: -3 },
+    { window: 13 },
+  ];
+  for (const trend of malformed)
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], ...trend } }],
+      "month_to_date",
+      async () => {
+        expect(await pinned(), JSON.stringify(trend)).toBe(pageOnly);
+      },
+    );
 });
 
 it.each(["pdf", "pptx"])(
