@@ -11,7 +11,14 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accessWith } from "../../test/access.js";
-import { bakedProject, brandJson } from "../../test/brand.js";
+import {
+  bakedProject,
+  brandJson,
+  SIGN_IN_JPEG,
+  SIGN_IN_MP4,
+} from "../../test/brand.js";
+import { Hono } from "hono";
+import { brandRoutes } from "./routes.js";
 import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
@@ -318,7 +325,13 @@ describe("the access pages in Chromium", () => {
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const baseUrl = new URL(base);
-    const brand = loadBrand(bakedProject({ "palette.css": PALETTE }));
+    // look.css with a token only: every access page links it last.
+    const brand = loadBrand(
+      bakedProject({
+        "palette.css": PALETTE,
+        "look.css": ":root { --logo-height: 20px; }\n",
+      }),
+    );
     const app = appOn(baseUrl, brand);
     const shown = pageBrand(brand, baseUrl);
     const person = { name: "Ada", email: DEV_EMAIL };
@@ -544,6 +557,7 @@ describe("the access pages in Chromium", () => {
   it("signs a person in through the dev form with no script, onto a device page styled and unframeable", async () => {
     const { page, errors } = await open("/sign-in");
     expect(errors).toEqual([]);
+    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(1);
     await page.fill('input[name="dev_email"]', DEV_EMAIL);
     await Promise.all([
       page.waitForURL(`${base}/`),
@@ -562,6 +576,311 @@ describe("the access pages in Chromium", () => {
     expect(device?.headers()["content-security-policy"]).toContain(
       "frame-ancestors 'none'",
     );
+    // The device page takes the look and the fonts as sign-in does.
+    expect(device?.headers()["content-security-policy"]).toContain(
+      `font-src ${base}/brand/fonts/;`,
+    );
+    expect(await page.locator('link[href="/brand/look.css"]').count()).toBe(1);
     expect((await styled(page)).ground).toBe(PAGE_COLOUR.light);
   });
+});
+
+describe("the sign-in photo and video in Chromium", () => {
+  let browser: Browser;
+  let server: ServerType;
+  let base: string;
+
+  beforeAll(async () => {
+    const app = new Hono();
+    server = serve({
+      fetch: (request) => app.fetch(request),
+      port: 0,
+      hostname: "127.0.0.1",
+    });
+    await new Promise((resolve) => server.once("listening", resolve));
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const brand = loadBrand(
+      bakedProject(
+        {
+          "palette.css": PALETTE,
+          "look.css": ":root { --sign-in-position: 30% 60%; }\n",
+          "sign-in.jpg": SIGN_IN_JPEG,
+          "sign-in.mp4": SIGN_IN_MP4,
+        },
+        brandJson({
+          components: {
+            ...brandJson().components,
+            sign_in: { eyebrow: "Acme", headline: "Numbers you trust." },
+          },
+          paths: {
+            ...brandJson().paths,
+            sign_in_image: "/brand/sign-in.jpg",
+            sign_in_video: "/brand/sign-in.mp4",
+          },
+        }),
+      ),
+    );
+    const shown = pageBrand(brand, new URL(base));
+    app.route("/", brandRoutes(brand));
+    app.get("/sign-in", async (c) =>
+      c.html(
+        String(
+          await signInPage([{ id: "google", name: "Google" }], shown, {
+            devSignIn: true,
+            devEmail: DEV_EMAIL,
+          }),
+        ),
+        200,
+        {
+          "Content-Security-Policy": `${CONTENT_SECURITY_POLICY}, ${shown.signInContentSecurityPolicy}`,
+        },
+      ),
+    );
+    browser = await chromium.launch();
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    server.close();
+  });
+
+  /** Opens the sign-in page at width, with what it asked for under /brand/. */
+  async function open(
+    width: number,
+    reducedMotion: "reduce" | "no-preference" = "no-preference",
+  ) {
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+      reducedMotion,
+    });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    const asked: { path: string; status: number }[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("response", (response) =>
+      asked.push({
+        path: new URL(response.url()).pathname,
+        status: response.status(),
+      }),
+    );
+    await page.goto(`${base}/sign-in`);
+    await page.waitForLoadState("networkidle");
+    const videoAsked = () => asked.filter(({ path }) => path.endsWith(".mp4"));
+    return { page, errors, asked, videoAsked };
+  }
+  const canPlay = (page: Page) =>
+    page.evaluate<boolean>(
+      `document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"') !== ""`,
+    );
+  const video = (page: Page) =>
+    page.evaluate<{
+      paused: boolean;
+      muted: boolean;
+      loop: boolean;
+      controls: boolean;
+      time: number;
+      visibility: string;
+      display: string;
+    }>(`(() => {
+      const v = document.querySelector("video");
+      return { paused: v.paused, muted: v.muted, loop: v.loop, controls: v.controls,
+        time: v.currentTime, visibility: getComputedStyle(v).visibility,
+        display: getComputedStyle(v).display };
+    })()`);
+
+  it("loads the photo from /brand/ under the page's policy and fills the panel at its focal point", async () => {
+    const { page, errors, asked } = await open(1440);
+    expect(errors).toEqual([]);
+    expect(asked).toContainEqual({ path: "/brand/sign-in.jpg", status: 200 });
+    const photo = await page.evaluate<{
+      loaded: boolean;
+      fit: string;
+      position: string;
+      alt: string | null;
+      covers: boolean;
+    }>(`(() => {
+      const img = document.querySelector(".backdrop img");
+      const panel = document.querySelector(".brand-panel").getBoundingClientRect();
+      const box = img.getBoundingClientRect();
+      return { loaded: img.complete && img.naturalWidth > 0,
+        fit: getComputedStyle(img).objectFit, position: getComputedStyle(img).objectPosition,
+        alt: img.getAttribute("alt"),
+        covers: box.width === panel.width && box.height === panel.height };
+    })()`);
+    expect(photo).toEqual({
+      loaded: true,
+      fit: "cover",
+      position: "30% 60%",
+      alt: "",
+      covers: true,
+    });
+    expect(await page.locator("script").count()).toBe(0);
+    // The text sits on the overlay's darkest stop, the surface at the 0.85 mb
+    // check measures it on (OVERLAY_DARKEST in the CLI's brand/check.py): below
+    // the band's 160 px fade, and the band reaches the panel's foot.
+    const band = await page.evaluate<{
+      opacity: string;
+      fade: number;
+      foot: number;
+    }>(`(() => {
+      const hero = document.querySelector(".hero");
+      const box = hero.getBoundingClientRect();
+      const panel = document.querySelector(".brand-panel").getBoundingClientRect();
+      return { opacity: getComputedStyle(hero, "::before").opacity,
+        fade: document.querySelector(".eyebrow").getBoundingClientRect().top - box.top,
+        foot: panel.bottom - box.bottom };
+    })()`);
+    expect(band.opacity).toBe("0.85");
+    expect(band.fade).toBeGreaterThanOrEqual(160);
+    expect(band.foot).toBe(0);
+  });
+
+  it("plays the video muted and looping, asked for in byte ranges", async () => {
+    const { page, errors, videoAsked } = await open(1440);
+    expect(errors).toEqual([]);
+    expect(videoAsked().length).toBeGreaterThan(0);
+    if (!(await canPlay(page))) return;
+    await page.waitForFunction(
+      `document.querySelector("video").currentTime > 0.3`,
+    );
+    expect(await video(page)).toMatchObject({
+      paused: false,
+      muted: true,
+      loop: true,
+      controls: false,
+    });
+    expect(videoAsked().every(({ status }) => status === 206)).toBe(true);
+  });
+
+  it("asks for no video under reduced motion and shows the still photo", async () => {
+    const { page, errors, asked, videoAsked } = await open(1440, "reduce");
+    expect(errors).toEqual([]);
+    expect(videoAsked()).toEqual([]);
+    expect(asked).toContainEqual({ path: "/brand/sign-in.jpg", status: 200 });
+    expect((await video(page)).display).toBe("none");
+    expect(await page.locator(".motion-toggle").isVisible()).toBe(false);
+    expect(await page.locator(".backdrop img").isVisible()).toBe(true);
+  });
+
+  it("asks for no video below 1024 px, where the panel is hidden", async () => {
+    const { page, videoAsked } = await open(1000);
+    expect(videoAsked()).toEqual([]);
+    expect(await page.locator(".brand-panel").isVisible()).toBe(false);
+  });
+
+  it("pauses to the still and plays again from the keyboard, with focus shown", async () => {
+    const { page } = await open(1440);
+    const toggle = page.locator("#brand-motion");
+    const focused = () =>
+      page.evaluate<boolean>(
+        `document.activeElement === document.querySelector("#brand-motion")`,
+      );
+    for (let tab = 0; tab < 20 && !(await focused()); tab++)
+      await page.keyboard.press("Tab");
+    expect(await focused()).toBe(true);
+    const label = page.locator(".motion-toggle");
+    expect(await label.isVisible()).toBe(true);
+    expect(
+      await page.evaluate<string>(
+        `getComputedStyle(document.querySelector(".motion-toggle")).outlineStyle`,
+      ),
+    ).toBe("solid");
+    expect(await page.getByLabel("Pause the background video").count()).toBe(1);
+    await page.keyboard.press("Space");
+    expect(await toggle.isChecked()).toBe(true);
+    expect((await video(page)).visibility).toBe("hidden");
+    expect(await page.locator(".motion-toggle .play").isVisible()).toBe(true);
+    expect(await page.locator(".backdrop img").isVisible()).toBe(true);
+    await page.keyboard.press("Space");
+    expect(await toggle.isChecked()).toBe(false);
+    expect((await video(page)).visibility).toBe("visible");
+    expect(await page.locator(".motion-toggle .pause").isVisible()).toBe(true);
+  });
+});
+
+describe("the sign-in corner's logo in Chromium", () => {
+  const wide = (fill: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 20"><rect width="240" height="20" fill="${fill}"/></svg>`;
+  let browser: Browser;
+  let server: ServerType;
+  let base: string;
+
+  beforeAll(async () => {
+    const app = new Hono();
+    server = serve({
+      fetch: (request) => app.fetch(request),
+      port: 0,
+      hostname: "127.0.0.1",
+    });
+    await new Promise((resolve) => server.once("listening", resolve));
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const brand = loadBrand(
+      bakedProject(
+        {
+          "palette.css": PALETTE,
+          "logo.svg": wide("#102030"),
+          "logo-dark.svg": wide("#f0e0d0"),
+        },
+        brandJson({
+          own_logo: true,
+          paths: {
+            ...brandJson().paths,
+            logo: "/brand/logo.svg",
+            logo_dark: "/brand/logo-dark.svg",
+          },
+        }),
+      ),
+    );
+    const shown = pageBrand(brand, new URL(base));
+    app.route("/", brandRoutes(brand));
+    app.get("/sign-in", async (c) =>
+      c.html(String(await signInPage([], shown)), 200, {
+        "Content-Security-Policy": `${CONTENT_SECURITY_POLICY}, ${shown.signInContentSecurityPolicy}`,
+      }),
+    );
+    browser = await chromium.launch();
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    server.close();
+  });
+
+  it.each(["light", "dark"] as const)(
+    "shows the %s variant at 24 pixels high, 12 to 1, and no name text",
+    async (colorScheme) => {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme,
+      });
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("console", (m) => {
+        if (m.type() === "error") errors.push(m.text());
+      });
+      await page.goto(`${base}/sign-in`);
+      await page.waitForLoadState("networkidle");
+      const seen = await page.evaluate<{
+        src: string;
+        w: number;
+        h: number;
+        text: string;
+      }>(`(() => {
+        const img = document.querySelector(".corner img");
+        const box = img.getBoundingClientRect();
+        return { src: img.currentSrc, w: box.width, h: box.height,
+          text: document.querySelector(".corner").textContent.trim() };
+      })()`);
+      expect(errors).toEqual([]);
+      expect(new URL(seen.src).pathname).toBe(
+        colorScheme === "dark" ? "/brand/logo-dark.svg" : "/brand/logo.svg",
+      );
+      expect(seen.h).toBe(24);
+      expect(seen.w).toBe(288);
+      expect(seen.text).toBe("");
+      await context.close();
+    },
+  );
 });

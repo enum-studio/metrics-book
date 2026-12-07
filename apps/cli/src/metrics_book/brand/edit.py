@@ -24,6 +24,7 @@ from metrics_book.brand.assets import (
 )
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.look import drawn_modes, merged, modes_of
+from metrics_book.brand.media import read_media
 from metrics_book.brand.svg import check_svg, clean_svg
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
@@ -78,15 +79,16 @@ def load(root: Path) -> Brand:
     own = read_folder(root / PALETTES_FOLDER, lambda name: name.endswith(".yml"))
     name, colours = resolve_project(root)
     stack = load_project(root).stack
-    return Brand(
-        root, dict(stack.brand), project_files(root), stack.name, name, colours, own
-    )
+    settings = dict(stack.brand)
+    files = project_files(root) | read_media(root, settings)
+    return Brand(root, settings, files, stack.name, name, colours, own)
 
 
 def drawn(brand: Brand) -> Palette:
     """The brand's colours in every mode the screen draws (look.drawn_modes): the
-    offered modes', and under light only with a dark rail the palette's dark roles
-    too, which palette.css keeps under `.dark` and the checks measure. Raises
+    offered modes', and under light only with a dark rail or the sign-in brand
+    panel the palette's dark roles too, which palette.css keeps under `.dark` and
+    the checks measure. Raises
     PaletteError when the palette cannot resolve a drawn mode."""
     return with_modes(
         brand.colours, brand.palette, brand.root, drawn_modes(brand.settings)
@@ -177,10 +179,18 @@ def run(
             else:
                 refusals += outcome
     after = _in_modes(after)
+    # The sign-in photo and video the settings now name, where no change set them.
+    if not refusals:
+        try:
+            after = replace(
+                after, files={**read_media(root, after.settings), **after.files}
+            )
+        except BrandError as error:
+            refusals += error.refusals
     measured = after.colours
-    # A mode drawn but not offered (a dark rail under light only) is read from the
-    # project's palette, so only while this run leaves the palette as it is; mb check
-    # and mb build measure it after any change.
+    # A mode drawn but not offered (a dark rail or the sign-in brand panel under
+    # light only) is read from the project's palette, so only while this run leaves
+    # the palette as it is; mb check and mb build measure it after any change.
     if (after.palette, after.palette_files) == (before.palette, before.palette_files):
         try:
             measured = drawn(after)

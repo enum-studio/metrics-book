@@ -11,10 +11,11 @@ from brand_support import STACK, make_project, run, svg
 from metrics_book.brand.assets import effective
 from metrics_book.brand.edit import load
 from metrics_book.brand.icons import render_icons
-from metrics_book.brand.look import FAMILY_NAME
+from metrics_book.brand.look import FAMILY_NAME, drawn_modes
 from metrics_book.brand.preview import scene
 from metrics_book.checks.brand import is_brand_input
 from metrics_book.palettes import rules
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.resolve import CORE, PaletteError, resolve
 from metrics_book.project import load_project
 
@@ -119,12 +120,24 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
 
     settings = json.loads(output)["settings"]
     assert settings["radius"] == {
-        "value": {"control": 10, "card": 20, "chip": "pill", "nav_item": 10},
+        "value": {
+            "control": 10,
+            "card": 20,
+            "chip": "pill",
+            "nav_item": 10,
+            "button": 10,
+            "field": 10,
+        },
         "source": "project",
     }
     assert settings["density"] == {"value": "comfortable", "source": "default"}
     assert settings["modes"]["value"] == ["light", "dark"]
-    assert settings["components"]["value"]["kpi_tiles"] == {"layout": "cards"}
+    assert settings["components"]["value"]["kpi_tiles"] == {
+        "layout": "cards",
+        "change": "pill",
+        "label": "plain",
+    }
+    assert settings["components"]["value"]["sign_in"] == {}
     # Unset, the selected rail item and the tooltips draw as they always have.
     assert settings["components"]["value"]["nav_item"] == {"style": "soft"}
     assert settings["components"]["value"]["tooltip"] == {"style": "raised"}
@@ -132,7 +145,11 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
     apply(project, "components: {kpi_tiles: {layout: joined}}\n")
     _, output = run("brand", "show", "--json")
     chosen = json.loads(output)["settings"]["components"]["value"]
-    assert chosen["kpi_tiles"] == {"layout": "joined"}
+    assert chosen["kpi_tiles"] == {
+        "layout": "joined",
+        "change": "pill",
+        "label": "plain",
+    }
 
 
 @pytest.mark.parametrize(
@@ -196,6 +213,65 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.component",
             "brand.components.section_titles.numbered",
         ),
+        ("radius: {button: 33}", "brand.radius", "brand.radius.button"),
+        ("shadow: {card: glossy}", "brand.shadow", "brand.shadow.card"),
+        (
+            "fonts: {display: {family: Acme Sans, "
+            "files: brand/fonts/acme-sans-*.woff2, fallback: script}}",
+            "brand.font_family",
+            "brand.fonts.display.fallback",
+        ),
+        (
+            "components: {rail: {active: filled}}",
+            "brand.component",
+            "brand.components.rail.active",
+        ),
+        (
+            "components: {rail: {logo_height: 40}}",
+            "brand.component",
+            "brand.components.rail.logo_height",
+        ),
+        (
+            "components: {rail: {colour: green}}",
+            "brand.look_key",
+            "brand.components.rail.colour",
+        ),
+        (
+            "components: {strip: {style: rainbow}}",
+            "brand.component",
+            "brand.components.strip.style",
+        ),
+        (
+            "components: {section_titles: {number_colour: accent}}",
+            "brand.component",
+            "brand.components.section_titles.number_colour",
+        ),
+        (
+            "components: {kpi_tiles: {change: bar}}",
+            "brand.component",
+            "brand.components.kpi_tiles.change",
+        ),
+        (
+            "components: {charts: {tooltip: dark}}",
+            "brand.component",
+            "brand.components.charts.tooltip",
+        ),
+        (
+            # Main's sign-in page is always split: there is no layout to choose.
+            "components: {sign_in: {layout: split}}",
+            "brand.look_key",
+            "brand.components.sign_in.layout",
+        ),
+        (
+            "components: {sign_in: {eyebrow: " + "x" * 41 + "}}",
+            "sign_in_line_length",
+            "brand.components.sign_in.eyebrow",
+        ),
+        (
+            'components: {sign_in: {headline: "One.\\nTwo.\\nThree."}}',
+            "sign_in_line_control_character",
+            "brand.components.sign_in.headline",
+        ),
     ],
 )
 def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
@@ -220,6 +296,9 @@ def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
         ("fonts: {text: plex}", "plex"),
         ("components: {nav_item: {style: fill}}", "fill"),
         ("components: {tooltip: {style: inverted}}", "inverted"),
+        ("components: {rail: {logo_height: 8}}", "8"),
+        ("components: {strip: {style: gradiant}}", "gradiant"),
+        ("radius: {field: 99}", "99"),
     ],
 )
 def test_a_suggestion_for_a_value_is_one_that_passes(
@@ -589,6 +668,168 @@ def test_a_font_name_suggestion_keeps_the_weight_the_name_has(
     assert found[0]["suggestion"] == suggested
 
 
+def test_show_gives_buttons_and_fields_the_controls_corners_unless_set(
+    project: Path,
+) -> None:
+    # The kit's tokens and the app draw a button and a field at the control's
+    # radius when the project leaves them out, so mb brand show says the same.
+    apply(project, "radius: {control: 4}\n")
+
+    _, output = run("brand", "show", "--json")
+
+    radius = json.loads(output)["settings"]["radius"]["value"]
+    assert (radius["control"], radius["button"], radius["field"]) == (4, 4, 4)
+
+    apply(project, "radius: {button: pill}\n")
+    _, output = run("brand", "show", "--json")
+
+    radius = json.loads(output)["settings"]["radius"]["value"]
+    assert (radius["control"], radius["button"], radius["field"]) == (4, "pill", 4)
+
+
 def test_a_changed_font_file_selects_the_brand_check() -> None:
     assert is_brand_input(Path("brand/fonts/acme-sans-regular.woff2"))
     assert not is_brand_input(Path("brand/fonts/notes.txt"))
+
+
+HOUSE_STYLE = """\
+fonts:
+  display: {family: Acme Sans, files: brand/fonts/acme-sans-*.woff2, fallback: serif}
+radius: {button: pill, field: pill}
+shadow: {card: tinted}
+components:
+  rail: {style: dark, active: pill, items: large, logo_height: 14}
+  strip: {style: gradient}
+  section_titles: {numbered: true, number_font: display, number_style: italic}
+  kpi_tiles: {change: inline, label: dotted}
+  charts: {line: bold, tooltip: inverse}
+  sign_in:
+    eyebrow: Acme Metrics
+    headline: "Numbers you trust.\\nIn one place."
+    line: For every team.
+"""
+
+
+def test_a_house_style_with_every_new_component_key_passes(project: Path) -> None:
+    apply(project, HOUSE_STYLE)
+
+    brand = load_project(project).stack.brand
+    assert brand["components"]["sign_in"]["headline"] == (
+        "Numbers you trust.\nIn one place."
+    )
+    assert brand["components"]["rail"]["logo_height"] == 14
+
+
+def test_sign_in_text_is_counted_in_characters_as_the_api_counts_it(
+    project: Path,
+) -> None:
+    # Forty emoji are forty characters, though eighty UTF-16 units: the api's
+    # brand.json reader (apps/api/src/brand/load.ts) takes the same eyebrow.
+    emoji = "\\U0001F4C8"
+    apply(project, f'components: {{sign_in: {{eyebrow: "{emoji * 40}"}}}}\n')
+    eyebrow = load_project(project).stack.brand["components"]["sign_in"]["eyebrow"]
+    assert eyebrow == "\U0001f4c8" * 40
+
+    first = refused(project, f'components: {{sign_in: {{eyebrow: "{emoji * 41}"}}}}\n')
+    assert (first["code"], first["field"]) == (
+        "sign_in_line_length",
+        "brand.components.sign_in.eyebrow",
+    )
+
+
+def test_section_numbers_in_previous_are_held_to_text_contrast(
+    project: Path,
+) -> None:
+    previous = resolve("bottle")["light"]["previous"]
+    page = resolve("bottle")["light"]["page"]
+    numbered = "components: {section_titles: {number_colour: previous}}\n"
+
+    result = apply(project, numbered, "--dry-run")
+    measured = [
+        check
+        for check in result["checks"]
+        if "section_titles.number_colour" in check["field"]
+    ]
+
+    assert measured, result["checks"]
+    passes = contrast(previous, page) >= 4.5
+    assert result["ok"] is all(check["passed"] for check in measured) or passes
+
+
+def test_a_weak_previous_refuses_section_numbers_with_a_colour_that_passes() -> None:
+    from metrics_book.brand.check import check_brand
+
+    palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
+    palette["light"]["previous"] = "#a3609a"
+    settings = {"components": {"section_titles": {"number_colour": "previous"}}}
+
+    failed = [c for c in check_brand(settings, {}, palette) if not c.passed]
+
+    assert [c.refusal().code for c in failed] == ["brand.contrast"] * len(failed)
+    assert failed and failed[0].refusal().field.startswith("light.previous")
+    suggestion = str(failed[0].refusal().suggestion)
+    assert contrast(suggestion, palette["light"]["page"]) >= 4.5
+
+
+def test_the_gradient_roles_default_to_the_accent_a_palette_ends_with(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "palettes").mkdir()
+    (tmp_path / "palettes/own.yml").write_text(
+        "extends: bottle\nlight: {accent: '#0b6e4f', gradient-end: '#a8cf45'}\n"
+    )
+
+    palette = resolve("own", tmp_path)
+
+    assert palette["light"]["gradient-start"] == "#0b6e4f"
+    assert palette["light"]["gradient-end"] == "#a8cf45"
+    assert palette["dark"]["gradient-start"] == resolve("bottle")["dark"]["accent"]
+
+
+def test_the_panel_eyebrow_is_held_to_text_contrast_on_the_dark_surface() -> None:
+    from metrics_book.brand.check import check_brand
+
+    palette = {mode: dict(c) for mode, c in resolve("bottle").items()}
+    palette["dark"]["accent"] = palette["dark"]["surface"]
+    eyebrow = {"components": {"sign_in": {"eyebrow": "Acme"}}}
+
+    failed = [c.refusal() for c in check_brand(eyebrow, {}, palette) if not c.passed]
+    # A panel with a headline only has no eyebrow to measure.
+    headline = {"components": {"sign_in": {"headline": "Acme"}}}
+
+    assert [(r.code, r.field) for r in failed] == [
+        ("brand.contrast", "dark.accent (brand.components.sign_in.eyebrow)")
+    ]
+    assert not [c for c in check_brand(headline, {}, palette) if not c.passed]
+
+
+@pytest.mark.parametrize(
+    ("components", "drawn"),
+    [
+        ({}, ("light",)),
+        ({"rail": {"style": "light"}}, ("light",)),
+        ({"rail": {"style": "dark"}}, ("light", "dark")),
+        # The sign-in brand panel is drawn in the dark roles whatever the rail.
+        ({"sign_in": {"headline": "Numbers you trust."}}, ("light", "dark")),
+        ({"sign_in": {"eyebrow": "Acme Metrics"}}, ("light", "dark")),
+        ({"sign_in": {"line": "One set of numbers"}}, ("light", "dark")),
+        ({"sign_in": {"image": "brand/sign-in.jpg"}}, ("light", "dark")),
+        (
+            {"rail": {"style": "light"}, "sign_in": {"headline": "Numbers you trust."}},
+            ("light", "dark"),
+        ),
+        # A focal point alone, or empty texts, draw no panel.
+        ({"sign_in": {"position": "top"}}, ("light",)),
+        ({"sign_in": {"headline": "", "line": ""}}, ("light",)),
+    ],
+)
+def test_drawn_modes_under_light_only(
+    components: dict[str, object], drawn: tuple[str, ...]
+) -> None:
+    assert drawn_modes({"modes": ["light"], "components": components}) == drawn
+
+
+def test_drawn_modes_are_the_offered_ones_when_dark_is_offered() -> None:
+    panel = {"sign_in": {"headline": "Numbers you trust."}, "rail": {"style": "dark"}}
+    assert drawn_modes({"modes": ["dark"], "components": panel}) == ("dark",)
+    assert drawn_modes({"components": panel}) == ("light", "dark")

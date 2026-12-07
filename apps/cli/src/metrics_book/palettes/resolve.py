@@ -10,7 +10,7 @@ from jsonschema.exceptions import best_match
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
-from metrics_book.palettes import MODES, ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, MODES, ROLES, Palette
 from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.suggest import nearest_passing
 from metrics_book.project import (
@@ -97,7 +97,13 @@ def resolve(
     unknown palette, a cycle of `extends`, a bad colour or a missing role. With
     modes, only those modes are resolved and need every role.
     """
-    return _resolve(name, root, asked_by, (), modes)
+    resolved = _resolve(name, root, asked_by, (), modes)
+    # Defaults only once the chain is merged, so a palette that changes its
+    # accent also changes a gradient it does not name.
+    return {
+        mode: {**{role: colours["accent"] for role in GRADIENT_ROLES}, **colours}
+        for mode, colours in resolved.items()
+    }
 
 
 def _resolve(

@@ -15,7 +15,7 @@ from metrics_book.checks.registry import Invocation
 from metrics_book.checks.runner import Outcome, run_checks
 from metrics_book.cli import app
 from metrics_book.commands import fmt as fmt_command
-from metrics_book.palettes import ROLES
+from metrics_book.palettes import GRADIENT_ROLES, ROLES
 from metrics_book.palettes.__main__ import main
 from metrics_book.palettes.render import block, strip_block, stylesheet
 from metrics_book.palettes.reports import problems, project_of, stamp
@@ -113,7 +113,11 @@ def test_the_stylesheet_has_the_same_properties_and_no_markers() -> None:
     assert css.startswith(":root {\n  --mb-page: #f4f5f7;\n")
     assert "palette" not in css
     explicit, system = css.split("@media (prefers-color-scheme: dark) {", 1)
-    assert harbor_block().count("--mb-") == explicit.count("--mb-")
+    # The app's stylesheet also has the gradient's two ends in each mode, which
+    # a report's block leaves out.
+    gradient = 2 * len(GRADIENT_ROLES)
+    assert harbor_block().count("--mb-") + gradient == explicit.count("--mb-")
+    assert "gradient" not in harbor_block()
     assert "  :root:not([data-theme]) {" in system
     for role in ROLES:
         assert f"--mb-{role}: {resolve('harbor')['dark'][role]};" in system

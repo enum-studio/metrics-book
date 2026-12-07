@@ -3,6 +3,7 @@
 something returns its measurement, whether it passed or not."""
 
 import difflib
+import math
 import re
 from collections.abc import Mapping
 from functools import cache
@@ -17,15 +18,14 @@ from metrics_book.brand import (
     CONTRAST_MIN,
     DEFAULTS,
     FONTS,
-    FONTS_FOLDER,
     ROLES,
     SOCIAL,
     WEEK_DAYS,
     Settings,
 )
-from metrics_book.brand.assets import EXTENSIONS
+from metrics_book.brand.assets import EXTENSIONS, is_brand_file
 from metrics_book.brand.contrast import measure
-from metrics_book.brand.look import check_look
+from metrics_book.brand.look import check_look, with_defaults
 from metrics_book.brand.png import MAX_BYTES as PNG_MAX_BYTES
 from metrics_book.brand.png import PngError, read
 from metrics_book.brand.rules import choice, nearest_name, verdict
@@ -34,9 +34,14 @@ from metrics_book.brand.svg import check_svg, clean_svg, size_of
 from metrics_book.output import codes
 from metrics_book.output.result import Check
 from metrics_book.palettes import Palette
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.suggest import nearest_passing
 
 NAME_MAX = 40
+# The sign-in panel's overlay is the dark surface at this opacity where its text
+# sits over a photo (access-css.ts in the api, `.photo .hero::before`); keep the
+# two the same.
+OVERLAY_DARKEST = 0.85
 SIGN_IN_LINE_MAX = 120
 SQUARE_WITHIN = 0.01
 MARK_MIN_SIDE = 512
@@ -87,11 +92,124 @@ def check_brand(
                 )
             )
     for name, data in files.items():
-        if not name.startswith(f"{FONTS_FOLDER}/"):
+        # The fonts and the sign-in photo and video have rules of their own (look.py).
+        if is_brand_file(name):
             checks += _file(name, data)
     if palette is not None:
         broken = {check.field for check in checks if not check.passed}
         checks += _contrast(files, palette, broken)
+        checks += _section_numbers(settings, palette, broken)
+        checks += _eyebrow(settings, palette, broken)
+        checks += _over_photo(settings, palette, broken)
+    return checks
+
+
+def _eyebrow(settings: Settings, palette: Palette, broken: set[str]) -> list[Check]:
+    """The sign-in page's eyebrow, set in the accent on the brand panel's dark
+    surface (the only mode's, for a palette of one), at text contrast."""
+    field = "brand.components.sign_in.eyebrow"
+    sign_in = with_defaults(settings)["components"]["sign_in"]
+    if field in broken or not sign_in.get("eyebrow"):
+        return []
+    mode = "dark" if "dark" in palette else next(iter(palette))
+    accent, surface = palette[mode]["accent"], palette[mode]["surface"]
+    ratio = contrast(accent, surface)
+    return [
+        verdict(
+            codes.CONTRAST,
+            f"{mode}.accent ({field})",
+            f"{math.floor(ratio * 100) / 100:.2f}:1",
+            f"at least {TEXT_CONTRAST:g}:1 on the {mode} surface {surface}, "
+            "where the sign-in panel sets the eyebrow",
+            ratio >= TEXT_CONTRAST,
+            nearest_passing(accent, TEXT_CONTRAST, surface) or "remove the eyebrow",
+        )
+    ]
+
+
+# A section number is text: it is held to the palette's text contrast.
+TEXT_CONTRAST = 4.5
+# The sign-in panel's texts over a photo, each with the role it is drawn in and
+# the contrast it needs: the headline is large text (52 px), so 3:1.
+PHOTO_TEXTS = {
+    "eyebrow": ("accent", TEXT_CONTRAST),
+    "headline": ("ink", 3.0),
+    "line": ("ink-secondary", TEXT_CONTRAST),
+}
+
+
+def _over_photo(settings: Settings, palette: Palette, broken: set[str]) -> list[Check]:
+    """The sign-in panel's texts over its photo. No rule can measure a photo, so
+    each is measured on the overlay's darkest stop, where the text sits: the dark
+    surface at OVERLAY_DARKEST over a white pixel and over a black one, whichever
+    is worse. The photo itself is not measured."""
+    sign_in = with_defaults(settings)["components"]["sign_in"]
+    image = "brand.components.sign_in.image"
+    if image in broken or not sign_in.get("image"):
+        return []
+    mode = "dark" if "dark" in palette else next(iter(palette))
+    surface = palette[mode]["surface"]
+    grounds = [
+        over(surface, OVERLAY_DARKEST, under) for under in ("#ffffff", "#000000")
+    ]
+    checks: list[Check] = []
+    for key, (role, least) in PHOTO_TEXTS.items():
+        if not sign_in.get(key) or f"brand.components.sign_in.{key}" in broken:
+            continue
+        colour = palette[mode][role]
+        ratio, ground = min((contrast(colour, g), g) for g in grounds)
+        checks.append(
+            verdict(
+                codes.CONTRAST,
+                f"{mode}.{role} (brand.components.sign_in.{key} over the image)",
+                f"{math.floor(ratio * 100) / 100:.2f}:1",
+                f"at least {least:g}:1 on {ground}, the overlay's darkest stop "
+                f"(the {mode} surface {surface} at {OVERLAY_DARKEST:.0%}) over "
+                "the photo's worst pixel; the photo itself is not measured",
+                ratio >= least,
+                nearest_passing(colour, least, ground) or f"a darker {mode} surface",
+            )
+        )
+    return checks
+
+
+def over(colour: str, alpha: float, under: str) -> str:
+    """colour at alpha laid over under, mixed in sRGB as a browser draws it."""
+    top, bottom = (
+        [int(hex_[i : i + 2], 16) for i in (1, 3, 5)] for hex_ in (colour, under)
+    )
+    mixed = (
+        round(a * alpha + b * (1 - alpha)) for a, b in zip(top, bottom, strict=True)
+    )
+    return "#" + "".join(f"{part:02x}" for part in mixed)
+
+
+def _section_numbers(
+    settings: Settings, palette: Palette, broken: set[str]
+) -> list[Check]:
+    """A section number set in `previous` against the page and the surface it
+    sits on, in each mode, at text contrast."""
+    field = "brand.components.section_titles.number_colour"
+    titles = with_defaults(settings)["components"]["section_titles"]
+    if field in broken or titles["number_colour"] != "previous":
+        return []
+    checks: list[Check] = []
+    for mode in palette:
+        number = palette[mode]["previous"]
+        for ground in ("page", "surface"):
+            ratio = contrast(number, palette[mode][ground])
+            checks.append(
+                verdict(
+                    codes.CONTRAST,
+                    f"{mode}.previous ({field})",
+                    f"{math.floor(ratio * 100) / 100:.2f}:1",
+                    f"at least {TEXT_CONTRAST:g}:1 on the {mode} {ground} "
+                    f"{palette[mode][ground]}, as section numbers are text",
+                    ratio >= TEXT_CONTRAST,
+                    nearest_passing(number, TEXT_CONTRAST, palette[mode][ground])
+                    or "number_colour: muted",
+                )
+            )
     return checks
 
 

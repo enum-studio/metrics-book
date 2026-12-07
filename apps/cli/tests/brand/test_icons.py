@@ -114,7 +114,14 @@ def test_a_logo_wider_than_2_to_1_warns_and_a_mark_silences_it() -> None:
     assert "mb brand mark" in (warning.suggestion or "")
     assert icon_warnings({"logo.svg": logo(20)}) == []
     assert icon_warnings({"logo.svg": logo(40), "mark.svg": svg()}) == []
+    assert icon_warnings({"logo.svg": logo(40), "mark-dark.svg": svg()}) == []
     assert icon_warnings({}) == []
+
+
+def test_a_photo_named_like_a_mark_does_not_hide_the_wide_logo_warning() -> None:
+    (warning,) = icon_warnings({"logo.svg": logo(40), "market.jpg": b"photo"})
+
+    assert warning.code == codes.BRAND_ICON_WIDE_LOGO
 
 
 def test_mb_check_shows_the_wide_logo_as_a_warning_that_passes(

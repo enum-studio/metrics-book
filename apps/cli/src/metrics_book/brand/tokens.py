@@ -12,9 +12,16 @@ from collections.abc import Mapping
 
 from metrics_book.brand import DEFAULTS, BrandError, Settings
 from metrics_book.brand.fonts import PINS, link, text_family
-from metrics_book.brand.look import FAMILY_NAME, PILL, family_name, with_defaults
+from metrics_book.brand.look import (
+    FAMILY_NAME,
+    PILL,
+    fallback_of,
+    family_name,
+    with_defaults,
+)
 from metrics_book.brand.rules import choice, verdict
 from metrics_book.output import codes
+from metrics_book.palettes import ROLES
 from metrics_book.palettes.render import LOOK_END, LOOK_START
 
 BLOCK_INDENT = "      "
@@ -54,6 +61,9 @@ SHADOWS = {
         "none": "none",
         "soft": "0 1px 2px rgba(23, 27, 30, 0.06)",
         "raised": "0 1px 1px rgba(23, 27, 30, 0.04), 0 8px 24px rgba(23, 27, 30, 0.06)",
+        # The app tints this one with the palette's own ink (brand.look_css); here
+        # it is the tokens' ink, as the others are.
+        "tinted": "0 2px 8px rgba(23, 27, 30, 0.06)",
     },
     # A shadow vanishes on a dark ground; in dark mode a raised thing is lighter
     # (palette rules), and its shadow only deepens the edge.
@@ -61,6 +71,7 @@ SHADOWS = {
         "none": "none",
         "soft": "0 1px 2px rgba(0, 0, 0, 0.4)",
         "raised": "0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.3)",
+        "tinted": "0 2px 8px rgba(0, 0, 0, 0.3)",
     },
 }
 PANE_SHADOW = {
@@ -92,6 +103,12 @@ TOOLTIP = {
 }
 EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)"
 MODES = ("light", "dark")
+# What a generic family ends the list with.
+FALLBACK_STACKS = {
+    "sans-serif": "system-ui, sans-serif",
+    "serif": "ui-serif, Georgia, serif",
+    "monospace": "ui-monospace, monospace",
+}
 
 
 def family(entry: object) -> str:
@@ -111,7 +128,7 @@ def family(entry: object) -> str:
                 ).refusal()
             ]
         )
-    return f'"{name}", system-ui, sans-serif'
+    return f'"{name}", {FALLBACK_STACKS[fallback_of(entry)]}'
 
 
 def text_font(settings: Settings) -> object:
@@ -157,7 +174,7 @@ def pinned_faces(settings: Settings) -> list[str]:
     return [name for name in dict.fromkeys(names) if name in PINS]
 
 
-def _px(value: object) -> str:
+def radius_css(value: object) -> str:
     """A radius as CSS. check_look holds radii to whole numbers or pill before this
     runs; anything else is refused here too, so no text reaches a stylesheet."""
     if value == PILL:
@@ -205,6 +222,8 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
     look = with_defaults(settings)
     labels = look["fonts"]["labels"]
     radius = look["radius"]
+    given = settings.get("radius")
+    own = set(given) if isinstance(given, dict) else set()
     case = _chosen(codes.BRAND_LABELS, "brand.fonts.labels.case", labels["case"], CASES)
     density = _chosen(codes.BRAND_DENSITY, "brand.density", look["density"], DENSITY)
     card = _chosen(
@@ -244,12 +263,12 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
         "label-tracking": f"{tracking:g}em",
         **{f"space-{step}": value for step, value in SPACE.items()},
         **{f"density-{key}": value for key, value in DENSITY[density].items()},
-        "radius-control": _px(radius["control"]),
+        "radius-control": radius_css(radius["control"]),
         # A button takes the control's corners until the look sets its own (K8).
-        "radius-button": _px(radius["control"]),
-        "radius-card": _px(radius["card"]),
-        "radius-chip": _px(radius["chip"]),
-        "radius-nav-item": _px(radius["nav_item"]),
+        "radius-button": radius_css(radius["button" if "button" in own else "control"]),
+        "radius-card": radius_css(radius["card"]),
+        "radius-chip": radius_css(radius["chip"]),
+        "radius-nav-item": radius_css(radius["nav_item"]),
         "radius-pane": PANE_RADIUS,
         "radius-pill": PILL_RADIUS,
         "radius-circle": CIRCLE_RADIUS,
@@ -370,7 +389,12 @@ def frame(
     return {
         "tokens": {
             mode: {
-                **{f"--mb-{role}": value for role, value in palette[mode].items()},
+                # A report's palette roles: the gradient's ends only the app draws.
+                **{
+                    f"--mb-{role}": value
+                    for role, value in palette[mode].items()
+                    if role in ROLES
+                },
                 **{f"--mb-{name}": value for name, value in looks[mode].items()},
                 "--mb-font": font,
             }

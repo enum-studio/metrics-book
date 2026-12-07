@@ -1174,7 +1174,8 @@ file and grants no read or write operation.
   the fonts are public. The gate's public set for fonts is
   built from the same start-time list (`isPublic` takes it), and the route walk
   in `public-paths_security_test.ts` covers a branded app with a font.
-  `look.css` contains only generated root token values and font-face rules.
+  `look.css` contains only generated token values (on `:root`, and a tinted
+  card's dark shadow) and font-face rules.
   The build rechecks settings and quoted font families at the CSS writer,
   so project CSS cannot enter this path. The report frame's font-src adds
   only the configured public origin's `/brand/fonts/` path; the SPA already
@@ -1194,7 +1195,8 @@ file and grants no read or write operation.
   slash, a different case and a file planted next to the real ones are 404 or 401. A literal `..` is resolved by the URL parser before routing, so
   `/brand/x/../mark.svg` is the request `/brand/mark.svg` and returns that
   file; a dot segment can only name another path, never reach a file. A link,
-  a folder, a file over 1 MiB or a `brand.json` that names a file the folder
+  a folder, a file over 1 MiB (4 MiB for the sign-in video), a sign-in photo
+  or video whose first bytes are not the kind its name says, or a `brand.json` that names a file the folder
   lacks stops the start. Every brand response carries
   `Content-Security-Policy: default-src 'none'; sandbox` after the api's own
   (which has no `style-src`, so no inline style is let in by either),
@@ -1208,7 +1210,7 @@ file and grants no read or write operation.
   `mb build` refuse anything else, and the api refuses to start on it), and
   carry an `og:image` address that is absolute under `PUBLIC_BASE_URL`, while
   their favicon links are relative to this site. Their policy gains `img-src
-<PUBLIC_BASE_URL origin>/brand/` to show the mark, which is images from the
+<PUBLIC_BASE_URL origin>/brand/` to show the mark and the sign-in photo, which is images from the
   brand's own folder and no other path, `style-src` naming exactly
   `<PUBLIC_BASE_URL origin>/brand/access.css`,
   `<PUBLIC_BASE_URL origin>/brand/palette.css` and
@@ -1224,17 +1226,79 @@ file and grants no read or write operation.
   (`apps/cli/tests/dev/brand_image_security_test.py`), so a commit changes
   colours and nothing else in it. `look.css` reaches these pages under the same
   rule: `mb build` writes it, last, from checked settings, a file planted at
-  `brand/look.css` is ignored, and it holds only root token values and
+  `brand/look.css` is ignored, and it holds only generated token values and
   `@font-face` rules whose sources are checked font names under
-  `/brand/fonts/`. It has no selector but `:root`, so it can change corners, the card
-  shadow and the text and display fonts, and cannot hide or move anything. The
+  `/brand/fonts/`. One token is the sign-in photo's focal point,
+  `--sign-in-position`, which the panel's `object-position` reads: it is
+  written only from `components.sign_in.position` after `mb check` has
+  accepted a keyword (`center`, `top`, `bottom`, `left`, `right`) or two whole
+  percentages from 0 to 100, and then as the canonical `N% N%` pair
+  (`apps/cli/src/metrics_book/brand/media.py`, `position_of`), never as the
+  project's own text, so no other CSS can ride in it. Its selectors are `:root`, and, for `shadow.card: tinted`,
+  `.dark` and `:root:not([data-theme])` inside a `prefers-color-scheme: dark`
+  rule, which set `--shadow-card` to a fixed value. So it can change corners,
+  the card shadow, the logo height and the text and display fonts, and cannot
+  hide or move anything. The
   redirect address, client ID and checked host are drawn in the system
   monospace, written as a literal in `access.css` rather than a token, so no
   project font draws them. A project font can draw the client's self-declared
   name and the page text; only the project that bakes the image chooses it. `mb build` refuses every palette rule finding,
   including `ink` equal to `page` at 1.00:1, even with `checks.off: [palettes]`.
   It returns `mb brand check`'s codes and suggestions. All access-page text sits
-  on measured pairs. Chromium measures text, input values, placeholders and
+  on measured pairs, with two exceptions on the sign-in page's brand panel,
+  drawn in the picture's place when a brand sets `components.sign_in` text. Its eyebrow is the dark `accent`
+  on the dark `surface`, a pair only `mb check` measures when a brand sets an
+  eyebrow (`apps/cli/src/metrics_book/brand/check.py`); the api does not
+  measure it at start. Its headline and line sit on the dark `surface` under
+  the `gradient-start` and `gradient-end` glows, which no rule measures: the
+  glows are decoration drawn at half opacity, and a palette whose gradient
+  roles wash out that text passes every check. A brand's sign-in photo
+  (`components.sign_in.image`) replaces the glows: the text sits at the
+  panel's foot on the overlay's darkest stop, the dark `surface` at 85%, and
+  `mb check` measures each text on that stop over a white and a black pixel,
+  whichever is worse (eyebrow and line 4.5:1, the 52 px headline 3:1). The
+  photo itself is not measured, and the overlay is drawn by `access.css` from
+  the `surface` role with opacity and masks, so no project CSS draws it. The
+  photo and video are the project's own files, reviewed in git, which `mb
+  check` and `mb build` know by their first bytes and headers only (JPEG,
+  PNG or WebP within 1 MiB and 1200 x 800 to 4096 px; an MP4 of H.264 with
+  no sound within 4 MiB and 30 s) and never decode; the browser decodes them,
+  as it does the logo. They are served to anyone exactly as committed, and mb
+  strips nothing, so a file whose metadata gives a place is refused as
+  `brand.media_metadata`. In a photo: EXIF GPS latitude or longitude (the GPS
+  IFD's tags 2 and 4) and XMP GPS keys in the header chunks (a JPEG's APP1, a
+  PNG's `eXIf` and uncompressed text, a WebP's `EXIF` and `XMP `). In an MP4:
+  `©xyz`, `loci`, Apple location keys or XMP GPS keys in `moov`, a track's
+  `udta`, `meta` and `ilst` (where exiftool writes ItemList:GPSCoordinates),
+  or a top-level `meta`, `keys`, `XMP_` or `uuid` box; and any track whose
+  handler is not video, sound or timecode (a subtitle, `meta`, `gpmd` or
+  `camm` track, where a drone or action camera writes its GPS). It fails
+  closed: a metadata block that does not parse (an unknown EXIF byte order,
+  an IFD that runs past its block, an APP1 that starts `Exif` without its two
+  NULs, boxes that do not fit) and boxes nested more than 8 deep are refused
+  too, with the same code. The search uses `find` over the file's bytes
+  with bounds and a depth cap, so a hostile nesting costs neither stack nor
+  memory. It is a guard against an honest slip, not a scrubber: other
+  metadata (a camera model, a capture time, an encoder tag) and anything in
+  the image or video data itself are served as they are. Residual sources
+  that are not checked: a compressed PNG text chunk, IPTC place names, bytes
+  after a JPEG's EOI (an MPF or motion-photo trailer), EXIF's `GPSDest*` tags
+  alone (only latitude and longitude of the position are read), and MP4 `free`
+  boxes. Each is served at one fixed path with its name's type,
+  `nosniff` and the sandbox policy, the video in byte ranges. The sign-in
+  page's policy gains `media-src <PUBLIC_BASE_URL origin>/brand/` only when the
+  brand has a video, and nothing else: no `script-src`, so the pause control
+  is a checkbox styled as a button that hides the moving video and shows the
+  still (WCAG 2.2.2's "hide"), by keyboard too, for the page's life. Hiding is
+  not pausing: the browser may keep decoding a hidden video, which costs power
+  and no privacy. The video's `<source>` carries
+  `media="(min-width: 1024px) and (prefers-reduced-motion: no-preference)"`,
+  so below 1024 px and under reduced motion no video is asked for, which
+  Chromium proves (`apps/api/src/brand/access-css_security_test.ts`). A
+  browser that ignores `media` on a video source (Chrome and Firefox before
+  120) fetches and plays it there, hidden by CSS; the photo is fetched below
+  1024 px in every browser. The panel's one control is that checkbox; it
+  posts nothing and sits outside every form. Chromium measures text, input values, placeholders and
   provider buttons at 4.5:1 or better, under the pointer too, with two palettes
   that pass every rule and blank unmeasured pairs
   (`apps/api/src/brand/access-css_security_test.ts`). Focus uses `ink`; Chromium

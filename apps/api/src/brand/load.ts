@@ -6,10 +6,35 @@ import {
   BRAND_PREFIX,
   FONT_NAME,
   FONT_TYPES,
+  SIGN_IN_MEDIA,
+  SIGN_IN_VIDEO,
 } from "./paths.js";
 
 /** The size mb brand holds an image to; a bigger file was not made by mb build. */
 export const MAX_FILE_BYTES = 1024 * 1024;
+/** The sign-in video's limit (brand/media.py in the CLI): 4 MiB. */
+export const MAX_VIDEO_BYTES = 4 * MAX_FILE_BYTES;
+
+/**
+ * What each sign-in photo or video starts with. The type it is sent as is the
+ * name's, never sniffed; a file whose bytes disagree was not made by mb build.
+ */
+const MEDIA_STARTS: Readonly<Record<string, (body: Uint8Array) => boolean>> = {
+  "sign-in.jpg": (body) =>
+    body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff,
+  "sign-in.png": (body) =>
+    Buffer.from(body.subarray(0, 8)).equals(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ),
+  "sign-in.webp": (body) =>
+    ascii(body, 0, 4) === "RIFF" && ascii(body, 8, 12) === "WEBP",
+  "sign-in.mp4": (body) => ascii(body, 4, 8) === "ftyp",
+};
+
+function ascii(body: Uint8Array, start: number, end: number): string {
+  return Buffer.from(body.subarray(start, end)).toString("latin1");
+}
+
 /** Where mb build bakes the brand under the project's root: root's, so a change is a new image. */
 export const BRAND_FOLDER = "brand";
 
@@ -37,6 +62,20 @@ function isModes(value: unknown): value is readonly [Mode, ...Mode[]] {
 
 export type BrandFile = { body: Uint8Array<ArrayBuffer>; type: string };
 
+/**
+ * The sign-in page's brand panel (stack.yml components.sign_in); headline is
+ * its lines, and image and video are paths under /brand/, or null. All empty:
+ * the page keeps the core's picture.
+ */
+export type SignIn = {
+  eyebrow: string;
+  headline: readonly string[];
+  line: string;
+  image: string | null;
+  /** Only with an image, which is its poster. */
+  video: string | null;
+};
+
 /** What the api shows of the project's brand; files is the whole of what it serves. */
 export type Brand = NumberBrand & {
   modes: readonly [Mode, ...Mode[]];
@@ -50,6 +89,16 @@ export type Brand = NumberBrand & {
   /** Paths under /brand/ of the mark in each mode, or null when there is none. */
   mark: string | null;
   markDark: string | null;
+  /** The project's logo for a light ground, or null when it has none. */
+  logo: string | null;
+  /**
+   * The project's logo for a dark ground: its dark variant, else the logo, or
+   * null when the project has no logo of its own.
+   */
+  logoOnDark: string | null;
+  signIn: SignIn;
+  /** The brand's gradient strip across the top (components.strip). */
+  strip: boolean;
   files: ReadonlyMap<string, BrandFile>;
 };
 
@@ -65,6 +114,10 @@ export const DEFAULT_BRAND: Brand = {
   support: "",
   mark: null,
   markDark: null,
+  logo: null,
+  logoOnDark: null,
+  signIn: { eyebrow: "", headline: [], line: "", image: null, video: null },
+  strip: false,
   files: new Map(),
 };
 
@@ -83,11 +136,17 @@ export function loadBrand(projectRoot: string): Brand {
     if (found === undefined) continue;
     if (!found.isFile())
       throw new Error(`${path} is not a plain file: rebuild with mb build`);
-    if (found.size > MAX_FILE_BYTES)
+    const most = name === SIGN_IN_VIDEO ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+    if (found.size > most)
       throw new Error(
-        `${path} is ${String(found.size)} bytes, over ${String(MAX_FILE_BYTES)}: rebuild with mb build`,
+        `${path} is ${String(found.size)} bytes, over ${String(most)}: rebuild with mb build`,
       );
-    files.set(name, { body: new Uint8Array(readFileSync(path)), type });
+    const body = new Uint8Array(readFileSync(path));
+    if (MEDIA_STARTS[name]?.(body) === false)
+      throw new Error(
+        `${path} is not the ${type} its name says: rebuild with mb build`,
+      );
+    files.set(name, { body, type });
   }
   const json = files.get("brand.json");
   if (json === undefined)
@@ -124,6 +183,66 @@ const HTTPS = /^https:\/\/[^/?#@\s]+(?:[/?#]\S*)?$/;
 // backslash, white space or control character, which a URL parser may read
 // as something else.
 const UNSAFE = /[<>"'\\\s\x00-\x1f\x7f]/;
+
+// What the CLI refuses in a line of text (brand/look.py CONTROL).
+// A panel's text also holds no Unicode format character (Cf: the
+// bidirectional controls, zero-width joiners), as brand/look.py FORMAT.
+const CONTROL = /[\x00-\x1f\x7f-\x9f\p{Cf}]/u;
+// The most characters and line breaks of each sign-in text (brand/look.py SIGN_IN_TEXT).
+const SIGN_IN_TEXT = {
+  eyebrow: [40, 0],
+  headline: [80, 1],
+  line: [120, 0],
+} as const;
+
+/**
+ * The components the api draws, as mb build writes them (brand/look.py), and
+ * today's look for a brand.json from before a key was added.
+ */
+function componentsOf(
+  value: unknown,
+  fail: (field: string, rule: string) => never,
+): { signIn: Omit<SignIn, "image" | "video">; strip: boolean } {
+  const entry = (name: string): Record<string, unknown> => {
+    const found: unknown =
+      typeof value === "object" && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)[name]
+        : undefined;
+    if (found === undefined) return {};
+    if (typeof found !== "object" || found === null || Array.isArray(found))
+      return fail(`components.${name}`, "is not an object");
+    return found as Record<string, unknown>;
+  };
+  const signIn = entry("sign_in");
+  const text = (key: keyof typeof SIGN_IN_TEXT): string => {
+    const given = signIn[key] ?? "";
+    const [most, breaks] = SIGN_IN_TEXT[key];
+    // Code points, as mb check counts them (brand/look.py): an emoji is one.
+    if (
+      typeof given !== "string" ||
+      Array.from(given).length > most ||
+      given.split("\n").length - 1 > breaks ||
+      given.split("\n").some((line) => CONTROL.test(line))
+    )
+      return fail(
+        `components.sign_in.${key}`,
+        `is not 0 to ${String(most)} characters of plain text`,
+      );
+    return given;
+  };
+  const strip = entry("strip").style ?? "none";
+  if (strip !== "none" && strip !== "gradient")
+    fail("components.strip.style", "is not none or gradient");
+  const headline = text("headline");
+  return {
+    signIn: {
+      eyebrow: text("eyebrow"),
+      headline: headline === "" ? [] : headline.split("\n"),
+      line: text("line"),
+    },
+    strip: strip === "gradient",
+  };
+}
 
 /** The rule mb check and mb build hold a support contact to (brand/check.py). */
 function isSupportLink(value: string): boolean {
@@ -190,6 +309,25 @@ function settingsOf(
       return fail(`paths.${role}`, "names no file the api serves");
     return value;
   };
+  const media = (key: "image" | "video"): string | null => {
+    const found = path(`sign_in_${key}`);
+    const name = found?.slice(BRAND_PREFIX.length);
+    if (
+      name !== undefined &&
+      (!Object.hasOwn(SIGN_IN_MEDIA, name) ||
+        (name === SIGN_IN_VIDEO) !== (key === "video"))
+    )
+      fail(`paths.sign_in_${key}`, `is not a sign-in ${key}`);
+    return found;
+  };
+  const image = media("image");
+  const video = media("video");
+  if (video !== null && image === null)
+    fail("paths.sign_in_video", "comes without a sign-in image, its poster");
+  const components = componentsOf(root.components, fail);
+  const own = root.own_logo === true;
+  const logo = path("logo");
+  const logoDark = path("logo_dark") ?? logo;
   return {
     modes,
     defaultMode,
@@ -203,6 +341,14 @@ function settingsOf(
     support,
     mark: path("mark"),
     markDark: path("mark_dark"),
+    // paths.logo and paths.logo_dark name the core's logo when the project
+    // has none: the corner and the brand panel draw one only when the brand
+    // says it is the project's own, else the name. An older brand.json has no
+    // such key, which reads as false.
+    logo: own ? logo : null,
+    logoOnDark: own ? logoDark : null,
+    ...components,
+    signIn: { ...components.signIn, image, video },
     files,
   };
 }

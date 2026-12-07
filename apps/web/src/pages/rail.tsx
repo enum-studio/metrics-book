@@ -204,7 +204,7 @@ function PageGroup({
                   <Link
                     to="/goals"
                     title={compact ? "Goals" : undefined}
-                    className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : ""}`}
+                    className={`${NAV_ROW} flex-1 ${compact ? "justify-center" : "nav-item"}`}
                     activeProps={{ "aria-current": "page" }}
                   >
                     <Target
@@ -229,7 +229,7 @@ function PageGroup({
                 to="/pages/$"
                 params={{ _splat: page.path }}
                 title={compact ? page.title : undefined}
-                className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : ""}`}
+                className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"}`}
                 aria-current={
                   path === pageAddress(page.path)
                     ? "page"
