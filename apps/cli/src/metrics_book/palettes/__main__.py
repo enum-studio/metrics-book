@@ -5,7 +5,8 @@ or a report) against the rules, and every report of that project for a palette b
 that is missing, doubled or stale and for colours outside it. Prints one line for
 each finding, `file:line: what to fix`, or with --json one JSON object a line
 (metrics_book.checks.findings), and exits 1 if there is any. With --write it writes
-the block into the reports first and prints only what it cannot fix.
+the blocks into the reports first, palette, look and kit, and prints only what it
+cannot fix.
 """
 
 import argparse
@@ -86,13 +87,13 @@ def _report(
 ) -> list[Finding]:
     text = path.read_text()
     if write:
-        stamped = reports.stamp(text, name, palette, look)
+        stamped = reports.stamp(text, name, palette, look, kit=True)
         if stamped is not None and stamped != text:
             path.write_text(stamped)
             text = stamped
     return [
         replace(finding, file=str(path))
-        for finding in reports.problems(text, name, palette, look)
+        for finding in reports.problems(text, name, palette, look, kit=True)
     ]
 
 

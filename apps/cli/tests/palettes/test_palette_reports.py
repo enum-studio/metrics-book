@@ -395,9 +395,10 @@ def test_json_findings_carry_the_file_the_line_and_a_refusal(
 
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     missing, stray = (f for f in found if f.get("severity") != "warning")
-    # No look block either, which is only a warning (design kit, K2).
+    # No look or kit block either, which is only a warning (design kit, K2).
     assert [f["code"] for f in found if f.get("severity") == "warning"] == [
-        "kit.look.missing"
+        "kit.look.missing",
+        "kit.block.missing",
     ]
     assert missing | {"file": ""} == {
         "file": "",

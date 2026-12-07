@@ -101,6 +101,7 @@ PALETTE_REPORT_COLOUR: Final = "palette.report.colour"
 KIT_LOOK_MISSING: Final = "kit.look.missing"
 KIT_LOOK_DUPLICATE: Final = "kit.look.duplicate"
 KIT_LOOK_STALE: Final = "kit.look.stale"
+KIT_LOOK_FOREIGN: Final = "kit.look.foreign"
 # The kit's file checks of reports and blocks (design kit, K6): warnings until the
 # next major version.
 KIT_LITERAL_SIZE: Final = "kit.literal.size"
@@ -113,6 +114,13 @@ KIT_LITERAL_FOCUS: Final = "kit.literal.focus"
 KIT_LITERAL_MOTION: Final = "kit.literal.motion"
 KIT_ROLE_PROPERTY: Final = "kit.role.property"
 KIT_FILE_ENCODING: Final = "kit.file.encoding"
+# A report's kit block, the core's kit.css (design kit, K2): a warning too.
+KIT_BLOCK_MISSING: Final = "kit.block.missing"
+KIT_BLOCK_DUPLICATE: Final = "kit.block.duplicate"
+KIT_BLOCK_STALE: Final = "kit.block.stale"
+KIT_BLOCK_FOREIGN: Final = "kit.block.foreign"
+# A kit component's variant attribute in a report that the look does not set.
+KIT_VARIANT_STALE: Final = "kit.variant.stale"
 BRAND_FONT_REPORT_FALLBACK: Final = "brand.font_report_fallback"
 BRAND_FONT_BLOCK_FACES: Final = "brand.font_block_faces"
 BRAND_RESET_PART: Final = "brand.reset_part"

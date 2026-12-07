@@ -13,9 +13,11 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from metrics_book.brand import Settings
 from metrics_book.brand.look import with_defaults
 from metrics_book.brand.tokens import PANE_RADIUS, PILL_RADIUS, SPACE, TYPE
 from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
+from metrics_book.kit.variants import check_variants
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import Finding
@@ -34,9 +36,24 @@ LENGTH = re.compile(r"(-?\d*\.?\d+)(px|em|rem)")
 DURATION = re.compile(r"-?\d*\.?\d+m?s")
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,(.*))?\)", re.DOTALL)
 NEGATIVE = re.compile(r"calc\(\s*-1\s*\*\s*var\(\s*--mb-([\w-]+)\s*\)\s*\)")
+# A calc() of scaled tokens (mb help kit): each summand a token times a quarter
+# step or a small whole number, or over 2 or 4, such as calc(var(--mb-space-1) / 2),
+# or a plain value. Other factors reach any size off the scale, so they warn; a
+# type size is never scaled.
+CALC = re.compile(r"calc\((.*)\)", re.DOTALL)
+SUMMAND = re.compile(r"\s+[+-]\s+")
+_TIMES = r"(?:-1|0?\.25|0?\.5|0?\.75|[2-5])"
+SCALED = re.compile(
+    rf"(?:{_TIMES}\s*\*\s*)*var\(\s*--mb-([\w-]+)\s*\)"
+    rf"(?:\s*(?:\*\s*{_TIMES}|/\s*[24]))*"
+)
+BARE = re.compile(r"var\(\s*--mb-[\w-]+\s*\)")
+PLAIN = re.compile(r"[^\s()*/]+")
 ROLE_REFERENCE = re.compile(r"var\(\s*--mb-([\w-]+)")
 OWN_REFERENCE = re.compile(r"var\(\s*(--(?!mb-)[\w-]+)")
-STATE_CONTENT = re.compile(r"var\(\s*--mb-[\w-]+\s*\)\s+var\(\s*--mb-state-[\w-]+\s*\)")
+# A state layer's content, a token or an own property set to one, mixed in at a
+# state strength: color-mix(in srgb, var(--_ink) var(--mb-state-hover), ...).
+STATE_CONTENT = re.compile(r"var\(\s*--[\w-]+\s*\)\s+var\(\s*--mb-state-[\w-]+\s*\)")
 EASINGS = frozenset(
     {"ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"}
 )
@@ -151,9 +168,13 @@ class Term:
     token: str | None = None
 
 
-def check_file(path: Path, name: str) -> list[Finding]:
+def check_file(
+    path: Path, name: str, settings: Settings | None = None
+) -> list[Finding]:
     """The kit's findings in one report or block; name is how the field names it.
-    A file that is not UTF-8 cannot be read, so it is one warning, not a crash."""
+    With the project's brand settings, a report's kit variants are held to its look
+    too (kit.variant.stale). A file that is not UTF-8 cannot be read, so it is one
+    warning, not a crash."""
     try:
         text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
@@ -172,7 +193,10 @@ def check_file(path: Path, name: str) -> list[Finding]:
                 warning=True,
             )
         ]
-    return check_text(text, name)
+    found = check_text(text, name)
+    if settings is not None and path.suffix == ".html":
+        found += check_variants(text, name, settings)
+    return found
 
 
 def check_text(text: str, name: str) -> list[Finding]:
@@ -286,8 +310,11 @@ def _resolved(
     for text in _terms(value):
         negative = NEGATIVE.fullmatch(text)
         variable = VARIABLE.fullmatch(text)
+        summed = _sum(text)
         if negative:
             terms.append(Term(text, f"-{negative.group(1)}"))
+        elif summed is not None:
+            terms += summed
         elif variable and variable.group(1).startswith("--mb-"):
             terms.append(Term(text, variable.group(1).removeprefix("--mb-")))
         elif variable:
@@ -299,6 +326,32 @@ def _resolved(
                 terms += _resolved(fallback, own, seen | {name})
         else:
             terms.append(Term(text))
+    return terms
+
+
+def _sum(text: str) -> list[Term] | None:
+    """The terms of a calc() that is a sum of scaled tokens, each a var(--mb-...)
+    multiplied or divided by unitless numbers, or of plain values: one term a
+    summand, judged as if written alone. None for any other calc(), which is then
+    one term, judged whole."""
+    found = CALC.fullmatch(text.strip())
+    if found is None:
+        return None
+    terms = []
+    for summand in SUMMAND.split(found.group(1).strip()):
+        scaled = SCALED.fullmatch(summand)
+        if (
+            scaled
+            and scaled.group(1).startswith("type-")
+            and not BARE.fullmatch(summand)
+        ):
+            return None
+        if scaled:
+            terms.append(Term(text, scaled.group(1)))
+        elif PLAIN.fullmatch(summand):
+            terms.append(Term(summand))
+        else:
+            return None
     return terms
 
 
