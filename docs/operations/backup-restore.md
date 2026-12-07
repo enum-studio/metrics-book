@@ -730,7 +730,17 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    for sign-in. Reassess user access against the current project rules. Everyone
    signs in again; token-free `account` subjects still find the original user.
 
-   Sign in as an administrator on that isolated URL. List connections with
+   Sign in as an administrator on that isolated URL. A deployment that signs
+   in with passwords has none after a restore: `password_credential` and
+   `password_link` are never in an archive. There, the operator runs
+   `mb access recover-admin --email ADDRESS --provider password --reason TEXT
+   --json` locally through the recovery migrator environment, with
+   `PUBLIC_BASE_URL` set to the isolated URL, and opens the printed
+   `set_password_link` (or `set_password_path` on that URL) to set the admin's
+   password and sign in. Once signed in, the admin issues
+   `mb access password-link ADDRESS --url "$RECOVERY_URL" --json` for every
+   other password person and hands each link over: every password person needs
+   a new link after a restore. List connections with
    `mb connections list --url "$RECOVERY_URL" --json`, then revoke each old
    connection/consent using `mb connections revoke "$CONNECTION_ID" --url
 "$RECOVERY_URL" --json`. For every declared service account, revoke each old
@@ -753,8 +763,8 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
 
 The dump excludes `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
-`oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation` and
-`sync_caller` data.
+`oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
+`sync_caller`, `password_credential` and `password_link` data.
 `access_assignment` and `access_state` data remain for operator review.
 The sandbox skips archived access function bodies and triggers. It installs
 the five access CHECK helpers from trusted core literals before table restore.
