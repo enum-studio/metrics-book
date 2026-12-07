@@ -177,8 +177,7 @@ A brand that sets any of the sign-in eyebrow, headline and line draws its own
 panel on the sign-in page in place of the core's picture, from 1024 px wide,
 for an OAuth client's request too. The panel is in the palette's dark roles in both
 modes: the dark `surface` with soft glows of the gradient roles, the strip when
-`strip.style` is `gradient`, the project's own dark logo at `rail.logo_height`
-(else the brand's name), then the eyebrow, headline and line. The column beside
+`strip.style` is `gradient`, then the eyebrow, headline and line at its foot. The panel draws no logo and no name: the logo sits only in the column's corner. The column beside
 it is the core's: its logo, or the mark and name, top left, "Sign in to <name>", the pill provider
 buttons, the development sign-in, and the sign-in line and support contact at
 its foot. A brand that sets none of them keeps the

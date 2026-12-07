@@ -207,7 +207,7 @@ default. Defaults equal today's look and live in `brand.DEFAULTS` and
   the other way round. `default_mode` is refused unless both modes are offered.
   Two parts are drawn dark under `[light]` all the same, a dark rail and the
   sign-in brand panel (`components.sign_in` with a text or a photo): for them
-  `palette.css` keeps the dark roles under `.dark`, and those roles, with a
-  dark logo or mark there, are checked.
+  `palette.css` keeps the dark roles under `.dark`, and those roles, with a dark logo or mark on the rail, are checked;
+  the panel draws no logo, which sits only in the sign-in page's corner.
   Stops being right if a project needs to show a mode it did not offer, such as
   a dark export of a light-only product.

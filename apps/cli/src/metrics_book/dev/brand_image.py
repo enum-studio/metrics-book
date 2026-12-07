@@ -62,7 +62,7 @@ def stage_brand(root: Path) -> Path:
     settings = {**DEFAULTS, **brand.settings}
     support = settings["support"]
     link = support_link(str(support)) if support else ""
-    # The core's dark logo and mark, which a dark rail and the brand panel show, in
+    # The core's dark logo and mark, which a dark rail shows, in
     # the drawn dark roles.
     shown = effective(brand.files, colours)
     look = with_defaults(brand.settings)
@@ -117,7 +117,7 @@ def stage_brand(root: Path) -> Path:
         "kit": frame(brand.settings, brand.colours),
         "paths": paths,
         # paths.logo names the core's logo when the project has none; the api's
-        # sign-in corner and brand panel draw a logo only when it is the
+        # sign-in corner draws a logo only when it is the
         # project's own, for a light or a dark ground.
         "own_logo": any(
             Path(name).stem in ("logo", "logo-dark") for name in brand.files

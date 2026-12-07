@@ -243,10 +243,10 @@ function backdrop({ image, video, pauseButton }: Branding["signIn"]) {
 /**
  * The sign-in page's brand panel (components.sign_in), in the picture's place
  * and always in the palette's dark roles: the project's photo and video under
- * a dark overlay when it has them, the strip, the logo for a dark ground (else
- * the brand's name), then the eyebrow, the headline and the line. It is an
- * unlabelled aside beside the main landmark, and its wordmark is decoration:
- * the column's h1 already names the brand. Its one control pauses the video.
+ * a dark overlay when it has them, the strip, then the eyebrow, the headline
+ * and the line at its foot. It draws no logo and no name: the logo sits only in
+ * the form column's corner. It is an unlabelled aside beside the main
+ * landmark. Its one control pauses the video.
  */
 export function brandPanel(brand: Branding) {
   const { eyebrow, headline, line } = brand.signIn;
@@ -257,11 +257,6 @@ export function brandPanel(brand: Branding) {
   return html`<aside class="${classes}">
     ${backdrop(brand.signIn)}
     ${brand.strip ? html`<div class="strip"></div>` : ""}
-    ${
-      brand.logoOnDark === null
-        ? html`<p class="name">${brand.name}</p>`
-        : html`<img class="wordmark" src="${brand.logoOnDark}" alt="" />`
-    }
     ${
       eyebrow === "" && headline.length === 0 && line === ""
         ? ""
@@ -280,7 +275,6 @@ export function brandPanel(brand: Branding) {
             ${line === "" ? "" : html`<p class="tagline">${line}</p>`}
           </div>`
     }
-    <div></div>
   </aside>`;
 }
 

@@ -362,8 +362,8 @@ function settingsOf(
     mark: path("mark"),
     markDark: path("mark_dark"),
     // paths.logo and paths.logo_dark name the core's logo when the project
-    // has none: the corner and the brand panel draw one only when the brand
-    // says it is the project's own, else the name. An older brand.json has no
+    // has none: the corner draws one only when the brand says it is the
+    // project's own, else the mark and name. An older brand.json has no
     // such key, which reads as false.
     logo: own ? logo : null,
     logoOnDark: own ? logoDark : null,
