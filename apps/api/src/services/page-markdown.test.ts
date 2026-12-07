@@ -538,7 +538,27 @@ it("exports each trend metric through its own dataset and date, including compar
   expect(reads[0]?.input.aql).toContain("@2026-10-01");
   expect(reads[1]?.input.aql).toContain("@2026-09-01");
   expect(text).toContain("### sales.net_sales (Current)");
-  expect(text).toContain("### site.visits (Comparison)");
+  expect(text).toContain("### site.visits (Previous period)");
+});
+
+it("exports a windowed month trend over its window against last year, as the page read plans it", async () => {
+  const { markdown, reads } = reader();
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [{ trend: { metrics: [ref], grain: "month", window: 13 } }],
+      },
+    ],
+  });
+  expect(reads).toHaveLength(2);
+  expect(reads[0]?.input.aql).toContain(
+    "orders.date >= @2025-10-01, orders.date <= @2026-10-31",
+  );
+  expect(reads[1]?.input.aql).toContain(
+    "orders.date >= @2024-10-01, orders.date <= @2025-10-31",
+  );
+  expect(text).toContain("### sales.net_sales (Last year)");
 });
 
 function recordTableReader() {

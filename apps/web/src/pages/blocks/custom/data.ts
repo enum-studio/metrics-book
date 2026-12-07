@@ -20,6 +20,7 @@ import { ownersQuery } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { trendAnnotations } from "../data";
+import { trendRanges } from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
 import {
   partSource,
@@ -326,6 +327,7 @@ export const customDataQuery = (
         }
         case "trend": {
           requireViewer(viewer);
+          const ranges = trendRanges(inputs, props.filters);
           return {
             datasets: {},
             data: await Promise.all(
@@ -335,7 +337,7 @@ export const customDataQuery = (
                   trendData(
                     ref,
                     props,
-                    undefined,
+                    ranges,
                     metricScope(viewer, ref, descriptors),
                     partSource(read, partNames.trend(index)),
                   ),
@@ -356,6 +358,7 @@ export const customDataQuery = (
                       props.filters,
                       props.parameter,
                       viewer,
+                      ranges.range,
                     ),
                   ),
                 };

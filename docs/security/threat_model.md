@@ -8684,7 +8684,17 @@ and ignores a forged one. Another opt-out needs a security review. SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
-configured date remain nontemporal. Custom blocks use the same restricted
+configured date remain nontemporal. A trend block with its own `window`, or a
+month trend, reads its own range and a comparison (a year earlier for a
+month trend or `prior_year`), both computed by `trendRanges` from the page's
+reviewed definition and filters; a malformed window falls back to the page
+range. The export adds those ranges only to the pinned dates of the datasets
+of that trend's metrics; every other dataset keeps the page range and its
+comparison. Within one dataset the pin bounds days, not blocks: any query
+the render bearer runs on that dataset may read any pinned day. Trend notes
+get one exact attachment scope per attached metric and distinct trend range,
+from that trend's first day to its last, and none for a trend with
+`annotations: false`; a request for any other `from` is refused. Custom blocks use the same restricted
 blank frame host. Paged query results carry their originating export id in
 Postgres. The API's column-scoped INSERT grant includes that provenance field;
 it cannot update result metadata or supply the database-owned creation clock.

@@ -46,6 +46,7 @@ it("pins custom SDK datasets to both periods and resolves repeated metric metada
     { getMetric, getDataset },
     sections,
     ranges,
+    [],
   );
   expect(getMetric).toHaveBeenCalledTimes(2);
   expect(getDataset).toHaveBeenCalledWith(principal, { name: "sales" });
@@ -78,7 +79,7 @@ it.each(["truncated", "conflicting"])(
         }),
     };
     await expect(
-      pageExportPeriods(principal, catalog, sections, ranges),
+      pageExportPeriods(principal, catalog, sections, ranges, []),
     ).rejects.toMatchObject({
       status: 400,
       code: "metric_values.not_offered",
@@ -99,6 +100,44 @@ it("leaves a dataset without a configured date nontemporal", async () => {
       },
       [{ blocks: [{ custom: { datasets: ["products"] } }] }],
       ranges,
+      [],
     ),
   ).toEqual([]);
+});
+
+it("widens only the datasets a trend draws with that trend's ranges", async () => {
+  const sales = { dataset: "sales", metric: "net_sales" };
+  const stock = { dataset: "stock", metric: "units" };
+  const window = { start: "2025-12-01", end: "2026-11-25" };
+  const lastYear = { start: "2024-12-01", end: "2025-11-25" };
+  const scope = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "day" } }),
+      getDataset: () => Promise.resolve({ truncated: false, metrics: [] }),
+    },
+    [
+      {
+        blocks: [
+          { trend: { metrics: [sales], grain: "month", window: 12 } },
+          { kpi_tiles: { metrics: [stock] } },
+        ],
+      },
+    ],
+    ranges,
+    [
+      { metrics: [sales], ranges: [window, lastYear] },
+      // A repeated range is pinned once.
+      { metrics: [sales], ranges: [window, ranges[0] ?? window] },
+    ],
+  );
+  const page =
+    "(day >= @2026-11-01 and day <= @2026-11-25) or (day >= @2025-11-01 and day <= @2025-11-25)";
+  expect(scope).toEqual([
+    {
+      dataset: "sales",
+      condition: `${page} or (day >= @2025-12-01 and day <= @2026-11-25) or (day >= @2024-12-01 and day <= @2025-11-25)`,
+    },
+    { dataset: "stock", condition: page },
+  ]);
 });
