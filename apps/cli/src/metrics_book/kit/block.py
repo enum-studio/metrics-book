@@ -20,8 +20,12 @@ KIT_START = "/* kit "
 KIT_END = "/* kit end */"
 BLOCK_INDENT = "      "
 NOTE = "written by mb fmt from the core's kit; change the brand, not this block"
+# The marker line of a kit block exactly as mb fmt writes it, of any version.
 MARKER = re.compile(
-    r"\s*/\* kit \d{1,3}\.\d{1,3}\.\d{1,3}: " + re.escape(NOTE) + r" \*/\s*"
+    re.escape(BLOCK_INDENT)
+    + r"/\* kit \d{1,3}\.\d{1,3}\.\d{1,3}: "
+    + re.escape(NOTE)
+    + r" \*/"
 )
 # The sha256 of the lines between the markers of each kit block an earlier core
 # wrote, so a report from before an upgrade holds a stale block, which mb fmt
@@ -86,25 +90,26 @@ def _digest(lines: list[str]) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
+def _line(line: str) -> str:
+    """A line as split with or without its end, less a final newline only: a
+    carriage return, form feed or Unicode line separator stays, so a span holding
+    one is never a block a core wrote, though Python splits lines there."""
+    return line[:-1] if line.endswith("\n") else line
+
+
 def is_kit(lines: list[str], first: int, last: int) -> bool:
     """Whether the span from first to last is a kit block a core wrote: this core's
     exactly, or an earlier one's, its marker whole and its lines a known digest."""
-    span = [line.rstrip("\r\n") for line in lines[first : last + 1]]
+    span = [_line(line) for line in lines[first : last + 1]]
     if "\n".join(span) == block():
         return True
-    return bool(MARKER.fullmatch(span[0])) and _digest(span[1:-1]) in EARLIER
+    return (
+        bool(MARKER.fullmatch(span[0]))
+        and span[-1] == BLOCK_INDENT + KIT_END
+        and _digest(span[1:-1]) in EARLIER
+    )
 
 
 def is_current(lines: list[str], first: int, last: int) -> bool:
-    span = [line.rstrip("\r\n") for line in lines[first : last + 1]]
+    span = [_line(line) for line in lines[first : last + 1]]
     return "\n".join(span) == block()
-
-
-def written(lines: list[str]) -> set[int]:
-    """The indexes of the lines of every kit block in lines."""
-    return {
-        n
-        for first, last in spans(lines)
-        if is_kit(lines, first, last)
-        for n in range(first, last + 1)
-    }

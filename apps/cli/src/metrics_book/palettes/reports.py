@@ -14,6 +14,7 @@ from metrics_book.palettes.render import (
     LOOK_END,
     LOOK_START,
     block,
+    kit_blocks,
     look_shaped,
     spans,
     written,
@@ -114,12 +115,16 @@ def problems(
         block_problem(found[0][0] + 1, what, codes.PALETTE_REPORT_STALE)
     if look is not None:
         result += _look_problems(lines, look)
+    # The kit's blocks are read with each line's own end, which Python splits at
+    # as it does at a newline: a block holding a carriage return, form feed or line
+    # separator is not one a core wrote. Both splits give the same line numbers.
+    ended = text.splitlines(keepends=True)
     if kit:
-        result += _kit_problems(lines)
-    # The scan skips the palette blocks and each look block made only of the kit's
-    # lines, current or stale: text of any other shape between look markers is the
-    # report's own CSS, and is scanned.
-    inside = written(lines)
+        result += _kit_problems(ended)
+    # The scan skips the palette blocks, each look block made only of the kit's
+    # lines, current or stale, and each kit block a core wrote: text of any other
+    # shape between markers is the report's own CSS, and is scanned.
+    inside = written(ended)
     in_style = False
     for number, line in enumerate(lines):
         if number in inside:
@@ -166,8 +171,8 @@ def _look_problems(lines: list[str], look: str) -> list[Finding]:
 
 def _kit_problems(lines: list[str]) -> list[Finding]:
     found = kit_block.spans(lines)
-    ours = [span for span in found if kit_block.is_kit(lines, *span)]
-    if len(found) == 1 and kit_block.is_current(lines, *found[0]):
+    ours = kit_blocks(lines)
+    if len(found) == 1 and ours == found and kit_block.is_current(lines, *ours[0]):
         return []
     fix = "run mb fmt"
     if not ours:
@@ -255,9 +260,8 @@ def stamp(
         after = spans(lines)[0][1] + 1
         lines[after:after] = look.splitlines()
     if kit:
-        for first, last in reversed(kit_block.spans(lines)):
-            if kit_block.is_kit(lines, first, last):
-                del lines[first : last + 1]
+        for first, last in reversed(kit_blocks(lines)):
+            del lines[first : last + 1]
         looks = [
             span
             for span in spans(lines, LOOK_START, LOOK_END)

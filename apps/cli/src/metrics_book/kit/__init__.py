@@ -26,7 +26,7 @@ def block_project(path: Path) -> Path | None:
 def is_kit_input(path: Path) -> bool:
     """A report or a custom block: the files the kit's checks read."""
     # palettes.reports imports kit.block, so this package reads it late.
-    from metrics_book.palettes.reports import project_of  # noqa: PLC0415
+    from metrics_book.palettes.reports import project_of
 
     report = project_of(path) is not None and path.suffix == ".html"
     return report or block_project(path) is not None
@@ -34,6 +34,6 @@ def is_kit_input(path: Path) -> bool:
 
 def files_of(root: Path) -> list[Path]:
     """Every report and custom block of the project at root."""
-    from metrics_book.palettes.reports import reports_of  # noqa: PLC0415
+    from metrics_book.palettes.reports import reports_of
 
     return [*reports_of(root), *sorted((root / BLOCKS_FOLDER).glob(f"*{BLOCK_SUFFIX}"))]

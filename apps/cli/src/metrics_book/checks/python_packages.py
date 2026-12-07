@@ -219,6 +219,11 @@ register(
                 "apps/cli/scripts/sync_assets.py",
                 "apps/cli/src/metrics_book/assets/jobs_constraints.txt",
                 "apps/cli/src/metrics_book/assets/jobs_python_version.txt",
+                # The design kit, whose copies mb fmt writes into reports.
+                "packages/kit/kit.css",
+                "packages/kit/components.yml",
+                "apps/cli/src/metrics_book/assets/kit/kit.css",
+                "apps/cli/src/metrics_book/assets/kit/components.yml",
             }
         ),
     )

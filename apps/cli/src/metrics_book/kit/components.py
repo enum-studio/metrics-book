@@ -74,33 +74,63 @@ def _setting(look: Mapping[str, Any], path: str) -> object:
     return value
 
 
-def _chosen(variant: Mapping[str, Any], look: Mapping[str, Any], values: Any) -> Any:
-    if "token" in variant:
-        return values[variant["token"].removeprefix("--mb-")]
-    if "attribute" in variant:
-        chosen = _setting(look, variant["setting"])
-        return str(chosen).lower() if isinstance(chosen, bool) else chosen
-    return None
+def declared(variant: Mapping[str, Any]) -> list[str]:
+    """An attribute variant's values as markup writes them."""
+    return [str(value).lower() for value in variant["values"]]
+
+
+def _written(variant: Mapping[str, Any], value: object) -> str | None:
+    """The look's value of an attribute variant as markup writes it, or None when it
+    is not one of the values components.yml declares: a hand-edited stack.yml never
+    puts its own text into the markup an agent copies."""
+    written = str(value).lower() if isinstance(value, bool | str) else None
+    return written if written in declared(variant) else None
+
+
+def attribute_choice(
+    variant: Mapping[str, Any], settings: Settings
+) -> tuple[str, bool]:
+    """The value an attribute variant takes for the project, and whether it is the
+    default because the look's own value is not one components.yml declares."""
+    chosen = _written(variant, _setting(with_defaults(settings), variant["setting"]))
+    if chosen is not None:
+        return chosen, False
+    default = _written(variant, _setting(with_defaults({}), variant["setting"]))
+    return (default if default is not None else declared(variant)[0]), True
 
 
 def for_project(settings: Settings) -> list[dict[str, Any]]:
     """Every component with its variants and, for each, the project's choice: an
-    attribute's value from the look, a token's resolved value in light mode."""
-    look = with_defaults(settings)
+    attribute's value from the look, always one components.yml declares (the
+    default, with `chosen_is_default`, when the look's is not), and a token's
+    resolved value in light mode."""
     values = tokens(settings, report=True)["light"]
     result = []
     for each in components():
         markup = each["markup"]
         variants = []
         for variant in each["variants"]:
-            chosen = _chosen(variant, look, values)
-            if "attribute" in variant and chosen is not None:
-                for value in variant["values"]:
-                    default = f'{variant["attribute"]}="{str(value).lower()}"'
-                    markup = markup.replace(
-                        default, f'{variant["attribute"]}="{chosen}"'
-                    )
-            variants.append({**variant, "chosen": chosen})
+            if "token" in variant:
+                token = variant["token"].removeprefix("--mb-")
+                variants.append({**variant, "chosen": values[token]})
+                continue
+            if "attribute" not in variant:
+                variants.append({**variant, "chosen": None})
+                continue
+            chosen, is_default = attribute_choice(variant, settings)
+            entry: dict[str, Any] = {**variant, "chosen": chosen}
+            if is_default:
+                entry["chosen_is_default"] = True
+                entry["note"] = (
+                    "the look's value is not one of values, so this is the "
+                    "default; mb brand check names the fix"
+                )
+            for value in declared(variant):
+                markup = markup.replace(
+                    f'{variant["attribute"]}="{value}"',
+                    f'{variant["attribute"]}="{chosen}"',
+                )
+            variants.append(entry)
         result.append(
             {
                 "name": each["name"],

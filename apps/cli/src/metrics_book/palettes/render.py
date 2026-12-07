@@ -188,9 +188,20 @@ def written(lines: list[str]) -> set[int]:
     so markers wrapped around the report's own CSS hide nothing from the template
     lock."""
     looks = [s for s in spans(lines, LOOK_START, LOOK_END) if look_shaped(lines, *s)]
-    blocks = spans(lines) + looks
-    found = {n for first, last in blocks for n in range(first, last + 1)}
-    return found | kit.written(lines)
+    blocks = spans(lines) + looks + kit_blocks(lines)
+    return {n for first, last in blocks for n in range(first, last + 1)}
+
+
+def kit_blocks(lines: list[str]) -> list[tuple[int, int]]:
+    """The span of each kit block a core wrote that stands alone: one inside palette
+    or look markers is part of the report's own CSS there, never a block."""
+    outer = spans(lines) + spans(lines, LOOK_START, LOOK_END)
+    return [
+        (first, last)
+        for first, last in kit.spans(lines)
+        if kit.is_kit(lines, first, last)
+        and not any(start < first and last < end for start, end in outer)
+    ]
 
 
 def strip_block(text: str) -> str:
