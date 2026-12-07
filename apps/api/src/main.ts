@@ -523,6 +523,11 @@ if (oidc !== undefined && checked !== undefined)
     refuseToStart,
   );
 if (config.devSignIn) logger.warn("the dev sign-in is open");
+const { google, microsoft, order } = config.signInProviders;
+if (order === undefined && (google ?? microsoft ?? oidc) !== undefined)
+  logger.warn(
+    "stack.yml declares no sign_in block, so every sign-in provider whose client is set is shown: declare sign_in.providers to choose them",
+  );
 
 // The signing key is made here, once, and not by the first visitor to the key
 // set (src/http/signing-key.ts).

@@ -205,6 +205,10 @@ class StackConfig:
     publish_compiled_model_sql: bool = False
     model_previews: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     raw_previews: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # stack.yml's sign_in.providers, in order; None when the block is absent,
+    # and then every provider whose client is set is on.
+    sign_in_providers: tuple[str, ...] | None = None
+    sign_in_oidc_label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -499,6 +503,17 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
             field="stack.yml:search",
         )
     search = document.get("search", {"provider": "", "model": ""})
+    sign_in = document.get("sign_in")
+    if sign_in is not None and (
+        "oidc_label" in sign_in and "oidc" not in sign_in["providers"]
+    ):
+        raise ProjectError(
+            "stack.yml: sign_in.oidc_label names the OIDC button, but "
+            "sign_in.providers does not declare oidc",
+            field="stack.yml:sign_in.oidc_label",
+            value=len(sign_in["oidc_label"]),
+            suggestion="Add oidc to sign_in.providers, or remove sign_in.oidc_label.",
+        )
     stack = StackConfig(
         name=document["name"],
         format=document["format"],
@@ -528,6 +543,8 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
             model: tuple(columns)
             for model, columns in document.get("model_previews", {}).items()
         },
+        sign_in_providers=None if sign_in is None else tuple(sign_in["providers"]),
+        sign_in_oidc_label=None if sign_in is None else sign_in.get("oidc_label"),
     )
 
     from metrics_book.project.warehouse_spend import refuse_unbudgeted_schedule

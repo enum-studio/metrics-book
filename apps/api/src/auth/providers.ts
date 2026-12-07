@@ -1,4 +1,5 @@
 import { asciiLowercase } from "../access/project-access.js";
+import type { SignInProviderName } from "./sign-in-declaration.js";
 import type { BetterAuthOptions } from "better-auth";
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { decodeJwt } from "jose";
@@ -16,8 +17,27 @@ export type SignInProviders = {
     clientSecret: string;
     /** The endpoints start-up checked (oidc-discovery.ts), which Better Auth then uses as given. */
     endpoints?: { authorization: string; token: string };
+    /** stack.yml's sign_in.oidc_label: the button's name. Default: the id. */
+    label?: string;
   };
+  /**
+   * stack.yml's sign_in.providers: the order the sign-in page shows them in.
+   * Absent when the project declares no sign_in block.
+   */
+  order?: readonly SignInProviderName[];
 };
+
+/**
+ * Better Auth's ids for the declared providers, in the declared order: the
+ * OIDC provider's id is OIDC_PROVIDER_ID. Undefined when nothing is declared.
+ */
+export function signInOrderOf(
+  providers: SignInProviders,
+): readonly string[] | undefined {
+  return providers.order?.map((name) =>
+    name === "oidc" ? (providers.oidc?.id ?? name) : name,
+  );
+}
 
 /**
  * What one sign-in proves about a person, beyond the email, as the database matcher
@@ -151,6 +171,7 @@ export function oidcProviderFor(
 ): GenericOAuthConfig {
   return {
     providerId: oidc.id,
+    ...(oidc.label !== undefined && { name: oidc.label }),
     clientId: oidc.clientId,
     clientSecret: oidc.clientSecret,
     // Better Auth takes the issuer and keys that verify ID tokens from its own

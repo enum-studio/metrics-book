@@ -359,6 +359,31 @@
         }
       }
     },
+    "sign_in": {
+      "description": "The sign-in options the sign-in page shows, in this order. Each needs its client id and secret, and a client that is set must be declared here. Without this block, every option whose client is set is shown. The development sign-in is never declared: it opens only in development, on a loopback address.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["providers"],
+      "properties": {
+        "providers": {
+          "description": "google, microsoft and oidc, each at most once, in the order the page shows them. An empty list shows none.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": { "enum": ["google", "microsoft", "oidc"] },
+          "suggestion": "list each of google, microsoft and oidc at most once, like providers: [microsoft, oidc]"
+        },
+        "oidc_label": {
+          "description": "The name on the OIDC button, after Continue with, like Acme SSO. Only with oidc in providers. Default: OIDC_PROVIDER_ID.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f\\xad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb](?:[^\\x00-\\x1f\\x7f-\\x9f\\xad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb]*[^\\s\\x00-\\x1f\\x7f-\\x9f\\xad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb])?(?![\\s\\S])",
+          "patternErrorMessage": "the OIDC label is plain text: no control, format or direction character, and no space at either end",
+          "suggestion": "use a short plain name, like Acme SSO"
+        }
+      }
+    },
     "search": {
       "type": "object",
       "required": ["provider", "model"],

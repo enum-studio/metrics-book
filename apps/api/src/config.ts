@@ -10,6 +10,11 @@ import {
 } from "./access/project-access.js";
 import type { SignInProviders } from "./auth/providers.js";
 import {
+  readSignInDeclaration,
+  SIGN_IN_PROVIDERS,
+  type SignInDeclaration,
+} from "./auth/sign-in-declaration.js";
+import {
   readSearchSettings,
   type SearchSettings,
 } from "./embedding/settings.js";
@@ -92,7 +97,10 @@ export function loadConfig(
     trustedProxies,
     projectRoot: required(environment, "PROJECT_ROOT"),
     access: { assignments: [], serviceAccounts: access.serviceAccounts },
-    signInProviders: readSignInProviders(environment),
+    signInProviders: readSignInProviders(
+      environment,
+      readSignInDeclaration(required(environment, "PROJECT_ROOT")),
+    ),
     search: readSearchSettings(environment),
   };
 }
@@ -116,9 +124,16 @@ function refuseSourceRangesWithoutProxy(
 
 /**
  * Each provider is on when its client id and secret are both set, and off
- * when neither is; one without the other is a mistake, not a choice.
+ * when neither is; one without the other is a mistake, not a choice. When
+ * stack.yml declares sign_in, the providers that are on must be exactly the
+ * declared ones: a client set for an option the project did not declare, or
+ * a declared option without its client, stops start-up. Without the block,
+ * every provider whose client is set is on, in Better Auth's order.
  */
-function readSignInProviders(environment: Environment): SignInProviders {
+function readSignInProviders(
+  environment: Environment,
+  declaration: SignInDeclaration | null,
+): SignInProviders {
   const google = readClient(
     environment.GOOGLE_CLIENT_ID,
     environment.GOOGLE_CLIENT_SECRET,
@@ -134,6 +149,8 @@ function readSignInProviders(environment: Environment): SignInProviders {
     environment.OIDC_CLIENT_SECRET,
     "OIDC",
   );
+  if (declaration !== null)
+    refuseUndeclaredClients(declaration, { google, microsoft, oidc });
   return {
     ...(google && { google }),
     ...(microsoft && {
@@ -144,9 +161,31 @@ function readSignInProviders(environment: Environment): SignInProviders {
         ...oidc,
         id: readOidcProviderId(environment),
         issuer: readOidcIssuer(environment),
+        ...(declaration?.oidcLabel !== undefined && {
+          label: declaration.oidcLabel,
+        }),
       },
     }),
+    ...(declaration !== null && { order: declaration.providers }),
   };
+}
+
+function refuseUndeclaredClients(
+  declaration: SignInDeclaration,
+  clients: Record<(typeof SIGN_IN_PROVIDERS)[number], unknown>,
+): void {
+  for (const name of SIGN_IN_PROVIDERS) {
+    const prefix = name.toUpperCase();
+    const declared = declaration.providers.includes(name);
+    if (declared && clients[name] === undefined)
+      throw new Error(
+        `stack.yml: sign_in.providers declares ${name}, but ${prefix}_CLIENT_ID and ${prefix}_CLIENT_SECRET are not set: set both, or take ${name} out of sign_in.providers`,
+      );
+    if (!declared && clients[name] !== undefined)
+      throw new Error(
+        `${prefix}_CLIENT_ID and ${prefix}_CLIENT_SECRET are set, but stack.yml's sign_in.providers does not declare ${name}: add ${name} to sign_in.providers, or unset both`,
+      );
+  }
 }
 
 function readClient(

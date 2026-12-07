@@ -1,0 +1,41 @@
+# Choosing the sign-in options
+
+`stack.yml` says which options the sign-in page shows, and in what order:
+
+```yaml
+sign_in:
+  providers: [microsoft, oidc]
+  oidc_label: Acme SSO
+```
+
+`providers` lists `google`, `microsoft` and `oidc`, each at most once. The page
+shows a button for each, in this order. An empty list shows none. `oidc_label`
+is the name on the OIDC button after "Continue with"; it is allowed only with
+`oidc` in the list and defaults to `OIDC_PROVIDER_ID`.
+
+Each declared option needs its client: `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`, or
+`OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. A person sets each value with
+`mb secrets set <name> --container api`; never read or print one. Microsoft also
+needs `MICROSOFT_TENANT_ID`, and OIDC needs `OIDC_ISSUER` and `OIDC_PROVIDER_ID`,
+in the api's environment.
+
+The declaration is enforced both ways:
+
+- The api refuses to start when a declared option lacks its client id or
+  secret, or when a client is set for an option the list does not declare.
+- A client secret of an undeclared option is inactive: `mb build` does not pass
+  it to the api, and `mb secrets check` refuses it where it is stored. Under
+  sops, `mb check` refuses it too, and also refuses a declared option whose
+  client is not stored in `secrets/api.enc.yaml`.
+
+Without a `sign_in` block, every option whose client is set is shown, as in
+releases before this setting; the api logs a warning at start. Declare the
+block to choose.
+
+The development sign-in is never declared here. It opens only when the api runs
+with `NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1` and a loopback
+`PUBLIC_BASE_URL`, so a production image never shows it.
+
+Changing the list is a reviewed change to `stack.yml`, then a new image:
+`mb check`, a pull request, `mb build` and a deploy.

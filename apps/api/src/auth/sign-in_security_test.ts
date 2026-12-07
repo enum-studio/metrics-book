@@ -59,18 +59,17 @@ afterAll(async () => {
 
 // As main.ts hands them over: the endpoints start-up checked.
 const checked = await checkOidcDiscovery(idp.issuer, { loopbackHttp: true });
-const ACME: SignInProviders = {
-  oidc: {
-    id: "acme",
-    issuer: idp.issuer,
-    clientId: CLIENT_ID,
-    clientSecret: CLIENT_SECRET,
-    endpoints: {
-      authorization: checked.authorizationEndpoint,
-      token: checked.tokenEndpoint,
-    },
+const ACME_OIDC = {
+  id: "acme",
+  issuer: idp.issuer,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  endpoints: {
+    authorization: checked.authorizationEndpoint,
+    token: checked.tokenEndpoint,
   },
 };
+const ACME: SignInProviders = { oidc: ACME_OIDC };
 
 function apiWith(rules: AssignmentRule[], providers = ACME) {
   fixtureGrants.push(
@@ -519,6 +518,34 @@ describe("the sign-in page", () => {
     };
     expect(await offered(ACME)).toEqual(["acme"]);
     expect(await offered(all)).toEqual(["acme", "google", "microsoft"]);
+  });
+
+  it("shows the declared providers in the declared order, under the declared OIDC name", async () => {
+    const declared: SignInProviders = {
+      ...all,
+      oidc: { ...ACME_OIDC, label: "Acme <b>SSO</b>" },
+      order: ["microsoft", "oidc", "google"],
+    };
+    const page = await (await apiWith([], declared).request("/sign-in")).text();
+    expect(
+      [...page.matchAll(/<button name="provider" value="([^"]+)"/g)].map(
+        ([, id]) => id,
+      ),
+    ).toEqual(["microsoft", "acme", "google"]);
+    // The label is text on the page, never markup.
+    expect(page).toContain("Continue with Acme &lt;b&gt;SSO&lt;/b&gt;");
+    expect(page).not.toContain("<b>SSO</b>");
+  });
+
+  it("shows no provider the declaration leaves out", async () => {
+    const page = await (
+      await apiWith([], { ...all, order: ["google"] }).request("/sign-in")
+    ).text();
+    expect(
+      [...page.matchAll(/<button name="provider" value="([^"]+)"/g)].map(
+        ([, id]) => id,
+      ),
+    ).toEqual(["google"]);
   });
 
   it("ends only the api's session on sign-out, though the provider names an end_session_endpoint", async () => {

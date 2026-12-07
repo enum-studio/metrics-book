@@ -111,6 +111,7 @@ import { uniformClientRefusal } from "./auth/service-accounts.js";
 import {
   authorizeReturn,
   DEVICE_PAGE,
+  inOrder,
   SIGN_IN_PAGE_HEADERS,
   refusalSentence,
   signInPage,
@@ -1082,15 +1083,19 @@ export function createApp(
         ).rows[0]?.email
       : undefined;
     return c.html(
-      signInPage(context.socialProviders, shown, {
-        oauthQuery: signedQueryOf(c.req.url),
-        returnTo: authorizeReturn(c.req.query("return")),
-        refusal: error === undefined ? "" : refusalSentence(error),
-        // The page's own words; the query only chooses whether they show.
-        ended: c.req.query("ended") === "1",
-        devSignIn,
-        devEmail,
-      }),
+      signInPage(
+        inOrder(context.socialProviders, deps.auth.signInOrder),
+        shown,
+        {
+          oauthQuery: signedQueryOf(c.req.url),
+          returnTo: authorizeReturn(c.req.query("return")),
+          refusal: error === undefined ? "" : refusalSentence(error),
+          // The page's own words; the query only chooses whether they show.
+          ended: c.req.query("ended") === "1",
+          devSignIn,
+          devEmail,
+        },
+      ),
       200,
       signInHeaders,
     );
