@@ -1211,7 +1211,7 @@ export function createApp(
             answered.status === 401
               ? WRONG_PASSWORD
               : answered.status === 429
-                ? "Too many attempts. Wait a minute and try again."
+                ? tooManyAttempts(retryAfter)
                 : refusalSentence("password"),
         }),
         answered.status === 401 || answered.status === 429
@@ -1300,7 +1300,7 @@ export function createApp(
     // Only this api's own sentences are shown, never one a caller chose.
     const problem =
       answered.status === 429
-        ? "Too many attempts. Wait a minute and try again."
+        ? tooManyAttempts(retryAfter)
         : code === "password_refused" && typeof message === "string"
           ? message
           : undefined;
@@ -1556,6 +1556,21 @@ function refusalFrom(c: Context, answered: Response, error: string): Response {
   const status =
     answered.status === 401 || answered.status === 403 ? answered.status : 400;
   return c.json({ error }, status);
+}
+
+/**
+ * The refusal for a slowed sign-in or set-password form, in the wait its
+ * Retry-After names: a per-address backoff reaches fifteen minutes and the
+ * address's ceiling an hour, so "a minute" would be wrong.
+ */
+function tooManyAttempts(retryAfter: string | null): string {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0)
+    return "Too many attempts. Wait a while and try again.";
+  const minutes = Math.ceil(seconds / 60);
+  return minutes <= 1
+    ? "Too many attempts. Wait a minute and try again."
+    : `Too many attempts. Wait ${String(minutes)} minutes and try again.`;
 }
 
 /** The query string of a request when it is the provider's signed one, else "". */

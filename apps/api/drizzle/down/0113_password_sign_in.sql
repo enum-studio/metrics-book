@@ -6,3 +6,4 @@ DROP FUNCTION public.password_link_issue_local(text,text,bytea);
 DROP FUNCTION public.password_link_issue(text,text,text,text,uuid,text,bytea);
 DROP TABLE public.password_credential;
 DROP TABLE public.password_link;
+REVOKE SELECT (key), DELETE ON public.rate_limit FROM access_owner;

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { asciiLowercase } from "../access/project-access.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { endEverything } from "../services/connections.js";
+import { failureBucket, requestClientAddress } from "./client-address.js";
 import { COMMON_PASSWORDS } from "./common-passwords.js";
 
 /**
@@ -44,13 +45,24 @@ export const LINK_UNUSABLE =
   "This link has expired, was already used, or was replaced by a newer one. Ask your administrator for a new link.";
 
 /**
- * Consecutive attempts at one address before it is slowed: five go through,
- * then each waits a minute, doubling up to fifteen. A success clears the
- * count, and a day without an attempt forgets it.
+ * Consecutive attempts at one address from one client network (an IPv4
+ * address, an IPv6 /64) before that network is slowed: five go through, then
+ * each waits a minute, doubling up to fifteen. A success from the network
+ * clears its count, a new link clears every count of the address, and a day
+ * without an attempt forgets it. A guesser elsewhere never slows the person's
+ * own network.
  */
 export const EMAIL_FREE_ATTEMPTS = 5;
 export const EMAIL_BACKOFF_MS = 60_000;
 export const EMAIL_BACKOFF_CAP_MS = 15 * 60_000;
+
+/**
+ * The ceiling on one address from every network together: thirty attempts in
+ * an hour's fixed window. One network's backoff allows at most twelve in an
+ * hour, so only guessing from several networks reaches it.
+ */
+export const EMAIL_CEILING_ATTEMPTS = 30;
+export const EMAIL_CEILING_WINDOW_MS = 60 * 60_000;
 
 /**
  * A new link's token, and the only thing the database keeps of it: the
@@ -102,11 +114,24 @@ function characters(text: string): number {
   return text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length;
 }
 
-/** The rate-limit key of an address: its digest, so the table holds no address. */
-function emailKey(email: string): string {
-  return `password-email|${createHash("sha256")
+/** An address's digest, so the rate-limit table holds no address. */
+function emailDigest(email: string): string {
+  return createHash("sha256")
     .update(asciiLowercase(email.trim()), "utf8")
-    .digest("hex")}`;
+    .digest("hex");
+}
+
+/**
+ * The rate-limit key of an address from one client network. Migration 0113's
+ * password_link_issue functions clear every key of an address by this form.
+ */
+function emailKey(email: string, network: string): string {
+  return `password-email|${emailDigest(email)}|${network}`;
+}
+
+/** The rate-limit key of an address's ceiling across every network. */
+function ceilingKey(email: string): string {
+  return `password-address|${emailDigest(email)}`;
 }
 
 // One statement, as rate-limit-storage.ts counts: an attempt is counted when
@@ -135,21 +160,67 @@ const EMAIL_ATTEMPT = `with now_ms as (
       - now_ms.ms) / 1000.0))::int as retry_after
   from now_ms left join rate_limit seen on seen.key = $1`;
 
-/** Counts one attempt at an address, or refuses it with how long to wait. */
-async function countAttempt(pool: Pool, email: string): Promise<void> {
+// A fixed window: last_request holds the window's start, so steady attempts
+// cannot keep the window open; a refused attempt changes nothing.
+const CEILING_ATTEMPT = `with now_ms as (
+    select (extract(epoch from now()) * 1000)::bigint as ms
+  ),
+  counted as (
+    insert into rate_limit as r (id, key, count, last_request)
+    select gen_random_uuid()::text, $1, 1, ms from now_ms
+    on conflict (key) do update set
+      count = case
+        when r.last_request <= (select ms from now_ms) - $3::bigint then 1
+        else r.count + 1 end,
+      last_request = case
+        when r.last_request <= (select ms from now_ms) - $3::bigint
+          then (select ms from now_ms)
+        else r.last_request end
+    where r.last_request <= (select ms from now_ms) - $3::bigint
+      or r.count < $2::int
+    returning count
+  )
+  select (select count from counted) as count,
+    greatest(1, ceil((seen.last_request + $3::bigint - now_ms.ms) / 1000.0))::int
+      as retry_after
+  from now_ms left join rate_limit seen on seen.key = $1`;
+
+/**
+ * Counts one attempt at an address, or refuses it with how long to wait:
+ * first against the client network's backoff, then against the address's
+ * ceiling, so a network that is already slowed spends none of the ceiling.
+ */
+async function countAttempt(
+  pool: Pool,
+  email: string,
+  network: string,
+): Promise<void> {
+  await countOne(pool, EMAIL_ATTEMPT, [
+    emailKey(email, network),
+    EMAIL_FREE_ATTEMPTS,
+    EMAIL_BACKOFF_MS,
+    EMAIL_BACKOFF_CAP_MS,
+  ]);
+  await countOne(pool, CEILING_ATTEMPT, [
+    ceilingKey(email),
+    EMAIL_CEILING_ATTEMPTS,
+    EMAIL_CEILING_WINDOW_MS,
+  ]);
+}
+
+async function countOne(
+  pool: Pool,
+  statement: string,
+  parameters: (string | number)[],
+): Promise<void> {
   let row: { count: number | null; retry_after: number } | undefined;
   try {
     ({
       rows: [row],
-    } = await pool.query<{ count: number | null; retry_after: number }>(
-      EMAIL_ATTEMPT,
-      [
-        emailKey(email),
-        EMAIL_FREE_ATTEMPTS,
-        EMAIL_BACKOFF_MS,
-        EMAIL_BACKOFF_CAP_MS,
-      ],
-    ));
+    } = await pool.query<{
+      count: number | null;
+      retry_after: number;
+    }>(statement, parameters));
   } catch {
     // Uncounted is refused, as every other limit here (rate-limit-storage.ts).
     throw APIError.fromStatus("SERVICE_UNAVAILABLE", {
@@ -230,8 +301,18 @@ export function passwordSignIn(deps: PasswordDeps) {
         { method: "POST", use: [formCsrfMiddleware], body: signInBody },
         async (context) => {
           const { email, password } = context.body;
+          // The client's network, as Better Auth's limiter resolves the
+          // client: a guesser's network is slowed, never the person's own.
+          const network = failureBucket(
+            context.request === undefined
+              ? null
+              : requestClientAddress(
+                  context.request.headers,
+                  context.context.options.advanced?.ipAddress,
+                ),
+          );
           try {
-            await countAttempt(deps.rateLimitPool, email);
+            await countAttempt(deps.rateLimitPool, email, network);
           } catch (error) {
             if (error instanceof APIError && error.statusCode === 429)
               await recordRefusal(deps.audit, email, "too_many_attempts");
@@ -266,7 +347,7 @@ export function passwordSignIn(deps: PasswordDeps) {
           }
           await deps.rateLimitPool.query(
             "delete from rate_limit where key = $1",
-            [emailKey(email)],
+            [emailKey(email, network)],
           );
           const adapter = context.context.internalAdapter;
           const user = await adapter.findUserById(found.id);

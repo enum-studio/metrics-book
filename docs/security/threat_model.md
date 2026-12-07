@@ -827,9 +827,12 @@ file and grants no read or write operation.
   one sentence, "Email or password is wrong.", for an unknown address and a
   wrong password, and an unknown address pays one scrypt hash too. Attempts
   are counted per client address (Better Auth's limiter, 5 a minute on each
-  of the two routes) and per address in `rate_limit` under the address's
-  SHA-256 digest: 5 free, then a backoff from one minute doubling to 15,
-  cleared by a success. A password person's facts are
+  of the two routes) and in `rate_limit` under the address's SHA-256 digest,
+  twice: per address and client network (an IPv4 address, an IPv6 /64), 5
+  free, then a backoff from one minute doubling to 15, cleared by a success
+  from that network; and per address from every network, 30 in a fixed hour.
+  Both refuse the right password too. Issuing a new link clears both counts
+  of its address. A password person's facts are
   `emailVerifiedAtSignIn: true`, `domainVerified: false`, `groups: []`, so
   only email rules match. Every sign-in, refusal, link and password set is
   in `audit_event`, never the token, the password or the hash. Tests:
@@ -7415,8 +7418,8 @@ every way of naming a hidden object.
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one |
-| B1: anyone can slow a password person's sign-in | the per-address count is keyed on the typed address, so five wrong guesses from anywhere start the backoff | the backoff caps at 15 minutes and a day without attempts forgets it; existing sessions are unaffected; the per-client limit bounds one guesser; an admin can answer with a new link, though the backoff still applies |
-| B1: scrypt costs memory and time per attempt | each sign-in and each password set hashes with about 32 MiB, unknown addresses included | the per-client limit allows 5 a minute on each route; the 1 MiB body limit and the 128-character cap bound the input |
+| B1: a guesser slows a password person's sign-in | the backoff refuses the right password too, so a guesser's network that keeps retaking its slot never gets in; guessing from several networks reaches the address's ceiling, which holds every network for up to an hour | the backoff is per address and client network, so one network's guesses never slow the person's own; one network's backoff allows at most 12 attempts an hour, below the ceiling of 30; existing sessions are unaffected; a new link from an admin (`mb access password-link`, or `recover-admin` for the last admin) clears both counts at once; an attacker holding many networks can still hold the address an hour at a time |
+| B1: scrypt costs memory and time per attempt | each sign-in and each password set hashes with about 32 MiB, unknown addresses included | the per-client limit allows 5 a minute on each route; scrypt's cost barely grows with the input, whose length the 1 MiB body limit and the forms' 4096-character field limit bound; a new password is at most 128 characters, and sign-in hashes a longer one only to answer like a wrong one |
 | Row policies | the pinned semantic server does not apply the person's attributes itself | the API verifies protected queries against the declared field and assigned values before execution; unsupported query plans are refused |
 | B2: `hidden_count` tells a caller that something hidden sits next to a node it can see | an agent needs to know the lineage it sees is incomplete | a count, never a name, kind or dataset, and walks go through visible nodes only; by varying the start, direction, level and depth, a caller can learn how many hidden neighbours each visible node has and whether two of them share one |
 | B2: stored `search_text` can reveal upstream names through search matches | summaries are built by jobs, not reauthorized per upstream name at read time | template summaries name only `template:` nodes; project summaries walk only upstream nodes whose `datasets` cover the starting node's datasets, so everyone who sees the node may see its upstream names; regressions are in `stack/runner/tests/catalog/test_catalog_job.py` |
