@@ -2,7 +2,7 @@ from pathlib import Path
 
 import testkit
 import yaml
-from upgrade_support import commit
+from upgrade_support import CORE, commit
 
 from metrics_book.assets import ASSETS
 from metrics_book.checks.syncs import check_catalog_root
@@ -26,7 +26,7 @@ def sync_project(tmp_path: Path) -> Path:
     """A project on core 0.0.1 with one declared sync."""
     root = testkit.project(tmp_path / "project", "upgrade_test")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("core: 0.1.0", "core: 0.0.1"))
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", "core: 0.0.1"))
     files = yaml.safe_load("""
 access/service_accounts.yml:
   [{name: sync_contacts, owner: data@example.com, roles: [contacts_exporter],
@@ -65,10 +65,10 @@ def test_upgrade_preserves_custom_schema_macro_and_sync_refusal(
     commit(root)
     before = check_catalog_root(root)
     plan = plan_upgrade(
-        root, "0.1.0", changelog_text="## 0.1.0 (2026-11-18)\nInitial release\n"
+        root, CORE, changelog_text=f"## {CORE} (2026-11-18)\nInitial release\n"
     )
     apply_upgrade(root, plan)
-    assert yaml.safe_load(stack.read_text())["core"] == "0.1.0"
+    assert yaml.safe_load(stack.read_text())["core"] == CORE
     assert macro.read_bytes() == custom
     assert check_catalog_root(root) == before
     assert len(before) == 1
@@ -96,7 +96,7 @@ def test_upgrade_rewrites_an_edited_json_macro_file_the_sync_refused(
     )
     assert before[0]["suggestion"] == "Restore the shipped JSON macros before syncing."
     plan = plan_upgrade(
-        root, "0.1.0", changelog_text="## 0.1.0 (2026-11-18)\nInitial release\n"
+        root, CORE, changelog_text=f"## {CORE} (2026-11-18)\nInitial release\n"
     )
     apply_upgrade(root, plan)
     assert macro.read_bytes() == (ASSETS / "project/json_values.sql").read_bytes()

@@ -8,13 +8,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from metrics_book import __version__
 from metrics_book.cli import app
 from metrics_book.commands import upgrade as command
 from metrics_book.upgrade import plan_upgrade
 
 CASE, NUMBER = sys.argv[1], int(sys.argv[2])
 command.plan_upgrade = partial(
-    plan_upgrade, changelog_text="## 0.1.0 (2026-11-03)\nUpdated core\n"
+    plan_upgrade, changelog_text=f"## {__version__} (2026-11-03)\nUpdated core\n"
 )
 
 
@@ -76,4 +77,4 @@ if CASE == "preview":
         return original_apply(copy, plan)
 
     command.apply_upgrade = apply
-app(args=["upgrade", "0.1.0", "--json"])
+app(args=["upgrade", __version__, "--json"])

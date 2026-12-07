@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import testkit
-from upgrade_support import commit, snapshot
+from upgrade_support import CORE, commit, snapshot
 
 from metrics_book.init.managed_lock import LOCK_PATH
 
@@ -19,7 +19,7 @@ DRIVER = Path(__file__).with_name("upgrade_faults.py")
 def stale(tmp_path: Path) -> Path:
     root = testkit.project(tmp_path / "project", "upgrade_test")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("core: 0.1.0", "core: 0.0.1 # pin"))
+    stack.write_text(stack.read_text().replace(f"core: {CORE}", "core: 0.0.1 # pin"))
     (root / "compose.yml").write_text("stale compose\n")
     (root / "compose.yml").chmod(0o600)
     (root / ".metrics_book/standards/naming.md").write_text("stale naming\n")
@@ -68,7 +68,7 @@ def test_sigclean_finishes_cleanup_and_reports_installed(
     assert document["refusals"][0]["code"] == "upgrade.check_failed"
     assert "mb check --all --json" in document["refusals"][0]["suggestion"]
     assert "compose.yml" in document["changed"]
-    assert "core: 0.1.0 # pin" in (stale / "stack.yml").read_text()
+    assert f"core: {CORE} # pin" in (stale / "stack.yml").read_text()
     assert not (stale / ".metrics_book/standards/retired.md").exists()
     assert (stale / ".github/CODEOWNERS").is_file()
     assert not list(stale.rglob(".mb-upgrade-*"))
@@ -83,7 +83,7 @@ def test_two_pending_signals_install_every_file(stale: Path, number: int) -> Non
     assert "commit only if it passes" in refusal["suggestion"]
     assert "compose.yml" in document["written"]
     assert "compose.yml" in document["changed"]
-    assert "core: 0.1.0 # pin" in (stale / "stack.yml").read_text()
+    assert f"core: {CORE} # pin" in (stale / "stack.yml").read_text()
     assert "stale" not in (stale / "compose.yml").read_text()
     assert "stale" not in (stale / ".metrics_book/standards/naming.md").read_text()
     assert not (stale / ".metrics_book/standards/retired.md").exists()
