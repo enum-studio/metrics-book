@@ -1,5 +1,5 @@
 """The preview: every icon at its size, the logo and mark in both modes, a report
-header and the sign-in card, drawn from the same brand `mb build` will ship.
+header and the sign-in page, drawn from the same brand `mb build` will ship.
 
 One scene is drawn for each mode as an SVG. The page shows the two scenes, and
 the screenshots an agent reads are the same scenes as PNG, so there is no browser
@@ -8,6 +8,7 @@ families; both outputs use installed fonts and may fall back. Neither loads the
 project's font files or downloads pinned fonts (docs/decisions/brand.md)."""
 
 import base64
+import re
 from collections.abc import Callable, Mapping
 from decimal import Decimal
 from functools import partial
@@ -41,8 +42,33 @@ SMALL = (
 )
 LARGE = ("icon-512.png", "icon-maskable-512.png")
 SOCIAL_SIZE = (1200, 630)
-SMALL_Y, LARGE_Y, SOCIAL_Y = 560, 860, 1450
+# The sign-in page fills the first band at the size a 1200 x 720 window draws it;
+# the report header and the logo card sit below it, moved left by SHIFT_X and down
+# by SHIFT_Y from where they were drawn.
+SIGN_IN = (40, 76, 1200, 720)
+SHIFT_X, SHIFT_Y = -480, 760
+SMALL_Y, LARGE_Y, SOCIAL_Y = 1320, 1620, 2210
 HEIGHT = SOCIAL_Y + SOCIAL_SIZE[1] + 80
+# The sign-in picture's lines, as apps/api/src/auth/access-parts.ts draws them in a
+# 700 x 360 box: last year's dashed, this year's with its area, and the dotted plan.
+TREND_BOX = (700, 360)
+TREND = {
+    "previous": "M0 300C60 290 110 270 170 276S280 250 340 246S450 236 520 220"
+    "S630 214 700 200",
+    "area": "M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150"
+    "S580 110 620 86L620 360L0 360Z",
+    "current": "M0 320C70 300 120 286 180 260S290 250 350 214S460 190 520 150"
+    "S580 110 620 86",
+    "plan": "M620 86C650 70 675 60 700 52",
+}
+TODAY = (620, 86)
+GENERIC = ("serif", "sans-serif", "monospace", "system-ui")
+AGENT_ASK = "How is net sales trending against last year?"
+AGENT_STEPS = (
+    "Reads the governed metric and its definition",
+    "Checks what you may see",
+    "Draws the trend, with last year and the plan",
+)
 
 
 def _uri(name: str, data: bytes) -> str:
@@ -60,12 +86,152 @@ def _text(
     spacing: float = 0,
     *,
     family: str,
+    anchor: str = "start",
 ) -> str:
+    # A font the machine lacks falls back to a sans-serif, as the app's stacks do,
+    # not to the renderer's serif default.
+    families = family if family in GENERIC else f"'{family}', sans-serif"
+    placed = "" if anchor == "start" else f' text-anchor="{anchor}"'
     return (
-        f'<text x="{x}" y="{y}" font-family="{escape(family)}" font-size="{size}" '
-        f'font-weight="{weight}" letter-spacing="{spacing:g}" fill="{fill}">'
+        f'<text x="{x}" y="{y}" font-family="{escape(families)}" font-size="{size}" '
+        f'font-weight="{weight}" letter-spacing="{spacing:g}" fill="{fill}"{placed}>'
         f"{escape(text)}</text>"
     )
+
+
+def _fit(path: str, x: float, y: float, sx: float, sy: float) -> str:
+    """An absolute path of coordinate pairs, scaled by sx and sy and moved to x, y."""
+    numbers = iter(range(10**6))
+
+    def place(found: re.Match[str]) -> str:
+        value = float(found.group())
+        moved = x + value * sx if next(numbers) % 2 == 0 else y + value * sy
+        return f"{moved:.1f}"
+
+    return re.sub(r"-?\d+(?:\.\d+)?", place, path)
+
+
+def _sign_in(
+    brand: Settings,
+    colours: Mapping[str, str],
+    mark: tuple[str, bytes],
+    families: Mapping[str, str],
+    image: Callable[..., str],
+) -> list[str]:
+    """The sign-in page as apps/api/src/auth/access-parts.ts lays it out from 1024
+    pixels: the mark and name top left, the form in a column with no frame and pill
+    buttons whatever the control radius, the notes at the foot, and beside it the
+    picture on `accent-soft`, a trend with an agent card over it. Every word sits on
+    a pair the palette rules measure."""
+    left, top, width, height = SIGN_IN
+    name = str(brand.get("name", DEFAULTS["name"]))
+    text = partial(_text, family=families["text"])
+    ink, muted = colours["ink"], colours["ink-muted"]
+    # access-css.ts: the halves split 5fr to 7fr, the form's half is padded 48 at
+    # the sides, and its column, 352 wide, is centred both ways.
+    split = left + width * 5 // 12
+    column = (left + split) // 2 - 176
+    middle = top + height // 2
+    parts = [
+        f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="14" '
+        f'fill="{colours["page"]}" stroke="{colours["border"]}"/>',
+        image(mark, left + 48, top + 20, 32, 32),
+        text(left + 90, top + 41, 15, ink, name, 600),
+        _text(
+            column,
+            middle - 44,
+            28,
+            ink,
+            f"Sign in to {name}",
+            600,
+            family=families["display"],
+        ),
+        f'<rect x="{column}" y="{middle - 10}" width="352" height="44" rx="22" '
+        f'fill="{colours["surface"]}" stroke="{colours["border"]}"/>',
+        text(
+            column + 176,
+            middle + 17,
+            13,
+            ink,
+            "Continue with SSO",
+            500,
+            anchor="middle",
+        ),
+        text(column, middle + 64, 12, muted, "Ask your admin to add you."),
+    ]
+    notes = []
+    if isinstance(line := brand.get("sign_in_line"), str) and line:
+        notes.append(line)
+    if isinstance(support := brand.get("support"), str) and support:
+        notes.append(f"Need help? {support.removeprefix('mailto:')}")
+    for n, note in enumerate(reversed(notes)):
+        parts.append(text(left + 48, top + height - 29 - n * 18, 12, muted, note))
+
+    # The picture: 12 in from the edges, the trend in its lower 62 percent.
+    vx, vy = split + 12, top + 12
+    vw, vh = left + width - 12 - vx, height - 24
+    tx, ty, th = vx, vy + vh * 0.38, vh * 0.62
+    sx, sy = vw / TREND_BOX[0], th / TREND_BOX[1]
+    accent = colours["accent"]
+    fit = partial(_fit, x=tx, y=ty, sx=sx, sy=sy)
+    panel = f'x="{vx}" y="{vy}" width="{vw}" height="{vh}" rx="24"'
+    parts += [
+        f'<clipPath id="sign-in-visual"><rect {panel}/></clipPath>',
+        f'<rect {panel} fill="{colours["accent-soft"]}"/>',
+        '<g clip-path="url(#sign-in-visual)">',
+        *(
+            f'<path d="M{tx} {ty + g * sy:.1f}H{tx + vw}" stroke="{accent}" '
+            f'stroke-opacity="0.12"/>'
+            for g in (90, 180, 270)
+        ),
+        f'<path d="{fit(TREND["previous"])}" fill="none" '
+        f'stroke="{colours["previous"]}" stroke-width="2" stroke-dasharray="6 6"/>',
+        f'<path d="{fit(TREND["area"])}" fill="{accent}" fill-opacity="0.14"/>',
+        f'<path d="{fit(TREND["current"])}" fill="none" stroke="{accent}" '
+        f'stroke-width="3"/>',
+        f'<path d="{fit(TREND["plan"])}" fill="none" stroke="{accent}" '
+        f'stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>',
+    ]
+    cx, cy = tx + TODAY[0] * sx, ty + TODAY[1] * sy
+    parts += [
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="14" fill="{accent}"/>',
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="13" fill="{colours["accent-soft"]}"/>',
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="7" fill="{accent}"/>',
+        "</g>",
+    ]
+    # The agent card at 13 px on lines of 19.5: a header padded 12 by 18, then a
+    # body padded 18 holding the ask, 40 tall and right-aligned, and the steps.
+    ax, ay, aw = vx + 48, vy + 48, min(416, round(vw * 0.62))
+    ask_w = min(round((aw - 36) * 0.9), round(len(AGENT_ASK) * 6.6) + 28)
+    ask_y = ay + 44 + 18
+    steps_y = ask_y + 40 + 14
+    ah = steps_y - ay + len(AGENT_STEPS) * 27.5 - 8 + 18
+    parts += [
+        f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="20" '
+        f'fill="{colours["surface"]}" stroke="{colours["border"]}"/>',
+        text(ax + 18, ay + 26, 13, ink, "Your agent", 500),
+        _text(
+            ax + aw - 18, ay + 26, 12, muted, "MCP", family="monospace", anchor="end"
+        ),
+        f'<path d="M{ax} {ay + 44}H{ax + aw}" stroke="{colours["border"]}"/>',
+        f'<rect x="{ax + aw - 18 - ask_w}" y="{ask_y}" width="{ask_w}" '
+        f'height="40" rx="18" fill="{accent}"/>',
+        text(
+            ax + aw - 18 - ask_w / 2,
+            ask_y + 24.5,
+            13,
+            colours["accent-ink"],
+            AGENT_ASK,
+            anchor="middle",
+        ),
+    ]
+    for n, step in enumerate(AGENT_STEPS):
+        y = steps_y + n * 27.5 + 14
+        parts += [
+            f'<circle cx="{ax + 21.5}" cy="{y - 3.5}" r="3.5" fill="{accent}"/>',
+            text(ax + 35, y, 13, colours["ink-secondary"], step),
+        ]
+    return parts
 
 
 def _look_panel(
@@ -74,7 +240,7 @@ def _look_panel(
     corner: Callable[..., float],
     families: Mapping[str, str],
 ) -> list[str]:
-    """What the look sets that the sign-in card does not show: the rail in its style,
+    """What the look sets that the sign-in page does not show: the rail in its style,
     a nav item, a label in its case, and table rows at the density."""
     fonts = look["fonts"]
     labels = fonts["labels"]
@@ -194,28 +360,9 @@ def scene(
     parts = [
         f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{colours["page"]}"/>',
         text(40, 52, 14, muted, f"{mode} mode"),
-        card(40, 76, 440, 400),
-        image(logo, 80, 116, 360, 60),
-        text(
-            80,
-            236,
-            24,
-            colours["ink"],
-            f"Sign in to {name}",
-            600,
-            family=families["display"],
-        ),
+        *_sign_in(brand, colours, mark, families, image),
+        f'<g transform="translate({SHIFT_X} {SHIFT_Y})">',
     ]
-    line = brand.get("sign_in_line")
-    if isinstance(line, str) and line:
-        parts.append(text(80, 268, 15, muted, line))
-    parts += [
-        f'<rect x="80" y="300" width="360" height="44" rx="{corner("control", 44)}" '
-        f'fill="{colours["accent"]}"/>',
-        text(228, 328, 15, colours["accent-ink"], "Continue", 600),
-    ]
-    if isinstance(support := brand.get("support"), str) and support:
-        parts.append(text(80, 440, 13, muted, f"Help: {support_link(support)}"))
     # The badge matches the retained executive report fixtures:
     # an arrow and the signed value, `better` on `better-soft`, 12 px at weight 500.
     parts += [
@@ -248,6 +395,7 @@ def scene(
         image(mark, 548, 340, 96, 96),
         text(670, 396, 14, muted, "The logo and the mark in this mode"),
         *_look_panel(look, colours, corner, families),
+        "</g>",
         text(40, SMALL_Y - 20, 14, muted, "Icons, at their sizes"),
     ]
     x = 40

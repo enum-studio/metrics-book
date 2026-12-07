@@ -70,4 +70,5 @@ def test_preview_uses_selected_font_roles(
         for node in ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}text")
     }
     for label, family in expected.items():
-        assert text[label] == family
+        # The role's font first, then a sans-serif for a machine without it.
+        assert text[label] == f"'{family}', sans-serif"

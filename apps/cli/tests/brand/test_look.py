@@ -382,7 +382,9 @@ def test_the_preview_draws_radius_shadow_density_label_case_and_the_rail(
 
     assert 'rx="20.0"' not in plain and 'rx="20.0"' in look
     assert 'rx="0.0"' in look and 'rx="10.0"' in look
-    assert 'fill-opacity="0.18"' in look and "fill-opacity" not in plain
+    # The card's shadow; the sign-in picture's area has a fill-opacity of its own.
+    assert 'fill="#000000" fill-opacity="0.18"' in look
+    assert 'fill="#000000"' not in plain
     assert "NET SALES" in look and "Net sales" in plain
     assert 'letter-spacing="1.2"' in look
     assert 'height="18"' in look and 'height="18"' not in plain
@@ -399,14 +401,22 @@ def test_the_preview_draws_the_apps_round_corners_for_radii_left_out(
     own = drawn({"radius": {"control": 3}}, project)
 
     # As the SPA draws them: control and nav item 10, card 14, chip a pill.
-    assert 'width="360" height="44" rx="10.0"' in plain
+    assert 'width="150" height="30" rx="10.0"' in plain
     assert 'height="28" rx="10.0"' in plain
     assert 'width="72" height="20" rx="10.0"' in plain
     assert 'height="204" rx="14.0"' in plain
     assert 'rx="5.0"' not in plain and 'rx="7.0"' not in plain
     # A radius the project sets is drawn as set; the rest stay round.
-    assert 'width="360" height="44" rx="3.0"' in own
+    assert 'width="150" height="30" rx="3.0"' in own
     assert 'height="204" rx="14.0"' in own
+
+
+def test_the_sign_in_page_keeps_pill_buttons_whatever_the_control_radius(
+    project: Path,
+) -> None:
+    # As apps/api/src/brand/access-css.ts draws the split page's buttons.
+    for radius in ({}, {"radius": {"control": 3}}, {"radius": {"control": 0}}):
+        assert 'width="352" height="44" rx="22"' in drawn(radius, project)
 
 
 def test_the_new_palette_roles_are_in_every_core_palette_in_both_modes() -> None:
