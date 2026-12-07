@@ -132,7 +132,7 @@ For a metric over time.
 
 For rows of an entity or a breakdown.
 
-- Do: numbers right-aligned in tabular figures, a sticky sunken header, cards below 1024.
+- Do: numbers right-aligned in tabular figures, a sticky sunken header, a divided list below 1024.
 - Don't: scroll sideways on a phone; colour a whole row.
 - Variants: `density`, by `--mb-density-row`.
 

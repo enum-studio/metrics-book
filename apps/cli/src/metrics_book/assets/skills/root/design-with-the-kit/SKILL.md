@@ -54,13 +54,6 @@ The only CSS of the report's own is the grid around the cards.
 ```html
 <main class="mb-pane" data-inset="normal">
   <h1>Web carried November while stores held level</h1>
-  <p class="mb-notice" role="note">
-    <strong>Not final.</strong> November closes on 5 December.
-  </p>
-  <div class="mb-segmented" data-style="joined" role="group">
-    <button type="button" aria-pressed="true">Month</button>
-    <button type="button" aria-pressed="false">Quarter</button>
-  </div>
   <button class="mb-button primary" type="button">Download CSV</button>
   <div class="mb-kpi-row" data-layout="cards">
     <div class="mb-kpi">
@@ -74,8 +67,7 @@ The only CSS of the report's own is the grid around the cards.
     <section class="mb-card">
       <h3>Net sales by week, EUR thousands</h3>
       <figure class="mb-trend">
-        <svg viewBox="0 0 640 160" preserveAspectRatio="none" role="img"
-          aria-label="Net sales by week, this year and last">
+        <svg viewBox="0 0 640 160" preserveAspectRatio="none" role="img">
           <path class="previous" d="M0 110 L640 80" />
           <path class="current" d="M0 100 L640 40" />
         </svg>
@@ -115,16 +107,10 @@ a block below 1024 pixels. A loading block is `mb-loading`, an empty one
 `mb-empty` with one sentence and one action, a failed one `mb-error` with
 the engine's error.
 
-## A custom block
-
-A custom block (`blocks/*.js`) gets the tokens but not the kit block yet.
-Draw it in `--mb-` tokens, and keep to the same rules: a label, a figure and
-its change; one primary action; states only on their state.
-
-Draw a focus ring and a hover only on their state, never at rest. Filters
-are outline chips; the accent fills only the one primary action.
-Draw a tooltip on `var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`;
-the look's `components.tooltip.style` sets them.
+A custom block (`blocks/*.js`) gets the tokens but not the kit block yet:
+draw it in `--mb-` tokens to the same rules. Draw focus and hover only on
+their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
+`var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
 
 ## Writing on screen
 

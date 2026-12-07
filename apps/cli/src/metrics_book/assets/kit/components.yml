@@ -115,7 +115,7 @@ components:
     variants:
       - setting: density
         token: --mb-density-row
-    do: numbers right-aligned in tabular figures, a sticky sunken header, cards below 1024
+    do: numbers right-aligned in tabular figures, a sticky sunken header, a divided list below 1024
     dont: scroll sideways on a phone; colour a whole row
     markup: |
       <div class="mb-table">
