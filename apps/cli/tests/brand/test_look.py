@@ -383,7 +383,7 @@ def test_the_preview_draws_radius_shadow_density_label_case_and_the_rail(
     assert 'rx="20.0"' not in plain and 'rx="20.0"' in look
     assert 'rx="0.0"' in look and 'rx="10.0"' in look
     # The card's shadow; the sign-in picture's area has a fill-opacity of its own.
-    assert 'fill="#000000" fill-opacity="0.18"' in look
+    assert 'fill="#171b1e" fill-opacity="0.08"' in look
     assert 'fill="#000000"' not in plain
     assert "NET SALES" in look and "Net sales" in plain
     assert 'letter-spacing="1.2"' in look

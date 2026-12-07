@@ -93,7 +93,7 @@ tr:hover td {
 <div class="tile">
   <div class="tile-label">Net sales</div>
   <div class="tile-value">EUR 412,380</div>
-  <div class="change better">↑ EUR 24,050 (6.2%) better</div>
+  <div class="change better">↑ +EUR 24,050 (+6.2%) better</div>
 </div>
 ```
 

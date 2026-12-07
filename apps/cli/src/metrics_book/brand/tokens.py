@@ -46,8 +46,8 @@ SHEET_RADIUS = "18px"
 PILL_RADIUS = "9999px"
 ROUND_RADIUS = "50%"
 # A card's shadow, the look's `shadow.card`. `raised` is the tokens' own `--shadow`,
-# layered and tinted with the ink as the sheet's is; `soft` is its first, contact
-# layer alone. A single wide blur of black reads as a grey halo round a bordered
+# layered and tinted with the ink as the sheet's is; `soft` is one contact shadow
+# in the same tint. A single wide blur of black reads as a grey halo round a bordered
 # card, worst inside a sheet that casts its own shadow.
 SHADOWS = {
     "light": {

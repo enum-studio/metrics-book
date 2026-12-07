@@ -188,13 +188,38 @@ FORGED = {
         "      /* look x: */\n      .dark {\n        --mb-space-1: 4px;\n"
         "      /* look end */\n      .x { color: #ff0000; }\n      }\n"
     ),
-    "a token the kit does not have": (
+    "a colour in a token the kit does not have": (
         "      /* look x: */\n      :root {\n        --mb-x: #ff0000;\n"
         "      }\n      /* look end */\n"
     ),
     "a URL in capitals in a shadow": (
         "      /* look x: */\n      :root {\n"
         "        --mb-shadow-card: URL(//x.example.com) #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "the marker note ends the style": (
+        '      /* look x: </style><p style="color:#ff0000">x</p><style> */\n'
+        "      /* look end */\n"
+    ),
+    "a named colour in a token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: red;\n"
+        "        --mb-space-2: #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a digit-led hex in a token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: #000000;\n"
+        "        --mb-space-2: #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a bare colour as a shadow": (
+        "      /* look x: */\n      :root {\n        --mb-shadow-card: #ff0000;\n"
+        "      }\n      /* look end */\n"
+    ),
+    "a comment carrying a value to the next token": (
+        "      /* look x: */\n      :root {\n        --mb-space-1: /*;\n"
+        "        --mb-shadow-card: */ #ff0000;\n      }\n      /* look end */\n"
+    ),
+    "a src in a face": (
+        "      /* look x: */\n      :root {\n"
+        '        --mb-font-text: src("//x.example.com/a.png") #ff0000;\n'
         "      }\n      /* look end */\n"
     ),
 }
@@ -265,3 +290,20 @@ def test_every_block_the_kit_writes_has_the_same_shape() -> None:
     ):
         for modes in (("light",), ("dark",), ("light", "dark")):
             assert_only_the_kits_declarations(kit.block("harbor", settings, modes))
+
+
+def test_a_block_with_a_token_this_core_lacks_is_still_replaced_by_mb_fmt() -> None:
+    palette = resolve("harbor")
+    look = kit.block("harbor", {"shadow": {"card": "raised"}}, ("light", "dark"))
+    report = "<html><head>\n    <style>\n    </style>\n</head></html>\n"
+    stamped = stamp(report, "harbor", palette, look) or ""
+    older = stamped.replace(
+        "        --mb-read-max:",
+        "        --mb-retired-token: 4px;\n        --mb-read-max:",
+    )
+
+    found = problems(older, "harbor", palette, look)
+
+    # A stale block, never a colour refusal; mb fmt writes the current one.
+    assert [f.refusal.code for f in found] == ["kit.look.stale"]
+    assert stamp(older, "harbor", palette, look) == stamped

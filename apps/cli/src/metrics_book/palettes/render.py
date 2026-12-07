@@ -2,7 +2,6 @@
 mb fmt writes into each report, and the palette.css the web app reads."""
 
 import re
-from functools import cache
 
 from metrics_book.palettes import ROLES, Palette
 
@@ -14,7 +13,8 @@ LOOK_END = "/* look end */"
 # The look block's lines as brand.tokens writes them (look_shaped reads them back): its
 # two markers whole, the kit's three openers, closing braces, and declarations of the
 # kit's tokens, a long value running on below its name as prettier lays it out.
-LOOK_MARKER = re.compile(r"\s*/\* look [a-z0-9][a-z0-9_-]*: [^*]*\*/\s*")
+# The start marker's note is words and plain punctuation: nothing that ends a <style>.
+LOOK_MARKER = re.compile(r"\s*/\* look [a-z][a-z0-9_-]{0,39}: [\w ,;.']*\*/\s*")
 LOOK_END_LINE = re.compile(r"\s*/\* look end \*/\s*")
 REDUCED_MOTION = "@media (prefers-reduced-motion: reduce) {"
 # Each opener and the rule it may open inside: none, or the reduced-motion media.
@@ -24,8 +24,28 @@ LOOK_OPENERS = {
     REDUCED_MOTION: (None,),
 }
 DECLARATION = re.compile(r"--mb-([a-z0-9-]+):(?: (.*))?")
-VALUE_TEXT = re.compile(r"[^:;{}<>@\\]+")
-BANNED_VALUE = re.compile(r"(?:url|image|image-set|expression)\(", re.IGNORECASE)
+# No comment (`/*`) in a value, which could carry a value from one token to the next.
+VALUE_TEXT = re.compile(r"[^:;{}<>@\\*/]+")
+BANNED_VALUE = re.compile(r"(?:url|src|image|image-set|expression)\(", re.IGNORECASE)
+# A shadow is none or layers of offsets and one rgb or hsl colour each; any other
+# token holds no colour at all: only these words and functions, and a quoted family
+# name in a face.
+SHADOW = re.compile(
+    r"none|(?:inset )?(?:-?[\d.]+(?:px)? ){2,4}(?:rgba?|hsla?)\([\d., %]*\)"
+    r"(?:, (?:inset )?(?:-?[\d.]+(?:px)? ){2,4}(?:rgba?|hsla?)\([\d., %]*\))*"
+)
+QUOTED = re.compile(r'"[^"\\]*"')
+WORD = re.compile(r"(?<![\w.-])([a-zA-Z][\w-]*)(\()?")
+LOOK_WORDS = {
+    "none",
+    "auto",
+    "uppercase",
+    "system-ui",
+    "sans-serif",
+    "serif",
+    "monospace",
+}
+LOOK_FUNCTIONS = {"clamp", "calc", "cubic-bezier", "var"}
 SELECTORS = {"light": ":root", "dark": ".dark"}
 BLOCK_INDENT = "      "
 
@@ -105,29 +125,29 @@ def look_shaped(lines: list[str], first: int, last: int) -> bool:
     return not opened and name is None
 
 
-@cache
-def _kit_names() -> frozenset[str]:
-    # Imported here: brand.tokens imports this module's markers.
-    from metrics_book.brand.tokens import tokens
-
-    return frozenset(tokens({})["light"])
-
-
 def _look_value(name: str, value: str) -> bool:
-    """Whether value, ending in its semicolon, may be the kit token name's: a token
-    of the kit, never a palette role, no URL, a colour only in a shadow."""
-    # Imported here: both import this module.
-    from metrics_book.palettes.reports import FUNCTION, HEX
-
-    if name in ROLES or name not in _kit_names():
+    """Whether value, ending in its semicolon, may be token name's in a look block:
+    never a palette role, no URL, no comment, a colour only as a shadow's layer."""
+    # Any name but a palette role: a block from a core with other tokens is still the
+    # kit's, for mb fmt to replace, and its values can hold no colour but a shadow's.
+    if name in ROLES:
         return False
     body = value.removesuffix(";")
     if not value.endswith(";") or not VALUE_TEXT.fullmatch(body):
         return False
     if BANNED_VALUE.search(body):
         return False
-    coloured = HEX.search(body) or FUNCTION.search(body)
-    return not coloured or name.startswith("shadow-")
+    if name.startswith("shadow-"):
+        return bool(SHADOW.fullmatch(body))
+    if "#" in body or (not name.startswith("font-") and '"' in body):
+        return False
+    bare = QUOTED.sub("", body)
+    if '"' in bare:
+        return False
+    return all(
+        word in (LOOK_FUNCTIONS if call else LOOK_WORDS)
+        for word, call in WORD.findall(bare)
+    )
 
 
 def written(lines: list[str]) -> set[int]:
