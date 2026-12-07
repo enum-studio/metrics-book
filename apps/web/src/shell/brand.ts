@@ -190,8 +190,8 @@ export function applyBrand(brand: Brand): void {
   root.setAttribute("data-rail-active", components.rail.active);
   root.setAttribute("data-rail-items", components.rail.items);
   root.setAttribute("data-strip", components.strip.style);
-  root.setAttribute("data-kpi-change", components.kpi_tiles.change);
-  root.setAttribute("data-kpi-label", components.kpi_tiles.label);
+  root.setAttribute("data-kpi-change-style", components.kpi_tiles.change);
+  root.setAttribute("data-kpi-label-style", components.kpi_tiles.label);
   root.setAttribute(
     "data-section-number-font",
     components.section_titles.number_font,

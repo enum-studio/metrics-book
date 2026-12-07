@@ -62,9 +62,13 @@
     --radius-chip: var(--radius-control);
     --radius-nav-item: var(--radius-control);
     /* Buttons and text fields; a brand's radius.button and radius.field set
-       them in /brand/look.css without rounding checkboxes or menu rows. */
+       them in /brand/look.css without rounding checkboxes or menu rows.
+       --radius-field has no default here, so each field keeps its own until a
+       brand sets one: the control radius for a text field and the nav item's,
+       a pill included, for the rail's search row. */
     --radius-button: var(--radius-control);
-    --radius-field: var(--radius-control);
+    --radius-text-field: var(--radius-field, var(--radius-control));
+    --radius-nav-search: var(--radius-field, var(--radius-nav-item));
     --shadow-card: none;
     --font-display: var(--font-text);
     --font-numbers: var(--font-text);
@@ -356,7 +360,7 @@
     padding-inline: calc(var(--density-pad) * 0.5);
     border-color: var(--field-edge);
     @apply h-8 min-w-0 rounded border bg-surface text-ink placeholder:text-ink-muted pointer-coarse:min-h-(--tap);
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-text-field);
   }
 
   .field:not(:disabled):hover {
@@ -1116,7 +1120,7 @@
 
   /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
      metric's definition, and its name says so. */
-  :root[data-kpi-label="dotted"] [data-kpi-label] {
+  :root[data-kpi-label-style="dotted"] [data-kpi-tile] [data-kpi-label] {
     text-decoration-line: underline;
     text-decoration-style: dotted;
     text-decoration-color: var(--mb-ink-muted);

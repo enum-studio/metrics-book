@@ -68,8 +68,8 @@ it("applies a house style's rail, strip, sections, tiles and charts", () => {
     railActive: "pill",
     railItems: "large",
     strip: "gradient",
-    kpiChange: "inline",
-    kpiLabel: "dotted",
+    kpiChangeStyle: "inline",
+    kpiLabelStyle: "dotted",
     sectionNumberFont: "display",
     sectionNumberStyle: "italic",
     sectionNumberColour: "previous",
@@ -84,7 +84,7 @@ it("reads a brand.json without the house style keys at their defaults", () => {
     railActive: "tint",
     railItems: "regular",
     strip: "none",
-    kpiChange: "pill",
+    kpiChangeStyle: "pill",
     chartTooltip: "raised",
   });
 });

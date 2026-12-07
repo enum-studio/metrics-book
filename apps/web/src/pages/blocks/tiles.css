@@ -20,10 +20,11 @@
   outline-offset: 2px;
 }
 
-/* Tabular, open digits: a column of tiles lines its numbers up. */
-[data-kpi-value],
-[data-kpi-change],
-[data-kpi-at] {
+/* Tabular, open digits: a column of tiles lines its numbers up. Scoped to the
+   tile: the root element carries brand attributes of its own. */
+[data-kpi-tile] [data-kpi-value],
+[data-kpi-tile] [data-kpi-change],
+[data-kpi-tile] [data-kpi-at] {
   font-feature-settings: "tnum", "ss01";
 }
 
@@ -80,11 +81,11 @@
   position: relative;
 }
 
-[data-kpi-change] {
+[data-kpi-tile] [data-kpi-change] {
   cursor: help;
 }
 
-[data-kpi-change]:hover + [data-kpi-hint],
+[data-kpi-tile] [data-kpi-change]:hover + [data-kpi-hint],
 .kpi-link:focus-visible [data-kpi-hint] {
   display: block;
 }

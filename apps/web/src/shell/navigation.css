@@ -200,9 +200,10 @@
   block-size: 2.625rem;
 }
 
-/* The search row is a field, so it takes the field radius once a brand sets one. */
+/* The search row is a field, so it takes the field radius once a brand sets
+   one; until then it keeps the rail's item radius, a pill included. */
 .navigation-sidebar:not([data-compact]) .nav-search {
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-nav-search);
 }
 
 @media (pointer: coarse) {
