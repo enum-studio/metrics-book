@@ -105,6 +105,23 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   component the SPA has beside the SPA's own, with the same tokens, and
   holds the pixel difference to what step 5a measured. Step 5b moves the
   built-in blocks onto the kit and brings each to zero.
+- **Glass.** The look's `material: glass` frosts the app's floating layer:
+  the stuck filter bar, the phone top bar, menus, popovers, the command menu
+  and the `raised` KPI hint (`apps/web/src/shell/material.css`). The ground
+  is `surface` (in dark `surface-raised`) as a `color-mix` with transparency,
+  under `blur(20px) saturate(1.6)`, with the hairline in `border` and a
+  lighter top rim. `brand/material.py` computes the opacity per palette and
+  mode, so `ink-muted` keeps 4.5:1 over every role behind it as a large area
+  of one colour (`page`, `surface`, `sunken`, `accent` and the chart series;
+  not `ink`, whose strokes the blur averages away); a palette that needs 100
+  percent warns `brand.material.opaque` with the nearest `ink-muted` that
+  passes. Glass is never content:
+  `--mb-material-ground`, `-blur` and `-edge` reach the app through
+  `look.css` alone, and neither a report's look block nor a custom block's
+  frame carries them. ECharts tooltips stay solid: they draw in rich text on
+  the canvas, which no backdrop filter reaches. Under reduced transparency,
+  without `backdrop-filter`, or under more contrast (with an `input` edge),
+  the glass is solid `surface-raised`.
 
 ## Where the values come from
 

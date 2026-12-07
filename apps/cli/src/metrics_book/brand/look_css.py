@@ -5,9 +5,11 @@ from collections.abc import Mapping
 from pathlib import PurePosixPath
 
 from metrics_book.brand import BrandError, Settings
+from metrics_book.brand import material as glass
 from metrics_book.brand import tokens as kit
 from metrics_book.brand.look import FILE_NAME, check_look, modes_of, with_defaults
 from metrics_book.brand.media import position_of
+from metrics_book.palettes import Palette
 
 # A tinted card's shadow in the app: the light ink at 6%, so the shadow takes the
 # ink's hue. Dark mode has its own, below, as a light ink would glow. A report and a
@@ -30,7 +32,10 @@ def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, byte
     }
 
 
-def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
+def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette) -> str:
+    """The app's look.css, the glass's tokens too (K10): its ground's opacity
+    computed for the palette in each mode it offers. They are the app's
+    alone, so no report's look block or custom block's frame carries them."""
     refusals = [c.refusal() for c in check_look(settings, files) if not c.passed]
     if refusals:
         raise BrandError(refusals)
@@ -96,6 +101,7 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes]) -> str:
         ":root {",
         *(f"  --{key}: {value};" for key, value in tokens.items()),
         *(f"  --mb-{key}: {value};" for key, value in resolved.items()),
+        *(f"  --mb-{key}: {value};" for key, value in glass.tokens(palette).items()),
         "}",
     ]
     if (dark := DARK_SHADOWS.get(card)) is not None:

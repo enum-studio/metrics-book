@@ -12,6 +12,7 @@ import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
 import { startTheme } from "./shell/theme";
 import "./styles.css";
+import "./shell/material.css";
 
 // A 401 mid-session sends a signed-in reader to sign-in, and back after.
 const sessionEnded = (error: unknown) => {

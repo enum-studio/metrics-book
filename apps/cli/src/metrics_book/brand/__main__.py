@@ -20,11 +20,13 @@ from metrics_book.brand.assets import project_of
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.edit import drawn, load
 from metrics_book.brand.icons import icon_warnings
+from metrics_book.brand.material import warnings as material_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
 from metrics_book.brand.tokens import own_faces
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.output.result import sentence
+from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve_project
 from metrics_book.project import ProjectError
 from metrics_book.semantic_roots import REPORT_SUFFIX
 
@@ -59,6 +61,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         for warning in icon_warnings(brand.files):
             refusal = warning.refusal()
             where = {"file": warning.field, "line": 0, "what": sentence(refusal)}
+            print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
+        # ink-muted lives in the project's palette file: its own, or one it writes
+        # that `extends` the core palette it names.
+        palette = f"{PALETTES_FOLDER}/{resolve_project(root)[0]}.yml"
+        for finding in material_warnings(brand.settings, brand.colours):
+            refusal = finding.refusal
+            where = {"file": palette, "line": 0, "what": finding.what}
             print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
         if roles := own_faces(brand.settings):
             # A report cannot load the project's own font files yet (design kit,

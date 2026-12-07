@@ -203,6 +203,7 @@ export function CommandMenu({
       ref={dialog}
       aria-label="Search and commands"
       className="command-menu"
+      data-material-layer="panel"
       onClose={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();

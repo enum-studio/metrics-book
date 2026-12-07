@@ -8,12 +8,14 @@ with --dry-run it is checked and shown, not written.
 """
 
 import webbrowser
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
 from metrics_book.brand import DEFAULTS, FONTS, LOOK, PREVIEW, ROLES, edit
+from metrics_book.brand import material as glass
 from metrics_book.brand import tokens as kit_tokens
 from metrics_book.brand.accent import set_accent, set_palette
 from metrics_book.brand.assets import effective
@@ -117,6 +119,12 @@ def show(json_output: JsonOption = False) -> None:
                 "files": files,
                 "palette": palette,
                 "tokens": kit_tokens.everything(brand.settings, brand.colours),
+                # The glass ground's opacity in each mode (K10): look.css draws it
+                # under `material: glass`, and no report carries it.
+                "material": {
+                    mode: asdict(found)
+                    for mode, found in glass.opacities(brand.colours).items()
+                },
             }
         ),
         json_output=json_output,
@@ -135,7 +143,14 @@ def check(json_output: JsonOption = False) -> None:
     # Every mode the screen draws: a dark rail's dark under light only too.
     colours = edit.drawn(brand)
     checks = check_brand(brand.settings, brand.files, colours)
-    warned = [finding.to_json() for finding in rules.warnings(colours)]
+    warned = [
+        finding.to_json()
+        for finding in [
+            *rules.warnings(colours),
+            # Glass in the offered modes only: a dark rail draws no glass.
+            *glass.warnings(brand.settings, brand.colours),
+        ]
+    ]
     result = Result(
         checks=tuple(checks),
         refusals=(

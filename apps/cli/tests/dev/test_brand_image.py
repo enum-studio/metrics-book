@@ -82,6 +82,7 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
             "modes",
             "default_mode",
             "density",
+            "material",
             "components",
             "font_files",
             "kit",
@@ -97,6 +98,8 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
         "support": "mailto:data-help@acme.example",
         "paths": None,
     }
+    # Unset, the app draws solid, as it did before the look had a material.
+    assert document["material"] == "solid"
     # The project gave a light mark only, so there is no dark one to name.
     assert "mark_dark" not in document["paths"]
     assert (folder / "mark.svg").read_bytes() == MARK

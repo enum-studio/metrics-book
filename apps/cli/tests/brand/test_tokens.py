@@ -261,16 +261,24 @@ def test_a_tooltip_style_the_look_does_not_know_is_refused() -> None:
     assert refusal.suggestion in kit.TOOLTIP
 
 
-def test_an_existing_look_only_gains_the_raised_tooltip_tokens() -> None:
-    css = stylesheet(EXISTING_LOOK, {})
+def test_an_existing_look_only_gains_the_tooltip_and_glass_tokens() -> None:
+    css = stylesheet(EXISTING_LOOK, {}, resolve("harbor"))
     block = kit.block("look", EXISTING_LOOK, ("light", "dark"))
 
     now = f"{css}=====\n{block}\n".splitlines()
     diff = list(difflib.ndiff(BEFORE_K8.read_text().splitlines(), now))
     assert [line for line in diff if line.startswith("- ")] == []
+    # The glass's tokens reach look.css alone (K10); the app draws them only under
+    # material: glass, so an existing look stays solid.
     assert [line[2:] for line in diff if line.startswith("+ ")] == [
         "  --mb-tooltip-ground: var(--mb-surface-raised);",
         "  --mb-tooltip-ink: var(--mb-ink);",
+        "  --mb-material-ground: light-dark(color-mix(in srgb, var(--mb-surface) "
+        "88%, transparent), color-mix(in srgb, var(--mb-surface-raised) 88%, "
+        "transparent));",
+        "  --mb-material-blur: blur(20px) saturate(1.6);",
+        "  --mb-material-edge: inset 0 1px 0 0 light-dark(rgb(255 255 255 / 0.7), "
+        "rgb(255 255 255 / 0.1)), inset 0 0 0 1px var(--mb-border);",
         "        --mb-tooltip-ground: var(--mb-surface-raised);",
         "        --mb-tooltip-ink: var(--mb-ink);",
     ]
@@ -280,7 +288,7 @@ def test_an_existing_look_only_gains_the_raised_tooltip_tokens() -> None:
 
 
 def test_look_css_carries_the_kits_names_beside_the_apps() -> None:
-    css = stylesheet({"radius": {"card": 20}}, {})
+    css = stylesheet({"radius": {"card": 20}}, {}, resolve("harbor"))
 
     assert "  --radius-card: 20px;" in css
     # The app's names hold only the radii the project sets...

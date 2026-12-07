@@ -349,7 +349,12 @@ function compareOn(filter: ShellFilter): string {
   return fallback ?? "prior_period";
 }
 
-/** Marks the bar while it sticks under the top, so it gains its shadow and the page's title. */
+/**
+ * Marks the bar while it sticks under the top, so it gains its shadow, the page's
+ * title and, under glass, the material. Only while it is sticky: below `sm` it
+ * scrolls away under the phone bar, and glass there would be glass on glass (K10).
+ * The computed position follows the `sm:sticky` class, so the two cannot drift.
+ */
 function useStuck(
   sentinel: RefObject<HTMLDivElement | null>,
   bar: RefObject<HTMLFieldSetElement | null>,
@@ -370,14 +375,28 @@ function useStuck(
       ([entry]) => {
         if (entry !== undefined)
           setStuck(
-            !entry.isIntersecting && entry.boundingClientRect.top <= top + 1,
+            getComputedStyle(element).position === "sticky" &&
+              !entry.isIntersecting &&
+              entry.boundingClientRect.top <= top + 1,
           );
       },
       { rootMargin: `${String(-top - 1)}px 0px 0px 0px`, threshold: 0 },
     );
     observer.observe(mark);
+    // A resize across `sm` turns sticky on or off without the mark crossing the
+    // line, so the observer stays quiet: decide again from where things are.
+    const resized = () => {
+      const edge = mark.getBoundingClientRect();
+      setStuck(
+        getComputedStyle(element).position === "sticky" &&
+          edge.bottom <= top + 1 &&
+          edge.top <= top + 1,
+      );
+    };
+    window.addEventListener("resize", resized);
     return () => {
       observer.disconnect();
+      window.removeEventListener("resize", resized);
     };
   }, [sentinel, bar]);
   return stuck;
@@ -478,6 +497,7 @@ export function FilterBar({
       <fieldset
         ref={bar}
         data-stuck={stuck ? "" : undefined}
+        data-material-layer={stuck ? "bar" : undefined}
         className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 sm:sticky sm:top-[calc(var(--viewing-bar)+3.25rem)] lg:top-(--viewing-bar) ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
       >
         <legend className="sr-only">Filters</legend>

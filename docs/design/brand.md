@@ -24,7 +24,7 @@ layout or the components.
 | The full logo and the square mark, light and dark | Components and their states (focus, empty, error, loading) |
 | The palette: a core palette or its own (`palettes.md`) | What each colour role means: `better` is always the good way |
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
-| Corner radius for controls, cards, chips, nav items, buttons and text fields (0 to 32 px, or `pill` for chips, nav items, buttons and fields; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill, button and field the control's), card shadow (`none`, `soft`, `raised` or `tinted`), density (`compact` or `comfortable`) | The component set and its states |
+| Corner radius for controls, cards, chips, nav items, buttons and text fields (0 to 32 px, or `pill` for chips, nav items, buttons and fields; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill, button and field the control's), card shadow (`none`, `soft`, `raised` or `tinted`), density (`compact` or `comfortable`), material (`solid` or `glass` on the floating layer) | The component set and its states |
 | Named component variants: the rail, page inset, KPI tiles, segmented controls, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, section titles, the strip, charts and the sign-in page ("Component variants", below) | Which components exist and where they sit |
 | Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a dark rail or the sign-in panel under light only |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
@@ -44,6 +44,19 @@ the app drew before it existed:
   `surface`. The look block carries it as `--mb-tooltip-ground` and
   `--mb-tooltip-ink`, so a report's own chart tooltips follow it. The rail's
   label beside a collapsed icon is the rail's, not a tooltip, and keeps its look.
+
+`material` is `solid` (default) or `glass`, Apple's word for it. Glass draws
+frosted glass on what floats over content in the app: the filter bar once it
+sticks, the phone top bar, menus, popovers, the command menu and `raised`
+tooltips. Never content, so never a report or a custom block. A project picks
+only the setting; `mb build` computes the ground's opacity per palette and
+mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
+`page`, `surface`, `sunken`, `accent` and the chart series. Not `ink`, whose
+thin strokes the blur averages away. A palette that needs it solid warns
+`brand.material.opaque` with the nearest `ink-muted` that passes (`kit.md`).
+A visible change for every project: under `solid`, or with `material` unset,
+the phone top bar is now solid `page`, where it was translucent with a blur.
+Only `glass` frosts it.
 
 Two things are left out on purpose:
 - **Custom CSS and custom script.** They would bypass the palette's checks, and
