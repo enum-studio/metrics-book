@@ -37,7 +37,10 @@
   background: var(--mb-page);
 }
 
-.dashboard-section {
+/* The section's blocks, not the section, are the tiles' size container: size
+   containment also contains counters, and the title's number must count on
+   down the page. */
+.dashboard-section > .report-section-blocks {
   container-type: inline-size;
 }
 

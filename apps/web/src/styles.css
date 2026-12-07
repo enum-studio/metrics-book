@@ -835,6 +835,12 @@
     box-shadow: var(--shadow-none);
   }
 
+  /* With no inset there is no sheet: the home is cards on the page colour, as
+     a dashboard is, not a white sheet beside cream dashboards. */
+  :root[data-page-inset="none"] .page-sheet:has([data-home-heading]) {
+    background: var(--mb-page);
+  }
+
   /* Operations already uses separate cards, so cards is the default. */
   :root[data-kpi-layout="joined"] .kpi-tiles {
     gap: 0;

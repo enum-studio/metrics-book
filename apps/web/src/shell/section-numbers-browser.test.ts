@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +47,12 @@ const sheet = `<section class="page-sheet"><div class="mx-auto w-full max-w-(--p
 // its own root, with no page sheet around it (pages/preview-page.tsx).
 const preview = `<main class="preview-sheet min-h-screen bg-surface p-6 text-ink"><div class="block-stack flex flex-col">${section("First")}${section("Second")}<div class="block-stack flex flex-col">${section("Third")}${section("Fourth")}</div>${section("Fifth")}</div></main>`;
 
+// A dashboard page's sections (pages/content.tsx): each is a size container
+// for its tiles, which must not contain the count.
+const dashboardSection = (title: string) =>
+  `<section class="dashboard-section"><h2 class="section-title dashboard-section-title">${title}</h2><div class="report-section-blocks grid"><p>Body</p></div></section>`;
+const dashboard = `<section class="page-sheet"><div class="block-stack flex flex-col">${[...TITLES].map(dashboardSection).join("")}</div></section>`;
+
 let out = "";
 let browser: Browser | undefined;
 let shell = "";
@@ -63,6 +69,14 @@ beforeAll(async () => {
     .replace(/<script[\s\S]*?<\/script>/g, "")
     .replace(/<link rel="modulepreload"[^>]*>/g, "")
     .replace(/<body[^>]*>[\s\S]*<\/body>/, "<body>__BODY__</body>");
+  // Every stylesheet of the build, the lazily loaded pages' included.
+  const sheets = (await readdir(join(out, "assets"))).filter((name) =>
+    name.endsWith(".css"),
+  );
+  shell = shell.replace(
+    "</head>",
+    `${sheets.map((name) => `<link rel="stylesheet" href="/assets/${name}">`).join("")}</head>`,
+  );
   browser = await chromium.launch();
 }, 120_000);
 
@@ -137,6 +151,12 @@ describe("section numbers in the built app", () => {
     expect(
       await numbers(sheet, width, `sections-${String(width)}.png`),
     ).toEqual(COUNTED);
+  });
+
+  it("count 01 to 05 down a dashboard's sections", async () => {
+    expect(await numbers(dashboard, 1280, "sections-dashboard.png")).toEqual(
+      COUNTED,
+    );
   });
 
   it("count 01 to 05 down an export preview", async () => {
