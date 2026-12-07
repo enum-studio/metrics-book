@@ -39,10 +39,11 @@ If `mb check --no-docker` left tests out, name them.
 
 ## Agent and responsibility
 
-<!-- Which agent wrote the change: none, or name and model. -->
+<!-- Agents write the code here; a person steers its design and taste. -->
 
-- Agent:
-- [ ] I have read the diff and answer for this change.
+- Agent: <!-- name and model -->
+- Person steering: <!-- who set the goal and agreed the design -->
+- [ ] The person steering agrees with the design and the behaviour this change ships.
 
 ## expected_changes
 
