@@ -827,11 +827,15 @@ describe("what a password proves", () => {
 });
 
 describe("the set-password page", () => {
-  it("is served under the sign-in page's policy, unframed, uncached and with no referrer to another site", async () => {
+  it("is served under the sign-in page's policy, posting only to this site, unframed, uncached and with no referrer to another site", async () => {
     const signInPolicy = (await send("/sign-in")).headers.get(
       "content-security-policy",
     );
     expect(signInPolicy).toContain("default-src");
+    // The sign-in form's answer redirects to a provider or an OAuth client's
+    // redirect URI, which form-action would block; the set-password form's
+    // answer stays on this site.
+    expect(signInPolicy).not.toContain("form-action");
     const token = await issue(await invited());
     for (const path of [
       `/set-password?token=${token}`,
@@ -839,7 +843,7 @@ describe("the set-password page", () => {
     ]) {
       const page = await send(path);
       expect(page.headers.get("content-security-policy"), path).toBe(
-        signInPolicy,
+        `${String(signInPolicy)}; form-action 'self'; base-uri 'none'`,
       );
       expect(page.headers.get("x-frame-options")).toBe("DENY");
       expect(page.headers.get("referrer-policy")).toBe("same-origin");
