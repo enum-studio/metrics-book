@@ -69,7 +69,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /repo
 ARG WAREHOUSE_EXTRA=""
 COPY pyproject.toml uv.lock ./
-COPY apps/cli/pyproject.toml apps/cli/README.md apps/cli/hatch_build.py apps/cli/
+COPY apps/cli/pyproject.toml apps/cli/PYPI.md apps/cli/hatch_build.py apps/cli/
 COPY stack/runner/pyproject.toml stack/runner/README.md stack/runner/
 # Third-party dependencies first, so a change to the code reuses this layer.
 RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
