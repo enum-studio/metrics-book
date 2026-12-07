@@ -52,14 +52,14 @@ export type Branding = {
   logo: string | null;
   /** The corner's logo under a dark system setting, when the brand offers both modes. */
   logoDark: string | null;
-  /** The logo the sign-in page's dark brand panel shows, or null. */
+  /** The project's own logo for a dark ground, or null; the corner's `logoDark` derives from it. */
   logoOnDark: string | null;
   signIn: SignIn;
   strip: boolean;
   /**
    * The body's class: "dark" lets the page follow a dark system setting
    * (access-css.ts); "" keeps a light only brand light, its palette's `.dark`
-   * being a dark rail's and the brand panel's alone.
+   * being a dark rail's and the brand panel's alone (the panel's text uses its dark roles).
    */
   bodyClass: "dark" | "";
   icons: readonly (typeof ICONS)[number][];

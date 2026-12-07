@@ -145,6 +145,13 @@ describe("/brand/access.css", () => {
     ).toBeGreaterThan(ACCESS_CSS.indexOf(".brand-panel > .motion-toggle"));
   });
 
+  it("keeps the hero at the panel's foot and styles no panel logo or name", () => {
+    expect(ACCESS_CSS).toContain(
+      ".brand-panel .hero { max-width: 34rem; margin-top: auto; }",
+    );
+    expect(ACCESS_CSS).not.toMatch(/\.brand-panel \.(wordmark|name)/);
+  });
+
   it("opens that one name and no neighbour of it", async () => {
     for (const path of [
       "/brand/access.css/",

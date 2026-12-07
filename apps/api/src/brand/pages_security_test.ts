@@ -229,7 +229,7 @@ describe("every access page draws in the brand's fonts", () => {
 describe("the sign-in page with a brand panel", () => {
   const split = loadBrand(
     bakedProject(
-      { "logo-dark.svg": SVG },
+      { "logo.svg": SVG, "logo-dark.svg": SVG },
       brandJson({
         components: {
           ...brandJson().components,
@@ -240,7 +240,11 @@ describe("the sign-in page with a brand panel", () => {
             line: "For every team.",
           },
         },
-        paths: { ...brandJson().paths, logo_dark: "/brand/logo-dark.svg" },
+        paths: {
+          ...brandJson().paths,
+          logo: "/brand/logo.svg",
+          logo_dark: "/brand/logo-dark.svg",
+        },
         // Whatever the dark logo's path, own_logo decides which logo the page uses
         // (the build itself needs a `logo` before it takes a `logo-dark`).
         own_logo: true,
@@ -271,9 +275,12 @@ describe("the sign-in page with a brand panel", () => {
     expect(page.match(/<main[\s>]/g)).toHaveLength(1);
     expect(page.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(page).toContain('<div class="strip"></div>');
-    expect(page).toMatch(
-      /<img class="wordmark" src="\/brand\/logo-dark\.svg" alt="" \/>/,
-    );
+    const panel = page.slice(page.indexOf("<aside"), page.indexOf("</aside>"));
+    expect(panel).not.toMatch(/wordmark|class="name"|<img/);
+    // The logo stays in the form column's corner.
+    expect(page).toContain('<p class="corner logo">');
+    expect(page).toMatch(/<img\s+src="\/brand\/logo\.svg"/);
+    expect(page.indexOf("/brand/logo")).toBeLessThan(page.indexOf("<aside"));
     expect(page).toContain('<p class="eyebrow">Acme Metrics</p>');
     expect(page).toMatch(/Numbers you trust\.\s*<br \/>\s*In one place\./);
     expect(page).toContain('<p class="tagline">For every team.</p>');
@@ -303,7 +310,7 @@ describe("the sign-in page with a brand panel", () => {
     expect(page).not.toContain("brand-panel");
   });
 
-  it("draws a panel of one headline with the brand's name when it has no dark logo", async () => {
+  it("draws a panel of one headline with no name in it when the brand has no dark logo", async () => {
     const page = String(
       await signInPage(
         [],
@@ -326,11 +333,13 @@ describe("the sign-in page with a brand panel", () => {
       ),
     );
     expect(page).toContain('<aside class="brand-panel dark night">');
-    expect(page).toContain('<p class="name">Acme Metrics</p>');
+    expect(
+      page.slice(page.indexOf("<aside"), page.indexOf("</aside>")),
+    ).not.toContain('class="name"');
     expect(page).not.toMatch(/class="(eyebrow|tagline|strip|visual)"/);
   });
 
-  it("draws the brand's name, not the core's logo, for a project with no logo of its own", async () => {
+  it("draws no name and no core logo in the panel for a project with no logo of its own", async () => {
     // mb build names the core's logo in paths.logo and paths.logo_dark then.
     const coreLogoPanel = loadBrand(
       bakedProject(
@@ -354,8 +363,13 @@ describe("the sign-in page with a brand panel", () => {
       }).request("/sign-in")
     ).text();
     const panel = page.slice(page.indexOf("<aside"), page.indexOf("</aside>"));
-    expect(panel).toContain('<p class="name">Acme Metrics</p>');
-    expect(panel).not.toMatch(/<img|logo/);
+    expect(panel).not.toMatch(/<img|logo|class="name"|Acme Metrics/);
+    // The corner shows the mark and the name.
+    const corner = page.slice(
+      page.indexOf('class="corner'),
+      page.indexOf("<aside"),
+    );
+    expect(corner).toContain("<span>Acme Metrics</span>");
   });
 
   it("escapes the panel's text", async () => {

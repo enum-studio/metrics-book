@@ -168,9 +168,7 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 .brand-panel::before { position: absolute; inset: 0; background: radial-gradient(120% 90% at 12% 0%, var(--mb-gradient-start), transparent 60%), radial-gradient(120% 110% at 100% 100%, var(--mb-gradient-end), transparent 55%); opacity: 0.5; content: ""; pointer-events: none; }
 .brand-panel > * { position: relative; }
 .brand-panel > .strip { position: absolute; inset: 0 0 auto; height: 6px; background: linear-gradient(90deg, var(--mb-gradient-start), var(--mb-gradient-end)); }
-.brand-panel .wordmark { display: block; align-self: flex-start; width: auto; height: var(--logo-height, 24px); }
-.brand-panel .name { margin: 0; font-size: var(--type-heading); font-weight: 600; }
-.brand-panel .hero { max-width: 34rem; }
+.brand-panel .hero { max-width: 34rem; margin-top: auto; }
 .brand-panel .eyebrow { margin: 0 0 18px; color: var(--mb-accent); font: italic 400 20px/1.3 var(--font-display); }
 .brand-panel .headline { margin: 0; color: var(--mb-ink); font-family: var(--font-display); font-size: 52px; font-weight: 500; line-height: 1.06; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .brand-panel .tagline { max-width: 28rem; margin: 22px 0 0; color: var(--mb-ink-secondary); font-size: 17px; line-height: 1.6; }
@@ -182,7 +180,6 @@ footer { display: flex; flex-direction: column; gap: 4px; color: var(--mb-ink-mu
 .brand-panel.photo .hero { isolation: isolate; max-width: none; margin: auto -64px -56px; padding: 160px 64px 56px; }
 .brand-panel.photo .hero::before { position: absolute; inset: 0; z-index: -1; background: var(--mb-surface); opacity: 0.85; content: ""; mask-image: linear-gradient(to top, black calc(100% - 160px), transparent); }
 .brand-panel.photo .headline { max-width: 34rem; }
-.brand-panel.photo > div:empty:last-child { display: none; }
 .brand-panel > .motion { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; clip-path: inset(50%); }
 .brand-panel > .motion-toggle { position: absolute; z-index: 1; right: 24px; bottom: 24px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-pill); background: var(--mb-surface); box-shadow: inset 0 0 0 1px var(--mb-ink-muted); color: var(--mb-ink); cursor: pointer; }
 .motion-toggle span { display: grid; }
