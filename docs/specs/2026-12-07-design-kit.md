@@ -1,6 +1,6 @@
 # Design kit, 7 December 2026
 
-Status: draft, reviewed twice and revised. No code yet. Builds on
+Status: draft, reviewed four times and revised. No code yet. Builds on
 enum-studio/metrics-book#120 (`mb brand theme`, the split sign-in page,
 `mb help brand` and `mb help preview`) and enum-studio/metrics-book#121 (the
 agent card in the sign-in picture), both merged.
@@ -106,9 +106,109 @@ We take the shape and leave the size:
 
 What we take on purpose: roles, not hues; one name for one thing in design
 and code; each component documented with its use, its variants and what not
-to do. What we leave out: motion tokens, a design-tool library and per-page
-theming. Motion in Metrics Book only shows how the product works
-(`apps/site/AGENTS.md`). Agents read files, not a design tool.
+to do. What we leave out: a design-tool library and per-page theming. Agents
+read files, not a design tool.
+
+## What we take from Material and Apple
+
+Material and Apple's guidelines are the work of large design teams over many
+years. Where they agree, or where one settles something we have not, we take
+the rule rather than invent our own. Each rule below lands somewhere: a token
+(K1), a component's behaviour (K3), a layout (K4), a check (K6), the guidance
+in `mb help components` and the skill (K9), or, for the core's own screens,
+`docs/design/kit.md`. A rule that lands nowhere is not taken.
+
+Sources, read on 7 December 2026: Apple's Human Interface Guidelines (pages
+named below, under `developer.apple.com/design/human-interface-guidelines/`);
+Material 3's token values in material-web (`tokens/versions/v0_192`,
+Apache-2.0), because the m3.material.io pages do not render without a
+browser; and Android's developer guides for Material's layout and
+accessibility rules. `docs/design/kit.md` keeps the full list with links.
+
+### Type
+
+| Rule | From | Lands in |
+|---|---|---|
+| Each size has its own line height: a title sits tighter, small text looser | Material's type scale (body 14/20, 12/16; label 11/16); Apple's text styles (body 17/22, footnote 13/18, caption 12/16) | K1: `--mb-leading-*`, one per size: title 36, heading 28, body 22, ui 18, meta 16, label 16, display 1.1 |
+| Small text is never set in thin weights | Apple, typography | K1: weights from 400 to 700, the range the app already uses (400, 500, 550, 600, 650, 700); K6: `kit.literal.weight` |
+| Small text gets more tracking, large text less | Material's scale (+0.5 px on its 11 and 12 px labels, +0.4 px on its 12 px body); Apple's tracking table | Inter's optical-size axis already does this, so the kit sets no tracking while the face is Inter; only a label in capitals takes `--mb-label-tracking`. A project face without an optical-size axis gets `--mb-label-tracking` on `meta` and `label` sizes too |
+| Nothing smaller than 11; body text no smaller than 12 | Apple (11 pt minimum); Android (12 sp body minimum) | K1 already: `label` 11 is for labels only. K6: `kit.render.min_size` |
+| Text can grow to 200% and the layout still works, wrapping or stacking rather than clipping | Apple, accessibility and layout; WCAG 1.4.4 | K6: `kit.render.zoom` |
+| Large text needs 3:1, everything else 4.5:1 | WCAG, whose large text is 18 pt or 14 pt bold (24 px, 18.67 px bold); Apple and Android apply the same split at their own sizes | K6: the threshold `kit.render.contrast` uses, in WCAG's figures |
+
+### Colour, surfaces and states
+
+| Rule | From | Lands in |
+|---|---|---|
+| A control's edge reaches 3:1 against its ground, as text does 4.5:1 | Material's `outline` role; Android, non-text contrast | A new palette rule, a warning until the next major (Compatibility): `input` at least 3:1 on `surface`. Harbor, Fjord and Graphite tint their `input` and measure 1.53 to 1.65:1 today; Bottle and Iris pass. Step 3 moves those three to the nearest passing value |
+| Primary text aims higher than the minimum, 7:1 | Apple, dark mode | A new palette rule, a warning for good, since Apple frames 7:1 as an aim: `ink` at least 7:1 on `surface`. Every core palette passes (14.7 to 18.4) |
+| In dark mode a raised thing is lighter, not shadowed: shadows vanish on dark grounds | Material's surface containers (tone 4 to 22 in dark); Apple, dark mode | A new palette rule, a warning until the next major: in dark mode `page`, `surface` and `surface-raised` grow strictly lighter, as every core palette already does. K3: in dark mode a menu, and a tooltip of the `raised` style, sit on `surface-raised` with a hairline border and no shadow |
+| Hover, pressed and dragged are a layer of the content's colour over the ground, at fixed strengths | Material's state layers: 8%, 12% and 16% | K1: `--mb-state-hover`, `-pressed`, `-dragged`. K3: each component mixes its own content role over its own ground, so every brand gets states that read, with no state colour to pick |
+| Disabled is the content at 38% and its ground at 12%; disabled text is exempt from contrast | Material's buttons; WCAG | K1: `--mb-state-disabled`, `-disabled-ground`. K6: the contrast check skips disabled controls |
+| Focus is a visible ring on keyboard focus only, never removed | Material's focus ring, on `:focus-visible` (3 px there) | K1: `--mb-focus-width` 2 px, the app's ring today, and `--mb-focus-offset` 2 px, in `accent`. K6: `kit.literal.focus` |
+| A tooltip can be the inverse of the page | Material's plain tooltip on `inverse-surface` | K8's `components.tooltip.style: inverse`, an option beside today's `raised` |
+| Offer a higher-contrast variant | Apple, colour and dark mode | K3: under `prefers-contrast: more`, `kit.css` draws `ink-muted` as `ink-secondary` and `border` as `input` |
+| Colour marks status or the primary action, and never carries meaning alone | Apple, colour and accessibility | Already in the roles: `better` and `worse` come with an arrow and a sign |
+
+### Layout and interaction
+
+| Rule | From | Lands in |
+|---|---|---|
+| Lay out by the window's width, never by the device | Apple, layout; Material's window size classes (600, 840, 1200 and 1600 dp) | K4. Our four checked widths fall one in each of Material's compact (375), medium (768), large (1280) and extra-large (1920) classes; the 1024 switch sits inside expanded |
+| The most important content sits top left | Apple, layout | K4: a dashboard opens with its KPI row; a report opens with its answer |
+| A list and its detail: one pane when narrow, side by side when wide; supporting content takes about 30% beside the main 70% | Material's canonical layouts, list-detail and supporting pane | The core's screens, recorded in `docs/design/kit.md` (K4): an entity table opens the entity page; the metric sheet and the assistant sit beside the page at about 30% when the window is wide enough, and cover it when it is not |
+| Equal items flow in a grid of a minimum width | Material's feed layout (180 dp in its sample) | The core's screens, recorded in `docs/design/kit.md` (K4): area and metric cards flow in an auto-filling grid with a minimum card width, never a fixed column count |
+| A target is at least 44 by 44 | Apple (44 pt); Material and Android ask 48 dp | K6: `kit.render.tap` at 44 px, the tokens' `--tap` and WCAG's AAA figure. We keep 44 rather than 48, so a dense table row still fits a phone |
+| One or two prominent buttons per view; the preferred one marked by style, not size; never the destructive one | Apple, buttons | K3: one `primary`; a destructive action is a plain button with a word, in `worse` text, and asks before it acts |
+| A custom control has a pressed state | Apple, buttons | K3: every kit control has hover, pressed, focus and disabled |
+| Motion has a purpose, can be skipped, and becomes a fade or nothing under reduced motion | Apple, motion and accessibility | K1: two durations and one easing, as Material keeps a short set of each; the values are the app's most used today, 200 and 280 ms with `cubic-bezier(0.2, 0.8, 0.2, 1)`, within Material's short and medium steps (50 to 400 ms). Under `prefers-reduced-motion` both are 0 and the shimmer stops. K6: `kit.literal.motion` |
+| Show a placeholder at once, then the content; keep people working while it loads | Apple, loading | K3: the shimmer takes the size of what it stands for, so nothing jumps when the data arrives |
+
+### Charts
+
+Apple's guidance on charting data is the most useful single source for us,
+because a data app is mostly charts and tables. Material has no current
+equivalent.
+
+| Rule | From | Lands in |
+|---|---|---|
+| A bar compares categories or sums per period; a line shows change over time; a point shows outliers and clusters | Apple, charting data | K3: the Trend is a line; `mb help components` says when a report or custom block draws bars |
+| A bar starts at zero; a line may not | Apple, charts | K3 and the components topic |
+| Ticks fall on familiar steps (0, 5, 10), few gridlines, light labels | Apple, charts | K3: horizontal gridlines only, in `chart-grid`, about five. ECharts, which `@metrics-book/charts` draws with, already rounds a value axis to such steps; step 5 sets its `splitNumber` to at most 5 |
+| Units go in the title, axis labels stay short, the chart's edge aligns with the content above it | Apple, charts | K3 and the components topic |
+| The key number never needs a hover; a tooltip only adds detail | Apple, charting data | K3: a KPI tile and a report's answer show their value; K4: a report's answer is a figure, not a chart to explore |
+| A chart has a title, a one-line summary and an accessible name; its values can be read as text | Apple, charting data | K6: `kit.render.chart_label` refuses a chart without an accessible name and a text alternative (its summary or its table) |
+| Related charts keep one type and one colour per meaning | Apple, charting data | Already in the roles: `current` is the current period on every chart of a page |
+| Stacked segments are separated by a gap, so colour is not the only edge | Apple, charting data | K3: a 1 px `surface` gap between stacked segments |
+| Values are written without ambiguity: "6 June", not "6/6" | Apple, charting data | The locale formatter already does this for figures and dates; the components topic says it for words |
+
+### Writing
+
+| Rule | From | Lands in |
+|---|---|---|
+| A button starts with a verb and says what happens; never "Click here" | Apple, writing | The components topic and the skill, with examples |
+| An error sits next to its cause, blames no one and says how to fix it | Apple, writing | Already the shape of every refusal; the components topic gives a report's errors the same shape |
+| An empty state says what is missing and offers the next step | Apple, writing | K3: the empty state is one sentence and one action |
+| Column headings are short nouns with no closing punctuation | Apple, lists and tables | The components topic |
+| One case everywhere | Apple, writing, which asks for one style used consistently | Our choice is sentence case, as the core's own screens use; the components topic says so |
+
+### What we do not take, and why
+
+- **Material's 48 dp target.** We keep 44 px (above).
+- **Material's 15 type styles and its expressive shapes.** Six sizes and a
+  display size cover a data app; more would be more ways to be inconsistent.
+- **A focus state layer.** A ring shows on every ground and in both modes; a
+  12% layer does not on a pale brand.
+- **Colour from the wallpaper, haptics and sound.** Not for a data app.
+- **Apple's Dynamic Type settings.** The browser's text size is the web's
+  version. `kit.render.zoom` checks what it asks of a layout by doubling the
+  type tokens.
+- **Alternating row colours in wide tables.** Hairlines and a sticky header
+  do the same job without a second grey; revisit if a wide table proves hard
+  to read.
+- **SF Symbols.** We use Lucide at one stroke weight, and take Apple's rule
+  for it: an outline icon in lists and beside text, a filled one only for the
+  selected state.
 
 ## Decisions
 
@@ -128,6 +228,11 @@ and look tokens to the `--mb-` set the palette already uses:
 | Shape | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-sheet`, `-pill`, `-round` (a circle) | yes, by the look's `radius`, except sheet, pill and round |
 | Elevation | `--mb-shadow-card`, `--mb-shadow-sheet` | the card's, by the look's `shadow` |
 | Measure | `--mb-read-max`, the widest a line of text runs (860 px) | no |
+| Line height | `--mb-leading-title` 36, `-heading` 28, `-body` 22, `-ui` 18, `-meta` 16, `-label` 16, `-display` 1.1 | no |
+| Weight | a number from 400 to 700; the app uses 400, 500, 550, 600, 650 and 700 | no |
+| State | `--mb-state-hover` 8%, `-pressed` 12%, `-dragged` 16%, `-disabled` 38%, `-disabled-ground` 12% | no |
+| Focus | `--mb-focus-width` 2 px, `--mb-focus-offset` 2 px, drawn in `accent` | no |
+| Motion | `--mb-motion-short` 200 ms, `-medium` 280 ms, `--mb-ease` `cubic-bezier(0.2, 0.8, 0.2, 1)`; all 0 under `prefers-reduced-motion` | no |
 
 The radii a project leaves unset take the app's round corners: control and
 nav item 10 px, card 14 px, sheet 18 px and chip a pill. This holds in
@@ -263,10 +368,24 @@ components` gives each the same, with its markup.
 | Segmented | `mb-segmented` | two to five views of the same thing | `segmented` `joined` or `pills` | short labels, one selected | use it to move between pages |
 | Section title | `mb-section-title` | a section's name | `section_titles` numbered | a claim or a question as the title | a label over a single card |
 
-States belong to each component, not to the agent's work: focus (`accent`
-outline), empty (one sentence and what to do), loading (the shimmer, still
-under `prefers-reduced-motion`) and error (the engine's error, redacted as
-`docs/decisions/query_results.md` says). An agent never draws its own.
+States belong to each component, not to the agent's work. An agent never
+draws its own.
+
+- **Hover, pressed, dragged and disabled** mix the component's content role
+  over its ground at the state tokens' strengths.
+- **Focus** is the ring of K1, on `:focus-visible` only.
+- **Empty** is one sentence on what is missing and one action.
+- **Loading** is the shimmer, the size of what it stands for; it holds still
+  under `prefers-reduced-motion`.
+- **Error** is the engine's error, redacted as
+  `docs/decisions/query_results.md` says, next to the block it belongs to.
+
+Under `prefers-contrast: more`, `kit.css` draws `ink-muted` as
+`ink-secondary` and `border` as `input`. In dark mode a menu, and a tooltip
+of the `raised` style, sit on `surface-raised` with a hairline border and no
+shadow. Charts follow the chart
+rules of "What we take from Material and Apple"; `mb help components` gives
+each with an example.
 
 Not in the kit: the shell (rail, filter bar, command menu), the sign-in,
 consent and device pages, and the catalog screens. They are the core's and
@@ -291,6 +410,14 @@ full-width KPI blocks of a dashboard section share one row, unless one has
 its own drawing. Below 1024 every block is
 full width. Text never runs wider than `--mb-read-max`.
 
+The core's own screens follow Material's canonical layouts, though they are
+not the kit's (K3): an entity table opens its entity page, as list and
+detail; the metric sheet and the assistant sit beside the page at about 30%
+when the window is wide enough and cover it when it is not, as a supporting
+pane; and area and metric cards flow in an auto-filling grid with a minimum
+card width, never a fixed column count, as a feed. `docs/design/kit.md`
+records them for the people who change those screens.
+
 ### K5. What a brand change may touch
 
 The kit does not widen the brand. A project's agent changes the brand only
@@ -314,6 +441,9 @@ An agent proves its work in this order and reports which layers it ran.
 | `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
 | `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
 | `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
+| `kit.literal.weight` | a `font-weight` under 400 or over 700, or `lighter` and `bolder`, whose result depends on the parent; `normal` and `bold` pass | 400, or 700 |
+| `kit.literal.focus` | `outline: none` or `0` in a rule whose selector has no `:focus-visible` rule (the same selector with `:focus` or nothing replaced by `:focus-visible`) that draws an outline | the kit's focus ring, `outline: var(--mb-focus-width) solid var(--mb-accent)` on `<selector>:focus-visible` |
+| `kit.literal.motion` | a `transition` or `animation` duration that is not a motion token, or an easing that is neither a token nor left out (left out, the browser's `ease` applies and passes) | `var(--mb-motion-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a role outside its row in K1, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
 | `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard, counting together the adjacent full-width KPI blocks of a section that draw no custom drawing, as the SPA merges them | a section title before the ninth tile, which starts a new row |
 | `kit.compose.glow` | more than one `mb-glow` in a page or report | the first glow kept |
@@ -321,8 +451,8 @@ An agent proves its work in this order and reports which layers it ran.
 
 The literal checks allow `0`, `auto`, `none`, `inherit`, `initial`,
 `unset`, a token, a negative token (`calc(-1 * var(--mb-space-2))`) and
-percentages. A font size in `em` is refused like one in `px`. They share one list of
-properties with `look_tokens.test.ts`, so the SPA and a project are held to
+percentages. A font size in `em` is refused like one in `px`. They share
+one list of properties with `look_tokens.test.ts`, so the SPA and a project are held to
 the same rule. A refusal's `field` is the file, the line and the selector.
 The page schema already bounds what it can: a block's width is `full`,
 `half` or `third`, and one KPI block names at most eight metrics.
@@ -336,7 +466,10 @@ report at 1920 by 1080, 1280 by 800, 768 by 1024 and 375 by 812, in each mode
 
 | Code | Refuses | Measured | Suggestion |
 |---|---|---|---|
-| `kit.render.contrast` | a text node under 4.5:1 on what is behind it, or under 3:1 for a figure of 24 px and more | the ratio, as the palette core measures it | the role that passes on that ground, such as `ink-secondary` for `ink-muted` on `accent-soft` |
+| `kit.render.contrast` | a text node under 4.5:1 on what is behind it, or under 3:1 for large text (24 px, or 18.67 px at 700); a disabled control is skipped | the ratio, as the palette core measures it | the role that passes on that ground, such as `ink-secondary` for `ink-muted` on `accent-soft` |
+| `kit.render.min_size` | visible text under 11 px, or text in a paragraph under 12 px | the size | `var(--mb-type-meta)` |
+| `kit.render.zoom` | overflow or clipped text at 1280 with every px token of `--mb-type-*` and `--mb-leading-*` doubled by the measuring script (the unitless display line height stays); a px literal escapes the pass, and `kit.literal.size` flags it | the extra or hidden pixels | the element and the property that kept it from wrapping, such as a fixed `height` or `white-space: nowrap` |
+| `kit.render.chart_label` | a chart with no accessible name, or with neither a visible summary nor a visible table of its values; a chart is a kit chart (`data-mb-chart`) or an SVG or canvas of at least 120 by 80 px outside a button and not marked `aria-hidden`, so an icon or a decorative picture never counts, and a link to download a CSV is not a text alternative | the chart's selector | `role="img"`, an `aria-label` and the one-line summary under its title |
 | `kit.render.overflow` | a page wider than the window | the extra pixels, at which width | the block that caused it |
 | `kit.render.clipped` | text cut off by its box without an ellipsis | the hidden pixels | the component's own truncation, or a wider block |
 | `kit.render.tap` | a control under 44 px at 375 | its size | the kit component for it |
@@ -443,10 +576,15 @@ agent never reads about a command its core lacks.
 ## Compatibility
 
 New refusals on files an existing project already has would break rule 16.
-So the file checks of K6 land as warnings: the result carries them with
+So the file checks of K6 and the new palette rules land as warnings, in
+`mb check` and in `mb brand theme` alike: the result carries them with
 `severity: warning`, and `mb check` exits 0. They become refusals in the
 next major version, with an `mb upgrade` migration and its test. The
-migration runs `mb fmt` to add the look and kit blocks. It rewrites a
+palette rules that become refusals are two: `input` at 3:1 and lighter
+raised grounds in dark. `ink` at 7:1 stays a warning. For a project's own
+palette the migration moves `input` to the nearest passing colour, as
+`mb check` suggests, and lists a dark ordering it cannot fix for the agent.
+The migration runs `mb fmt` to add the look and kit blocks. It rewrites a
 literal to its token only where the match is exact and the token is one a
 project cannot change: type size and space, such as a `13px` font size to
 `var(--mb-type-ui)`. A radius, shadow or face literal stays even when it
@@ -493,35 +631,49 @@ updates `mb help kit`, the skill and `docs/design/kit.md` for what it adds.
 1. **Mirror the split sign-in in `mb brand preview`.** Redraw the resvg card
    as the split page, with the trend and the agent card (K7). Small, and
    needs nothing else.
-2. **The vocabulary and the look block.** `docs/design/kit.md`, the `--mb-`
-   tokens of K1, the look block in `look.css` and, by `mb fmt`, in reports,
+2. **The vocabulary and the look block.** `docs/design/kit.md` with the
+   sources of "What we take from Material and Apple", the `--mb-` tokens of K1
+   (line heights, weights, states, focus and motion included), the look block
+   in `look.css` and, by `mb fmt`, in reports,
    `tokens` in `mb brand show --json`, `mb help kit`, the skill with what
    exists, the managed-block line.
 3. **File checks as warnings.** The literal and role checks of K6 over
    reports and `blocks/*.js`, one property list shared with
-   `look_tokens.test.ts`, and `mb kit check`. Needs step 2, whose tokens the
-   suggestions name.
+   `look_tokens.test.ts`, and `mb kit check`. The new palette rules (input
+   3:1, ink 7:1, lighter raised grounds in dark) as warnings, with Harbor,
+   Fjord and Graphite's `input` moved to pass and `docs/design/palettes.md`'s
+   rules and values updated. Needs step 2, whose tokens the suggestions name.
 4. **Custom blocks get the look.** The host writes the palette, font and look
    blocks into the frame, and the bridge sets `.dark` (K2). Needs step 2.
    Security review.
 5. **`packages/kit` and the components.** `kit.css` and its manifest. The
    SPA's built-in blocks move onto it one component at a time, with
-   pixel-equal browser tests. The kit block goes into reports and custom
-   blocks. `mb help components`, `mb kit components` and the 12 KB budget
+   pixel-equal browser tests. The kit's weights are the app's. Its focus
+   ring is the app's most common one, 2 px at a 2 px offset. The app's other
+   rings, such as the field's 3 px ring, change to it. A hover or pressed
+   colour the app picked by hand becomes a state token. Each change that
+   moves a pixel is listed in the pull request with before and after PNGs.
+   The app's ten or so durations today (100 to 400 ms) fold into the two
+   motion tokens, which a still image cannot see. The kit block goes into
+   reports and custom blocks. The components carry the states, focus ring,
+   motion, higher-contrast variant and chart rules taken from Material and
+   Apple.
+   `mb help components`, `mb kit components` and the 12 KB budget
    test. The core's eight report fixtures under
    `stack/testkit/fixtures/reports/ecommerce` move onto the tokens and
    components, their blocks and lock regenerated, so the core's own examples
    pass the checks they teach. Needs step 2, and step 4 for custom blocks.
 6. **The render.** The `kit_preview` job with its four sizes and measuring
    script,
-   `/kit-preview`, `mb kit preview` with its render checks and the specimen.
+   `/kit-preview`, `mb kit preview` with its render checks (the zoom pass,
+   the minimum size and chart labels included) and the specimen.
    `mb brand preview` drops its sign-in card and report header. Needs step 5.
    Security review.
 7. **Composition checks and the K8 settings.** `kit.compose.*` as warnings,
    and the four settings. The KPI change and the button radius need step 5's
    components; the nav item and the tooltip need only step 2.
-8. **The next major version.** Warnings become refusals, with the
-   `mb upgrade` migration and its test.
+8. **The next major version.** Warnings become refusals, except `ink` at
+   7:1, with the `mb upgrade` migration and its test.
 
 Step 1 can run beside any other. Steps 3 and 4 can run side by side once
 step 2 lands.
@@ -530,12 +682,13 @@ step 2 lands.
 
 - Custom CSS or custom script in the brand. Still out, for the reasons in
   `docs/design/brand.md`.
-- Motion tokens. Motion stays the loading shimmer and what the product's own
-  screens need.
+- Motion beyond state changes and the shimmer. Two durations and one easing
+  are tokens; a choreography system is not.
 - A design-tool library. Agents read files and PNGs.
 - New colour roles. A role is added in `palettes.md` first, as today.
-- The core's own screens (shell, catalog, settings, sign-in). They follow the
-  tokens and the look's settings, and are the core's to change.
+- The core's own screens (shell, catalog, settings, sign-in) as kit
+  components. They follow the tokens, the look's settings and the layout
+  rules K4 records for them, and are the core's to change.
 
 ## Questions, with the recommended answer
 
