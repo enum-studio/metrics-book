@@ -108,6 +108,25 @@ it.each([
   ],
   ["[$€]#,##0.00", [12_250, 12_500, 12_750], ["€12.25K", "€12.5K", "€12.75K"]],
   ["#,##0", [1_000_500, 1_001_000], ["1.0005M", "1.001M"]],
+  // Below zero, the sign and the same precision as above it.
+  [
+    "#,##0",
+    [-3500, -3000, -2500, 0, 2500],
+    ["-3.5K", "-3K", "-2.5K", "0", "2.5K"],
+  ],
+  // A percentage axis steps in half points.
+  [
+    "0.0%",
+    [-0.05, -0.025, 0, 0.025, 0.05, 0.075],
+    ["-5%", "-2.5%", "0%", "2.5%", "5%", "7.5%"],
+  ],
+  // Ticks below one keep their fraction, never rounding to 0 or 1.
+  [
+    "0.00",
+    [0.05, 0.1, 0.15, 0.2, 0.25],
+    ["0.05", "0.1", "0.15", "0.2", "0.25"],
+  ],
+  ["#,##0.00", [0.2, 0.4, 0.6, 0.8, 1], ["0.2", "0.4", "0.6", "0.8", "1"]],
 ] as const)(
   "gives each compact %s tick its own label, as precise as the tick is",
   (format, ticks, labels) => {

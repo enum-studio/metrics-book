@@ -52,6 +52,11 @@ const preview = `<main class="preview-sheet min-h-screen bg-surface p-6 text-ink
 const dashboardSection = (title: string) =>
   `<section class="dashboard-section"><h2 class="section-title dashboard-section-title">${title}</h2><div class="report-section-blocks grid"><p>Body</p></div></section>`;
 const dashboard = `<section class="page-sheet"><div class="block-stack flex flex-col">${[...TITLES].map(dashboardSection).join("")}</div></section>`;
+// A dashboard whose sections sit in two block stacks, one after the other:
+// the second stack counts on from the first.
+const stack = (titles: string[]) =>
+  `<div class="block-stack flex flex-col">${titles.map(dashboardSection).join("")}</div>`;
+const twoStacks = `<section class="page-sheet">${stack(["First", "Second"])}${stack(["Third", "Fourth", "Fifth"])}</section>`;
 
 let out = "";
 let browser: Browser | undefined;
@@ -157,6 +162,12 @@ describe("section numbers in the built app", () => {
     expect(await numbers(dashboard, 1280, "sections-dashboard.png")).toEqual(
       COUNTED,
     );
+  });
+
+  it("count 01 to 05 down a dashboard's two block stacks", async () => {
+    expect(
+      await numbers(twoStacks, 1280, "sections-dashboard-stacks.png"),
+    ).toEqual(COUNTED);
   });
 
   it("count 01 to 05 down an export preview", async () => {
