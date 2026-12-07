@@ -115,7 +115,10 @@ def _fit(path: str, x: float, y: float, sx: float, sy: float) -> str:
 def _wrap(words: str, width: float, size: int) -> list[str]:
     """Lines of at most `width` pixels at `size`, measured at half an em a
     character, about a sans-serif's average, so a long name or line wraps in the
-    picture as it does on the page instead of running under what sits beside it."""
+    picture as it does on the page instead of running under what sits beside it.
+    A word longer than a line is cut, as `overflow-wrap: anywhere` cuts it. Text of
+    wide letters only, such as a name in capitals, can still run past the width:
+    an average that allowed for it would wrap names that fit on the page."""
     most = max(1, int(width / (size * 0.52)))
     lines: list[str] = []
     for word in words.split():
@@ -202,13 +205,21 @@ def _sign_in(
             [text(left + 48, 0, 12, muted, part) for part in _wrap(line, 404, 12)]
         )
     if isinstance(support := brand.get("support"), str) and support:
-        address = escape(support.removeprefix("mailto:"))
-        help_line = text(left + 48, 0, 12, muted, "Need help? ")
+        # "Need help?" in muted, then the address as its underlined ink link,
+        # wrapping on to further lines of ink.
+        lead = "Need help? "
+        lines = _wrap(lead + support.removeprefix("mailto:"), 404, 12)
+        link = f'<tspan fill="{ink}" text-decoration="underline">'
+        first = text(left + 48, 0, 12, muted, lead).replace(
+            "</text>", f"{link}{escape(lines[0][len(lead) :])}</tspan></text>"
+        )
         notes.append(
-            [
-                help_line.replace(
-                    "</text>", f'<tspan fill="{ink}">{address}</tspan></text>'
+            [first]
+            + [
+                text(left + 48, 0, 12, ink, part).replace(
+                    'fill="', 'text-decoration="underline" fill="', 1
                 )
+                for part in lines[1:]
             ]
         )
     foot = top + height - 29
