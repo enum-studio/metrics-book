@@ -44,15 +44,19 @@ const SPA_TOKENS: Record<string, string> = {
 };
 const camel = (property: string) =>
   property.replace(/-([a-z])/gu, (_, letter: string) => letter.toUpperCase());
+const propertiesOf = (code: string): string[] => {
+  const properties = SHARED.literal[code];
+  if (properties === undefined || properties.length === 0)
+    throw new Error(`No properties for ${code} in properties.json`);
+  return properties;
+};
 const SHARED_TOKENS: [string, string][] = SHARED.spa.flatMap((code) => {
   const token = SPA_TOKENS[code];
   if (token === undefined) throw new Error(`No SPA token for ${code}`);
-  return (SHARED.literal[code] ?? []).flatMap(
-    (property): [string, string][] => [
-      [property, token],
-      [camel(property), token],
-    ],
-  );
+  return propertiesOf(code).flatMap((property): [string, string][] => [
+    [property, token],
+    [camel(property), token],
+  ]);
 });
 const PROPERTY_TOKENS = new Map([
   ...SHARED_TOKENS,
@@ -177,7 +181,7 @@ describe("look tokens", () => {
   it("holds the SPA to the kit's own property list for each shared code", () => {
     expect(SHARED.spa.length).toBeGreaterThan(0);
     for (const code of SHARED.spa)
-      for (const property of SHARED.literal[code] ?? []) {
+      for (const property of propertiesOf(code)) {
         expect(PROPERTY_TOKENS.has(property)).toBe(true);
         expect(
           findings("planted.css", `\n.x { ${declaration(property, "7px")} }`),

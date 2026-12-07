@@ -75,6 +75,7 @@ REFUSALS = [
     ("labels remove shopify page:sales", 2, NOT_A_PROJECT),
     ("brand show", 2, NOT_A_PROJECT),
     ("brand check", 2, NOT_A_PROJECT),
+    ("kit check", 2, NOT_A_PROJECT),
     ("brand apply brand.yml", 2, NOT_A_PROJECT),
     ("brand name Acme", 2, NOT_A_PROJECT),
     ("brand logo logo.svg", 2, NOT_A_PROJECT),

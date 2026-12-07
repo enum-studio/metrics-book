@@ -70,7 +70,11 @@ ROLE_PROPERTIES: dict[str, tuple[str, ...]] = {
     ),
     **dict.fromkeys(("nav-highlight", "badge"), BACKGROUND),
     **dict.fromkeys(("better-soft", "worse-soft", "warning-soft"), BACKGROUND),
-    **dict.fromkeys(("ink", "ink-secondary", "ink-muted"), ("color", "fill")),
+    # The rule above or under a total in a statement is drawn in ink.
+    **dict.fromkeys(
+        ("ink", "ink-secondary"), ("color", "fill", "border-top", "border-bottom")
+    ),
+    "ink-muted": ("color", "fill"),
     "accent": ("background", "color", "outline", "border", "box-shadow"),
     **dict.fromkeys(("accent-ink", "badge-ink"), ("color",)),
     **dict.fromkeys(
@@ -94,6 +98,43 @@ FAMILY_ROLE = {
     "fill": "current",
     "stroke": "current",
 }
+# Colour properties outside the families' own names, by the family they join.
+JOINS_FAMILY = {
+    "stop-color": "fill",
+    "text-decoration": "color",
+    "text-decoration-color": "color",
+    "caret-color": "color",
+}
+# What a `font` shorthand may start with: a style, variant, weight or stretch,
+# then the size, an optional `/line-height`, and the family.
+SYSTEM_FONTS = frozenset(
+    {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
+)
+SIZE_KEYWORDS = frozenset(
+    {
+        "xx-small",
+        "x-small",
+        "small",
+        "medium",
+        "large",
+        "x-large",
+        "xx-large",
+        "xxx-large",
+        "smaller",
+        "larger",
+    }
+)
+SIZE_LITERAL = re.compile(r"[+-]?\d*\.?\d+(?:[a-z]+|%)")
+SIZE_FUNCTION = re.compile(r"(?:calc|clamp|min|max)\(")
+WEIGHT_LITERAL = re.compile(r"\d+(?:\.\d+)?|bold|bolder|lighter")
+# The longhand each check reads in a `font` shorthand.
+FONT_PART = {
+    codes.KIT_LITERAL_SIZE: "font-size",
+    codes.KIT_LITERAL_FONT: "font-family",
+    codes.KIT_LITERAL_WEIGHT: "font-weight",
+}
+# animation-timeline values that leave an animation running on time.
+TIMED = frozenset({"auto", "initial", "unset"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +159,16 @@ def check_text(text: str, name: str) -> list[Finding]:
             "--"
         ) and not declaration.property.startswith("--mb-"):
             own.setdefault(declaration.property, []).append(declaration.value)
+    # A scroll-driven animation runs on a timeline, not a duration.
+    scrolled = {
+        d.block
+        for d in found
+        if d.property == "animation-timeline" and d.value.lower() not in TIMED
+    }
+
+    def motion(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
+        return iter(()) if d.block in scrolled else _motion(d, own)
+
     checks: list[Callable[[Declaration, Mapping[str, list[str]]], Iterator[_Hit]]] = [
         _size,
         _space,
@@ -125,7 +176,7 @@ def check_text(text: str, name: str) -> list[Finding]:
         _shadow,
         _font,
         _weight,
-        _motion,
+        motion,
         _role,
     ]
     hits = [hit for d in found for check in checks for hit in check(d, own)]
@@ -224,6 +275,73 @@ def _nearest(px: float | None, scale: Mapping[str, float]) -> str | None:
     return min(scale, key=lambda name: (abs(scale[name] - abs(px)), scale[name]))
 
 
+def _words(value: str) -> list[str]:
+    """value split at its top-level whitespace."""
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(value):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char.isspace() and depth == 0:
+            parts.append(value[start:index])
+            start = index + 1
+    parts.append(value[start:])
+    return [part for part in parts if part]
+
+
+def _is_size(word: str) -> bool:
+    word = word.lower()
+    return (
+        word in SIZE_KEYWORDS
+        or bool(SIZE_LITERAL.fullmatch(word) or SIZE_FUNCTION.match(word))
+        or bool(re.fullmatch(r"var\(\s*--mb-type-[\w-]+\s*\)", word))
+    )
+
+
+def _font_shorthand(value: str) -> dict[str, str]:
+    """The size, weight and family a `font` shorthand sets, each as its longhand
+    would be written. One word, such as inherit, a system font or a var(), sets
+    none the file can judge, and neither does a shorthand whose size is unread."""
+    words = _words(value)
+    if len(words) < 2 or words[0].lower() in SYSTEM_FONTS:
+        return {}
+    parts: dict[str, str] = {}
+    for index, word in enumerate(words):
+        size, slash, height = word.partition("/")
+        if _is_size(size):
+            rest = words[index + 1 :]
+            # Leave out the line height, however the slash is spaced.
+            if slash and not height:
+                rest = rest[1:]
+            elif not slash and rest and rest[0].startswith("/"):
+                rest = rest[2:] if rest[0] == "/" else rest[1:]
+            parts["font-size"] = size
+            parts["font-family"] = " ".join(rest)
+            return parts
+        if WEIGHT_LITERAL.fullmatch(word.lower()):
+            parts["font-weight"] = word
+    return {}
+
+
+def _part(d: Declaration, code: str) -> str:
+    """The value a check reads: the whole value, or its part of a `font`."""
+    if d.property != "font":
+        return d.value
+    return _font_shorthand(d.value).get(FONT_PART[code], "")
+
+
+def _scale(prefix: str, names: Mapping[str, float]) -> tuple[str, str]:
+    """The token of a scale and which steps it has, the suggestion for a value
+    that cannot be read as px, such as 4mm or a clamp()."""
+    if prefix == "space":
+        steps = list(names)
+        return f"var(--mb-{prefix}-N)", f"N from {steps[0]} to {steps[-1]}"
+    return f"var(--mb-{prefix}-NAME)", f"NAME one of {', '.join(names)}"
+
+
+def _named(prefix: str, names: Mapping[str, float]) -> str:
+    token, which = _scale(prefix, names)
+    return f"a {token}, {which}"
+
+
 def _literal(
     declaration: Declaration,
     own: Mapping[str, list[str]],
@@ -235,7 +353,7 @@ def _literal(
 ) -> Iterator[_Hit]:
     if declaration.property not in LITERAL[code]:
         return
-    for term in _resolved(declaration.value, own):
+    for term in _resolved(_part(declaration, code), own):
         if not _allowed(term, prefixes):
             yield _Hit(
                 declaration,
@@ -250,7 +368,8 @@ def _literal(
 
 def _size(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     def suggest(text: str) -> str:
-        return f"var(--mb-type-{_nearest(_px(text), SIZES) or 'body'})"
+        nearest = _nearest(_px(text), SIZES)
+        return f"var(--mb-type-{nearest})" if nearest else _named("type", SIZES)
 
     rule = "a type token, var(--mb-type-...)"
     yield from _literal(
@@ -260,9 +379,13 @@ def _size(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
 
 def _space(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     def suggest(text: str) -> str:
-        step = _nearest(_px(text), SPACES) or "4"
+        step = _nearest(_px(text), SPACES)
+        negative = text.startswith("-")
+        if step is None:
+            token, which = _scale("space", SPACES)
+            return f"calc(-1 * {token}), {which}" if negative else f"a {token}, {which}"
         token = f"var(--mb-space-{step})"
-        return f"calc(-1 * {token})" if text.startswith("-") else token
+        return f"calc(-1 * {token})" if negative else token
 
     rule = "a space or density token, var(--mb-space-...) or var(--mb-density-...)"
     noun = "a space or density token"
@@ -274,10 +397,9 @@ def _space(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
 def _radius_check(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     def suggest(text: str) -> str:
         px = _px(text)
-        pill = px is not None and px >= PILL_FROM
-        return (
-            f"var(--mb-radius-{'pill' if pill else _nearest(px, RADII) or 'control'})"
-        )
+        if px is None:
+            return _named("radius", RADII)
+        return f"var(--mb-radius-{'pill' if px >= PILL_FROM else _nearest(px, RADII)})"
 
     rule = "a radius token, var(--mb-radius-...)"
     yield from _literal(
@@ -320,7 +442,7 @@ def _font(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
 def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     if d.property not in LITERAL[codes.KIT_LITERAL_WEIGHT]:
         return
-    for term in _resolved(d.value, own):
+    for term in _resolved(_part(d, codes.KIT_LITERAL_WEIGHT), own):
         text = term.text.lower()
         if term.token is not None or text in KEYWORDS | {"normal", "bold"}:
             continue
@@ -334,7 +456,7 @@ def _weight(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
             term.text,
             "a weight from 400 to 700, normal or bold",
             "400" if light else "700",
-            f"font-weight {term.text} is outside 400 to 700",
+            f"{d.property} {term.text} is outside 400 to 700",
         )
         return
 
@@ -371,10 +493,11 @@ def _focus(found: list[Declaration]) -> list[_Hit]:
     """outline: none or 0 where no :focus-visible rule of the same selector draws an
     outline in its place."""
     drawn = {
-        d.selector
+        part.strip()
         for d in found
         if d.property in ("outline", "outline-style", "outline-width")
         and d.value.lower() not in DRAWS_NOTHING
+        for part in _items(d.selector)
     }
     hits = []
     for d in found:
@@ -383,7 +506,7 @@ def _focus(found: list[Declaration]) -> list[_Hit]:
         if d.value.lower() not in DRAWS_NOTHING:
             continue
         scripted = d.selector == SCRIPT or STYLE_ATTRIBUTE in d.selector
-        parts = [part.strip() for part in d.selector.split(",")]
+        parts = [part.strip() for part in _items(d.selector)]
         missing = [
             visible
             for part in parts
@@ -397,7 +520,7 @@ def _focus(found: list[Declaration]) -> list[_Hit]:
                     codes.KIT_LITERAL_FOCUS,
                     d.value,
                     "an outline removed only where a :focus-visible rule draws one",
-                    f"{FOCUS_RING} on {where if scripted else missing[0]}",
+                    f"{FOCUS_RING} on {where}",
                     f"outline {d.value} leaves {where} with no focus ring",
                 )
             )
@@ -429,30 +552,40 @@ def _roles(
     return roles
 
 
-def _family(name: str) -> str:
+def _families(name: str) -> tuple[str, ...]:
+    """The families a property belongs to, the widest last: border-top-color is
+    a border-top and a border."""
+    if name in JOINS_FAMILY:
+        return (JOINS_FAMILY[name],)
     if name.startswith("background"):
-        return "background"
+        return ("background",)
     if name.startswith("border") and not name.endswith("radius"):
-        return "border"
+        side = "-".join(name.split("-")[:2])
+        return (
+            (side, "border") if side in ("border-top", "border-bottom") else ("border",)
+        )
     if name.startswith("outline"):
-        return "outline"
-    return name
+        return ("outline",)
+    return (name,)
 
 
 def _role(d: Declaration, own: Mapping[str, list[str]]) -> Iterator[_Hit]:
     if d.property.startswith("--"):
         return
-    family = _family(d.property)
+    families = _families(d.property)
     for role in dict.fromkeys(_roles(d.value, own)):
         allowed = ROLE_PROPERTIES[role]
-        if family in allowed:
+        if any(family in allowed for family in families):
             continue
-        fix = FAMILY_ROLE.get(family)
+        fix = FAMILY_ROLE.get(families[-1])
+        either = (
+            f"{', '.join(allowed[:-1])} or {allowed[-1]}" if allowed[1:] else allowed[0]
+        )
         yield _Hit(
             d,
             codes.KIT_ROLE_PROPERTY,
             role,
             f"{role} only in {', '.join(allowed)}",
-            f"var(--mb-{fix})" if fix else f"{role} only in {', '.join(allowed)}",
+            f"var(--mb-{fix})" if fix else f"use {role} in {either}",
             f"{d.property} uses {role}, a role for {', '.join(allowed)}",
         )

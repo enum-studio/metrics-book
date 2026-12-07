@@ -63,7 +63,8 @@ Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 | Roles | Use as |
 |---|---|
 | `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `nav-highlight`, `badge`, `*-soft` | `background` |
-| `ink`, `ink-secondary`, `ink-muted` | `color`, and `fill` of SVG text |
+| `ink`, `ink-secondary` | `color`, `fill` of SVG text, and `border-top` or `border-bottom` for the rule above or under a total in a statement |
+| `ink-muted` | `color`, and `fill` of SVG text |
 | `accent` | `background`, `color`, `outline`, `border`, `box-shadow` (a focus ring) |
 | `accent-ink`, `badge-ink` | `color` |
 | `border`, `input` | `border`, `outline`, `box-shadow` (an inset line), `background` (a divider) |
@@ -72,7 +73,10 @@ Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 | `better`, `worse`, `warning` | `color` |
 
 The accent fills only the one primary action of a view. `better` and `worse`
-always come with an arrow and a sign, never colour alone.
+always come with an arrow and a sign, never colour alone. Other borders
+take `border` or `input`. `stop-color` counts as `fill`;
+`text-decoration`, `text-decoration-color` and `caret-color` count as
+`color`.
 
 ## What mb kit check finds
 
@@ -85,15 +89,15 @@ now; the next major version makes them refusals. Fix them anyway.
 
 | Code | Warns on | Suggests |
 |---|---|---|
-| `kit.literal.size` | a `font-size` that is not a type token, in `px` or `em` | the nearest, such as `var(--mb-type-ui)` for `14px` |
+| `kit.literal.size` | a `font-size`, or the size in a `font`, that is not a type token | the nearest, such as `var(--mb-type-ui)` for `14px` |
 | `kit.literal.space` | a `margin`, `padding` or `gap` that is not a space or density token | the nearest space token |
 | `kit.literal.radius` | a `border-radius` literal | the radius token of the nearest value |
 | `kit.literal.shadow` | a `box-shadow` literal | `var(--mb-shadow-card)` |
-| `kit.literal.font` | a `font-family` literal | `var(--mb-font-text)`, or `-numbers` for figures |
-| `kit.literal.weight` | a `font-weight` under 400 or over 700, `lighter` or `bolder` | 400, or 700 |
+| `kit.literal.font` | a `font-family` literal, or the family in a `font` | `var(--mb-font-text)`, or `-numbers` for figures |
+| `kit.literal.weight` | a `font-weight`, or the weight in a `font`, under 400 or over 700, `lighter` or `bolder` | 400, or 700 |
 | `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
-| `kit.literal.motion` | a duration that is not a motion token, or an easing written out | `var(--mb-motion-short)` and `var(--mb-ease)` |
-| `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
+| `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-motion-short)` and `var(--mb-ease)` |
+| `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as
@@ -103,7 +107,12 @@ set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
 the accent as a fill. A shadow in `accent`, `border` or `input` is a
 focus ring or an inset line, and a colour mixed in at a `--mb-state-`
 strength is a state layer; neither warns. A value built at run time,
-such as `` `${pad}px` ``, is not read. A finding's `field` is the file,
+such as `` `${pad}px` ``, is not read, and neither are the descriptors
+of `@font-face` and `@page`. A rule that sets `animation-timeline` to
+anything but `auto` runs on scroll, so its animation has no duration to
+check. A value that is not in `px`, `em` or `rem`, such as `4mm` or a
+`clamp()`, gets the scale as its suggestion, such as
+`a var(--mb-space-N), N from 1 to 8`. A finding's `field` is the file,
 the line and the selector.
 
 The palette has three rules of the kit's own, also warnings: `input` at

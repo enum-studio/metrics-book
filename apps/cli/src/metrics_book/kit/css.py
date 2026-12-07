@@ -14,9 +14,9 @@ from metrics_book.palettes.render import written
 STYLE_ELEMENT = re.compile(
     r"(<style\b[^>]*>)(.*?)(</style>)", re.IGNORECASE | re.DOTALL
 )
-COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# A style attribute, not data-style: whitespace comes before its name.
 ATTRIBUTE = re.compile(
-    r"<([a-zA-Z][\w-]*)\b[^<>]*?\bstyle\s*=\s*(\"([^\"]*)\"|'([^']*)')", re.DOTALL
+    r"<([a-zA-Z][\w-]*)\b[^<>]*?\sstyle\s*=\s*(\"([^\"]*)\"|'([^']*)')", re.DOTALL
 )
 CSS_TEXT = re.compile(r"\.style\.cssText\s*\+?=\s*([\"'`])(.*?)\1", re.DOTALL)
 SET_ATTRIBUTE = re.compile(
@@ -27,6 +27,8 @@ SET_PROPERTY = re.compile(
 )
 ASSIGNED = re.compile(r"\.style\.([a-zA-Z]+)\s*=\s*([\"'`])(.*?)\2", re.DOTALL)
 IMPORTANT = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+# At-rules whose blocks hold descriptors, not the style of an element.
+DESCRIPTORS = ("@font-face", "@page")
 STYLE_ATTRIBUTE = "style attribute"
 SCRIPT = "script"
 
@@ -35,12 +37,14 @@ SCRIPT = "script"
 class Declaration:
     """One `property: value`, the property in lower case and the value with no
     `!important`. selector is the rule's, `<tag style>` for an attribute, or
-    `script` for a style string."""
+    `script` for a style string. block is where the rule, the attribute or the
+    string starts in the text, so declarations of one block share it."""
 
     property: str
     value: str
     line: int
     selector: str
+    block: int = 0
 
 
 def declarations(text: str) -> list[Declaration]:
@@ -82,7 +86,8 @@ def _one(text: str, offset: int, name: str, value: str) -> list[Declaration]:
     if "${" in value:
         return []
     value = IMPORTANT.sub("", value.strip())
-    return [Declaration(name.strip().lower(), value, _line(text, offset), SCRIPT)]
+    line = _line(text, offset)
+    return [Declaration(name.strip().lower(), value, line, SCRIPT, offset)]
 
 
 def _list(text: str, offset: int, body: str, selector: str) -> list[Declaration]:
@@ -100,6 +105,7 @@ def _list(text: str, offset: int, body: str, selector: str) -> list[Declaration]
                     IMPORTANT.sub("", value.strip()),
                     _line(text, here + len(part) - len(part.lstrip())),
                     selector,
+                    offset,
                 )
             )
     return found
@@ -107,9 +113,13 @@ def _list(text: str, offset: int, body: str, selector: str) -> list[Declaration]
 
 def _split(body: str, separator: str) -> list[str]:
     """body split at separator outside parentheses and quotes."""
-    parts, depth, quote, start = [], 0, "", 0
+    parts, depth, quote, start, escaped = [], 0, "", 0, False
     for index, char in enumerate(body):
-        if quote:
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
             quote = "" if char == quote else quote
         elif char in "\"'":
             quote = char
@@ -123,19 +133,49 @@ def _split(body: str, separator: str) -> list[str]:
     return [*parts, body[start:]]
 
 
+def _uncommented(css: str) -> str:
+    """css with each comment outside a string blanked, its line breaks kept. A
+    backslash escapes the character after it, inside a string or out."""
+    out: list[str] = []
+    quote, index = "", 0
+    while index < len(css):
+        char = css[index]
+        if char == "\\":
+            out.append(css[index : index + 2])
+            index += 2
+            continue
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif css.startswith("/*", index):
+            close = css.find("*/", index + 2)
+            close = len(css) if close < 0 else close + 2
+            out.append(re.sub(r"[^\n]", " ", css[index:close]))
+            index = close
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def _rules(text: str, start: int, end: int) -> list[Declaration]:
     """The declarations of the stylesheet between start and end, each under the
     innermost selector around it; an at-rule's prelude stands in for a selector
-    only where there is none, as in `@font-face`."""
-    css = COMMENT.sub(lambda c: re.sub(r"[^\n]", " ", c.group()), text[start:end])
+    only where there is none. The descriptors of `@font-face` and `@page` are not
+    the style of an element, so they are left out."""
+    css = _uncommented(text[start:end])
     found: list[Declaration] = []
     preludes: list[str] = []
-    depth, quote, begin = 0, "", 0
+    blocks: list[int] = []
+    depth, quote, begin, escaped = 0, "", 0, False
 
     def declare(stop: int) -> None:
         part = css[begin:stop]
         name, colon, value = part.partition(":")
         if not colon or not preludes or "{" in part or not name.strip():
+            return
+        if any(prelude.lower().startswith(DESCRIPTORS) for prelude in preludes):
             return
         selector = next(
             (p for p in reversed(preludes) if not p.startswith("@")), preludes[-1]
@@ -147,11 +187,16 @@ def _rules(text: str, start: int, end: int) -> list[Declaration]:
                 IMPORTANT.sub("", " ".join(value.split())),
                 _line(text, offset),
                 " ".join(selector.split()),
+                blocks[-1],
             )
         )
 
     for index, char in enumerate(css):
-        if quote:
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
             quote = "" if char == quote else quote
         elif char in "\"'":
             quote = char
@@ -163,6 +208,7 @@ def _rules(text: str, start: int, end: int) -> list[Declaration]:
             continue
         elif char == "{":
             preludes.append(css[begin:index].strip())
+            blocks.append(start + index)
             begin = index + 1
         elif char == ";":
             declare(index)
@@ -171,5 +217,6 @@ def _rules(text: str, start: int, end: int) -> list[Declaration]:
             declare(index)
             if preludes:
                 preludes.pop()
+                blocks.pop()
             begin = index + 1
     return found

@@ -11,8 +11,15 @@ from metrics_book.checks.registry import checks_for, load_checks
 from metrics_book.cli import app
 from metrics_book.kit import files_of, is_kit_input
 from metrics_book.kit.__main__ import main
-from metrics_book.kit.checks import LITERAL, PROPERTIES_FILE, check_text
+from metrics_book.kit.checks import (
+    FAMILY_ROLE,
+    LITERAL,
+    PROPERTIES_FILE,
+    ROLE_PROPERTIES,
+    check_text,
+)
 from metrics_book.kit.css import declarations
+from metrics_book.palettes import ROLES
 from metrics_book.palettes.render import block
 from metrics_book.palettes.resolve import resolve
 
@@ -348,3 +355,161 @@ def test_the_spa_test_reads_the_one_property_list() -> None:
     }
     assert set(shared["spa"]) <= set(LITERAL)
     assert "cli/src/metrics_book/kit/properties.json" in source
+
+
+def test_a_scroll_driven_animation_is_not_a_motion_literal() -> None:
+    scrolled = "animation: scrolled linear both; animation-timeline: --across;"
+    timed = "animation: scrolled linear both; animation-timeline: auto;"
+    other = report(scrolled) + "<style>.y { animation: fade 120ms linear; }</style>"
+
+    assert found(scrolled) == []
+    assert [code for code, *_ in found(timed)] == ["kit.literal.motion"]
+    assert [f.refusal.value for f in check_text(other, "a.html")] == ["120ms"]
+
+
+@pytest.mark.parametrize(
+    ("css", "expected"),
+    [
+        (
+            "font: 600 14px/20px Inter;",
+            [
+                ("kit.literal.size", "14px", "var(--mb-type-ui)"),
+                (
+                    "kit.literal.font",
+                    "Inter",
+                    "var(--mb-font-text), or var(--mb-font-numbers) for figures",
+                ),
+            ],
+        ),
+        (
+            "font: italic 300 var(--mb-type-ui) var(--mb-font-text);",
+            [("kit.literal.weight", "300", "400")],
+        ),
+        ("font: 600 var(--mb-type-ui)/1.4 var(--mb-font-numbers);", []),
+        ("font: bold var(--mb-type-body) / 1.5 var(--mb-font-text);", []),
+        ("font: inherit;", []),
+        ("font: caption;", []),
+        ("font: var(--own-font);", []),
+    ],
+)
+def test_the_font_shorthand_is_read_for_size_weight_and_face(
+    css: str, expected: list[tuple[str, str, str]]
+) -> None:
+    assert found(css) == expected
+
+
+@pytest.mark.parametrize(
+    ("css", "expected"),
+    [
+        ("stop-color: var(--mb-cat-2);", []),
+        ("text-decoration: underline dotted var(--mb-ink-muted);", []),
+        ("caret-color: var(--mb-accent);", []),
+        ("border-top: 1px solid var(--mb-ink);", []),
+        ("border-bottom-color: var(--mb-ink-secondary);", []),
+        ("border-top: 1px solid var(--mb-border);", []),
+        (
+            "stop-color: var(--mb-surface);",
+            [("kit.role.property", "surface", "var(--mb-current)")],
+        ),
+        (
+            "text-decoration-color: var(--mb-cat-1);",
+            [("kit.role.property", "cat-1", "var(--mb-ink)")],
+        ),
+        (
+            "border-left: 1px solid var(--mb-ink);",
+            [("kit.role.property", "ink", "var(--mb-border)")],
+        ),
+        (
+            "border-top: 1px solid var(--mb-ink-muted);",
+            [("kit.role.property", "ink-muted", "var(--mb-border)")],
+        ),
+        (
+            "text-shadow: 0 0 2px var(--mb-cat-1);",
+            [("kit.role.property", "cat-1", "use cat-1 in fill or stroke")],
+        ),
+    ],
+)
+def test_each_colour_property_has_a_family_and_a_suggestion_that_passes(
+    css: str, expected: list[tuple[str, str, str]]
+) -> None:
+    assert found(css) == expected
+
+
+def test_a_focus_ring_drawn_for_each_selector_of_a_list_keeps_outline_none() -> None:
+    ring = "outline: var(--mb-focus-width) solid var(--mb-accent);"
+    kept = "<style>button, a { outline: none; }\n"
+    kept += f"button:focus-visible, a:focus-visible {{ {ring} }}\n"
+    kept += f":is(p, li), q {{ outline: 0; }}\n:is(p, li):focus-visible {{ {ring} }}"
+    kept += "</style>"
+
+    [finding] = check_text(kept, "a.html")
+
+    assert finding.refusal.field == "a.html:3 :is(p, li), q"
+    assert finding.refusal.suggestion == f"{ring.removesuffix(';')} on q:focus-visible"
+
+
+def test_font_face_and_page_descriptors_are_not_declarations() -> None:
+    text = "<style>\n@font-face { font-family: Brand; font-weight: 300; src: url(a); }"
+    text += "\n@page { margin: 12mm; @top-left { font-size: 9pt; } }"
+    text += "\n.y { font-weight: 300; }\n</style>"
+
+    assert [(f.line, f.refusal.value) for f in check_text(text, "a.html")] == [
+        (4, "300")
+    ]
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        ".a::before { content: '/*'; }",
+        '.a::before { content: "\\""; }',
+        ".a::before { content: '\\'/*'; }",
+        "/* it's a note */",
+    ],
+)
+def test_comment_marks_and_escaped_quotes_in_strings_do_not_hide_the_sheet(
+    rule: str,
+) -> None:
+    text = f"<style>\n{rule}\n.b {{ font-size: 14px; }} /* end */\n</style>"
+
+    assert [(f.line, f.refusal.value) for f in check_text(text, "a.html")] == [
+        (3, "14px")
+    ]
+
+
+def test_only_a_style_attribute_is_read_as_one() -> None:
+    text = '<div data-style="padding: 3px" style="gap: 6px">'
+
+    assert [(d.property, d.value) for d in declarations(text)] == [("gap", "6px")]
+
+
+@pytest.mark.parametrize(
+    ("css", "suggestion"),
+    [
+        ("padding: 4mm;", "a var(--mb-space-N), N from 1 to 8"),
+        ("margin: -1cm;", "calc(-1 * var(--mb-space-N)), N from 1 to 8"),
+        (
+            "font-size: clamp(12px, 2vw, 16px);",
+            "a var(--mb-type-NAME), NAME one of title, heading, body, ui, meta, label",
+        ),
+        (
+            "border-radius: max(4px, 1em);",
+            "a var(--mb-radius-NAME), NAME one of control, card, sheet, pill",
+        ),
+    ],
+)
+def test_a_value_not_in_px_names_the_scale_not_a_token(
+    css: str, suggestion: str
+) -> None:
+    [(_, _, said)] = found(css)
+
+    assert said == suggestion
+
+
+def test_the_role_table_covers_every_palette_role() -> None:
+    assert set(ROLE_PROPERTIES) == set(ROLES)
+
+
+def test_the_role_each_family_falls_back_to_passes_in_that_family() -> None:
+    for family, role in FAMILY_ROLE.items():
+        assert family in ROLE_PROPERTIES[role]

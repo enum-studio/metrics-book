@@ -1,7 +1,7 @@
 {
   "about": "The CSS properties each kit.literal check reads (docs/specs/2026-12-07-design-kit.md, K6). metrics_book.kit checks a project's reports and blocks against all of them; apps/web/src/look_tokens.test.ts holds the SPA to the properties of the codes under spa, and each code joins spa as the SPA moves onto the kit.",
   "literal": {
-    "kit.literal.size": ["font-size"],
+    "kit.literal.size": ["font-size", "font"],
     "kit.literal.space": [
       "margin",
       "margin-top",
@@ -41,8 +41,8 @@
       "border-end-end-radius"
     ],
     "kit.literal.shadow": ["box-shadow"],
-    "kit.literal.font": ["font-family"],
-    "kit.literal.weight": ["font-weight"],
+    "kit.literal.font": ["font-family", "font"],
+    "kit.literal.weight": ["font-weight", "font"],
     "kit.literal.focus": ["outline"],
     "kit.literal.motion": [
       "transition",

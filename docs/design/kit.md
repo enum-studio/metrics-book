@@ -46,6 +46,14 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   reads it too and holds the SPA to the codes under `spa` (radius, shadow
   and font today), so a code joins the SPA's rule as the SPA moves onto
   the kit.
+  `ink` and `ink-secondary` may also colour a `border-top` or
+  `border-bottom`: the rule above or under a total in a statement, as
+  finance tools draw it. Every other border stays `border` or `input`.
+  `stop-color` joins the `fill` family, and `text-decoration`,
+  `text-decoration-color` and `caret-color` the `color` family. A
+  scroll-driven animation (`animation-timeline` other than `auto`) is not
+  a motion literal, and the `font` shorthand is read for its size,
+  weight and family.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
