@@ -1,6 +1,6 @@
 """python -m metrics_book.kit [--json] PATH...
 
-Checks each PATH that is a report or a custom block (`blocks/*.js`) against the
+Checks each PATH that is a report, a custom block (`blocks/*.js`) or a page against the
 kit's file checks (metrics_book.kit.checks). Prints one line for each finding,
 `file:line: what; try suggestion`, or with --json one JSON object a line with
 `"severity": "warning"` (metrics_book.checks.findings). Every finding is a warning

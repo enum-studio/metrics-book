@@ -160,6 +160,9 @@ now; the next major version makes them refusals. Fix them anyway.
 | `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
 | `kit.file.encoding` | a report or block that is not UTF-8, so nothing in it was checked | save the file as UTF-8 |
+| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
+| `kit.compose.glow` | more than one `mb-glow` in a report, a custom block, or a page (the glows of each block it draws, counted each time it is drawn; the class in markup or in a script string, never a selector or `classList.contains`; a regex literal or a `${}` in a template string is not read); `value` is the count | keep the first glow |
+| `kit.compose.primary` | more than one `mb-button primary` (both classes, any order) in one report or one block; `value` is the count | keep the first, drop `primary` from the rest |
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as

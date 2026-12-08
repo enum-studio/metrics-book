@@ -121,6 +121,10 @@ KIT_BLOCK_STALE: Final = "kit.block.stale"
 KIT_BLOCK_FOREIGN: Final = "kit.block.foreign"
 # A kit component's variant attribute in a report that the look does not set.
 KIT_VARIANT_STALE: Final = "kit.variant.stale"
+# How a page or report composes kit parts (design kit, K6): warnings too.
+KIT_COMPOSE_KPI_ROW: Final = "kit.compose.kpi_row"
+KIT_COMPOSE_GLOW: Final = "kit.compose.glow"
+KIT_COMPOSE_PRIMARY: Final = "kit.compose.primary"
 BRAND_FONT_REPORT_FALLBACK: Final = "brand.font_report_fallback"
 BRAND_FONT_BLOCK_FACES: Final = "brand.font_block_faces"
 BRAND_RESET_PART: Final = "brand.reset_part"

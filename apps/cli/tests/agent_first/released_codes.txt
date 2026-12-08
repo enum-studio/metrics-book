@@ -245,6 +245,9 @@ kit.block.duplicate
 kit.block.foreign
 kit.block.missing
 kit.block.stale
+kit.compose.glow
+kit.compose.kpi_row
+kit.compose.primary
 kit.file.encoding
 kit.literal.focus
 kit.literal.font
