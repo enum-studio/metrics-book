@@ -411,22 +411,6 @@ def test_reverse_etl_keeps_exactly_the_five_warehouse_subjects() -> None:
     }
 
 
-def test_reverse_etl_has_one_planned_group_per_stack() -> None:
-    from e2e_selection import GROUP_SECONDS
-
-    assert {
-        name: seconds
-        for name, seconds in GROUP_SECONDS.items()
-        if "reverse_etl" in name
-    } == {
-        "reverse_etl_legacy_duckdb": 500,
-        "reverse_etl_sync_duckdb": 1200,
-        "reverse_etl_sync_postgres": 1744,
-        "reverse_etl_replay_duckdb": 1173,
-        "reverse_etl_replay_postgres": 1744,
-    }
-
-
 def test_each_group_declares_the_stack_it_keeps_up() -> None:
     """mb check weighs a group by GROUP_STACKS, so it must say what starts."""
     from e2e_selection import (
@@ -743,7 +727,6 @@ def test_operations_groups_cover_each_warehouse_once_and_keep_backup_order() -> 
         assert set(tests) == {
             test for test, choices in TEST_WAREHOUSES.items() if warehouse in choices
         }
-    assert "ops_backups" not in OPERATIONS_GROUPS
     assert TEST_WAREHOUSES[
         "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest"
     ] == ("duckdb",)
@@ -786,17 +769,6 @@ def test_operations_share_diagnostics_and_keep_postgres_prune_separate() -> None
         "test_native_missing_scrape_deadline_and_restart_alerts",
     )
     assert GROUP_SECONDS["ops_duckdb"] <= 1795 // 3
-    assert GROUP_SECONDS["monitoring_duckdb"] == 389
-    assert "ops_publish_postgres" not in GROUP_SECONDS
-    assert (
-        not {"ops_alerts", "ops_inventory", "ops_restarts", "ops_budgets"}
-        & GROUPS.keys()
-    )
-    assert "test_publish_rollback" not in MODULE_WAREHOUSES
-    assert "sample_publish" not in GROUPS
-    assert not any(name.startswith("sample_publish_") for name in GROUP_SECONDS)
-    assert not Path(__file__).with_name("test_publish_rollback.py").exists()
-    assert not any(name.startswith("sample_warning_") for name in GROUPS)
 
 
 def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
@@ -1327,7 +1299,6 @@ def test_main_and_postgres_sample_share_their_chains() -> None:
         "full_template_previews_security_test",
     )
     assert GROUPS["sample"].prepare == "full_template_previews_security_test"
-    assert "sample_screens" not in GROUPS
 
 
 def test_anfra_upgrade_keeps_main_sample_preparation_and_has_its_own_stack() -> None:

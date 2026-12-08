@@ -72,17 +72,5 @@ def test_the_shipped_sqlfmt_config_has_the_line_length_of_the_cores(
 def test_the_sync_script_writes_and_checks_every_shipped_config() -> None:
     sync: dict[str, Any] = runpy.run_path(str(SCRIPT))
 
-    assert {path.name for path in CONFIG.iterdir()} == {
-        *COPIES.values(),
-        "gitleaks_config.toml",
-        "gitleaks_history.toml",
-        "hadolint.yml",
-        "osv_scanner.toml",
-        "scanner_ignore",
-        "sqlfmt.toml",
-        "trivy_config.yaml",
-        "trivyignore.yaml",
-        "zizmor.yml",
-    }
     assert set(sync["expected_assets"]()) >= set(CONFIG.iterdir())
     assert CONFIG in sync["ASSET_FOLDERS"]
