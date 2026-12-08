@@ -32,6 +32,11 @@ today's look when it is left out.
   project's look. `mb fmt` writes it into each report, and
   `mb kit components --json` lists each one with its markup.
   ([#144](https://github.com/enum-studio/metrics-book/pull/144))
+- **The app draws its KPI tiles from the same kit.** KPI tiles, their change
+  pills, notices and section titles in the app now come from `kit.css`, so a
+  report's tile looks like the dashboard beside it. Figures are semibold with
+  tabular digits.
+  ([#160](https://github.com/enum-studio/metrics-book/pull/160))
 - **Warnings where a report skips the kit.** `mb kit check` and `mb check`
   warn on a literal value that should be a token, a palette role used for the
   wrong property, and weak palette contrast, each with a suggestion that
