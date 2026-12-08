@@ -30,7 +30,7 @@ Read [the agent security rules](https://metricsbook.io/docs/concepts/security/#w
 5. Write its README in the standard's shape: System, Auth, Resources with
    grain and declarations, Schedule, Known quirks. Name personal-data columns.
    Leave a sensitive or heavy column nobody needs out of the request, or else
-   drop it in `pipelines/<name>/pipeline.yml`; pseudonymize there one needed
+   drop it in the package's pipeline.yml; pseudonymize there one needed
    only as a join key. Name each under "Left out or hidden before load".
    Register only secret names in `secrets.yml`; a person supplies the values.
    Never read, print, log or commit a secret value.
