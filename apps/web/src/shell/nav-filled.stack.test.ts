@@ -124,7 +124,8 @@ it("fills a current tree row instead of its section, with its focus and count st
 });
 
 it("shows the focus ring on a filled row whose folder item takes the focus", async () => {
-  const page = await open("/reports");
+  // Any page whose rail item is current works: the tree is placed after it.
+  const page = await open("/catalog/datasets");
   // A folder tree as sidebar-folders.tsx draws one: the item takes focus, its link is the row.
   await page.evaluate((row) => {
     const item = document.querySelector(
