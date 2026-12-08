@@ -73,23 +73,42 @@ def test_a_replayed_test_suite_keeps_its_counts(repo: Repository, store: Path) -
     assert replayed[0].test_counts == passing_tests()
 
 
+def depends_on(name: str, *after: str, **environment: str):  # type: ignore[no-untyped-def]
+    each = invocation(name, **environment)
+    return type(each)(**{**each.__dict__, "after": frozenset(after)})
+
+
 def test_a_check_that_waited_for_a_replayed_one_no_longer_waits(
     repo: Repository, store: Path
 ) -> None:
-    first, second = invocation("first"), invocation("second")
-    dependent = invocation("third")
-    dependent = type(dependent)(
-        **{**dependent.__dict__, "after": frozenset({"first", "second"})}
+    planned = [invocation("first"), depends_on("third", "first")]
+    run_green(repo.root, store, planned)
+    remaining, replayed = plan(repo.root, store, planned).split(planned)
+    assert [each.name for each in replayed] == ["first", "third"]
+    assert remaining == []
+
+
+def test_a_producer_runs_when_a_check_that_waits_for_it_runs(
+    repo: Repository, store: Path
+) -> None:
+    """`astro sync` writes ignored types that `tsc` reads; replaying it would
+    leave them as they were, so `tsc` could pass without them and be stored."""
+    green_run = [
+        invocation("first"),
+        invocation("second"),
+        depends_on("third", "first"),
+    ]
+    run_green(repo.root, store, green_run)
+    changed = [*green_run[:2], depends_on("third", "first", MB_FLAG="1")]
+    cache = plan(repo.root, store, changed)
+    remaining, replayed = cache.split(changed)
+    assert [each.name for each in replayed] == ["second"]
+    assert [each.name for each in remaining] == ["first", "third"]
+    demoted = cache.decisions["first"]
+    assert (demoted.status, demoted.reason) == (
+        "miss",
+        "a check that reads its output runs",
     )
-    run_green(repo.root, store, [first])
-    remaining, replayed = plan(repo.root, store, [first, second, dependent]).split(
-        [first, second, dependent]
-    )
-    assert [each.name for each in replayed] == ["first"]
-    assert {each.name: each.after for each in remaining} == {
-        "second": frozenset(),
-        "third": frozenset({"second"}),
-    }
 
 
 def test_a_miss_names_the_inputs_that_changed_since_the_last_green_run(
@@ -109,13 +128,21 @@ def test_process_environment_changes_the_key_but_session_noise_does_not(
 ) -> None:
     planned = [invocation()]
     run_green(repo.root, store, planned)
-    for noise in ("TERM_SESSION_ID", "CLAUDE_CODE_SESSION", "PATH", "SSH_AUTH_SOCK"):
-        monkeypatch.setenv(
-            noise,
-            f"{os.environ['PATH']}:/elsewhere" if noise == "PATH" else "another",
-        )
+    for noise in ("TERM_SESSION_ID", "CLAUDE_CODE_SESSION", "SSH_AUTH_SOCK"):
+        monkeypatch.setenv(noise, "another")
         assert decision(repo, store, planned).status == "hit", noise
     monkeypatch.setenv("MB_ANY_SETTING", "1")
+    miss = decision(repo, store, planned)
+    assert (miss.status, miss.changed_inputs) == ("miss", ("environment",))
+
+
+def test_a_different_path_is_a_different_run(
+    repo: Repository, store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test runs the binary PATH finds, such as the compose plugin."""
+    planned = [invocation()]
+    run_green(repo.root, store, planned)
+    monkeypatch.setenv("PATH", f"{os.environ['PATH']}:/elsewhere")
     miss = decision(repo, store, planned)
     assert (miss.status, miss.changed_inputs) == ("miss", ("environment",))
 
@@ -476,3 +503,43 @@ def test_a_failed_check_is_never_replayed(
     again = command()
     assert again["checks"][0]["cache"]["status"] == "miss"  # type: ignore[index]
     assert len(fake_runner.calls) == 2 and again["passed"]
+
+
+def test_a_dry_run_creates_and_prunes_nothing(
+    command,
+    store: Path,  # type: ignore[no-untyped-def]
+) -> None:
+    shown = command("--dry-run")
+    assert shown["planned"][0]["cache"]["status"] == "miss"  # type: ignore[index]
+    assert not store.exists()
+    command()
+    old = store / "entries" / "old.json"
+    old.write_text("{}")
+    long_ago = time.time() - 30 * 24 * 3600
+    os.utime(old, (long_ago, long_ago))
+    command("--dry-run")
+    assert old.exists()
+
+
+def test_a_stopped_run_keeps_what_had_already_passed(
+    command,
+    fake_runner: FakeRunner,
+    store: Path,
+    monkeypatch: pytest.MonkeyPatch,  # type: ignore[no-untyped-def]
+) -> None:
+    """Ctrl-C, SIGTERM and SIGHUP reach the run as an interrupt."""
+    register(Check("slow", "test", ("sleep",), lambda _: True, required=True))
+
+    def stop_on_the_slow_one(command_line, cwd):  # type: ignore[no-untyped-def]
+        if command_line[0] == "sleep":
+            raise KeyboardInterrupt
+        return fake_runner(command_line, cwd)
+
+    monkeypatch.setattr(check_command, "runner", stop_on_the_slow_one)
+    CliRunner().invoke(app, ["check", "--all", "--json", "--jobs", "1"])
+    assert len(list((store / "entries").glob("*.json"))) == 1
+
+    monkeypatch.setattr(check_command, "runner", fake_runner)
+    again = command()
+    status = {each["name"]: each["cache"]["status"] for each in again["checks"]}  # type: ignore[index]
+    assert status == {"known": "hit", "slow": "miss"}

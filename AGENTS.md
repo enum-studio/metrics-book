@@ -293,8 +293,8 @@ and [D11](docs/specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-me
 
 A full run replays a check whose inputs are byte-identical to a green run of
 it: a stopped or failed run's rerun does not repeat what passed. The key covers
-every file of the checkout, the command, the environment, the tools and the
-date, so any change to any file reruns every check; nothing narrows it to an
+every file of the checkout, the command, the environment (`PATH` too), the
+tools and the date, so any change to any file reruns every check; nothing narrows it to an
 area, because the areas read each other. `--json` shows each check's `cache`
 (status, key, the run it came from) and `result_cache`; `--no-cache` runs and
 keeps nothing, and the light set, `--area`, scanners, `--only` names and

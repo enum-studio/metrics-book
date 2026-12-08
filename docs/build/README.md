@@ -200,6 +200,12 @@ what the key holds are D14 in `docs/specs/2026-11-17-test-architecture.md`.
   counts, so the ledger update commands below skip it (they read `cache`).
 - Deleting the folder is always safe. Entries older than three days are pruned
   at the start of a run; the date is in the key, so none could be found again.
+- A repository inside the checkout, or an ignored path hidden by a `.gitignore`
+  Git does not track, turns the cache off for the run (`check.cache_unavailable`).
+  A check that writes an ignored file another check reads (`astro sync` and
+  `tsc`) runs whenever the reader runs. A stopped run stores what had passed.
+  The store folder must belong to you and not be writable by others; it is
+  trusted like the checkout, not signed (D14).
 - Ignored files (installed packages, build outputs, `.env`, `.metrics_book/state/`)
   are not inputs. Packages are in the `tools` component. A check whose result
   depends on another ignored file must not be cached; name it in

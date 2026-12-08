@@ -1416,8 +1416,8 @@ def format_result(result: CheckResult, *, prefix: bool = False) -> str:
         f"{'' if prefix else result.name + '  '}{result.area}  "
         f"{result.duration_ms / 1000:.1f}s"
     )
-    if is_replayed(result):
-        line += f"  cached from run {result.cache['from_run']}"  # type: ignore[index]
+    if result.cache is not None and is_replayed(result):
+        line += f"  cached from run {result.cache.get('from_run')}"
     if result.test_counts is not None:
         line += f"  tests: {result.test_counts.describe()}"
     partial_count = result.partial_dataflow

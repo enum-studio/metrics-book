@@ -843,6 +843,7 @@ def command(
         else frozenset(),
         requested=frozenset(only or []),
         stage=TEST_IMAGE_CHECK.name,
+        read_only=dry_run,
     )
     warnings = (
         duration_warnings([], expected_durations, full_plan_names)
@@ -994,21 +995,29 @@ def command(
             (name for each in planned for name in each.services), root
         ) as services,
     ):
-        results = run_planned(
-            planned,
-            runner,
-            root,
-            json_output=json_output,
-            jobs=parsed_jobs,
-            prefix_output=True,
-            run_started=started,
-            reap_created=not no_docker,
-            progress=progress,
-            run_id=run_id,
-            expected_seconds=scheduling_seconds,
-            expected_cpus=expected_cpus,
-            container_budget=containers_budget,
-        )
+        finished: list[CheckResult] = []
+        try:
+            results = run_planned(
+                planned,
+                runner,
+                root,
+                json_output=json_output,
+                jobs=parsed_jobs,
+                prefix_output=True,
+                run_started=started,
+                reap_created=not no_docker,
+                progress=progress,
+                run_id=run_id,
+                expected_seconds=scheduling_seconds,
+                expected_cpus=expected_cpus,
+                container_budget=containers_budget,
+                collected=finished,
+            )
+        except BaseException:
+            # A stopped run keeps what already passed, so its rerun does not
+            # repeat it; SIGTERM and SIGHUP arrive here as an interrupt.
+            cache.finish(planned, finished, run_id, root)
+            raise
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
     results = sorted(

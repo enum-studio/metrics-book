@@ -13,8 +13,10 @@ The key holds, for each check:
   so the area a suite names is never the area it reads (docs/build/full-run-plan.md,
   "Why the key covers the whole checkout");
 - the commit and the change base, because a few checks read history;
-- the environment variables of the process, but for the session noise in
-  `VOLATILE_ENVIRONMENT`;
+- the environment variables of the process, `PATH` included, but for the
+  session noise in `VOLATILE_ENVIRONMENT`;
+- the maintainer's private-terms list, which a guard reads from outside the
+  checkout, and the content behind a link that leaves it;
 - the UTC date, since a few results expire;
 - the tool versions, the installed Python packages, pnpm's installed lock and,
   for a check that starts the test images, the id of each image;
@@ -25,7 +27,11 @@ hash of an environment variable, is in the store; an entry names no secret.
 
 Only a result that passed cleanly is kept: exit 0, no deadline, no cleanup
 finding, and for a test suite, counts with nothing failed, errored or skipped.
-A check that reads external advisory data, builds images or feeds the
+A checkout the key cannot cover (a repository inside it, an ignored path
+hidden by a `.gitignore` Git does not track) uses no cache, and so does a store
+another user could have written. A check that another check reads the output of
+runs whenever that one runs (`CachePlan.demote_producers`). A stopped run keeps
+what had passed. A check that reads external advisory data, builds images or feeds the
 conventions review is never replayed (`bypass_reason`). A release
 (`MB_TEST_ROTATION=all`) and `--no-cache` neither read nor write the store.
 """
@@ -38,6 +44,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -63,10 +70,10 @@ ENVIRONMENT_VARIABLE = "MB_CHECK_CACHE_DIR"
 
 # Names whose value is the terminal's or the session's, never an input of a
 # check. Everything else in the environment is in the key, because a test can
-# read any variable. PATH is out because it differs between a terminal and an
-# app; the tools it finds are identified by version in the `tools` component.
+# read any variable. PATH is in it: a test runs whatever binary PATH finds, and
+# a run from another shell that finds another one must not replay.
 VOLATILE_ENVIRONMENT = re.compile(
-    r"^(?:_|__.*|PATH|PWD|OLDPWD|SHLVL|COLUMNS|LINES|TERM_SESSION_ID|"
+    r"^(?:_|__.*|PWD|OLDPWD|SHLVL|COLUMNS|LINES|TERM_SESSION_ID|"
     r"TERM_PROGRAM_VERSION|SECURITYSESSIONID|LaunchInstanceID|XPC_.*|"
     r"SSH_AUTH_SOCK|SSH_AGENT_PID|GPG_TTY|ITERM_.*|WEZTERM_.*|TMUX.*|STY|WINDOW|"
     r"VSCODE_.*|CLAUDE.*|CODEX_.*|STAGEPOST.*|OTEL_.*|"
@@ -85,6 +92,10 @@ CODE_HIT = codes.CHECK_CACHE_HIT
 CODE_MISS = codes.CHECK_CACHE_MISS
 CODE_BYPASS = codes.CHECK_CACHE_BYPASS
 CODE_UNAVAILABLE = codes.CHECK_CACHE_UNAVAILABLE
+
+
+class UncacheableError(Exception):
+    """The checkout holds an input the key cannot cover; the run uses no cache."""
 
 
 class StoreError(Exception):
@@ -164,10 +175,16 @@ class Store:
         self.names = directory / "names"
         self.salt = b""
 
-    def open(self) -> "Store":
+    def open(self, *, read_only: bool = False) -> "Store":
+        """The store, created if it is missing. Read only (--dry-run) it creates
+        nothing and prunes nothing: a store that does not exist yet has no hits,
+        and its keys use a salt that is thrown away."""
         try:
+            if read_only:
+                return self._open_read_only()
             for folder in (self.directory, self.entries, self.names):
                 folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self._trust(folder)
             salt_file = self.directory / "salt"
             if not salt_file.exists():
                 # Written whole under a temporary name, then linked in: two runs
@@ -191,6 +208,32 @@ class Store:
             raise StoreError(str(error)) from error
         return self
 
+    def _open_read_only(self) -> "Store":
+        salt_file = self.directory / "salt"
+        if not self.directory.exists() or not salt_file.is_file():
+            self.salt = os.urandom(32)
+            return self
+        for folder in (self.directory, self.entries, self.names):
+            if folder.exists():
+                self._trust(folder)
+        self.salt = salt_file.read_bytes()
+        if len(self.salt) != 32:
+            raise StoreError("the salt file is not 32 bytes")
+        return self
+
+    @staticmethod
+    def _trust(folder: Path) -> None:
+        """Refuse a store another user could have written to, or a link into
+        another folder: an entry is trusted because only this user can write it
+        (docs/specs/2026-11-17-test-architecture.md, D14)."""
+        status = folder.lstat()
+        if folder.is_symlink() or not stat.S_ISDIR(status.st_mode):
+            raise StoreError(f"{folder} is a link or not a folder")
+        if hasattr(os, "getuid") and status.st_uid != os.getuid():
+            raise StoreError(f"{folder} belongs to another user")
+        if status.st_mode & 0o022:
+            raise StoreError(f"{folder} can be written by another user")
+
     def lookup(self, key: str) -> dict[str, object] | None:
         """The entry for key; a missing, unreadable or inconsistent one is a miss."""
         return self._read(self.entries / f"{key}.json", lambda e: e.get("key") == key)
@@ -210,6 +253,7 @@ class Store:
         """Remove entries past their retention and temporary files left behind."""
         current = time.time() if now is None else now
         for folder in (self.entries, self.names):
+            self._trust(folder)
             for path in folder.iterdir():
                 limit = TEMPORARY_SECONDS if path.name.endswith(".tmp") else None
                 try:
@@ -247,12 +291,28 @@ def _replayable(result: object) -> bool:
     did not pass is never replayed, whatever else the file says."""
     if not isinstance(result, dict) or result.get("passed") is not True:
         return False
+    counts = result.get("test_counts")
     return (
         isinstance(result.get("duration_ms"), int)
         and isinstance(result.get("findings"), list)
-        and (
-            result.get("test_counts") is None or isinstance(result["test_counts"], dict)
-        )
+        and (counts is None or _clean_counts(counts))
+    )
+
+
+COUNT_FIELDS = frozenset({"total", "passed", "failed", "errors", "skipped"})
+
+
+def _clean_counts(counts: object) -> bool:
+    """Counts of a suite that ran at least one test to a pass, with exactly the
+    fields `TestCounts` has: a hand-edited entry cannot show a skipped test as
+    a pass, or crash the replay."""
+    if not isinstance(counts, dict) or set(counts) != COUNT_FIELDS:
+        return False
+    if not all(type(value) is int and value >= 0 for value in counts.values()):
+        return False
+    return bool(
+        counts["total"] >= 1
+        and counts["failed"] == counts["errors"] == counts["skipped"] == 0
     )
 
 
@@ -292,59 +352,136 @@ def _group(path: str) -> str:
     return "/".join(parts[:2]) if parts[0] in TWO_LEVEL_FOLDERS else parts[0]
 
 
-def _file_digest(path: Path) -> str:
+def _file_digest(path: Path) -> tuple[str, str]:
+    """A file's content digest, and its stat signature (modification time, size,
+    inode). A link counts its target's text and, where the target is a file, its
+    content: the content behind a link that leaves the checkout is an input."""
     try:
         status = path.lstat()
     except OSError:
-        return "absent"
-    if path.is_symlink():
-        return "link:" + os.readlink(path)
+        return "absent", "absent"
+    signature = f"{status.st_mtime_ns}:{status.st_size}:{status.st_ino}"
+    prefix = f"link:{os.readlink(path)}:" if path.is_symlink() else ""
     digest = hashlib.sha256()
     try:
         with path.open("rb") as stream:
             while block := stream.read(1 << 20):
                 digest.update(block)
     except OSError:
-        return "unreadable"
-    return f"{status.st_mode & 0o111 != 0}:{digest.hexdigest()}"
+        return f"{prefix}unreadable", signature
+    return f"{prefix}{status.st_mode & 0o111 != 0}:{digest.hexdigest()}", signature
 
 
-def tree_components(root: Path, salt: bytes) -> dict[str, str]:
-    """One digest per folder group of every file the checkout holds, and one
-    for the index (which files Git tracks, with the staged content).
+def _lines(output: bytes) -> list[str]:
+    """NUL-separated names; a name that is not UTF-8 is kept byte for byte."""
+    return [
+        each for each in output.decode("utf-8", "surrogateescape").split("\0") if each
+    ]
 
-    A file is in the tree when it is tracked or untracked and not ignored by a
-    `.gitignore`. Ignored files are outputs and local state (installed
-    packages, build folders, `.env`): packages are in `tools`, the rest is not
-    an input of a check, and a check whose result depends on one is not
-    cacheable.
-    """
-    listed = subprocess.run(
+
+def _hidden_inputs(root: Path, tracked: set[str]) -> list[str]:
+    """Ignored paths hidden by a `.gitignore` that Git does not track, or by no
+    pattern a listing can name. Such a file is read by a check and is not in the
+    key, so the run uses no cache. Ignored outputs named by a tracked
+    `.gitignore` (build folders, installed packages) are not inputs."""
+    ignored = subprocess.run(
         [
             "git",
             "ls-files",
             "-z",
-            "--cached",
             "--others",
+            "--ignored",
             "--exclude-per-directory=.gitignore",
+            "--directory",
         ],
         cwd=root,
         capture_output=True,
         stdin=subprocess.DEVNULL,
         check=True,
-    ).stdout.decode()
-    paths = sorted(
-        {
-            each
-            for each in listed.split("\0")
-            if each and each[-1] != "/" and not each.startswith(RUN_STATE)
-        }
+    ).stdout
+    if not ignored:
+        return []
+    shown = subprocess.run(
+        ["git", "check-ignore", "-v", "-n", "-z", "--stdin"],
+        cwd=root,
+        input=ignored,
+        capture_output=True,
+        check=False,
+    ).stdout
+    fields = _lines_keeping_empty(shown)
+    hidden: list[str] = []
+    for index in range(0, len(fields) - 3, 4):
+        source, _, _, path = fields[index : index + 4]
+        # The run's own progress folder is not an input, and is excluded above.
+        if RUN_STATE.startswith(path) or path.startswith(RUN_STATE):
+            continue
+        if source == "" or (
+            Path(source).name == ".gitignore" and source not in tracked
+        ):
+            hidden.append(path)
+    return hidden
+
+
+def _lines_keeping_empty(output: bytes) -> list[str]:
+    parts = output.decode("utf-8", "surrogateescape").split("\0")
+    return parts[:-1] if parts and parts[-1] == "" else parts
+
+
+def tree_state(root: Path, salt: bytes) -> tuple[dict[str, str], str]:
+    """One digest per folder group of every file the checkout holds, and one
+    for the index (which files Git tracks, with the staged content); with the
+    run's stat signature, which is not in the key: a file edited while the run
+    went on and put back has the same content but not the same signature.
+
+    A file is in the tree when it is tracked or untracked and not ignored by a
+    `.gitignore`. Ignored files are outputs and local state (installed
+    packages, build folders, `.env`): packages are in `tools`, the rest is not
+    an input of a check, and a check whose result depends on one is not
+    cacheable. A nested repository, or an ignored path hidden by an untracked
+    `.gitignore`, is an input the key cannot cover: the run uses no cache.
+    """
+    listed = _lines(
+        subprocess.run(
+            [
+                "git",
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-per-directory=.gitignore",
+            ],
+            cwd=root,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            check=True,
+        ).stdout
     )
-    lines: dict[str, list[str]] = {}
-    for path in paths:
-        lines.setdefault(_group(path), []).append(
-            f"{path}\0{_file_digest(root / path)}"
+    nested = [each for each in listed if each.endswith("/")]
+    if nested:
+        raise UncacheableError(f"{nested[0]} is a repository inside the checkout")
+    tracked = set(
+        _lines(
+            subprocess.run(
+                ["git", "ls-files", "-z"],
+                cwd=root,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                check=True,
+            ).stdout
         )
+    )
+    hidden = _hidden_inputs(root, tracked)
+    if hidden:
+        raise UncacheableError(
+            f"{hidden[0]} is hidden by a .gitignore that Git does not track"
+        )
+    paths = sorted({each for each in listed if not each.startswith(RUN_STATE)})
+    lines: dict[str, list[str]] = {}
+    stats: list[str] = []
+    for path in paths:
+        digest, signature = _file_digest(root / path)
+        lines.setdefault(_group(path), []).append(f"{path}\0{digest}")
+        stats.append(f"{path}\0{signature}")
     components = {
         f"files:{group}": _mac(salt, *entries) for group, entries in lines.items()
     }
@@ -356,7 +493,11 @@ def tree_components(root: Path, salt: bytes) -> dict[str, str]:
         check=True,
     ).stdout
     components["index"] = _mac(salt, index)
-    return components
+    return components, _mac(salt, *stats)
+
+
+def tree_components(root: Path, salt: bytes) -> dict[str, str]:
+    return tree_state(root, salt)[0]
 
 
 def _git(root: Path, *arguments: str) -> str:
@@ -403,6 +544,8 @@ def tools_component(root: Path, salt: bytes) -> str:
         ["pnpm", "--version"],
         ["git", "--version"],
         ["docker", "version", "--format", "{{.Client.Version}} {{.Server.Version}}"],
+        ["docker", "compose", "version", "--short"],
+        ["docker-compose", "--version"],
     ]
     with ThreadPoolExecutor(max_workers=len(commands)) as pool:
         versions = list(pool.map(_command, commands))
@@ -443,16 +586,37 @@ def today() -> str:
     return datetime.now(UTC).date().isoformat()
 
 
-def run_components(root: Path, salt: bytes) -> dict[str, str]:
-    """The components every check of a run shares."""
+def external_component(salt: bytes) -> str:
+    """The maintainer's private-terms list, which the public-repository guard
+    reads from outside the checkout."""
+    named = os.environ.get("MB_PRIVATE_TERMS_FILE")
+    path = (
+        Path(named)
+        if named
+        else Path.home() / ".config" / "metrics-book" / "private-terms.txt"
+    )
+    try:
+        return _mac(salt, path.read_bytes())
+    except OSError:
+        return _mac(salt, "absent")
+
+
+def run_state(root: Path, salt: bytes) -> tuple[dict[str, str], str]:
+    """The components every check of a run shares, and the tree's signature."""
+    tree, signature = tree_state(root, salt)
     return {
-        **tree_components(root, salt),
+        **tree,
         "history": history_component(root, salt),
         "environment": environment_component(salt, os.environ),
         "tools": tools_component(root, salt),
+        "external": external_component(salt),
         "date": today(),
         "checkout": _mac(salt, str(root.resolve())),
-    }
+    }, signature
+
+
+def run_components(root: Path, salt: bytes) -> dict[str, str]:
+    return run_state(root, salt)[0]
 
 
 def check_components(
@@ -662,15 +826,44 @@ class CachePlan:
     unplanned: Unplanned | None = None
     store: Store | None = None
     components: dict[str, str] = field(default_factory=dict)
+    signature: str = ""
     unavailable: str | None = None
     stored: list[str] = field(default_factory=list)
     not_stored: list[dict[str, str]] = field(default_factory=list)
+
+    def demote_producers(self, planned: Sequence[Invocation]) -> None:
+        """A check that writes a file another check reads (`astro sync` writes
+        the types `tsc` reads) runs whenever a check that waits for it runs: the
+        file is ignored, so the key does not cover it, and a replay would leave
+        it as it was."""
+        hits = {
+            name
+            for name, decision in self.decisions.items()
+            if decision.status == "hit"
+        }
+        by_name = {each.name: each for each in planned}
+        needed = [name for name in by_name if name not in hits]
+        producers: set[str] = set()
+        while needed:
+            for name in by_name[needed.pop()].after:
+                if name in hits and name not in producers:
+                    producers.add(name)
+                    needed.append(name)
+        for name in producers:
+            self.decisions[name] = replace(
+                self.decisions[name],
+                status="miss",
+                code=CODE_MISS,
+                reason="a check that reads its output runs",
+                entry=None,
+            )
 
     def split(
         self, planned: Sequence[Invocation]
     ) -> tuple[list[Invocation], list[CheckResult]]:
         """The checks that still run, and the results of those replayed. A check
         that waited for a replayed one no longer waits: it passed."""
+        self.demote_producers(planned)
         hits = {
             name
             for name, decision in self.decisions.items()
@@ -720,14 +913,18 @@ class CachePlan:
         if not candidates:
             return annotated
         try:
-            after = run_components(root, store.salt)
-        except (OSError, subprocess.SubprocessError):
-            after = {}
+            after, signature = run_state(root, store.salt)
+        except (OSError, subprocess.SubprocessError, UncacheableError):
+            after, signature = {}, ""
         changed = sorted(
             name
             for name in {*self.components, *after}
             if self.components.get(name) != after.get(name)
         )
+        if not changed and signature != self.signature:
+            # The content is the same but a file was written while the run went
+            # on, such as an edit that was put back: a check may have read it.
+            changed = ["file timestamps"]
         stored_names: dict[str, str] = {}
         refused: dict[str, str] = {}
         images = image_ids(
@@ -811,7 +1008,7 @@ class CachePlan:
             **(
                 {
                     "code": CODE_UNAVAILABLE,
-                    "reason": f"the store cannot be used: {self.unavailable}",
+                    "reason": f"the cache cannot be used: {self.unavailable}",
                 }
                 if self.unavailable is not None
                 else {}
@@ -835,6 +1032,7 @@ def plan_cache(
     requested: frozenset[str],
     stage: str,
     directory: Path | None = None,
+    read_only: bool = False,
 ) -> CachePlan:
     """Decide, for each planned check, hit, miss or bypass.
 
@@ -850,14 +1048,15 @@ def plan_cache(
             unplanned,
         )
     try:
-        store = Store(directory or default_directory()).open()
-        store.prune()
-        components = run_components(root, store.salt)
-    except (StoreError, OSError, subprocess.SubprocessError) as error:
+        store = Store(directory or default_directory()).open(read_only=read_only)
+        if not read_only:
+            store.prune()
+        components, signature = run_state(root, store.salt)
+    except (StoreError, OSError, subprocess.SubprocessError, UncacheableError) as error:
         return CachePlan(
             _all_bypassed(
                 planned,
-                Unplanned(CODE_UNAVAILABLE, f"the store cannot be used: {error}"),
+                Unplanned(CODE_UNAVAILABLE, f"the cache cannot be used: {error}"),
             ),
             None,
             unavailable=str(error),
@@ -881,7 +1080,9 @@ def plan_cache(
                 stage=stage,
             ),
         )
-    return CachePlan(decisions, None, store, components)
+    plan = CachePlan(decisions, None, store, components, signature)
+    plan.demote_producers(planned)
+    return plan
 
 
 def _all_bypassed(planned: Sequence[Invocation], why: Unplanned) -> dict[str, Decision]:
@@ -920,6 +1121,11 @@ def _decide(
             components=components,
         )
     entry = store.lookup(key)
+    if entry is not None and is_test_run(invocation.argv):
+        stored = entry["result"]
+        if not isinstance(stored, dict) or stored.get("test_counts") is None:
+            # A test suite's entry always carries its counts; one without is not ours.
+            entry = None
     if entry is not None:
         return Decision(
             invocation.name,

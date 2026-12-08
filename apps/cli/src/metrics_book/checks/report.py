@@ -81,8 +81,12 @@ def run_planned(
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
     container_budget: float | None = None,
+    collected: list[CheckResult] | None = None,
 ) -> list[CheckResult]:
     """Show completions immediately, returning results in plan order.
+
+    `collected` receives each result as it completes, so a caller that is
+    interrupted still holds what finished.
 
     With a progress file, each check appends a started line when it starts and
     its result the moment it ends, so a killed run keeps what it learned. With
@@ -123,6 +127,8 @@ def run_planned(
             container_budget=container_budget,
         ):
             results[index] = outcome
+            if collected is not None:
+                collected.append(outcome)
             if running is not None:
                 running.echo(format_result(outcome, prefix=prefix_output))
             elif not json_output:

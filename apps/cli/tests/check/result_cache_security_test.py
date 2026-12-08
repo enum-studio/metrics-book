@@ -4,8 +4,11 @@ A replay skips a test, so a key that misses one input loosens it (AGENTS.md,
 rule 13). Each test here breaks one input and expects a miss.
 """
 
+import json
 import os
 import stat
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -13,6 +16,7 @@ from cli_support import Repository
 from result_cache_support import (
     INPUTS,
     SECURITY_SHARD,
+    green,
     invocation,
     plan,
     pytest_invocation,
@@ -26,7 +30,9 @@ from metrics_book.checks.result_cache import key_of, run_components, tree_compon
 
 @pytest.fixture(autouse=True)
 def quiet_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tool versions are one component; one test reads the real ones."""
     monkeypatch.setattr(result_cache, "_command", lambda *_a, **_k: "tool 1.0")
+    monkeypatch.setattr(result_cache, "tools_component", lambda *_a, **_k: "tools")
 
 
 @pytest.fixture
@@ -174,3 +180,197 @@ def test_the_progress_files_of_a_repository_that_does_not_ignore_them_are_no_inp
     run_green(repo.root, store, planned)
     repo.write(".metrics_book/state/check/progress-1.jsonl", "{}\n")
     assert plan(repo.root, store, planned).decisions["check_a"].status == "hit"
+
+
+def edit_entries(store: Path, change) -> int:  # type: ignore[no-untyped-def]
+    """Hand-edit every stored entry, as a process with the user's rights could."""
+    edited = 0
+    for path in [
+        *(store / "entries").glob("*.json"),
+        *(store / "names").glob("*.json"),
+    ]:
+        entry = json.loads(path.read_text())
+        change(entry["result"])
+        path.write_text(json.dumps(entry))
+        edited += 1
+    return edited
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda r: r["test_counts"].update(skipped=3),
+        lambda r: r["test_counts"].update(failed=1),
+        lambda r: r["test_counts"].update(errors=1),
+        lambda r: r["test_counts"].update(total=0, passed=0),
+        lambda r: r["test_counts"].update(extra=1),
+        lambda r: r["test_counts"].pop("skipped"),
+        lambda r: r["test_counts"].update(total="5"),
+        lambda r: r.update(test_counts=None),
+        lambda r: r.pop("test_counts"),
+        lambda r: r.update(passed=False),
+    ],
+    ids=[
+        "skipped",
+        "failed",
+        "errors",
+        "no tests",
+        "extra field",
+        "missing field",
+        "text count",
+        "no counts",
+        "counts removed",
+        "not passed",
+    ],
+)
+def test_a_hand_edited_entry_is_a_miss_and_never_crashes_the_run(
+    repo: Repository,
+    store: Path,
+    tamper,  # type: ignore[no-untyped-def]
+) -> None:
+    planned = [pytest_invocation()]
+    run_green(repo.root, store, planned)
+    assert edit_entries(store, tamper) == 2
+    cache = plan(repo.root, store, planned)
+    assert cache.decisions[SECURITY_SHARD].status == "miss"
+    remaining, replayed = cache.split(planned)
+    assert replayed == [] and [each.name for each in remaining] == [SECURITY_SHARD]
+
+
+def test_a_store_another_user_can_write_to_is_not_trusted(
+    repo: Repository, store: Path
+) -> None:
+    planned = [pytest_invocation()]
+    run_green(repo.root, store, planned)
+    (store / "entries").chmod(0o777)
+    cache = plan(repo.root, store, planned)
+    assert cache.unavailable is not None and "another user" in cache.unavailable
+    assert {each.status for each in cache.decisions.values()} == {"bypass"}
+
+
+def test_a_store_folder_that_is_a_link_is_not_trusted_or_pruned(
+    repo: Repository, store: Path, tmp_path: Path
+) -> None:
+    planned = [pytest_invocation()]
+    run_green(repo.root, store, planned)
+    victim = tmp_path / "victim"
+    victim.mkdir(mode=0o700)
+    kept = victim / "old.txt"
+    kept.write_text("kept")
+    long_ago = time.time() - 30 * 24 * 3600
+    os.utime(kept, (long_ago, long_ago))
+    for child in (store / "names").iterdir():
+        child.unlink()
+    (store / "names").rmdir()
+    (store / "names").symlink_to(victim)
+    cache = plan(repo.root, store, planned)
+    assert cache.unavailable is not None and "link" in cache.unavailable
+    assert kept.exists()
+
+
+def test_a_repository_inside_the_checkout_turns_the_cache_off(
+    repo: Repository, store: Path
+) -> None:
+    nested = repo.root / "vendored"
+    nested.mkdir()
+    subprocess.run(["git", "init", "--quiet"], cwd=nested, check=True)
+    (nested / "a_security_test.py").write_text("x\n")
+    subprocess.run(["git", "add", "."], cwd=nested, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            "x",
+        ],
+        cwd=nested,
+        check=True,
+    )
+    cache = plan(repo.root, store, [pytest_invocation()])
+    assert cache.unavailable is not None and "vendored/" in cache.unavailable
+    assert {each.status for each in cache.decisions.values()} == {"bypass"}
+
+
+def test_a_gitignore_git_does_not_track_cannot_hide_a_test_from_the_key(
+    repo: Repository, store: Path
+) -> None:
+    hidden = repo.root / "stack/runner/tests/warehouses"
+    hidden.mkdir(parents=True, exist_ok=True)
+    (hidden / ".gitignore").write_text("*\n")
+    (hidden / "late_security_test.py").write_text("def test_it(): ...\n")
+    cache = plan(repo.root, store, [pytest_invocation()])
+    assert cache.unavailable is not None and "hidden" in cache.unavailable
+
+
+def test_an_ignored_output_named_by_a_tracked_gitignore_is_no_input(
+    repo: Repository, store: Path
+) -> None:
+    repo.write(".gitignore", "build/\n")
+    repo.commit("ignore build")
+    (repo.root / "build").mkdir()
+    (repo.root / "build" / "out.js").write_text("x\n")
+    assert plan(repo.root, store, [pytest_invocation()]).unavailable is None
+
+
+def test_the_private_terms_list_outside_the_checkout_is_in_the_key(
+    repo: Repository, store: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    terms = tmp_path.parent / f"{tmp_path.name}-terms.txt"
+    terms.write_text("one\n")
+    monkeypatch.setenv("MB_PRIVATE_TERMS_FILE", str(terms))
+    planned = [pytest_invocation()]
+    run_green(repo.root, store, planned)
+    assert plan(repo.root, store, planned).decisions[SECURITY_SHARD].status == "hit"
+    terms.write_text("one\ntwo\n")
+    miss = plan(repo.root, store, planned).decisions[SECURITY_SHARD]
+    assert (miss.status, miss.changed_inputs) == ("miss", ("external",))
+
+
+def test_the_content_behind_a_link_that_leaves_the_checkout_is_in_the_key(
+    repo: Repository, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("one\n")
+    os.symlink(outside, repo.root / "outside_link")
+    salt = b"s" * 32
+    before = tree_components(repo.root, salt)
+    outside.write_text("two\n")
+    assert tree_components(repo.root, salt) != before
+
+
+def test_a_file_edited_and_put_back_during_the_run_is_not_stored(
+    repo: Repository, store: Path
+) -> None:
+    planned = [invocation()]
+    cache = plan(repo.root, store, planned)
+    target = repo.root / "README.md"
+    original = target.read_bytes()
+    target.write_text("another content\n")
+    target.write_bytes(original)
+    later = time.time_ns() + 5_000_000_000
+    os.utime(target, ns=(later, later))
+    cache.finish(planned, [green("check_a")], "run-1", repo.root)
+    assert cache.stored == []
+    assert cache.not_stored[0]["reason"].startswith("inputs changed during the run")
+    assert plan(repo.root, store, planned).decisions["check_a"].status == "miss"
+
+
+def test_a_name_that_is_not_utf8_is_kept_byte_for_byte() -> None:
+    names = result_cache._lines(b"plain\0caf\xe9\0")
+    assert len(names) == 2 and names[0] == "plain"
+    assert names[1].encode("utf-8", "surrogateescape") == b"caf\xe9"
+
+
+def test_the_installed_tools_are_in_the_key(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.undo()
+    monkeypatch.setattr(result_cache, "_command", lambda *_a, **_k: "tool 1.0")
+    first = result_cache.tools_component(repo.root, b"s" * 32)
+    monkeypatch.setattr(result_cache, "_command", lambda *_a, **_k: "tool 2.0")
+    assert result_cache.tools_component(repo.root, b"s" * 32) != first
