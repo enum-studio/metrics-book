@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from metrics_book.output.refusal import RefusalError
-from metrics_book.project import ProjectError, sync_adapters
+from metrics_book.project import FORMAT, ProjectError, sync_adapters
 from metrics_book.project.syncs import SyncDefinition, load_syncs
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.secrets import manifest as manifest_module
@@ -15,7 +15,8 @@ from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME, ManifestNameErr
 pytestmark = pytest.mark.usefixtures("registered_sync_adapter")
 
 STACK = (
-    "{format: 1, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},"
+    f"{{format: {FORMAT}, name: test, core: 0.1.0,"
+    " warehouse: {type: duckdb, settings: {}},"
     " secrets: {provider: env}, schedules: [], checks: {'off': []},"
     " search: {provider: openai, model: text-embedding-3-large}}\n"
 )

@@ -5,6 +5,8 @@ space literals to their tokens, writes the look and kit blocks, and lists for th
 agent what it left: a dark ordering, and every literal with no exact token."""
 
 import json
+import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,8 @@ from metrics_book.palettes.__main__ import main as palette_main
 from metrics_book.palettes.colour import contrast, over
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check
-from metrics_book.project import load_project
+from metrics_book.project import ProjectError, load_project
+from metrics_book.upgrade import format_2
 from metrics_book.upgrade.format_2 import describe
 
 # The light input Harbor shipped before the design kit, 1.5:1 on its surface.
@@ -95,7 +98,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         report(
             f"      .title {{ font-size: 13px; padding: 8px 5px; "
             f"border-radius: {RADIUS}; }}\n"
-            "      .note { font-size: 14px; }"
+            "      .note { font-size: 14px; color: var(--mb-cat-3); }"
         )
     )
     # A report holding the kit block an earlier core wrote.
@@ -196,11 +199,13 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
         ".title { font-size: var(--mb-type-ui); padding: var(--mb-space-2) 5px; "
         f"border-radius: {RADIUS}; }}"
     ) in flash
-    left = {(r["code"], r["value"]) for r in migrated["literals_left"]}
+    # Every kit refusal left is listed, a misused role as well as a literal.
+    left = {(r["code"], r["value"]) for r in migrated["kit_refusals_left"]}
     assert left == {
         ("kit.literal.space", "5px"),
         ("kit.literal.radius", RADIUS),
         ("kit.literal.size", "14px"),
+        ("kit.role.property", "cat-3"),
     }
     # Both reports carry the current look and kit blocks.
     for name in (FLASH, OLD):
@@ -219,7 +224,7 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
     assert not [f for f in palette_found if f["code"].startswith("kit.block")]
     kit_found = findings(kit_main, FLASH, OLD, capsys=capsys)
     assert sorted(f["field"] for f in kit_found) == sorted(
-        r["field"] for r in migrated["literals_left"]
+        r["field"] for r in migrated["kit_refusals_left"]
     )
 
 
@@ -349,9 +354,119 @@ def test_a_core_palette_project_is_left_alone(
     assert migrated == {
         "from_format": 1,
         "colours_moved": [],
+        "colours_left": [],
         "orderings_left": [],
         "literals_rewritten": [],
-        "literals_left": [],
+        "kit_refusals_left": [],
         "files_unreadable": [],
     }
     assert not (root / "palettes").exists()
+
+
+@pytest.mark.parametrize("planted", [FLASH, STEP_CHART, "palettes/acme.yml"])
+def test_a_linked_report_block_or_palette_refuses_and_changes_nothing(
+    project: Path, tmp_path: Path, planted: str
+) -> None:
+    outside = tmp_path / "outside" / Path(planted).name
+    outside.parent.mkdir()
+    outside.write_bytes((project / planted).read_bytes())
+    (project / planted).unlink()
+    (project / planted).symlink_to(outside)
+    commit(project)
+    before = snapshot(project)
+    kept = outside.read_bytes()
+
+    code, output = invoke("--json")
+
+    assert code != 0, output
+    [refusal] = json.loads(output)["refusals"]
+    assert refusal["code"] == "brand.symlink"
+    assert planted in refusal["field"]
+    assert snapshot(project) == before
+    assert outside.read_bytes() == kept
+
+
+@pytest.mark.parametrize("planted", [FLASH, STEP_CHART, "palettes/acme.yml"])
+def test_a_hard_linked_file_is_replaced_never_written_through(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planted: str
+) -> None:
+    # A hard link is no link to refuse: the upgrade installs a new file in its
+    # place, so the other name, outside the project, keeps its bytes.
+    outside = tmp_path / "outside" / Path(planted).name
+    outside.parent.mkdir()
+    os.link(project / planted, outside)
+    kept = outside.read_bytes()
+    monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
+
+    code, output = invoke("--json")
+
+    assert code == 0, output
+    assert (project / planted).read_bytes() != kept
+    assert outside.read_bytes() == kept
+    assert outside.stat().st_nlink == 1
+
+
+def test_a_project_error_in_the_migration_is_the_project_s_own_refusal(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(root: Path) -> list[dict[str, object]]:
+        raise ProjectError("palettes/acme.yml is not YAML", field="palettes/acme.yml")
+
+    monkeypatch.setattr(format_2, "_move_input", unreadable)
+
+    code, output = invoke("--json")
+
+    [refusal] = json.loads(output)["refusals"]
+    assert (refusal["code"], refusal["field"]) == (
+        "project.unusable",
+        "palettes/acme.yml",
+    )
+    assert code == 2
+
+
+def test_an_input_with_no_passing_colour_is_listed(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def without_suggestion(palette: Any) -> list:
+        return [
+            replace(finding, refusal=replace(finding.refusal, suggestion=None))
+            if finding.refusal.code == "palette.contrast.input"
+            else finding
+            for finding in check(palette)
+        ]
+
+    monkeypatch.setattr(format_2, "check", without_suggestion)
+    monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
+
+    code, output = invoke("--json")
+
+    assert code == 0, output
+    [migrated] = json.loads(output)["migrated"]
+    assert migrated["colours_moved"] == []
+    [left] = migrated["colours_left"]
+    assert (left["code"], left["field"]) == ("palette.contrast.input", "light.input")
+    assert "left for you: light.input palette.contrast.input" in "\n".join(
+        describe(migrated)
+    )
+
+
+def test_a_rewrite_keeps_line_endings_and_counts_each_declaration(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    crlf = "blocks/crlf.js"
+    before = (
+        'a.style.cssText = "padding:8px";\r\n'
+        'b.style.cssText = "padding:8px"; c.style.cssText = "padding:8px";\r\n'
+    )
+    (project / crlf).write_bytes(before.encode())
+    commit(project)
+    monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
+
+    code, output = invoke("--json")
+
+    assert code == 0, output
+    [migrated] = json.loads(output)["migrated"]
+    lines = [r["line"] for r in migrated["literals_rewritten"] if r["file"] == crlf]
+    assert lines == [1, 2, 2]
+    after = before.replace("8px", "var(--mb-space-2)")
+    assert (project / crlf).read_bytes() == after.encode()

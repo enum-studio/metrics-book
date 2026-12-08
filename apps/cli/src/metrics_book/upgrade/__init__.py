@@ -344,6 +344,15 @@ def apply_upgrade(
                 migrated.append({"from_format": number, **report})
         except RefusalError:
             raise
+        except ProjectError as error:
+            # The project, not the migration, is what cannot be read: a palette
+            # error is a RefusalError of its own and passes above.
+            raise project_unusable(
+                error,
+                field=error.field or "project",
+                suggestion=error.suggestion
+                or "fix the named project file and run mb upgrade again",
+            ) from error
         except Exception as error:
             raise refuse(
                 codes.UPGRADE_MIGRATION_FAILED,

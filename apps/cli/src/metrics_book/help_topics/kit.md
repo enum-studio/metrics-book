@@ -204,8 +204,8 @@ It skips the blocks `mb fmt` writes. `mb check` runs the same checks on
 the files you changed. Each finding refuses, and both exit 1, except
 `kit.variant.stale`, which warns. `mb upgrade` to project format 2 rewrites
 a `font-size` or space literal that is exactly a type or space token, such
-as `13px` to `var(--mb-type-ui)`, and lists every literal it leaves and
-every file that is not UTF-8 for you to fix.
+as `13px` to `var(--mb-type-ui)` (`rem` and `em` count at 16 px), and lists
+every kit refusal it leaves and every file that is not UTF-8 for you to fix.
 
 | Code | Refuses | Suggests |
 |---|---|---|

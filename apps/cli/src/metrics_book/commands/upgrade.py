@@ -26,7 +26,7 @@ from metrics_book.output.result import Result, emit, filesystem, refusing
 from metrics_book.project import ProjectError, find_root
 from metrics_book.upgrade import UpgradeOutcome, apply_upgrade, plan_upgrade
 from metrics_book.upgrade.files import interruptions, write_changes
-from metrics_book.upgrade.format_2 import describe
+from metrics_book.upgrade.migrations import MIGRATIONS
 
 CheckRunner = Callable[[Path], tuple[int, str]]
 
@@ -231,10 +231,13 @@ def command(
     to that token, and writes the palette, look and kit blocks into every
     report, as mb fmt does. A radius, shadow or face literal stays, and so does
     a literal with no exact match. `migrated` lists, by from_format,
-    colours_moved (file, field, old, new, ratio), orderings_left (a dark
-    ground that is not lighter, never guessed), literals_rewritten,
-    literals_left (code, field, value, suggestion) and files_unreadable (a
-    report, block or page that is not UTF-8, left as it is: save it as UTF-8);
+    colours_moved (file, field, old, new, ratio), colours_left (an input with
+    no passing colour at its hue), orderings_left (a dark ground that is not
+    lighter, never guessed), literals_rewritten (file, line, property, old,
+    new), kit_refusals_left (every kit finding that still refuses: a literal,
+    a misused role or a composition, with code, field, value, suggestion) and
+    files_unreadable (a report, block or page that is not UTF-8, which
+    refuses as kit.file.encoding and is left as it is: save it as UTF-8);
     text lists the same.
 
     Example: mb upgrade 0.1.0 --dry-run --json
@@ -252,8 +255,11 @@ def command(
     assert isinstance(entries, list)
     text = "\n".join(str(entry["text"]) for entry in entries)
     migrated = result.details.get("migrated")
+    chain = {migration.from_format: migration for migration in MIGRATIONS}
     for report in migrated if isinstance(migrated, list) else []:
-        text += "".join(f"\n{line}" for line in describe(report))
+        migration = chain.get(report.get("from_format"))
+        lines = migration.describe(report) if migration else []
+        text += "".join(f"\n{line}" for line in lines)
     text += (
         str(result.details["diff"])
         if dry_run

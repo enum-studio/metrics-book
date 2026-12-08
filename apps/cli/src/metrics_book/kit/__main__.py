@@ -3,9 +3,10 @@
 Checks each PATH that is a report, a custom block (`blocks/*.js`) or a page against the
 kit's file checks (metrics_book.kit.checks). Prints one line for each finding,
 `file:line: what; try suggestion`, or with --json one JSON object a line
-(metrics_book.checks.findings), and exits 1 if any finding refuses. A stale kit
-variant and a file that is not UTF-8 are warnings, with `"severity": "warning"`,
-and leave the exit at 0; mb check lifts every finding into its result.
+(metrics_book.checks.findings), and exits 1 if any finding refuses. A file that
+is not UTF-8 refuses (kit.file.encoding): the kit cannot read it. A stale kit
+variant is a warning, with `"severity": "warning"`, and leaves the exit at 0; mb
+check lifts every finding into its result.
 A PATH that is neither is skipped.
 """
 

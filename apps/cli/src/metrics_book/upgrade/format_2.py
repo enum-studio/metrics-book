@@ -7,19 +7,23 @@ outside its properties, a composition) refuse. The migration fixes what it can
 without changing how a project draws, and lists the rest for the agent:
 
 - a project's own palette: `input` moves to the colour mb check suggests, the
-  nearest passing one at its hue; a dark ordering is listed, never guessed;
+  nearest passing one at its hue; an input with no passing colour and a dark
+  ordering are listed, never guessed;
 - a font-size or a space literal in a report or a custom block that is exactly a
   type or space token, which a project cannot change, becomes that token; rem
   and em count at 16 px, as mb check counts them; a
   radius, shadow or face literal stays even when it matches today's default, and
   a literal with no exact match stays;
 - every report gets the palette, look and kit blocks mb fmt writes;
+- every kit finding that still refuses (a literal, a misused role, a
+  composition) is listed;
 - a report, block or page that is not UTF-8 is listed: the kit cannot read it,
   so the migration leaves it as it is and the agent saves it as UTF-8.
 """
 
 import math
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
@@ -31,7 +35,7 @@ from metrics_book.kit.checks import (
     PX_PER_EM,
     SIZES,
     SPACES,
-    check_text,
+    check_file,
     not_utf8,
     read_utf8,
 )
@@ -59,26 +63,37 @@ def migrate(root: Path) -> dict[str, object]:
     moved = _move_input(root)
     rewritten = [found for path in _kit_files(root) for found in _rewrite(root, path)]
     _write_blocks(root)
+    palette = _findings(root)
     return {
         "colours_moved": moved,
+        "colours_left": [
+            _shown(finding)
+            for finding in palette
+            if finding.refusal.code == codes.PALETTE_CONTRAST_INPUT
+        ],
         "orderings_left": [
             _shown(finding)
-            for finding in _findings(root)
+            for finding in palette
             if finding.refusal.code == codes.PALETTE_GROUNDS_ORDER
         ],
         "literals_rewritten": rewritten,
-        "literals_left": _literals_left(root),
+        "kit_refusals_left": _kit_refusals_left(root),
         "files_unreadable": _unreadable(root),
     }
 
 
-def describe(report: dict[str, object]) -> list[str]:
+def describe(report: Mapping[str, object]) -> list[str]:
     """The migration's report as lines for a person or an agent reading text."""
     lines = []
     for moved in _list(report, "colours_moved"):
         lines.append(
             f"moved {moved['file']} {moved['field']} from {moved['old']} to "
             f"{moved['new']}, {moved['ratio']}:1 on surface"
+        )
+    for left in _list(report, "colours_left"):
+        lines.append(
+            f"left for you: {left['field']} {left['code']} {left['value']}:1; "
+            f"no colour at its hue passes {left['rule']}, so choose one"
         )
     for left in _list(report, "orderings_left"):
         lines.append(
@@ -90,7 +105,7 @@ def describe(report: dict[str, object]) -> list[str]:
             f"rewrote {done['file']}:{done['line']} {done['property']} "
             f"{done['old']} to {done['new']}"
         )
-    for left in _list(report, "literals_left"):
+    for left in _list(report, "kit_refusals_left"):
         lines.append(
             f"left for you: {left['field']} {left['code']} {left['value']}; "
             f"try {left['suggestion']}"
@@ -103,7 +118,7 @@ def describe(report: dict[str, object]) -> list[str]:
     return lines
 
 
-def _list(report: dict[str, object], key: str) -> list[dict[str, object]]:
+def _list(report: Mapping[str, object], key: str) -> list[dict[str, object]]:
     found = report.get(key)
     return found if isinstance(found, list) else []
 
@@ -257,9 +272,11 @@ def _token(property_name: str, term: str) -> str | None:
 
 def _rewrite(root: Path, path: Path) -> list[dict[str, object]]:
     """Rewrites each exact type-size or space literal in path to its token, on the
-    line its declaration sits; a value written another way is left and listed."""
-    text = path.read_text()
-    lines = text.splitlines(keepends=True)
+    line its declaration sits; a value written another way is left and listed.
+    The file's bytes are kept but for the rewrite, line endings included, and two
+    declarations on one line are two rewrites."""
+    text = read_utf8(path) or ""
+    lines = text.split("\n")
     done = []
     for declaration in declarations(text):
         name = declaration.property
@@ -276,7 +293,7 @@ def _rewrite(root: Path, path: Path) -> list[dict[str, object]]:
             r"(?=\s*(?:!\s*important\s*)?(?:[;\"'}]|$))",
             re.IGNORECASE | re.MULTILINE,
         )
-        line, count = pattern.subn(rf"\g<1>{new}", lines[number])
+        line, count = pattern.subn(rf"\g<1>{new}", lines[number], count=1)
         if count:
             lines[number] = line
             done.append(
@@ -289,7 +306,7 @@ def _rewrite(root: Path, path: Path) -> list[dict[str, object]]:
                 }
             )
     if done:
-        path.write_text("".join(lines))
+        path.write_bytes("\n".join(lines).encode())
     return done
 
 
@@ -298,14 +315,19 @@ def _write_blocks(root: Path) -> None:
     check_project(root, write=True)
 
 
-def _literals_left(root: Path) -> list[dict[str, object]]:
-    """Every literal the kit's checks still refuse, for the agent to fix."""
+def _kit_refusals_left(root: Path) -> list[dict[str, object]]:
+    """Every kit finding that still refuses in a report, block or page: a literal
+    with no exact token, a misused role or a composition, for the agent to fix. A
+    file that is not UTF-8 is listed by _unreadable instead."""
     left: list[dict[str, object]] = []
-    for path in _kit_files(root):
+    for path in files_of(root):
+        ensure_inside(root, path)
+        if read_utf8(path) is None:
+            continue
         shown = path.relative_to(root).as_posix()
-        for finding in check_text(path.read_text(), shown):
+        for finding in check_file(path, shown):
             refusal = finding.refusal
-            if refusal.code.startswith("kit.literal."):
+            if not finding.warning:
                 left.append(
                     {
                         "file": shown,
