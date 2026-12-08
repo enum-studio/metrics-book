@@ -25,6 +25,7 @@ from metrics_book.checks.runner import (
     TestCounts,
     completed_checks,
     format_result,
+    is_replayed,
 )
 from metrics_book.checks.services import process_alive
 from metrics_book.output import codes
@@ -80,8 +81,12 @@ def run_planned(
     expected_seconds: Mapping[str, float] | None = None,
     expected_cpus: Mapping[str, float] | None = None,
     container_budget: float | None = None,
+    collected: list[CheckResult] | None = None,
 ) -> list[CheckResult]:
     """Show completions immediately, returning results in plan order.
+
+    `collected` receives each result as it completes, so a caller that is
+    interrupted still holds what finished.
 
     With a progress file, each check appends a started line when it starts and
     its result the moment it ends, so a killed run keeps what it learned. With
@@ -122,6 +127,8 @@ def run_planned(
             container_budget=container_budget,
         ):
             results[index] = outcome
+            if collected is not None:
+                collected.append(outcome)
             if running is not None:
                 running.echo(format_result(outcome, prefix=prefix_output))
             elif not json_output:
@@ -427,7 +434,8 @@ def result_entry(result: CheckResult, check: Check) -> dict[str, object]:
             if key not in {"completed_at", "exit_code"}
             and (key != "findings" or value)
             and (
-                key not in {"partial_dataflow", "partial_parsing", "test_counts"}
+                key
+                not in {"partial_dataflow", "partial_parsing", "test_counts", "cache"}
                 or value is not None
             )
         },
@@ -492,7 +500,7 @@ def summary_table(
     rows = [
         (
             each.name,
-            "pass" if each.passed else "FAIL",
+            ("cached" if is_replayed(each) else "pass") if each.passed else "FAIL",
             *(
                 (
                     f"{each.test_counts.passed:,}",
@@ -519,10 +527,12 @@ def summary_table(
         return "  ".join(cells).rstrip()
 
     failed = sum(not each.passed for each in results)
+    cached = sum(map(is_replayed, results))
     status = ", ".join(
         part
         for part in (
             f"{len(results) - failed} passed",
+            f"{cached} cached" if cached else "",
             f"{failed} failed" if failed else "",
             f"{len(missing)} not run" if missing else "",
         )

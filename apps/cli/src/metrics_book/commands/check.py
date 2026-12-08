@@ -63,11 +63,14 @@ from metrics_book.checks.report import (
     progress_in_use,
     progress_run_id,
     report,
+    result_check,
+    result_entry,
     run_planned,
     sample_load,
     summary_table,
     total_tests,
 )
+from metrics_book.checks.result_cache import global_bypass, plan_cache
 from metrics_book.checks.runner import (
     CheckResult,
     Runner,
@@ -184,6 +187,13 @@ def command(
         bool,
         typer.Option(
             "--dry-run", help="Print the checks and tests it would run; run nothing."
+        ),
+    ] = False,
+    no_cache: Annotated[
+        bool,
+        typer.Option(
+            "--no-cache",
+            help="Run every check, and keep no result for a later run.",
         ),
     ] = False,
     end_to_end: Annotated[
@@ -357,7 +367,8 @@ def command(
     entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
     expected = json.loads(ledger.read_text())
     expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
-                 if c.get("code") != "check.deadline"})
+                 if c.get("code") != "check.deadline"
+                 and c.get("cache", {}).get("status") != "hit"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -376,7 +387,8 @@ def command(
                                  / c["duration_ms"], c["workers"]]
                      for c in entries["checks"]
                      if c["cpu_ms"] is not None and c["container_cpu_ms"] is not None
-                     and c.get("code") != "check.deadline"})
+                     and c.get("code") != "check.deadline"
+                     and c.get("cache", {}).get("status") != "hit"})
     ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\\n")
     PY
 
@@ -407,6 +419,28 @@ def command(
     before its Docker cleanup, with no wait for late creation. A check
     past its deadline waits up to 30 seconds more for late Docker creation
     before its cleanup.
+
+    In the core, --all replays a check whose inputs are byte-identical to a
+    green run of it, from a store in the user's cache folder (MB_CHECK_CACHE_DIR
+    names another). The key holds the check's argv, deadline and environment,
+    every file of the checkout by content, the commit, the process environment,
+    the tool versions, the test images' ids, the UTC date and the checkout's
+    path; any change to any file reruns every check, because the areas read each
+    other. Only a clean pass is kept: exit 0 and, for a test suite, counts with
+    nothing failed, errored or skipped; a run whose files changed while it ran
+    keeps nothing. Never replayed: the image stage, scanners, checks that feed
+    the conventions review, and a check named with --only, which runs and
+    refreshes its entry. The light set, --area, projects, MB_TEST_ROTATION=all
+    and --no-cache neither read nor keep results. A store that cannot be used
+    turns the cache off and every check runs. --json gives each check a cache
+    object (status hit, miss or bypass, code, key, for a hit from_run, for a
+    miss changed_inputs and whether it was stored) and the run a result_cache
+    summary; --dry-run --json shows the decision for each planned check. A
+    replayed check has duration_ms 0 and no CPU figures. Codes: check.cache_hit,
+    check.cache_miss, check.cache_bypass, check.cache_unavailable and the
+    reasons: check.cache_off, check.cache_release, check.cache_mode,
+    check.cache_stage, check.cache_scanner, check.cache_evidence and
+    check.cache_requested.
 
     Example: mb check --jobs 4 --json
     """
@@ -792,6 +826,25 @@ def command(
         if expanded:
             only_details["expanded_suites"] = expanded
     planned = with_run_groups(planned)
+    # A check whose inputs match a green run is replayed, not run (result_cache.py).
+    cache = plan_cache(
+        root,
+        with_test_image_tags(root, planned) if image_preparation else planned,
+        unplanned=global_bypass(
+            no_cache=no_cache,
+            project=project,
+            everything=everything,
+            release=release_rotation(),
+        ),
+        conventions_evidence=frozenset(
+            name for rule in RULE_BY_ID.values() for name in rule.checks
+        )
+        if everything and loaded
+        else frozenset(),
+        requested=frozenset(only or []),
+        stage=TEST_IMAGE_CHECK.name,
+        read_only=dry_run,
+    )
     warnings = (
         duration_warnings([], expected_durations, full_plan_names)
         if expected_durations is not None
@@ -823,6 +876,11 @@ def command(
                     **only_details,
                     "triggered": triggered,
                     **(
+                        {"result_cache": cache.summary()}
+                        if everything and not project
+                        else {}
+                    ),
+                    **(
                         {"duration_warnings": warnings}
                         if expected_durations is not None
                         else {}
@@ -842,6 +900,11 @@ def command(
                             "container_cpus": each.container_cpus,
                             "worker_container_cpus": each.worker_container_cpus,
                             "most_workers": each.most_workers,
+                            **(
+                                {"cache": cache.decisions[each.name].describe()}
+                                if each.name in cache.decisions
+                                else {}
+                            ),
                         }
                         for each in shown
                     ],
@@ -883,6 +946,8 @@ def command(
             )
     if image_preparation:
         planned = with_test_image_tags(root, planned)
+    order = {each.name: index for index, each in enumerate(planned)}
+    planned, replayed = cache.split(planned)
     require_node_dependencies(planned, root)
     folder = Path(
         os.environ.get("MB_CHECK_STATE_DIR", root / ".metrics_book/state/check")
@@ -909,29 +974,56 @@ def command(
             stale.unlink(missing_ok=True)
     if json_output:
         typer.echo(f"progress: {progress}", err=True)
+    for each in replayed:
+        append_progress(
+            progress,
+            run_id,
+            {
+                **result_entry(each, result_check(each, codes.CHECK_RUN)),
+                "status": "passed",
+                "exit_code": 0,
+                "duration_seconds": 0,
+            },
+        )
+        if json_output:
+            typer.echo(f"[{0:8.1f}s] cached {each.name}", err=True)
+        else:
+            typer.echo(format_result(each, prefix=True))
     with (
         sample_load() as load,
         borrowed(
             (name for each in planned for name in each.services), root
         ) as services,
     ):
-        results = run_planned(
-            planned,
-            runner,
-            root,
-            json_output=json_output,
-            jobs=parsed_jobs,
-            prefix_output=True,
-            run_started=started,
-            reap_created=not no_docker,
-            progress=progress,
-            run_id=run_id,
-            expected_seconds=scheduling_seconds,
-            expected_cpus=expected_cpus,
-            container_budget=containers_budget,
-        )
+        finished: list[CheckResult] = []
+        try:
+            results = run_planned(
+                planned,
+                runner,
+                root,
+                json_output=json_output,
+                jobs=parsed_jobs,
+                prefix_output=True,
+                run_started=started,
+                reap_created=not no_docker,
+                progress=progress,
+                run_id=run_id,
+                expected_seconds=scheduling_seconds,
+                expected_cpus=expected_cpus,
+                container_budget=containers_budget,
+                collected=finished,
+            )
+        except BaseException:
+            # A stopped run keeps what already passed, so its rerun does not
+            # repeat it; SIGTERM and SIGHUP arrive here as an interrupt.
+            cache.finish(planned, finished, run_id, root)
+            raise
     completed_names = {each.name for each in results}
     not_run = [each.name for each in planned if each.name not in completed_names]
+    results = sorted(
+        [*replayed, *cache.finish(planned, results, run_id, root)],
+        key=lambda each: order.get(each.name, len(order)),
+    )
     warnings = (
         duration_warnings(results, expected_durations, full_plan_names)
         if expected_durations is not None
@@ -1021,6 +1113,7 @@ def command(
                 else {}
             ),
             "full_test_rotation": os.environ.get("MB_TEST_ROTATION") == "all",
+            **({"result_cache": cache.summary()} if everything and not project else {}),
             "triggered": triggered,
             "not_run": not_run,
             "budget": parsed_jobs,
