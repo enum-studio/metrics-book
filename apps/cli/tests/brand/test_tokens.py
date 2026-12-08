@@ -279,7 +279,10 @@ def test_an_existing_look_only_gains_the_tooltip_and_glass_tokens() -> None:
     css = stylesheet(EXISTING_LOOK, {}, resolve("harbor"))
     block = kit.block("look", EXISTING_LOOK, ("light", "dark"))
 
-    now = f"{css}=====\n{block}\n".splitlines()
+    # The pinned faces' files follow the tokens (@font-face); only tokens compare.
+    tokens, _, faces = css.partition("@font-face {")
+    assert faces
+    now = f"{tokens}=====\n{block}\n".splitlines()
     diff = list(difflib.ndiff(BEFORE_K8.read_text().splitlines(), now))
     assert [line for line in diff if line.startswith("- ")] == []
     # The glass's tokens reach look.css alone (K10); the app draws them only under
@@ -311,7 +314,7 @@ def test_look_css_carries_the_kits_names_beside_the_apps() -> None:
     assert "  --mb-radius-control: 10px;" in css
     assert "  --mb-radius-card: 20px;" in css
     # One :root rule and font faces only: the sign-in page loads it.
-    assert css.count("{") == css.count(":root {") == 1
+    assert css.count("{") - css.count("@font-face {") == css.count(":root {") == 1
 
 
 def test_brand_show_returns_every_token_with_its_value_in_each_mode(

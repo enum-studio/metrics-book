@@ -374,7 +374,13 @@ project.
 
 ## The typefaces
 
-The web app serves the font from its own image. A report is a single file that
+The web app and the sign-in, consent and device pages serve the font from their
+own image: `mb build` copies the vendored woff2 files of each pinned face the
+look draws into the brand image's `fonts/`, and `look.css` declares them at
+`/brand/fonts/`. They are the latin and latin-ext subsets, upright, of the same
+pinned version a report links; other scripts, and italics, fall back to the
+system's face. The files and their licences live in the CLI's assets, so a
+build needs no network for them. A report is a single file that
 anfra serves, so it loads the font from a pinned CDN URL with an integrity
 hash, as the reports do today. `mb fmt` writes that `<link>` between
 `<!-- font -->` and `<!-- font end -->` markers, the same way it writes the

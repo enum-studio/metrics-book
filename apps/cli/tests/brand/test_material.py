@@ -211,8 +211,9 @@ def test_look_css_carries_the_glass_and_no_report_or_frame_does() -> None:
     assert re.search(r"^  --mb-material-ground: light-dark\(", css, re.M)
     assert "--mb-material-blur: blur(20px) saturate(1.6);" in css
     assert "--mb-material-edge: " in css
-    # look.css stays :root only (threat model, brand files).
-    assert re.findall(r"^\S[^{]*\{", css, re.M) == [":root {"]
+    # look.css stays :root and font faces only (threat model, brand files).
+    preludes = [found.strip() for found in re.findall(r"([^{};]+)\{", css)]
+    assert set(preludes) == {":root", "@font-face"}
     # Glass is never content (K10): neither a report nor a custom block carries it.
     assert "material" not in block
     assert "material" not in json.dumps(frame)

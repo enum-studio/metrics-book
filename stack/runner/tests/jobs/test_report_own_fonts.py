@@ -10,6 +10,10 @@ every request through the renderer's own request policy, and the font file
 answered as the api answers it. The proof is the drawn text: the face is
 loaded and a row of narrow letters is as wide as the monospaced own face draws
 it, not as the fallback does.
+
+The sign-in, consent and device pages are proved the same way for the pinned
+faces, which load no CDN there: look.css and the vendored files mb build ships,
+under the access pages' own content policy (design kit, step 6).
 """
 
 import html
@@ -24,13 +28,15 @@ import pytest
 from playwright.sync_api import Browser, sync_playwright
 from testkit.brand import font_file
 
-from metrics_book.brand.fonts import block
+from metrics_book.brand.fonts import PINS, block, vendored
+from metrics_book.brand.look_css import stylesheet
 from metrics_book.brand.tokens import frame, own_fonts, pinned_faces, tokens
 from metrics_book.palettes.resolve import resolve
 from metrics_book_runner.jobs import report_previews
 
 REPOSITORY = Path(__file__).resolve().parents[4]
 FRAME_SOURCE = REPOSITORY / "apps/api/src/spa/report-frame.ts"
+PAGE_SOURCE = REPOSITORY / "apps/api/src/brand/page.ts"
 FAMILY = "House Mono"
 SETTINGS: dict[str, object] = {
     "font": "inter",
@@ -209,3 +215,106 @@ def test_a_report_and_a_custom_block_draw_the_projects_own_font(
     # Twenty monospaced letters at 16px are about 192px; a sans-serif's narrow i
     # draws them in well under half that.
     assert facts["drawn"] > 2 * facts["fallback"], facts
+
+
+def access_policy(public: str) -> str:
+    """The access pages' content policy for PUBLIC_BASE_URL, built as
+    pageContentSecurityPolicy (apps/api/src/brand/page.ts) builds it."""
+    found = re.search(
+        r"return `(default-src 'none'; style-src [^`]+)`;", PAGE_SOURCE.read_text()
+    )
+    assert found is not None
+    folder = f"{public}/brand/"
+    names = {"ACCESS_STYLESHEET": "access.css", "LOOK_STYLESHEET": "look.css"}
+    policy = found[1].replace("${folder}", folder).replace("${media}", "")
+    for constant, name in names.items():
+        policy = policy.replace("${" + constant + "}", name)
+    assert "${" not in policy and f"font-src {folder}fonts/;" in policy
+    return policy
+
+
+class AccessPages:
+    """A page under the access pages' policy that loads look.css, and the files
+    mb build ships beside it."""
+
+    def __init__(self, files: dict[str, tuple[str, bytes]]) -> None:
+        self.requests: list[str] = []
+        served = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_: Any) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                served.requests.append(self.path)
+                headers = {}
+                if self.path == "/sign-in":
+                    kind = "text/html"
+                    body = (
+                        '<!doctype html><link rel="stylesheet" '
+                        f'href="{served.origin}/brand/look.css"><p>Sign in</p>'
+                    ).encode()
+                    headers["Content-Security-Policy"] = access_policy(served.origin)
+                elif self.path in files:
+                    kind, body = files[self.path]
+                else:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                for name, value in {**headers, "Content-Type": kind}.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.origin = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> "AccessPages":
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+WIDTHS = """async (family) => {
+  const width = async (font) => {
+    const probe = document.createElement('span');
+    probe.textContent = 'iiiiiiiiii mmmmmmmmmm';
+    probe.style.font = font;
+    document.body.append(probe);
+    await document.fonts.load(font);
+    await document.fonts.ready;
+    return probe.getBoundingClientRect().width;
+  };
+  return {
+    drawn: await width(`32px "${family}", monospace`),
+    fallback: await width('32px monospace'),
+  };
+}"""
+
+
+@pytest.mark.parametrize("font", list(PINS))
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_access_pages_draw_the_looks_pinned_face(
+    browser: Browser, font: str, scheme: str
+) -> None:
+    css = stylesheet({"font": font}, {}, resolve("harbor"))
+    files = {"/brand/look.css": ("text/css", css.encode())} | {
+        file.face.src: ("font/woff2", file.read()) for file in vendored(font)
+    }
+    with AccessPages(files) as api:
+        context = browser.new_context(color_scheme=scheme)  # type: ignore[arg-type]
+        try:
+            page = context.new_page()
+            page.goto(api.origin + "/sign-in")
+            facts = page.evaluate(WIDTHS, PINS[font].family)
+        finally:
+            context.close()
+    assert any(
+        path.startswith(f"/brand/fonts/pinned-{font}-latin-") for path in api.requests
+    ), api.requests
+    # Monospace draws every letter alike; the face is not that wide.
+    assert abs(facts["drawn"] - facts["fallback"]) > 10, facts

@@ -1,12 +1,11 @@
 """The checked look as token values and font faces, never project CSS."""
 
-import fnmatch
 from collections.abc import Mapping
 
 from metrics_book.brand import BrandError, Settings
 from metrics_book.brand import material as glass
 from metrics_book.brand import tokens as kit
-from metrics_book.brand.fonts import font_face
+from metrics_book.brand.fonts import font_face, vendored
 from metrics_book.brand.look import check_look, modes_of, with_defaults
 from metrics_book.brand.media import position_of
 from metrics_book.palettes import Palette
@@ -16,20 +15,6 @@ from metrics_book.palettes import Palette
 # custom block draw the kit's grey of the same shape (brand.tokens.SHADOWS).
 TINTED = "0 2px 8px color-mix(in srgb, var(--mb-ink) 6%, transparent)"
 DARK_SHADOWS = {"tinted": "0 2px 8px rgb(0 0 0 / 0.3)"}
-
-
-def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, bytes]:
-    look = with_defaults(settings)
-    patterns = [
-        str(entry["files"]).removeprefix("brand/")
-        for role in ("text", "display")
-        if isinstance(entry := look["fonts"][role], dict)
-    ]
-    return {
-        name: data
-        for name, data in sorted(files.items())
-        if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
-    }
 
 
 def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette) -> str:
@@ -118,4 +103,8 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette)
         ]
     for face in kit.own_fonts(settings, files):
         lines += font_face(face)
+    # The pinned faces, from the files mb build ships beside this stylesheet.
+    for pin in kit.app_pins(settings):
+        for shipped in vendored(pin):
+            lines += font_face(shipped.face, unicode_range=shipped.unicode_range)
     return "\n".join(lines) + "\n"

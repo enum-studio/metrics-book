@@ -1240,7 +1240,12 @@ file and grants no read or write operation.
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
-  startup. The list has at most 16 names matching the checked font grammar.
+  startup. The list has at most 24 names matching the checked font grammar: at most
+  16 of the project's own files and the vendored files of the pinned faces the
+  look draws (`pinned-<face>-<subset>-<weight>.woff2`, copied by `mb build`
+  from the CLI's own assets, OFL licensed, never from the project), so the
+  sign-in, consent and device pages draw the look's faces under their unchanged
+  `font-src`.
   No directory is public and no request path reaches a folder join. The
   loader refuses a font-directory link, a file link or a font over 2 MiB.
   Types come only from the fixed extension map: `font/woff2`, `font/woff`,

@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import PurePosixPath
 
 from metrics_book.brand import DEFAULTS, BrandError, Settings
-from metrics_book.brand.fonts import PINS, Face, link, text_family
+from metrics_book.brand.fonts import PINS, Face, link
 from metrics_book.brand.look import (
     FAMILY_NAME,
     FILE_NAME,
@@ -164,22 +164,47 @@ def pinned_faces(settings: Settings) -> list[str]:
     return [name for name in dict.fromkeys(names) if name in PINS]
 
 
+def app_pins(settings: Settings) -> list[str]:
+    """The pinned faces the app and the access pages draw: those a role of the look
+    names. A report also loads the flat `font` (pinned_faces)."""
+    drawn = (face for face in faces(settings).values() if isinstance(face, str))
+    return [name for name in dict.fromkeys(drawn) if name in PINS]
+
+
+def _matched(entry: Mapping[str, object], files: Mapping[str, bytes]) -> list[str]:
+    pattern = str(entry["files"]).removeprefix("brand/")
+    return [path for path in sorted(files) if fnmatch.fnmatchcase(path, pattern)]
+
+
+def font_files(settings: Settings, files: Mapping[str, bytes]) -> dict[str, bytes]:
+    """The project's own font files that a role of the look names, by path under
+    brand/."""
+    look = with_defaults(settings)
+    found = {
+        path
+        for role in ("text", "display")
+        if isinstance(entry := look["fonts"][role], dict)
+        for path in _matched(entry, files)
+    }
+    return {path: files[path] for path in sorted(found)}
+
+
 def own_fonts(settings: Settings, files: Mapping[str, bytes]) -> list[Face]:
     """Each file of the project's own faces as an @font-face, its address under the
     api's /brand/fonts/: what look.css, a report's font block and a custom block's
     frame load. files are the brand's files by path under brand/; a file the look's
     rules refuse by its name is left out, as those rules refuse the brand."""
     look = with_defaults(settings)
+    named = font_files(settings, files)
     found: list[Face] = []
     for role in ("text", "display"):
         entry = look["fonts"][role]
         if not isinstance(entry, dict):
             continue
-        pattern = str(entry["files"]).removeprefix("brand/")
         name = family(entry).split(",", 1)[0]
-        for path in sorted(files):
+        for path in _matched(entry, named):
             parts = FILE_NAME.fullmatch(PurePosixPath(path).name)
-            if parts is None or not fnmatch.fnmatchcase(path, pattern):
+            if parts is None:
                 continue
             weight = {"regular": "400", "bold": "700"}.get(
                 parts["weight"], parts["weight"]
@@ -399,7 +424,7 @@ def frame(
     the project offers, each font stylesheet with its integrity hash, and each of the
     project's own font files as an @font-face, as a report's font block loads it."""
     looks = tokens(settings)
-    font = text_family(str(settings.get("font", DEFAULTS["font"])))
+    font = family(text_font(settings))
     return {
         "tokens": {
             mode: {
