@@ -959,6 +959,40 @@ export const catalogLabel = pgTable(
 );
 
 /*
+ * The README.md of each dbt model folder that has one, replaced with the
+ * catalog graph in the sync's transaction. dbt keeps no description of a
+ * folder, so a project describes one in the folder itself
+ * (apps/cli/src/metrics_book/project/model_folders.py). `path` is the folder
+ * from the dbt project's root, as a model's file is: models/staging. The api
+ * shows a folder's README only where it shows the folder, to a caller who may
+ * see a model's file in it. A table of its own, not catalog nodes, so a folder
+ * never joins the lineage, search or visibility rules nodes follow.
+ */
+export const catalogModelFolder = pgTable(
+  "catalog_model_folder",
+  {
+    path: text("path").primaryKey(),
+    readme: text("readme").notNull(),
+    // The README's first paragraph as plain text, for the folder's card.
+    summary: text("summary"),
+  },
+  (table) => [
+    check(
+      "catalog_model_folder_path_check",
+      sql`char_length(${table.path}) <= 1024 and ${table.path} ~ '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$'`,
+    ),
+    check(
+      "catalog_model_folder_readme_check",
+      sql`char_length(${table.readme}) between 1 and 32768`,
+    ),
+    check(
+      "catalog_model_folder_summary_check",
+      sql`char_length(${table.summary}) between 1 and 300`,
+    ),
+  ],
+);
+
+/*
  * One result per dbt test per build, written by the transform job from
  * run_results.json and kept 90 days, except each test's newest result. No key
  * to catalog_dbt_test: definitions are replaced on every sync, history outlives

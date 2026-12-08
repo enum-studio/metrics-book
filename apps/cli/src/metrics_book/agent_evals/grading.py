@@ -49,7 +49,7 @@ FILE_CHECKS = (
     "dbt_project_layout dbt_rules project_files definition_files semantic_rules "
     "anfra_validate anfra_config metric_values palettes brand kit "
     "assignments_retired access_admin_guard anonymous_access preview_attributes "
-    "agent_readonly_access labels domains_groups "
+    "agent_readonly_access labels domains_groups model_folder_readmes "
     "monitoring_config perf_rules sync_definitions python_packages "
     "gitleaks_tree gitleaks_history osv_scanner osv_python_packages "
     "trivy_config trivy_image zizmor semgrep semgrep_core_rules "

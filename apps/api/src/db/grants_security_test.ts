@@ -1566,6 +1566,16 @@ describe("catalog_dbt_test and dbt_test_result", () => {
     ]);
   });
 
+  // The model folders' READMEs: the catalog job replaces them, the api reads them.
+  it("gives catalog_model_folder exactly its grants: api_rw reads, jobs_rw inserts and deletes, backup_reader reads", async () => {
+    expect(await rights("catalog_model_folder")).toEqual([
+      "api_rw SELECT",
+      "backup_reader SELECT",
+      "jobs_rw DELETE",
+      "jobs_rw INSERT",
+    ]);
+  });
+
   it("finds a right a role is given beyond those, by table or by column", async () => {
     const found = await asRole("migrator", async (session) => {
       await session.query(

@@ -68,6 +68,7 @@ def test_clean_files_pass_every_python_tool() -> None:
         "staging_contracts": True,
         "dbt_dialect": True,
         "yamllint": True,
+        "model_folder_readmes": True,
     }
 
 

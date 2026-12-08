@@ -467,6 +467,8 @@ and add a line under Changes. Do not delete the row.
 | `dbt_lint_compile` | current |
 | `dbt_lint` | current |
 | `dbt_sealed_target` | current |
+| `model_folder.no_readme` | current |
+| `model_folder.readme_unusable` | current |
 | `dialect_adapter_missing` | current |
 | `dialect_golden_compile` | current |
 | `dialect_table_name` | current |

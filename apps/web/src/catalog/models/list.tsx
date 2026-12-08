@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import "./models.css";
 import { ago } from "../../pages/freshness";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
+import { MarkdownContent } from "../markdown/markdown-content";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import type { ModelFilter, ModelsState } from "../../url-state";
 import {
@@ -119,7 +120,8 @@ export default function ModelDirectory() {
 
 /**
  * A folder's page is headed by its name alone; the sidebar shows where it
- * sits, so the path is not repeated here.
+ * sits, so the path is not repeated here. The folder's README.md follows:
+ * what the project wrote to describe it.
  */
 function FolderHeading({
   path,
@@ -130,6 +132,14 @@ function FolderHeading({
 }) {
   const folder = index && folderIn(index, path);
   const name = path === "dbt_packages" ? "Packages" : folderName(path);
+  // The README comes with the folder's first page of models. The folder view
+  // reads that page too, so it costs no request of its own there; a filtered
+  // page lists matching models instead and makes this one request for it.
+  const own = useInfiniteQuery({
+    ...folderModelsQuery(path),
+    enabled: folder !== undefined,
+  });
+  const readme = own.data?.pages[0]?.readme ?? null;
   return (
     <>
       <h1 className="page-title font-mono" title={path}>
@@ -148,7 +158,29 @@ function FolderHeading({
                 : ""
             }`}
       </p>
+      {readme !== null && <Readme text={readme} />}
     </>
+  );
+}
+
+/**
+ * A folder's README.md as Markdown, through the catalog's renderer, which
+ * drops raw HTML and images. The page is headed by the folder's name, so a
+ * first heading of the README's own is left out. A relative link, such as
+ * `marts/` or `../README.md`, points into the repository, not the app, so it
+ * reads as its text; a link to another site stays a link.
+ */
+function Readme({ text }: { text: string }) {
+  const body = text.replace(/^\s*#[ \t][^\n]*(?:\n|$)/u, "").trim();
+  if (body === "") return null;
+  return (
+    <section className="md-readme" aria-label="About this folder">
+      <MarkdownContent
+        text={body}
+        lookup={() => undefined}
+        internalLink={(_reference, _href, children) => <>{children}</>}
+      />
+    </section>
   );
 }
 
@@ -356,7 +388,9 @@ function LayerSection({
             {one.model_count}
           </span>
         )}
-        <span className="text-meta text-ink-muted">{note}</span>
+        <span className="text-meta text-ink-muted">
+          {one?.description ?? note}
+        </span>
       </div>
       <FolderCards folders={cards} />
     </section>
@@ -395,6 +429,11 @@ function FolderCard({ folder }: { folder: ChildFolder }) {
         {folder.folder_count > 0 &&
           ` in ${plural(folder.folder_count, "folder")}`}
       </span>
+      {folder.description !== null && (
+        <span className="md-card-description line-clamp-2 text-meta text-ink-secondary">
+          {folder.description}
+        </span>
+      )}
       <Health counts={folder} />
     </Link>
   );

@@ -1997,6 +1997,23 @@ Crossing: authorization questions, the api's reads and writes.
   label, is therefore readable by every caller who may call the route,
   including an anonymous demo caller: it must hold no secret or private
   detail, and the managed block tells agents so.
+- Model folder READMEs. `catalog_model_folder` holds the `README.md` of each
+  dbt model folder and its first paragraph, copied in the sync transaction:
+  `jobs_rw` inserts and deletes rows, `api_rw` only selects, and every sync
+  replaces the whole table. The catalog job reads a README only inside the dbt
+  project, follows no link and refuses one over 32 KiB. `GET
+  /api/v1/catalog/models/folders` shows a folder's README and summary only for
+  a folder that holds a model whose file the caller may see, the same rule
+  that places the model, so a folder of hidden models shows nothing.
+  `catalog-models_security_test.ts` proves it. The web app renders the README
+  through the catalog's Markdown renderer, which drops raw HTML and images;
+  the API serves the file as written, HTML comments included. A relative
+  link in a README renders as text, never as an in-app link.
+  A parent folder's README is shown to anyone who sees a model below it, and
+  on the anonymous demo where model paths are shown, so the managed block
+  tells agents a README holds no secret, not even in an HTML comment, and
+  does not describe folders some readers may not see. A README in a folder whose name the table's CHECK
+  refuses is left out and counted as a warning, so it never fails the sync.
 - Reports are snapshotted into `catalog/reports.json` in the api image at
   `mb build`. `report_catalog.py` takes each report's audience, owner and label
   from its nearest `_meta.yaml`, and its datasets and metrics from literal
