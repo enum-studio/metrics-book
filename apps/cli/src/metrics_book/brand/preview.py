@@ -45,6 +45,8 @@ SOCIAL_SHOWN = (600, 315)
 SWATCH_COLUMNS, SWATCH_WIDTH, SWATCH_ROW = 4, 300, 64
 GENERIC = ("serif", "sans-serif", "monospace", "system-ui")
 TEXT, GRAPHIC = 4.5, 3.0
+# Pairs palettes/rules.py holds as a warning that never fails a check.
+WARNINGS = {("input", "surface")}
 # Every role, grouped by what it is (docs/design/palettes.md).
 GROUPS = (
     (
@@ -70,11 +72,13 @@ GROUPS = (
 )
 
 
-def measures(role: str) -> tuple[tuple[str, str, float], ...]:
-    """The pairs a role's swatch shows, as (colour role, ground, minimum ratio):
-    text on the grounds it sits on at 4.5:1, as the palette rules hold it, and a
-    graphic role on page and surface at 3:1. A ground, a line or a soft fill has
-    none: its contrast with the page tells nobody anything."""
+def measures(role: str) -> tuple[tuple[str, str, float | None], ...]:
+    """The pairs a role's swatch shows, as (colour role, ground, minimum ratio).
+    A minimum is given only where palettes/rules.py holds the pair, so the sheet
+    never contradicts `mb check`: text on the grounds it sits on at 4.5:1, the
+    comparison marks on surface at 3:1 and input on surface at 3:1 (a warning,
+    WARNINGS). Every other pair is a bare ratio, None. A ground, a line or a
+    soft fill has none: its contrast with the page tells nobody anything."""
     if role in ("ink", "ink-secondary", "ink-muted"):
         return ((role, "page", TEXT), (role, "surface", TEXT))
     if role == "chart-text":
@@ -89,8 +93,10 @@ def measures(role: str) -> tuple[tuple[str, str, float], ...]:
         return ((role, "surface", TEXT), (role, f"{role}-soft", TEXT))
     if role in ("current", "previous", "plan"):
         return ((role, "surface", GRAPHIC),)
-    if role in ("input", "accent") or role.startswith(("cat-", "seq-")):
-        return ((role, "page", GRAPHIC), (role, "surface", GRAPHIC))
+    if role == "input":
+        return ((role, "page", None), (role, "surface", GRAPHIC))
+    if role == "accent" or role.startswith(("cat-", "seq-")):
+        return ((role, "page", None), (role, "surface", None))
     return ()
 
 
@@ -121,7 +127,9 @@ def _text(
 def swatches(palette: Palette) -> list[dict[str, object]]:
     """Every colour role in each mode, in its group, with the contrast of each pair
     it is measured in (measures) as the palette rules measure it: a colour with
-    alpha is drawn over surface first, and a ratio is rounded down to two places."""
+    alpha is drawn over surface first, and a ratio is rounded down to two places.
+    A pair a rule holds carries its minimum and whether it passed, and a rule that
+    is only a warning says so; any other pair is its ratio alone."""
     found: list[dict[str, object]] = []
     for mode, colours in palette.items():
         surface = colours["surface"]
@@ -135,15 +143,13 @@ def swatches(palette: Palette) -> list[dict[str, object]]:
                         over(colours[of], surface), over(colours[on], surface)
                     )
                     shown = math.floor(ratio * 100) / 100
-                    pairs.append(
-                        {
-                            "role": of,
-                            "on": on,
-                            "ratio": shown,
-                            "minimum": minimum,
-                            "passed": shown >= minimum,
-                        }
-                    )
+                    pair: dict[str, object] = {"role": of, "on": on, "ratio": shown}
+                    if minimum is not None:
+                        pair["minimum"] = minimum
+                        pair["passed"] = shown >= minimum
+                        if (of, on) in WARNINGS:
+                            pair["warning"] = True
+                    pairs.append(pair)
                 found.append(
                     {
                         "mode": mode,
@@ -157,11 +163,25 @@ def swatches(palette: Palette) -> list[dict[str, object]]:
 
 
 def _ratio(pair: Mapping[str, object]) -> str:
-    """One measured pair as the sheet writes it: "4.32:1 on surface, needs 4.5:1",
-    or "ink 12.30:1 on it" for the nav highlight, whose ink is what it measures."""
+    """One measured pair as the sheet writes it: "4.32:1 on surface, needs 4.5:1"
+    where a rule holds it, "2.39:1 on page" where none does, or "ink 12.30:1 on
+    it" for the nav highlight, whose ink is what it measures."""
     on = "it" if pair["on"] == "nav-highlight" else str(pair["on"])
     lead = "ink " if pair["on"] == "nav-highlight" else ""
-    return f"{lead}{pair['ratio']:.2f}:1 on {on}, needs {pair['minimum']:g}:1"
+    words = f"{lead}{pair['ratio']:.2f}:1 on {on}"
+    if "minimum" not in pair:
+        return words
+    return f"{words}, needs {pair['minimum']:g}:1"
+
+
+def _mark(pair: Mapping[str, object]) -> str | None:
+    """The sheet's mark for a pair: pass, fail, warn for a warning rule's miss, or
+    none where no rule holds the pair."""
+    if "passed" not in pair:
+        return None
+    if pair["passed"]:
+        return "pass"
+    return "warn" if pair.get("warning") else "fail"
 
 
 def scene(
@@ -253,20 +273,24 @@ def _scene(
             ]
             pairs = cast(list[dict[str, object]], swatch["contrast"])
             for line, pair in enumerate(pairs):
-                mark_word = "pass" if pair["passed"] else "fail"
-                words = _ratio(pair)
+                mark_word = _mark(pair)
                 baseline = top + 30 + line * 15
-                parts += [
-                    text(x + 46, baseline, 11, muted, words),
-                    text(
-                        x + 254,
-                        baseline,
-                        11,
-                        ink if pair["passed"] else colours["worse"],
-                        mark_word,
-                        600,
-                    ),
-                ]
+                parts.append(text(x + 46, baseline, 11, muted, _ratio(pair)))
+                if mark_word is not None:
+                    parts.append(
+                        text(
+                            x + 254,
+                            baseline,
+                            11,
+                            {
+                                "pass": ink,
+                                "warn": colours["warning"],
+                                "fail": colours["worse"],
+                            }[mark_word],
+                            mark_word,
+                            600,
+                        )
+                    )
         rows = -(-len(members) // SWATCH_COLUMNS)
         y += rows * SWATCH_ROW + 24
 

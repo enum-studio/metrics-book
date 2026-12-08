@@ -428,10 +428,13 @@ def preview(
 ) -> None:
     """Write a page of every icon at its sizes, the logo and mark in each mode,
     the social image and a swatch sheet of every colour role in its group, and
-    open it. Text roles show their contrast on the grounds they sit on against
-    4.5:1, graphic roles on page and surface against 3:1, each with pass or
-    fail. With --png, write screenshots an agent can read. --json lists each
-    role's group, colour and measured pairs under `swatches`.
+    open it. A ratio carries a pass or fail mark only where a palette rule
+    holds it: text at 4.5:1 on the grounds it sits on, the comparison marks at
+    3:1 on surface, and input at 3:1 on surface, a warning marked warn. Every
+    other pair, such as a category, a sequential step or the accent, is its
+    ratio alone. With --png, write screenshots an agent can read. --json lists
+    each role's group, colour and measured pairs under `swatches`; a pair a rule
+    holds adds `minimum` and `passed`, and `warning` when the rule only warns.
 
     Components, such as buttons, tables and the sign-in page, are not drawn
     here: run mb kit preview --specimen --json on the dev stack to see them in

@@ -52,17 +52,54 @@ def test_a_ratio_is_shown_only_where_a_rule_holds_it() -> None:
         assert [(p["role"], p["on"]) for p in shown["nav-highlight"]["contrast"]] == [
             ("ink", "nav-highlight")
         ]
-        assert {p["minimum"] for p in shown["cat-1"]["contrast"]} == {3.0}
+        # Only the pairs palettes/rules.py holds carry a minimum and a mark: the
+        # comparison marks at 3:1 and input on surface as its warning. A
+        # category, a sequential step, the accent and input on page are bare
+        # ratios, so the sheet never says "fail" for a rule nothing enforces.
+        assert [
+            (p["on"], p["minimum"], p["passed"]) for p in shown["current"]["contrast"]
+        ] == [("surface", 3.0, True)]
+        on_surface, on_page = (
+            next(p for p in shown["input"]["contrast"] if p["on"] == ground)
+            for ground in ("surface", "page")
+        )
+        assert on_surface["minimum"] == 3.0 and on_surface["warning"] is True
+        assert set(on_page) == {"role", "on", "ratio"}
+        for role in ("accent", "cat-1", "cat-2", "seq-1", "seq-7"):
+            for pair in shown[role]["contrast"]:
+                assert set(pair) == {"role", "on", "ratio"}, (mode, role, pair)
         svg = drawn({}, mode)
         texts = [node.text for node in ET.fromstring(svg).iter(f"{SVG}text")]
         assert f"{ink['page']['ratio']:.2f}:1 on page, needs 4.5:1" in texts
-        failed = [
-            p for each in shown.values() for p in each["contrast"] if not p["passed"]
+        cat = shown["cat-1"]["contrast"][0]
+        assert f"{cat['ratio']:.2f}:1 on {cat['on']}" in texts
+        ruled = [
+            p for each in shown.values() for p in each["contrast"] if "passed" in p
         ]
-        assert texts.count("fail") == len(failed)
-        assert texts.count("pass") == sum(
-            len(each["contrast"]) for each in shown.values()
-        ) - len(failed)
+        missed = [p for p in ruled if not p["passed"]]
+        assert texts.count("fail") == sum(not p.get("warning") for p in missed)
+        assert texts.count("warn") == sum(bool(p.get("warning")) for p in missed)
+        assert texts.count("pass") == len(ruled) - len(missed)
+
+
+def test_a_missed_warning_rule_is_marked_warn_not_fail() -> None:
+    faint = {
+        mode: {**colours, "input": colours["surface"]}
+        for mode, colours in HARBOR.items()
+    }
+    found = swatches(faint)
+    pair = next(
+        p
+        for each in found
+        if each["mode"] == "light" and each["role"] == "input"
+        for p in each["contrast"]
+        if p["on"] == "surface"
+    )
+    assert pair["passed"] is False and pair["warning"] is True
+    files = effective({}, faint)
+    svg = scene({}, files, render_icons(files, faint), faint, "light")
+    texts = [node.text for node in ET.fromstring(svg).iter(f"{SVG}text")]
+    assert "warn" in texts and "fail" not in texts
 
 
 def test_components_have_left_the_brand_preview() -> None:
