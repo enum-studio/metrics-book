@@ -23,9 +23,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `kit.look.duplicate`, `kit.look.stale`), never a refusal, so a core
   upgrade that changes a token does not fail a project. The template lock
   strips it with the palette block.
-- **The font block** loads every pinned face the look names. A block that
-  loads only `brand.font`, as every block did before, is a warning
-  (`brand.font_block_faces`) until `mb fmt` rewrites it.
+- **The font block** loads every pinned face the look names and the
+  project's own font files. A block that differs from the one `mb fmt` writes
+  is a warning (`brand.font_block_faces`), never a failure, until `mb fmt`
+  rewrites it.
 - **Custom blocks** get the same tokens. `mb build` writes them into
   brand.json as `kit`, with the pinned font stylesheets, and the host writes
   them into each block's frame: the first mode on `:root`, what dark changes

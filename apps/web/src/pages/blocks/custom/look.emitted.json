@@ -141,6 +141,7 @@
     "--mb-focus-offset": ["2px"],
     "--mb-focus-width": ["2px"],
     "--mb-font": [
+      "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
