@@ -641,6 +641,21 @@ def test_a_stage_choice_reports_each_failure(text: str, reported: list[str]) -> 
     assert all(want in got for want, got in zip(reported, problems, strict=True))
 
 
+@pytest.mark.parametrize(
+    "stage",
+    ["tools_arm64", "chromium_archive_amd64", "report_browser_without"],
+)
+def test_every_stage_selector_of_the_runner_names_only_its_stages(
+    stage: str,
+) -> None:
+    # Without the stage, BuildKit reads the selector as a registry image.
+    text = read_dockerfile(ROOT / "stack/runner/Dockerfile")
+    assert text.count(f" AS {stage}\n") == 1
+    renamed = text.replace(f" AS {stage}\n", f" AS {stage}_renamed\n")
+    assert unpinned_base_images(text) == []
+    assert unpinned_base_images(renamed) != []
+
+
 def test_every_build_of_a_stage_choice_passes_an_allowed_value() -> None:
     found = {}
     for path in subprocess.check_output(

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
+from uuid import uuid4
 
 import pytest
 import testkit
@@ -19,6 +20,12 @@ NO_SYSTEM_PIP = (
     "assert not list("
     "Path('/usr/local/lib/python3.13/ensurepip/_bundled').glob('pip-*'))"
 )
+
+
+def container(stem: str = PREFIX) -> str:
+    # `docker run --rm` can return before the daemon has removed the
+    # container, so a reused name clashes with the next probe under load.
+    return f"{stem}-{uuid4().hex[:8]}"
 
 
 def docker(*args: str) -> subprocess.CompletedProcess[str]:
@@ -74,14 +81,14 @@ def build(project: Path, base: str, tag: str) -> subprocess.CompletedProcess[str
     )
 
 
-def run(image: str, program: str, uid: int = 1000, name: str = PREFIX) -> str:
+def run(image: str, program: str, uid: int = 1000, stem: str = PREFIX) -> str:
     return successful(
         "run",
         "--rm",
         "--init",
         "--pids-limit=64",
         "--name",
-        name,
+        container(stem),
         "--memory=512m",
         "--network=none",
         "--read-only",
@@ -282,7 +289,7 @@ def test_load_import_does_not_expose_packages_to_worker(
                 "run",
                 "--rm",
                 "--name",
-                PREFIX,
+                container(),
                 "--memory=512m",
                 "--network=none",
                 "--cap-drop=ALL",
@@ -333,7 +340,7 @@ def test_scanner_extracts_the_hashed_project_lock(
         "run",
         "--rm",
         "--name",
-        f"{PREFIX}-osv",
+        container(f"{PREFIX}-osv"),
         "--memory=512m",
         "--volume",
         f"{project}:/src:ro",
@@ -436,7 +443,7 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 "from pathlib import Path; "
                 "from metrics_book_runner.jobs.load import load_in_child; "
                 "load_in_child('probe', Path('/project'), Path('/tmp/report.json'))",
-                name=f"{PREFIX}-{architecture}",
+                stem=f"{PREFIX}-{architecture}",
             )
         finally:
             for tag in (image, core) if core != base else (image,):
