@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { readable } from "../../shell/text";
 import { pipelineAnchor, useFocusedPipelineAnchor } from "./anchors";
 import type { Sources } from "./queries";
@@ -92,13 +93,14 @@ function ResourceGroup({
               return (
                 <DataRow
                   key={table.id}
+                  linked
                   cells={[
                     <span className="grid min-w-0">
                       <Link
                         to="/catalog/lineage/$node"
                         params={{ node: table.id }}
                         title={table.name}
-                        className="link wrap-anywhere"
+                        className={`link wrap-anywhere ${LINK_CARD_TARGET}`}
                       >
                         {tableName}
                       </Link>

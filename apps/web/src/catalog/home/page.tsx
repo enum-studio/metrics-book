@@ -4,6 +4,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { Children, type ReactNode } from "react";
 import { ReaderCount } from "../../usage/reader-count";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { Breadcrumbs, catalogCrumb } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { sentence } from "../../shell/text";
@@ -27,6 +28,10 @@ export const findMetric = (tree: Tree, target: string) =>
 const areaOf = (domain: Domain) =>
   domain.key.slice("domain:".length) || "other";
 
+/** A reference row (a dataset, a term), drawn as a metric row is so the panels read alike. */
+const REFERENCE_ROW =
+  "-mx-2 flex min-h-8 items-center rounded px-2 py-1 pointer-coarse:min-h-(--tap)";
+
 export function MetricRow({ metric }: { metric: Metric }) {
   // Driver is the default tier, so only the two that change how a number is read get a label.
   const tier =
@@ -34,11 +39,14 @@ export function MetricRow({ metric }: { metric: Metric }) {
       ? metric.tier
       : undefined;
   return (
-    <li className="relative -mx-2 flex min-h-8 items-center justify-between gap-3 rounded px-2 py-1 hover:bg-sunken pointer-coarse:min-h-(--tap)">
+    <LinkCard
+      as="li"
+      className="-mx-2 flex min-h-8 items-center justify-between gap-3 rounded px-2 py-1 pointer-coarse:min-h-(--tap)"
+    >
       <Link
         to="/catalog/metrics/$dataset/$metric"
         params={{ dataset: metric.dataset, metric: metric.name }}
-        className="min-w-0 break-words text-ink after:absolute after:inset-0 hover:text-accent"
+        className={`min-w-0 break-words text-ink ${LINK_CARD_TARGET}`}
       >
         {metric.label ?? sentence(metric.name)}
       </Link>
@@ -50,7 +58,7 @@ export function MetricRow({ metric }: { metric: Metric }) {
         </span>
       )}
       <ReaderCount kind="metric" target={`${metric.dataset}.${metric.name}`} />
-    </li>
+    </LinkCard>
   );
 }
 
@@ -59,17 +67,22 @@ export function Panel({
   count,
   note,
   more,
+  linked = false,
   children,
 }: {
   title: ReactNode;
   count?: string;
   note?: string;
   more?: ReactNode;
+  /** The title is the panel's one `LINK_CARD_TARGET` link and opens the whole panel. */
+  linked?: boolean;
   children?: ReactNode;
 }) {
   const rows = Children.toArray(children);
   return (
-    <section className="panel flex min-w-0 flex-col">
+    <section
+      className={`panel flex min-w-0 flex-col${linked ? " link-card" : ""}`}
+    >
       <h3 className="flex items-baseline justify-between gap-3 text-body font-semibold tracking-tight">
         {title}
         {count !== undefined && (
@@ -158,18 +171,15 @@ function Overview({ tree }: { tree: Tree }) {
               count={counted(tree.datasets.length, "dataset")}
             >
               {tree.datasets.map((dataset) => (
-                <li
-                  key={dataset.id}
-                  className="border-b border-border py-1.5 last:border-b-0"
-                >
+                <LinkCard as="li" key={dataset.id} className={REFERENCE_ROW}>
                   <Link
                     to="/catalog/datasets/$name"
                     params={{ name: dataset.name }}
-                    className="row-link"
+                    className={`row-link ${LINK_CARD_TARGET}`}
                   >
                     {dataset.label ?? sentence(dataset.name)}
                   </Link>
-                </li>
+                </LinkCard>
               ))}
             </Panel>
           )}
@@ -194,24 +204,25 @@ function Overview({ tree }: { tree: Tree }) {
               }
             >
               {terms.slice(0, KEY_ROWS).map((term) => (
-                <li
-                  key={term.id}
-                  className="border-b border-border py-1.5 last:border-b-0"
-                >
+                <LinkCard as="li" key={term.id} className={REFERENCE_ROW}>
                   <Link
                     to="/catalog/terms/$name"
                     params={{ name: term.id }}
-                    className="row-link"
+                    className={`row-link ${LINK_CARD_TARGET}`}
                   >
                     {term.label ?? sentence(term.name)}
                   </Link>
-                </li>
+                </LinkCard>
               ))}
             </Panel>
           )}
           <Panel
+            linked
             title={
-              <Link to="/catalog/models" className="row-link">
+              <Link
+                to="/catalog/models"
+                className={`row-link ${LINK_CARD_TARGET}`}
+              >
                 dbt models
               </Link>
             }

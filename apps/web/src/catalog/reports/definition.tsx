@@ -15,6 +15,7 @@ import {
 } from "../../reports/data";
 import { ReportFrame } from "../../reports/report";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { Breadcrumbs, catalogCrumb, TechnicalName } from "../../shell/page";
 import {
   EmptyState,
@@ -145,12 +146,13 @@ function Reads({ report, tree }: { report: Report; tree: Tree | undefined }) {
             return (
               <DataRow
                 key={name}
+                linked
                 cells={[
                   <Link
                     key="metric"
                     to="/catalog/metrics/$dataset/$metric"
                     params={{ dataset, metric }}
-                    className="link"
+                    className={`link ${LINK_CARD_TARGET}`}
                     title={name}
                   >
                     {metricLabel(tree, name)}

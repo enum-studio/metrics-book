@@ -17,6 +17,7 @@ import {
   RefusalState,
 } from "../../shell/states";
 import { useShownTheme } from "../../shell/theme";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import type { ReportsState } from "../../url-state";
 import "./definition.css";
 
@@ -156,14 +157,14 @@ function Preview({ report }: { report: Report }) {
 
 function ReportCard({ report }: { report: Report }) {
   return (
-    <article className="report-card" data-report={report.path}>
+    <LinkCard as="article" className="report-card" data-report={report.path}>
       <Preview report={report} />
       <div className="report-card-body">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             to="/catalog/reports/$"
             params={{ _splat: report.path }}
-            className="report-card-link"
+            className={`report-card-link ${LINK_CARD_TARGET}`}
           >
             {report.label}
           </Link>
@@ -177,7 +178,7 @@ function ReportCard({ report }: { report: Report }) {
           <span>{report.owner}</span>
         </p>
       </div>
-    </article>
+    </LinkCard>
   );
 }
 

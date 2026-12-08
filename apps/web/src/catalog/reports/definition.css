@@ -53,20 +53,13 @@
   grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
 }
 
-/* A card: its preview, then its title, whose link covers the whole card. */
+/* A card: its preview, then its title, whose link opens the whole card (shell/link-card.css). */
 .report-card {
-  @apply relative flex min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-input;
+  @apply flex min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-input;
   box-shadow: var(--shadow-card);
 }
-.report-card:has(.report-card-link:focus-visible) {
-  @apply outline-2 outline-offset-2 outline-accent;
-}
 .report-card-link {
-  @apply font-semibold text-ink outline-none;
-}
-.report-card-link::after {
-  @apply absolute inset-0;
-  content: "";
+  @apply font-semibold text-ink;
 }
 .report-card-body {
   @apply grid min-w-0 content-start gap-1.5 px-3 pt-3 pb-3.5;
