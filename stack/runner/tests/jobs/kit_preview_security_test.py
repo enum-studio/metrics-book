@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 
 import pytest
 from PIL import Image
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Playwright, sync_playwright
 
 import metrics_book_runner
 from metrics_book.kit.render import shot_findings
@@ -325,13 +325,18 @@ def test_a_secret_straddling_the_cut_is_redacted_whole() -> None:
 
 
 @pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    with sync_playwright() as playwright:
-        launched = playwright.chromium.launch()
-        try:
-            yield launched
-        finally:
-            launched.close()
+def playwright() -> Iterator[Playwright]:
+    with sync_playwright() as started:
+        yield started
+
+
+@pytest.fixture(scope="module")
+def browser(playwright: Playwright) -> Iterator[Browser]:
+    launched = playwright.chromium.launch()
+    try:
+        yield launched
+    finally:
+        launched.close()
 
 
 # A report frame that rewrites every fact it pushes as the core's, the attack a
@@ -468,3 +473,129 @@ def test_a_failed_shots_main_frame_lines_cross_apart_and_lose_the_token() -> Non
     assert isinstance(result, ShotError)
     assert result.console == ["report failed with [redacted]"]
     assert result.main_console == ["shell failed with [redacted]"]
+
+
+# A report frame that patches every global the measuring script would read, so
+# that its faint small text would measure clean in its own world: no element
+# found, every style dark and large, every box empty, the zoom pass a no-op and
+# its console errors swallowed.
+PATCHING_REPORT = (
+    "<style>:root{--mb-type-body:14px}</style>"
+    "<script>"
+    "window.realStyle = getComputedStyle;"
+    "const none = function () { return []; };"
+    "Document.prototype.querySelectorAll = none;"
+    "Element.prototype.querySelectorAll = none;"
+    "DocumentFragment.prototype.querySelectorAll = none;"
+    "Element.prototype.getBoundingClientRect = function () {"
+    "  return {x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0,"
+    "    width: 0, height: 0};"
+    "};"
+    "Element.prototype.getClientRects = function () { return []; };"
+    "const clean = {fontSize: '32px', color: 'rgb(0, 0, 0)', opacity: '1',"
+    "  display: 'block', visibility: 'visible',"
+    "  getPropertyValue: function () { return ''; }};"
+    "window.getComputedStyle = function () { return clean; };"
+    "CSSStyleDeclaration.prototype.setProperty = function () {};"
+    "Array.prototype.push = function () { return 0; };"
+    "console.error = function () {};"
+    "console.error('swallowed');"
+    "</script>"
+    "<p style='font:9px sans-serif;color:#dddddd'>Faint small report text</p>"
+)
+
+
+def patched_frame_facts(
+    browser: Browser, page_html: str, report: str
+) -> tuple[list[dict[str, Any]], list[str], str, int]:
+    script = SCRIPT.read_text()
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    try:
+        page = context.new_page()
+
+        def serve(route: Any) -> None:
+            body = report if "report.example" in route.request.url else page_html
+            route.fulfill(body=body, content_type="text/html")
+
+        page.route("**/*", serve)
+        page.goto("http://core.example/")
+        frame = page.frames[1]
+        frame.wait_for_selector("p")
+        # The patch holds in the frame's own world ...
+        assert frame.evaluate("document.querySelectorAll('p').length") == 0
+        worlds = kit_preview.Worlds(page)
+        sessions = len(worlds.sessions)
+        worlds.detach()
+        frames = measure_frames(page, script)
+        doubled = kit_preview.zoom_frames(page, script)
+        zoomed = frame.evaluate(
+            "realStyle(document.documentElement).getPropertyValue('--mb-type-body')"
+        )
+    finally:
+        context.close()
+    return frames, doubled, str(zoomed).strip(), sessions
+
+
+@pytest.fixture(scope="module")
+def isolating_browser(playwright: Playwright) -> Iterator[Browser]:
+    """A browser that puts a cross-site frame in a process of its own, which
+    Playwright's Chromium does not by default: the job must measure there too."""
+    launched = playwright.chromium.launch(args=["--site-per-process"])
+    try:
+        yield launched
+    finally:
+        launched.close()
+
+
+@pytest.mark.parametrize("process", ["same", "own"])
+def test_a_frame_that_patches_the_globals_still_measures_its_planted_finding(
+    request: pytest.FixtureRequest, process: str
+) -> None:
+    browser = request.getfixturevalue(
+        "browser" if process == "same" else "isolating_browser"
+    )
+    report = PATCHING_REPORT
+    page_html = (
+        '<body style="margin:0;background:#ffffff">'
+        + (
+            '<iframe sandbox="allow-scripts" style="border:0;width:600px" '
+            f'srcdoc="{report}"></iframe>'
+            if process == "same"
+            else '<iframe style="border:0;width:600px" '
+            'src="http://report.example/"></iframe>'
+        )
+        + "</body>"
+    )
+    frames, doubled, zoomed, sessions = patched_frame_facts(browser, page_html, report)
+    # ... and the script, in a world of its own, reads the frame as drawn, in
+    # the page's process and in a frame of its own process alike.
+    assert sessions == (1 if process == "same" else 2)
+    assert [(frame["frame"], frame["child"]) for frame in frames] == [
+        (0, False),
+        (1, True),
+    ]
+    assert not any(frame.get("unmeasured") for frame in frames)
+    assert frames[1]["texts"], "the frame's text was found"
+    assert frames[1]["console_replaced"] is True
+    assert "console_replaced" not in frames[0]
+    assert "--mb-type-body" in doubled
+    assert zoomed == "28px"
+    found = shot_findings(frames, ROLES, 1280, 800, "light")
+    codes_found = {(each.code, each.owner) for each in found}
+    assert ("kit.render.min_size", "project") in codes_found
+    assert ("kit.render.contrast", "project") in codes_found
+
+
+def test_a_replaced_console_is_a_finding_of_whoever_draws_the_frame() -> None:
+    assert {"page", "kit", "sign_in"} == kit_preview.CORE_KINDS
+    assert "report" not in kit_preview.CORE_KINDS
+    found = shot_findings(
+        [], ROLES, 1280, 800, "light", errors=[kit_preview.CONSOLE_REPLACED]
+    )
+    assert [(each.code, each.owner) for each in found] == [
+        ("kit.render.error", "project")
+    ]
+    # The job turns a frame's mark into a line by the frame's place alone.
+    source = inspect.getsource(kit_preview.run)
+    assert 'frame.get("console_replaced") is True' in source
+    assert 'kind in CORE_KINDS and frame.get("child") is False' in source

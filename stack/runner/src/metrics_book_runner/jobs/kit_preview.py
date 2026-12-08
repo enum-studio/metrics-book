@@ -32,8 +32,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from playwright.sync_api import CDPSession, Page, sync_playwright
 from playwright.sync_api import Error as BrowserError
-from playwright.sync_api import Page, sync_playwright
 
 from metrics_book.brand.look import modes_of
 from metrics_book.kit.render import (
@@ -80,6 +80,9 @@ TARGET = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./\[\]-]{0,199}")
 PNG_NAME = re.compile(r"\d{3,4}x\d{3,4}-(light|dark)\.png")
 FINDINGS_MAX = 500
 SETTLE_MS = 250
+# Targets whose main frame the core draws; a report's host page carries the
+# report, so a report's every line is the project's.
+CORE_KINDS = frozenset({"page", "kit", "sign_in"})
 
 REFUSALS = frozenset(
     {
@@ -479,6 +482,10 @@ def run(context: JobContext) -> None:
                         _list(facts.get("main_console")),
                         kind,
                     )
+                    for frame in frames:
+                        if frame.get("console_replaced") is True:
+                            core = kind in CORE_KINDS and frame.get("child") is False
+                            (core_lines if core else lines).append(CONSOLE_REPLACED)
                     found = shot_findings(
                         frames,
                         palette[mode],
@@ -553,13 +560,14 @@ def run(context: JobContext) -> None:
 def console_owners(
     console: list[Any], main_console: list[Any], kind: str
 ) -> tuple[list[str], list[str]]:
-    """The project's console lines and the core's. Only a page's own main frame
-    is the core's, as the child proved it (report_previews.MainFrameConsole); a
-    report's host page carries the report, so all of a report's lines are the
-    project's, as is every line of a frame the project draws."""
+    """The project's console lines and the core's. Only the main frame of a page,
+    the kit specimen or the sign-in page is the core's, as the child proved it
+    (report_previews.MainFrameConsole); a report's host page carries the
+    report, so all of a report's lines are the project's, as is every line of a
+    frame the project draws."""
     lines = [line for line in console if isinstance(line, str)]
     main = [line for line in main_console if isinstance(line, str)]
-    return (lines, main) if kind == "page" else ([*lines, *main], [])
+    return (lines, main) if kind in CORE_KINDS else ([*lines, *main], [])
 
 
 def _frames(value: object) -> list[dict[str, Any]]:
@@ -577,39 +585,244 @@ def _list(value: object) -> list[Any]:
 # The render child: one browser for every shot of the target.
 
 
+# The measuring script's own world in a frame (CDP Page.createIsolatedWorld).
+# It shares the frame's DOM and none of its JavaScript, so a report or custom
+# block that patches querySelectorAll, getComputedStyle, getBoundingClientRect,
+# Array.prototype.push or CSSStyleDeclaration.setProperty in its own world
+# changes nothing the script reads or writes.
+WORLD = "mb_kit_measure"
+CONSOLE_REPLACED = (
+    "the frame replaced console.error, so its errors could not be read: "
+    "leave the console as the browser made it"
+)
+
+
+def expression(script: str) -> str:
+    """The measuring script as an expression: its arrow function, no `;`."""
+    return script.strip().removesuffix(";")
+
+
+class Worlds:
+    """Every frame of a page as the browser's frame trees list it, each with an
+    isolated world of the measuring script's; one CDP session per process.
+
+    A frame is found and placed by the browser alone, never by anything a frame
+    says. A frame no world could be made in, or one Playwright counts that no
+    tree lists, is unmeasured, and an unmeasured frame refuses the shot.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.sessions: list[CDPSession] = [page.context.new_cdp_session(page)]
+        for frame in page.frames[1:]:
+            # Only an out-of-process frame has a session of its own.
+            with suppress(BrowserError):
+                self.sessions.append(page.context.new_cdp_session(frame))
+        self.defaults: dict[str, int] = {}
+        for session in self.sessions:
+            session.on("Runtime.executionContextCreated", self.created)
+            session.send("Runtime.enable")
+        self.parents: dict[str, str | None] = {}
+        self.order: list[str] = []
+        for session in self.sessions:
+            nodes = [session.send("Page.getFrameTree")["frameTree"]]
+            while nodes:
+                node = nodes.pop(0)
+                frame = node["frame"]
+                if frame["id"] not in self.parents:
+                    self.order.append(frame["id"])
+                self.parents[frame["id"]] = (
+                    frame.get("parentId") or self.parents.get(frame["id"]) or None
+                )
+                nodes[:0] = node.get("childFrames", [])
+        main = self.sessions[0].send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+        self.order.remove(main)
+        self.order.insert(0, main)
+        self.worlds: dict[str, tuple[CDPSession, int]] = {}
+        for frame_id in self.order:
+            for session in self.sessions:
+                try:
+                    answer = session.send(
+                        "Page.createIsolatedWorld",
+                        {"frameId": frame_id, "worldName": WORLD},
+                    )
+                except BrowserError:
+                    continue
+                self.worlds[frame_id] = (session, int(answer["executionContextId"]))
+                break
+
+    def created(self, event: dict[str, Any]) -> None:
+        context = event.get("context") or {}
+        aux = context.get("auxData") or {}
+        if aux.get("isDefault") is True and isinstance(context.get("id"), int):
+            self.defaults[str(aux.get("frameId"))] = context["id"]
+
+    def missing(self) -> int:
+        """Frames Playwright counts that no frame tree listed."""
+        return max(0, len(self.page.frames) - len(self.order))
+
+    def run(self, frame_id: str, script: str, options: dict[str, Any]) -> Any:
+        if frame_id not in self.worlds:
+            raise BrowserError("no world in the frame")
+        session, context = self.worlds[frame_id]
+        return self.value(
+            session.send(
+                "Runtime.callFunctionOn",
+                {
+                    "functionDeclaration": "function (options) { return ("
+                    + expression(script)
+                    + ")(options); }",
+                    "executionContextId": context,
+                    "arguments": [{"value": options}],
+                    "returnByValue": True,
+                },
+            )
+        )
+
+    def ground(self, frame_id: str, script: str) -> Any:
+        """What is behind a frame's element, measured in its parent's world."""
+        parent = self.parents.get(frame_id)
+        if parent is None or parent not in self.worlds:
+            return None
+        session, context = self.worlds[parent]
+        owner = session.send("DOM.getFrameOwner", {"frameId": frame_id})
+        element = session.send(
+            "DOM.resolveNode",
+            {"backendNodeId": owner["backendNodeId"], "executionContextId": context},
+        )["object"]["objectId"]
+        return self.value(
+            session.send(
+                "Runtime.callFunctionOn",
+                {
+                    "functionDeclaration": "function (element) { return ("
+                    + expression(script)
+                    + ")({ op: 'ground', element }); }",
+                    "objectId": element,
+                    "arguments": [{"objectId": element}],
+                    "returnByValue": True,
+                },
+            )
+        )
+
+    def console_replaced(self, frame_id: str) -> bool:
+        """Whether the frame's own console.error is no longer the browser's.
+
+        Read through the inspector's view of the frame's global object: no
+        getter runs and nothing the page defines answers. The browser's
+        console.error is a data property, a native function named error, with
+        no source location; anything else is a replacement.
+        """
+        context = self.defaults.get(frame_id)
+        if context is None or frame_id not in self.worlds:
+            return True
+        session = self.worlds[frame_id][0]
+
+        def own(object_id: str, name: str) -> dict[str, Any] | None:
+            answer = session.send(
+                "Runtime.getProperties",
+                {"objectId": object_id, "ownProperties": True},
+            )
+            return next(
+                (each for each in answer["result"] if each.get("name") == name), None
+            )
+
+        try:
+            top = session.send(
+                "Runtime.evaluate", {"expression": "this", "contextId": context}
+            )["result"]
+            found = own(top["objectId"], "console")
+            console = (found or {}).get("value") or {}
+            if "objectId" not in console or console.get("subtype") == "proxy":
+                return True
+            found = own(console["objectId"], "error")
+            error = (found or {}).get("value") or {}
+            if (
+                error.get("type") != "function"
+                or error.get("description") != "function error() { [native code] }"
+            ):
+                return True
+            details = session.send(
+                "Runtime.getProperties",
+                {"objectId": error["objectId"], "ownProperties": True},
+            )
+        except (BrowserError, KeyError, TypeError):
+            return True
+        return any(
+            each.get("name") == "[[FunctionLocation]]"
+            for each in details.get("internalProperties", [])
+        )
+
+    @staticmethod
+    def value(answer: dict[str, Any]) -> Any:
+        if "exceptionDetails" in answer:
+            raise BrowserError("the measuring script failed")
+        return (answer.get("result") or {}).get("value")
+
+    def detach(self) -> None:
+        for session in self.sessions:
+            with suppress(BrowserError):
+                session.detach()
+
+
 def measure_frames(page: Page, script: str) -> list[dict[str, Any]]:
     """The script's facts from every frame, main first, each with what is
-    behind its frame element in the parent.
+    behind its frame element in the parent, measured in isolated worlds.
 
-    A frame's facts are built in that frame's own JavaScript world, which a
-    report or custom block controls (it can patch Array.prototype.push), so
-    nothing that decides a finding's owner is read from them: every frame but
-    the page's main one is the project's, and frame, child and unmeasured come
-    from this loop alone (metrics_book.kit.render, owner).
+    The script runs in a world of its own, but the DOM it reads is the frame's,
+    so nothing that decides a finding's owner is read from its facts: every
+    frame but the page's main one is the project's, and frame, child and
+    unmeasured come from this loop alone (metrics_book.kit.render, owner).
     """
+    worlds = Worlds(page)
     frames: list[dict[str, Any]] = []
-    for index, frame in enumerate(page.frames):
-        child = frame != page.main_frame
-        try:
-            facts = frame.evaluate(script, {"op": "measure"})
-            if isinstance(facts, dict):
-                facts = owned(facts, index, child=child)
-            if frame.parent_frame is not None:
-                element = frame.frame_element()
-                ground = frame.parent_frame.evaluate(
-                    script, {"op": "ground", "element": element}
-                )
-                if isinstance(ground, dict) and isinstance(ground.get("layers"), list):
-                    facts["ground_layers"] = ground["layers"]
-        except BrowserError:
-            facts = None
-        # A frame that could not be measured is a finding, never a gap.
-        frames.append(
-            facts
-            if isinstance(facts, dict)
-            else {"unmeasured": True, "frame": index, "child": child}
-        )
+    try:
+        for index, frame_id in enumerate(worlds.order):
+            child = index > 0
+            try:
+                facts = worlds.run(frame_id, script, {"op": "measure"})
+                if isinstance(facts, dict):
+                    facts = owned(facts, index, child=child)
+                    ground = worlds.ground(frame_id, script)
+                    if isinstance(ground, dict) and isinstance(
+                        ground.get("layers"), list
+                    ):
+                        facts["ground_layers"] = ground["layers"]
+                    if worlds.console_replaced(frame_id):
+                        facts["console_replaced"] = True
+            except (BrowserError, KeyError, TypeError, ValueError):
+                facts = None
+            # A frame that could not be measured is a finding, never a gap.
+            frames.append(
+                facts
+                if isinstance(facts, dict)
+                else {"unmeasured": True, "frame": index, "child": child}
+            )
+        frames += [
+            {"unmeasured": True, "frame": len(frames) + extra, "child": True}
+            for extra in range(worlds.missing())
+        ]
+    finally:
+        worlds.detach()
     return frames
+
+
+def zoom_frames(page: Page, script: str) -> list[str]:
+    """The zoom pass in every frame's isolated world: the tokens it doubled."""
+    worlds = Worlds(page)
+    doubled: set[str] = set()
+    try:
+        for frame_id in worlds.order:
+            try:
+                answer = worlds.run(frame_id, script, {"op": "zoom"})
+            except BrowserError:
+                continue
+            if isinstance(answer, dict):
+                doubled.update(
+                    name for name in answer.get("doubled", []) if isinstance(name, str)
+                )
+    finally:
+        worlds.detach()
+    return sorted(doubled)
 
 
 def owned(facts: dict[str, Any], index: int, *, child: bool) -> dict[str, Any]:
@@ -650,16 +863,8 @@ def shoot(
     def measure(page: Page) -> None:
         facts["frames"] = measure_frames(page, script)
         if size == (1280, 800):
-            doubled: set[str] = set()
-            for frame in page.frames:
-                try:
-                    answer = frame.evaluate(script, {"op": "zoom"})
-                except BrowserError:
-                    continue
-                if isinstance(answer, dict):
-                    doubled.update(answer.get("doubled", []))
+            facts["doubled"] = zoom_frames(page, script)
             settle(page)
-            facts["doubled"] = sorted(doubled)
             facts["zoomed"] = measure_frames(page, script)
 
     try:
