@@ -94,8 +94,11 @@ refused attempt changes nothing, so polling never lengthens a wait.
 - Per address and client network (an IPv4 address, an IPv6 /64), counted
   first. A success clears the address's count and its own network's, never a
   guesser's network, so a guesser cannot wait for the person to sign in and
-  start again. A refusal spends nothing: a slowed network spends none of the
-  address's count, and a held address none of a network's.
+  start again from the same network. A success from a browser without a
+  known device does clear the address's count, so after each one a guesser
+  on a fresh network gets five more. A refusal spends nothing: a slowed
+  network spends none of the address's count, and a held address none of a
+  network's.
 - Per known device of the address, from any network, in place of both.
 
 A known device is a browser that signed in with the address, or set its
@@ -104,10 +107,21 @@ password through a link, in the last 30 days. Both answers set a cookie,
 plain http, without Secure): HttpOnly, SameSite=Lax, `Path=/sign-in`, 30 days,
 renewed by each sign-in. Each entry is an issue time, a 16-byte random nonce
 and an HMAC-SHA256 of the address's SHA-256 digest, the time and the nonce,
-under a key derived from `AUTH_SECRET`. No entry names its address. A cookie
+under a key derived from `AUTH_SECRET` with HKDF-SHA256 and its own label, as
+the masking and model-test keys are. No entry names its address. A cookie
 holds at most five addresses, the newest kept; a longer one, a forged entry,
 an entry for another address, and one older than 30 days or more than five
-minutes ahead of the api's clock make no device known. The set-password form
+minutes ahead of the api's clock make no device known.
+
+A browser sends every cookie of the name it holds for the path, including
+one a site on a parent domain set, and may send that one first. The api
+reads every value of the name from the Cookie header, the first four, each
+of at most 512 characters (a longer one is skipped unread), and knows the
+device by a valid entry in any of them, so another cookie of the same name
+cannot hide it. The renewed cookie is built from well-formed, unexpired
+entries alone: a malformed, expired or over-long value is never signed again
+or carried forward. The cookie keeps `Path=/sign-in` rather than a
+`__Host-` name, which would need `Path=/`. The set-password form
 is not on the cookie's path, so on a shared browser setting a password keeps
 only that address's entry; the others come back at their people's next
 sign-in.
@@ -122,16 +136,38 @@ or stolen cookie lapses within the month.
 A stolen device cookie signs no one in and opens no session. It gives its
 holder the device's count at that one address on top of the address's: 5,
 then the backoff, from any number of networks, so at most twice the guesses
-of someone without it, and none at any other address. Its holder can slow
+of someone without it per stolen device, and none at any other address. A
+thief holding cookies from k of the person's devices gets k + 1 times the
+guesses. Its holder can slow
 that one device, never the person's other devices, and a new link gives the
 person a device the holder does not have. It works until it lapses or
 `AUTH_SECRET` changes.
 
 `rate_limit` is in the nightly backups, so no plugin key there holds an
 address, a digest anyone can compute or a client network: each is an
-HMAC-SHA256 under a second key derived from `AUTH_SECRET`, the api's
-existing secret for its cookies and tokens. Better Auth's own per-client keys
-still name the client address, as on every auth route, for at most a day.
+HMAC-SHA256 under a second key derived from `AUTH_SECRET` by HKDF with
+another label, the api's existing secret for its cookies and tokens. Better
+Auth's own per-client keys still name the client address, as on every auth
+route, for at most a day.
+
+Residuals, accepted:
+
+- Rotating `AUTH_SECRET` resets every count and makes every device cookie
+  unknown: guessers get five more at every address, and each person's
+  browsers are new until their next sign-in.
+- A browser that keeps no cookies, such as a private window, is never known.
+  While guessers hold the address, its person needs a new link for each
+  sign-in there, and the guessing goes on.
+- A hostile or compromised sibling subdomain can set cookies for the parent
+  domain. It can no longer hide the device behind a cookie of the same name,
+  but it can evict the api's cookie by flooding the browser's cookie jar, or
+  push other addresses' entries off a shared browser's cookie with
+  well-formed entries of its own, which name no address and so cannot be
+  told apart. The person then asks for a new link, as on a new device.
+- A backup holds `audit_event`, which names the address of each sign-in and
+  refusal, and Better Auth's per-client `rate_limit` rows, which name a
+  client address for up to a day. Their times can tie an IP address to an
+  email address.
 
 Existing sessions are untouched by any count. A new password is 12 to 128
 characters, typed twice, not the address, and not on a short built-in list of

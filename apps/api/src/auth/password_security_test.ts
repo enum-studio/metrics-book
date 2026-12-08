@@ -1,6 +1,7 @@
 import {
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
   randomInt,
   randomUUID,
@@ -22,12 +23,15 @@ import type { AssignmentRule } from "../access/project-access.js";
 import { createApp } from "../app.js";
 import { createGuardedFetch } from "../http/guarded-fetch.js";
 import { createLogger } from "../log.js";
+import { maskingKey } from "../services/masking.js";
+import { modelTestIdKey } from "../services/model-tests.js";
 import { createAuth } from "./auth.js";
 import { clientMetadataFetch } from "./oauth.js";
 import {
   EMAIL_FREE_ATTEMPTS,
   LINK_UNUSABLE,
   newLinkToken,
+  passwordKey,
   passwordProblem,
   WRONG_PASSWORD,
 } from "./password.js";
@@ -217,10 +221,10 @@ function digestOf(email: string): string {
 }
 
 /** A key derived from the auth secret for one use, as auth/password.ts derives it. */
-function derivedKey(use: string): Buffer {
-  return createHmac("sha256", SECRET)
-    .update(`metrics-book password ${use} v1`)
-    .digest();
+function derivedKey(use: string, secret = SECRET): Buffer {
+  return Buffer.from(
+    hkdfSync("sha256", secret, "", `metrics-book password ${use}`, 32),
+  );
 }
 
 /** A rate-limit key: an HMAC under the auth secret, never an address or a network. */
@@ -252,10 +256,7 @@ function deviceEntry(
   secret = SECRET,
 ): string {
   const nonce = randomBytes(16).toString("base64url");
-  const key = createHmac("sha256", secret)
-    .update("metrics-book password device cookie v1")
-    .digest();
-  const mac = createHmac("sha256", key)
+  const mac = createHmac("sha256", derivedKey("device cookie", secret))
     .update(JSON.stringify([digestOf(email), String(issued), nonce]))
     .digest("base64url");
   const entry = `${String(issued)}.${nonce}.${mac}`;
@@ -757,6 +758,36 @@ describe("the rate limits", () => {
       (await signIn(email, password, { cookie: `${DEVICE_COOKIE}=${fresh}` }))
         .status,
     ).toBe(303);
+  });
+
+  it("know the person's device behind other cookies of the same name, and carry none of them forward", async () => {
+    const { email, password } = await withPassword();
+    const known = deviceOf(await signIn(email, password)) ?? "";
+    expect(known).not.toBe("");
+    await hold(email);
+    // A sibling site can set a cookie of the same name for the parent domain,
+    // which the browser sends first: the person's own still counts.
+    const tossed = `${DEVICE_COOKIE}=tossed`;
+    const long = `${DEVICE_COOKIE}=${deviceEntry(email)}${"~x".repeat(400)}`;
+    const behind = await signIn(email, password, {
+      cookie: `${tossed}; ${long}; ${known}`,
+    });
+    expect(behind.status).toBe(303);
+    // The renewed cookie holds the address's new entry alone: neither the
+    // tossed value nor the over-long one is signed again or kept.
+    const renewed = (deviceOf(behind) ?? "").slice(DEVICE_COOKIE.length + 1);
+    expect(renewed).toMatch(/^\d{13}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
+    expect(renewed).not.toContain("tossed");
+    expect(renewed).not.toContain(known.slice(DEVICE_COOKIE.length + 1));
+    // Reading is bounded: past four values of the name, the rest are not
+    // read, and the address is still held for a client without its device.
+    expect(
+      (
+        await signIn(email, password, {
+          cookie: `${[1, 2, 3, 4].map(() => tossed).join("; ")}; ${known}`,
+        })
+      ).status,
+    ).toBe(429);
   });
 
   it("slow a known device after five failures from any network, so a stolen cookie cannot guess freely", async () => {
@@ -1373,4 +1404,23 @@ it("refuses the password rules in the page's words", () => {
   expect(
     passwordProblem("acme-river-lamp-73", "acme-river-lamp-73", email),
   ).toBeNull();
+});
+
+it("derives each password key from the auth secret apart, as the api's other keys are", () => {
+  const rate = passwordKey(SECRET, "rate limit");
+  const device = passwordKey(SECRET, "device cookie");
+  expect(rate).toEqual(derivedKey("rate limit"));
+  expect(device).toEqual(derivedKey("device cookie"));
+  const keys = [
+    rate,
+    device,
+    passwordKey(
+      "another-secret-of-the-same-length-as-this-api-has",
+      "rate limit",
+    ),
+    maskingKey(SECRET),
+    Buffer.from(modelTestIdKey(SECRET)),
+  ].map((key) => key.toString("hex"));
+  for (const key of keys) expect(key).toMatch(/^[0-9a-f]{64}$/);
+  expect(new Set(keys).size).toBe(keys.length);
 });
