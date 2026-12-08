@@ -15,7 +15,14 @@ export function MarkdownContent<T extends { to?: string }>({
   lookup,
   label,
   internalLink,
+  names = false,
 }: {
+  /**
+   * A bare snake_case name that `lookup` knows, such as total_net_sales,
+   * reads as its label and links like [[total_net_sales]]. Off by default,
+   * since in other text a word with an underscore may be meant literally.
+   */
+  names?: boolean;
   internalLink?: (
     reference: T | undefined,
     href: string,
@@ -79,13 +86,15 @@ export function MarkdownContent<T extends { to?: string }>({
         const result: Node[] = [];
         let start = 0;
         for (const match of child.value.matchAll(
-          /\[\[([a-z][a-z0-9_]*)\]\]/gi,
+          names
+            ? /\[\[([a-z][a-z0-9_]*)\]\]|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/gi
+            : /\[\[([a-z][a-z0-9_]*)\]\]/gi,
         )) {
           result.push({
             type: "text",
             value: child.value.slice(start, match.index),
           });
-          const key = match[1];
+          const key = match[1] ?? match[2];
           result.push(
             key && lookup(key)
               ? link(key, [{ type: "text", value: label?.(key) ?? key }])
