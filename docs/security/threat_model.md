@@ -2528,6 +2528,12 @@ into `/run/anfra_credentials/data_sources.yml`, mode 0600, on a 1 MiB tmpfs
 owned by uid 1000 with mode 0700 that only anfra mounts.
 The rendered file holds only the selected reader credential, never another
 process variable such as PGPASSWORD or a warehouse owner's credential.
+From anfra 0.25.0 the file is a template: anfra replaces `${NAME}` in any value
+with its own environment variable, or one from `.env` at the repo's root, and
+turns `$${` into `${`. The renderer refuses a credential holding `${`
+(`value=environment_reference`), the template grammar admits no brace, and the
+anfra image's `.dockerignore` keeps every `.env` out of `/repo`, so no rendered
+value can name another variable.
 Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
 WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
 Any read of this file is a read of the reader's credential.

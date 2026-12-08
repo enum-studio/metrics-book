@@ -448,7 +448,7 @@ class Warehouse(Protocol):
 - **`prepare_serving` runs in `serve_init`**, a one-shot container from the
   runner image that compose runs to completion before `anfra` starts
   (`depends_on` with `service_completed_successfully`). anfra's own image
-  (`ghcr.io/holistics/anfra:0.24.0`) is used unchanged; the project image
+  (`ghcr.io/holistics/anfra:0.25.0`) is used unchanged; the project image
   wraps it with its secrets and credential-rendering entrypoints.
 - **v1 ships `duckdb` and `postgres`.** Postgres is already in the stack, so
   the end-to-end test runs the template on both, every time; the `postgres`

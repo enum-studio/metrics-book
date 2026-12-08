@@ -12,9 +12,9 @@ allowBuilds:
   # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
   lefthook: false
 
-# The anfra SDK moves with the anfra image pin (docs/decisions/anfra.md), so a
-# pin bump on release day takes this exact version, integrity in the lock.
-# Drop the line once it is older than the release-age window.
+# Branch only: SDK 0.25.0 is younger than the one-day release age, so pnpm
+# refuses the lock until 2026-12-09T05:19Z. Remove this before merging
+# (docs/decisions/dependencies.md: no override of the default on main).
 minimumReleaseAgeExclude:
   - "@holistics/anfra-sdk@0.25.0"
 

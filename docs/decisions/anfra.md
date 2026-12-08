@@ -1053,9 +1053,13 @@ failed with "no data source manifest". So the file must stay in place while
 anfra runs, and a tmpfs volume that empties when `serve_init` exits breaks
 every query after start, not only the start.
 
-**Settings from the environment.** anfra does not expand variables in the
-file: with `password: ${PROBE_PG_PASSWORD}` the login failed, though the
-variable was set, and postgres refused the literal text as a password (`expands_no_variables`). But a `postgresql` source with no `password` logged in with
+**Settings from the environment.** Up to 0.24.0 anfra did not expand
+variables in the file: with `password: ${PROBE_PG_PASSWORD}` the login failed,
+though the variable was set, and postgres refused the literal text as a
+password. From 0.25.0 it does: the same reference logs in
+(`expands_variables`), and anfra reads any `${VAR}` in any value from its own
+environment, or from `.env` at the repo's root
+([upstream design](https://github.com/holistics/anfra/blob/v0.25.0/docs/designs/data-sources-env.md)). But a `postgresql` source with no `password` logged in with
 `PGPASSWORD` from anfra's environment. Other libpq variables were not tried.
 The worker and serve_init write the data-source manifest in the protected
 config volume; the project's anfra image contains only a link to it. On DuckDB
@@ -1071,8 +1075,10 @@ with every digit and dates as `"2024-10-01"`, and its `arrow_type` carries
 ## Render the reader credential on anfra's private tmpfs
 
 Martin approved this one exception to rule 12 on 4 November 2026.
-anfra reads connection values from `data_sources.yml` without expanding
-variables. The reader JSON or private key therefore has to be in that file.
+Up to 0.24.0 anfra read connection values from `data_sources.yml` without
+expanding variables, so the reader JSON or private key had to be in that file.
+0.25.0 expands `${VAR}`, so the renderer can give way to references; until
+that change lands, it still renders the value.
 The shared config volume holds a template, key and environment name, and a
 symlink to `/run/anfra_credentials/data_sources.yml`, never the credential value.
 anfra's entrypoint renders that file atomically with mode 0600 on its private
@@ -1081,6 +1087,10 @@ Image builds package the same template, marker and link under `/repo/.anfra`.
 The renderer uses that marker when the shared marker is absent.
 Without either marker, it scrubs credential controls and executes the command.
 This exception ends when anfra expands environment variables for these keys.
+anfra 0.25.0 does (8 December 2026), so the exception now ends with the change
+that writes `${WAREHOUSE_<NAME>_READER_...}` references instead of rendering
+the value. Until then the renderer refuses a credential holding `${`, which
+0.25.0 would otherwise read as a reference.
 Recheck the sidecar override grammar and default-credential names on every anfra pin bump.
 An offline validate and query compile do not prove a real warehouse login.
 

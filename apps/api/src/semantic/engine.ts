@@ -991,9 +991,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
     async show(target) {
       // anfra 0.24.0 shows datasets only ("is a model, not a dataset").
       if (target.model !== undefined) {
-        throw new Error(
-          "anfra 0.24.0 shows a dataset or the repo, not a model",
-        );
+        throw new Error("anfra shows a dataset or the repo, not a model");
       }
       const body = target.dataset === undefined ? {} : { fqn: target.dataset };
       const sender = scopedSender(target.signal);

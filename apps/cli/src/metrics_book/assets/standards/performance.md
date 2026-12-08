@@ -317,5 +317,6 @@ Only after the four layers above are done:
    (`docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers"). A
    publish or rollback changes the run, so it empties the cache. Every read
    still asks Cerbos and writes its audit row.
-3. **anfra's own query cache stays off** on 0.25.0: a hit downloads DuckDB
-   extensions, which the stack's network refuses.
+3. **anfra's own query cache stays off**: on 0.24.0 a hit downloaded DuckDB
+   extensions, which the stack's network refuses, and 0.25.0 changes no cache
+   code.

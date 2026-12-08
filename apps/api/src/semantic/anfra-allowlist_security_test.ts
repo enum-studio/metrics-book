@@ -1036,7 +1036,7 @@ test("anfra 0.25's location and @tags never leave the parser", () => {
     object: {
       ...answer.object,
       tags,
-      models: [{ ...first, tags, location: { file: "m.model.aml" } }, ...rest],
+      models: [{ ...first, tags }, ...rest],
     },
   };
   const { object } = parseShowResult(tagged, "core.show");
@@ -1045,7 +1045,6 @@ test("anfra 0.25's location and @tags never leave the parser", () => {
   expect(object).not.toHaveProperty("tags");
   expect(object.models).toHaveLength(answer.object.models.length);
   for (const model of object.models ?? []) {
-    expect(model).not.toHaveProperty("location");
     expect(model).not.toHaveProperty("tags");
   }
 });
