@@ -130,19 +130,75 @@ const BUTTON_KINDS = [
   ["destructive", "Remove filter"],
 ] as const;
 const stateLabelStyle: CSSProperties = { minWidth: "4.5rem" };
+const changeLabelStyle: CSSProperties = { minWidth: "7.5rem" };
+
+/**
+ * The change in both of the look's styles (K8), each on a labelled row of
+ * better, worse and unchanged, the look's own style named.
+ */
+const OUTCOMES = [
+  ["better", "↑ +4.2%"],
+  ["worse", "↓ −1.8%"],
+  [undefined, "→ 0.0%"],
+] as const;
+
+function Changes({ look }: { look: "pill" | "inline" }) {
+  return (
+    <div style={stackStyle}>
+      {(["pill", "inline"] as const).map((style) => (
+        <div key={style} style={rowStyle}>
+          <span className="mb-type-meta" style={changeLabelStyle}>
+            {style === "pill" ? "Pill" : "Inline"}
+            {style === look ? ", this look" : ""}
+          </span>
+          {OUTCOMES.map(([outcome, text]) => (
+            <span
+              key={text}
+              className={style === "pill" ? "mb-change pill" : "mb-change"}
+              data-outcome={outcome}
+            >
+              {text}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Each line named at its right end, the chart standard's direct labels: the
+ * plot leaves a column for them, and each sits at its line's last value.
+ */
+const TREND_LINES = [
+  ["This year", 36],
+  ["Plan", 68],
+  ["Last year", 100],
+] as const;
+const trendHeight = "var(--mb-space-8) * 5";
+const labelColumn = "5.5rem";
+const lineLabelStyle: CSSProperties = {
+  position: "absolute",
+  right: 0,
+  width: `calc(${labelColumn} - var(--mb-space-2))`,
+  transform: "translateY(-50%)",
+  whiteSpace: "nowrap",
+};
 
 function Trend() {
   return (
     <figure
       className="mb-trend"
       data-mb-chart=""
-      aria-label="Net sales by week, this year against last year"
+      aria-label="Net sales by week, this year against plan and last year"
+      style={{ position: "relative" }}
     >
       <svg
+        style={{ width: `calc(100% - ${labelColumn})` }}
         viewBox="0 0 640 160"
         preserveAspectRatio="none"
         role="img"
-        aria-label="Net sales by week, this year against last year"
+        aria-label="Net sales by week, this year against plan and last year"
       >
         <line className="gridline" x1="0" y1="40" x2="640" y2="40" />
         <line className="gridline" x1="0" y1="80" x2="640" y2="80" />
@@ -150,16 +206,31 @@ function Trend() {
         <line className="mb-trend-baseline" x1="0" y1="159" x2="640" y2="159" />
         <path
           className="area"
-          d="M0 112 L160 96 L320 88 L480 64 L640 44 L640 160 L0 160 Z"
+          d="M0 112 L160 96 L320 88 L480 64 L640 36 L640 160 L0 160 Z"
         />
         <path
           className="previous"
-          d="M0 120 L160 112 L320 104 L480 96 L640 84"
+          d="M0 120 L160 116 L320 108 L480 104 L640 100"
         />
         <path className="plan" d="M0 116 L160 104 L320 92 L480 80 L640 68" />
-        <path className="current" d="M0 112 L160 96 L320 88 L480 64 L640 44" />
+        <path className="current" d="M0 112 L160 96 L320 88 L480 64 L640 36" />
       </svg>
-      <div className="mb-trend-axis">
+      {TREND_LINES.map(([name, end]) => (
+        <span
+          key={name}
+          className="mb-type-meta"
+          style={{
+            ...lineLabelStyle,
+            top: `calc(${trendHeight} * ${String(end / 160)})`,
+          }}
+        >
+          {name}
+        </span>
+      ))}
+      <div
+        className="mb-trend-axis"
+        style={{ width: `calc(100% - ${labelColumn})` }}
+      >
         <span>Jan</span>
         <span>Apr</span>
         <span>Jul</span>
@@ -176,6 +247,8 @@ function Trend() {
 export function KitSpecimen({ brand }: { brand: Brand }) {
   const { components } = brand;
   const segmented = components.segmented.style;
+  const tileChange =
+    components.kpi_tiles.change === "pill" ? "mb-change pill" : "mb-change";
   return (
     <main
       className="mb-pane"
@@ -202,34 +275,26 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
           <div className="mb-kpi">
             <p className="mb-kpi-label">Net sales</p>
             <p className="mb-kpi-value">DKK 1,204,330</p>
-            <p className="mb-change" data-outcome="better">
+            <p className={tileChange} data-outcome="better">
               ↑ +4.2%
             </p>
           </div>
           <div className="mb-kpi">
             <p className="mb-kpi-label">Orders</p>
             <p className="mb-kpi-value">18,240</p>
-            <p className="mb-change" data-outcome="worse">
+            <p className={tileChange} data-outcome="worse">
               ↓ −1.8%
             </p>
           </div>
           <div className="mb-kpi">
             <p className="mb-kpi-label">Average order</p>
             <p className="mb-kpi-value">DKK 66</p>
-            <p className="mb-change">→ 0.0%</p>
+            <p className={tileChange}>→ 0.0%</p>
           </div>
         </div>
         <div style={gridStyle}>
           <Specimen name="Change">
-            <div style={rowStyle}>
-              <span className="mb-change" data-outcome="better">
-                ↑ +4.2%
-              </span>
-              <span className="mb-change" data-outcome="worse">
-                ↓ −1.8%
-              </span>
-              <span className="mb-change">→ 0.0%</span>
-            </div>
+            <Changes look={components.kpi_tiles.change} />
           </Specimen>
           <Specimen name="Trend">
             <Trend />

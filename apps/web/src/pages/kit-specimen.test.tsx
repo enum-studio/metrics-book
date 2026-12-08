@@ -105,3 +105,30 @@ it("leaves an escaped colon inside a class name alone", () => {
     }).not.toThrow();
   }
 });
+
+it("shows the change in both styles and names each trend line at its end", () => {
+  const host = drawn();
+  const pills = host.querySelectorAll(".mb-change.pill");
+  const rows = [...host.querySelectorAll("h3")]
+    .find((heading) => heading.textContent === "Change")
+    ?.parentElement?.querySelectorAll(":scope > div > div");
+  expect(rows).toHaveLength(2);
+  const labels = [...(rows ?? [])].map(
+    (row) => row.querySelector(".mb-type-meta")?.textContent,
+  );
+  // The default look draws the tiles' change as a pill.
+  expect(labels).toEqual(["Pill, this look", "Inline"]);
+  for (const row of rows ?? [])
+    expect(
+      [...row.querySelectorAll(".mb-change")].map(
+        (change) => change.getAttribute("data-outcome") ?? "unchanged",
+      ),
+    ).toEqual(["better", "worse", "unchanged"]);
+  expect(pills.length).toBeGreaterThanOrEqual(3);
+  const figure = host.querySelector(".mb-trend");
+  expect(
+    [...(figure?.querySelectorAll(":scope > span") ?? [])].map(
+      (label) => label.textContent,
+    ),
+  ).toEqual(["This year", "Plan", "Last year"]);
+});
