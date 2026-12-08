@@ -16,6 +16,7 @@ The warehouse then serves the marts dbt skipped as the served generation has
 them (apps/docs guides/operating.md, Build only what changed).
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -27,7 +28,10 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book.dbt_profile import write_profile
-from metrics_book.output.codes import TRANSFORM_SELECTOR_INVALID
+from metrics_book.output.codes import (
+    PARTIAL_BUILD_SYNCED_MART_SKIPPED,
+    TRANSFORM_SELECTOR_INVALID,
+)
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import (
@@ -43,7 +47,7 @@ from metrics_book_runner.artifacts import (
 from metrics_book_runner.catalog.graph import dbt_model_id
 from metrics_book_runner.context import JobContext, StepFailed
 from metrics_book_runner.identity import share_directory
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
 
 DBT = Path(sys.executable).with_name("dbt")
 # mb check builds dbt_project_evaluator on its own to lint the project; a run
@@ -82,6 +86,19 @@ SELECTION_ARGUMENTS = ("select", "exclude")
 SELECTOR = re.compile(r"[A-Za-z0-9_.:+@*?,/\[\]-]+(?: [A-Za-z0-9_.:+@*?,/\[\]-]+)*")
 SELECTOR_LIMIT = 1024
 STATE_METHOD = "state:"
+# What decides a node's config besides its own files, such as vars, which
+# dbt's state comparison does not see.
+PROJECT_FILES = ("dbt_project.yml", "packages.yml", "dependencies.yml")
+
+
+def project_digest(context: JobContext) -> str:
+    """A digest of the project files a state baseline must share."""
+    digest = hashlib.sha256()
+    for name in PROJECT_FILES:
+        path = context.project.root / "transform" / name
+        digest.update(f"{name}\0".encode())
+        digest.update(path.read_bytes() if path.is_file() else b"\0absent")
+    return digest.hexdigest()
 
 
 def selection(arguments: Mapping[str, object]) -> dict[str, str]:
@@ -128,7 +145,7 @@ def plan_selection(
     flags: list[str] = []
     record: dict[str, object] = {}
     uses_state = any(STATE_METHOD in value for value in chosen.values())
-    baseline = state_baseline(context) if uses_state else None
+    baseline = state_baseline(context, project_digest(context)) if uses_state else None
     fallback = "no_state_baseline"
     manifest = None
     if baseline is not None:
@@ -207,11 +224,13 @@ def run(context: JobContext) -> None:
         context.warehouse.refuse_unsafe_build_file()
         # The generation this build's skipped marts come from.
         carried_from = context.warehouse.current_run() if chosen else None
+        built: dict[str, object] = {"project_digest": project_digest(context)}
+        if chosen:
+            built["selection"] = selected
         try:
             context.run_step(BUILD_STEP, "dbt_build", argv, environment)
         except StepFailed:
-            if chosen:
-                record_selection(context, selected)
+            record_build(context, built)
             # dbt writes no results when it stops before running a node, as
             # on a parse error.
             if (run_dir / "target" / "run_results.json").exists():
@@ -229,8 +248,7 @@ def run(context: JobContext) -> None:
                         "failed build artifact refused: %s", type(error).__name__
                     )
             raise
-        if chosen:
-            record_selection(context, selected)
+        record_build(context, built)
         record_models(context, run_dir)
         record_tests(context, run_dir)
         if chosen:
@@ -240,14 +258,15 @@ def run(context: JobContext) -> None:
         )
 
 
-def record_selection(context: JobContext, selected: Mapping[str, object]) -> None:
-    """Adds what the build selected to its step, which state_baseline reads."""
-    context._confirm_locks("record selection")
+def record_build(context: JobContext, detail: Mapping[str, object]) -> None:
+    """Adds what the build read and selected to its step, which
+    artifacts.state_baseline reads."""
+    context._confirm_locks("record build")
     context.connection.execute(
-        "update run_step set detail = detail || jsonb_build_object('selection', "
-        "%s::jsonb) where id = (select id from run_step where run_id = %s "
-        "and kind = 'dbt_build' and name = %s order by id desc limit 1)",
-        (json.dumps(dict(selected)), context.run_id, BUILD_STEP),
+        "update run_step set detail = detail || %s::jsonb where id = (select id "
+        "from run_step where run_id = %s and kind = 'dbt_build' and name = %s "
+        "order by id desc limit 1)",
+        (json.dumps(dict(detail)), context.run_id, BUILD_STEP),
     )
 
 
@@ -265,6 +284,26 @@ def carry_unbuilt_marts(context: JobContext, run_dir: Path) -> None:
     )
     manifest = read_json(run_dir / "target" / "manifest.json")
     validate_manifest(manifest)
+    # A sync reads its mart's own build results and key tests, so a mart a
+    # sync reads is built in every run that publishes it.
+    synced = sorted(
+        {sync.model for sync in context.project.syncs}
+        & manifest_mart_nodes(manifest).keys() - built
+    )
+    if synced:
+        raise RefusalError(
+            [
+                Refusal(
+                    PARTIAL_BUILD_SYNCED_MART_SKIPPED,
+                    "args.select",
+                    " ".join(synced)[:256],
+                    "A sync reads this mart's own build and tests, so every run "
+                    "that publishes it builds it.",
+                    "Select the synced marts too, or leave them out of exclude.",
+                )
+            ],
+            f"{PARTIAL_BUILD_SYNCED_MART_SKIPPED}: {', '.join(synced)}",
+        )
     context.warehouse.carry_marts(context.run_id, manifest, built)
 
 

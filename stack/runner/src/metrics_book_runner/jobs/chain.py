@@ -43,7 +43,9 @@ def run(context: JobContext) -> None:
             f"chain_argument_unknown: args.{unknown[0]}",
             exit_code=2,
         )
-    transform.selection(arguments)
+    if transform.selection(arguments):
+        # Before load spends anything.
+        context.warehouse.refuse_partial_build()
     catalog_ran = False
     try:
         for name in JOBS:

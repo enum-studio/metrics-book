@@ -1,7 +1,10 @@
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -9,6 +12,7 @@ from jobs_support import Runs, served_net_sales, served_run, set_net_sales, step
 from testkit.postgres import PASSWORDS
 
 from metrics_book.output.refusal import RefusalError
+from metrics_book.project.syncs import SyncDefinition
 from metrics_book_runner.context import JobContext, StepFailed, StepResult
 from metrics_book_runner.jobs import publish, quality_score, transform
 from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
@@ -261,6 +265,27 @@ def test_a_partial_build_serves_the_marts_it_skipped_as_they_were_served(
     }
     assert ran[STG_ORDERS] == ("success", None)
     assert ran[FCT_ORDERS] == ("success", before)
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_partial_build_that_skips_a_synced_mart_is_refused(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    before = served_run(warehouse)
+    context = runs.start("chain")
+    context.args = {"exclude": "fct_orders"}
+    # A sync reads only its mart's model id and the step environment's names.
+    synced = cast(
+        SyncDefinition,
+        SimpleNamespace(model=FCT_ORDERS, destination=SimpleNamespace(secret_names=())),
+    )
+    context.project = replace(context.project, syncs=(synced,))
+    with pytest.raises(RefusalError) as refused:
+        transform.run(context)
+    assert refused.value.refusals[0].code == "partial_build_synced_mart_skipped"
+    assert refused.value.refusals[0].value == FCT_ORDERS
+    assert served_run(warehouse) == before
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

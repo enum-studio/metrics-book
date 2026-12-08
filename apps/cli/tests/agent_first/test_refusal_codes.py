@@ -75,6 +75,7 @@ def test_runner_refusal_codes_are_registered() -> None:
         "transform_selector_invalid",
         "partial_build_unsupported",
         "partial_build_mart_unserved",
+        "partial_build_synced_mart_skipped",
     } <= set(codes.ALL)
 
 

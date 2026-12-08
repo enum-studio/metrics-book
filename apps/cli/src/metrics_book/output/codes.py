@@ -326,6 +326,7 @@ SYNC_WAREHOUSE_UNSUPPORTED: Final = "sync_warehouse_unsupported"
 # A chain or transform that builds part of the dbt project.
 CHAIN_ARGUMENT_UNKNOWN: Final = "chain_argument_unknown"
 PARTIAL_BUILD_MART_UNSERVED: Final = "partial_build_mart_unserved"
+PARTIAL_BUILD_SYNCED_MART_SKIPPED: Final = "partial_build_synced_mart_skipped"
 PARTIAL_BUILD_UNSUPPORTED: Final = "partial_build_unsupported"
 TRANSFORM_SELECTOR_INVALID: Final = "transform_selector_invalid"
 

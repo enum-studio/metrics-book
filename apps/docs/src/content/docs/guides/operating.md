@@ -74,9 +74,22 @@ mbr run chain --args '{"exclude": "fct_events"}'
 | `stg_orders+,+fct_orders` | the models between `stg_orders` and `fct_orders` |
 | `tag:nightly`, `path:models/marts` | models with a tag, or under a folder |
 
-`state:modified+` compares against the manifest of the last published run that built the whole project, or that itself built `state:modified+` with no `exclude`; any other selection leaves models built from older code, so it never becomes the baseline. With no such run, the chain builds everything the rest of its selection allows and the build step records `fallback: no_state_baseline`. Each build step records its selection under `detail.selection`, which `mb ops run RUN_ID --json` shows.
+`state:modified+` compares against the manifest of the run that is served now, and only when three things hold:
 
-A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that has never been served cannot be skipped: the chain refuses with `partial_build_mart_unserved` and names it. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before dbt starts. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
+- That run built the whole project, or built `state:modified+` with no `exclude` against such a baseline. Any other selection leaves marts built from older code.
+- Nothing was built after it, not even a build that failed, was never published or was rolled back from. Such a build may have left other code behind.
+- Its `dbt_project.yml`, `packages.yml` and `dependencies.yml` are the ones the chain reads now. dbt's own comparison does not see a changed `var`.
+
+Otherwise the chain builds everything the rest of its selection allows, and the build step records `fallback: no_state_baseline`. dbt does not compare environment variables either: after changing one a model reads, run a full chain. Each build step records its selection under `detail.selection`, which `mb ops run RUN_ID --json` shows.
+
+A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that reads another mart through `ref` reads the copy served now. A test that ran on a skipped mart keeps its last result unless a model it reads was rebuilt.
+
+Some marts cannot be skipped:
+
+- A mart that has never been served. The chain refuses with `partial_build_mart_unserved` and names it.
+- A mart a sync sends. A sync reads its mart's own build and tests, so the chain refuses with `partial_build_synced_mart_skipped`.
+
+Both refusals come after dbt has built, and nothing is published. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before the chain loads anything. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
 
 ## Set budgets in git
 

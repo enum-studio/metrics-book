@@ -9,7 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - **A chain builds only the part of the project you name.**
   `mbr run chain --args '{"select": "state:modified+"}'` builds what changed
-  since the last published full build; `select` and `exclude` take any dbt
+  since the served full build; `select` and `exclude` take any dbt
   selector, such as `fct_orders+` or `stg_orders+,+fct_orders`. On DuckDB the
   marts dbt skips stay served as they were.
 

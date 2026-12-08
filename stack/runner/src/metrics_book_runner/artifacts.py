@@ -16,8 +16,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import RUN_ID, WarehouseError
-from metrics_book_runner.warehouses.run_schemas import replay_publications
+from metrics_book_runner.warehouses import RUN_ID
 
 MAX_BYTES = 32 * 1024 * 1024
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -224,40 +223,40 @@ def build_evidence(
     )
 
 
-# A build whose every model is as its manifest says: a full build, or one that
-# rebuilt everything modified since such a build and all that depends on it.
-# Any other selection leaves models built from older code.
-STATE_BASELINE_CANDIDATES = (
+# The build a state: selector compares against: the served run, when its own
+# build is the latest the build store has seen (nothing built since, failed or
+# unpublished, left other code in the build file), it built from the same
+# dbt_project.yml (dbt's state comparison does not see a changed var), and it
+# left nothing stale: a full build, or a state:modified+ build with no exclude
+# that itself compared against such a build. By induction every mart it
+# carried matches its manifest.
+STATE_BASELINE = (
     "select r.id::text from run r join run_step b on b.run_id = r.id "
-    "where r.id::text = any(%s) and r.trigger <> 'bench' "
+    "where r.id = %(served)s and r.trigger <> 'bench' "
     "and r.status = 'passed' and r.finished_at is not null "
     "and b.kind = 'dbt_build' and b.name = 'dbt build' and b.status = 'passed' "
     "and b.detail ? 'artifact_sha256' "
+    "and b.detail->>'project_digest' = %(digest)s "
     "and coalesce(b.detail->'selection'->>'exclude', '') = '' "
     "and coalesce(b.detail->'selection'->>'select', 'state:modified+') "
-    "= 'state:modified+'"
+    "= 'state:modified+' "
+    "and exists (select 1 from run_step p where p.run_id = r.id "
+    "and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed') "
+    "and b.id = (select max(s.id) from run_step s join run x on x.id = s.run_id "
+    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build')"
 )
 
 
-def state_baseline(context: JobContext) -> str | None:
-    """The run whose manifest a state: selector compares against: the latest
-    publication still in the served lineage, so a rollback never leaves a
-    baseline the served marts were not built from, whose build left nothing
-    stale. None when there is none."""
-    try:
-        lineage = [run.run_id for run in replay_publications(context.connection)]
-    except WarehouseError as error:
-        logging.getLogger(__name__).warning("no state baseline: %s", error)
+def state_baseline(context: JobContext, project_digest: str) -> str | None:
+    """The run whose manifest a state: selector compares against, as
+    STATE_BASELINE says; None when the served run is not one."""
+    served = context.warehouse.current_run()
+    if served is None:
         return None
-    if not lineage:
-        return None
-    eligible = {
-        str(row[0])
-        for row in context.connection.execute(
-            STATE_BASELINE_CANDIDATES, (lineage,)
-        ).fetchall()
-    }
-    return next((run for run in lineage if run in eligible), None)
+    row = context.connection.execute(
+        STATE_BASELINE, {"served": served, "digest": project_digest}
+    ).fetchone()
+    return None if row is None else str(row[0])
 
 
 def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]:
@@ -329,17 +328,25 @@ def save_manifest(
             for result in (own if isinstance(own, list) else [])
             if isinstance(result, dict)
         }
-        try:
-            document["carried_results"] = [
-                result
-                for result in carried_results(context, carried_from)
-                if result["unique_id"] not in ran
-            ]
-        except ArtifactError as error:
-            # Measures then count what this build skipped as not built.
-            logging.getLogger(__name__).warning(
-                "results of %s not carried: %s", carried_from, error
+        nodes = manifest["nodes"]
+        assert isinstance(nodes, dict)
+
+        def reran(unique_id: object) -> bool:
+            # A test that reads a model this build ran describes the old model.
+            node = nodes.get(unique_id)
+            depends = node.get("depends_on") if isinstance(node, dict) else None
+            upstream = depends.get("nodes") if isinstance(depends, dict) else None
+            return isinstance(upstream, list) and bool(ran.intersection(upstream))
+
+        document["carried_results"] = [
+            result
+            for result in carried_results(context, carried_from)
+            if result["unique_id"] not in ran
+            and not (
+                str(result["unique_id"]).startswith("test.")
+                and reran(result["unique_id"])
             )
+        ]
     data = json.dumps(document, allow_nan=False).encode()
     if len(data) > MAX_BYTES:
         raise ArtifactError("artifact bundle exceeds 32 MiB")
@@ -495,9 +502,6 @@ def retain(context: JobContext, root: int) -> None:
     ).fetchone()
     if rollback:
         keep.add(str(rollback[0]))
-    # A state: selector compares against it, however many partial builds ago.
-    if baseline := state_baseline(context):
-        keep.add(baseline)
     for status in ("passed", "failed"):
         row = context.connection.execute(
             "select r.id::text from run r join run_step s on s.run_id = r.id "
