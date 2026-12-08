@@ -594,6 +594,16 @@
   .mb-segmented > * {
     min-height: 44px;
   }
+
+  /* At 44 px a button keeps its proportion: 16 px each side, and a text
+     button half as wide again as it is tall; only an icon is square. */
+  .mb-button {
+    padding-inline: var(--mb-space-4);
+  }
+
+  .mb-button:not([aria-label]) {
+    min-width: 66px;
+  }
 }
 
 /* Section title: a section's name, a claim or a question. */

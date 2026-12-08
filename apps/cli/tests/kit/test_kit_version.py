@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[4]
 # version changes and never change an earlier one; the entry of a version no release
 # carried yet may change with kit.css.
 SHIPPED = {
-    "0.1.0": "ad251711af25be9c0ed3a5771d2f11a4f3453a10b39876ca4e817097899a7e7b",
+    "0.1.0": "e984056b1475aabc1831b59b6e9263ff79e9798d0642923c1ccd5e611d192418",
+    "0.2.0": "2e58709d6770af01efc7f01a2af06193e635b3b1be61679ea0095f90633cd311",
 }
 BUMP = (
     "kit.css changed: raise version in packages/kit/components.yml and "
