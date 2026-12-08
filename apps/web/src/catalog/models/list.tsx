@@ -6,6 +6,7 @@ import "./models.css";
 import { ago } from "../../pages/freshness";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
 import { MarkdownContent } from "../markdown/markdown-content";
+import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import type { ModelFilter, ModelsState } from "../../url-state";
 import {
@@ -720,13 +721,14 @@ function built(model: FolderModel) {
 function ModelRow({ model }: { model: FolderModel }) {
   return (
     <DataRow
+      linked
       cells={[
         <span key="name" className="md-model">
           <Link
             to="/catalog/lineage/$node"
             params={{ node: model.id }}
             title={model.file}
-            className="md-name font-mono"
+            className={`md-name font-mono ${LINK_CARD_TARGET}`}
           >
             {model.name}
           </Link>

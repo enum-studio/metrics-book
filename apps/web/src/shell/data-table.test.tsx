@@ -119,3 +119,30 @@ it("writes a column's card label out in place of its drawn label", () => {
     "email head",
   );
 });
+
+it("opens a linked row through its title's one link and leaves the rest alone", () => {
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <DataTable label="Datasets" head={["Dataset", "Models"]}>
+        <DataRow
+          linked
+          cells={[
+            <a key="name" href="/catalog/datasets/orders" className="row-link">
+              Orders
+            </a>,
+            18,
+          ]}
+        />
+        <DataRow cells={["Traffic", 10]} />
+      </DataTable>,
+    );
+  });
+  const [linked, plain] = [...document.querySelectorAll("tr.data-row")];
+  expect(linked?.classList.contains("link-card")).toBe(true);
+  expect(linked?.querySelectorAll("a")).toHaveLength(1);
+  expect(linked?.querySelector("th[scope=row] a.row-link")?.textContent).toBe(
+    "Orders",
+  );
+  expect(plain?.classList.contains("link-card")).toBe(false);
+});
