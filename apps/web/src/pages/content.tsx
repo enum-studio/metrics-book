@@ -21,6 +21,7 @@ import type { PageFilters } from "./filters";
 import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
 import { BlockIdContext } from "./page-read";
+import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
 
@@ -348,53 +349,63 @@ export function PageContent({
           </EmptyState>
         )}
         {sections.length > 0 && (
-          <div className="block-stack flex flex-col">
-            {sections.map((section) => (
-              <ReportSection
-                key={JSON.stringify([page.path, section.title, section.index])}
-                title={section.title}
-                dashboard={dashboard}
-                guide={guide}
-                interactive={
-                  !guide && controls !== undefined && exportFormat === undefined
-                }
-              >
-                {sectionRows(section, dashboard).map((row) => {
-                  const rendered = row.blocks.map(({ name, inputs, index }) => (
-                    <PageBlock
-                      key={`${name}${String(index)}`}
-                      blocks={blocks}
-                      name={name}
-                      inputs={inputs}
-                      place={{ section: section.index, block: index }}
-                      metricSearch={metricSearch}
-                      areas={page.areas}
-                      recordTypes={page.record_types}
-                      hasNaming={hasNaming}
-                      filters={filters}
-                      filtered={page.filters.length > 0}
-                      parameter={parameter}
-                      theme={theme}
-                      actions={actions}
-                    />
-                  ));
-                  return row.metrics > 0 ? (
-                    <div
-                      key={row.key}
-                      data-metric-count={row.metrics}
-                      className="dashboard-metrics col-span-full"
-                    >
-                      <DashboardTiles.Provider value={true}>
-                        {rendered}
-                      </DashboardTiles.Provider>
-                    </div>
-                  ) : (
-                    rendered
-                  );
-                })}
-              </ReportSection>
-            ))}
-          </div>
+          <PageFailureNotices>
+            <div className="block-stack flex flex-col">
+              {sections.map((section) => (
+                <ReportSection
+                  key={JSON.stringify([
+                    page.path,
+                    section.title,
+                    section.index,
+                  ])}
+                  title={section.title}
+                  dashboard={dashboard}
+                  guide={guide}
+                  interactive={
+                    !guide &&
+                    controls !== undefined &&
+                    exportFormat === undefined
+                  }
+                >
+                  {sectionRows(section, dashboard).map((row) => {
+                    const rendered = row.blocks.map(
+                      ({ name, inputs, index }) => (
+                        <PageBlock
+                          key={`${name}${String(index)}`}
+                          blocks={blocks}
+                          name={name}
+                          inputs={inputs}
+                          place={{ section: section.index, block: index }}
+                          metricSearch={metricSearch}
+                          areas={page.areas}
+                          recordTypes={page.record_types}
+                          hasNaming={hasNaming}
+                          filters={filters}
+                          filtered={page.filters.length > 0}
+                          parameter={parameter}
+                          theme={theme}
+                          actions={actions}
+                        />
+                      ),
+                    );
+                    return row.metrics > 0 ? (
+                      <div
+                        key={row.key}
+                        data-metric-count={row.metrics}
+                        className="dashboard-metrics col-span-full"
+                      >
+                        <DashboardTiles.Provider value={true}>
+                          {rendered}
+                        </DashboardTiles.Provider>
+                      </div>
+                    ) : (
+                      rendered
+                    );
+                  })}
+                </ReportSection>
+              ))}
+            </div>
+          </PageFailureNotices>
         )}
       </div>
     </PageDefinition.Provider>
