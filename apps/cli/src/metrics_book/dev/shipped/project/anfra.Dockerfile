@@ -92,7 +92,8 @@ ENTRYPOINT ["with_secrets.sh", "anfra", "--", "anfra_render.sh", "/usr/bin/tini"
 ENV ANFRA_HIDE_ERROR_CAUSES=0 ANFRA_QUERY_CACHE_ENABLED=0
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
-# Keep the directory's 0755 mode so UID 1000 can traverse to the read-only file.
+# /repo/.anfra is root-owned and 0555 from the project stage, so UID 1000 can
+# traverse to the read-only files it holds.
 FROM project AS railway
 COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/
 

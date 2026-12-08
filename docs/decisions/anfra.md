@@ -45,7 +45,15 @@ What v2 asks of AQL, by its maintainer's reply on
   `count(...)` or `| month()`, name themselves. Every query the core builds names its fields,
   and the per-dataset check is `explore { measures { probe: 1 } }`. A report
   or golden query with an unnamed expression now fails `mb check` with that
-  message at its line.
+  message at its line, and the API answers it 400 `invalid_query`.
+
+That last point is a project-format change under rule 16: a project whose
+report or golden query has an unnamed constant or piped metric passed on
+0.1.2 and fails after it. No `mb upgrade` migration renames those fields,
+because the right name is the author's call: `last_year` or
+`prior_period_sales` for the same `relative_period`. The release that carries
+v2 says so in its changelog entry with the fix, and `mb check` names every
+line to change. The core's templates and example name every field.
 - **A refused query is a 422 `query_invalid`**, never the legacy compiler's
   500. The API already answers a 4xx as 400 `invalid_query`; it classifies
   "Relationship not found" from the 422 too, so unrelated dimensions keep their

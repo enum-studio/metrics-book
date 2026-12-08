@@ -63,6 +63,9 @@ def test_project_anfra_image_serves_the_settings_mb_check_stages(
         r'^export const CORE_ANFRA_SETTINGS = "([^"]*)";$', fixture, re.M
     )
     assert [each.replace("\\n", "\n") for each in shown] == [CORE_ANFRA_SETTINGS]
+    # So does the probe that measures each anfra release.
+    probe = (repo_root / "stack/probe/project/.anfra/config.yml").read_text()
+    assert yaml.safe_load(probe) == yaml.safe_load(CORE_ANFRA_SETTINGS)
 
 
 def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> None:

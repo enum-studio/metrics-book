@@ -2532,8 +2532,12 @@ From anfra 0.25.0 the file is a template: anfra replaces `${NAME}` in any value
 with its own environment variable, or one from `.env` at the repo's root, and
 turns `$${` into `${`. The renderer refuses a credential holding `${`
 (`value=environment_reference`), the template grammar admits no brace, and the
-anfra image's `.dockerignore` keeps every `.env` out of `/repo`, so no rendered
-value can name another variable.
+anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
+`write_data_sources` and `write_credentialed_data_source`, which write every
+other `data_sources.yml` (the served file, the template and the image's baked
+file), refuse any value holding `${`
+with `data_source_environment_reference`, naming the field and never the
+value. So no value the core writes there can name another variable.
 Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
 WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
 Any read of this file is a read of the reader's credential.

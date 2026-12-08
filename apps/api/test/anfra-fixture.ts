@@ -525,7 +525,8 @@ async function launch(options: {
       join(repo, "apps/fixtures/ecommerce"),
       { recursive: true },
     );
-    // As in the anfra image, .anfra holds only the stack's data_sources.yml.
+    // As in the anfra image, .anfra holds the stack's data_sources.yml and the
+    // core's config.yml.
     mkdirSync(join(repo, ".anfra"));
     cpSync(dataSources, join(repo, ".anfra/data_sources.yml"));
     // The state copy is 0640. docker cp makes the volume copy root-owned, so

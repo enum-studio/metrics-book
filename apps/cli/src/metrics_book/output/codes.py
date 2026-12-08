@@ -317,6 +317,7 @@ SECRETS_BACKUP_KEYGEN_REQUIRED: Final = "secrets.backup_keygen_required"
 SECRETS_BACKUP_PAIR_MISMATCH: Final = "secrets.backup_pair_mismatch"
 SECRETS_SHARED_SPLIT: Final = "secrets.shared_split"
 
+DATA_SOURCE_ENVIRONMENT_REFERENCE: Final = "data_source_environment_reference"
 IMAGE_BUILD_HOLDS_CREDENTIAL: Final = "image_build_holds_credential"
 LOCAL_URI_INVALID: Final = "local_uri_invalid"
 SERVING_DIRECTORY_UNSAFE: Final = "serving_directory_unsafe"

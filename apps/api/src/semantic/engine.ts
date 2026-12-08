@@ -997,7 +997,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
     timeoutMs: options.timeoutMs,
     weekStarts: options.weekStarts,
     async show(target) {
-      // anfra 0.24.0 shows datasets only ("is a model, not a dataset").
+      // anfra 0.25.0 shows datasets only ("is a model, not a dataset").
       if (target.model !== undefined) {
         throw new Error("anfra shows a dataset or the repo, not a model");
       }
