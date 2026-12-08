@@ -55,9 +55,10 @@ function draw(current: number, previous: number) {
     configurable: true,
     get: () => width,
   });
+  // The plot takes what the caption leaves: 16 px less once it has a line.
   Object.defineProperty(Element.prototype, "clientHeight", {
     configurable: true,
-    get: () => 288,
+    get: () => (document.querySelector("figcaption")?.textContent ? 272 : 288),
   });
   // The block runs as a script in its frame: run it in this page, in a
   // scope of its own so each run can declare its names again.
@@ -96,3 +97,12 @@ it.each([
     }
   },
 );
+
+it("sizes the drawing to the plot the caption leaves, so it never scales", () => {
+  width = 375;
+  draw(12, 12);
+  expect(document.querySelector("figcaption")?.textContent).toMatch(/latest/u);
+  expect(document.querySelector("svg")?.getAttribute("viewBox")).toBe(
+    "0 0 375 272",
+  );
+});

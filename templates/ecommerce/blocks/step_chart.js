@@ -152,11 +152,17 @@ function line(points, name, scales, numbers, dashed = false) {
   return group;
 }
 
-function draw() {
-  const entry = entries[Number(picker.value || "0")];
+// The plot's size, read after the caption is set: the caption's lines take
+// their share of the frame first, so the drawing never scales to fit.
+function measure() {
   const width = Math.max(240, plot.clientWidth);
   const height = Math.max(120, plot.clientHeight);
   plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  return { width, height };
+}
+
+function draw() {
+  const entry = entries[Number(picker.value || "0")];
   const title = node(
     "title",
     { id: "trend-title" },
@@ -173,6 +179,7 @@ function draw() {
     const empty = "No values in this period.";
     description.textContent = empty;
     caption.textContent = empty;
+    const { width, height } = measure();
     plot.append(
       node(
         "text",
@@ -198,6 +205,7 @@ function draw() {
   ]
     .filter(Boolean)
     .join(" ");
+  const { width, height } = measure();
 
   const ticks = axis(observations.map(({ value }) => value));
   const left = 62;
