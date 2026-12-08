@@ -9992,7 +9992,10 @@ reaches dlt's files, the warehouse or the backups. Pseudonyms are a keyed
 HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
 HKDF with its own label, so they never equal a sync's masks.
 
-- The key reaches only the child of a package whose pipeline.yml pseudonymizes:
+- The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
+  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+- Of the lane's children, the key reaches only that of a package whose
+  pipeline.yml pseudonymizes:
   `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
   the step's kind, and refuses any other (`pipeline_key_security_test.py`). The
   child derives its key and takes the value out of its environment before it

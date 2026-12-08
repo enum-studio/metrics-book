@@ -8,6 +8,7 @@ from typing import Literal
 
 from metrics_book.project import Project, ProjectError, WarehouseConfig, load_project
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
+from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.project.writes import connection_names
 from metrics_book.secrets import load_manifest
 from metrics_book.secrets.manifest import (
@@ -54,6 +55,8 @@ BUILD_SECRETS = frozenset(
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
         "REPORT_PREVIEW_PRIVATE_JWK",
+        # The worker hands it only to a load child whose package pseudonymizes.
+        PSEUDONYMIZE_KEY,
     }
 )
 BUILD = (
@@ -61,6 +64,9 @@ BUILD = (
         [
             "MARTS_URI",
             "BUILD_ARTIFACTS_URI",
+            "LOAD_SCRATCH_URI",
+            "LOAD_DISK_FLOOR_BYTES",
+            "LOAD_SCRATCH_CEILING_BYTES",
             "ANFRA_CONFIG_URI",
             "MB_RUNNER_REQUEST_SOCKET",
             "MB_SYNC_ENABLED",

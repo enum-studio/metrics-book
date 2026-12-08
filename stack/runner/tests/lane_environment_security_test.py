@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 from lane_environment_support import (
     FIRST,
     SECOND,
@@ -19,10 +20,13 @@ from lane_environment_support import (
     lane_lifeline,
     lane_project,
 )
+from runner_support import REPOSITORY
 from sync_adapter_test_support import write_adapter_registry
 
 from metrics_book.project import load_project
+from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book_runner.cli import supervise
+from metrics_book_runner.jobs import load
 from metrics_book_runner.lane_environment import lane_environment
 
 pytestmark = pytest.mark.usefixtures("registered_sync_adapter")
@@ -1060,3 +1064,24 @@ def test_lane_lifeline_descriptor_refuses(tmp_path: Path, fault: str) -> None:
     assert refusal["field"] == "lane.arguments.pipe"
     assert result.stdout == b""
     assert b"synthetic" not in result.stderr and b"Traceback" not in result.stderr
+
+
+def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
+    tmp_path: Path,
+) -> None:
+    """A name the lane drops is lost without a word: dlt's files stay in the
+    in-memory /tmp, and a pipeline that pseudonymizes refuses for lack of a key."""
+    compose = yaml.safe_load((REPOSITORY / "stack/compose.yml").read_text())
+    settings = {
+        name
+        for name in compose["services"]["jobs"]["environment"]
+        if name.startswith("LOAD_")
+    }
+    assert {load.SCRATCH_URI, load.DISK_FLOOR, load.SCRATCH_CEILING} <= settings
+    names = settings | {PSEUDONYMIZE_KEY}
+    project = load_project(lane_project(tmp_path / "project"))
+    source = dict.fromkeys(names, "synthetic")
+
+    assert names <= lane_environment("build", project, source).keys()
+    for lane in ("sync", "observer", "scheduler"):
+        assert not names & lane_environment(lane, project, source).keys()
