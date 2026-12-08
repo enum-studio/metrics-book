@@ -42,18 +42,9 @@ What v2 asks of AQL, by its maintainer's reply on
   `explore { measures { 1 } }`, or a metric piped through a function, such as
   `relative_period`, is refused with 422 `query_invalid`, "Cannot infer a name
   for this field". A metric, a field and a function of a field, such as
-  `count(...)` or `| month()`, name themselves. Every query the core builds names its fields,
-  and the per-dataset check is `explore { measures { probe: 1 } }`. A report
-  or golden query with an unnamed expression now fails `mb check` with that
-  message at its line, and the API answers it 400 `invalid_query`.
-
-That last point is a project-format change under rule 16: a project whose
-report or golden query has an unnamed constant or piped metric passed on
-0.1.2 and fails after it. No `mb upgrade` migration renames those fields,
-because the right name is the author's call: `last_year` or
-`prior_period_sales` for the same `relative_period`. The release that carries
-v2 says so in its changelog entry with the fix, and `mb check` names every
-line to change. The core's templates and example name every field.
+  `count(...)` or `| month()`, name themselves. Every query the core builds
+  names its fields, and the per-dataset check is
+  `explore { measures { probe: 1 } }`.
 - **A refused query is a 422 `query_invalid`**, never the legacy compiler's
   500. The API already answers a 4xx as 400 `invalid_query`; it classifies
   "Relationship not found" from the 422 too, so unrelated dimensions keep their
@@ -63,22 +54,50 @@ line to change. The core's templates and example name every field.
   filters only what it can reach, in both compilers; issue 167's shape answers
   v1's numbers since 0.24.0.
 
+That is a project-format change under rule 16: a project with an unnamed
+constant or piped metric passed on 0.1.2 and fails after it. It ships in the
+next major release, together with the design kit's project format 2. There is
+no `mb upgrade` migration, because there is nothing it can safely rewrite: the
+name is the author's call (`last_year` or `prior_period_sales` for the same
+`relative_period`), a report's own code may read the column by it, and the core
+has no AQL parser. The release notes give the fix. What a failing project sees:
+
+- **A report query** fails `mb check` (check `anfra_validate`) with
+  `<file>:<line>: query '<name>': Cannot infer a name for this field. Please
+  provide an explicit name for this field.` It has no refusal code of its own.
+- **A golden query** is compiled by `mb check` only for BigQuery and Snowflake.
+  There it fails with `dialect_golden_compile`, "Fix the dataset and AQL in
+  this golden query", without anfra's message.
+- **A query sent to the API** is answered 400 `invalid_query`.
+
+The core's templates and example name every field.
+
 On 0.25.0, DuckDB, the Mac under load:
 
 - 940 queries per compiler over every metric of the template datasets (totals,
   by month and day, grouped by four dimensions, 119 golden, one per dataset)
   gave no value difference in the 925 both answered; 120 differed only in row
-  order, 14 hit the row cap. Datetime members read the same on both.
+  order, 14 hit the row cap. The other 15: 9 unnamed per-dataset probes v2
+  refused, 4 grouped refusals (500 on v1, 422 on v2), and 2 times v1's sidecar
+  stopped answering under load, which matched v2 when asked again.
 - The masking and row-rule security tests, which parse anfra's compiled SQL,
   passed on v2: 1008 of 1008 in 15 files. The API tests that build AQL
   (values, goals, alerts, pages, filter reach, query) passed 346 of 347 before
   the 422 classification and all after it.
-- Grouped refusals move from 500 to 422; `test_anfra_upgrade.py` expects
-  exactly that move for its 580 known refusals.
+- The grouped upgrade matrix, 8,845 metric and dimension pairs, was run once
+  with v1 and once with v2 on 0.25.0. v1's answers digest to 0.24.0's pin, so
+  the version moves nothing and the pin moves only for v2: 580 refusals go from
+  500 to 422, and 21 answers write the same instant differently. All 21 group
+  order metrics by a complaint timestamp across the `one_way` join, where v1
+  writes `2026-09-06 05:02:38.811350` and v2 `2026-09-06T05:02:38.81135Z`.
+  Everything else matches, no value differs. The API passes timestamps through
+  as text; masking reads both forms as one instant, and the web and charts do
+  not parse them.
 
-Not measured on v2: Postgres and BigQuery SQL, and the end-to-end groups. This
-stops being right when anfra drops v2 or changes what it refuses; recheck at
-each pin bump with the probe, the masking tests and the grouped comparison.
+Not measured on v2: Postgres and BigQuery SQL, and the end-to-end groups other
+than the two upgrade groups. This stops being right when anfra drops v2 or
+changes what it refuses; recheck at each pin bump with the probe, the masking
+tests and the grouped comparison.
 
 ## Upgrade on 8 December 2026
 

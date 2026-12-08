@@ -129,7 +129,9 @@ Everything after the first row ran with AQL compiler v2.
 | `stack/e2e` upgrade contract tests | 56 passed | 12 s |
 | The AML rules, AML contract, dataset catalog and anfra contract tests of `apps/cli` | 67 passed | 48 s |
 | `apps/cli/tests/dev/test_shipped_files.py` | 233 passed | 21 s |
+| `e2e anfra_upgrade_duckdb` (numbers) | 2 passed: the `numbers` pin did not move | 386 s |
+| `e2e anfra_upgrade_grouped_duckdb` | 2 passed on the new `grouped` pin | 603 s |
+| The grouped group again with v1 configured, for the comparison | failed on the v2 pin, as expected; its answers digest to 0.24.0's pin | 770 s |
 
-Not run here, for a quiet machine before merge: `e2e anfra_upgrade_duckdb`
-and `e2e main_duckdb`, and every Postgres group. No proof here ran v2's SQL on
-Postgres or BigQuery.
+Not run: `e2e main_duckdb` and the other end-to-end groups, and every
+Postgres group. No proof here ran v2's SQL on Postgres or BigQuery.
