@@ -33,7 +33,8 @@ def test_agent_evals_are_explicitly_release_only(
     repository.write(
         "stack/e2e/e2e_selection.py",
         "GROUP_SECONDS = {'main_duckdb': 845}\nOWN_CASE_MODULES = ()\n"
-        "GROUP_STACKS = {'main_duckdb': None}\n",
+        "GROUP_STACKS = {'main_duckdb': None}\n"
+        "FULL_RUN_GROUPS = frozenset({'main_duckdb'})\n",
     )
     flags = ["--e2e"] if end_to_end else []
     result = CliRunner().invoke(app, ["check", "--all", "--dry-run", "--json", *flags])
