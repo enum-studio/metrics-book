@@ -385,3 +385,113 @@ it("names a chart's series in a legend, and a single line needs none", () => {
   });
   expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
 });
+
+function renderSparkline(steppable = true) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        sparkline
+        steppable={steppable}
+        categories={WEEKS}
+        dateGrain="week"
+        lines={[{ name: "Net sales", values: [1200, 1300, null, 900, 1000] }]}
+        format="[$€]#,##0"
+        brand={{ locale: "en-GB", currency: "EUR" }}
+        label="Net sales over the period"
+      />,
+    );
+  });
+  const option = chart.setOption.mock.calls[0]?.[0];
+  const tooltip = option?.tooltip;
+  if (
+    option === undefined ||
+    tooltip === undefined ||
+    Array.isArray(tooltip) ||
+    typeof tooltip.formatter !== "function"
+  )
+    throw new Error("No sparkline tooltip");
+  const element = document.querySelector<HTMLElement>("[data-line-chart]");
+  if (element === null) throw new Error("No chart element");
+  return { option, tooltip, formatter: tooltip.formatter, element };
+}
+
+it("shows the hovered point's period and formatted value in the sparkline's tooltip", () => {
+  const { formatter } = renderSparkline();
+  const shown = (dataIndex: number) => {
+    const content = formatter(
+      [{ dataIndex }] as Parameters<typeof formatter>[0],
+      "",
+      () => undefined,
+    );
+    if (!(content instanceof HTMLElement)) throw new Error("Not an element");
+    return [...content.children].map((row) => row.textContent);
+  };
+  expect(shown(1)).toEqual(["9 Nov 2026", "Net sales: €1,300"]);
+  expect(shown(3)).toEqual(["23 Nov 2026", "Net sales: €900"]);
+});
+
+it("draws the sparkline's tooltip outside the chart, ignoring the pointer, with a dot on the point", () => {
+  const { option, tooltip } = renderSparkline();
+  expect(tooltip).toMatchObject({
+    trigger: "axis",
+    renderMode: "html",
+    appendToBody: true,
+    enterable: false,
+    axisPointer: { type: "none" },
+  });
+  expect(option.series).toMatchObject([
+    { showSymbol: false, symbol: "circle", silent: false },
+  ]);
+});
+
+it("keeps the sparkline's tooltip inside the window", () => {
+  const { tooltip, element } = renderSparkline();
+  element.getBoundingClientRect = () =>
+    ({ left: 0, top: 300, width: 80, height: 32 }) as DOMRect;
+  if (typeof tooltip.position !== "function") throw new Error("No position");
+  const [left] = tooltip.position(
+    [2, 16],
+    [],
+    document.createElement("div"),
+    null,
+    { contentSize: [120, 40], viewSize: [80, 32] },
+  ) as [number, number];
+  expect(left).toBeGreaterThanOrEqual(4);
+});
+
+it("labels the sparkline with its range and steps through its points with the arrow keys", () => {
+  const { element } = renderSparkline();
+  expect(element.getAttribute("aria-label")).toMatch(
+    /^Net sales over the period: .+ to .+, from €1,200 to €1,000, low €900, high €1,300$/,
+  );
+  expect(element.tabIndex).toBe(0);
+  const press = (key: string) => {
+    act(() => {
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
+    });
+  };
+  press("ArrowRight");
+  press("ArrowRight");
+  expect(chart.dispatchAction).toHaveBeenLastCalledWith({
+    type: "showTip",
+    seriesIndex: 0,
+    dataIndex: 1,
+  });
+  press("Escape");
+  expect(chart.dispatchAction).toHaveBeenLastCalledWith({ type: "hideTip" });
+});
+
+it("takes no tab stop when the sparkline sits inside a link", () => {
+  const { element } = renderSparkline(false);
+  expect(element.hasAttribute("tabindex")).toBe(false);
+});
