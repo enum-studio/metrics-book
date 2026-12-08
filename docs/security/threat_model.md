@@ -840,9 +840,21 @@ file and grants no read or write operation.
   an HttpOnly, SameSite=Lax cookie on `/sign-in` (Secure and `__Secure-` over
   https) of entries each an HMAC under a key derived from `AUTH_SECRET` over
   the address's digest, an issue time and a nonce, naming no address; it is
-  counted per device from any network instead. Every plugin key in
-  `rate_limit` is an HMAC under another key derived from `AUTH_SECRET`, so
-  backups hold no address, digest or network of it. A password person's
+  counted per device from any network instead. The api reads every value of
+  the cookie's name, the first four of at most 512 characters each, and
+  accepts a valid entry from any, so a sibling subdomain's cookie of the same
+  name sent first cannot hide the device; the renewed cookie carries only
+  well-formed, unexpired entries. Every plugin key in `rate_limit` is an HMAC
+  under another key derived from `AUTH_SECRET`, both by HKDF-SHA256 with
+  their own labels, so backups hold no address, digest or network of it. A
+  success without a known device clears the address's count, so a guesser on
+  a fresh network then gets five more; each stolen device cookie adds one
+  device's count. Residuals: rotating `AUTH_SECRET` resets every count and
+  cookie; a browser that keeps no cookies, such as a private window, needs a
+  new link for each sign-in while guessing goes on; a hostile sibling
+  subdomain can still evict the cookie by flooding the cookie jar; and
+  `audit_event` with Better Auth's per-client `rate_limit` rows can tie an IP
+  address to an email address in a backup. A password person's
   facts are `emailVerifiedAtSignIn: true`, `domainVerified: false`,
   `groups: []`, so only email rules match. Every sign-in, refusal, link and password set is
   in `audit_event`, never the token, the password or the hash. Tests:

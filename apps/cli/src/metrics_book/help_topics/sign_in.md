@@ -62,9 +62,10 @@ earlier one; `recover-admin` does the same for its claim.
 A password proves the address alone: domain and group rules never match a
 password person, only an email rule for `password`. Wrong answers all read
 "Email or password is wrong.". After five wrong answers at one address from any
-clients, a browser the person has not used for it waits a minute, doubling to 15,
-until a right password or a quiet day clears the count; the wait refuses the right
-password too. A browser that signed in with the address, or set its password
+clients, a browser the person has not used for it gets one try a minute, the wait
+doubling to 15. A try during a wait is refused, the right password too; a right
+password in a try that goes through clears the count, and so does a quiet day.
+A browser that signed in with the address, or set its password
 through a link, in the last 30 days keeps a cookie that makes it known: it is
 counted alone, five wrong answers then the same wait, so guessers elsewhere never
 hold it. A person held on a new browser asks for a new link with
