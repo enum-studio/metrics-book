@@ -61,6 +61,9 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         assert f"TABLE DATA public {table} migrator\n".encode() in selected
     assert b"TABLE DATA public session migrator\n" not in selected
     assert b"TABLE DATA public sync_caller migrator\n" not in selected
+    assert b"TABLE DATA public password_link migrator\n" not in selected
+    assert b"TABLE DATA public password_credential migrator\n" not in selected
+    assert b"TABLE public password_credential migrator\n" in selected
 
 
 def test_declared_labels_restore_with_their_primary_key() -> None:

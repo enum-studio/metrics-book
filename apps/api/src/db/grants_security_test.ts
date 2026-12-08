@@ -2722,6 +2722,44 @@ it.each([
   });
 });
 
+it.each(["password_link", "password_credential"])(
+  "pins every runtime privilege on %s: no role but access_owner reads it, and backups only lock it",
+  async (table) => {
+    await asRole("migrator", async (session) => {
+      expect(await syncTablePrivileges(session, table)).toEqual([
+        ...["INSERT", "SELECT", "UPDATE"].map((privilege) => ({
+          role: "access_owner",
+          privilege,
+          grantable: false,
+        })),
+        // pg_dump locks the table but never reads a hash or a link digest.
+        { role: "backup_reader", privilege: "MAINTAIN", grantable: false },
+      ]);
+      const readable = await session.query<{ select: boolean }>(
+        `select has_table_privilege('backup_reader', $1, 'select') as select`,
+        [`public.${table}`],
+      );
+      expect(readable.rows).toEqual([{ select: false }]);
+    });
+  },
+);
+
+it("gives access_owner nothing on rate_limit: password counts are keyed under the api's secret, which the database never holds", async () => {
+  await asRole("migrator", async (session) => {
+    const { rows } = await session.query<{
+      table: boolean;
+      column: boolean;
+    }>(
+      `select
+         has_table_privilege('access_owner', 'public.rate_limit',
+           'select, insert, update, delete, truncate, references, trigger') as table,
+         has_any_column_privilege('access_owner', 'public.rate_limit',
+           'select, insert, update, references') as column`,
+    );
+    expect(rows).toEqual([{ table: false, column: false }]);
+  });
+});
+
 it("refuses sync audit forgery from a migrator session", async () => {
   await asRole("migrator", async (session) => {
     await expect(

@@ -112,10 +112,24 @@ import {
   authorizeReturn,
   DEVICE_PAGE,
   inOrder,
+  PASSWORD_OPTION,
   SIGN_IN_PAGE_HEADERS,
   refusalSentence,
   signInPage,
 } from "./auth/sign-in-page.js";
+import {
+  LINK_UNUSABLE,
+  linkEmail,
+  PASSWORD_SET_PATH,
+  PASSWORD_SIGN_IN_PATH,
+  readLinkToken,
+  WRONG_PASSWORD,
+} from "./auth/password.js";
+import {
+  SET_PASSWORD_PAGE,
+  SET_PASSWORD_PAGE_HEADERS,
+  setPasswordPage,
+} from "./auth/password-page.js";
 import { type Brand, DEFAULT_BRAND } from "./brand/load.js";
 import { pageBrand } from "./brand/page.js";
 import { brandRoutes, publicFontPaths } from "./brand/routes.js";
@@ -327,6 +341,24 @@ export function createApp(
     ...CONSENT_PAGE_HEADERS,
     "Content-Security-Policy": shown.contentSecurityPolicy,
   };
+  // The sign-in page's policy, and its form posts to this site alone: the
+  // answer redirects to /sign-in. The sign-in and consent forms cannot take
+  // form-action, since their answers redirect to a provider or to an OAuth
+  // client's redirect URI, which browsers check against it.
+  const setPasswordHeaders = {
+    ...SET_PASSWORD_PAGE_HEADERS,
+    "Content-Security-Policy": `${shown.signInContentSecurityPolicy}; form-action 'self'`,
+  };
+  // The options the sign-in page shows, the password form among them when
+  // stack.yml declares it, in the declared order.
+  const signInOptions = (context: Awaited<(typeof deps.auth)["$context"]>) =>
+    inOrder(
+      [
+        ...context.socialProviders,
+        ...(deps.auth.password ? [PASSWORD_OPTION] : []),
+      ],
+      deps.auth.signInOrder,
+    );
 
   // Better Auth's 429 answers in the api's own words, with Retry-After.
   const authHandler = async (request: Request) =>
@@ -1095,19 +1127,19 @@ export function createApp(
         ).rows[0]?.email
       : undefined;
     return c.html(
-      signInPage(
-        inOrder(context.socialProviders, deps.auth.signInOrder),
-        shown,
-        {
-          oauthQuery: signedQueryOf(c.req.url),
-          returnTo: authorizeReturn(c.req.query("return")),
-          refusal: error === undefined ? "" : refusalSentence(error),
-          // The page's own words; the query only chooses whether they show.
-          ended: c.req.query("ended") === "1",
-          devSignIn,
-          devEmail,
-        },
-      ),
+      signInPage(signInOptions(context), shown, {
+        oauthQuery: signedQueryOf(c.req.url),
+        returnTo: authorizeReturn(c.req.query("return")),
+        refusal: error === undefined ? "" : refusalSentence(error),
+        // The page's own words; the query only chooses whether they show.
+        ended: c.req.query("ended") === "1",
+        notice:
+          deps.auth.password && c.req.query("password_set") === "1"
+            ? "Your password is set. Sign in with it."
+            : "",
+        devSignIn,
+        devEmail,
+      }),
       200,
       signInHeaders,
     );
@@ -1119,7 +1151,7 @@ export function createApp(
   app.post("/sign-in", async (c) => {
     const refusal = crossSiteRefusal(c, "A sign-in can only be started");
     if (refusal !== null) return refusal;
-    const { provider, oauth_query, return_to, dev_email } =
+    const { provider, oauth_query, return_to, dev_email, email, password } =
       await c.req.parseBody();
     // The dev form, only while the dev sign-in is open: Better Auth's rate
     // limiter writes a row for any path it is asked, open or not.
@@ -1132,6 +1164,65 @@ export function createApp(
       return signedIn.ok
         ? seeOther(authorizeReturn(return_to) || "/", signedIn)
         : signedIn;
+    }
+    // The password form, only while stack.yml declares password.
+    if (typeof password === "string" || typeof email === "string") {
+      if (!deps.auth.password) return c.json({ error: "not_found" }, 404);
+      if (typeof password !== "string" || typeof email !== "string")
+        return c.json({ error: "email and password are required" }, 400);
+      const signedQuery =
+        typeof oauth_query === "string" && oauth_query !== ""
+          ? oauth_query
+          : undefined;
+      const request = jsonRequest(
+        c,
+        `${AUTH_BASE_PATH}${PASSWORD_SIGN_IN_PATH}`,
+        {
+          email,
+          password,
+          ...(signedQuery !== undefined && { oauth_query: signedQuery }),
+        },
+        // The provider answers a client's authorization as JSON naming where
+        // to go next, which becomes this form's redirect.
+        { answerAsJson: true },
+      );
+      const answered = await authHandler(request);
+      const answer: unknown = await answered
+        .clone()
+        .json()
+        .catch(() => undefined);
+      if (answered.ok) {
+        const url = field(answer, "url");
+        return seeOther(
+          field(answer, "redirect") === true && typeof url === "string"
+            ? url
+            : authorizeReturn(return_to) || "/",
+          answered,
+        );
+      }
+      const code = field(answer, "code");
+      if (answered.status === 403 && code === "access_denied")
+        return toSignIn({ error: "access_denied" });
+      const headers = new Headers(signInHeaders);
+      const retryAfter = answered.headers.get("retry-after");
+      if (retryAfter !== null) headers.set("retry-after", retryAfter);
+      return c.html(
+        signInPage(signInOptions(await deps.auth.$context), shown, {
+          oauthQuery: signedQuery,
+          returnTo: authorizeReturn(return_to),
+          email,
+          refusal:
+            answered.status === 401
+              ? WRONG_PASSWORD
+              : answered.status === 429
+                ? tooManyAttempts(retryAfter)
+                : refusalSentence("password"),
+        }),
+        answered.status === 401 || answered.status === 429
+          ? answered.status
+          : 400,
+        Object.fromEntries(headers),
+      );
     }
     if (typeof provider !== "string")
       return c.json({ error: "provider is required" }, 400);
@@ -1147,6 +1238,91 @@ export function createApp(
     const location = started.headers.get("location");
     if (!started.ok || location === null) return started;
     return seeOther(location, started);
+  });
+
+  // Where an admin's one-time link lands (auth/password.ts), only while
+  // stack.yml declares password. Showing the form spends nothing, so a chat
+  // app that previews the link cannot use it up.
+  app.get(SET_PASSWORD_PAGE, async (c) => {
+    if (!deps.auth.password) return c.json({ error: "not_found" }, 404);
+    const token = readLinkToken(c.req.query("token"));
+    const email =
+      token === null ? null : await linkEmail({ pool: deps.auth.pool }, token);
+    return token === null || email === null
+      ? c.html(
+          setPasswordPage(shown, { unusable: LINK_UNUSABLE }),
+          410,
+          setPasswordHeaders,
+        )
+      : c.html(
+          setPasswordPage(shown, { token, email }),
+          200,
+          setPasswordHeaders,
+        );
+  });
+
+  // The new password, through Better Auth's handler so its origin check and
+  // rate limit apply. Set, the person signs in with it.
+  app.post(SET_PASSWORD_PAGE, async (c) => {
+    if (!deps.auth.password) return c.json({ error: "not_found" }, 404);
+    const refusal = crossSiteRefusal(c, "A password can only be set");
+    if (refusal !== null) return refusal;
+    const { token, password, confirm } = await c.req.parseBody();
+    if (
+      typeof token !== "string" ||
+      typeof password !== "string" ||
+      typeof confirm !== "string"
+    )
+      return c.json({ error: "token, password and confirm are required" }, 400);
+    const answered = await authHandler(
+      jsonRequest(c, `${AUTH_BASE_PATH}${PASSWORD_SET_PATH}`, {
+        token,
+        password,
+        confirm,
+      }),
+    );
+    // Set, with the known-device cookie the answer carries (auth/password.ts).
+    if (answered.ok) {
+      const done = seeOther("/sign-in?password_set=1", answered);
+      done.headers.set("cache-control", "no-store");
+      return done;
+    }
+    const answer: unknown = await answered
+      .clone()
+      .json()
+      .catch(() => undefined);
+    const code = field(answer, "code");
+    const message = field(answer, "message");
+    const live = readLinkToken(token);
+    const email =
+      live === null ? null : await linkEmail({ pool: deps.auth.pool }, live);
+    const headers = new Headers(setPasswordHeaders);
+    const retryAfter = answered.headers.get("retry-after");
+    if (retryAfter !== null) headers.set("retry-after", retryAfter);
+    // Only this api's own sentences are shown, never one a caller chose.
+    const problem =
+      answered.status === 429
+        ? tooManyAttempts(retryAfter)
+        : code === "password_refused" && typeof message === "string"
+          ? message
+          : undefined;
+    return c.html(
+      setPasswordPage(
+        shown,
+        live !== null && email !== null && problem !== undefined
+          ? { token: live, email, problem }
+          : {
+              unusable:
+                (code === "password_link_other_provider" ||
+                  code === "access_denied") &&
+                typeof message === "string"
+                  ? message
+                  : LINK_UNUSABLE,
+            },
+      ),
+      answered.status === 429 ? 429 : 400,
+      Object.fromEntries(headers),
+    );
   });
 
   // The page a client's authorization request ends at, once a person is signed
@@ -1384,17 +1560,47 @@ function refusalFrom(c: Context, answered: Response, error: string): Response {
   return c.json({ error }, status);
 }
 
+/**
+ * The refusal for a slowed sign-in or set-password form, in the wait its
+ * Retry-After names: a backoff reaches fifteen minutes, so "a minute" would
+ * be wrong.
+ */
+function tooManyAttempts(retryAfter: string | null): string {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0)
+    return "Too many attempts. Wait a while and try again.";
+  const minutes = Math.ceil(seconds / 60);
+  return minutes <= 1
+    ? "Too many attempts. Wait a minute and try again."
+    : `Too many attempts. Wait ${String(minutes)} minutes and try again.`;
+}
+
 /** The query string of a request when it is the provider's signed one, else "". */
 function signedQueryOf(url: string): string {
   const { search } = new URL(url);
   return new URLSearchParams(search).has("sig") ? search.slice(1) : "";
 }
 
-/** A JSON POST to a Better Auth route, made for this request's client. */
-function jsonRequest(c: Context, path: string, body: object): Request {
+/**
+ * A JSON POST to a Better Auth route, made for this request's client.
+ * `answerAsJson` asks for the route's answer as JSON even though the browser
+ * navigated: the OAuth provider redirects a navigation itself and names the
+ * next address in JSON only for a request that is not one, so the browser's
+ * Sec-Fetch-Mode goes and Accept says JSON.
+ */
+function jsonRequest(
+  c: Context,
+  path: string,
+  body: object,
+  { answerAsJson = false }: { answerAsJson?: boolean } = {},
+): Request {
   const headers = peerHopHeaders(c);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
+  if (answerAsJson) {
+    headers.delete("sec-fetch-mode");
+    headers.set("accept", "application/json");
+  }
   return new Request(new URL(path, c.req.url), {
     method: "POST",
     headers,

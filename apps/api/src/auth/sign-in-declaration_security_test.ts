@@ -61,6 +61,31 @@ describe("stack.yml sign_in", () => {
     expect(signInOrderOf(declared)).toEqual(["okta", "microsoft"]);
   });
 
+  it("turns password on only when declared, in the declared order, with no client", () => {
+    const declared = providers(
+      "sign_in:\n  providers: [google, password]\n",
+      "google",
+    );
+    expect(declared.password).toBe(true);
+    expect(declared.order).toEqual(["google", "password"]);
+    expect(signInOrderOf(declared)).toEqual(["google", "password"]);
+    expect(providers("sign_in:\n  providers: [password]\n")).toEqual({
+      password: true,
+      order: ["password"],
+    });
+  });
+
+  it("keeps password off without the block and when the list leaves it out", () => {
+    expect(providers(null).password).toBeUndefined();
+    expect(
+      providers(null, "google", "microsoft", "oidc").password,
+    ).toBeUndefined();
+    expect(
+      providers("sign_in:\n  providers: [google]\n", "google").password,
+    ).toBeUndefined();
+    expect(providers("sign_in:\n  providers: []\n").password).toBeUndefined();
+  });
+
   it("starts with no option when the list is empty and no client is set", () => {
     expect(providers("sign_in:\n  providers: []\n")).toEqual({ order: [] });
   });
@@ -114,6 +139,9 @@ describe("stack.yml sign_in", () => {
     ["the development sign-in", "providers: [dev]"],
     ["an unknown option", "providers: [github]"],
     ["an option twice", "providers: [google, google]"],
+    ["password twice", "providers: [password, password]"],
+    ["password in another case", "providers: [Password]"],
+    ["five options", "providers: [google, microsoft, oidc, password, google]"],
     ["no list", "oidc_label: Acme"],
     ["another key", "providers: []\n  dev: true"],
     [

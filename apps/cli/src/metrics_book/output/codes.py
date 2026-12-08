@@ -342,6 +342,9 @@ ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
 ACCESS_IMPERSONATION_READ_ONLY: Final = "access.impersonation_read_only"
 ACCESS_RECOVERY_LOCAL_ONLY: Final = "access.recovery_local_only"
+ACCESS_PASSWORD_SIGN_IN_OFF: Final = "access.password_sign_in_off"
+ACCESS_PASSWORD_NO_ASSIGNMENT: Final = "access.password_no_assignment"
+ACCESS_PASSWORD_OTHER_PROVIDER: Final = "access.password_other_provider"
 
 ACCESS_CODES: Final = (
     ACCESS_OWNER_CANNOT_QUERY,
@@ -356,6 +359,9 @@ ACCESS_CODES: Final = (
     ACCESS_TARGET_UNAVAILABLE,
     ACCESS_IMPERSONATION_READ_ONLY,
     ACCESS_RECOVERY_LOCAL_ONLY,
+    ACCESS_PASSWORD_SIGN_IN_OFF,
+    ACCESS_PASSWORD_NO_ASSIGNMENT,
+    ACCESS_PASSWORD_OTHER_PROVIDER,
 )
 
 CURATION_CODES: Final = (

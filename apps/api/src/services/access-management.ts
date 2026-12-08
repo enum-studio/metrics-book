@@ -8,6 +8,7 @@ import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import { connectionEnded } from "../auth/revocation.js";
 import { ServiceError, notFound, unavailable } from "./query.js";
+import { passwordLinkIssuer } from "./password-links.js";
 
 const fields = grantShape.shape;
 export const accessChange = z
@@ -221,6 +222,32 @@ function databaseError(
       },
     );
   }
+  if (constraint === "password_link_other_provider")
+    return new ServiceError(
+      409,
+      "access.password_other_provider",
+      "This address signs in with another provider.",
+      undefined,
+      {
+        field: "email",
+        rule: "only a person who signs in with a password gets a link",
+        suggestion:
+          "Let the person sign in with their provider, or ask a maintainer to move them.",
+      },
+    );
+  if (constraint === "password_link_no_assignment")
+    return new ServiceError(
+      409,
+      "access.password_no_assignment",
+      "No live assignment lets this address sign in with a password.",
+      undefined,
+      {
+        field: "email",
+        rule: "an active assignment or pending invitation for provider password",
+        suggestion:
+          "Invite the address first: mb access invitations create --email ADDRESS --provider password --role viewer",
+      },
+    );
   if (constraint === "access_self_suspend_check")
     return new ServiceError(
       409,
@@ -334,7 +361,8 @@ export function createPersonAccess(deps: {
       | "metric_follow"
       | "metric_read"
       | "metric_follows"
-      | "person_title",
+      | "person_title"
+      | "password_link",
     prepare: (person: Principal) => Input | Promise<Input>,
     work: (
       client: PoolClient,
@@ -355,6 +383,7 @@ export function createPersonAccess(deps: {
     const curation = resourceId.startsWith("curation_") || metricPeople;
     const write = [
       "change",
+      "password_link",
       "curation_change",
       "metric_owner",
       "metric_follow",
@@ -555,10 +584,17 @@ export function createPersonAccess(deps: {
 }
 
 export function createAccessManagement(
-  deps: Parameters<typeof createPersonAccess>[0],
+  deps: Parameters<typeof createPersonAccess>[0] & {
+    /** Whether stack.yml declares password sign-in. */
+    password?: boolean;
+  },
 ) {
   const run = createPersonAccess(deps);
   return {
+    passwordLink: passwordLinkIssuer(run, {
+      baseUrl: deps.baseUrl,
+      password: deps.password === true,
+    }),
     change: (principal: Principal, requestId: string, body: unknown) =>
       run(
         principal,

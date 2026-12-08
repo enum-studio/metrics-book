@@ -564,6 +564,8 @@ export async function startCliStack(
   options: {
     pages?: PageCatalog;
     access?: boolean;
+    /** stack.yml declares password sign-in. */
+    password?: boolean;
     cerbosUrl?: URL;
     queries?: boolean;
     verification?: boolean;
@@ -861,7 +863,9 @@ export async function startCliStack(
       trustedProxies: ["127.0.0.1"],
       logger,
       access,
-      providers: {},
+      providers: options.password
+        ? { password: true, order: ["password"] }
+        : {},
       // The CLI waits one interval before its first poll; the fixture
       // approves at once, so five seconds would be spent idle on every login.
       // A CLI left polling at this pace meets the 60 polls a minute an
@@ -1121,6 +1125,7 @@ export async function startCliStack(
               pool: api,
               authorizer,
               baseUrl: new URL(baseUrl),
+              password: options.password === true,
             }),
             adminPeople: createAdminPeople({
               metricOwners,
@@ -2452,6 +2457,10 @@ export async function holdOpsFailure(
 
 export async function localAccessIdentity(
   stack: CliStack,
+  options: {
+    /** The operator project's stack.yml declares password sign-in. */
+    password?: boolean;
+  } = {},
 ): Promise<CliIdentity> {
   const state = stateOf(stack);
   const identity = await state.home();
@@ -2462,6 +2471,16 @@ export async function localAccessIdentity(
   );
   if (initialized.exitCode !== 0)
     throw new Error("Local CLI fixture project initialization failed");
+  if (options.password === true) {
+    const file = join(project, "stack.yml");
+    const declared = (await readFile(file, "utf8")).replace(
+      /^  providers: \[\]$/m,
+      "  providers: [password]",
+    );
+    if (!declared.includes("providers: [password]"))
+      throw new Error("The fixture project's stack.yml has no providers list");
+    await writeFile(file, declared);
+  }
   const connection = state.migrator.options.connectionString;
   if (typeof connection !== "string")
     throw new Error("Local CLI fixture lacks its migrator connection");

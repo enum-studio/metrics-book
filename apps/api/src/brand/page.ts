@@ -12,7 +12,8 @@ export const LOOK_STYLESHEET = "look.css";
  * their exact names, and the fonts mb build checked from /brand/fonts/, as the
  * report frame loads them (spa/report-frame.ts). A brand with a sign-in video
  * adds media from /brand/ and nothing wider; without one, no media loads. No
- * inline style and no script passes. Sent after the api's policy
+ * inline style and no script passes, and no <base> element moves the page's
+ * relative form and asset addresses elsewhere. Sent after the api's policy
  * (security-headers.ts), so it can only tighten it. baseUrl is
  * PUBLIC_BASE_URL.
  */
@@ -22,7 +23,7 @@ export function pageContentSecurityPolicy(
 ): string {
   const folder = `${baseUrl.origin}${BRAND_PREFIX}`;
   const media = video ? `; media-src ${folder}` : "";
-  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}${media}; frame-ancestors 'none'`;
+  return `default-src 'none'; style-src ${folder}${ACCESS_STYLESHEET} ${folder}palette.css ${folder}${LOOK_STYLESHEET}; font-src ${folder}fonts/; img-src ${folder}${media}; base-uri 'none'; frame-ancestors 'none'`;
 }
 
 const ICONS = [
