@@ -8,6 +8,9 @@ from threading import Lock, Thread
 
 from metrics_book.dev.test_resources import CHECK_RUN
 
+# How long docker stats gets to exit on TERM before it is killed.
+STOP_GRACE_SECONDS = 5
+
 
 def _labels() -> dict[str, str]:
     result = subprocess.run(
@@ -131,6 +134,12 @@ class ContainerCPU:
         if self.process is not None:
             if self.process.poll() is None:
                 self.process.terminate()
+                try:
+                    self.process.wait(timeout=STOP_GRACE_SECONDS)
+                except subprocess.TimeoutExpired:
+                    # A docker CLI waiting on a busy daemon can ignore TERM;
+                    # an unbounded wait here hung every commit hook.
+                    self.process.kill()
             else:
                 self.reason = (
                     self.reason or f"docker stats exited ({self.process.returncode})"
