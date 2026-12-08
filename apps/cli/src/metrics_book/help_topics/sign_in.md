@@ -61,11 +61,14 @@ earlier one; `recover-admin` does the same for its claim.
 
 A password proves the address alone: domain and group rules never match a
 password person, only an email rule for `password`. Wrong answers all read
-"Email or password is wrong.". After five at one address from one network, that
-network waits a minute, doubling to 15, until a right password from it or a quiet
-day clears it; other networks are not slowed. Thirty from all networks in an
-hour hold the address until the hour ends. Either wait refuses the right password
-too. A new link clears both, so `mb access password-link` lets a person back in.
+"Email or password is wrong.". After five wrong answers at one address from any
+clients, a browser the person has not used for it waits a minute, doubling to 15,
+until a right password or a quiet day clears the count; the wait refuses the right
+password too. A browser that signed in with the address, or set its password
+through a link, in the last 30 days keeps a cookie that makes it known: it is
+counted alone, five wrong answers then the same wait, so guessers elsewhere never
+hold it. A person held on a new browser asks for a new link with
+`mb access password-link`; setting the password makes that browser known.
 A link sets nothing once the person's access is removed. Removing `password`
 from the list hides the form, but password people keep their sessions until
 they expire; remove their assignments to end them.

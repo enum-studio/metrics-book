@@ -1281,14 +1281,12 @@ export function createApp(
         confirm,
       }),
     );
-    if (answered.ok)
-      return new Response(null, {
-        status: 303,
-        headers: {
-          location: "/sign-in?password_set=1",
-          "cache-control": "no-store",
-        },
-      });
+    // Set, with the known-device cookie the answer carries (auth/password.ts).
+    if (answered.ok) {
+      const done = seeOther("/sign-in?password_set=1", answered);
+      done.headers.set("cache-control", "no-store");
+      return done;
+    }
     const answer: unknown = await answered
       .clone()
       .json()
@@ -1564,8 +1562,8 @@ function refusalFrom(c: Context, answered: Response, error: string): Response {
 
 /**
  * The refusal for a slowed sign-in or set-password form, in the wait its
- * Retry-After names: a per-address backoff reaches fifteen minutes and the
- * address's ceiling an hour, so "a minute" would be wrong.
+ * Retry-After names: a backoff reaches fifteen minutes, so "a minute" would
+ * be wrong.
  */
 function tooManyAttempts(retryAfter: string | null): string {
   const seconds = Number(retryAfter);

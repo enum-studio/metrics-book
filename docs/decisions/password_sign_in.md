@@ -82,18 +82,60 @@ admin who issued the link vouched for the address, not for the domain.
 Sign-in answers one sentence, "Email or password is wrong.", for an unknown
 address and a wrong password, and an unknown address pays one scrypt hash
 too, so neither the answer nor its time tells them apart. Attempts are
-counted per client address by Better Auth's limiter (5 a minute), and in
-`rate_limit` under the typed address's SHA-256 digest twice. Per address and
-client network (an IPv4 address, an IPv6 /64): 5 free, then one attempt a
-minute, doubling to 15 minutes, cleared by a success from that network and
-forgotten after a quiet day. Per address from every network: 30 in a fixed
-hour. Both refuse the right password too, or they would not stop guessing.
-Keying the backoff on the network means a guesser slows only their own
-network, never the person's; a guesser who holds several networks can reach
-the ceiling and hold the address for up to an hour at a time. A new link
-clears both counts of its address, so an admin can always let a person back
-in, and existing sessions are untouched. A new password is 12 to 128 characters, typed twice,
-not the address, and not on a short built-in list of common passwords.
+counted per client address by Better Auth's limiter (5 a minute), and by the
+plugin in `rate_limit`. Every plugin count runs one schedule: 5 free, then one
+attempt a minute, doubling to 15 minutes, forgotten after a quiet day. A
+refused attempt changes nothing, so polling never lengthens a wait.
+
+- Per address, from every client without a known device for it. Five
+  failures from any clients hold the address, the right password included,
+  or the count would not stop guessing. This is the bound on guessing from
+  many networks, and it is the bound of the first design.
+- Per address and client network (an IPv4 address, an IPv6 /64), counted
+  first. A success clears the address's count and its own network's, never a
+  guesser's network, so a guesser cannot wait for the person to sign in and
+  start again. A refusal spends nothing: a slowed network spends none of the
+  address's count, and a held address none of a network's.
+- Per known device of the address, from any network, in place of both.
+
+A known device is a browser that signed in with the address, or set its
+password through a link, in the last 30 days. Both answers set a cookie,
+`__Secure-better-auth.password_device` over https (`better-auth-<port>.` over
+plain http, without Secure): HttpOnly, SameSite=Lax, `Path=/sign-in`, 30 days,
+renewed by each sign-in. Each entry is an issue time, a 16-byte random nonce
+and an HMAC-SHA256 of the address's SHA-256 digest, the time and the nonce,
+under a key derived from `AUTH_SECRET`. No entry names its address. A cookie
+holds at most five addresses, the newest kept; a longer one, a forged entry,
+an entry for another address, and one older than 30 days or more than five
+minutes ahead of the api's clock make no device known. The set-password form
+is not on the cookie's path, so on a shared browser setting a password keeps
+only that address's entry; the others come back at their people's next
+sign-in.
+
+Guessers who hold an address therefore never hold its person's own device.
+A person held on a new device asks for a new link: setting the password makes
+that device known, so a new link always gets them back in, while the guessing
+goes on. A new link clears no count. Thirty days is long enough that someone
+who signs in monthly keeps their device known, and short enough that a lost
+or stolen cookie lapses within the month.
+
+A stolen device cookie signs no one in and opens no session. It gives its
+holder the device's count at that one address on top of the address's: 5,
+then the backoff, from any number of networks, so at most twice the guesses
+of someone without it, and none at any other address. Its holder can slow
+that one device, never the person's other devices, and a new link gives the
+person a device the holder does not have. It works until it lapses or
+`AUTH_SECRET` changes.
+
+`rate_limit` is in the nightly backups, so no plugin key there holds an
+address, a digest anyone can compute or a client network: each is an
+HMAC-SHA256 under a second key derived from `AUTH_SECRET`, the api's
+existing secret for its cookies and tokens. Better Auth's own per-client keys
+still name the client address, as on every auth route, for at most a day.
+
+Existing sessions are untouched by any count. A new password is 12 to 128
+characters, typed twice, not the address, and not on a short built-in list of
+common passwords.
 
 Better Auth's per-client limit of 5 a minute counts one client address, so
 an office behind one address shares it: a sixth sign-in there in a minute
