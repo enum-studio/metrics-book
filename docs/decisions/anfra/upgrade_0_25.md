@@ -99,6 +99,9 @@ anfra echoes the target as asked, so the parser's required `child` still holds.
 - **The SDK waits for a run in flight.** `app.execute()` no longer aborts and
   resends a query whose run already has its inputs. The reports host gets this
   with the bump; it has no workaround to remove.
+- **AQL compiler v2.** Not new in 0.25.0, but this is the pin it was reviewed
+  on, and the core now serves it: [AQL compiler v2](../anfra.md#aql-compiler-v2-8-december-2026)
+  records what it asks of AQL and what was measured.
 - **Not for the core:** the op answer hook and the Data App declaration reader
   are Go APIs for a platform that embeds anfra. `anfra show`'s index detail and
   file locations answer what the catalog already records.
@@ -110,9 +113,23 @@ the issue is still open, so the post-publish warm-up still waits.
 ## Checks
 
 Run on 8 December 2026 on the core's Mac, Docker Desktop, shared with other
-sessions (load around 50).
+sessions (load 30 to 50). Durations are that machine's, not measurements.
+Everything after the first row ran with AQL compiler v2.
 
 | Check | Result | Duration |
 | --- | --- | --- |
-| `MB_PROBE_NO_MEASUREMENTS=1 uv run python stack/probe/run_probe.py` | 17 of 17 observations | 109 s |
 | API and web `tsc` against SDK 0.25.0 | passed | under 30 s each |
+| `MB_PROBE_NO_MEASUREMENTS=1 uv run python stack/probe/run_probe.py` | 17 of 17 observations | about 2 min |
+| `MB_RECORD_ANFRA=1` over the cassette's metric values, template semantics and `apps/cli/tests/anfra_check` | 157 passed; cassette re-recorded | 1,283 s |
+| The same files, replayed with 4 workers | 149 passed; `test_local_validator_selection` errored at start in parallel and passed alone (3 of 3) | 209 s |
+| `MB_RECORD_WARNING_DECISIONS=1` over `query-warning-decisions-{1,2}.test.ts` | 2 passed: every one of the 10,968 compiled decisions equals the pinned counts and digests | 363 s |
+| The masking, row-rule and row-scoped security tests of `apps/api` (15 files) | 1008 passed | minutes |
+| The API's AQL-building service tests (12 files) | 347 passed with the 422 classification | minutes |
+| `engine-errors_security_test.ts`, the fixture's compiler test | passed | seconds |
+| `stack/e2e` upgrade contract tests | 56 passed | 12 s |
+| The AML rules, AML contract, dataset catalog and anfra contract tests of `apps/cli` | 67 passed | 48 s |
+| `apps/cli/tests/dev/test_shipped_files.py` | 233 passed | 21 s |
+
+Not run here, for a quiet machine before merge: `e2e anfra_upgrade_duckdb`
+and `e2e main_duckdb`, and every Postgres group. No proof here ran v2's SQL on
+Postgres or BigQuery.

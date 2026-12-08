@@ -36,6 +36,8 @@ const LOGS = join(CHECKOUT, ".metrics_book/state/test/anfra-logs");
 // Running fixture containers, so a failed test can keep why anfra answered as it did.
 /** The anfra container's CPU limit; the check scheduler reads it from here. */
 export const ANFRA_SERVER_CPUS = "2.0";
+/** CORE_ANFRA_SETTINGS of metrics_book.anfra_check.check: AQL compiler v2. */
+export const CORE_ANFRA_SETTINGS = "aql:\n  compiler:\n    version: v2\n";
 
 const live = new Set<string>();
 const SIDECARS =
@@ -529,6 +531,10 @@ async function launch(options: {
     // The state copy is 0640. docker cp makes the volume copy root-owned, so
     // anfra's uid 1000 reads it only through the other-read bit.
     chmodSync(join(repo, ".anfra/data_sources.yml"), 0o644);
+    // The core's anfra settings, as stack/project/anfra.Dockerfile bakes them
+    // (CORE_ANFRA_SETTINGS in metrics_book.anfra_check.check).
+    writeFileSync(join(repo, ".anfra/config.yml"), CORE_ANFRA_SETTINGS);
+    chmodSync(join(repo, ".anfra/config.yml"), 0o644);
 
     if (options.repositoryVolume) {
       // Keep repeated compiler file checks inside Docker rather than the host mount.

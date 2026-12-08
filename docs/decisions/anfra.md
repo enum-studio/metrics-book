@@ -23,31 +23,53 @@ the baked sidecars and anfra extracts them there at startup as before. Use
 image before starting with the smaller mount. The Railway image and standalone
 upstream-image helpers keep their existing startup behavior.
 
-## AQL compiler v1 stays, 24 November 2026
+## AQL compiler v2, 8 December 2026
 
-The core keeps anfra's legacy AQL compiler (v1, the default). Martin approved
-v2 on 24 November if it agreed with the rest of the setup; it does not yet.
-On 0.22.0 with `aql.compiler.version: v2` in the repository's `.anfra/config.yml`:
+The core serves every repo with anfra's AQL compiler v2. Martin approved v2 on
+24 November if it agreed with the rest of the setup, and chose it on
+8 December once a review on 0.25.0 found nothing it breaks. The setting is
+`aql.compiler.version: v2` in `.anfra/config.yml`, the only place anfra reads
+it. `CORE_ANFRA_SETTINGS` in `metrics_book.anfra_check.check` holds the file:
+`mb check`, the template checks and `dev_anfra.py` stage it, the project image bakes
+it, and the API's anfra test fixture and the probe serve it. A test ties the
+image and the fixture to the constant. A project cannot set `aql.compiler`:
+`mb check` refuses it.
 
-- The 343 pinned daily, total and golden answers of `test_anfra_upgrade.py`
-  match v1 byte for byte on DuckDB, though every compiled SQL changes.
-- The issue 122 shape answers correctly on v2.
-- The 580 grouped pairs v1 refuses with 500 answer 422 `query_invalid`, which
-  the API could map to 400 `invalid_query`.
-- 21 grouped answers keep their values, but datetime members change from
-  `2026-09-06 04:56:00.816508` to `2026-09-06T04:56:00.816508Z`.
-- v2 answers 500 `internal_server_error` ("column not in scope") for an `or`
-  or `and` filter across two models on a `one_way` join, a shape v1 answers
-  today (`apps/api` "decides both values of or channel"). Reported upstream as
-  [issue 167](https://github.com/holistics/anfra/issues/167) with a
-  self-contained repro.
-- v2 refuses the unnamed `explore { measures { 1 } }` with 422; a named field
-  answers on both.
+What v2 asks of AQL, by its maintainer's reply on
+[issue 167](https://github.com/holistics/anfra/issues/167):
 
-The candidate is kept on branch `k4/anfra-v2` and is not merged. This stops
-being right when a pinned anfra answers issue 167's shape on v2: then switch,
-with the 422 mapping, the regenerated grouped pin and the datetime readers
-proven. Recheck at each pin bump.
+- **A field anfra cannot name needs a name.** A constant, such as
+  `explore { measures { 1 } }`, or a metric piped through a function, such as
+  `relative_period`, is refused with 422 `query_invalid`, "Cannot infer a name
+  for this field". A metric, a field and a function of a field, such as
+  `count(...)` or `| month()`, name themselves. Every query the core builds names its fields,
+  and the per-dataset check is `explore { measures { probe: 1 } }`. A report
+  or golden query with an unnamed expression now fails `mb check` with that
+  message at its line.
+- **A refused query is a 422 `query_invalid`**, never the legacy compiler's
+  500. The API already answers a 4xx as 400 `invalid_query`; it classifies
+  "Relationship not found" from the 422 too, so unrelated dimensions keep their
+  own refusal. The legacy 500 shapes stay classified for a repo still on v1.
+- **`one_way` means what it meant.** A filter across a `one_way` relationship
+  filters only what it can reach, in both compilers; issue 167's shape answers
+  v1's numbers since 0.24.0.
+
+On 0.25.0, DuckDB, the Mac under load:
+
+- 940 queries per compiler over every metric of the template datasets (totals,
+  by month and day, grouped by four dimensions, 119 golden, one per dataset)
+  gave no value difference in the 925 both answered; 120 differed only in row
+  order, 14 hit the row cap. Datetime members read the same on both.
+- The masking and row-rule security tests, which parse anfra's compiled SQL,
+  passed on v2: 1008 of 1008 in 15 files. The API tests that build AQL
+  (values, goals, alerts, pages, filter reach, query) passed 346 of 347 before
+  the 422 classification and all after it.
+- Grouped refusals move from 500 to 422; `test_anfra_upgrade.py` expects
+  exactly that move for its 580 known refusals.
+
+Not measured on v2: Postgres and BigQuery SQL, and the end-to-end groups. This
+stops being right when anfra drops v2 or changes what it refuses; recheck at
+each pin bump with the probe, the masking tests and the grouped comparison.
 
 ## Upgrade on 8 December 2026
 
@@ -66,9 +88,8 @@ What 0.25.0 brings that the core can use, each its own change:
   catalog's own reading, so a tag the reader misses fails a check.
 - The SDK waits for a run in flight instead of aborting and resending it.
 
-The AQL compiler stays v1 until a review on 0.25.0 says otherwise.
-Issue 167's shape answers correctly on v2 since 0.24.0, by the maintainer's
-reply on the issue, but anfra still calls v2 experimental.
+The same change moves the core to AQL compiler v2 (above). anfra still calls
+v2 experimental; its maintainer calls v1 the legacy compiler.
 
 ## Upgrade on 30 November 2026
 

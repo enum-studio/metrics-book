@@ -2753,10 +2753,14 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   of guesses is an oracle), and never under row rules; a value counts as
   sent only from the caller's own dataset, AQL and input, never from anfra's
   body, which also holds the row rules. anfra's refusals are classified only
-  by its own shape (status 500, `internal_server_error`, and a message
-  anchored at `compile AQL for dataset ...: rpc aql.compile_to_sql error`),
-  so a data source error quoting a stored value that holds anfra's words is
-  never read as `unrelated_dimensions`. `AnfraError` keeps anfra's fields,
+  by its own shape: on AQL compiler v2, which the core serves, status 422,
+  `query_invalid`, and a message anchored at `compile AQL for dataset ...:
+  Relationship not found`; on the legacy compiler, status 500,
+  `internal_server_error`, and a message anchored at
+  `compile AQL for dataset ...: rpc aql.compile_to_sql error`. So a data
+  source error quoting a stored value that holds anfra's words is never read
+  as `unrelated_dimensions`, and `query_invalid` is a compile refusal that read
+  no row (2026-12-08). `AnfraError` keeps anfra's fields,
   diagnostics and the withheld values private and its JSON names none.
   Boundary (2026-12-06): under row rules caller AQL and query input may not
   call a passthrough (`sql_*`, `agg_*`, `ai_*`), anywhere in a filter,

@@ -23,6 +23,10 @@ from metrics_book.semantic_roots import ANFRA_EXCLUDES
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 
 ANFRA_CONFIG = Path(".anfra/config.yml")
+# The settings the core gives every repo anfra serves: AQL compiler v2, which
+# needs an explicit name for a computed field (docs/decisions/anfra.md).
+# stack/project/anfra.Dockerfile writes the same file into each project image.
+CORE_ANFRA_SETTINGS = "aql:\n  compiler:\n    version: v2\n"
 # Validating compiles against the models alone, so the file the marts' data source
 # names never has to exist.
 NO_DATABASE = Path("/nonexistent/serve.duckdb")
@@ -115,7 +119,7 @@ def check_root(root: Path, dialect: str | None = None) -> list[Finding]:
                     "validate",
                     "--dataset",
                     dataset.name,
-                    "explore { measures { 1 } }",
+                    "explore { measures { probe: 1 } }",
                 )
                 findings += [
                     Finding(dataset.path, dataset.start_line, message)
@@ -152,7 +156,7 @@ def stage(root: Path, repo: Path, serve: Path = NO_DATABASE) -> None:
         root, repo, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*ANFRA_EXCLUDES)
     )
     (repo / ANFRA_CONFIG).parent.mkdir()
-    (repo / ANFRA_CONFIG).write_text("{}\n")
+    (repo / ANFRA_CONFIG).write_text(CORE_ANFRA_SETTINGS)
     database = f"{serve}?access_mode=read_only"
     source = {"type": "duckdb", "connection": {"path": database}}
     (repo / ".anfra/data_sources.yml").write_text(

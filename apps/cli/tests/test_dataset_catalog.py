@@ -11,6 +11,7 @@ from types import ModuleType
 import pytest
 import yaml
 
+from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 from metrics_book.assets import ASSETS
 from metrics_book.dataset_catalog import catalog_json, dataset_catalog, who_may_see
 from metrics_book.definition_digest import definition_digest
@@ -138,7 +139,7 @@ def test_the_example_catalog_lists_every_dataset_anfra_shows(
     repo = tmp_path / "repo"
     shutil.copytree(example / "semantic", repo, ignore=shutil.ignore_patterns("apps"))
     (repo / ".anfra").mkdir()
-    (repo / ".anfra/config.yml").write_text("{}\n")
+    (repo / ".anfra/config.yml").write_text(CORE_ANFRA_SETTINGS)
     (repo / ".anfra/data_sources.yml").write_text(DATA_SOURCES)
     shown = subprocess.run(
         ["docker", "exec", "--workdir", str(repo), anfra_tool, "anfra", "show"],
@@ -610,7 +611,7 @@ def test_pinned_anfra_reads_a_dataset_with_an_assigned_field(
     (semantic / "models").mkdir()
     shutil.copyfile(source, semantic / "models" / source.name)
     (semantic / ".anfra").mkdir()
-    (semantic / ".anfra/config.yml").write_text("{}\n")
+    (semantic / ".anfra/config.yml").write_text(CORE_ANFRA_SETTINGS)
     (semantic / ".anfra/data_sources.yml").write_text(DATA_SOURCES)
     checked = subprocess.run(
         ["docker", "exec", "--workdir", str(semantic), anfra_tool, "anfra", "validate"],

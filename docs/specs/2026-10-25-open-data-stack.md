@@ -449,7 +449,9 @@ class Warehouse(Protocol):
   runner image that compose runs to completion before `anfra` starts
   (`depends_on` with `service_completed_successfully`). anfra's own image
   (`ghcr.io/holistics/anfra:0.25.0`) is used unchanged; the project image
-  wraps it with its secrets and credential-rendering entrypoints.
+  wraps it with its secrets and credential-rendering entrypoints, and with
+  the core's `.anfra/config.yml`, which selects AQL compiler v2
+  (`docs/decisions/anfra.md`).
 - **v1 ships `duckdb` and `postgres`.** Postgres is already in the stack, so
   the end-to-end test runs the template on both, every time; the `postgres`
   warehouse is a database and role of its own on that server, never the app

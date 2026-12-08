@@ -16,6 +16,10 @@ second, run third, and read the warnings before you use a number.
 ## 2. Write the query
 
 An explore names measures (metrics, by name), dimensions, filters and sorts.
+A metric or field names its own column. A metric piped through a function, or
+a constant, needs a name before it, such as
+`last_year: total_net_sales_excl_vat | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))`;
+without one anfra refuses the query with "Cannot infer a name for this field".
 These run in the ecommerce template.
 
 One number for one month. `@2026-09-01` is a date literal, and `| month()`

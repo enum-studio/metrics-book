@@ -103,8 +103,17 @@ def test_datetime_members_preserve_the_exact_utc_instant() -> None:
 
 def test_matching_failures_require_an_explicit_refusal() -> None:
     old, new = answer(None), answer(None)
-    for snapshot in (old, new):
-        snapshot["sales|orders.price"]["count"] = {"status": 500}
+    old["sales|orders.price"]["count"] = {"status": 500}
+    # Compiler v2 refuses with 422 what the baseline refused with a 500.
+    new["sales|orders.price"]["count"] = {"status": 500}
+    with pytest.raises(AssertionError, match=r"sales.*orders.price.*count"):
+        grouped_changes(
+            old,
+            new,
+            {"orders.price": "number"},
+            expected_refusals=frozenset({("sales|orders.price", "count", 500)}),
+        )
+    new["sales|orders.price"]["count"] = {"status": 422}
     with pytest.raises(AssertionError, match=r"sales.*orders.price.*count"):
         grouped_changes(old, new, {"orders.price": "number"})
     assert (

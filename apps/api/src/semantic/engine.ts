@@ -433,15 +433,19 @@ function anfraRequest(
   });
 }
 
-// anfra 0.24.0 answers some compile refusals as a 500 whose message names the
-// compiler, such as a typecheck failure in a condition: the AQL, not the
-// engine. Each is classified only by anfra's own shape, the status, the code
-// and a message anchored at its start: a data source error (`run query:`)
-// can quote a stored value that merely holds the same words.
+// The core runs anfra's AQL compiler v2, which refuses AQL as a 422
+// query_invalid. anfra's legacy compiler v1 answered some refusals as a 500
+// whose message names the compiler, such as a typecheck failure in a
+// condition; those shapes stay classified for a repo still served on v1. Each
+// is classified only by anfra's own shape, the status, the code and a message
+// anchored at its start: a data source error (`run query:`) can quote a stored
+// value that merely holds the same words.
 const COMPILE_REFUSED =
   /^compile AQL for dataset "[^"\n]*": rpc aql\.compile_to_sql error -?\d+: /u;
 const RELATIONSHIP_NOT_FOUND =
   /^compile AQL for dataset "[^"\n]*": rpc aql\.compile_to_sql error -?\d+: Relationship not found\. Cannot resolve relationship between selected fields/u;
+const RELATIONSHIP_NOT_FOUND_V2 =
+  /^compile AQL for dataset "[^"\n]*": Relationship not found\. Cannot resolve relationship between selected fields/u;
 
 /** anfra's classified compile refusal, from its status, code and message. */
 export function refusalReason(
@@ -449,6 +453,10 @@ export function refusalReason(
   code: string | null,
   message: string | null,
 ): AnfraError["reason"] {
+  if (status === 422 && code === "query_invalid" && message !== null)
+    return RELATIONSHIP_NOT_FOUND_V2.test(message)
+      ? "relationship_not_found"
+      : undefined;
   if (status !== 500 || code !== "internal_server_error" || message === null)
     return undefined;
   if (RELATIONSHIP_NOT_FOUND.test(message)) return "relationship_not_found";

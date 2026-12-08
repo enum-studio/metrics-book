@@ -28,7 +28,12 @@ from cli_support import resource_prefix
 
 from metrics_book.anfra_check import check as check_module
 from metrics_book.anfra_check import container as container_module
-from metrics_book.anfra_check.check import Finding, check_root, stage
+from metrics_book.anfra_check.check import (
+    CORE_ANFRA_SETTINGS,
+    Finding,
+    check_root,
+    stage,
+)
 from metrics_book.anfra_check.container import AnfraCheckError, serving
 from metrics_book.dev.images import base_images
 
@@ -323,7 +328,7 @@ def test_staging_discards_project_configuration(tmp_path: Path) -> None:
     repo = tmp_path / "staged"
     repo.mkdir()
     stage(root, repo)
-    assert (repo / ".anfra/config.yml").read_text() == "{}\n"
+    assert (repo / ".anfra/config.yml").read_text() == CORE_ANFRA_SETTINGS
 
 
 @pytest.fixture
