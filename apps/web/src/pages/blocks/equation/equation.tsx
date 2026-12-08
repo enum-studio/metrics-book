@@ -20,6 +20,9 @@ import { tileQuery } from "../data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
 
+const PHONE_TARGET =
+  "max-sm:inline-flex max-sm:min-h-(--tap) max-sm:items-center pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center";
+
 type Target = { dataset: string; metric: string };
 
 export function EquationContent({
@@ -53,7 +56,8 @@ export function EquationContent({
         <MetricLink
           {...target}
           title={name}
-          className={result ? "font-semibold text-ink" : "text-accent"}
+          // A phone's 44 px target, a row as tall as the tap.
+          className={`${result ? "font-semibold text-ink" : "text-accent"} ${PHONE_TARGET}`}
         >
           {operand?.label ?? sentence(name)}
         </MetricLink>
