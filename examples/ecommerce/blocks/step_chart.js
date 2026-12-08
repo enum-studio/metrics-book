@@ -186,12 +186,15 @@ function draw() {
   const numbers = formatter(entry?.format);
   const axisNumbers = formatter(entry?.format, true);
   const latest = current.findLast(measured);
-  caption.textContent = description.textContent = [
+  // The caption is the one-line summary; the <desc> also says how it is drawn.
+  const summary = latest
+    ? `The latest value was ${numbers.format(latest.value)} ${grain === "month" ? "in" : "on"} ${fullDate.format(latest.date)}.`
+    : "There is no value in the selected period.";
+  caption.textContent = summary;
+  description.textContent = [
     "Step chart for the selected period.",
     comparison ? "A dashed line shows the comparison period." : "",
-    latest
-      ? `The latest value was ${numbers.format(latest.value)} ${grain === "month" ? "in" : "on"} ${fullDate.format(latest.date)}.`
-      : "There is no value in the selected period.",
+    summary,
   ]
     .filter(Boolean)
     .join(" ");

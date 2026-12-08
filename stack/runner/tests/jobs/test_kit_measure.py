@@ -4,7 +4,9 @@ Each render check of K6 layer 2 gets one failing case and one that passes, so
 a finding is proved to come from what it names and a clean page stays clean.
 """
 
+import json
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +16,9 @@ from metrics_book.kit.render import shot_findings
 from metrics_book.palettes.colour import contrast
 from metrics_book_runner.jobs.kit_preview import SCRIPT, measure_frames, settle
 
+STEP_CHART = (
+    Path(__file__).resolve().parents[4] / "templates/ecommerce/blocks/step_chart.js"
+)
 ROLES = {
     "page": "#f8f9fa",
     "surface": "#ffffff",
@@ -355,6 +360,36 @@ def test_a_link_inside_a_sentence_is_not_a_tap_target(browser: Browser) -> None:
     assert codes_of(measured(browser, alone, 375, 812)) == ["kit.render.tap"]
 
 
+def test_a_link_in_a_sentence_of_a_list_cell_or_quote_is_not_a_tap_target(
+    browser: Browser,
+) -> None:
+    """WCAG 2.5.8's inline exception holds wherever the sentence is: a tight
+    markdown list item, a table cell, a definition or a quote."""
+    link = '<a href="#d">Net sales</a>'
+    for holder in (
+        f"<ul><li>{link} is not final yet.</li></ul>",
+        f"<table><tr><td>See {link} for the total.</td></tr></table>",
+        f"<dl><dt>Net</dt><dd>{link} after returns.</dd></dl>",
+        f"<blockquote>Read {link} first.</blockquote>",
+    ):
+        assert measured(browser, holder, 375, 812) == [], holder
+
+
+def test_a_list_item_cell_or_paragraph_that_is_only_links_is_measured(
+    browser: Browser,
+) -> None:
+    link = '<a href="#d" style="font-size:12px">Net sales</a>'
+    for holder in (
+        f"<ul><li>{link}</li></ul>",
+        f"<ul><li> {link} . </li></ul>",
+        f"<table><tr><td>{link}</td></tr></table>",
+        f"<p>{link} {link.replace('Net sales', 'Orders')}</p>",
+        # A sentence in a nested list is not the outer item's own text.
+        f"<ul><li>{link}<ul><li>Orders are not final yet.</li></ul></li></ul>",
+    ):
+        assert "kit.render.tap" in codes_of(measured(browser, holder, 375, 812)), holder
+
+
 def test_a_reports_text_is_measured_on_the_ground_behind_its_frame(
     browser: Browser,
 ) -> None:
@@ -438,3 +473,51 @@ def test_a_link_a_core_block_draws_is_the_cores_and_a_prose_link_the_projects(
         "body > div:nth-of-type(2) > ul > li > a": "core",
         "body > div:nth-of-type(3) > ul > li > a": "project",
     }
+
+
+def test_the_templates_step_chart_has_a_visible_one_line_summary(
+    browser: Browser,
+) -> None:
+    """Every new ecommerce project draws this block: a summary only in its
+    <desc> would refuse kit.render.chart_label on the first preview."""
+    block = {
+        "data": [
+            {
+                "label": "Net sales",
+                "format": "[$€]#,##0",
+                "current": [
+                    {"date": "2026-11-01", "value": 1200},
+                    {"date": "2026-11-02", "value": 1350},
+                ],
+                "previous": [
+                    {"date": "2026-10-01", "value": 1100},
+                    {"date": "2026-10-02", "value": 1000},
+                ],
+            }
+        ],
+        "filters": {
+            "range": {"start": "2026-11-01"},
+            "comparison": {"start": "2026-10-01"},
+        },
+        "inputs": {"grain": "day"},
+    }
+    page = (
+        f"<body><script>window.Anfra = {{ block: {json.dumps(block)} }};</script>"
+        f"<script>{STEP_CHART.read_text()}</script></body>"
+    )
+    found = measured(browser, page)
+    assert "kit.render.chart_label" not in codes_of(found), found
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    try:
+        drawn = context.new_page()
+        drawn.set_content(STYLE + page)
+        caption = drawn.locator("figcaption").inner_text()
+        description = drawn.locator("desc").text_content() or ""
+    finally:
+        context.close()
+    # One sentence, the latest value; the <desc> also says how it is drawn.
+    assert caption.startswith("The latest value was ")
+    assert description == (
+        "Step chart for the selected period. "
+        f"A dashed line shows the comparison period. {caption}"
+    )

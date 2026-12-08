@@ -433,7 +433,26 @@
     });
   }
 
-  // Controls, for the 44 px target. A link inside a sentence is exempt.
+  // Controls, for the 44 px target. A link inside a sentence is exempt
+  // (WCAG 2.5.8, inline): its nearest paragraph, list item, cell, definition
+  // or quote holds words of its own besides its links and controls. Text of a
+  // nested holder, such as a sub-list, is that holder's, not this one's.
+  const SENTENCE = "p, li, dd, td, blockquote";
+  const inSentence = (link) => {
+    const holder = link.parentElement?.closest(SENTENCE);
+    if (!holder) return false;
+    const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!/[\p{L}\p{N}]/u.test(text.data)) continue;
+      const parent = text.parentElement;
+      if (!parent || parent.closest(SENTENCE) !== holder) continue;
+      const control = parent.closest(CONTROL);
+      if (control && holder.contains(control)) continue;
+      if (!visible(parent)) continue;
+      return true;
+    }
+    return false;
+  };
   const controls = [];
   const CONTROL =
     "a[href], button, input:not([type='hidden']), select, textarea, summary, " +
@@ -446,7 +465,7 @@
       element.closest(":disabled, [aria-disabled='true'], [aria-hidden='true']")
     )
       continue;
-    if (element.localName === "a" && element.closest("p")) continue;
+    if (element.localName === "a" && inSentence(element)) continue;
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) continue;
     controls.push({
