@@ -77,10 +77,15 @@ TABLES = frozenset(
         "access_assignment",
         "access_state",
         "access_impersonation",
+        # Password sign-in's links and hashes are credentials: their rows are
+        # never in an archive, so a person sets a password again after a restore.
+        "password_link",
+        "password_credential",
         "audit_event",
         "catalog_dbt_test",
         "catalog_edge",
         "catalog_label",
+        "catalog_model_folder",
         "catalog_model_sql",
         "catalog_model_test_scope",
         "catalog_node",
@@ -256,6 +261,11 @@ FUNCTIONS = frozenset(
         "access_read",
         "access_admit_person",
         "access_preview",
+        "password_link_issue",
+        "password_link_issue_local",
+        "password_link_email",
+        "password_link_redeem",
+        "password_hash_of",
         "impersonation_event",
         "impersonation_start",
         "impersonation_end",
@@ -1050,6 +1060,9 @@ def selected_toc(data: bytes) -> bytes:
                 "catalog_model_profile_history",
                 # A caller names a credential and lives 20 minutes.
                 "sync_caller",
+                # A set-password link's digest and a password's hash.
+                "password_link",
+                "password_credential",
             }
         ):
             continue
@@ -1241,6 +1254,8 @@ INDEXES = frozenset(
         "sync_caller_invocation_uidx",
         "access_assignment_live_matcher_key",
         "access_assignment_pending_recovery_key",
+        "password_link_token_digest_key",
+        "password_link_live_email_key",
         "account_userId_idx",
         "audit_event_action_status_dataset_at_idx",
         "audit_event_at_id_idx",
@@ -1319,6 +1334,7 @@ SEQUENCES = frozenset(
 
 CONSTRAINTS = frozenset(
     {
+        "password_credential_user_id_user_id_fk",
         "home_preference_user_id_user_id_fk",
         "recent_visit_user_id_user_id_fk",
         "action_send_binding_unique",

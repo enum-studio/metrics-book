@@ -150,7 +150,8 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
             ]
         ),
         "transform/seeds/dbt_project_evaluator_exceptions.csv",
-        "transform/models/.gitkeep",
+        "transform/models/README.md",
+        "transform/models/templates/README.md",
         "transform/tests/.gitkeep",
         "transform/dbt_project.yml",
         "transform/packages.yml",

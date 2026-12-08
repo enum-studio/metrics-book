@@ -1,6 +1,6 @@
 [project]
 name = "metrics-book-runner"
-version = "0.1.1"
+version = "0.1.2"
 description = "Runs Metrics Book jobs: loads, transforms, publishing, the catalog."
 readme = "README.md"
 requires-python = "==3.13.*"

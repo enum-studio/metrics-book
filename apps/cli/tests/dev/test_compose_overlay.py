@@ -278,6 +278,20 @@ def test_the_overlay_changes_only_environment_access_bind_and_private_backups(
                 access["target"],
                 access["read_only"],
             ) == ("bind", str(acme / "access"), "/project/access", True)
+        if name == "jobs":
+            # And jobs one more: the kit render's folder, under the project's
+            # own .metrics_book/state, where only kit_preview writes.
+            *kept, shots = dev.pop("volumes")
+            dev["volumes"] = kept
+            assert (shots["type"], shots["source"], shots["target"]) == (
+                "bind",
+                str(acme / ".metrics_book/state/kit-preview"),
+                "/data/kit-preview",
+            )
+            assert service["environment"]["KIT_PREVIEW_URI"] == (
+                "file:///data/kit-preview"
+            )
+            assert "KIT_PREVIEW_URI" not in plain[name].get("environment", {})
         if name in {"jobs", "restore"}:
             for mounts in (dev["volumes"], base["volumes"]):
                 mounts[:] = [m for m in mounts if m["target"] != "/data/backups"]

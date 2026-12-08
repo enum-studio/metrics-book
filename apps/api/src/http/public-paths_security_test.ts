@@ -90,7 +90,11 @@ const deps = {
       signOut: unreachable,
     }),
   },
-  accessManagement: { change: unreachable, list: unreachable },
+  accessManagement: {
+    change: unreachable,
+    list: unreachable,
+    passwordLink: unreachable,
+  },
   myMetrics: unreachable,
   goals: unreachable,
   metricOwners: {
@@ -639,6 +643,7 @@ describe("isPublic", () => {
       "/.well-known/oauth-authorization-server/api/auth",
       "/.well-known/oauth-protected-resource/api/mcp",
       "/sign-in",
+      "/set-password",
       "/device",
       // The brand's files, each by name and no folder as a whole.
       ...[
@@ -668,6 +673,8 @@ describe("isPublic", () => {
     expect(isPublic("/health")).toBe(true);
     expect(isPublic("/sign-in")).toBe(true);
     expect(isPublic("/sign-in/")).toBe(false);
+    expect(isPublic("/set-password")).toBe(true);
+    expect(isPublic("/set-password/")).toBe(false);
     expect(isPublic("/.well-known/oauth-authorization-server/api/auth")).toBe(
       true,
     );
@@ -750,7 +757,7 @@ it("walks every REST endpoint and opens only the token download and render excha
       .filter((path) => path.startsWith("/api/v1/"))
       .sort(),
   );
-  expect(paths.size).toBe(132);
+  expect(paths.size).toBe(133);
   for (const path of [
     "/api/v1/alerts",
     "/api/v1/alerts/:rule/test",

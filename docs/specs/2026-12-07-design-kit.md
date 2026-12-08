@@ -466,7 +466,7 @@ An agent proves its work in this order and reports which layers it ran.
 | `kit.literal.focus` | `outline: none` or `0` in a rule whose selector has no `:focus-visible` rule (the same selector with `:focus` or nothing replaced by `:focus-visible`) that draws an outline | the kit's focus ring, `outline: var(--mb-focus-width) solid var(--mb-accent)` on `<selector>:focus-visible` |
 | `kit.literal.motion` | a `transition` or `animation` duration that is not a motion token, or an easing that is neither a token nor left out (left out, the browser's `ease` applies and passes) | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a role outside its row in K1, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)` |
-| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard, counting together the adjacent full-width KPI blocks of a section that draw no custom drawing, as the SPA merges them | a section title before the ninth tile, which starts a new row |
+| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard, counting together the adjacent full-width KPI blocks of a section that draw no custom drawing, as the SPA merges them | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
 | `kit.compose.glow` | more than one `mb-glow` in a page or report | the first glow kept |
 | `kit.compose.primary` | more than one `mb-button primary` in one report or block | the first kept, the rest plain |
 

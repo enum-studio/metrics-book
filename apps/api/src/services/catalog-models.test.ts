@@ -108,7 +108,11 @@ describe("placeModels", () => {
 describe("modelFolder", () => {
   const { models, unplaced, lastRunAt } = place();
   const folder = (path: string, offset = 0, limit = 100) =>
-    modelFolder(models, { path, offset, limit, unplaced, lastRunAt }, stamp);
+    modelFolder(
+      models,
+      { path, offset, limit, unplaced, lastRunAt, readmes: new Map() },
+      stamp,
+    );
 
   it("aggregates child folders at or below, with health and layer", () => {
     const root = folder("");
@@ -131,6 +135,7 @@ describe("modelFolder", () => {
         undocumented_count: 0,
         layer: "intermediate",
         package: false,
+        description: null,
       },
       {
         name: "marts",
@@ -142,6 +147,7 @@ describe("modelFolder", () => {
         undocumented_count: 0,
         layer: "mart",
         package: false,
+        description: null,
       },
       {
         name: "staging",
@@ -153,6 +159,7 @@ describe("modelFolder", () => {
         undocumented_count: 1,
         layer: "staging",
         package: false,
+        description: null,
       },
     ]);
     expect(top.project).toEqual({
@@ -175,6 +182,7 @@ describe("modelFolder", () => {
         path: "",
         offset: 0,
         limit: 100,
+        readmes: new Map(),
         unplaced,
         lastRunAt,
         descendants: true,
@@ -201,6 +209,7 @@ describe("modelFolder", () => {
         path: "models/staging",
         offset: 0,
         limit: 100,
+        readmes: new Map(),
         unplaced,
         lastRunAt,
         descendants: true,
@@ -211,6 +220,57 @@ describe("modelFolder", () => {
       "models/staging/ads",
       "models/staging/shop",
     ]);
+  });
+
+  it("gives each folder its README's first paragraph and the asked folder its whole README", () => {
+    const readmes = new Map([
+      [
+        "models/staging",
+        {
+          readme: "# staging\n\nOne model per source.",
+          summary: "One model per source.",
+        },
+      ],
+      ["models/marts", { readme: "# marts", summary: null }],
+      ["models/secret", { readme: "# secret\n\nHidden.", summary: "Hidden." }],
+    ]);
+    const answer = (path: string, descendants = false) =>
+      modelFolder(
+        models,
+        {
+          path,
+          offset: 0,
+          limit: 100,
+          unplaced,
+          lastRunAt,
+          descendants,
+          readmes,
+        },
+        stamp,
+      );
+    const top = answer("models");
+    expect(top.readme).toBeNull();
+    expect(
+      Object.fromEntries(
+        top.folders.map((each) => [each.name, each.description]),
+      ),
+    ).toEqual({
+      intermediate: null,
+      marts: null,
+      staging: "One model per source.",
+    });
+    expect(answer("models/staging").readme).toBe(
+      "# staging\n\nOne model per source.",
+    );
+    expect(answer("").readme).toBeNull();
+    const tree = answer("", true);
+    expect(
+      tree.descendants?.find((each) => each.path === "models/staging")
+        ?.description,
+    ).toBe("One model per source.");
+    // A folder that holds no model the caller sees shows no README.
+    expect(answer("models/secret").readme).toBeNull();
+    expect(JSON.stringify(tree)).not.toContain("Hidden");
   });
 
   it("pages a folder's own models by name", () => {
@@ -245,7 +305,14 @@ describe("modelFolder", () => {
     );
     const answer = modelFolder(
       packaged.models,
-      { path: "", offset: 0, limit: 10, unplaced: 0, lastRunAt: null },
+      {
+        path: "",
+        offset: 0,
+        limit: 10,
+        unplaced: 0,
+        lastRunAt: null,
+        readmes: new Map(),
+      },
       stamp,
     );
     expect(answer.folders[0]).toMatchObject({

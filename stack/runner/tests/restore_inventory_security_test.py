@@ -61,6 +61,20 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         assert f"TABLE DATA public {table} migrator\n".encode() in selected
     assert b"TABLE DATA public session migrator\n" not in selected
     assert b"TABLE DATA public sync_caller migrator\n" not in selected
+    assert b"TABLE DATA public password_link migrator\n" not in selected
+    assert b"TABLE DATA public password_credential migrator\n" not in selected
+    assert b"TABLE public password_credential migrator\n" in selected
+
+
+def test_model_folder_readmes_restore_with_their_primary_key() -> None:
+    pkey = (
+        b"9999; 0 1 CONSTRAINT public catalog_model_folder "
+        b"catalog_model_folder_pkey migrator\n"
+    )
+    selected = selected_toc(current_inventory() + pkey)
+    assert b"TABLE public catalog_model_folder migrator\n" in selected
+    assert b"TABLE DATA public catalog_model_folder migrator\n" in selected
+    assert pkey in selected
 
 
 def test_declared_labels_restore_with_their_primary_key() -> None:

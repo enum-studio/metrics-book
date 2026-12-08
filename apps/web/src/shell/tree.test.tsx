@@ -291,7 +291,6 @@ describe("the catalog tree", () => {
       "dbt models",
       "Data sources",
       "Reverse ETL",
-      "Reports",
       "Terms",
     ]);
     expect(

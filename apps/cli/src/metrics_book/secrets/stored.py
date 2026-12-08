@@ -61,7 +61,7 @@ def check_stored_names(project: Project) -> None:
                 f"or take {option} out of sign_in.providers.",
             )
             for index, option in enumerate(project.stack.sign_in_providers or ())
-            for name in SIGN_IN_CLIENTS[option]
+            for name in SIGN_IN_CLIENTS.get(option, ())
             if name not in stored
         ]
     except ManifestNameError as error:

@@ -123,8 +123,9 @@ ID). Without them no Microsoft sign-in matches an email or domain rule.
 ## The project declares its sign-in options
 
 `stack.yml`'s `sign_in.providers` lists the options the sign-in page shows,
-in order, from `google`, `microsoft` and `oidc`; `sign_in.oidc_label` names
-the OIDC button. The api reads the block from the project in its image
+in order, from `google`, `microsoft`, `oidc` and `password`;
+`sign_in.oidc_label` names the OIDC button. `password` needs no client and is
+never on without the block (`password_sign_in.md`). The api reads the block from the project in its image
 (`apps/api/src/auth/sign-in-declaration.ts`) and shows exactly that list. It
 refuses to start when a declared option lacks its client id or secret, and
 when a client is set for an option the list does not declare. Before this,
@@ -144,7 +145,8 @@ The development sign-in is not an option here. It keeps its three locks
 (`NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1`, a loopback
 `PUBLIC_BASE_URL`), so no declaration can open it in production.
 
-Without the block, every option whose client is set is on, as in 0.1.0, and
+Without the block, every option whose client is set is on, as in 0.1.0
+(password, which has no client, stays off), and
 the api logs a warning at start. That keeps existing projects starting with
 no migration; `mb init` writes `sign_in: {providers: []}` so new projects
 declare from the start. Stops being right: at the next project format, where

@@ -45,6 +45,7 @@ export default function DatasetList() {
               return (
                 <DataRow
                   key={dataset.id}
+                  linked
                   cells={[
                     <Link
                       key="name"

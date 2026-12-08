@@ -1,5 +1,6 @@
-"""The kit's file checks: the literals and misused roles in each changed report and
-custom block (metrics_book.kit). Every finding is a warning, so the check passes."""
+"""The kit's file checks: the literals, misused roles and compositions in each
+changed report, custom block and page (metrics_book.kit). Every finding is a
+warning, so the check passes."""
 
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words

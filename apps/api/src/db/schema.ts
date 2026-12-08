@@ -959,6 +959,40 @@ export const catalogLabel = pgTable(
 );
 
 /*
+ * The README.md of each dbt model folder that has one, replaced with the
+ * catalog graph in the sync's transaction. dbt keeps no description of a
+ * folder, so a project describes one in the folder itself
+ * (apps/cli/src/metrics_book/project/model_folders.py). `path` is the folder
+ * from the dbt project's root, as a model's file is: models/staging. The api
+ * shows a folder's README only where it shows the folder, to a caller who may
+ * see a model's file in it. A table of its own, not catalog nodes, so a folder
+ * never joins the lineage, search or visibility rules nodes follow.
+ */
+export const catalogModelFolder = pgTable(
+  "catalog_model_folder",
+  {
+    path: text("path").primaryKey(),
+    readme: text("readme").notNull(),
+    // The README's first paragraph as plain text, for the folder's card.
+    summary: text("summary"),
+  },
+  (table) => [
+    check(
+      "catalog_model_folder_path_check",
+      sql`char_length(${table.path}) <= 1024 and ${table.path} ~ '^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$'`,
+    ),
+    check(
+      "catalog_model_folder_readme_check",
+      sql`char_length(${table.readme}) between 1 and 32768`,
+    ),
+    check(
+      "catalog_model_folder_summary_check",
+      sql`char_length(${table.summary}) between 1 and 300`,
+    ),
+  ],
+);
+
+/*
  * One result per dbt test per build, written by the transform job from
  * run_results.json and kept 90 days, except each test's newest result. No key
  * to catalog_dbt_test: definitions are replaced on every sync, history outlives
@@ -3594,6 +3628,82 @@ export const qualityProjectDay = pgTable(
     check(
       "quality_project_day_build_sha_check",
       sql`${table.buildSha} ~ ${SHA}`,
+    ),
+  ],
+);
+
+/**
+ * One-time set-password links an admin issues for password sign-in
+ * (docs/decisions/password_sign_in.md). Only the SHA-256 digest of the
+ * 32-byte token is kept. A link lives at most 24 hours, is used once, and a
+ * newer link for the same address revokes the older: the partial unique index
+ * allows one live link per address. api_rw has no grant on the table; the
+ * password_link_* functions read and write it. Backups exclude its rows.
+ */
+export const passwordLink = pgTable(
+  "password_link",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    tokenDigest: bytea("token_digest").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("password_link_token_digest_key").on(table.tokenDigest),
+    uniqueIndex("password_link_live_email_key")
+      .on(table.email)
+      .where(sql`${table.usedAt} is null and ${table.revokedAt} is null`),
+    check(
+      "password_link_token_digest_check",
+      sql`octet_length(${table.tokenDigest}) = 32`,
+    ),
+    check(
+      "password_link_email_check",
+      sql`${table.email} = public.access_fold(${table.email}) and char_length(${table.email}) between 3 and 254 and ${table.email} ~ '^[^@[:space:][:cntrl:]]+@[^@[:space:][:cntrl:]]+$'`,
+    ),
+    check(
+      "password_link_created_by_check",
+      sql`char_length(${table.createdBy}) between 1 and 256`,
+    ),
+    check(
+      "password_link_expiry_check",
+      sql`isfinite(${table.createdAt}) and ${table.expiresAt} > ${table.createdAt} and ${table.expiresAt} <= ${table.createdAt} + interval '24 hours'`,
+    ),
+    check(
+      "password_link_state_check",
+      sql`(${table.usedAt} is null or ${table.revokedAt} is null) and (${table.usedAt} is null or ${table.usedAt} >= ${table.createdAt}) and (${table.revokedAt} is null or ${table.revokedAt} >= ${table.createdAt})`,
+    ),
+  ],
+);
+
+/**
+ * A password person's scrypt hash, in Better Auth's format: a 16-byte salt
+ * and a 64-byte key, both hex. Never in Better Auth's account.password, which
+ * account_no_provider_tokens_check keeps empty and backups copy. Written only
+ * by password_link_redeem, read only through password_hash_of. Backups
+ * exclude its rows: after a restore, an admin issues new links.
+ */
+export const passwordCredential = pgTable(
+  "password_credential",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    passwordHash: text("password_hash").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    check(
+      "password_credential_hash_check",
+      sql`${table.passwordHash} ~ '^[0-9a-f]{32}:[0-9a-f]{128}$'`,
     ),
   ],
 );

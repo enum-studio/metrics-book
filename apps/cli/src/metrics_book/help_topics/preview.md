@@ -33,6 +33,11 @@ password. `mb dev down` stops the stack.
    and see the result.
 5. Read your screenshots before you say it looks right.
 
+`mb kit preview <page or report> --json` takes these shots for you on the
+running stack: every size in each mode, with measurements of contrast, text
+size, overflow, cut text, targets, chart labels and console errors
+(`mb help kit`). Read its PNGs as you would your own screenshots.
+
 With no browser, read the brand's PNGs, which are made from the files here:
 
 ```bash

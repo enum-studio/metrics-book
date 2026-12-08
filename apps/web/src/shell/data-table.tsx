@@ -1,4 +1,5 @@
 import { createContext, use, type ReactNode } from "react";
+import "./link-card.css";
 
 /** A column's heading, and a class for its heading and every cell under it. */
 export type Column =
@@ -151,6 +152,7 @@ export function DataRow({
   actions,
   detail,
   onSelect,
+  linked = false,
   className,
 }: {
   cells: readonly ReactNode[];
@@ -159,6 +161,13 @@ export function DataRow({
   detail?: ReactNode;
   /** Clicking anywhere on the row does what its title's button does. */
   onSelect?: () => void;
+  /**
+   * The title holds the row's one link, a `row-link` or `LINK_CARD_TARGET`
+   * (link-card.tsx), and it opens the whole row: as a table row and as a
+   * card, a click anywhere on it follows that link (link-card.css). Links
+   * and buttons in other cells keep their own click.
+   */
+  linked?: boolean;
   /** Marks a row that needs a second look, such as a refused one. */
   className?: string;
 }) {
@@ -168,7 +177,7 @@ export function DataRow({
     <>
       <tr
         role="row"
-        className={joined("data-row", className)}
+        className={joined("data-row", linked && "link-card", className)}
         onClick={onSelect}
       >
         <th

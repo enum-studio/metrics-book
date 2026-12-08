@@ -69,8 +69,17 @@ services:
         target: /data/backups
       - *no_age_key
       - *no_identity
+      # The kit render's shots and measurements (mb kit preview): the project's
+      # own .metrics_book/state/kit-preview, which no deployment mounts. The
+      # kit_preview job writes only here, and refuses without it.
+      - type: bind
+        source: ./.metrics_book/state/kit-preview
+        target: /data/kit-preview
+        bind:
+          create_host_path: true
     environment:
       <<: *secrets_from_the_environment
+      KIT_PREVIEW_URI: file:///data/kit-preview
       PUBLIC_BASE_URL: http://localhost:${MB_API_PORT:?mb dev up sets MB_API_PORT}
       DATABASE_URL: postgres://jobs_rw:${JOBS_RW_PASSWORD:?mb dev up writes the passwords}@postgres:5432/metrics_book
       WAREHOUSE_DATABASE_URL: postgres://warehouse:${WAREHOUSE_PASSWORD:?mb dev up writes the passwords}@postgres:5432/warehouse

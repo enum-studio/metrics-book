@@ -37,6 +37,7 @@ from metrics_book_runner.catalog.embed import (
     load_embedder,
     record_usage,
 )
+from metrics_book_runner.catalog.folders import read_model_folders
 from metrics_book_runner.catalog.freshness import read_freshness
 from metrics_book_runner.catalog.graph import Graph, downstream_datasets, input_hash
 from metrics_book_runner.catalog.library import read_library
@@ -267,6 +268,9 @@ def run(context: JobContext) -> None:
             and node["package_name"] == manifest["metadata"]["project_name"]
         }
         warnings: dict[str, int] = {}
+        folder_readmes = read_model_folders(
+            context.project.root / "transform", manifest, warnings
+        )
         graph = read_semantic(
             context.project.root,
             transform.graph,
@@ -359,6 +363,15 @@ def run(context: JobContext) -> None:
             words_only=embedder is None,
             public_demo=public_demo,
         )
+        # A folder's README changes what the models screen shows, not the graph.
+        digest = input_hash(
+            {
+                "catalog": digest.encode(),
+                "model_folders": encoded(
+                    {path: asdict(each) for path, each in folder_readmes.items()}
+                ),
+            }
+        )
         if model_previews:
             digest = input_hash(
                 {
@@ -421,6 +434,7 @@ def run(context: JobContext) -> None:
             model_test_scopes=model_test_scopes,
             dbt_test_scopes=dbt_test_scopes,
             labels=tuple(declared_labels.values()),
+            folder_readmes=folder_readmes,
         )
         # The quality score reads the load times this catalog just recorded.
         quality_score.after_run(context)

@@ -1,0 +1,110 @@
+/*
+ * A card or row that opens as a whole: the one link in its title (a
+ * `.link-card-target`, or a row title's `.row-link`) stretches an `::after`
+ * box over the card, so the card is a real anchor everywhere (middle-click
+ * and cmd-click open a new tab, a screen reader announces one link named by
+ * the title) and no click handler sits on a block. Controls inside the card
+ * are lifted above the box and keep their own action.
+ *
+ * The states follow Material 3: a hover and a pressed state layer of ink over
+ * the card's ground at the look's strengths, and the keyboard's focus ring
+ * drawn around the whole card rather than the title alone.
+ *
+ * `DataRow` with `linked` and `LinkCard` (link-card.tsx) write these classes.
+ */
+
+.link-card {
+  /* The state layers, in one place for the kit's state tokens to take over. */
+  --link-card-hover: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover, 8%),
+    var(--mb-surface)
+  );
+  --link-card-pressed: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-pressed, 10%),
+    var(--mb-surface)
+  );
+  position: relative;
+  cursor: pointer;
+}
+
+.link-card :is(.link-card-target, .data-title .row-link)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+/* The title's link takes no ring of its own; the card wears it. */
+.link-card :is(.link-card-target, .data-title .row-link):focus-visible {
+  outline: none;
+}
+
+.link-card:has(:is(.link-card-target, .data-title .row-link):focus-visible) {
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset, 2px);
+}
+
+/* Every other control in the card keeps its own click, above the box. */
+.link-card
+  :is(a, button, input, select, textarea, summary, label, [tabindex]):not(
+    .link-card-target,
+    .data-title .row-link
+  ) {
+  position: relative;
+  z-index: 1;
+}
+
+.link-card:hover {
+  background: var(--link-card-hover);
+}
+
+.link-card:active {
+  background: var(--link-card-pressed);
+}
+
+/* Hovering the card reads as hovering its title. */
+.link-card:hover :is(.link-card-target, .data-title .row-link) {
+  color: var(--mb-accent);
+  text-decoration-line: underline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .link-card {
+    transition: background-color var(--mb-duration-short, 200ms);
+  }
+}
+
+/*
+ * A table row draws no outline of its own, and its frame clips what
+ * overflows, so a row's ring is its link's box, just inside the row's edge.
+ */
+.data-table
+  tr.link-card:has(
+    :is(.link-card-target, .data-title .row-link):focus-visible
+  ) {
+  outline: none;
+}
+
+.data-table
+  tr.link-card
+  :is(.link-card-target, .data-title .row-link):focus-visible::after {
+  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
+}
+
+/* As a card (`.data-table` in styles.css) the row is a box again and wears the ring. */
+@container data-table (width < 56rem) {
+  .data-table
+    tr.link-card:has(
+      :is(.link-card-target, .data-title .row-link):focus-visible
+    ) {
+    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+  }
+
+  .data-table
+    tr.link-card
+    :is(.link-card-target, .data-title .row-link):focus-visible::after {
+    outline: none;
+  }
+}

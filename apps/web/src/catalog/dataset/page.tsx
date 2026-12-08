@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import "./diagram.css";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
 import { PolicyTags } from "../../shell/policy-tags";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { QuestionsSection } from "../../questions/questions-section";
 import { AccessTab, DatasetTabs, FieldsTab, useDatasetTab } from "./tabs";
 import { QualityTab } from "../quality";
@@ -428,9 +429,10 @@ function Content({ dataset }: { dataset: Dataset }) {
                   <ul className="divide-y divide-border">
                     {group.metrics.map((metric) => {
                       return (
-                        <li
+                        <LinkCard
+                          as="li"
                           key={metric.id}
-                          className="grid gap-x-6 gap-y-0.5 py-2 md:grid-cols-[18rem_minmax(0,1fr)]"
+                          className="-mx-2 grid gap-x-6 gap-y-0.5 px-2 py-2 md:grid-cols-[18rem_minmax(0,1fr)]"
                         >
                           <Link
                             to="/catalog/metrics/$dataset/$metric"
@@ -438,7 +440,7 @@ function Content({ dataset }: { dataset: Dataset }) {
                               dataset: dataset.name,
                               metric: metric.name,
                             }}
-                            className="metric-link row-link min-w-0 break-words"
+                            className={`metric-link row-link min-w-0 break-words ${LINK_CARD_TARGET}`}
                           >
                             {labels.get(metric.name) ??
                               sentence(words(metric.name))}
@@ -453,7 +455,7 @@ function Content({ dataset }: { dataset: Dataset }) {
                               </p>
                             )}
                           </div>
-                        </li>
+                        </LinkCard>
                       );
                     })}
                   </ul>

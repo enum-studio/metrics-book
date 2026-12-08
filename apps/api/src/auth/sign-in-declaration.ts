@@ -6,8 +6,16 @@ import {
 } from "../access/project-access.js";
 
 /** The sign-in options a project may declare, as stack.yml names them. */
-export const SIGN_IN_PROVIDERS = ["google", "microsoft", "oidc"] as const;
+export const SIGN_IN_PROVIDERS = [
+  "google",
+  "microsoft",
+  "oidc",
+  "password",
+] as const;
 export type SignInProviderName = (typeof SIGN_IN_PROVIDERS)[number];
+
+/** The options that sign in through another site, each needing its client. */
+export const CLIENT_PROVIDERS = ["google", "microsoft", "oidc"] as const;
 
 /**
  * What stack.yml's sign_in block says: which options the sign-in page shows,
@@ -26,17 +34,17 @@ export type SignInDeclaration = {
  */
 export const SIGN_IN_SCHEMA = {
   description:
-    "The sign-in options the sign-in page shows, in this order. Each needs its client id and secret, and a client that is set must be declared here. Without this block, every option whose client is set is shown. The development sign-in is never declared: it opens only in development, on a loopback address.",
+    "The sign-in options the sign-in page shows, in this order. Google, Microsoft and OIDC each need their client id and secret, and a client that is set must be declared here. password is email and password sign-in: it needs no client, is on only when declared, and has no sign-up (an admin issues each person a one-time link with mb access password-link). Without this block, every option whose client is set is shown and password sign-in is off. The development sign-in is never declared: it opens only in development, on a loopback address.",
   type: "object",
   additionalProperties: false,
   required: ["providers"],
   properties: {
     providers: {
       description:
-        "google, microsoft and oidc, each at most once, in the order the page shows them. An empty list shows none.",
+        "google, microsoft, oidc and password, each at most once, in the order the page shows them. An empty list shows none.",
       type: "array",
       uniqueItems: true,
-      maxItems: 3,
+      maxItems: 4,
       items: { enum: [...SIGN_IN_PROVIDERS] },
     },
     oidc_label: {

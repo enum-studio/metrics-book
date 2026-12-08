@@ -32,7 +32,10 @@ function node(name, attributes = {}, text) {
 }
 
 const figure = document.createElement("figure");
-figure.style.cssText = "margin:0";
+// The frame's height is the block's: the chart takes what the picker and
+// the caption leave.
+figure.style.cssText =
+  "margin:0;height:100vh;display:flex;flex-direction:column";
 const picker = document.createElement("select");
 picker.setAttribute("aria-label", "Metric");
 picker.style.cssText = "margin:0.5rem 0.75rem 0;max-width:calc(100% - 1.5rem)";
@@ -43,10 +46,16 @@ const plot = node("svg", {
   "aria-labelledby": "trend-title",
   "aria-describedby": "trend-description",
   width: "100%",
-  height: entries.length > 1 ? 278 : 312,
 });
-plot.style.display = "block";
-figure.append(plot);
+plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
+// The chart's summary in words, visible under it; the <desc> repeats it for
+// assistive technology.
+const caption = document.createElement("figcaption");
+caption.style.cssText =
+  "margin:0 var(--mb-space-3) var(--mb-space-2);" +
+  "font-size:var(--mb-type-meta);line-height:var(--mb-leading-meta);" +
+  "color:var(--mb-ink-secondary)";
+figure.append(plot, caption);
 document.body.append(figure);
 
 const monthOf = (date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
@@ -146,7 +155,7 @@ function line(points, name, scales, numbers, dashed = false) {
 function draw() {
   const entry = entries[Number(picker.value || "0")];
   const width = Math.max(240, plot.clientWidth);
-  const height = Number(plot.getAttribute("height"));
+  const height = Math.max(120, plot.clientHeight);
   plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const title = node(
     "title",
@@ -163,6 +172,7 @@ function draw() {
   if (observations.length === 0) {
     const empty = "No values in this period.";
     description.textContent = empty;
+    caption.textContent = empty;
     plot.append(
       node(
         "text",
@@ -176,12 +186,15 @@ function draw() {
   const numbers = formatter(entry?.format);
   const axisNumbers = formatter(entry?.format, true);
   const latest = current.findLast(measured);
+  // The caption is the one-line summary; the <desc> also says how it is drawn.
+  const summary = latest
+    ? `The latest value was ${numbers.format(latest.value)} ${grain === "month" ? "in" : "on"} ${fullDate.format(latest.date)}.`
+    : "There is no value in the selected period.";
+  caption.textContent = summary;
   description.textContent = [
     "Step chart for the selected period.",
     comparison ? "A dashed line shows the comparison period." : "",
-    latest
-      ? `The latest value was ${numbers.format(latest.value)} ${grain === "month" ? "in" : "on"} ${fullDate.format(latest.date)}.`
-      : "There is no value in the selected period.",
+    summary,
   ]
     .filter(Boolean)
     .join(" ");

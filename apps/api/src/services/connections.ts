@@ -144,6 +144,71 @@ async function transaction<T>(
   }
 }
 
+/** Deletes what the grant holds, in the transaction, and writes its revocation row last. */
+export async function endGrant(
+  db: PoolClient,
+  grant: { userId: string; clientId: string; sessionId: string | null },
+): Promise<string> {
+  const { userId, clientId, sessionId } = grant;
+  if (sessionId === null)
+    await db.query(
+      "delete from oauth_consent where user_id = $1 and client_id = $2",
+      [userId, clientId],
+    );
+  await db.query(
+    `delete from oauth_access_token
+    where user_id = $1 and client_id = $2 and ($3::text is null or session_id = $3)`,
+    [userId, clientId, sessionId],
+  );
+  await db.query(
+    `delete from oauth_refresh_token
+    where user_id = $1 and client_id = $2 and ($3::text is null or session_id = $3)`,
+    [userId, clientId, sessionId],
+  );
+  if (sessionId === null)
+    // A code is a verification row whose JSON names the person and client.
+    // The CASE keeps any other row's value from being read as JSON.
+    await db.query(
+      `delete from verification
+       where value like '{"type":"authorization_code",%'
+         and (case when value like '{"type":"authorization_code",%' then value::jsonb end)->>'userId' = $1
+         and (case when value like '{"type":"authorization_code",%' then value::jsonb end)#>>'{query,client_id}' = $2`,
+      [userId, clientId],
+    );
+  else
+    await db.query(
+      `delete from device_code
+       where user_id = $1 and oauth_client_id = $2 and session_id = $3`,
+      [userId, clientId, sessionId],
+    );
+  const { rows } = await db.query<{ revoked_at: Date }>(
+    `insert into oauth_revocation (user_id, client_id, session_id)
+     values ($1, $2, $3) returning revoked_at`,
+    [userId, clientId, sessionId],
+  );
+  return iso(rows[0]?.revoked_at) ?? "";
+}
+
+/**
+ * Ends everything a person holds: every client's grant, as a revoke ends one,
+ * then every browser session. Sign-out everywhere and a password set from an
+ * admin's link both run it inside their own transaction.
+ */
+export async function endEverything(
+  db: PoolClient,
+  userId: string,
+): Promise<void> {
+  const { rows } = await db.query<{ client_id: string }>(
+    `select client_id from oauth_consent where user_id = $1
+     union select client_id from oauth_refresh_token where user_id = $1
+     union select oauth_client_id from device_code where user_id = $1`,
+    [userId],
+  );
+  for (const row of rows)
+    await endGrant(db, { userId, clientId: row.client_id, sessionId: null });
+  await db.query("delete from session where user_id = $1", [userId]);
+}
+
 /**
  * Lists the connections of every person (the clients they pressed Allow for,
  * and the CLI sign-ins) and the live credentials of service accounts, and
@@ -166,51 +231,6 @@ export function createConnections(deps: {
 }) {
   const { pool, access, act } = deps;
 
-  /** Deletes what the grant holds, in the transaction, and writes its revocation row last. */
-  async function end(
-    db: PoolClient,
-    grant: { userId: string; clientId: string; sessionId: string | null },
-  ): Promise<string> {
-    const { userId, clientId, sessionId } = grant;
-    if (sessionId === null)
-      await db.query(
-        "delete from oauth_consent where user_id = $1 and client_id = $2",
-        [userId, clientId],
-      );
-    await db.query(
-      `delete from oauth_access_token
-      where user_id = $1 and client_id = $2 and ($3::text is null or session_id = $3)`,
-      [userId, clientId, sessionId],
-    );
-    await db.query(
-      `delete from oauth_refresh_token
-      where user_id = $1 and client_id = $2 and ($3::text is null or session_id = $3)`,
-      [userId, clientId, sessionId],
-    );
-    if (sessionId === null)
-      // A code is a verification row whose JSON names the person and client.
-      // The CASE keeps any other row's value from being read as JSON.
-      await db.query(
-        `delete from verification
-         where value like '{"type":"authorization_code",%'
-           and (case when value like '{"type":"authorization_code",%' then value::jsonb end)->>'userId' = $1
-           and (case when value like '{"type":"authorization_code",%' then value::jsonb end)#>>'{query,client_id}' = $2`,
-        [userId, clientId],
-      );
-    else
-      await db.query(
-        `delete from device_code
-         where user_id = $1 and oauth_client_id = $2 and session_id = $3`,
-        [userId, clientId, sessionId],
-      );
-    const { rows } = await db.query<{ revoked_at: Date }>(
-      `insert into oauth_revocation (user_id, client_id, session_id)
-       values ($1, $2, $3) returning revoked_at`,
-      [userId, clientId, sessionId],
-    );
-    return iso(rows[0]?.revoked_at) ?? "";
-  }
-
   return {
     signOut: (principal: Principal, requestId: string) =>
       guarded(() =>
@@ -227,21 +247,7 @@ export function createConnections(deps: {
               await db.query('select id from "user" where id = $1 for update', [
                 principal.id,
               ]);
-              const { rows } = await db.query<{ client_id: string }>(
-                `select client_id from oauth_consent where user_id = $1
-           union select client_id from oauth_refresh_token where user_id = $1
-           union select oauth_client_id from device_code where user_id = $1`,
-                [principal.id],
-              );
-              for (const row of rows)
-                await end(db, {
-                  userId: principal.id,
-                  clientId: row.client_id,
-                  sessionId: null,
-                });
-              await db.query("delete from session where user_id = $1", [
-                principal.id,
-              ]);
+              await endEverything(db, principal.id);
               return { signed_out: true };
             }),
           reasonOf: () => "all sessions and grants ended",
@@ -373,7 +379,7 @@ export function createConnections(deps: {
                 if (removed.rowCount === 0)
                   throw notFound(deps.ownerId !== undefined);
               }
-              const revokedAt = await end(db, {
+              const revokedAt = await endGrant(db, {
                 userId: found.user_id,
                 clientId:
                   "client_id" in found ? found.client_id : CLI_CLIENT_ID,

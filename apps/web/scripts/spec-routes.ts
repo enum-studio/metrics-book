@@ -16,7 +16,6 @@ export const SPEC_ROUTES: readonly string[] = [
   "/catalog/metrics/$dataset/$metric/budget",
   "/catalog/datasets",
   "/catalog/datasets/$name",
-  "/catalog/reports",
   "/catalog/reports/$",
   "/catalog/lineage/$node",
   "/catalog/models",

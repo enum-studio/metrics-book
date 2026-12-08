@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -52,6 +52,74 @@ PNG_MAX_BYTES = 5 * 1024 * 1024
 OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
 PDF_MAX_BYTES = 20 * 1024 * 1024
 PPTX_MAX_BYTES = 50 * 1024 * 1024
+CONSOLE_MAX_MESSAGES = 20
+CONSOLE_MAX_LENGTH = 16384
+CONSOLE_TOO_LONG = "a console error longer than 16384 characters, not kept"
+
+
+def console_line(text: str) -> str:
+    """A console error as the child sends it: whole, or a fixed note when too
+    long. Never cut: the worker redacts a whole line first and cuts after, so
+    no part of a secret can straddle a cut (jobs/kit_preview, redacted)."""
+    return text if len(text) <= CONSOLE_MAX_LENGTH else CONSOLE_TOO_LONG
+
+
+class MainFrameConsole:
+    """Which console calls a page's own main frame made, as the browser says.
+
+    A CDP session on the page reports the execution context of every console
+    call it sees, and this class keeps the main frame's default contexts, so
+    the proof is the browser's and the worker's: nothing the page controls
+    (the text, a URL, a //# sourceURL name, a primitive argument) takes part.
+    A call is matched to Playwright's message by the browser's own timestamp.
+    A line not seen from the main frame alone (a network error, a worker's, an
+    out-of-process frame's, two calls at one instant) is not the main frame's.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self.contexts: set[int] = set()
+        self.main: set[float] = set()
+        self.other: set[float] = set()
+        self.session = page.context.new_cdp_session(page)
+        tree = self.session.send("Page.getFrameTree")
+        self.frame = tree["frameTree"]["frame"]["id"]
+        self.session.on("Runtime.executionContextCreated", self.created)
+        self.session.on("Runtime.executionContextDestroyed", self.destroyed)
+        self.session.on("Runtime.executionContextsCleared", self.cleared)
+        self.session.on("Runtime.consoleAPICalled", self.called)
+        self.session.send("Runtime.enable")
+
+    def created(self, event: dict[str, Any]) -> None:
+        context = event.get("context") or {}
+        aux = context.get("auxData") or {}
+        if (
+            aux.get("frameId") == self.frame
+            and aux.get("isDefault") is True
+            and isinstance(context.get("id"), int)
+        ):
+            self.contexts.add(context["id"])
+
+    def destroyed(self, event: dict[str, Any]) -> None:
+        self.contexts.discard(event.get("executionContextId"))
+
+    def cleared(self, _event: object = None) -> None:
+        self.contexts.clear()
+
+    def called(self, event: dict[str, Any]) -> None:
+        stamp = event.get("timestamp")
+        if isinstance(stamp, int | float) and not isinstance(stamp, bool):
+            main = event.get("executionContextId") in self.contexts
+            (self.main if main else self.other).add(float(stamp))
+
+    def settled(self) -> None:
+        """Wait for the session's events so far: a reply comes after them."""
+        with suppress(Exception):
+            self.session.send("Runtime.evaluate", {"expression": "0"})
+
+    def is_main(self, stamp: object) -> bool:
+        if not isinstance(stamp, int | float) or isinstance(stamp, bool):
+            return False
+        return float(stamp) in self.main and float(stamp) not in self.other
 
 
 def checked_pdf(data: bytes) -> None:
@@ -61,10 +129,10 @@ def checked_pdf(data: bytes) -> None:
         raise ValueError("preview_render_failed")
 
 
-def decoded_png(data: bytes) -> None:
+def decoded_png(data: bytes, size: tuple[int, int] = (1280, 800)) -> None:
     buffer = io.BytesIO(data)
     with Image.open(buffer) as image:
-        if image.format != "PNG" or image.size != (1280, 800):
+        if image.format != "PNG" or image.size != size:
             raise ValueError("preview_png_dimensions")
         image.verify()
         # Pillow stops before IEND's CRC; nothing may follow that final chunk.
@@ -105,9 +173,11 @@ def checked_powerpoint_index(data: bytes) -> None:
         raise ValueError("preview_render_failed")
 
 
-def checked_output(data: bytes, output_format: str) -> None:
+def checked_output(
+    data: bytes, output_format: str, size: tuple[int, int] = (1280, 800)
+) -> None:
     if output_format == "png":
-        decoded_png(data)
+        decoded_png(data, size)
     elif output_format == "pdf":
         checked_pdf(data)
     elif output_format == "pptx":
@@ -1087,7 +1157,17 @@ def render_page(
     output_format: str = "png",
     filters: dict[str, object] | None = None,
     alert_rules: tuple[str, ...] | None = None,
+    *,
+    viewport: tuple[int, int] = (1280, 800),
+    after_settle: Callable[[Page], None] | None = None,
+    console: list[str] | None = None,
+    main_console: list[str] | None = None,
 ) -> bytes:
+    # viewport, after_settle and console serve the kit render (jobs/kit_preview):
+    # one of its fixed sizes, its measuring script after the shot, and the
+    # console's errors. main_console takes the lines proved to come from the
+    # page's own main frame (MainFrameConsole); console takes every other line.
+    # Stored previews keep 1280 by 800 and none of the rest.
     deadline = time.monotonic() + TIMEOUT_SECONDS
 
     def remaining(maximum: int) -> float:
@@ -1097,12 +1177,14 @@ def render_page(
         return min(maximum, milliseconds)
 
     context = browser.new_context(
-        viewport={"width": 1280, "height": 800},
+        viewport={"width": viewport[0], "height": viewport[1]},
         device_scale_factor=2 if output_format == "pptx" else 1,
         color_scheme="dark" if theme == "dark" else "light",
         service_workers="block",
     )
     shutting_down = False
+    proof: MainFrameConsole | None = None
+    pending: list[tuple[str, object]] = []
     try:
         policy = BrowserRequests(
             api, token, assets, datasets, kind, alert_rules, page=path
@@ -1121,6 +1203,9 @@ def render_page(
 
         context.route("**/*", guard)
         page = context.new_page()
+        if main_console is not None:
+            with suppress(Exception):
+                proof = MainFrameConsole(page)
         failed: list[str] = []
 
         def stop_page() -> None:
@@ -1151,6 +1236,20 @@ def render_page(
                 stop_page()
 
         page.on("requestfailed", request_failed)
+        if console is not None:
+
+            def logged(message: Any) -> None:
+                kept = len(console) + len(pending)
+                if message.type != "error" or kept >= CONSOLE_MAX_MESSAGES:
+                    return
+                line = console_line(str(message.text))
+                if proof is None:
+                    console.append(line)
+                else:
+                    # Sorted when the shot ends, once the session has caught up.
+                    pending.append((line, message.timestamp))
+
+            page.on("console", logged)
         try:
             response = page.goto(
                 api
@@ -1213,6 +1312,8 @@ def render_page(
                 png = page.screenshot(
                     type="png", animations="disabled", timeout=remaining(30000)
                 )
+                if after_settle is not None:
+                    after_settle(page)
         except Exception as error:
             if policy.last_failure:
                 raise policy.failure() from None
@@ -1231,11 +1332,15 @@ def render_page(
             raise BlockedRequestError(policy.blocked[0], api, assets)
         if failed:
             raise ValueError("preview_script_failed")
-        checked_output(png, output_format)
+        checked_output(png, output_format, viewport)
         return png
 
     finally:
         shutting_down = True
+        if proof is not None and console is not None and main_console is not None:
+            proof.settled()
+            for line, stamp in pending:
+                (main_console if proof.is_main(stamp) else console).append(line)
         try:
             context.close()
         except Exception:
@@ -1244,9 +1349,9 @@ def render_page(
             raise
 
 
-def frame_length(header: bytes | bytearray) -> int:
+def frame_length(header: bytes | bytearray, limit: int = OUTPUT_MAX_BYTES) -> int:
     size = int.from_bytes(header, "big")
-    if size > OUTPUT_MAX_BYTES:
+    if size > limit:
         raise ValueError("preview_output_too_large")
     if size == 0:
         raise ValueError("preview_render_failed")
@@ -1357,7 +1462,12 @@ def child_results(
     alert_rules: tuple[str, ...] | None = None,
     timeout_seconds: float = TIMEOUT_SECONDS,
     targets: list[dict[str, Any]] | None = None,
+    module: str = __name__,
+    parse: Callable[[bytes], bytes | Exception] | None = None,
+    frame_max: int = OUTPUT_MAX_BYTES,
 ) -> Generator[bytes | Exception]:
+    # module and parse let the kit render (jobs/kit_preview) run its own child
+    # through this same identity, deadline and framing; parse checks its frames.
     deadline = time.monotonic() + timeout_seconds
     refuse_after_failure()
     enable_subreaper()
@@ -1413,7 +1523,7 @@ def child_results(
     final_result: bytes | Exception = ValueError("preview_render_failed")
     try:
         child = subprocess.Popen(
-            render_command([sys.executable, "-I", "-m", __name__]),
+            render_command([sys.executable, "-I", "-m", module]),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -1465,14 +1575,21 @@ def child_results(
                                     if frame_size is None:
                                         if len(output) < 4:
                                             break
-                                        frame_size = frame_length(output[:4])
+                                        frame_size = frame_length(output[:4], frame_max)
                                         del output[:4]
                                         if received >= len(targets):
                                             raise ValueError("preview_render_failed")
                                     if len(output) < frame_size:
                                         break
-                                    result = frame_result(
-                                        bytes(output[:frame_size]), token, api, assets
+                                    result = (
+                                        parse(bytes(output[:frame_size]))
+                                        if parse is not None
+                                        else frame_result(
+                                            bytes(output[:frame_size]),
+                                            token,
+                                            api,
+                                            assets,
+                                        )
                                     )
                                     del output[:frame_size]
                                     frame_size = None

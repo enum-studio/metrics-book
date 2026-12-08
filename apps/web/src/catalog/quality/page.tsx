@@ -3,6 +3,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { Page } from "../../admin/ui";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { ErrorState, Loading } from "../../shell/states";
 import { sentence } from "../../shell/text";
 import { QUALITY_WHO, qualitySearch, type QualityWho } from "../../url-state";
@@ -253,11 +254,12 @@ function Project({
             {gaps.map((gap) => (
               <DataRow
                 key={`${gap.resource.kind}:${gap.resource.key}`}
+                linked
                 cells={[
                   <span key="resource" className="flex flex-col gap-0.5">
                     <Link
                       {...resourceLink(gap.resource.kind, gap.resource.key)}
-                      className="link"
+                      className={`link ${LINK_CARD_TARGET}`}
                     >
                       {gap.resource.label}
                     </Link>
@@ -327,12 +329,13 @@ function Project({
             {areas.map((area) => (
               <DataRow
                 key={area.area}
+                linked
                 cells={[
                   <Link
                     key="area"
                     to="/catalog"
                     search={{ area: area.area }}
-                    className="link"
+                    className={`link ${LINK_CARD_TARGET}`}
                   >
                     {sentence(area.area)}
                   </Link>,

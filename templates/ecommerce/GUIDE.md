@@ -73,7 +73,7 @@ one to watch. That is a choice you make when you add the edge.
 Start at the root the question is about, then walk down to the child that
 moved. Take "why did net sales fall in September 2026?":
 
-1. Net sales were 25,764.63 EUR against 27,465.93 a year earlier, down 6.2%.
+1. Net sales were 25,764.63 EUR against 27,465.93 last year, down 6.2%.
 2. Net sales before refunds is orders times average order value. Orders were
    200 against 221 (down 9.5%). Average order value was 140.85 against 134.90
    (up 4.4%). Fewer orders explain the fall.
@@ -450,11 +450,11 @@ explore {
 both come from one definition and one dataset. The page's period and comparison
 controls choose the dates. For example, the two series contain these values:
 
-| Month          | Net sales | A year earlier |
-| -------------- | --------: | -------------: |
-| July 2026      | 23,099.33 |      16,513.60 |
-| August 2026    | 34,680.04 |      29,445.24 |
-| September 2026 | 25,764.63 |      27,465.93 |
+| Month          | Net sales | Last year |
+| -------------- | --------: | --------: |
+| July 2026      | 23,099.33 | 16,513.60 |
+| August 2026    | 34,680.04 | 29,445.24 |
+| September 2026 | 25,764.63 | 27,465.93 |
 
 The tiles use the same shape for the change: `safe_divide(m, m |
 relative_period(...)) - 1`. Contribution profit can be negative, so its change

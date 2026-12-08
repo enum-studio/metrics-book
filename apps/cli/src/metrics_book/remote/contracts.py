@@ -78,6 +78,7 @@ _ALLOWED = {
     "list_access_assignments",
     "list_access_invitations",
     "change_access",
+    "issue_password_link",
     "change_team_curation",
     "get_metric_owners",
     "list_metric_owners",

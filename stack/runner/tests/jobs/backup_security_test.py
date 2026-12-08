@@ -96,6 +96,7 @@ BACKUP_IN = frozenset(
         "catalog_dbt_test",
         "catalog_edge",
         "catalog_label",
+        "catalog_model_folder",
         "catalog_model_test_scope",
         "catalog_node",
         "catalog_sync",
@@ -154,6 +155,8 @@ BACKUP_OUT = frozenset(
         "page_preview",
         "page_preview_catalog_scope",
         "page_export",
+        "password_link",
+        "password_credential",
     }
 )
 
@@ -1749,11 +1752,24 @@ def test_encrypted_backup_round_trips_without_plaintext_files(
             (hashlib.sha256(bytes.fromhex("89504e470d0a1a0a")).hexdigest(),),
         )
     recovery_environment["REFERENCE_SERVER"] = reference_target.container
-    with (
-        psycopg.connect(recovery_target.url("backup_reader")) as connection,
-        pytest.raises(psycopg.errors.InsufficientPrivilege),
+    for statement in (
+        "select token from session",
+        "select password_hash from password_credential",
+        "select token_digest from password_link",
     ):
-        connection.execute("select token from session")
+        with (
+            psycopg.connect(recovery_target.url("backup_reader")) as connection,
+            pytest.raises(psycopg.errors.InsufficientPrivilege),
+        ):
+            connection.execute(statement)
+    with psycopg.connect(recovery_target.url("backup_reader")) as connection:
+        # The restore replays the boundary: pg_dump may lock, never read.
+        assert connection.execute(
+            "select has_table_privilege('public.password_credential', 'select'), "
+            "has_table_privilege('public.password_link', 'select'), "
+            "has_table_privilege('public.password_credential', 'maintain'), "
+            "has_table_privilege('public.password_link', 'maintain')"
+        ).fetchone() == (False, False, True, True)
     compared = compare_schema(reference_target, recovery_target, tmp_path)
     assert compared.returncode == 0, compared.stdout + compared.stderr
     create_network_block = blocks["create-recovery-network"]
@@ -1995,6 +2011,8 @@ def test_backup_reader_cannot_read_credentials(database: Database) -> None:
         "select * from query_result_row",
         "select * from query_result_link",
         "select * from report_preview",
+        "select password_hash from password_credential",
+        "select token_digest from password_link",
     ]
     failures = []
     with psycopg.connect(database.url("backup_reader"), autocommit=True) as connection:

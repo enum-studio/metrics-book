@@ -105,6 +105,11 @@ BASE = stack_yml("sops")
         ("sign_in:\n  providers: [dev]\n", "stack.yml:sign_in.providers[0]"),
         ("sign_in:\n  providers: [github]\n", "stack.yml:sign_in.providers[0]"),
         ("sign_in:\n  providers: [google, google]\n", "stack.yml:sign_in.providers"),
+        (
+            "sign_in:\n  providers: [password, password]\n",
+            "stack.yml:sign_in.providers",
+        ),
+        ("sign_in:\n  providers: [Password]\n", "stack.yml:sign_in.providers[0]"),
         ("sign_in:\n  oidc_label: Acme\n", "stack.yml:sign_in"),
         ("sign_in:\n  providers: []\n  dev: true\n", "stack.yml:sign_in"),
         (
@@ -151,3 +156,11 @@ def test_the_declaration_reads_in_order_with_its_label() -> None:
     assert stack.sign_in_providers == ("oidc", "google")
     assert stack.sign_in_oidc_label == "Acme SSO"
     assert parse_stack(BASE).sign_in_providers is None
+
+
+def test_password_reads_in_order_and_needs_no_client(project: Path) -> None:
+    stack = parse_stack(BASE + "sign_in:\n  providers: [password, google]\n")
+    assert stack.sign_in_providers == ("password", "google")
+    declare(project, "sign_in:\n  providers: [password]\n")
+    assert active(project) == {}
+    assert refusals(project) == []

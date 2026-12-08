@@ -7,6 +7,10 @@ import {
   type AccessManagement,
 } from "../services/access-management.js";
 import { type Context, Hono } from "hono";
+import {
+  passwordLinkBody,
+  passwordLinkResult,
+} from "../services/password-links.js";
 import { z } from "zod";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import { connectionList, revokedConnection } from "../admin/shapes.js";
@@ -191,6 +195,37 @@ export function accessManagementRoutes(
         );
       },
       { response: accessResult, body: accessChange, description },
+    ),
+  );
+  routes.post(
+    "/admin/access/password-links",
+    describeAdmin(
+      "issue_password_link",
+      200,
+      async (c) => {
+        c.header("cache-control", "no-store");
+        const principal = await authenticate(c, resource);
+        return (
+          credentialRefusal(c, principal) ??
+          crossSite(c) ??
+          answer(c, async () => {
+            let body: unknown;
+            try {
+              body = JSON.parse(await c.req.text());
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error;
+            }
+            return c.json(
+              await services.passwordLink(principal, c.get("requestId"), body),
+            );
+          })
+        );
+      },
+      {
+        response: passwordLinkResult,
+        body: passwordLinkBody,
+        description: `${description} Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.`,
+      },
     ),
   );
   for (const [path, invitations] of [

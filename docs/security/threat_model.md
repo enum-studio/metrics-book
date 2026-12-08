@@ -15,9 +15,13 @@ guards nothing, so nothing it would guard may exist yet either.
 Better Auth's tables hold credentials as digests or public keys, with the two
 approved exceptions in `docs/decisions/auth.md`: the token issuer's private
 signing key, encrypted under AUTH_SECRET, and session tokens, usable only with a
-cookie signed under AUTH_SECRET. Password sign-in is off, so no password hash is
-stored. Backups hold audit and run records; B10 lists the session, issuer-key
-and token rows excluded from archives.
+cookie signed under AUTH_SECRET. Password sign-in is off unless `stack.yml`
+declares it; then `password_credential` holds one scrypt hash per password
+person and `password_link` the SHA-256 digests of one-time set-password links,
+never in Better Auth's `account.password`, which a CHECK keeps empty
+(`docs/decisions/password_sign_in.md`). Backups hold audit and run records; B10
+lists the session, issuer-key, token, password and link rows excluded from
+archives.
 
 | Asset | Where it lives | The harm if it is lost |
 | --- | --- | --- |
@@ -36,6 +40,7 @@ and token rows excluded from archives.
 | Catalog row previews | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag |
 | Model column profiles | `catalog_model_profile` holds the latest successful aggregates for up to 12 approved columns (8 KiB) in customer projects. The synthetic sample project uses separate `catalog_demo_profile_binding` rows for aggregate capture, with at most 128 columns and 128 KiB per relation. The binding identifies the serving publication, catalog sync, columns and dataset scope. It carries no preview rows. The raw-table profile endpoint only reads saved synthetic results. The API rechecks current column visibility and all contributing datasets before disclosure. `catalog_model_profile_history` retains aggregates for up to 20 publications per model. A private database trigger maintains history while the API role only reads it. One job is active at a time. History uses the current model's approved dataset and column scope. The API withholds small typed count breakdowns and sensitive format inferences. Exact numeric cut points and time bounds are saved only for approved synthetic fields or compatible declared numeric/time roles on approved real preview columns. Reads recheck current role and withhold small bucket splits. Key multiplicity, text lengths and format validity carry counts only. Backups exclude saved profiles, profile history and demo bindings. Each read renders the stored profile per reader: a column with a tag masked for the reader shows only its null, non-null and distinct counts, with no classification, metric, top value, distribution, minimum or maximum; a column with a `deny` or unfit tag, a `pii` flag no `pii` tag stands for, or no catalog node is left out, even of a profile stored before it was withheld; a reader who may unmask every tag sees everything. The tags are decided once per request and recorded in `audit_event`; the profile never stores a masked value | a row value or an aggregate for a restricted contributor appears in a persisted result; a sample, top value or range of a masked column reaches a reader who may not unmask it |
 | dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
+| Password hashes and set-password links | `password_credential` (scrypt, N=16384, r=16, p=1, 64-byte key, 16-byte salt) and `password_link` (SHA-256 digests of 32-byte tokens, 24 hours, single use); `access_owner` owns both, `api_rw` reaches them only through four SECURITY DEFINER functions (`password_link_issue`, `password_link_email`, `password_link_redeem` and `password_hash_of`; a fifth, `password_link_issue_local`, is granted only to `migrator` for the CLI's local links), backups exclude their data, and `backup_reader` holds MAINTAIN alone, so pg_dump locks them but reads no hash or digest | a stolen hash is guessed offline; a live link sets a person's password and signs in as them |
 | CSV link tokens | `csv_url` in REST and MCP answers; only SHA-256 digests and credential bindings in `query_result_link` | anyone holding the URL can download that result for up to 15 minutes while the owner's access holds |
 | Availability | the one VM | the morning numbers do not arrive |
 
@@ -720,7 +725,11 @@ file and grants no read or write operation.
   every name, value and link to one rule before writing it (no `<`, `>`, braces,
   `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
   from a short list, `var()` only of another `--mb-` token), and a kit it
-  refuses fails that block alone. The sandbox, the opaque origin and the
+  refuses fails that block alone. After the look it writes the kit block, the
+  core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
+  `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
+  function, `expression(` or an at-rule but `@media`, `@keyframes`,
+  `@supports` and `@container`. The sandbox, the opaque origin and the
   `/report-frame` policy do not change.
   The `export` permission and `exporter` role change nothing today: CSV
   reads ask `query`, and every query offers a CSV. A merged report or
@@ -797,6 +806,69 @@ file and grants no read or write operation.
   `POST /sign-in` passes the form to the route only then, so with the locks
   shut it answers 404, signs nobody in and never asks Better Auth, whose rate
   limiter would write a row for the path.
+- Password sign-in exists only when `stack.yml`'s `sign_in.providers` names
+  `password` (`docs/decisions/password_sign_in.md`). Off, `/set-password` and
+  the password form answer 404, and the plugin is not registered. Better
+  Auth's `emailAndPassword` stays disabled either way, so its sign-up, reset
+  and change-password routes do not exist, and the plugin's own routes are
+  not served from outside: only the `/sign-in` and `/set-password` forms
+  reach them in process, after the cross-site check. Nobody signs up. An
+  admin issues a link with `mb access password-link` (`POST
+  /api/v1/admin/access/password-links`): a live original person session,
+  access:write for the CLI, Cerbos `manage_access`, the access lock, and an
+  active assignment or pending invitation for provider `password` naming the
+  address; the database refuses an address that signs in another way. The
+  token is 32 random bytes, kept as its SHA-256 digest, lives 24 hours (a
+  CHECK refuses longer), works once, and a newer link revokes the address's
+  unused ones. It travels in the link's query string: the request log keeps
+  the route pattern, the page sends `Referrer-Policy: same-origin`,
+  `Cache-Control: no-store` and `X-Frame-Options: DENY` under the sign-in
+  page's CSP with `form-action 'self'` added, and showing the form spends
+  nothing. Every api page's policy, sign-in and consent included, sets
+  `base-uri 'none'`. The sign-in and consent pages cannot take
+  `form-action`: their answers redirect to a provider or to an OAuth client's
+  redirect URI, which browsers check against it. Setting a password, in
+  one transaction under the access lock, makes and admits the person on
+  first use, replaces the hash, and ends every session and OAuth grant the
+  person held. A new password is 12 to 128 characters, typed twice, not the
+  address, not on a built-in list of common ones. Sign-in answers 401 with
+  one sentence, "Email or password is wrong.", for an unknown address and a
+  wrong password, and an unknown address pays one scrypt hash too. Attempts
+  are counted per client address (Better Auth's limiter, 5 a minute on each
+  of the two routes) and in `rate_limit`, each count 5 free, then a backoff
+  from one minute doubling to 15 that a refused attempt never lengthens: per
+  address from every client without a known device (the right password
+  refused too), and per address and client network (an IPv4 address, an IPv6
+  /64) ahead of it; a refusal spends neither. A known device, a browser that
+  signed in with the address or set its password in the last 30 days, holds
+  an HttpOnly, SameSite=Lax cookie on `/sign-in` (Secure and `__Secure-` over
+  https) of entries each an HMAC under a key derived from `AUTH_SECRET` over
+  the address's digest, an issue time and a nonce, naming no address; it is
+  counted per device from any network instead. The api reads every value of
+  the cookie's name, of at most 512 characters and five entries each, with
+  no count of values as a bound, Node's 16 KiB default header limit (not
+  raised) bounding the work (the in-process test of a near-16 KiB Cookie header does not pass through Node's HTTP parser, so the parser's own limit is documented, not tested), and accepts a valid entry from any, so a
+  sibling subdomain's cookies of the same name sent first, however many,
+  cannot hide the device; the renewed cookie carries only well-formed,
+  unexpired entries, those of the value holding the address's valid entry
+  first. Every plugin key in `rate_limit` is an HMAC
+  under another key derived from `AUTH_SECRET`, both by HKDF-SHA256 with
+  their own labels, so backups hold no address, digest or network of it. A
+  success without a known device clears the address's count, so a guesser on
+  a fresh network then gets five more; each stolen device cookie adds one
+  device's count. Residuals: rotating `AUTH_SECRET` resets every count and
+  cookie; a browser that keeps no cookies, such as a private window, needs a
+  new link for each sign-in while guessing goes on; a hostile sibling
+  subdomain can still evict the cookie by flooding the cookie jar, and on an
+  address's first sign-in on a browser its entries sent first can push other
+  addresses' entries off the renewed cookie; and
+  `audit_event` with Better Auth's per-client `rate_limit` rows can tie an IP
+  address to an email address in a backup. A password person's
+  facts are `emailVerifiedAtSignIn: true`, `domainVerified: false`,
+  `groups: []`, so only email rules match. Every sign-in, refusal, link and password set is
+  in `audit_event`, never the token, the password or the hash. Tests:
+  `password_security_test.ts`, `cli-access_security_test.ts`,
+  `sign-in-declaration_security_test.ts`.
 - Data requests: `describeDataset` and `queryDataset` count against one
   per-principal limit of 60 a minute, kept in the `query_rate` table so
   every api instance counts the same ones. The count comes before the
@@ -1929,6 +2001,23 @@ Crossing: authorization questions, the api's reads and writes.
   label, is therefore readable by every caller who may call the route,
   including an anonymous demo caller: it must hold no secret or private
   detail, and the managed block tells agents so.
+- Model folder READMEs. `catalog_model_folder` holds the `README.md` of each
+  dbt model folder and its first paragraph, copied in the sync transaction:
+  `jobs_rw` inserts and deletes rows, `api_rw` only selects, and every sync
+  replaces the whole table. The catalog job reads a README only inside the dbt
+  project, follows no link and refuses one over 32 KiB. `GET
+  /api/v1/catalog/models/folders` shows a folder's README and summary only for
+  a folder that holds a model whose file the caller may see, the same rule
+  that places the model, so a folder of hidden models shows nothing.
+  `catalog-models_security_test.ts` proves it. The web app renders the README
+  through the catalog's Markdown renderer, which drops raw HTML and images;
+  the API serves the file as written, HTML comments included. A relative
+  link in a README renders as text, never as an in-app link.
+  A parent folder's README is shown to anyone who sees a model below it, and
+  on the anonymous demo where model paths are shown, so the managed block
+  tells agents a README holds no secret, not even in an HTML comment, and
+  does not describe folders some readers may not see. A README in a folder whose name the table's CHECK
+  refuses is left out and counted as a warning, so it never fails the sync.
 - Reports are snapshotted into `catalog/reports.json` in the api image at
   `mb build`. `report_catalog.py` takes each report's audience, owner and label
   from its nearest `_meta.yaml`, and its datasets and metrics from literal
@@ -4873,6 +4962,48 @@ guard in Phase 7.
   per key in a transaction after decoding the PNG. A failed render keeps the
   previous PNG. No mount or network changes are made for the read route.
 
+- The kit render (`kit_preview`, `mb kit preview`) shoots one page or report
+  with the same confined render child, identity, account and audience role
+  as stored previews, in the dev stack only. It refuses unless the dev
+  overlay's `KIT_PREVIEW_URI`, the `env` secrets provider and a localhost
+  `PUBLIC_BASE_URL` are all present, and its only output is the project's
+  `.metrics_book/state/kit-preview/<kind>-<target>/`, a bind mount only that
+  overlay adds: a folder name holds no separator or dot segment, the folder
+  and files open without following links, each file is created new
+  (`O_EXCL`) so a planted link or hard link is refused rather than
+  truncated, and nothing goes to Postgres. The job sets both folders to mode
+  0700 when its uid owns them. A Linux bind mount keeps that mode; Docker
+  Desktop's file sharing ignores owners and modes, so on a Mac or Windows
+  host every uid in the jobs container can write the folder. It holds only a
+  local dev stack's PNGs and measurements, the render child writes nothing
+  there, and `mb kit preview` refuses a link anywhere under
+  `.metrics_book/state/kit-preview` (`kit.preview.symlink`) and reads
+  `measurements.json` without following one, as data. The sizes are a fixed
+  list of four, refused otherwise by the job and by its PNG check. The
+  database holds a requested job's arguments (`ops_job_args_valid`,
+  migration 0115): the `manual` trigger, only `target` and `sizes`, the
+  target to the job's pattern with no empty, `.` or `..` segment and at most
+  200 characters, and sizes from the four; the job checks them again because
+  `mbr run kit_preview --args` has no request row. The measuring script is
+  `kit_measure.js` from the image; no request field can carry a script. The
+  child returns PNG bytes and facts (numbers, colours, selectors); the worker
+  decides the findings, keeps only selectors of tag names, ids, class names
+  and `:nth-of-type(n)`, and redacts console lines as engine errors are
+  (secrets, the token, URLs, key=value credentials, quoted users, paths,
+  addresses and ports). The child sends a console line whole or as a fixed
+  note when it is over 16,384 characters, never cut, and the worker redacts
+  before it cuts, so no part of a secret straddles a cut. A finding's owner
+  decides whether it refuses, and a frame cannot choose it: a frame's facts
+  are built in its own JavaScript world, so the worker sets every fact of a
+  report or custom block frame to `project` and decides `frame`, `child` and
+  `unmeasured` in its own loop, and an unmeasured frame always refuses. A
+  console line is the core's only when a CDP session on the page saw it
+  logged from the main frame's own context, matched by the browser's
+  timestamp, and only for a page target; never by its text or a URL, which a
+  script can rename with `//# sourceURL`. `mbr request --args` is accepted
+  for `kit_preview` alone. Tests:
+  `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
+
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in
   the same transaction. The API returns a retryable `model_material_busy`
@@ -6727,7 +6858,9 @@ production, remove the test container, write `-1` to
   `query_execution` and all three `query_result*` tables have no data in the
   dump. Stored results are not retained for a backup's lifetime. Session,
   verification, OAuth access/refresh token, device-code, issuer `jwks` and
-  `report_preview` data are also excluded. Credential-free `account` rows keep
+  `report_preview` data are also excluded, and so are `password_credential` and
+  `password_link`: a restore brings back no old password and no link, and
+  password people need a new link. Credential-free `account` rows keep
   provider subjects linked to their original users; a database CHECK prohibits
   account passwords and access, refresh and ID tokens. Everyone signs in again after recovery.
   Startup creates a fresh issuer key. App grants and SECURITY DEFINER revocations
@@ -7374,6 +7507,12 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
+| B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
+| B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
+| B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |
+| B1: a guesser holds a password person's address | five failures from any clients hold the address for every client without a known device, the right password included, doubling to 15 minutes and renewed while guessing goes on | the person's known devices (a browser that signed in with the address or set its password in the last 30 days) are counted alone, so guessers never hold them; a person held on a new device asks for a new link, and setting the password makes that device known; existing sessions are unaffected; on a shared browser, setting a password drops the cookie's entries for other addresses until their next sign-in |
+| B1: a stolen known-device cookie | the cookie is HttpOnly and on `/sign-in` alone, so taking it needs the browser or its profile | it signs no one in; it adds the device's count at one address to the address's (5, then the backoff, from any networks), at most twice the guesses, and lets its holder slow that one device; it lapses after 30 days or when `AUTH_SECRET` changes; a new link gives the person a device the holder lacks |
+| B1: scrypt costs memory and time per attempt | each sign-in and each password set hashes with about 32 MiB, unknown addresses included | the per-client limit allows 5 a minute on each route; scrypt's cost barely grows with the input, whose length the 1 MiB body limit and the forms' 4096-character field limit bound; a new password is at most 128 characters, and sign-in hashes a longer one only to answer like a wrong one |
 | Row policies | the pinned semantic server does not apply the person's attributes itself | the API verifies protected queries against the declared field and assigned values before execution; unsupported query plans are refused |
 | B2: `hidden_count` tells a caller that something hidden sits next to a node it can see | an agent needs to know the lineage it sees is incomplete | a count, never a name, kind or dataset, and walks go through visible nodes only; by varying the start, direction, level and depth, a caller can learn how many hidden neighbours each visible node has and whether two of them share one |
 | B2: stored `search_text` can reveal upstream names through search matches | summaries are built by jobs, not reauthorized per upstream name at read time | template summaries name only `template:` nodes; project summaries walk only upstream nodes whose `datasets` cover the starting node's datasets, so everyone who sees the node may see its upstream names; regressions are in `stack/runner/tests/catalog/test_catalog_job.py` |
@@ -8332,7 +8471,7 @@ For Martin to verify on Railway:
 ## Infrastructure review, 10 November 2026
 
 B2's mounted HBA confines postgres to its socket and SCRAM logins to their databases, including on existing volumes. core.yml declares every host-held bootstrap password.
-B2/B10 migration 0036 replaces backup_reader SELECT with MAINTAIN on all twelve excluded tables, including session, jwks and verification. MAINTAIN is PG18's least grant for pg_dump's lock, but also permits ACCESS EXCLUSIVE locks. A leaked backup login could block sign-in by locking credential tables. Recovery clears inherited SELECT defaults before restoring ACLs and replays these restrictions. Tests cover all roles and restored credentials.
+B2/B10 migration 0036 replaces backup_reader SELECT with MAINTAIN on all twelve excluded tables, including session, jwks and verification. MAINTAIN is PG18's least grant for pg_dump's lock, but also permits ACCESS EXCLUSIVE locks. A leaked backup login could block sign-in by locking credential tables. Migration 0113 does the same for `password_credential` and `password_link`, and recovery replays it when they exist. Recovery clears inherited SELECT defaults before restoring ACLs and replays these restrictions. Tests cover all roles and restored credentials.
 B6 confines monitoring credentials to victoriametrics and loopback; redirects remain refused.
 [Infrastructure decisions](../decisions/infra_boundaries.md) bound the shared stores, internal Gatus status and anonymous warehouse format check.
 

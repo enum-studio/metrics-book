@@ -3,7 +3,7 @@
 # turns off. Project format 1; mb check validates it.
 format: 1
 name: ecommerce_example
-core: 0.1.1
+core: 0.1.2
 warehouse:
   type: duckdb
   settings: {}
@@ -17,8 +17,9 @@ search:
   provider: openai
   model: text-embedding-3-large
 sign_in:
-  # The options the sign-in page shows, in this order: google, microsoft and
-  # oidc. Each needs its client id and secret; mb help sign_in says how.
+  # The options the sign-in page shows, in this order: google, microsoft,
+  # oidc and password. Each but password needs its client id and secret;
+  # mb help sign_in says how.
   providers: []
 checks:
   off: []
