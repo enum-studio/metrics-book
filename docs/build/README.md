@@ -61,6 +61,10 @@ compose stacks they keep up, and running checks keep their sum within the
 container budget (test architecture D13). The e2e groups name theirs in
 `GROUP_STACKS`; the test suites in `TEST_STACKS` in `checks/builtin.py` and in
 `stacks` on `stack_tests` and `monitoring_tests`. `--dry-run --json` lists them.
+Admission does not count the limits when a check has a measured figure: an e2e
+group counts the lower of its limits and `STACK_BUSY_CPUS` (3), and a check
+with an entry in `check-cpu.json` counts twice its busy CPUs, never more than
+its limits (test architecture D13, 8 December 2026).
 
 A suite whose workers each start their own containers also names them in
 `TEST_WORKER_CONTAINERS`, each read where testkit starts it, and counts them

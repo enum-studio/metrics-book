@@ -14,6 +14,7 @@ from sync_destination_security_test import (
     Harness,
     container_upserts,
     harness,
+    sync_service,
     upserts,
 )
 from testkit.postgres import container_name, docker
@@ -22,7 +23,7 @@ from warehouses.warehouses_support import warehouse_url
 
 from metrics_book.definition_digest import definition_digest
 
-__all__ = ["container_upserts", "harness", "uid_image", "upserts"]
+__all__ = ["container_upserts", "harness", "sync_service", "uid_image", "upserts"]
 
 
 def prepare_joined(value: Harness, engine: str) -> str:
@@ -51,16 +52,9 @@ def prepare_joined(value: Harness, engine: str) -> str:
 
 
 def api_request(value: Harness, roles: list[str]) -> dict:
-    process = value.service_process
-    assert process.stdin is not None and process.stdout is not None
-    process.stdin.write(
-        json.dumps(
-            {"request_id": str(uuid4()), "roles": roles, "source": value.source.run_id}
-        )
-        + "\n"
+    return value.service.request(
+        {"request_id": str(uuid4()), "roles": roles, "source": value.source.run_id}
     )
-    process.stdin.flush()
-    return json.loads(process.stdout.readline())
 
 
 def private_files(name: str, pattern: str) -> list[str]:

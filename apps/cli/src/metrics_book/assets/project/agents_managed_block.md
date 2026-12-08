@@ -808,7 +808,7 @@ Read the standard for the work before starting it. They are in
 |---|---|
 | any name: file, column, metric, dimension, term | `.metrics_book/standards/naming.md` |
 | dbt models, SQL | `.metrics_book/standards/sql.md`, `.metrics_book/standards/modeling.md` |
-| page speed, a query's cost, a mart's layout | `.metrics_book/standards/performance.md` |
+| page speed, a query's cost, a mart's layout, a slow or memory-hungry build | `.metrics_book/standards/performance.md` |
 | dlt sources | `.metrics_book/standards/pipelines.md` |
 | Python | `.metrics_book/standards/python.md` |
 | TypeScript | `.metrics_book/standards/typescript.md` |

@@ -1508,7 +1508,7 @@ OPS_ARGS_PREDICATE = r"""
 CREATE FUNCTION public.ops_job_args_valid("job" text,"args" jsonb,"trigger" text)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 SELECT coalesce(case when "job" in ('ops_explain','ops_disk','bench','rollback',
-    'restore_test','backup') and jsonb_typeof("args") <> 'object'
+    'restore_test','backup','kit_preview') and jsonb_typeof("args") <> 'object'
     then false else case "job"
         when 'ops_explain' then "trigger" = 'manual'
           and jsonb_typeof("args") = 'object'
@@ -1548,6 +1548,17 @@ SELECT coalesce(case when "job" in ('ops_explain','ops_disk','bench','rollback',
             '[0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579'
             '][26])00)0229)T([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]Z-[0-9a'
             '-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'))
+        when 'kit_preview' then "trigger" = 'manual' and "args" ? 'target'
+          and "args" - array['target','sizes'] = '{}'::jsonb
+          and jsonb_typeof("args"->'target') = 'string'
+          and char_length("args"->>'target') <= 200
+          and "args"->>'target' ~ '^[A-Za-z0-9_][A-Za-z0-9_./\[\]-]{0,199}$'
+          and "args"->>'target' !~ '(^|/)(\.{1,2})?(/|$)'
+          and (not "args" ? 'sizes' or (
+            jsonb_typeof("args"->'sizes') = 'array'
+            and jsonb_array_length("args"->'sizes') between 1 and 4
+            and "args"->'sizes' <@
+            '["1920x1080","1280x800","768x1024","375x812"]'::jsonb))
         else true end end, false);
 $$;
 """

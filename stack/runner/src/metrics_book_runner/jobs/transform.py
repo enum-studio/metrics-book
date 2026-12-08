@@ -33,6 +33,9 @@ from metrics_book_runner.identity import share_directory
 from metrics_book_runner.warehouses import WarehouseError
 
 DBT = Path(sys.executable).with_name("dbt")
+# mb check builds dbt_project_evaluator on its own to lint the project; a run
+# builds and reads none of it.
+EVALUATOR_PACKAGE = "dbt_project_evaluator"
 # The step publish looks for: a run's marts are served only once it passed.
 BUILD_STEP = "dbt build"
 # dbt projects branch on target.name; a run is production, never dev.
@@ -93,6 +96,10 @@ def run(context: JobContext) -> None:
             str(run_dir / "target"),
             "--log-path",
             str(run_dir / "logs"),
+            # The evaluator lints the project in mb check; nothing a run serves
+            # reads it, and building it in every run doubled the nodes.
+            "--exclude",
+            f"package:{EVALUATOR_PACKAGE}",
         ]
         environment = dbt_environment(context, run_dir)
         context.warehouse.refuse_unsafe_build_file()

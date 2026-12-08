@@ -97,6 +97,8 @@ def test_each_e2e_bucket_has_its_own_deadline_and_workers(
     monkeypatch.chdir(repo_root)
     monkeypatch.setenv("MB_TEST_WORKERS_E2E", "3")
     monkeypatch.setenv("MB_E2E_UPGRADES", "full")
+    # A release plans every group; a full run keeps FULL_RUN_GROUPS.
+    monkeypatch.setenv("MB_TEST_ROTATION", "all")
     result = CliRunner().invoke(app, ["check", "--all", "--e2e", "--dry-run", "--json"])
     assert result.exit_code == 0, result.output
     selection = runpy.run_path(str(repo_root / "stack/e2e/e2e_selection.py"))
@@ -177,7 +179,8 @@ def test_e2e_plan_reads_the_checked_root(core: Repository) -> None:
     core.write(
         "stack/e2e/e2e_selection.py",
         "GROUP_SECONDS = {'branch_group': 321}\nOWN_CASE_MODULES = ()\n"
-        "GROUP_STACKS = {'branch_group': None}\n",
+        "GROUP_STACKS = {'branch_group': None}\n"
+        "FULL_RUN_GROUPS = frozenset({'branch_group'})\n",
     )
     result = CliRunner().invoke(app, ["check", "--all", "--e2e", "--dry-run", "--json"])
     assert result.exit_code == 0, result.output

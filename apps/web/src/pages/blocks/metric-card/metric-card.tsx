@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { Fragment, useContext, useState } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { arithmetic, Formula } from "../../../catalog/formula/formula";
 import { Markdown } from "../../../catalog/markdown/markdown";
@@ -31,6 +31,7 @@ export type CardMetric = Pick<
   Metric,
   | "name"
   | "label"
+  | "summary"
   | "tags"
   | "formula"
   | "when_to_use"
@@ -63,73 +64,113 @@ export function MetricCardContent({
       text={text}
       lookup={(key) => linked(resolve(key))}
       label={(key) => resolve(key)?.label}
+      names
     />
   );
   const docs = metric.documentation ?? {};
   const team = metric.tags.find((tag) => tag.startsWith("owner:"))?.slice(6);
-  const fields = [
-    ["Why it matters", docs["Why it matters"]],
+  const filled = (text: string | null | undefined): text is string =>
+    Boolean(text?.trim());
+  const present = (entries: [string, string | null | undefined][]) =>
+    entries.flatMap(([label, text]) =>
+      filled(text) ? [[label, text] as const] : [],
+    );
+  const summary = filled(metric.summary) ? metric.summary : null;
+  const why = filled(docs["Why it matters"]) ? docs["Why it matters"] : null;
+  const who = filled(metric.who_may_see) ? metric.who_may_see : null;
+  const formula = filled(metric.formula) ? metric.formula : null;
+  const expression = formula === null ? null : arithmetic(formula);
+  const caveats = filled(docs.Caveats) ? docs.Caveats : null;
+  const using = present([
     ["Use for", metric.when_to_use],
     ["Not for", docs["Not for"]],
     ["Decisions", docs.Decisions],
     ["When it moves", docs["When it moves"]],
+  ]);
+  const reference = present([
     ["Read it by", docs["Read it by"]],
-    ["Formula", metric.formula],
-    ["Not the same as", docs["Not the same as"]],
-    ["Caveats", docs.Caveats],
     ["Also called", docs["Also called"]],
-    ["Who may see it", metric.who_may_see],
-  ];
+    ["Not the same as", docs["Not the same as"]],
+  ]);
+  const owned =
+    owners === null
+      ? team !== undefined
+      : owners.owner_team !== null || owners.owner !== null;
   const moves = [...(metric.moves_with ?? [])].sort(
     (left, right) =>
       IMPORTANCE[left.importance] - IMPORTANCE[right.importance] ||
       left.metric.localeCompare(right.metric),
   );
+  // A business reader's order: what it is and why it matters, then how it
+  // is counted and what to watch, then how to use it, then what moves with
+  // it. Names, synonyms and look-alikes are reference, so they sit last and
+  // quieter, with who owns it and who may see it.
   return (
-    <article className="min-w-0 rounded-card border border-border bg-surface p-4 md:p-6">
-      <h3 className="text-heading mb-6" title={metric.name}>
+    <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 text-body text-ink md:p-6">
+      <h3 className="mb-type-title tracking-tight text-ink" title={metric.name}>
         {metric.label ?? sentence(metric.name)}
       </h3>
-      <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">
-        {fields.map(([label, text]) => {
-          if (!text?.trim()) return null;
-          const expression = label === "Formula" ? arithmetic(text) : null;
-          return (
-            <section key={label} className="min-w-0 break-words">
-              <h4 className="text-meta text-ink-secondary mb-2">{label}</h4>
-              {label === "Read it by" ? (
-                <ReadItBy text={text} />
-              ) : expression === null ? (
-                markdown(text)
-              ) : (
-                <Formula aql={expression} resolve={resolve} />
-              )}
+      {summary !== null && (
+        <div
+          data-card-summary
+          className="mt-2 max-w-(--measure) text-ink-secondary"
+        >
+          {markdown(summary)}
+        </div>
+      )}
+      {why !== null && (
+        <section data-card-why className="mt-5 max-w-(--measure) break-words">
+          <h4 className="mb-type-heading mb-2 text-ink">Why it matters</h4>
+          {markdown(why)}
+        </section>
+      )}
+      {(formula !== null || caveats !== null) && (
+        <section
+          data-card-group="counted"
+          className="mt-6 border-t border-border pt-5 min-w-0 break-words"
+        >
+          <h4 className="mb-type-heading mb-3 text-ink">How it is counted</h4>
+          {formula !== null &&
+            (expression === null ? (
+              markdown(formula)
+            ) : (
+              <Formula aql={expression} resolve={resolve} />
+            ))}
+          {caveats !== null && (
+            <section
+              data-card-caveats
+              className="mt-4 rounded-card border border-border bg-sunken p-4"
+            >
+              <h5 className="section-title mb-1">Caveats</h5>
+              {markdown(caveats)}
             </section>
-          );
-        })}
-        {(owners === null
-          ? team !== undefined
-          : owners.owner_team !== null || owners.owner !== null) && (
-          <section className="min-w-0 break-words">
-            <h4 className="text-meta text-ink-secondary mb-2">Owner</h4>
-            <p>
-              {owners === null ? (
-                <span title={team}>{team && sentence(team)}</span>
-              ) : (
-                <OwnerLine owners={owners} />
-              )}
-            </p>
-          </section>
-        )}
-      </div>
+          )}
+        </section>
+      )}
+      {using.length > 0 && (
+        <section
+          data-card-group="using"
+          className="mt-6 border-t border-border pt-5"
+        >
+          <h4 className="mb-type-heading mb-3 text-ink">Using it</h4>
+          <div className="grid min-w-0 grid-cols-1 gap-5 @2xl:grid-cols-2">
+            {using.map(([label, text]) => (
+              <section key={label} className="min-w-0 break-words">
+                <h5 className="section-title mb-1">{label}</h5>
+                {markdown(text)}
+              </section>
+            ))}
+          </div>
+        </section>
+      )}
       {moves.length > 0 && (
-        <section data-moves-with className="mt-6 border-t border-border pt-6">
-          <h4 className="text-meta text-ink-secondary mb-2">Moves with it</h4>
+        <section data-moves-with className="mt-6 border-t border-border pt-5">
+          <h4 className="mb-type-heading mb-3 text-ink">Moves with it</h4>
           <ul className="divide-y divide-border">
             {(all ? moves : moves.slice(0, show)).map((move) => (
               <li
                 key={move.metric}
-                className="grid grid-cols-1 gap-2 py-3 md:grid-cols-2"
+                className="grid grid-cols-1 gap-2 py-3 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
               >
                 <MetricLink
                   dataset={move.dataset}
@@ -159,6 +200,43 @@ export function MetricCardContent({
             </button>
           )}
         </section>
+      )}
+      {reference.length > 0 && (
+        <dl
+          data-card-reference
+          className="mt-6 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 rounded-card bg-sunken p-4 text-ink-secondary @xl:grid-cols-[9rem_minmax(0,1fr)] @xl:gap-y-3"
+        >
+          {reference.map(([label, text]) => (
+            <Fragment key={label}>
+              <dt className="text-ui font-semibold text-ink-secondary">
+                {label}
+              </dt>
+              <dd className="mb-2 min-w-0 break-words @xl:mb-0">
+                {label === "Read it by" ? (
+                  <ReadItBy text={text} />
+                ) : (
+                  markdown(text)
+                )}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      {(owned || who !== null) && (
+        <p data-card-meta className="mt-4 text-meta text-ink-muted">
+          {owned && (
+            <span data-card-owner>
+              Owner:{" "}
+              {owners === null ? (
+                <span title={team}>{team && sentence(team)}</span>
+              ) : (
+                <OwnerLine owners={owners} />
+              )}
+            </span>
+          )}
+          {owned && who !== null && " · "}
+          {who !== null && <span data-card-who>Who may see it: {who}</span>}
+        </p>
       )}
     </article>
   );
