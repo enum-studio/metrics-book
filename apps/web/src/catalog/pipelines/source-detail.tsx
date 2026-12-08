@@ -409,7 +409,7 @@ function LoadHistory({
     );
   return (
     <>
-      <nav aria-label="Which runs" className="segmented">
+      <nav aria-label="Which runs" className="mb-segmented">
         {(["all", "failed"] as const).map((which) => (
           <Link
             key={which}

@@ -564,7 +564,8 @@
   color: var(--mb-ink);
 }
 
-.mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]) {
+.mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]),
+.mb-segmented > [aria-current="page"] {
   background: var(--mb-surface);
   box-shadow: var(--mb-shadow-pane);
   color: var(--mb-ink);
@@ -585,6 +586,14 @@
   border-color: var(--mb-accent);
   background: var(--mb-accent-soft);
   box-shadow: none;
+}
+
+/* A phone's target is 44 px, as kit.render.tap measures at 375. */
+@media (max-width: 639px), (pointer: coarse) {
+  .mb-button,
+  .mb-segmented > * {
+    min-height: 44px;
+  }
 }
 
 /* Section title: a section's name, a claim or a question. */

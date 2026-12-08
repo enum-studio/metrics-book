@@ -77,7 +77,7 @@ it("names the way to the full page as the preview asks, filled when it is the pr
       [...host.querySelectorAll("a")].map((a) => [
         a.textContent,
         decodeURIComponent(a.getAttribute("href") ?? ""),
-        a.classList.contains("button-primary"),
+        a.classList.contains("primary"),
       ]),
     ).toEqual([
       ["Open full page", "/catalog/lineage/dbt_model:orders", false],

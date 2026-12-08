@@ -15,7 +15,7 @@
   }
 }
 
-.resource-meta .button[aria-pressed="true"] {
+.resource-meta .mb-button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--mb-accent) 30%, var(--mb-border));
   background: var(--mb-accent-soft);
   color: var(--mb-accent);

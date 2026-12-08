@@ -154,7 +154,7 @@ function Tiers({ area, all }: { area: AreaAnswer; all: boolean }) {
               show: "all",
             })}
             replace
-            className="button"
+            className="mb-button"
           >
             Show all {total}
           </Link>
@@ -171,7 +171,7 @@ function NotFound() {
       <p className="page-note">
         This area does not exist, or you do not have access to it.
       </p>
-      <Link to="/book" className="button mt-4">
+      <Link to="/book" className="mb-button mt-4">
         Open the Metrics Book
       </Link>
     </>

@@ -109,7 +109,7 @@ export default function PageScreen() {
         <p className="page-note">
           This page does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog" className="button mt-4">
+        <Link to="/catalog" className="mb-button mt-4">
           Open the catalog
         </Link>
       </>

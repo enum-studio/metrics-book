@@ -489,10 +489,14 @@ function SaveForm({
         Saves the period, the comparison and every filter.
       </p>
       <div className="view-foot">
-        <button type="button" className="button" onClick={close}>
+        <button type="button" className="mb-button" onClick={close}>
           Cancel
         </button>
-        <button type="submit" className="button" disabled={save.isPending}>
+        <button
+          type="submit"
+          className="mb-button primary"
+          disabled={save.isPending}
+        >
           Save view
         </button>
       </div>

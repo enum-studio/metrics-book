@@ -329,7 +329,7 @@ export default function Trend(props: BlockProps) {
         role="group"
         aria-label="Show as"
         data-trend-view
-        className="segmented self-end"
+        className="mb-segmented self-end"
       >
         {(
           [
@@ -373,7 +373,7 @@ export default function Trend(props: BlockProps) {
         <div
           role="tablist"
           aria-label="Metric"
-          className="segmented max-w-full flex-wrap self-start [&>button]:h-auto [&>button]:min-h-7 [&>button]:whitespace-normal"
+          className="mb-segmented max-w-full flex-wrap self-start [&>button]:h-auto [&>button]:min-h-7 [&>button]:whitespace-normal"
         >
           {metrics.map((each, index) => (
             <button

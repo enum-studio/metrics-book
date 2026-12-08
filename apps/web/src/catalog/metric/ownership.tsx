@@ -105,7 +105,7 @@ export function FollowButton({
     <>
       <button
         type="button"
-        className="button"
+        className="mb-button"
         aria-pressed={following}
         disabled={pending}
         onClick={onChange}

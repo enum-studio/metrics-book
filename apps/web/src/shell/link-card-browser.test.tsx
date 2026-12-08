@@ -70,7 +70,7 @@ const list = renderToStaticMarkup(
             actions={
               <button
                 type="button"
-                className="button"
+                className="mb-button"
                 data-follow={dataset.name}
               >
                 Follow

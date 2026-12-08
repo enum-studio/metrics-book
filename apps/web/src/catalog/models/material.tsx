@@ -49,7 +49,7 @@ export function ModelSql({ name }: { name: string }) {
   const code = source.data[mode];
   return (
     <section aria-label="Model SQL" className="lineage-source min-w-0">
-      <div className="segmented" role="group" aria-label="SQL version">
+      <div className="mb-segmented" role="group" aria-label="SQL version">
         {(["raw_code", "compiled_code"] as const).map((key) => (
           <button
             key={key}

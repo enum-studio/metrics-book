@@ -261,7 +261,7 @@ function TeamHomes() {
     TEAM_HOMES.find((home) => home.team === team) ?? TEAM_HOMES[0];
   return (
     <>
-      <nav className="segmented self-start" aria-label="Team preview">
+      <nav className="mb-segmented self-start" aria-label="Team preview">
         {TEAM_HOMES.map((home) => (
           <Link
             key={home.team}

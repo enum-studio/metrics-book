@@ -443,7 +443,7 @@ export function LineView({
         <button
           type="button"
           data-zoom-reset
-          className="button absolute top-0 right-0 z-10 text-meta"
+          className="mb-button absolute top-0 right-0 z-10 text-meta"
           onClick={() => {
             chartRef.current?.dispatchAction({
               type: "dataZoom",

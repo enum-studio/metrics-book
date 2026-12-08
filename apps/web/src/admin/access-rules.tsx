@@ -15,7 +15,7 @@ import {
   type AccessResult,
   type Assignment,
 } from "./access";
-import { BUTTON, INPUT, Refused, stamp } from "./ui";
+import { BUTTON, PRIMARY, INPUT, Refused, stamp } from "./ui";
 import { DataRow, DataTable } from "../shell/data-table";
 
 /** After a change, the people and the rules are read again: the database decided. */
@@ -160,7 +160,7 @@ export function GiveAccess({
         </label>
         <button
           type="submit"
-          className={`${BUTTON} justify-self-start`}
+          className={`${PRIMARY} justify-self-start`}
           disabled={change.isPending}
         >
           Add
@@ -359,7 +359,7 @@ function EditRule({
         />
       </label>
       <span className="flex flex-wrap gap-2">
-        <button type="submit" className={BUTTON} disabled={change.isPending}>
+        <button type="submit" className={PRIMARY} disabled={change.isPending}>
           Save
         </button>
         <button type="button" className={BUTTON} onClick={onClose}>

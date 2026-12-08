@@ -471,7 +471,7 @@ export default function UsageReportPage() {
             .
           </p>
         </div>
-        <nav aria-label="Range" className="segmented">
+        <nav aria-label="Range" className="mb-segmented">
           {USAGE_REPORT_RANGES.map((value) => (
             <Link
               key={value}

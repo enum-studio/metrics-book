@@ -234,11 +234,11 @@ const PAIRS: Record<
     kit: `<section><h2 class="mb-section-title" data-numbered="false">Web carried the month</h2></section>`,
   },
   button: {
-    app: `<button class="button" type="button">Copy link</button> <button class="button button-primary" type="button">Download CSV</button>`,
-    kit: `<button class="mb-button" type="button">Copy link</button> <button class="mb-button primary" type="button">Download CSV</button>`,
+    app: `<div style="display:flex;gap:4px"><button class="mb-button" type="button">Copy link</button><button class="mb-button primary" type="button">Download CSV</button></div>`,
+    kit: `<div style="display:flex;gap:4px"><button class="mb-button" type="button">Copy link</button><button class="mb-button primary" type="button">Download CSV</button></div>`,
   },
   segmented: {
-    app: `<div class="segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
+    app: `<div class="mb-segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
     kit: `<div class="mb-segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
   },
   notice: {
@@ -260,15 +260,16 @@ const PAIRS: Record<
  * the only pixels that differ, and a guide's takes the kit's heading size
  * (mb-type-heading), 6 px taller, as an article reads. Table: the kit sets K1's
  * line heights (ui 18, meta 16) where the app inherits 1.5 (19.5, 18), so
- * its rows are 2 to 3 px shorter. Button and segmented: glyph edges only.
+ * its rows are 2 to 3 px shorter. Button and segmented: the app renders
+ * the kit's markup (step 5b), so the two are the same drawing.
  */
 const MEASURED: Record<string, number> = {
   kpi: 0,
   change: 0,
   section: 0.015,
   "guide section": 0.156,
-  button: 0.03,
-  segmented: 0.02,
+  button: 0,
+  segmented: 0,
   notice: 0,
   table: 0.07,
 };

@@ -156,7 +156,7 @@
     block-size: 2.75rem;
   }
 
-  .view-foot .button {
+  .view-foot .mb-button {
     flex: 1;
     min-block-size: 3rem;
   }

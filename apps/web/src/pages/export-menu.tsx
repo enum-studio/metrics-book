@@ -73,7 +73,7 @@ function Download({
   return (
     <a
       ref={link}
-      className="button"
+      className="mb-button"
       download={`${path.replaceAll("/", "-")}.${format === "markdown" ? "md" : format}`}
     >
       Download {LABELS[format]}
@@ -172,7 +172,7 @@ function ContextExportMenu({
     >
       <button
         type="button"
-        className="button"
+        className="mb-button"
         ref={trigger}
         aria-haspopup="dialog"
         aria-controls={open ? choicesId : undefined}

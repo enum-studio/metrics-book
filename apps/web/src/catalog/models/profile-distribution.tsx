@@ -247,7 +247,7 @@ function ColumnStatistics({
           </p>
         </div>
         <form method="dialog">
-          <button className="button" type="submit">
+          <button className="mb-button primary" type="submit">
             Close
           </button>
         </form>

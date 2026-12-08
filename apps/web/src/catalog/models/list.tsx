@@ -639,7 +639,7 @@ function More({
   return (
     <button
       type="button"
-      className="button self-start"
+      className="mb-button self-start"
       disabled={loading}
       onClick={next}
     >

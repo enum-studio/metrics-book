@@ -651,7 +651,7 @@ details > .lineage-fields {
   gap: var(--space-1);
   overflow-wrap: anywhere;
 }
-.lineage-step .button {
+.lineage-step .mb-button {
   justify-self: start;
 }
 .lineage-legend {

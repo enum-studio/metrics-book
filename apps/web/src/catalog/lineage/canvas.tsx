@@ -170,7 +170,7 @@ function ZoomBar({ onFit }: { onFit: () => void }) {
         >
           <Plus size={15} aria-hidden="true" />
         </button>
-        <button type="button" className="button lineage-fit" onClick={onFit}>
+        <button type="button" className="mb-button lineage-fit" onClick={onFit}>
           Fit
         </button>
       </div>
@@ -319,7 +319,7 @@ function StepBody({
           </ul>
         </>
       )}
-      <button type="button" className="button" onClick={onTrace}>
+      <button type="button" className="mb-button" onClick={onTrace}>
         <Route aria-hidden="true" size={14} />
         Trace {displayName(from)}
       </button>
@@ -913,7 +913,7 @@ function Board({
                 </span>
                 <button
                   type="button"
-                  className="button"
+                  className="mb-button"
                   aria-label="Clear the trace"
                   onClick={clear}
                 >
@@ -939,7 +939,7 @@ function Board({
           {!compact && (
             <div className="lineage-bar-end">
               <div
-                className="segmented"
+                className="mb-segmented"
                 role="group"
                 aria-label="Dots on the lines"
               >
@@ -964,7 +964,7 @@ function Board({
               <button
                 ref={legendAnchor}
                 type="button"
-                className="button"
+                className="mb-button"
                 aria-haspopup="dialog"
                 aria-expanded={legend}
                 onClick={() => {

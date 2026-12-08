@@ -20,7 +20,16 @@ import {
   testAccess,
 } from "./access";
 import { PEOPLE_READ, peopleQuery, type Person } from "./data";
-import { AdminSearch, BUTTON, INPUT, Page, Refused, Result, stamp } from "./ui";
+import {
+  AdminSearch,
+  BUTTON,
+  PRIMARY,
+  INPUT,
+  Page,
+  Refused,
+  Result,
+  stamp,
+} from "./ui";
 import { DataRow, DataTable } from "../shell/data-table";
 
 /** A person matches when every word is in their email address or a role. */
@@ -173,7 +182,7 @@ function Suspension({
       <span className="flex flex-wrap gap-2">
         <button
           type="submit"
-          className={BUTTON}
+          className={PRIMARY}
           disabled={
             change.isPending || (!person.suspended && reason.trim() === "")
           }
@@ -263,7 +272,7 @@ function WhoWouldGetIn() {
             }}
           />
         </label>
-        <button type="submit" className={`${BUTTON} justify-self-start`}>
+        <button type="submit" className={`${PRIMARY} justify-self-start`}>
           Test address
         </button>
       </form>
@@ -320,7 +329,7 @@ export function PersonTitle({
         />
       </label>
       <span className="flex flex-wrap gap-2">
-        <button className={BUTTON} type="submit" disabled={change.isPending}>
+        <button className={PRIMARY} type="submit" disabled={change.isPending}>
           Save title
         </button>
         <button className={BUTTON} type="button" onClick={onClose}>

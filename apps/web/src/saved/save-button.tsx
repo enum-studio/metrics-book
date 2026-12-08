@@ -235,7 +235,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
             />
             <button
               type="submit"
-              className="button"
+              className="mb-button primary"
               disabled={draft.trim() === ""}
             >
               <FolderPlus size={14} aria-hidden="true" />

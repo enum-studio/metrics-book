@@ -288,7 +288,7 @@ export default function Table(props: BlockProps) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <fieldset className="segmented flex-wrap" aria-label="Segments">
+        <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
           {choices.map((entry) => (
             <button
               key={entry.value}
@@ -314,7 +314,7 @@ export default function Table(props: BlockProps) {
           />
         )}
         {csv && (
-          <a className="button" href={answer.data.csv} download>
+          <a className="mb-button" href={answer.data.csv} download>
             Download CSV
           </a>
         )}
@@ -344,7 +344,7 @@ export default function Table(props: BlockProps) {
           ))}
         </Select>
         <button
-          className="button"
+          className="mb-button"
           onClick={() => {
             set({ direction: descending ? "asc" : "desc" });
           }}
@@ -412,7 +412,7 @@ export default function Table(props: BlockProps) {
                 <div className="flex flex-wrap gap-2">
                   {actions.map((entry) => (
                     <button
-                      className="button"
+                      className="mb-button"
                       key={entry.name}
                       onClick={() => {
                         if (privateViewer !== null)
@@ -447,7 +447,7 @@ export default function Table(props: BlockProps) {
             { label: "Next", page: current + 1 },
           ].map((step) => (
             <button
-              className="button"
+              className="mb-button"
               key={step.label}
               disabled={step.page < 0 || step.page > last}
               onClick={() => {

@@ -184,7 +184,11 @@ export function ActionDrawer({
               </label>
             ))}
           <Refused error={error} />
-          <button className="button" type="submit" disabled={write.isPending}>
+          <button
+            className="mb-button primary"
+            type="submit"
+            disabled={write.isPending}
+          >
             {write.isPending
               ? "Saving"
               : confirmed

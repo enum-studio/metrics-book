@@ -274,46 +274,15 @@
     }
   }
 
-  .button {
-    padding-inline: calc(var(--density-pad) * 0.75);
-    border-color: var(--control-edge);
-    @apply inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded border bg-surface font-medium whitespace-nowrap text-ink disabled:cursor-default pointer-coarse:min-h-(--tap);
-    border-radius: var(--radius-button);
-  }
-
-  .button:not(:disabled):hover {
-    border-color: var(--control-edge-hover);
-    background: var(--mb-sunken);
-  }
-
-  .button > svg {
+  /* The kit draws the button (packages/kit, mb-button); a form's own
+     action is its one primary. An icon in a plain button is quieter. */
+  .mb-button > svg {
     flex: none;
     color: var(--mb-ink-secondary);
   }
 
-  /* A form's own action is the one filled button on it. */
-  .button:is([type="submit"], .button-primary) {
-    border-color: var(--mb-accent);
-    background: var(--mb-accent);
-    color: var(--mb-accent-ink);
-  }
-
-  .button:is([type="submit"], .button-primary) > svg {
+  .mb-button.primary > svg {
     color: currentColor;
-  }
-
-  .button:is([type="submit"], .button-primary):not(:disabled):hover {
-    border-color: var(--accent-hover);
-    background: var(--accent-hover);
-  }
-
-  /* A button that cannot act yet stays readable instead of fading: check:ui
-     holds its text to 4.5:1 like any other. */
-  .button:disabled,
-  .button:is([type="submit"], .button-primary):disabled {
-    border-color: var(--mb-border);
-    background: var(--mb-surface);
-    color: var(--mb-ink-secondary);
   }
 
   .icon-button {
@@ -328,30 +297,14 @@
     @apply inline-flex items-center rounded-full bg-badge px-2 text-meta leading-5 font-medium text-badge-ink;
   }
 
-  /* A set of choices of which one is on, in one piece. */
-  .segmented {
-    @apply inline-flex gap-0.5 rounded-sheet bg-sunken p-0.5;
-  }
-
-  /* On a phone a long set of choices scrolls sideways in one row instead of
-     wrapping into a block. min-w-0 lifts a fieldset's default min-content
-     floor, which would otherwise outrank max-w-full and widen the page. */
+  /* The kit draws the segmented control (mb-segmented). On a phone a long
+     set of choices scrolls sideways in one row instead of wrapping into a
+     block. min-w-0 lifts a fieldset's default min-content floor, which
+     would otherwise outrank max-w-full and widen the page. */
   @media (width < 640px) {
-    .segmented {
-      @apply max-w-full min-w-0 flex-nowrap! overflow-x-auto;
-      scrollbar-width: none;
+    .mb-segmented {
+      @apply min-w-0 flex-nowrap!;
     }
-  }
-
-  .segmented > * {
-    @apply inline-flex h-7 items-center justify-center rounded px-2.5 whitespace-nowrap text-ink-secondary hover:text-ink pointer-coarse:h-(--tap) pointer-coarse:min-w-(--tap);
-  }
-
-  .segmented > [aria-current="page"],
-  .segmented > [aria-selected="true"],
-  .segmented > [aria-pressed="true"] {
-    @apply bg-surface font-medium text-ink;
-    box-shadow: var(--shadow-sheet);
   }
 
   /* A block of its own on a settings or admin page. */
@@ -870,15 +823,28 @@
     box-shadow: var(--shadow-none);
   }
 
-  :root[data-segmented="pills"] .segmented {
-    gap: var(--space-1);
+  /* The look's segmented pills, set once on the root: the kit's
+     data-style="pills" variant, which a report sets on the control. */
+  :root[data-segmented="pills"] .mb-segmented {
+    gap: var(--mb-space-2);
     padding: 0;
     background: none;
   }
 
-  :root[data-segmented="pills"] .segmented > * {
+  :root[data-segmented="pills"] .mb-segmented > * {
     border: 1px solid var(--mb-border);
-    border-radius: var(--radius-pill);
+  }
+
+  :root[data-segmented="pills"]
+    .mb-segmented
+    > :is(
+      [aria-pressed="true"],
+      [aria-selected="true"],
+      [aria-current="page"]
+    ) {
+    border-color: var(--mb-accent);
+    background: var(--mb-accent-soft);
+    box-shadow: var(--shadow-none);
   }
 
   /* A filter or a choice that opens a list: a pill with its name and value. */
@@ -1285,14 +1251,6 @@
   :root[data-corners="round"] {
     --radius-chip: var(--radius-pill);
   }
-}
-
-:root[data-corners="round"] .segmented {
-  border-radius: var(--radius-pill);
-}
-
-:root[data-corners="round"] .segmented > * {
-  border-radius: var(--radius-pill);
 }
 
 @utility look-numbers {

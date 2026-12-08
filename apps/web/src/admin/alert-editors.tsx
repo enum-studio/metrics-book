@@ -109,7 +109,7 @@ function EditorForm({ initial }: { initial: EditorSet }) {
         <button
           ref={anchor}
           type="button"
-          className="button gap-1"
+          className="mb-button gap-1"
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={save.isPending || !members.length}
@@ -180,7 +180,7 @@ function EditorForm({ initial }: { initial: EditorSet }) {
         </p>
       )}
       <button
-        className="button justify-self-start"
+        className="mb-button primary justify-self-start"
         type="submit"
         disabled={save.isPending}
       >
