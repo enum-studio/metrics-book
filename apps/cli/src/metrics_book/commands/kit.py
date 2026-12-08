@@ -50,6 +50,7 @@ app = typer.Typer(
         codes.KIT_COMPOSE_KPI_ROW,
         codes.KIT_COMPOSE_GLOW,
         codes.KIT_COMPOSE_PRIMARY,
+        codes.KIT_FILE_ENCODING,
     ),
 )
 def check(json_output: JsonOption = False) -> None:

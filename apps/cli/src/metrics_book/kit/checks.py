@@ -202,7 +202,7 @@ def not_utf8(name: str) -> Finding:
     letting it pass would let every other finding in it pass too."""
     refusal = Refusal(
         codes.KIT_FILE_ENCODING,
-        "encoding",
+        name,
         "invalid UTF-8",
         "Reports, blocks and pages are UTF-8, so the kit can read and check them",
         "Save this file as UTF-8",

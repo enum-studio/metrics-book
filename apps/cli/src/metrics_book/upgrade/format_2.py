@@ -214,12 +214,19 @@ def _set_role(text: str, mode: str, role: str, colour: str) -> str:
     else:
         separator = "" if not text or text.endswith("\n") else "\n"
         result = f"{text}{separator}{mode}:\n  {role}: {value}\n"
-    document = yaml.safe_load(result)
-    if isinstance(document, dict) and (document.get(mode) or {}).get(role) == colour:
+    # The text edit stands only when it reads as the original plus the one role;
+    # a flow mapping, a quoted key or a duplicate heading is written again.
+    expected = yaml.safe_load(text) or {}
+    if not isinstance(expected.get(mode), dict):
+        expected[mode] = {}
+    expected[mode][role] = colour
+    try:
+        edited = yaml.safe_load(result)
+    except yaml.YAMLError:
+        edited = None
+    if edited == expected:
         return result
-    document = yaml.safe_load(text) or {}
-    document.setdefault(mode, {})[role] = colour
-    return yaml.safe_dump(document, sort_keys=False)
+    return yaml.safe_dump(expected, sort_keys=False)
 
 
 def _kit_files(root: Path) -> list[Path]:

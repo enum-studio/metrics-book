@@ -2595,7 +2595,7 @@ mb kit check --json
 
 **Refusal codes**
 
-`project.unusable`, `filesystem.error`, `kit.literal.size`, `kit.literal.space`, `kit.literal.radius`, `kit.literal.shadow`, `kit.literal.font`, `kit.literal.weight`, `kit.literal.focus`, `kit.literal.motion`, `kit.role.property`, `kit.compose.kpi_row`, `kit.compose.glow`, `kit.compose.primary`, `usage`.
+`project.unusable`, `filesystem.error`, `kit.literal.size`, `kit.literal.space`, `kit.literal.radius`, `kit.literal.shadow`, `kit.literal.font`, `kit.literal.weight`, `kit.literal.focus`, `kit.literal.motion`, `kit.role.property`, `kit.compose.kpi_row`, `kit.compose.glow`, `kit.compose.primary`, `kit.file.encoding`, `usage`.
 
 ### `mb kit components`
 

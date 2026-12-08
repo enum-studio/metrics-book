@@ -317,6 +317,22 @@ def test_mb_kit_check_refuses_every_literal_and_exits_1(acme: Path) -> None:
     assert "var(--mb-type-ui)" in text.output
 
 
+def test_mb_kit_check_names_the_file_that_is_not_utf8(acme: Path) -> None:
+    latin = acme / "semantic/apps/sales/latin.html"
+    latin.write_bytes(b"<style>.x { font-family: Caf\xe9; }</style>")
+
+    result = CliRunner().invoke(app, ["kit", "check", "--json"])
+
+    assert result.exit_code == 1, result.output
+    [refusal] = [
+        r
+        for r in json.loads(result.stdout)["refusals"]
+        if r["code"] == "kit.file.encoding"
+    ]
+    assert refusal["field"] == "semantic/apps/sales/latin.html"
+    assert refusal["suggestion"] == "Save this file as UTF-8"
+
+
 def test_mb_kit_check_outside_a_project_is_used_wrongly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

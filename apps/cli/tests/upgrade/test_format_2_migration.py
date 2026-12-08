@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 import testkit
+import yaml
 from typer.testing import CliRunner
 from upgrade_support import CORE, commit, snapshot
 
@@ -250,6 +251,40 @@ def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
     assert findings(palette_main, "stack.yml", capsys=capsys) == []
 
 
+@pytest.mark.parametrize(
+    "light",
+    [
+        'light: {{input: "{input}", accent: "{accent}"}}\n',
+        '"light":\n  accent: "{accent}"\n  input: "{input}"\n',
+    ],
+    ids=["flow mapping", "quoted key"],
+)
+def test_input_moves_in_a_palette_of_any_yaml_shape(
+    project: Path, monkeypatch: pytest.MonkeyPatch, light: str
+) -> None:
+    accent = resolve("harbor")["light"]["accent"]
+    (project / "palettes/acme.yml").write_text(
+        "extends: harbor\n" + light.format(input=OLD_INPUT, accent=accent)
+    )
+    commit(project)
+    [suggested] = [
+        f.refusal.suggestion
+        for f in check({"light": resolve("acme", project)["light"]})
+        if f.refusal.code == "palette.contrast.input"
+    ]
+    monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
+
+    code, output = invoke("--json")
+
+    assert code == 0, output
+    text = (project / "palettes/acme.yml").read_text()
+    assert yaml.safe_load(text) == {
+        "extends": "harbor",
+        "light": {"input": suggested, "accent": accent},
+    }
+    assert text.count("light") == 1
+
+
 def test_the_text_result_names_every_change_and_what_is_left(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,7 +318,7 @@ def test_a_file_that_is_not_utf8_is_listed_and_left_as_it_is(
         {
             "file": LATIN,
             "code": "kit.file.encoding",
-            "field": "encoding",
+            "field": LATIN,
             "value": "invalid UTF-8",
             "rule": migrated["files_unreadable"][0]["rule"],
             "suggestion": "Save this file as UTF-8",
