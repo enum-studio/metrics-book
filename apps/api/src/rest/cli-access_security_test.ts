@@ -669,3 +669,59 @@ it("refuses a local password claim while stack.yml leaves password out", async (
     await database.end();
   }
 });
+
+it.each(["bootstrap", "recover-admin"])(
+  "refuses a local password claim by %s for an address that signs in another way",
+  async (command) => {
+    stack = await startCliStack({ access: true, password: true });
+    const operator = await localAccessIdentity(stack, { password: true });
+    const database = new pg.Pool({
+      connectionString: operatorDatabase(operator),
+    });
+    try {
+      await database.query(
+        `insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+         values('acme-google-user','Acme admin','acme@example.com','google',true)`,
+      );
+      // Recovery needs an initialized deployment.
+      if (command === "recover-admin") {
+        await database.query(
+          `insert into "user"(id,name,email,provider,email_verified_at_sign_in)
+           values('acme-admin','Acme root','root@example.com','dev',true)`,
+        );
+        await database.query(
+          `insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at)
+           values('root@example.com','dev','{admin}','test','acme-admin',now())`,
+        );
+        await database.query("update access_state set initialized=true");
+      }
+      const refused = await stack.run(
+        [
+          "access",
+          command,
+          "--email",
+          "acme@example.com",
+          "--provider",
+          "password",
+          ...(command === "recover-admin"
+            ? ["--reason", "Moved the deployment to passwords"]
+            : []),
+          "--json",
+        ],
+        operator,
+      );
+      expect(refused.exitCode).toBe(1);
+      expect(refused.document).toMatchObject({
+        ok: false,
+        refusals: [{ code: "access.password_other_provider", field: "email" }],
+      });
+      expect(refused.stdout).not.toContain("token=");
+      const claims = await database.query(
+        "select 1 from access_assignment where email = 'acme@example.com'",
+      );
+      expect(claims.rows).toEqual([]);
+    } finally {
+      await database.end();
+    }
+  },
+);
