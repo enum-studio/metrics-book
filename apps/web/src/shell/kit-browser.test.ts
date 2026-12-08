@@ -88,6 +88,8 @@ async function open(
   kind: "app" | "kit",
   body: string,
   width = 1280,
+  /** Another palette.css than Harbor's, for the app page. */
+  sheet = palette,
 ): Promise<Page> {
   if (!browser) throw new Error("No browser");
   const tab = await browser.newPage({ viewport: { width, height: 800 } });
@@ -102,7 +104,7 @@ body{margin:0;background:var(--mb-page);font-family:var(--mb-font-text)}
     if (path === "/") {
       await route.fulfill({ contentType: "text/html", body: html });
     } else if (path === "/brand/palette.css") {
-      await route.fulfill({ contentType: "text/css", body: palette });
+      await route.fulfill({ contentType: "text/css", body: sheet });
     } else if (path === "/brand/look.css") {
       await route.fulfill({ contentType: "text/css", body: look });
     } else {
@@ -639,4 +641,76 @@ describe("a DataTable in the app", () => {
       }
     }
   }, 60_000);
+});
+
+/** Each core palette's palette.css, as the api serves it. */
+function corePalettes(): Record<string, string> {
+  const script = [
+    "import json",
+    "from metrics_book.palettes.render import stylesheet",
+    "from metrics_book.palettes.resolve import CORE, resolve",
+    "print(json.dumps({f.stem: stylesheet(resolve(f.stem))",
+    "  for f in sorted(CORE.glob('*.yml'))}))",
+  ].join("\n");
+  const output = execFileSync("uv", ["run", "python", "-c", script], {
+    cwd: repository,
+    encoding: "utf8",
+  });
+  return JSON.parse(output) as Record<string, string>;
+}
+
+/** WCAG's contrast ratio of two `rgb(r, g, b)` colours. */
+function contrast(one: string, two: string): number {
+  const luminance = (colour: string) => {
+    const [r = 0, g = 0, b = 0] = (colour.match(/[\d.]+/g) ?? [])
+      .slice(0, 3)
+      .map((part) => {
+        const c = Number(part) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+}
+
+describe("a text field in the app", () => {
+  it("draws its edge in the palette's input colour, at 3:1 on the surface", async () => {
+    const palettes = corePalettes();
+    expect(Object.keys(palettes)).toContain("harbor");
+    for (const [name, sheet] of Object.entries(palettes)) {
+      for (const scheme of ["light", "dark"] as const) {
+        const tab = await open(
+          "app",
+          '<input class="field" type="search" aria-label="Search rows"><span id="input" style="color:var(--mb-input)"></span><span id="surface" style="color:var(--mb-surface)"></span>',
+          1280,
+          sheet,
+        );
+        try {
+          const measured = await tab.evaluate((dark) => {
+            document.documentElement.classList.toggle("dark", dark);
+            const colour = (selector: string) =>
+              getComputedStyle(
+                document.querySelector(selector) ?? document.body,
+              ).color;
+            const field = document.querySelector("input.field");
+            if (!field) throw new Error("No field");
+            return {
+              edge: getComputedStyle(field).borderTopColor,
+              input: colour("#input"),
+              surface: colour("#surface"),
+            };
+          }, scheme === "dark");
+          const what = `${name} ${scheme}`;
+          expect(measured.edge, what).toBe(measured.input);
+          expect(
+            contrast(measured.edge, measured.surface),
+            what,
+          ).toBeGreaterThanOrEqual(3);
+        } finally {
+          await tab.close();
+        }
+      }
+    }
+  }, 120_000);
 });

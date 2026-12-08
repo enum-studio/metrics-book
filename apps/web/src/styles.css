@@ -174,7 +174,7 @@
    * button is named by its text, so its edge only separates it from the page.
    */
   :root {
-    --field-edge: color-mix(in srgb, var(--mb-input) 85%, var(--mb-surface));
+    --field-edge: var(--mb-input);
     --control-edge: color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
   }
 
