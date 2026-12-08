@@ -32,6 +32,10 @@ OLD_INPUT = "#15171a33"
 DARK_RAISED = "#121417"
 # The kit.css core 0.1.2 shipped as kit 0.1.0, whose block reports still hold.
 KIT_0_1_0 = Path(__file__).with_name("kit-0.1.0.css")
+# The ecommerce template's block as core 0.1.0 to 0.1.2 shipped it: its picker's
+# margin is in rem, which the kit counts at 16 px.
+STEP_CHART_0_1_2 = Path(__file__).with_name("step_chart-0.1.2.js")
+STEP_CHART = "blocks/step_chart.js"
 RADIUS = f"{RADII['control']:g}px"
 FLASH = "semantic/apps/sales/flash.html"
 OLD = "semantic/apps/sales/old.html"
@@ -97,9 +101,15 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / OLD).write_text(
         report("      .title { color: var(--mb-ink); }", kit_0_1_0_block())
     )
+    step_chart(root)
     commit(root)
     monkeypatch.chdir(root)
     return root
+
+
+def step_chart(root: Path) -> None:
+    (root / "blocks").mkdir(exist_ok=True)
+    (root / STEP_CHART).write_text(STEP_CHART_0_1_2.read_text())
 
 
 def invoke(*arguments: str) -> tuple[int, str]:
@@ -178,6 +188,7 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
     ] == [
         (FLASH, "13px", "var(--mb-type-ui)"),
         (FLASH, "8px 5px", "var(--mb-space-2) 5px"),
+        (STEP_CHART, "0.5rem 0.75rem 0", "var(--mb-space-2) var(--mb-space-3) 0"),
     ]
     flash = (project / FLASH).read_text()
     assert (
@@ -209,6 +220,34 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
     assert sorted(f["field"] for f in kit_found) == sorted(
         r["field"] for r in migrated["literals_left"]
     )
+
+
+def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = testkit.project(tmp_path / "project", "acme")
+    stack = root / "stack.yml"
+    stack.write_text(stack.read_text().replace("format: 2", "format: 1"))
+    step_chart(root)
+    commit(root)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
+
+    code, output = invoke("--json")
+
+    assert code == 0, output
+    [migrated] = json.loads(output)["migrated"]
+    assert [r["line"] for r in migrated["literals_rewritten"]] == [38]
+    assert (
+        'cssText = "margin:var(--mb-space-2) var(--mb-space-3) 0;'
+        in (root / STEP_CHART).read_text()
+    )
+    # mb check's kit and palette checks, the ones format 2 makes refuse, pass.
+    result = CliRunner().invoke(app, ["kit", "check", "--json"])
+    assert result.exit_code == 0, result.output
+    assert findings(palette_main, "stack.yml", capsys=capsys) == []
 
 
 def test_the_text_result_names_every_change_and_what_is_left(

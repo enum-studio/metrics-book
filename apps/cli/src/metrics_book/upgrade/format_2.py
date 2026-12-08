@@ -9,7 +9,8 @@ without changing how a project draws, and lists the rest for the agent:
 - a project's own palette: `input` moves to the colour mb check suggests, the
   nearest passing one at its hue; a dark ordering is listed, never guessed;
 - a font-size or a space literal in a report or a custom block that is exactly a
-  type or space token, which a project cannot change, becomes that token; a
+  type or space token, which a project cannot change, becomes that token; rem
+  and em count at 16 px, as mb check counts them; a
   radius, shadow or face literal stays even when it matches today's default, and
   a literal with no exact match stays;
 - every report gets the palette, look and kit blocks mb fmt writes;
@@ -27,6 +28,7 @@ from metrics_book.brand.assets import ensure_inside
 from metrics_book.brand.look import drawn_modes
 from metrics_book.kit.checks import (
     LITERAL,
+    PX_PER_EM,
     SIZES,
     SPACES,
     check_text,
@@ -46,7 +48,7 @@ from metrics_book.project import STACK_FILE, ProjectError, parse_stack
 from metrics_book.upgrade.stack_file import set_top_level
 
 FORMAT = 2
-PX = re.compile(r"(\d*\.?\d+)px")
+LENGTH = re.compile(r"(\d*\.?\d+)(px|rem|em)", re.IGNORECASE)
 SIZE_PROPERTIES = ("font-size",)
 SPACE_PROPERTIES = LITERAL[codes.KIT_LITERAL_SPACE]
 
@@ -231,11 +233,14 @@ def _kit_files(root: Path) -> list[Path]:
 
 
 def _token(property_name: str, term: str) -> str | None:
-    """The token a px literal is exactly, for a font-size or a space property."""
-    match = PX.fullmatch(term)
+    """The token a length literal is exactly, for a font-size or a space property;
+    rem and em count at 16 px, as the kit's check measures them."""
+    match = LENGTH.fullmatch(term)
     if match is None:
         return None
     px = float(match.group(1))
+    if match.group(2).lower() != "px":
+        px *= PX_PER_EM
     if property_name in SIZE_PROPERTIES:
         names = [name for name, size in SIZES.items() if size == px]
         return f"var(--mb-type-{names[0]})" if names else None
