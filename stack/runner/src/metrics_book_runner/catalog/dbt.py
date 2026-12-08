@@ -44,7 +44,12 @@ from metrics_book_runner.catalog.graph import (
     raw_table_id,
 )
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
+from metrics_book_runner.jobs.transform import (
+    DBT,
+    EVALUATOR_PACKAGE,
+    TARGET_NAME,
+    attached_model,
+)
 from metrics_book_runner.warehouses import model_layer
 from metrics_book_runner.warehouses.model_profile import (
     PROFILE_ROLES,
@@ -57,7 +62,6 @@ DOCS_STEP = "dbt docs generate"
 # seed (its filter_exceptions macro), which a generation built without the seed
 # does not hold, so the catalog leaves the package out, as mb check's own
 # `docs generate` does (metrics_book.dbt_rules.modes).
-EVALUATOR_PACKAGE = "dbt_project_evaluator"
 MANIFEST = "manifest.json"
 # sqlglot's name for a type nobody declared; its columns still trace.
 UNKNOWN_TYPE = "unknown"
