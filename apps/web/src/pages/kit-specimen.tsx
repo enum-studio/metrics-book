@@ -133,7 +133,11 @@ const stateLabelStyle: CSSProperties = { minWidth: "4.5rem" };
 
 function Trend() {
   return (
-    <figure className="mb-trend" data-mb-chart="">
+    <figure
+      className="mb-trend"
+      data-mb-chart=""
+      aria-label="Net sales by week, this year against last year"
+    >
       <svg
         viewBox="0 0 640 160"
         preserveAspectRatio="none"
@@ -381,7 +385,7 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
               </p>
               <p className="mb-type-ui">Last 12 months</p>
               <p className="mb-type-meta">Updated 5 December</p>
-              <p className="mb-type-label">Net sales</p>
+              <span className="mb-type-label">Net sales</span>
             </div>
           </Specimen>
         </div>

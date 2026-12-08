@@ -560,6 +560,14 @@
   cursor: pointer;
 }
 
+/* A phone's tap target (WCAG 2.5.5): 44 px under the first breakpoint. */
+@media (max-width: 639px) {
+  .mb-button,
+  .mb-segmented > * {
+    min-height: 44px;
+  }
+}
+
 .mb-segmented > :hover {
   color: var(--mb-ink);
 }
