@@ -56,6 +56,28 @@ These commands support `--dry-run` and `--wait` (0-300 seconds, default 60). Acc
 
 Rollback without `--expect` only reads the confirmed serving stamp and refuses; it queues nothing. With an expectation, the worker checks the warehouse under the build lock. A changed run refuses without switching. A person inspects the refusal's value and decides again. See the [rollback reference](/docs/reference/cli/commands/#rollback-with-an-explicit-expectation) before recovery.
 
+## Build only what changed
+
+A chain builds the whole dbt project unless you name part of it. Its `select` and `exclude` arguments take dbt's own [node selection syntax](https://docs.getdbt.com/reference/node-selection/syntax) and reach `dbt build` unchanged, each as one argument and never through a shell:
+
+```bash
+mbr run chain --args '{"select": "state:modified+"}'
+mbr run chain --args '{"select": "fct_orders+"}'
+mbr run chain --args '{"exclude": "fct_events"}'
+```
+
+| Selector | Builds |
+| --- | --- |
+| `state:modified+` | the models whose code changed since the last published full build, and everything downstream |
+| `fct_orders+` | `fct_orders` and everything downstream of it |
+| `+fct_orders` | `fct_orders` and everything upstream of it |
+| `stg_orders+,+fct_orders` | the models between `stg_orders` and `fct_orders` |
+| `tag:nightly`, `path:models/marts` | models with a tag, or under a folder |
+
+`state:modified+` compares against the manifest of the last published run that built the whole project, or that itself built `state:modified+` with no `exclude`; any other selection leaves models built from older code, so it never becomes the baseline. With no such run, the chain builds everything the rest of its selection allows and the build step records `fallback: no_state_baseline`. Each build step records its selection under `detail.selection`, which `mb ops run RUN_ID --json` shows.
+
+A mart dbt skips is served as the served generation has it, so its data is only as fresh as its last build, and the catalog shows that build's time. A mart that has never been served cannot be skipped: the chain refuses with `partial_build_mart_unserved` and names it. Partial builds work on DuckDB; other warehouses refuse them with `partial_build_unsupported` before dbt starts. `state:modified+` selects changed code, not new data: a chain that should pick up new rows builds the models that read them.
+
 ## Set budgets in git
 
 Edit `perf/budgets.yml` in the project. For example:

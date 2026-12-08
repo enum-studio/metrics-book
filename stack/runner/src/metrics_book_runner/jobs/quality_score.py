@@ -319,7 +319,8 @@ def latest_build(
     context: JobContext,
 ) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
     """The manifest and run results the latest dbt build saved, passed or
-    failed; None when no build is recorded."""
+    failed, with the results a partial build carried; None when no build is
+    recorded."""
     row = context.connection.execute(
         "select s.run_id::text from run_step s join run r on r.id = s.run_id "
         "where r.trigger <> 'bench' and s.kind = 'dbt_build' "
@@ -346,7 +347,14 @@ def latest_build(
     if not isinstance(manifest, dict):
         raise ArtifactError("build evidence has no manifest")
     validate_manifest(manifest)
-    return manifest, results if isinstance(results, dict) else None
+    if not isinstance(results, dict):
+        return manifest, None
+    # A partial build carries the latest result of each node it skipped: a
+    # model still counts as built, and its tests as run, where they last ran.
+    carried = document.get("carried_results", [])
+    if not isinstance(carried, list):
+        raise ArtifactError("build evidence carries invalid results")
+    return manifest, {**results, "results": [*(results.get("results") or []), *carried]}
 
 
 def upstream_of(

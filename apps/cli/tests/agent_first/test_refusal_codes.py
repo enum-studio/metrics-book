@@ -71,6 +71,10 @@ def test_runner_refusal_codes_are_registered() -> None:
         "local_uri_invalid",
         "serving_directory_unsafe",
         "serving_manifest_unsupported",
+        "chain_argument_unknown",
+        "transform_selector_invalid",
+        "partial_build_unsupported",
+        "partial_build_mart_unserved",
     } <= set(codes.ALL)
 
 

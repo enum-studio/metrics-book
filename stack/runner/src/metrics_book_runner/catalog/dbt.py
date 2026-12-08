@@ -165,10 +165,13 @@ def generate_artifacts(
         "--exclude",
         f"package:{EVALUATOR_PACKAGE}",
     ]
+    # A partial build compiled only what it selected, so its manifest lacks
+    # the compiled SQL of every model it skipped: docs generate compiles them.
     built = context.connection.execute(
         "select r.git_sha from run r where r.id = %s and r.trigger <> 'bench' "
         "and exists (select 1 from run_step s where s.run_id = r.id "
-        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed')",
+        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed' "
+        "and not s.detail ? 'selection')",
         (context.run_id,),
     ).fetchone()
     if built == (context.git_sha,) and environment.get("MB_RUN_ID") == context.run_id:

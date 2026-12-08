@@ -9,6 +9,10 @@ from metrics_book_runner.records import Connection
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.run_schemas import replay_publications
 
+# How many publications back a model skipped by partial builds is looked for;
+# past it the model shows no transform time rather than a guessed one.
+CARRIED_PUBLICATIONS = 100
+
 # A positive normalized table count is useful only after its whole dlt package
 # returned successfully. A later failed package may have written some data.
 RAW_INGESTION = """
@@ -63,33 +67,50 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         return {}
     started_at = boundary[0]
     return {
-        **_transforms(context.connection, publication, graph),
+        **_transforms(context.connection, [run.run_id for run in history], graph),
         **_ingestions(context.connection, publication, started_at, graph),
     }
 
 
 def _transforms(
-    connection: Connection, publication: str, graph: Graph
+    connection: Connection, publications: list[str], graph: Graph
 ) -> dict[str, dict[str, str]]:
-    completed: dict[str, datetime] = dict(
-        connection.execute(
-            "select distinct on (name) name, "
-            "started_at + wall_ms * interval '1 millisecond' from run_step "
-            "where run_id=%s and kind='dbt_model' and status='passed' "
-            "order by name,id desc",
-            (publication,),
-        ).fetchall()
-    )
+    """When each model was last built into what is served: in the served
+    publication, or for a model a partial build skipped and carried, in the
+    latest earlier publication that built it. The walk ends at a build that
+    built the whole project."""
+    wanted = {
+        unique_id: node.id
+        for node in graph.nodes.values()
+        if node.kind == "dbt_model"
+        and node.attrs.get("materialization") != "ephemeral"
+        and isinstance(unique_id := node.attrs.get("unique_id"), str)
+    }
     timestamps: dict[str, dict[str, str]] = {}
-    for node in graph.nodes.values():
-        if node.kind != "dbt_model" or node.attrs.get("materialization") == "ephemeral":
-            continue
-        unique_id = node.attrs.get("unique_id")
-        if isinstance(unique_id, str) and unique_id in completed:
-            timestamps[node.id] = {
-                "transformed_at": _iso_time(completed[unique_id]),
-                "freshness_run_id": publication,
-            }
+    for publication in publications[:CARRIED_PUBLICATIONS]:
+        completed: dict[str, datetime] = dict(
+            connection.execute(
+                "select distinct on (name) name, "
+                "started_at + wall_ms * interval '1 millisecond' from run_step "
+                "where run_id=%s and kind='dbt_model' and status='passed' "
+                "order by name,id desc",
+                (publication,),
+            ).fetchall()
+        )
+        for unique_id, at in completed.items():
+            if unique_id in wanted and wanted[unique_id] not in timestamps:
+                # Evidence for what is served now, built when it was built.
+                timestamps[wanted[unique_id]] = {
+                    "transformed_at": _iso_time(at),
+                    "freshness_run_id": publications[0],
+                }
+        partial = connection.execute(
+            "select 1 from run_step where run_id=%s and kind='dbt_build' "
+            "and name=%s and detail ? 'selection' limit 1",
+            (publication, BUILD_STEP),
+        ).fetchone()
+        if partial is None or len(timestamps) == len(wanted):
+            break
     return timestamps
 
 

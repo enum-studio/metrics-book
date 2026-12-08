@@ -1,18 +1,32 @@
 import json
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import yaml
-from jobs_support import Runs, set_net_sales, steps
+from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
 from testkit.postgres import PASSWORDS
 
+from metrics_book.output.refusal import RefusalError
 from metrics_book_runner.context import JobContext, StepFailed, StepResult
-from metrics_book_runner.jobs import transform
-from metrics_book_runner.warehouses import Warehouse, WarehouseError
+from metrics_book_runner.jobs import publish, quality_score, transform
+from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
 
 STG_ORDERS = "model.runner_fixture.stg_orders"
 FCT_ORDERS = "model.runner_fixture.fct_orders"
+
+
+def watched(context: JobContext, arguments: Mapping[str, object]) -> "WatchedContext":
+    return WatchedContext(
+        connection=context.connection,
+        run_id=context.run_id,
+        project=context.project,
+        warehouse=context.warehouse,
+        git_sha=context.git_sha,
+        args=arguments,
+        secret_values=context.secret_values,
+    )
 
 
 class WatchedContext(JobContext):
@@ -154,3 +168,159 @@ def test_dbt_runs_as_prod_without_the_evaluator_telemetry_or_a_password(
         )
     for step in steps(context.run_id):
         assert password not in f"{step.detail} {step.log_tail}"
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        "fct_orders+",
+        "+fct_orders",
+        "stg_orders+,+fct_orders",
+        "state:modified+",
+        "tag:nightly path:models/marts",
+        "2+fct_orders",
+        "@stg_orders",
+        "fct_*",
+    ],
+)
+def test_a_selector_in_dbt_syntax_passes_as_it_is(selector: str) -> None:
+    assert transform.selection({"select": selector, "scale": 2}) == {"select": selector}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "fct_orders; touch x",
+        "$(id)",
+        "--full-refresh",
+        "fct_orders --vars x",
+        "",
+        3,
+        "a" * 1025,
+        "fct_orders\n",
+    ],
+)
+def test_anything_but_a_dbt_selector_is_refused(value: object) -> None:
+    with pytest.raises(RefusalError) as refused:
+        transform.selection({"exclude": value})
+    assert refused.value.refusals[0].code == "transform_selector_invalid"
+    assert refused.value.refusals[0].field == "args.exclude"
+    assert refused.value.exit_code == 2
+
+
+@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+def test_a_warehouse_that_cannot_keep_skipped_marts_refuses_a_selection_first(
+    runs: Runs,
+) -> None:
+    context = runs.start("transform")
+    context.args = {"select": "stg_orders"}
+    with pytest.raises(WarehouseRefusal) as refused:
+        transform.run(context)
+    assert refused.value.code == "partial_build_unsupported"
+    assert steps(context.run_id) == []
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_partial_build_serves_the_marts_it_skipped_as_they_were_served(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    before = served_run(warehouse)
+    set_net_sales(runs.project, "2")
+    context = watched(
+        runs.start("chain"), {"select": "stg_orders+", "exclude": "fct_orders"}
+    )
+    transform.run(context)
+    publish.run(context)
+
+    # One argv element each, after the evaluator's own exclude.
+    assert context.dbt_flags["select"] == ["stg_orders+"]
+    assert context.dbt_flags["exclude"] == [
+        "package:dbt_project_evaluator",
+        "fct_orders",
+    ]
+    recorded = steps(context.run_id)
+    assert [(step.name, step.status) for step in recorded[:2]] == [
+        ("dbt build", "passed"),
+        (STG_ORDERS, "passed"),
+    ]
+    assert FCT_ORDERS not in [step.name for step in recorded]
+    assert recorded[0].detail["selection"] == {
+        "select": "stg_orders+",
+        "exclude": "fct_orders",
+    }
+    # The mart dbt skipped is served as it was, from this run's generation.
+    assert served_run(warehouse) == context.run_id != before
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+    # Measures count the mart as built, and its test as run, where they last ran.
+    build = quality_score.latest_build(context)
+    assert build is not None and build[1] is not None
+    ran = {
+        result["unique_id"]: (result["status"], result.get("run_id"))
+        for result in build[1]["results"]
+    }
+    assert ran[STG_ORDERS] == ("success", None)
+    assert ran[FCT_ORDERS] == ("success", before)
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_partial_build_with_no_served_copy_of_a_skipped_mart_is_refused(
+    runs: Runs,
+) -> None:
+    context = runs.start("chain")
+    context.args = {"select": "stg_orders"}
+    with pytest.raises(WarehouseRefusal) as refused:
+        transform.run(context)
+    assert refused.value.code == "partial_build_mart_unserved"
+    assert refused.value.value == ["fct_orders"]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_state_selection_with_no_published_baseline_builds_all_and_says_why(
+    runs: Runs,
+) -> None:
+    context = runs.start("chain")
+    context.args = {"select": "state:modified+"}
+    transform.run(context)
+
+    recorded = steps(context.run_id)
+    assert [step.name for step in recorded] == ["dbt build", STG_ORDERS, FCT_ORDERS]
+    assert recorded[0].detail["selection"] == {
+        "fallback": "no_state_baseline",
+        "requested": {"select": "state:modified+"},
+    }
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_state_selection_builds_what_changed_since_the_last_full_publish(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    baseline = served_run(warehouse)
+    unchanged = runs.start("chain")
+    unchanged.args = {"select": "state:modified+"}
+    transform.run(unchanged)
+    publish.run(unchanged)
+    recorded = steps(unchanged.run_id)
+    assert [step.name for step in recorded if step.kind == "dbt_model"] == []
+    assert recorded[0].detail["selection"] == {
+        "select": "state:modified+",
+        "state_run_id": baseline,
+    }
+    unchanged.connection.execute(
+        "update run set status = 'passed', finished_at = now() where id = %s",
+        (unchanged.run_id,),
+    )
+
+    mart = runs.project.root / "transform" / "models" / "marts" / "fct_orders.sql"
+    mart.write_text(mart.read_text() + "\n-- changed\n")
+    changed = runs.start("chain")
+    changed.args = {"select": "state:modified+"}
+    transform.run(changed)
+
+    recorded = steps(changed.run_id)
+    assert [step.name for step in recorded if step.kind == "dbt_model"] == [FCT_ORDERS]
+    # A state build that left nothing stale is the next one's baseline.
+    selection = recorded[0].detail["selection"]
+    assert isinstance(selection, dict)
+    assert selection["state_run_id"] == unchanged.run_id

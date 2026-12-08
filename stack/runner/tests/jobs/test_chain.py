@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
 
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book_runner import records
@@ -62,6 +63,34 @@ def test_successful_chain_prunes_after_catalog(
     ]
     assert served_run(warehouse) == outcome.run_id
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_chain_hands_its_selection_to_transform_and_prunes_after_it(
+    chained: Project, warehouse: Warehouse
+) -> None:
+    before = served_run(warehouse)
+    outcome = execute(
+        chained, "chain", trigger="manual", arguments={"exclude": "fct_orders"}
+    )
+
+    assert outcome.status == "passed", outcome.error
+    recorded = steps(outcome.run_id)
+    assert [step.name for step in recorded if step.kind == "dbt_model"] == [STG_ORDERS]
+    assert "prune" in [step.name for step in recorded]
+    assert served_run(warehouse) == outcome.run_id != before
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+def test_a_chain_refuses_arguments_that_are_not_a_selection(
+    context: JobContext,
+) -> None:
+    context.args = {"selet": "fct_orders+"}
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+    assert refused.value.refusals[0].code == "chain_argument_unknown"
+    assert refused.value.refusals[0].field == "args.selet"
+    assert steps(context.run_id) == []
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

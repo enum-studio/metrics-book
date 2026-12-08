@@ -6,8 +6,17 @@ the profile, target/, logs/ and, on duckdb, a JSON profile per table model
 (transform/macros/profiling.sql, which mb init writes). The project's packages
 are already in transform/dbt_packages: the project's jobs image runs dbt deps
 when it is built (stack/project/jobs.Dockerfile).
+
+A run builds the whole project unless its arguments name a part of it in
+dbt's own selector syntax: {"select": "fct_orders+", "exclude": "tag:heavy"}.
+A selector that uses state: compares against the manifest of the last
+published build that left nothing stale (artifacts.state_baseline); without
+one the run builds everything its other selector allows and records why.
+The warehouse then serves the marts dbt skipped as the served generation has
+them (apps/docs guides/operating.md, Build only what changed).
 """
 
+import json
 import logging
 import re
 import sys
@@ -18,13 +27,17 @@ from pathlib import Path
 from typing import Any
 
 from metrics_book.dbt_profile import write_profile
+from metrics_book.output.codes import TRANSFORM_SELECTOR_INVALID
+from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import (
     ArtifactError,
     fields,
     model_source_path,
     read_json,
+    read_run_manifest,
     save_manifest,
+    state_baseline,
     validate_manifest,
 )
 from metrics_book_runner.catalog.graph import dbt_model_id
@@ -61,6 +74,79 @@ FIXED_MESSAGE = re.compile(
 )
 # Postgres text refuses NUL, and UTF-8 has no lone surrogate.
 UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+# The job arguments transform reads; a chain hands them to transform alone.
+SELECTION_ARGUMENTS = ("select", "exclude")
+# dbt's selector syntax (docs.getdbt.com, Node selection): methods such as
+# tag: and state:, graph operators + and @, intersections with a comma,
+# unions with a space, and wildcards. One argv element, never a shell word.
+SELECTOR = re.compile(r"[A-Za-z0-9_.:+@*?,/\[\]-]+(?: [A-Za-z0-9_.:+@*?,/\[\]-]+)*")
+SELECTOR_LIMIT = 1024
+STATE_METHOD = "state:"
+
+
+def selection(arguments: Mapping[str, object]) -> dict[str, str]:
+    """The select and exclude arguments, each a selector in dbt's syntax.
+    Other arguments are other jobs' (bench passes scale) and left alone."""
+    chosen: dict[str, str] = {}
+    for name in SELECTION_ARGUMENTS:
+        if name not in arguments:
+            continue
+        value = arguments[name]
+        if (
+            not isinstance(value, str)
+            or len(value) > SELECTOR_LIMIT
+            or not SELECTOR.fullmatch(value)
+            or any(part.startswith("-") for part in value.split(" "))
+        ):
+            measured = value if isinstance(value, str) else repr(value)
+            raise RefusalError(
+                [
+                    Refusal(
+                        TRANSFORM_SELECTOR_INVALID,
+                        f"args.{name}",
+                        measured[:256],
+                        "A selector is one string in dbt's node selection syntax, "
+                        f"at most {SELECTOR_LIMIT} characters, with no token "
+                        "starting with '-'.",
+                        'Use a selector such as "fct_orders+", "+fct_orders", '
+                        '"stg_orders+,+fct_orders" or "state:modified+".',
+                    )
+                ],
+                f"transform_selector_invalid: args.{name} is not a dbt selector",
+                exit_code=2,
+            )
+        chosen[name] = value
+    return chosen
+
+
+def plan_selection(
+    context: JobContext, chosen: Mapping[str, str], run_dir: Path
+) -> tuple[list[str], dict[str, object]]:
+    """dbt's selection flags for this run and what the build step records of
+    them. A state: selector reads the baseline manifest from run_dir/state;
+    with no baseline that selector is dropped and the fallback recorded."""
+    flags: list[str] = []
+    record: dict[str, object] = {}
+    uses_state = any(STATE_METHOD in value for value in chosen.values())
+    baseline = state_baseline(context) if uses_state else None
+    if uses_state and baseline is not None:
+        state = run_dir / "state"
+        state.mkdir()
+        (state / "manifest.json").write_text(
+            json.dumps(read_run_manifest(context, baseline), allow_nan=False)
+        )
+        flags += ["--state", str(state)]
+        record["state_run_id"] = baseline
+    elif uses_state:
+        record["fallback"] = "no_state_baseline"
+        record["requested"] = dict(chosen)
+        chosen = {
+            name: value for name, value in chosen.items() if STATE_METHOD not in value
+        }
+    if "select" in chosen:
+        flags += ["--select", chosen["select"]]
+    record.update(chosen)
+    return flags, record
 
 
 def stored_message(
@@ -78,11 +164,19 @@ def stored_message(
 
 
 def run(context: JobContext) -> None:
+    chosen = selection(context.args)
+    if chosen:
+        # Before dbt spends anything: only a warehouse that can serve the
+        # marts a build skipped takes part of the project.
+        context.warehouse.refuse_partial_build()
     with tempfile.TemporaryDirectory(prefix=f"mbr_{context.run_id}_") as directory:
         run_dir = Path(directory).resolve()
         share_directory(run_dir)
         (run_dir / "profiles").mkdir()
         write_profile(run_dir, context.warehouse.dbt_target(), TARGET_NAME)
+        flags, selected = (
+            plan_selection(context, chosen, run_dir) if chosen else ([], {})
+        )
         argv = [
             str(DBT),
             "build",
@@ -100,12 +194,19 @@ def run(context: JobContext) -> None:
             # reads it, and building it in every run doubled the nodes.
             "--exclude",
             f"package:{EVALUATOR_PACKAGE}",
+            # One more element of the same --exclude: dbt unions them.
+            *([str(selected["exclude"])] if "exclude" in selected else []),
+            *flags,
         ]
         environment = dbt_environment(context, run_dir)
         context.warehouse.refuse_unsafe_build_file()
+        # The generation this build's skipped marts come from.
+        carried_from = context.warehouse.current_run() if chosen else None
         try:
             context.run_step(BUILD_STEP, "dbt_build", argv, environment)
         except StepFailed:
+            if chosen:
+                record_selection(context, selected)
             # dbt writes no results when it stops before running a node, as
             # on a parse error.
             if (run_dir / "target" / "run_results.json").exists():
@@ -113,15 +214,53 @@ def run(context: JobContext) -> None:
                 record_tests(context, run_dir)
             if (run_dir / "target" / "manifest.json").exists():
                 try:
-                    save_manifest(context, run_dir / "target" / "manifest.json")
+                    save_manifest(
+                        context,
+                        run_dir / "target" / "manifest.json",
+                        carried_from=carried_from,
+                    )
                 except Exception as error:
                     logging.getLogger(__name__).warning(
                         "failed build artifact refused: %s", type(error).__name__
                     )
             raise
+        if chosen:
+            record_selection(context, selected)
         record_models(context, run_dir)
         record_tests(context, run_dir)
-        save_manifest(context, run_dir / "target" / "manifest.json")
+        if chosen:
+            carry_unbuilt_marts(context, run_dir)
+        save_manifest(
+            context, run_dir / "target" / "manifest.json", carried_from=carried_from
+        )
+
+
+def record_selection(context: JobContext, selected: Mapping[str, object]) -> None:
+    """Adds what the build selected to its step, which state_baseline reads."""
+    context._confirm_locks("record selection")
+    context.connection.execute(
+        "update run_step set detail = detail || jsonb_build_object('selection', "
+        "%s::jsonb) where id = (select id from run_step where run_id = %s "
+        "and kind = 'dbt_build' and name = %s order by id desc limit 1)",
+        (json.dumps(dict(selected)), context.run_id, BUILD_STEP),
+    )
+
+
+def carry_unbuilt_marts(context: JobContext, run_dir: Path) -> None:
+    """Gives this run's generation every mart dbt skipped, as served now."""
+    results = fields(
+        read_json(run_dir / "target" / "run_results.json"), {"results": list}
+    )
+    built = frozenset(
+        result["unique_id"]
+        for result in results["results"]
+        if isinstance(result, dict)
+        and result.get("status") == "success"
+        and isinstance(result.get("unique_id"), str)
+    )
+    manifest = read_json(run_dir / "target" / "manifest.json")
+    validate_manifest(manifest)
+    context.warehouse.carry_marts(context.run_id, manifest, built)
 
 
 def dbt_environment(context: JobContext, run_dir: Path) -> dict[str, str]:

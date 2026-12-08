@@ -44,6 +44,7 @@ from sqlglot.optimizer.scope import Scope, traverse_scope
 from metrics_book.dbt_profile import DUCKDB_MEMORY_LIMIT, duckdb_memory_limit
 from metrics_book.output.codes import (
     EXPORT_UNSEALED_GENERATION,
+    PARTIAL_BUILD_MART_UNSERVED,
     PROJECT_UNUSABLE,
     SERVING_MANIFEST_UNSUPPORTED,
     SERVING_RETIREMENT_UNREADABLE,
@@ -81,6 +82,7 @@ from metrics_book_runner.warehouses import (
     ddl,
     diagnostics,
     local_file_uri,
+    manifest_mart_nodes,
     manifest_marts,
     model_layer,
     native,
@@ -1439,6 +1441,74 @@ class DuckdbWarehouse(PruningWarehouse):
         ):
             raise invalid_saved_marts(run)
         return tuple(ddl.identifier(name) for name in names)
+
+    def refuse_partial_build(self) -> None:
+        """Each run writes its marts to a directory of its own, so the marts a
+        build skips can be copied from the served generation."""
+
+    def carry_marts(
+        self, run_id: str, manifest: Mapping[str, object], built: frozenset[str]
+    ) -> tuple[str, ...]:
+        """Copies each mart dbt skipped from the served generation into run_id's
+        directory, and points the build file's view of it at the copy, so later
+        builds that read it outlive the served generation's prune."""
+        refuse_unless_run_id(run_id)
+        names = tuple(
+            sorted(
+                {
+                    ddl.identifier(name)
+                    for unique_id, name in manifest_mart_nodes(
+                        manifest, materialized="external"
+                    ).items()
+                    if unique_id not in built
+                }
+            )
+        )
+        if not names:
+            return ()
+        with self.serving_lock():
+            served = self._current()
+        missing = names if served == UNPUBLISHED else self._missing_marts(served, names)
+        if missing:
+            raise WarehouseRefusal(
+                PARTIAL_BUILD_MART_UNSERVED,
+                field="args.select",
+                value=list(missing),
+                rule="A mart this build skipped has no served copy to keep.",
+                suggestion=f"Select {' '.join(missing)} too, or run without select.",
+            )
+        target = self.marts / run_id
+        for name in names:
+            with directory((self.marts / served).absolute()) as source_parent:
+                source = os.open(
+                    f"{name}.parquet",
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=source_parent,
+                )
+            with directory(target.absolute()) as target_parent:
+                output = os.open(
+                    f"{name}.parquet",
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    SERVING_FILE_MODE,
+                    dir_fd=target_parent,
+                )
+            with os.fdopen(source, "rb") as reader, os.fdopen(output, "wb") as writer:
+                if not stat.S_ISREG(os.fstat(reader.fileno()).st_mode):
+                    raise WarehouseError(f"partial_build_mart_unsafe: {name}")
+                shutil.copyfileobj(reader, writer, 16 * 1024 * 1024)
+                writer.flush()
+                os.fsync(writer.fileno())
+        sync_directory(target)
+        # The build lock is held: no dbt child has the file open.
+        with self._prune_session(write=True) as connection:
+            connection.execute("create schema if not exists marts")
+            for name in names:
+                parquet = ddl.string_literal(target / f"{name}.parquet")
+                connection.execute(
+                    f"create or replace view marts.{ddl.identifier(name)} "
+                    f"as from read_parquet({parquet})"
+                )
+        return names
 
     def _missing_marts(self, run: str, names: Iterable[str]) -> tuple[str, ...]:
         directory = self.marts / run
