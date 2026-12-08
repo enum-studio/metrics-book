@@ -221,7 +221,7 @@ const ENGINE_WORDS = new Set(
   sqlstate unknown unsupported unexpected end near only must be digit digits
   month day year hour minute second timezone zone time date timestamp
   interval precision scale double integer bigint numeric decimal text
-  varchar boolean enum this that it its on as are was were has have used use
+  varchar boolean this that it its on as are was were has have used use
   while reading read write writing select where group order offset join left
   right inner outer case then else null true false like ilike between
   distinct over partition filter having union all any some count sum avg min
@@ -229,7 +229,7 @@ const ENGINE_WORDS = new Set(
   duplicate unique foreign primary reference referenced path address
   redacted secret withheld truncated xml bytea jsonb int2 int4 int8 float4
   float8 bpchar regclass tsvector tsquery money inet cidr oid struct
-  expected`
+  expected enum`
     .split(/\s+/u)
     .filter(Boolean),
 );

@@ -304,22 +304,22 @@ it("refuses AQL that can fail on a stored value under a rule on a joined model, 
     await owner.query("drop schema if exists marts cascade");
     await owner.query("create schema marts");
     await owner.query(
-      `create table marts.${order} (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')`,
+      "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')",
     );
     await owner.query(
-      `insert into marts.${order} (order_id, shipping_country_code) values (1,'DK'),(2,'SE')`,
+      "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
     );
     await owner.query(
-      `create table marts.${lines} (order_line_id int primary key, order_id int, customer_id int, customer_type text, product_id int)`,
+      "create table marts.fct_orders_base__order_lines (order_line_id int primary key, order_id int, customer_id int, customer_type text, product_id int)",
     );
     await owner.query(
-      `insert into marts.${lines} values (1,1,1,'regular',1),(2,2,2,'QZVIP',2)`,
+      "insert into marts.fct_orders_base__order_lines values (1,1,1,'regular',1),(2,2,2,'QZVIP',2)",
     );
     await owner.query(
-      `create table marts.${products} (product_id int primary key, product_title text, product_category text, product_subcategory text, brand text)`,
+      "create table marts.dim_products_base__products (product_id int primary key, product_title text, product_category text, product_subcategory text, brand text)",
     );
     await owner.query(
-      `insert into marts.${products} values (1,'a','c','s','Acme'),(2,'b','c','s','Other')`,
+      "insert into marts.dim_products_base__products values (1,'a','c','s','Acme'),(2,'b','c','s','Other')",
     );
     // A relation of another dataset the reader can read but no AML names.
     await owner.query(

@@ -444,9 +444,11 @@ describe("every plan anfra compiles for the template passes", () => {
       );
       await owner.query("create schema marts");
       await owner.query(
-        `create table marts.${order} (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')`,
+        "create table marts.fct_orders_base__orders (order_id int primary key, is_cancelled_order boolean default false, order_created_date date default '2027-01-01')",
       );
-      await owner.query(`insert into marts.${order} (order_id) values (1)`);
+      await owner.query(
+        "insert into marts.fct_orders_base__orders (order_id) values (1)",
+      );
       await owner.query("grant usage on schema marts to warehouse_reader");
       await owner.query(
         "grant select on all tables in schema marts to warehouse_reader",

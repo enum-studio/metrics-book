@@ -229,15 +229,17 @@ it("refuses a passthrough under a row rule on the queried or a joined model on P
     );
     await owner.query("create schema marts");
     await owner.query(
-      `create table marts.${order} (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')`,
+      "create table marts.fct_orders_base__orders (order_id int primary key, shipping_country_code text, is_cancelled_order boolean default false, order_created_date date default '2027-01-01', channel text default 'paid_search')",
     );
     await owner.query(
-      `insert into marts.${order} (order_id, shipping_country_code) values (1,'DK'),(2,'SE')`,
+      "insert into marts.fct_orders_base__orders (order_id, shipping_country_code) values (1,'DK'),(2,'SE')",
     );
     await owner.query(
-      `create table marts.${dim} (shipping_country_code text primary key)`,
+      "create table marts.dim_ecommerce_high_level__countries (shipping_country_code text primary key)",
     );
-    await owner.query(`insert into marts.${dim} values ('DK'),('SE')`);
+    await owner.query(
+      "insert into marts.dim_ecommerce_high_level__countries values ('DK'),('SE')",
+    );
     await owner.query("grant usage on schema marts to warehouse_reader");
     await owner.query(
       "grant select on all tables in schema marts to warehouse_reader",
