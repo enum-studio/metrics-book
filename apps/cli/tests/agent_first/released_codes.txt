@@ -5,6 +5,9 @@ access.impersonation_read_only
 access.invitation_expired
 access.last_admin
 access.owner_cannot_query
+access.password_no_assignment
+access.password_other_provider
+access.password_sign_in_off
 access.person_required
 access.policies_overwrite
 access.recovery_local_only

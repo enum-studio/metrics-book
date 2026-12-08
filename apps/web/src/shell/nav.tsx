@@ -15,7 +15,6 @@ import {
   BookOpen,
   ChevronRight,
   FileCode2,
-  FileText,
   House,
   Layers,
   Menu,
@@ -318,7 +317,6 @@ const SECTION_ICONS = {
   "/catalog/models": FileCode2,
   "/catalog/data-sources": Database,
   "/catalog/reverse-etl": Send,
-  "/catalog/reports": FileText,
   "/catalog/terms": BookMarked,
 } satisfies Record<ResourceSection["to"], LucideIcon>;
 
@@ -441,8 +439,6 @@ function SectionNav() {
       return <CatalogTree />;
     case "/catalog/models":
       return <ModelFoldersNav />;
-    case "/catalog/reports":
-      return path.startsWith("/reports") ? <ReportsTree /> : <CatalogTree />;
     case "/catalog/data-sources":
       return <DataSourcesNav node={sourceLineageNode(node) ?? source} />;
     case "/catalog/reverse-etl":

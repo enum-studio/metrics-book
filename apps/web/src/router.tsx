@@ -43,7 +43,6 @@ import {
   qualitySearch,
   questionsSearch,
   reportSearch,
-  reportsSearch,
   reverseEtlIndexSearch,
   reverseEtlSearch,
   savedPageSearch,
@@ -156,12 +155,6 @@ const treeScreens = [
     getParentRoute: () => treeRoute,
     path: "catalog/datasets",
     component: lazyRouteComponent(() => import("./catalog/datasets-list")),
-  }),
-  createRoute({
-    getParentRoute: () => treeRoute,
-    path: "catalog/reports/",
-    validateSearch: reportsSearch,
-    component: lazyRouteComponent(() => import("./catalog/reports/list")),
   }),
   createRoute({
     getParentRoute: () => treeRoute,

@@ -7,7 +7,8 @@
 #
 # Dockerfile.dockerignore beside this file keeps the context to the workspace
 # manifests, this package, the chart option it draws with (packages/charts) and
-# the SPA and docs it serves (apps/web, apps/docs and packages/tokens), plus
+# the SPA and docs it serves (apps/web, apps/docs, packages/tokens and the
+# design kit's kit.css the SPA imports), plus
 # the site's src/links.ts that the docs read and the runner's warehouse
 # resource descriptor. Without GIT_SHA the image
 # builds, and the server refuses to start, naming it.
@@ -35,6 +36,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   pnpm install --frozen-lockfile --filter @metrics-book/web...
 COPY packages/tokens/ packages/tokens/
 COPY packages/charts/ packages/charts/
+# styles.css imports the design kit's stylesheet by path.
+COPY packages/kit/kit.css packages/kit/
 COPY apps/web/ apps/web/
 COPY stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 COPY templates/ecommerce/transform/models/ templates/ecommerce/transform/models/

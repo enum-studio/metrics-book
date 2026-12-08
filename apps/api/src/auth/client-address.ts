@@ -50,6 +50,17 @@ export function clientAddress(
   return addressIn(peerHopHeaders(c), options.advanced.ipAddress);
 }
 
+/**
+ * The client of a request app.ts made in process for its client (its
+ * peerHopHeaders already carry the socket's hop), resolved the same way.
+ */
+export function requestClientAddress(
+  headers: Headers,
+  ipAddress: IpOptions | undefined,
+): string | null {
+  return addressIn(headers, ipAddress);
+}
+
 function addressIn(
   headers: Headers,
   ipAddress: IpOptions | undefined,

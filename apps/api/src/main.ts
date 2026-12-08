@@ -818,6 +818,7 @@ const app = createApp({
     pool: limiterPool,
     authorizer,
     baseUrl: config.publicBaseUrl,
+    password: config.signInProviders.password === true,
   }),
   metricOwners,
   adminPeople: createAdminPeople({

@@ -220,6 +220,9 @@ and add a line under Changes. Do not delete the row.
 | `access.last_admin` | current |
 | `access.owner_cannot_query` | current |
 | `access.person_required` | current |
+| `access.password_no_assignment` | current |
+| `access.password_other_provider` | current |
+| `access.password_sign_in_off` | current |
 | `access.policies_overwrite` | current |
 | `access.recovery_local_only` | current |
 | `access.scope_required` | current |

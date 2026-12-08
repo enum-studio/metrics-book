@@ -38,6 +38,7 @@ ASSIGNMENT = "f6cce546-f39c-444e-9d01-65ab4af16c7a"
         ["invitations", "revoke", ASSIGNMENT, "--revision", "1"],
         ["people", "suspend", "person", "--reason", "Requested by operator"],
         ["people", "unsuspend", "person"],
+        ["password-link", "a@example.com"],
     ],
 )
 def test_access_write_preview_needs_no_login_or_connection(
@@ -107,6 +108,35 @@ def test_access_write_without_scope_refuses_before_target_or_connection() -> Non
         "rule": "access changes require access:write",
         "suggestion": "mb login --scopes access:write --url https://metrics.example.com",
     }
+
+
+def test_password_link_preview_redacts_the_address_and_holds_no_link() -> None:
+    result = CliRunner().invoke(
+        app,
+        ["access", "password-link", "private@example.com", "--dry-run", "--json"],
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "private@example.com" not in result.stdout
+    assert "token=" not in result.stdout
+    assert json.loads(result.stdout)["authorization_checked"] is False
+
+
+def test_password_link_without_scope_refuses_before_any_request() -> None:
+    result = CliRunner().invoke(
+        app,
+        [
+            "access",
+            "password-link",
+            "a@example.com",
+            "--url",
+            "https://metrics.example.com",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 1, result.stdout
+    document = json.loads(result.stdout)
+    assert document["refusals"][0]["code"] == "access.scope_required"
+    assert "data" not in document or not document["data"]
 
 
 def test_access_local_preview_and_help_exclude_remote_url() -> None:

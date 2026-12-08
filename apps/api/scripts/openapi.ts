@@ -213,7 +213,11 @@ export const openApiApp = createApp({
     revoke: notCalled,
   },
   auditRead: { read: notCalled },
-  accessManagement: { change: notCalled, list: notCalled },
+  accessManagement: {
+    change: notCalled,
+    list: notCalled,
+    passwordLink: notCalled,
+  },
   metricOwners: {
     list: notCalled,
     read: notCalled,
@@ -408,7 +412,11 @@ export const contractDependencies = {
   },
   connections: { list: invalidInput, revoke: invalidInput },
   auditRead: { read: invalidInput },
-  accessManagement: { change: invalidInput, list: invalidInput },
+  accessManagement: {
+    change: invalidInput,
+    list: invalidInput,
+    passwordLink: invalidInput,
+  },
   metricOwners: {
     list: invalidInput,
     read: invalidInput,

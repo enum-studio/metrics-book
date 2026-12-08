@@ -9,6 +9,13 @@ import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
 import { echarts, type ChartOption } from "./echarts";
 import { publishHover, type SeriesScope } from "./hover-sync";
+import {
+  placeTooltip,
+  pointLines,
+  rangeSummary,
+  stepIndex,
+  tooltipElement,
+} from "./sparkline-tooltip";
 import { useChartTheme } from "./theme";
 
 /**
@@ -54,7 +61,9 @@ const ZOOM_POINTS = 5;
 
 /**
  * One or more lines over the same categories, drawn in the palette's roles.
- * `sparkline` is the bare form: no axes, no tooltip, sized by its box.
+ * `sparkline` is the bare form: no axes, sized by its box. Its tooltip shows
+ * the period and value of the point nearest the pointer, with a dot on it;
+ * the arrow keys step through the points while it has focus.
  * `scope` publishes the hovered point for other charts and tiles
  * (`hover-sync.ts`); `zoom` lets a mouse drag across it to zoom, which a
  * "Reset zoom" button undoes. A zoom is a reading aid: it is never kept and
@@ -73,6 +82,7 @@ export function LineView({
   better = null,
   scope,
   zoom = false,
+  steppable = true,
 }: {
   categories: readonly string[];
   lines: readonly Line[];
@@ -87,10 +97,13 @@ export function LineView({
   better?: Direction;
   scope?: SeriesScope;
   zoom?: boolean;
+  /** A sparkline takes focus and steps through its points with the arrow keys. */
+  steppable?: boolean;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
   const [zoomed, setZoomed] = useState(false);
+  const stepped = useRef<number | null>(null);
   const theme = useChartTheme();
   const plan = lines.find((line) => line.plan === true);
   const actual = lines.find(
@@ -114,7 +127,9 @@ export function LineView({
       name: line.name,
       data: [...line.values],
       showSymbol: false,
-      silent: sparkline,
+      // The sparkline's dot on the hovered point, in the line's own colour.
+      ...(sparkline ? { symbol: "circle", symbolSize: 7 } : {}),
+      silent: false,
       lineStyle: {
         width:
           line.previous === true ? theme.lines.previous : theme.lines.current,
@@ -152,6 +167,45 @@ export function LineView({
           grid: { left: 0, right: 0, top: 2, bottom: 2 },
           xAxis: { type: "category", show: false, data: [...categories] },
           yAxis: { type: "value", show: false, scale: true },
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "none" },
+            // The theme draws tooltips inside the chart, which a 32 px line
+            // would clip: this one is a page-level element that ignores the
+            // pointer, so a click still reaches what is under it.
+            renderMode: "html",
+            appendToBody: true,
+            confine: false,
+            enterable: false,
+            padding: [4, 8],
+            textStyle: { fontSize: 12 },
+            position: (point, _params, _dom, _rect, size) =>
+              placeTooltip({
+                point: [point[0], point[1]],
+                box: element.getBoundingClientRect(),
+                size: {
+                  width: size.contentSize[0],
+                  height: size.contentSize[1],
+                },
+                viewport: {
+                  width: document.documentElement.clientWidth,
+                  height: document.documentElement.clientHeight,
+                },
+              }),
+            formatter: (items) => {
+              const index = [items].flat()[0]?.dataIndex ?? 0;
+              return tooltipElement(
+                pointLines({
+                  category: categories[index] ?? "",
+                  name: current?.name ?? label,
+                  value: current?.values[index] ?? null,
+                  dateGrain,
+                  format,
+                  brand,
+                }),
+              );
+            },
+          },
           series,
         }
       : {
@@ -333,11 +387,50 @@ export function LineView({
     zoomable,
     label,
   ]);
+  const summary = sparkline
+    ? rangeSummary({
+        label,
+        categories,
+        values: lines.find((line) => line.previous !== true)?.values ?? [],
+        dateGrain,
+        format,
+        brand,
+      })
+    : label;
+  const hideTip = () => {
+    stepped.current = null;
+    chartRef.current?.dispatchAction({ type: "hideTip" });
+  };
   const chart = (
     <div
       ref={target}
       role="img"
-      aria-label={label}
+      aria-label={summary}
+      tabIndex={sparkline && steppable ? 0 : undefined}
+      onKeyDown={
+        sparkline && steppable
+          ? (event) => {
+              if (event.key === "Escape") {
+                hideTip();
+                return;
+              }
+              const next = stepIndex(
+                stepped.current,
+                event.key,
+                categories.length,
+              );
+              if (next === null) return;
+              event.preventDefault();
+              stepped.current = next;
+              chartRef.current?.dispatchAction({
+                type: "showTip",
+                seriesIndex: 0,
+                dataIndex: next,
+              });
+            }
+          : undefined
+      }
+      onBlur={sparkline && steppable ? hideTip : undefined}
       data-line-chart
       className={sparkline ? "h-8 min-w-0" : "h-72 min-w-0"}
     />
