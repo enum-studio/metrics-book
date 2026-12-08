@@ -110,12 +110,15 @@ sys.path.insert(0, "/project/pipelines")
 from sample_ecommerce import source
 print(json.dumps(sorted(source(scale=0.01, end_date="2026-10-24").resources)))
 """
+# The models a run builds: the manifest's, less dbt_project_evaluator's, which
+# a run excludes (jobs/transform.py EVALUATOR_PACKAGE) and mb check builds.
 MANIFEST_MODELS = """
 import json
 manifest = json.load(open("/project/transform/target/manifest.json"))
 print(json.dumps(sorted(
     node["unique_id"] for node in manifest["nodes"].values()
     if node["resource_type"] == "model"
+    and node["package_name"] != "dbt_project_evaluator"
 )))
 """
 # The catalog the manifest names, which is the file anfra opens.
