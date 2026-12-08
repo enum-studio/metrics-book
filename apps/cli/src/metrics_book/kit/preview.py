@@ -1,0 +1,270 @@
+"""mb kit preview: the kit render (design kit, K6 layer 2) on the local dev stack.
+
+It starts nothing. It runs the dev stack's build chain the way
+`mb dev run chain --wait` does, then requests the kit_preview job through the
+same route with the target and sizes, waits for it, and reads what the job
+wrote under the project's .metrics_book/state/kit-preview/. Every render
+finding the project owns is a refusal; the core's are listed for information
+(metrics_book.kit.render, owner). The render checks are not part of mb check.
+
+The jobs container can write that folder, so nothing in it is trusted: a link
+anywhere on the way is refused, and measurements.json is read as data.
+"""
+
+import json
+import os
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+from metrics_book.dev import DevError, stack
+from metrics_book.dev.process import Executor
+from metrics_book.dev.workspace import Workspace
+from metrics_book.kit.render import PROJECT, SIZE_NAMES, UNMEASURED, folder_name
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError, refuse
+from metrics_book.page_catalog import page_catalog_json
+from metrics_book.report_catalog import report_catalog
+
+STATE = Path(".metrics_book/state/kit-preview")
+MEASUREMENTS = "measurements.json"
+MEASUREMENTS_MAX_BYTES = 16 * 1024 * 1024
+STEP_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+PNG_FILE = re.compile(r"\d{3,4}x\d{3,4}-(light|dark)\.png")
+NO_STACK = refuse(
+    codes.KIT_PREVIEW_NO_STACK,
+    "mb kit preview starts nothing; the local dev stack must be running.",
+    field="stack",
+    value="stopped",
+    suggestion="mb dev up --json",
+)
+
+
+def target_kind(root: Path, target: str) -> str:
+    """report or page, from the project on disk; anything else is refused."""
+    reports = [str(entry["path"]) for entry in report_catalog(root)]
+    if target in reports:
+        return "report"
+    pages = (
+        [page["path"] for page in json.loads(page_catalog_json(root))["pages"]]
+        if (root / "pages").is_dir()
+        else []
+    )
+    if target in pages:
+        return "page"
+    known = sorted([*pages, *reports])
+    raise refuse(
+        codes.KIT_PREVIEW_TARGET,
+        "The target must be a page path or a report path of this project.",
+        field="target",
+        value=target,
+        suggestion=f"mb kit preview {known[0]}"
+        if known
+        else "Add a page under pages/ or a report under semantic/apps/ first.",
+    )
+
+
+def preview(
+    workspace: Workspace,
+    executor: Executor,
+    target: str,
+    sizes: Sequence[str],
+    *,
+    timeout: int,
+    request: str | None = None,
+) -> dict[str, object]:
+    """Shoot and measure the target; the job's document, or a RefusalError.
+
+    With request, it waits for that earlier kit_preview request instead of
+    running the chain and asking again.
+    """
+    root = workspace.project.root
+    kind = target_kind(root, target)
+    asked = list(dict.fromkeys(sizes)) or list(SIZE_NAMES)
+    folder = STATE / folder_name(kind, target)
+    unlinked(root, folder / MEASUREMENTS)
+    chain: dict[str, object] | None = None
+    if request is None:
+        try:
+            chain = stack.run_job(
+                workspace, executor, "chain", wait=True, dry_run=False, timeout=timeout
+            )
+        except RefusalError as error:
+            if _stopped(error):
+                raise NO_STACK from None
+            raise
+        except DevError as error:
+            raise NO_STACK from error
+        (root / STATE).mkdir(parents=True, exist_ok=True)
+    try:
+        job = stack.run_job(
+            workspace,
+            executor,
+            "kit_preview",
+            wait=True,
+            dry_run=False,
+            timeout=timeout,
+            arguments=None if request else {"target": target, "sizes": asked},
+            request_id=request,
+        )
+    except RefusalError as error:
+        if _stopped(error):
+            raise NO_STACK from None
+        first = error.refusals[0].code if error.refusals else None
+        if first == codes.DEV_RUN_FAILED:
+            code = error.details.get("failed_code")
+            raise RefusalError(
+                [
+                    Refusal(
+                        codes.KIT_PREVIEW_FAILED,
+                        "kit_preview",
+                        code
+                        if isinstance(code, str) and STEP_CODE.fullmatch(code)
+                        else "kit_preview",
+                        "The kit_preview job ended failed before it measured; "
+                        "value is its step's code.",
+                        "Read the step with `mb dev logs jobs --json`.",
+                    )
+                ],
+                details={"chain": chain, "job": error.details},
+            ) from None
+        if first == codes.DEV_RUN_PENDING:
+            waiting = str(error.details.get("request_id") or request or "")
+            raise RefusalError(
+                [
+                    Refusal(
+                        codes.KIT_PREVIEW_PENDING,
+                        "request",
+                        waiting,
+                        f"The kit_preview run was still going after {timeout} s; "
+                        "it continues.",
+                        f"mb kit preview {target} --request {waiting} --json",
+                    )
+                ],
+                details={"chain": chain, "job": error.details},
+            ) from None
+        raise
+    document = _read(root, folder / MEASUREMENTS)
+    if document.get("run_id") != job.get("run_id"):
+        raise RefusalError(
+            [
+                Refusal(
+                    codes.KIT_PREVIEW_FAILED,
+                    "measurements.json",
+                    str(job.get("run_id")),
+                    "The measurements on disk are not this run's.",
+                    "Check that `mb dev up` ran in this checkout, then retry.",
+                )
+            ],
+            details={"chain": chain, "job": job},
+        )
+    listed = document.get("pngs")
+    pngs = [
+        {**png, "path": (folder / str(png["file"])).as_posix()}
+        for png in (listed if isinstance(listed, list) else [])
+        if isinstance(png, dict) and PNG_FILE.fullmatch(str(png.get("file")))
+    ]
+    for png in pngs:
+        unlinked(root, Path(str(png["path"])))
+    return {
+        "target": target,
+        "kind": kind,
+        "role": document.get("role"),
+        "modes": document.get("modes"),
+        "sizes": document.get("sizes"),
+        "folder": folder.as_posix(),
+        "chain": chain,
+        "request_id": job.get("request_id"),
+        "run_id": job.get("run_id"),
+        "duration_ms": job.get("duration_ms"),
+        "zoom_tokens": document.get("zoom_tokens"),
+        "pngs": pngs,
+        "measured": document.get("measured"),
+        "measurement_count": document.get("measurement_count"),
+        "project_count": document.get("project_count"),
+        "core_count": document.get("core_count"),
+        "measurements": document.get("measurements", []),
+    }
+
+
+def refuses(each: dict[str, object]) -> bool:
+    """The project's findings refuse, and so does a frame nothing was measured
+    in, whoever owns it: an unmeasured frame never passes."""
+    return each.get("owner", PROJECT) == PROJECT or (
+        each.get("code") == codes.KIT_RENDER_ERROR and each.get("value") == UNMEASURED
+    )
+
+
+def refusals(document: dict[str, object]) -> list[Refusal]:
+    """Each refusing measurement as a refusal; its field is the size, mode and
+    selector. The core's are left to the document."""
+    found = document.get("measurements")
+    return [
+        Refusal(
+            str(each["code"]),
+            f"{each['size']} {each['mode']} {each['field']}",
+            each.get("value"),
+            str(each["rule"]),
+            each.get("suggestion"),
+        )
+        for each in (found if isinstance(found, list) else [])
+        if isinstance(each, dict) and refuses(each)
+    ]
+
+
+def core_findings(document: dict[str, object]) -> list[dict[str, object]]:
+    """The core's measurements: information, the core's to fix."""
+    found = document.get("measurements")
+    return [
+        each
+        for each in (found if isinstance(found, list) else [])
+        if isinstance(each, dict) and not refuses(each)
+    ]
+
+
+def unlinked(root: Path, path: Path) -> None:
+    """Refuse a link at any step from .metrics_book down to path."""
+    current = root
+    for part in path.parts:
+        current = current / part
+        if current.is_symlink():
+            shown = current.relative_to(root).as_posix()
+            raise refuse(
+                codes.KIT_PREVIEW_SYMLINK,
+                "Nothing under .metrics_book/state/kit-preview may be a link; "
+                "mb kit preview reads only what the job wrote there.",
+                field=shown,
+                value="symlink",
+                suggestion=f"rm {shown}",
+            )
+
+
+def _stopped(error: RefusalError) -> bool:
+    first = error.refusals[0] if error.refusals else None
+    return first is not None and (
+        first.code == codes.DEV_STACK_STOPPED
+        or (
+            first.code == codes.DEV_REFUSED
+            and first.field == "stack"
+            and first.value == "unavailable"
+        )
+    )
+
+
+def _read(root: Path, path: Path) -> dict[str, object]:
+    unlinked(root, path)
+    try:
+        descriptor = os.open(root / path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as file:
+            document = json.loads(file.read(MEASUREMENTS_MAX_BYTES + 1))
+    except (OSError, ValueError, RecursionError):
+        document = None
+    if not isinstance(document, dict):
+        raise refuse(
+            codes.KIT_PREVIEW_FAILED,
+            "The kit_preview job wrote no measurements.",
+            field="measurements.json",
+            value=path.as_posix(),
+            suggestion="Read the step's code with `mb dev logs jobs --json`.",
+        )
+    return document

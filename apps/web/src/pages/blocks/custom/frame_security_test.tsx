@@ -528,3 +528,104 @@ it("requires a real click before the frame may run a declared action", async () 
     await vite.close();
   }
 }, 30_000);
+
+it("draws a report and a custom block in a frame Chromium sandboxes to allow-scripts alone, which cannot reach the page", async () => {
+  // mb kit preview (stack/runner/src/metrics_book_runner/jobs/kit_preview.py)
+  // takes every element of the page's main frame by where it sits, and every
+  // console line of the main frame as the core's. That holds only while the
+  // project's own script runs in an opaque-origin frame that cannot write
+  // into the page or the host frame: allow-same-origin would let a report
+  // plant its text, or its console lines, where the core's are read.
+  const attempt = `document.body.dataset.probe = 'drawn';
+    for (const [name, reach] of [["parent", () => parent.document.body], ["top", () => top.document.body]]) {
+      try { reach().dataset.planted = "yes"; document.body.dataset[name] = "reached"; }
+      catch (error) { document.body.dataset[name] = error.name; }
+    }`;
+  const vite = await startTestVite({
+    name: "kit-preview-basis-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const send = (html: string) => {
+          response.setHeader("content-type", "text/html");
+          void server
+            .transformIndexHtml(request.url ?? "/", html)
+            .then((transformed) => {
+              response.end(transformed);
+            }, next);
+        };
+        if (request.url === "/kit-basis") {
+          send(
+            `<!doctype html><body><iframe name="report" src="/kit-basis/report"></iframe><iframe name="block" src="/kit-basis/block"></iframe></body>`,
+          );
+        } else if (request.url?.startsWith("/kit-basis/")) {
+          const block = request.url.endsWith("/block");
+          send(`<!doctype html><body><script type="module">
+        import {mountReport} from "/src/reports/host.ts";
+        import {blockDefinition} from "/src/pages/blocks/custom/index.tsx";
+        import {blockPlugin} from "/src/pages/blocks/custom/bridge.ts";
+        const brand = ${JSON.stringify(DEFAULT_NUMBER_BRAND)};
+        const attempt = ${JSON.stringify(attempt)};
+        ${
+          block
+            ? `mountReport(document.body, blockDefinition(attempt), {}, "light", "Custom block", false, brand, {plugins:[blockPlugin({filters:{}, parameter:null, width:"full"}, [], [])]});`
+            : `mountReport(document.body, "<h1>Sample</h1><script>" + attempt + "</scr" + "ipt>", {}, "light", "Sample report", false, brand);`
+        }
+      </script>`);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    const launched = await chromium.launch();
+    browser = launched;
+    const { page } = await loadDespiteNetworkChanges(
+      () => launched.newPage(),
+      async (opened) => {
+        await opened.goto(`${vite.origin}/kit-basis`);
+        return "";
+      },
+    );
+    for (const host of ["report", "block"]) {
+      const hostFrame = page.frame({ name: host });
+      if (hostFrame === null) throw new Error(`No ${host} host frame`);
+      await hostFrame.waitForFunction(
+        () => document.querySelectorAll("iframe").length > 0,
+      );
+      // The tokens Chromium parsed on every frame the core created.
+      expect(
+        await hostFrame.evaluate(() =>
+          [...document.querySelectorAll("iframe")].map((frame) => [
+            ...frame.sandbox,
+          ]),
+        ),
+        host,
+      ).toEqual([["allow-scripts"]]);
+      const [project] = hostFrame.childFrames();
+      if (project === undefined) throw new Error(`No ${host} frame`);
+      await project.waitForFunction(() => document.body.dataset.top);
+      expect(
+        await project.evaluate(() => ({
+          probe: document.body.dataset.probe,
+          parent: document.body.dataset.parent,
+          top: document.body.dataset.top,
+          origin: window.origin,
+        })),
+        host,
+      ).toEqual({
+        probe: "drawn",
+        parent: "SecurityError",
+        top: "SecurityError",
+        origin: "null",
+      });
+      expect(
+        await hostFrame.evaluate(() => document.body.dataset.planted),
+        host,
+      ).toBeUndefined();
+    }
+    expect(await page.locator("body").getAttribute("data-planted")).toBeNull();
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 30_000);

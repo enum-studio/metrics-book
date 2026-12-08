@@ -77,6 +77,7 @@ REFUSALS = [
     ("kit components", 2, NOT_A_PROJECT),
     ("brand check", 2, NOT_A_PROJECT),
     ("kit check", 2, NOT_A_PROJECT),
+    ("kit preview management/overview", 2, NOT_A_PROJECT),
     ("brand apply brand.yml", 2, NOT_A_PROJECT),
     ("brand name Acme", 2, NOT_A_PROJECT),
     ("brand logo logo.svg", 2, NOT_A_PROJECT),

@@ -436,3 +436,52 @@ def test_run_dry_run_reports_the_chain_without_requesting_it(
     assert document["outcome"] == "would_run"
     assert document["run_id"] is None
     assert not any("request" in call.argv for call in executor.calls)
+
+
+def test_a_failed_run_carries_its_steps_code_and_a_wait_can_reattach(
+    in_acme: Path, executor: FakeExecutor
+) -> None:
+    from metrics_book.dev import stack
+    from metrics_book.output.refusal import RefusalError
+
+    executor.run_row = json.dumps(
+        {
+            "run_id": f"{COMMIT[:8]}-1234-4234-8234-123456789abc",
+            "outcome": "failed",
+            "rows": "0",
+            "duration_ms": "10",
+            "failed_step": "kit_preview",
+            "failed_code": "kit_preview_target_unknown",
+        }
+    )
+    workspace = locate(in_acme, None)
+    request = "aaaaaaaa-1234-4234-8234-123456789abc"
+    with pytest.raises(RefusalError) as raised:
+        stack.run_job(
+            workspace,
+            executor,
+            "chain",
+            wait=True,
+            dry_run=False,
+            timeout=5,
+            request_id=request,
+        )
+    assert raised.value.details["failed_code"] == "kit_preview_target_unknown"
+    assert raised.value.details["request_id"] == request
+    # Waiting for an earlier request asks for nothing new.
+    assert not any("request" in call.argv for call in executor.calls)
+    (poll,) = [call for call in executor.calls if "node" in call.argv]
+    assert poll.argv[-1] == request
+    assert poll.stdin is not None and "detail->>'code'" in poll.stdin
+
+    with pytest.raises(RefusalError) as raised:
+        stack.run_job(
+            workspace,
+            executor,
+            "chain",
+            wait=True,
+            dry_run=False,
+            timeout=5,
+            request_id="not-a-uuid",
+        )
+    assert raised.value.refusals[0].code == "dev.request_id_invalid"
