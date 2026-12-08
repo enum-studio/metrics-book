@@ -112,7 +112,7 @@ function Result({
   return (
     <Link
       {...destination(hit, term)}
-      className="block rounded px-3 py-2.5 hover:bg-sunken"
+      className="block rounded px-3 py-2.5 hover:bg-state-hover"
     >
       <span
         title={hit.name}

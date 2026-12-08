@@ -158,7 +158,11 @@
 }
 
 .alert-recipient-panel label:is(:hover, :focus-within) {
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 
 .alert-recipient-results {

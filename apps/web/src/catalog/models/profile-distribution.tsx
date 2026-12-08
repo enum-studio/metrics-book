@@ -101,7 +101,7 @@ export function ColumnDistribution({
   return (
     <>
       <button
-        className="flex w-full items-center gap-2 rounded-sm px-1 text-ink-secondary hover:bg-sunken hover:text-ink"
+        className="flex w-full items-center gap-2 rounded-sm px-1 text-ink-secondary hover:bg-state-hover hover:text-ink"
         type="button"
         aria-label={"Statistics for " + column.name}
         aria-haspopup="dialog"

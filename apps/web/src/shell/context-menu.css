@@ -55,7 +55,11 @@
 .context-menu [role="menuitem"]:hover,
 .context-menu [role="menuitem"]:focus {
   outline: none;
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 .context-menu [role="menuitem"]:focus-visible {
   outline: var(--mb-focus-width) solid var(--mb-accent);

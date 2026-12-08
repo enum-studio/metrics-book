@@ -50,7 +50,11 @@
 }
 
 .view-tab:hover {
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
   color: var(--mb-ink);
 }
 
@@ -190,7 +194,11 @@
 }
 
 .fresh:hover {
-  border-color: var(--control-edge-hover);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 
 .fresh > svg {

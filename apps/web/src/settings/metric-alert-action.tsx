@@ -118,7 +118,7 @@ function MetricChoices({
               to="/settings/alerts"
               hash="draft-alert"
               search={{ metric: name }}
-              className="grid rounded px-2 py-1.5 wrap-anywhere hover:bg-sunken focus-visible:bg-sunken"
+              className="grid rounded px-2 py-1.5 wrap-anywhere hover:bg-state-hover focus-visible:bg-sunken"
               title={name}
             >
               <span>{label}</span>

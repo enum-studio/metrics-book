@@ -155,12 +155,6 @@
   :root {
     --field-edge: color-mix(in srgb, var(--mb-input) 85%, var(--mb-surface));
     --control-edge: color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
-    --control-edge-hover: color-mix(
-      in srgb,
-      var(--mb-input) 70%,
-      var(--mb-border)
-    );
-    --accent-hover: color-mix(in srgb, var(--mb-accent) 86%, var(--mb-ink));
   }
 
   /* One checkbox and one radio for the whole app, drawn from the palette. */
@@ -287,7 +281,7 @@
   }
 
   .icon-button {
-    @apply inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-surface hover:text-ink pointer-coarse:size-(--tap);
+    @apply inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-state-hover hover:text-ink pointer-coarse:size-(--tap);
   }
 
   .kbd {
@@ -551,7 +545,11 @@
   }
 
   .table tbody tr:hover {
-    background: var(--mb-sunken);
+    background: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      transparent
+    );
   }
 
   .table .primary-cell {
@@ -848,7 +846,7 @@
 
   /* A filter or a choice that opens a list: a pill with its name and value. */
   .chip {
-    @apply relative inline-flex min-w-0 max-w-full shrink-0 cursor-pointer items-center gap-1.5 border border-border bg-surface px-3.5 whitespace-nowrap text-ink hover:bg-sunken pointer-coarse:min-h-(--tap);
+    @apply relative inline-flex min-w-0 max-w-full shrink-0 cursor-pointer items-center gap-1.5 border border-border bg-surface px-3.5 whitespace-nowrap text-ink hover:bg-state-hover pointer-coarse:min-h-(--tap);
     block-size: calc(var(--space-8) + 2px);
     border-color: color-mix(in srgb, var(--mb-input) 26%, var(--mb-border));
     border-radius: var(--radius-chip);
@@ -900,7 +898,11 @@
   }
 
   .dim-x:hover {
-    background: color-mix(in srgb, var(--mb-accent) 14%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--mb-accent) var(--mb-state-hover),
+      transparent
+    );
   }
 
   .chip-add {
@@ -961,7 +963,11 @@
   .opt-row:hover,
   .opt-row:focus-visible,
   .opt-row:has(:focus-visible) {
-    background: var(--mb-sunken);
+    background: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      transparent
+    );
     outline: none;
   }
 
@@ -1134,7 +1140,11 @@
   .opt-row:hover,
   .opt-row:focus-visible,
   .opt-row:has(:focus-visible) {
-    background: var(--mb-sunken);
+    background: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      transparent
+    );
     outline: none;
   }
 
@@ -1250,6 +1260,16 @@
   :root[data-corners="round"] {
     --radius-chip: var(--radius-pill);
   }
+}
+
+/* The kit's hover state: the content's ink at --mb-state-hover over
+   whatever ground is below, for a control that has no kit class. */
+@utility bg-state-hover {
+  background-color: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 
 @utility look-numbers {
