@@ -54,10 +54,7 @@ function Sentence({
     return <Loading what="the notice" />;
   if (data.value === null || data.value === 0) return null;
   return (
-    <p
-      data-notice
-      className="rounded border border-border bg-sunken p-3 text-ink"
-    >
+    <p data-notice className="mb-notice">
       {text.replaceAll("{value}", formatValue(data.value, data.format, brand))}
     </p>
   );

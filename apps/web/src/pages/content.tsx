@@ -9,11 +9,13 @@ import {
 } from "./export-formats";
 import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
+import { brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
+import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { PageDefinition } from "./definition-context";
@@ -118,16 +120,26 @@ function PageBlock({
 function ReportSection({
   title,
   dashboard,
+  guide,
   interactive,
   children,
 }: {
   title?: string;
   dashboard: boolean;
+  /** A guide reads as an article: its titles take the kit's heading style. */
+  guide: boolean;
   interactive: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
   const panel = useId();
+  // Read, not only cached, as KpiTiles reads it: a titled section numbers
+  // itself wherever it draws. An untitled one asks for nothing.
+  const { data: brand } = useQuery({
+    ...brandQuery,
+    enabled: Boolean(title),
+  });
+  const numbered = brand?.components.section_titles.numbered === true;
   const collapsible = interactive && Boolean(title);
   return (
     <section className={dashboard ? "dashboard-section" : undefined}>
@@ -135,9 +147,12 @@ function ReportSection({
         <h2
           className={
             dashboard
-              ? "section-title dashboard-section-title"
-              : "section-title mb-3"
+              ? "mb-section-title dashboard-section-title"
+              : guide
+                ? "mb-section-title mb-type-heading"
+                : "mb-section-title"
           }
+          data-numbered={String(numbered)}
         >
           {collapsible ? (
             <button
@@ -339,6 +354,7 @@ export function PageContent({
                 key={JSON.stringify([page.path, section.title, section.index])}
                 title={section.title}
                 dashboard={dashboard}
+                guide={guide}
                 interactive={
                   !guide && controls !== undefined && exportFormat === undefined
                 }
@@ -368,7 +384,9 @@ export function PageContent({
                       data-metric-count={row.metrics}
                       className="dashboard-metrics col-span-full"
                     >
-                      {rendered}
+                      <DashboardTiles.Provider value={true}>
+                        {rendered}
+                      </DashboardTiles.Provider>
                     </div>
                   ) : (
                     rendered

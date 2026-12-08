@@ -6,6 +6,11 @@
 @import "@enum-studio/tokens/tokens.css" layer(tokens);
 @import "@enum-studio/tokens/theme.css";
 @import "@enum-studio/tokens/fonts.css";
+/* The design kit's components (packages/kit), the same file every report
+   carries. Unlayered, as in a report, so a block that renders a kit class
+   draws as the kit does; it loads after /brand/look.css, whose tokens it
+   reads. */
+@import "../../../packages/kit/kit.css";
 
 /*
  * `table` is our component class (below), not Tailwind's `display: table`
@@ -792,10 +797,10 @@
     @apply flex flex-1 outline-none lg:p-2 lg:pl-0;
   }
 
-  /* The app's sheet and the export preview's root own the section count. A nested element must not reset it, or the numbers restart inside every stack. */
+  /* The app's sheet and the export preview's root own the section count. A nested element must not reset it, or the numbers restart inside every stack. It is the kit's counter, so a page's kit titles (mb-section-title) and the screens' own section titles number as one list. */
   .page-sheet,
   .preview-sheet {
-    counter-reset: section;
+    counter-reset: mb-section;
   }
 
   /* The sheet's padding is a pair of variables, so a bar that runs edge to edge can bleed by the same amount. */
@@ -1096,26 +1101,10 @@
   }
 
   :root[data-section-numbers="true"] .section-title::before {
-    counter-increment: section;
-    content: counter(section, decimal-leading-zero) " ";
+    counter-increment: mb-section;
+    content: counter(mb-section, decimal-leading-zero) " ";
     @apply mr-2 text-ink-muted;
     font-family: var(--font-numbers);
-  }
-
-  /* A brand's section numbers (components.section_titles): the display font,
-     italic at the regular weight a display face draws italics in, and the
-     palette's previous, which mb check holds to text contrast. */
-  :root[data-section-number-font="display"] .section-title::before {
-    font-family: var(--font-display);
-  }
-
-  :root[data-section-number-style="italic"] .section-title::before {
-    font-style: italic;
-    font-weight: 400;
-  }
-
-  :root[data-section-number-colour="previous"] .section-title::before {
-    color: var(--mb-previous);
   }
 
   /* A brand's dotted label (components.kpi_tiles.label): the tile opens the
@@ -1345,4 +1334,24 @@
   :root[data-strip="gradient"] body::before {
     display: none;
   }
+}
+
+/* A brand's section numbers (components.section_titles): the display font,
+   italic at the regular weight a display face draws italics in, and the
+   palette's previous, which mb check holds to text contrast. Unlayered, so
+   they win over the kit's number (mb-section-title) as over the screens'. */
+:root[data-section-number-font="display"]
+  :is(.section-title, .mb-section-title)::before {
+  font-family: var(--font-display);
+}
+
+:root[data-section-number-style="italic"]
+  :is(.section-title, .mb-section-title)::before {
+  font-style: italic;
+  font-weight: 400;
+}
+
+:root[data-section-number-colour="previous"]
+  :is(.section-title, .mb-section-title)::before {
+  color: var(--mb-previous);
 }

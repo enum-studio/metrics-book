@@ -315,7 +315,7 @@ describe("look tokens", () => {
     const styles = readFileSync(join(SOURCE, "styles.css"), "utf8");
     const numbered = [
       ...styles.matchAll(
-        /([^{}]+)\{[^{}]*content: counter\(section,[^{}]*\}/gu,
+        /([^{}]+)\{[^{}]*content: counter\(mb-section,[^{}]*\}/gu,
       ),
     ];
     expect(numbered.map((rule) => rule[1]?.trim())).toEqual([
@@ -324,7 +324,7 @@ describe("look tokens", () => {
     // Only the roots reset the count, the app's sheet and the export
     // preview's root: a reset in a stack restarts the numbers.
     const resets = [
-      ...styles.matchAll(/([^{}]+)\{[^{}]*counter-reset: section;/gu),
+      ...styles.matchAll(/([^{}]+)\{[^{}]*counter-reset: mb-section;/gu),
     ];
     expect(resets).toHaveLength(1);
     const selectors = (resets[0]?.[1] ?? "")

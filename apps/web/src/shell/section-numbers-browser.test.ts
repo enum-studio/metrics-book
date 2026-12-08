@@ -50,7 +50,7 @@ const preview = `<main class="preview-sheet min-h-screen bg-surface p-6 text-ink
 // A dashboard page's sections (pages/content.tsx): each is a size container
 // for its tiles, which must not contain the count.
 const dashboardSection = (title: string) =>
-  `<section class="dashboard-section"><h2 class="section-title dashboard-section-title">${title}</h2><div class="report-section-blocks grid"><p>Body</p></div></section>`;
+  `<section class="dashboard-section"><h2 class="mb-section-title dashboard-section-title" data-numbered="true">${title}</h2><div class="report-section-blocks grid"><p>Body</p></div></section>`;
 const dashboard = `<section class="page-sheet"><div class="block-stack flex flex-col">${[...TITLES].map(dashboardSection).join("")}</div></section>`;
 // A dashboard whose sections sit in two block stacks, one after the other:
 // the second stack counts on from the first.

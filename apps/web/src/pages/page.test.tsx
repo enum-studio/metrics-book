@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ApiError } from "../api/client";
+import { brandQuery, type Brand } from "../shell/brand";
 import { tileQuery } from "./blocks/data";
 import { pageQuery, type Page } from "./data";
 import { pageFilters } from "./filters";
@@ -40,7 +41,7 @@ it("leads with the page title and actions, then the filters and named sections",
   expect(
     [
       ...(main?.querySelectorAll(
-        "h1, [data-export-menu], fieldset, .section-title",
+        "h1, [data-export-menu], fieldset, .mb-section-title, .section-title",
       ) ?? []),
     ].map((each) =>
       each.tagName === "FIELDSET"
@@ -163,7 +164,9 @@ it("draws the sections in file order, each title above its blocks", async () => 
   );
   const sections = [...document.querySelectorAll(".block-stack > section")];
   expect(
-    sections.map((each) => each.querySelector(".section-title")?.textContent),
+    sections.map(
+      (each) => each.querySelector(".mb-section-title")?.textContent,
+    ),
   ).toEqual(["First", "Second"]);
   expect(
     sections[1]?.querySelector("[data-block]")?.getAttribute("data-block"),
@@ -199,15 +202,25 @@ it("collapses and reopens a named report section independently", async () => {
   expect(panel?.hidden).toBe(false);
 });
 
-it("gives titles the class the look's numbering counts, so the setting alone numbers them", async () => {
-  await openAt(
-    "/pages/sales/overview",
-    seedPage(withSections([{ title: "First", blocks: [] }])),
-  );
-  expect(document.querySelector("h2.section-title")?.textContent).toBe("First");
-  expect(
-    document.querySelector(".block-stack h2.section-title"),
-  ).not.toBeNull();
+it("draws titles as the kit's section title, numbered as the look says", async () => {
+  for (const numbered of [true, false]) {
+    await openAt("/pages/sales/overview", (client) => {
+      seedPage(withSections([{ title: "First", blocks: [] }]))(client);
+      const brand = client.getQueryData<Brand>(brandQuery.queryKey);
+      if (brand === undefined) throw new Error("No brand");
+      client.setQueryData(brandQuery.queryKey, {
+        ...brand,
+        components: {
+          ...brand.components,
+          section_titles: { ...brand.components.section_titles, numbered },
+        },
+      });
+    });
+    const title = document.querySelector(".block-stack h2.mb-section-title");
+    expect(title?.textContent).toBe("First");
+    expect(title?.getAttribute("data-numbered")).toBe(String(numbered));
+    close();
+  }
 });
 
 it("lays blocks out by width on a wide screen and stacks every block below 1024 px", async () => {

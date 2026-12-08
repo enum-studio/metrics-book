@@ -88,7 +88,7 @@ For the one lead picture of a reading page.
 
 For one metric: value, change, optional sparkline.
 
-- Do: the value in the numbers face, the change beside it.
+- Do: the value in the numbers face, semibold, the change under it; tiles of 14rem or more share each row, so no row ends in an empty slot.
 - Don't: colour the value.
 - Variants: `data-layout` on `mb-kpi-row`: `cards` or `joined` (`components.kpi_tiles.layout`).
 
@@ -106,9 +106,9 @@ For one metric: value, change, optional sparkline.
 
 For a change against the comparison.
 
-- Do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign.
+- Do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign; as wide as its text; pill, on its outcome's soft ground, where a dashboard tile draws components.kpi_tiles.change pill.
 - Don't: colour alone; colour a metric whose direction is neutral.
-- Variants: `radius.chip`, by `--mb-radius-chip`.
+- Variants: `radius.chip`, by `--mb-radius-chip`; the class `pill`.
 
 ```html
 <span class="mb-change" data-outcome="worse">↓ −1.8%</span>

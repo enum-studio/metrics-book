@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,9 @@ let faces = "";
 let palette = "";
 let look = "";
 let kit = "";
+/** Links to the sheets the router loads with a route's chunk (dashboard.css,
+    tiles.css), after the entry's, as the app loads them. */
+let routeSheets = "";
 
 /** The project's palette.css and look.css, as the api serves them. */
 function brandCss(): { palette: string; look: string } {
@@ -66,6 +69,12 @@ beforeAll(async () => {
   expect(faces).toContain("Inter Variable");
   ({ palette, look } = brandCss());
   kit = await readFile(join(repository, "packages/kit/kit.css"), "utf8");
+  const linked = new Set(sheets.map(([, sheet]) => sheet));
+  routeSheets = (await readdir(join(out, "assets")))
+    .map((file) => `/assets/${file}`)
+    .filter((sheet) => sheet.endsWith(".css") && !linked.has(sheet))
+    .map((sheet) => `<link rel="stylesheet" href="${sheet}">`)
+    .join("");
   browser = await chromium.launch();
 }, 180_000);
 
@@ -75,9 +84,13 @@ afterAll(async () => {
 });
 
 /** A page at origin: the app's built document or a report's, holding body. */
-async function open(kind: "app" | "kit", body: string): Promise<Page> {
+async function open(
+  kind: "app" | "kit",
+  body: string,
+  width = 1280,
+): Promise<Page> {
   if (!browser) throw new Error("No browser");
-  const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const tab = await browser.newPage({ viewport: { width, height: 800 } });
   const html =
     kind === "app"
       ? app.replace(/<body[^>]*>[\s\S]*<\/body>/, `<body>${body}</body>`)
@@ -160,10 +173,15 @@ async function compare(a: Buffer, b: Buffer): Promise<Difference> {
   }
 }
 
-async function shot(kind: "app" | "kit", body: string): Promise<Buffer> {
+async function shot(
+  kind: "app" | "kit",
+  body: string,
+  routes = false,
+): Promise<Buffer> {
   const tab = await open(
     kind,
-    `<div id="it" style="box-sizing:border-box;padding:8px;width:720px;background:var(--mb-surface)">${body}</div>`,
+    // Smoothed on both pages, as the app's body and a report's pane are.
+    `${routes ? routeSheets : ""}<div id="it" style="box-sizing:border-box;padding:8px;width:720px;background:var(--mb-surface);-webkit-font-smoothing:antialiased">${body}</div>`,
   );
   try {
     return await tab.locator("#it").screenshot();
@@ -173,7 +191,7 @@ async function shot(kind: "app" | "kit", body: string): Promise<Buffer> {
 }
 
 const tile = (label: string, value: string, change: string) => ({
-  app: `<div data-kpi-tile class="relative flex min-w-0 flex-col gap-1"><a class="kpi-link flex min-w-0 flex-col gap-1 self-stretch" href="#"><p class="text-meta text-ink-secondary">${label}</p><p class="text-title look-numbers tabular-nums">${value}</p><p class="text-meta tabular-nums text-better">${change}</p></a></div>`,
+  app: `<div data-kpi-tile class="mb-kpi relative"><a class="kpi-link flex min-w-0 flex-col gap-1 self-stretch" href="#"><p data-kpi-label class="mb-kpi-label">${label}</p><p data-kpi-value class="mb-kpi-value">${value}</p><p data-kpi-change data-verdict="better" data-outcome="better" class="mb-change">${change}</p></a></div>`,
   kit: `<div class="mb-kpi"><p class="mb-kpi-label">${label}</p><p class="mb-kpi-value">${value}</p><p class="mb-change" data-outcome="better">${change}</p></div>`,
 });
 const tiles = [
@@ -187,10 +205,33 @@ const rows: [string, string][] = [
 ];
 
 /** Each component the app draws today, in its markup and in the kit's. */
-const PAIRS: Record<string, { app: string; kit: string }> = {
+const PAIRS: Record<
+  string,
+  {
+    app: string;
+    kit: string;
+    /** The app's page needs its routes' sheets (dashboard.css). */
+    routes?: boolean;
+  }
+> = {
   kpi: {
-    app: `<div class="kpi-tiles grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">${tiles.map((t) => t.app).join("")}</div>`,
-    kit: `<div class="mb-kpi-row">${tiles.map((t) => t.kit).join("")}</div>`,
+    app: `<div class="mb-kpi-row" data-layout="cards">${tiles.map((t) => t.app).join("")}</div>`,
+    kit: `<div class="mb-kpi-row" data-layout="cards">${tiles.map((t) => t.kit).join("")}</div>`,
+  },
+  change: {
+    app: `<div style="display:flex;flex-direction:column"><span data-kpi-change data-verdict="worse" data-outcome="worse" class="mb-change pill">↓ 1.48 (1.0%)</span></div>`,
+    kit: `<div style="display:flex;flex-direction:column"><span class="mb-change pill" data-outcome="worse">↓ 1.48 (1.0%)</span></div>`,
+  },
+  // A report's own title is the kit's markup as it stands; the app draws
+  // two titles of its own on top of it, each against the kit's.
+  section: {
+    app: `<section class="dashboard-section"><h2 class="mb-section-title dashboard-section-title" data-numbered="false">Web carried the month</h2></section>`,
+    kit: `<section><h2 class="mb-section-title" data-numbered="false">Web carried the month</h2></section>`,
+    routes: true,
+  },
+  "guide section": {
+    app: `<section><h2 class="mb-section-title mb-type-heading" data-numbered="false">Web carried the month</h2></section>`,
+    kit: `<section><h2 class="mb-section-title" data-numbered="false">Web carried the month</h2></section>`,
   },
   button: {
     app: `<button class="button" type="button">Copy link</button> <button class="button button-primary" type="button">Download CSV</button>`,
@@ -201,7 +242,7 @@ const PAIRS: Record<string, { app: string; kit: string }> = {
     kit: `<div class="mb-segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
   },
   notice: {
-    app: `<p data-notice class="rounded border border-border bg-sunken p-3 text-ink">November is not final until 5 December.</p>`,
+    app: `<p data-notice class="mb-notice">November is not final until 5 December.</p>`,
     kit: `<p class="mb-notice">November is not final until 5 December.</p>`,
   },
   table: {
@@ -213,18 +254,22 @@ const PAIRS: Record<string, { app: string; kit: string }> = {
 /**
  * The differences measured when the kit landed (step 5a), which step 5b
  * brings to zero component by component; a change that widens one fails.
- * KPI and table: the kit sets K1's line heights (title 36, ui 18, meta 16)
- * where the app inherits 1.5 (42, 19.5, 18), so its rows are 2 to 10 px
- * shorter; with the app's 1.5 the KPI tile measures 0, so line height is
- * all of its difference. Notice: the kit's is K3's warning on
- * warning-soft, the app's block today is ink on sunken. Button and
- * segmented: glyph edges only.
+ * KPI tile, change and notice: the app's blocks render the kit's markup
+ * (step 5b), so the two are the same drawing. Section titles: a report's
+ * is the kit's; a dashboard's adds a rule to the right edge (dashboard.css),
+ * the only pixels that differ, and a guide's takes the kit's heading size
+ * (mb-type-heading), 6 px taller, as an article reads. Table: the kit sets K1's
+ * line heights (ui 18, meta 16) where the app inherits 1.5 (19.5, 18), so
+ * its rows are 2 to 3 px shorter. Button and segmented: glyph edges only.
  */
 const MEASURED: Record<string, number> = {
-  kpi: 0.15,
+  kpi: 0,
+  change: 0,
+  section: 0.015,
+  "guide section": 0.156,
   button: 0.03,
   segmented: 0.02,
-  notice: 0.74,
+  notice: 0,
   table: 0.07,
 };
 
@@ -232,7 +277,7 @@ describe("kit.css beside the app", () => {
   for (const [name, pair] of Object.entries(PAIRS)) {
     it(`draws ${name} as the app does, within the recorded difference`, async () => {
       const [before, after] = [
-        await shot("app", pair.app),
+        await shot("app", pair.app, pair.routes),
         await shot("kit", pair.kit),
       ];
       // KIT_SHOTS=<folder> keeps both shots, to look at what differs.
@@ -295,6 +340,137 @@ describe("a disabled kit button", () => {
       }
     } finally {
       await tab.close();
+    }
+  }, 60_000);
+});
+
+describe("a kit KPI row", () => {
+  // In a report's pane and a phone's: every row ends at the row's edge, four
+  // tiles are never three and one, and a change, pill or not, is as wide
+  // as its text.
+  const row = (count: number, width: number) =>
+    `<div class="mb-kpi-row" style="width:${String(width)}px">${Array.from(
+      { length: count },
+      (_, index) =>
+        `<div class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change${index % 2 ? " pill" : ""}" data-outcome="better">↑ 211,554.83 (7.1%)</p></div>`,
+    ).join("")}</div>`;
+  const cases: [number, number, number[]][] = [
+    [3, 600, [2, 1]],
+    [4, 600, [2, 2]],
+    [4, 800, [2, 2]],
+    [4, 960, [4]],
+    [3, 343, [1, 1, 1]],
+  ];
+
+  it("fills every row and draws each change as wide as its text", async () => {
+    for (const [count, width, perRow] of cases) {
+      const tab = await open("kit", `<div>${row(count, width)}</div>`);
+      try {
+        const measured = await tab.evaluate(() => {
+          const edge = document
+            .querySelector(".mb-kpi-row")
+            ?.getBoundingClientRect().right;
+          if (edge === undefined) throw new Error("No row");
+          const tiles = [...document.querySelectorAll(".mb-kpi")].map((tile) =>
+            tile.getBoundingClientRect(),
+          );
+          const tops = [...new Set(tiles.map((box) => Math.round(box.top)))];
+          const inRow = (top: number) =>
+            tiles.filter((box) => Math.round(box.top) === top);
+          const changes = [...document.querySelectorAll(".mb-change")].map(
+            (change) => {
+              const text = document.createRange();
+              text.selectNodeContents(change);
+              const style = getComputedStyle(change);
+              return Math.abs(
+                change.getBoundingClientRect().width -
+                  text.getBoundingClientRect().width -
+                  parseFloat(style.paddingLeft) -
+                  parseFloat(style.paddingRight),
+              );
+            },
+          );
+          return {
+            perRow: tops.map((top) => inRow(top).length),
+            ends: tops.map((top) =>
+              Math.round(
+                edge - Math.max(...inRow(top).map((box) => box.right)),
+              ),
+            ),
+            changes,
+          };
+        });
+        const what = `${String(count)} tiles in ${String(width)}px`;
+        expect(measured.perRow, what).toEqual(perRow);
+        expect(measured.ends, what).toEqual(perRow.map(() => 0));
+        expect(Math.max(...measured.changes), what).toBeLessThan(0.5);
+      } finally {
+        await tab.close();
+      }
+    }
+  }, 60_000);
+});
+
+describe("four KPI tiles in the app", () => {
+  // The app's built CSS, the kit's after the app's own. A dashboard's block
+  // of four lays out by the dashboard's tile width, which the kit's four-tile
+  // rule must not outrank; a report's four keep the kit's rule. The widths
+  // are each page's content width at a 1280, 768 and 375 viewport.
+  const tiles = Array.from(
+    { length: 4 },
+    (_, index) =>
+      `<div data-kpi-tile class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change pill" data-outcome="better">↑ 4.2%</p></div>`,
+  ).join("");
+  const row = `<div class="mb-kpi-row" data-layout="cards">${tiles}</div>`;
+  const dashboard = (width: number) =>
+    `<section class="dashboard-section" style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-metric-count="4" class="dashboard-metrics col-span-full"><div data-block="kpi_tiles" tabindex="-1" class="col-span-1 min-w-0">${row}</div></div></div></section>`;
+  const report = (width: number) =>
+    `<section style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-block="kpi_tiles" tabindex="-1" class="col-span-full min-w-0">${row}</div></div></section>`;
+  const cases: [string, number, string, number[]][] = [
+    ["dashboard", 1280, dashboard(940), [4]],
+    ["dashboard", 768, dashboard(722), [4]],
+    ["dashboard", 375, dashboard(344), [2, 2]],
+    ["report", 1280, report(608), [2, 2]],
+    ["report", 768, report(608), [2, 2]],
+    ["report", 375, report(343), [1, 1, 1, 1]],
+  ];
+
+  it("lay out by the page's rule and fill every row", async () => {
+    for (const [page, viewport, body, perRow] of cases) {
+      const tab = await open("app", routeSheets + body, viewport);
+      try {
+        const measured = await tab.evaluate(() => {
+          const edge = document
+            .querySelector("section")
+            ?.getBoundingClientRect().right;
+          if (edge === undefined) throw new Error("No section");
+          const boxes = [...document.querySelectorAll(".mb-kpi")].map((tile) =>
+            tile.getBoundingClientRect(),
+          );
+          const tops = [...new Set(boxes.map((box) => Math.round(box.top)))];
+          const inRow = (top: number) =>
+            boxes.filter((box) => Math.round(box.top) === top);
+          return {
+            perRow: tops.map((top) => inRow(top).length),
+            ends: tops.map((top) =>
+              Math.round(
+                edge - Math.max(...inRow(top).map((box) => box.right)),
+              ),
+            ),
+          };
+        });
+        const what = `${page} at ${String(viewport)}`;
+        // KIT_SHOTS=<folder> keeps each layout, to look at.
+        const keep = process.env.KIT_SHOTS;
+        if (keep)
+          await tab.locator("section").screenshot({
+            path: join(keep, `four-${page}-${String(viewport)}.png`),
+          });
+        expect(measured.perRow, what).toEqual(perRow);
+        expect(measured.ends, what).toEqual(perRow.map(() => 0));
+      } finally {
+        await tab.close();
+      }
     }
   }, 60_000);
 });
