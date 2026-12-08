@@ -9,6 +9,7 @@ import {
   Loading,
   RefusalState,
 } from "../../shell/states";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { readable } from "../../shell/text";
 import { ExecutionTime } from "./execution";
 import { sourcesQuery, type Sources } from "./queries";
@@ -153,7 +154,10 @@ const tableCount = (source: Source) =>
 function SourceCard({ source }: { source: Source }) {
   const latestRun = source.recent_runs?.[0];
   return (
-    <article className="relative grid min-w-0 content-start gap-2 rounded-card border border-border px-4 py-3 hover:border-strong">
+    <LinkCard
+      as="article"
+      className="grid min-w-0 content-start gap-2 rounded-card border border-border px-4 py-3 hover:border-strong"
+    >
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <Database
           size={16}
@@ -167,7 +171,7 @@ function SourceCard({ source }: { source: Source }) {
           <Link
             to="/catalog/data-sources/$source"
             params={{ source: source.id }}
-            className="row-link after:absolute after:inset-0 after:rounded-card"
+            className={`row-link ${LINK_CARD_TARGET}`}
           >
             {source.label ?? readable(source.name)}
           </Link>
@@ -229,6 +233,6 @@ function SourceCard({ source }: { source: Source }) {
           </div>
         )}
       </dl>
-    </article>
+    </LinkCard>
   );
 }

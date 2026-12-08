@@ -10,6 +10,7 @@ import {
   RefusalState,
 } from "../../shell/states";
 import { readable } from "../../shell/text";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { ExecutionTime, executionStatus } from "./execution";
 import { syncsQuery, type Syncs } from "./queries";
 import { count, deliveryFailed, FailedPill, StatusPill } from "./status";
@@ -155,8 +156,9 @@ function SyncGroups({
 function SyncCard({ sync }: { sync: Sync }) {
   const latest = sync.history?.[0];
   return (
-    <article
-      className={`relative grid min-w-0 content-start gap-2 rounded-card border px-4 py-3 hover:border-strong ${
+    <LinkCard
+      as="article"
+      className={`grid min-w-0 content-start gap-2 rounded-card border px-4 py-3 hover:border-strong ${
         deliveryFailed(sync) ? "pipeline-attention" : "border-border"
       }`}
     >
@@ -169,7 +171,7 @@ function SyncCard({ sync }: { sync: Sync }) {
           <Link
             to="/catalog/reverse-etl/$sync"
             params={{ sync: sync.name }}
-            className="row-link"
+            className={`row-link ${LINK_CARD_TARGET}`}
           >
             {readable(sync.name)}
           </Link>
@@ -223,7 +225,7 @@ function SyncCard({ sync }: { sync: Sync }) {
           </dd>
         </div>
       </dl>
-    </article>
+    </LinkCard>
   );
 }
 

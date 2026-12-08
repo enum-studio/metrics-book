@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Breadcrumbs, catalogCrumb } from "../../shell/page";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { otherNames, title } from "./data";
 
@@ -68,15 +69,15 @@ export default function TermList() {
           <h2 className="mt-5 mb-1 font-semibold text-ink-muted">{letter}</h2>
           <dl className="divide-y divide-border">
             {terms.map((term) => (
-              <div
+              <LinkCard
                 key={term.id}
-                className="grid gap-x-6 gap-y-0.5 py-2.5 md:grid-cols-[15rem_minmax(0,1fr)]"
+                className="-mx-2 grid gap-x-6 gap-y-0.5 px-2 py-2.5 md:grid-cols-[15rem_minmax(0,1fr)]"
               >
                 <dt className="min-w-0">
                   <Link
                     to="/catalog/terms/$name"
                     params={{ name: term.id }}
-                    className="row-link font-medium"
+                    className={`row-link font-medium ${LINK_CARD_TARGET}`}
                   >
                     {title(term)}
                   </Link>
@@ -89,7 +90,7 @@ export default function TermList() {
                 <dd className="max-w-(--measure) text-ink-secondary">
                   {term.summary}
                 </dd>
-              </div>
+              </LinkCard>
             ))}
           </dl>
         </section>
