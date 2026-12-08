@@ -26,6 +26,9 @@
    label, value and change keep the row's offsets. */
 [data-kpi-tile][data-hero] [data-kpi-value] {
   font-size: clamp(var(--type-title), 15cqi, calc(var(--type-title) * 1.3));
+  /* Its glyphs rise past the title's leading: cut a long value at the side
+     with the ellipsis, never at the top or bottom. */
+  overflow: clip visible;
 }
 
 /* The point hovered on the trend. */

@@ -343,6 +343,8 @@ export default function Trend(props: BlockProps) {
             aria-pressed={view === value}
             aria-label={name}
             title={name}
+            // An icon choice is square at a phone's 44 px target.
+            className="max-sm:min-w-(--tap) pointer-coarse:min-w-(--tap)"
             onClick={() => {
               setView(value);
             }}
