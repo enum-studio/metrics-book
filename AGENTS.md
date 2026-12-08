@@ -291,6 +291,18 @@ warning sweep run at release (`MB_TEST_ROTATION=all`), and `--all --dry-run
 --json` lists them under `left_out_by_design`. Why it is split this way: [D8](docs/specs/2026-11-17-test-architecture.md#d8-prove-each-thing-where-it-can-change-martin-17-november-2026), [D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026)
 and [D11](docs/specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026).
 
+A full run replays a check whose inputs are byte-identical to a green run of
+it: a stopped or failed run's rerun does not repeat what passed. The key covers
+every file of the checkout, the command, the environment (`PATH` too), the
+tools and the date, so any change to any file reruns every check; nothing narrows it to an
+area, because the areas read each other. `--json` shows each check's `cache`
+(status, key, the run it came from) and `result_cache`; `--no-cache` runs and
+keeps nothing, and the light set, `--area`, scanners, `--only` names and
+releases never replay. A security test is replayed only if it passed with no
+skipped test on exactly these bytes. The store lives outside the checkout
+(`MB_CHECK_CACHE_DIR`); never edit it to get a pass, and deleting the folder
+is always safe. Design: [D14](docs/specs/2026-11-17-test-architecture.md#d14-a-full-run-replays-a-green-result-whose-inputs-are-byte-identical-8-december-2026).
+
 High never shrinks: every `*_security_test` file, the protected end-to-end
 groups and the scanners keep measuring all they measure. Medium and Low
 tests measure less instead, and every cut goes in `docs/build/test-cuts.md`

@@ -135,6 +135,17 @@ build.core_version_mismatch
 build.target_requires_env
 build.target_requires_postgres
 chain_argument_unknown
+check.cache_bypass
+check.cache_evidence
+check.cache_hit
+check.cache_miss
+check.cache_mode
+check.cache_off
+check.cache_release
+check.cache_requested
+check.cache_scanner
+check.cache_stage
+check.cache_unavailable
 check.cpu_ledger_invalid
 check.deadline
 check.duration_exceeded

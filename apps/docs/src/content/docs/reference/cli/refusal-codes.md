@@ -275,6 +275,17 @@ and add a line under Changes. Do not delete the row.
 | `check.node_modules_missing` | current |
 | `check.release_only` | current |
 | `check.run` | current |
+| `check.cache_hit` | current |
+| `check.cache_miss` | current |
+| `check.cache_bypass` | current |
+| `check.cache_unavailable` | current |
+| `check.cache_mode` | current |
+| `check.cache_release` | current |
+| `check.cache_off` | current |
+| `check.cache_stage` | current |
+| `check.cache_scanner` | current |
+| `check.cache_evidence` | current |
+| `check.cache_requested` | current |
 | `check.eval_token_cap` | current |
 | `check_required` | current |
 | `codeowners.coverage` | current |
@@ -924,6 +935,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-11-24: `alerts.no_expected_range` renamed to
   `alerts.expected_range_undeclared`. An outside alert needs a valid
   `metrics.<dataset.metric>.expected` entry in `semantic/metric_values.yml`.
+
+- 2026-12-08: `check.cache_hit`, `check.cache_miss`, `check.cache_bypass`,
+  `check.cache_unavailable`, `check.cache_mode`, `check.cache_release`,
+  `check.cache_off`, `check.cache_stage`, `check.cache_scanner`,
+  `check.cache_evidence` and `check.cache_requested` added. `mb check --all`
+  in the core replays a check whose inputs are byte-identical to a green run
+  and reports each check's `cache` with one of them; they are notes, not
+  refusals, and the exit code ignores them. `--no-cache` runs every check.
 
 - 2026-11-23: `check.unknown_name` added. `mb check --only` refuses unknown check names and suggests registered names.
 

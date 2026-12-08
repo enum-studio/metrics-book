@@ -175,6 +175,42 @@ open to tests and teardown, and every job it ran. A `prebuild` line has one
 group's image build. The 20 newest files are kept. The controller builds group
 images beside the workers, and a stack waits only for its own group's build.
 
+## Result cache
+
+`mb check --all` in the core keeps each clean pass in the user's cache folder
+(`~/Library/Caches/metrics-book/check-results` on macOS,
+`$XDG_CACHE_HOME` or `~/.cache` elsewhere; `MB_CHECK_CACHE_DIR` names another)
+and replays it on a later run whose inputs are byte-identical. The design and
+what the key holds are D14 in `docs/specs/2026-11-17-test-architecture.md`.
+
+- `--json` gives each check a `cache` object: `status` (`hit`, `miss` or
+  `bypass`), a `code`, the `key`, for a hit `from_run` and `original_duration_ms`,
+  for a miss `changed_inputs` (the components that differ from the check's last
+  green run: `files:<folder>`, `index`, `history`, `environment`, `tools`,
+  `date`, `checkout`, `check`, `images`) and `stored` after the run. A run's
+  `result_cache` holds the totals and the checks it did not store, with why.
+- `--dry-run --json` shows the same decision for each planned check.
+- Codes: `check.cache_hit`, `check.cache_miss`, `check.cache_bypass`,
+  `check.cache_unavailable` (the store cannot be used), and the reasons a check
+  runs: `check.cache_off` (`--no-cache`), `check.cache_release`
+  (`MB_TEST_ROTATION=all`), `check.cache_mode` (not a core `--all` run),
+  `check.cache_stage`, `check.cache_scanner`, `check.cache_evidence` and
+  `check.cache_requested` (named with `--only`).
+- A replayed check has `duration_ms: 0`, no CPU figures and its stored test
+  counts, so the ledger update commands below skip it (they read `cache`).
+- Deleting the folder is always safe. Entries older than three days are pruned
+  at the start of a run; the date is in the key, so none could be found again.
+- A repository inside the checkout, or an ignored path hidden by a `.gitignore`
+  Git does not track, turns the cache off for the run (`check.cache_unavailable`).
+  A check that writes an ignored file another check reads (`astro sync` and
+  `tsc`) runs whenever the reader runs. A stopped run stores what had passed.
+  The store folder must belong to you and not be writable by others; it is
+  trusted like the checkout, not signed (D14).
+- Ignored files (installed packages, build outputs, `.env`, `.metrics_book/state/`)
+  are not inputs. Packages are in the `tools` component. A check whose result
+  depends on another ignored file must not be cached; name it in
+  `bypass_reason` (`checks/result_cache.py`).
+
 ## Check duration ledger
 
 `check-cpu.json` beside the duration ledger maps check names to average busy
@@ -301,7 +337,8 @@ End lines show the sum of the known CPU values in seconds.
 On a quiet Mac, save `mb check --all --json` output to
 `.metrics_book/state/check-result.json`. Convert `checks[].name` and
 `duration_ms` to seconds with this command. It keeps entries for checks
-absent from this run, such as e2e, and for checks stopped at their deadline.
+absent from this run, such as e2e, and for checks stopped at their deadline
+or replayed from the result cache (run with `--no-cache` to measure).
 Review the diff before committing it.
 
 ```bash
@@ -312,7 +349,8 @@ ledger = Path("docs/build/check-durations.json")
 entries = json.loads(Path(".metrics_book/state/check-result.json").read_text())
 expected = json.loads(ledger.read_text())
 expected.update({c["name"]: c["duration_ms"] / 1000 for c in entries["checks"]
-                 if c.get("code") != "check.deadline"})
+                 if c.get("code") != "check.deadline"
+                 and c.get("cache", {}).get("status") != "hit"})
 ledger.write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
 PY
 ```
