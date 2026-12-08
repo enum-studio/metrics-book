@@ -387,6 +387,30 @@ def test_a_link_whose_after_covers_nothing_is_measured_by_its_own_box(
     assert codes_of(measured(browser, inline + card, 375, 812)) == ["kit.render.tap"]
 
 
+def test_an_after_that_takes_no_pointer_or_is_hidden_leaves_the_own_box(
+    browser: Browser,
+) -> None:
+    card = (
+        '<div style="position:relative;height:80px;border:1px solid">'
+        '<a href="#m" style="font-size:14px" class="s">Net sales</a></div>'
+    )
+    cover = "content:'';position:absolute;inset:0;"
+    for extra in ("pointer-events:none", "visibility:hidden"):
+        css = f"<style>.s::after{{{cover}{extra}}}</style>"
+        assert codes_of(measured(browser, css + card, 375, 812)) == ["kit.render.tap"]
+
+
+def test_a_decorative_after_on_a_small_button_still_reports_it(
+    browser: Browser,
+) -> None:
+    button = (
+        '<div style="position:relative;height:80px">'
+        '<button style="font-size:14px;padding:0" class="b">Go</button></div>'
+    )
+    css = "<style>.b::after{content:'';position:absolute;inset:0}</style>"
+    assert codes_of(measured(browser, css + button, 375, 812)) == ["kit.render.tap"]
+
+
 def test_a_select_is_measured_as_one_control_with_its_own_button(
     browser: Browser,
 ) -> None:

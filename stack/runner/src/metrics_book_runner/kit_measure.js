@@ -472,12 +472,17 @@
     element.localName === "a" && !element.matches("[role]:not([role='link'])");
   // A stretched link (a tappable card) takes its tap on an absolute ::after
   // that covers the card, so the ::after's own box is the target when it is
-  // larger. An ::after that covers less (an icon) leaves the link's own box.
+  // larger. An ::after that covers less (an icon) leaves the link's own box,
+  // and so does one that takes no pointer, is hidden, or sits on a control
+  // that is not a link: only a link's ::after is a tap target.
   const targetOf = (element) => {
     const rect = element.getBoundingClientRect();
     const after = getComputedStyle(element, "::after");
     if (
+      !element.matches("a[href], [role='link']") ||
       after.position !== "absolute" ||
+      after.pointerEvents === "none" ||
+      after.visibility !== "visible" ||
       after.content === "none" ||
       after.content === "normal"
     )
