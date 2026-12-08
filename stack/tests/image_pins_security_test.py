@@ -60,6 +60,11 @@ STAGE_CHOICES = {
         ("with", "without"),
         "api and jobs end in a stage with or without the Infisical CLI",
     ),
+    "REPORT_BROWSER": (
+        ("with", "without"),
+        "the runner copies the report browser, or two empty folders for the "
+        "emulated core of the documented lock proof",
+    ),
 }
 # Every tracked file that passes a STAGE_CHOICES argument to a build, and the
 # variable it passes when the value is computed rather than written out.
@@ -67,6 +72,7 @@ CHOICE_CALLERS = {
     # infisical = "with" if ... else "without"
     "apps/cli/src/metrics_book/dev/images.py": "infisical",
     "apps/cli/tests/dev/test_images.py": None,
+    "stack/tests/jobs_packages_security_test.py": None,
 }
 # Every name a `--from=` may use that is neither a stage nor a pinned image.
 NAMED_BUILD_CONTEXTS = {
