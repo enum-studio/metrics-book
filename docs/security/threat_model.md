@@ -841,10 +841,13 @@ file and grants no read or write operation.
   https) of entries each an HMAC under a key derived from `AUTH_SECRET` over
   the address's digest, an issue time and a nonce, naming no address; it is
   counted per device from any network instead. The api reads every value of
-  the cookie's name, the first four of at most 512 characters each, and
-  accepts a valid entry from any, so a sibling subdomain's cookie of the same
-  name sent first cannot hide the device; the renewed cookie carries only
-  well-formed, unexpired entries. Every plugin key in `rate_limit` is an HMAC
+  the cookie's name, of at most 512 characters and five entries each, with
+  no count of values as a bound, Node's 16 KiB default header limit (not
+  raised) bounding the work, and accepts a valid entry from any, so a
+  sibling subdomain's cookies of the same name sent first, however many,
+  cannot hide the device; the renewed cookie carries only well-formed,
+  unexpired entries, those of the value holding the address's valid entry
+  first. Every plugin key in `rate_limit` is an HMAC
   under another key derived from `AUTH_SECRET`, both by HKDF-SHA256 with
   their own labels, so backups hold no address, digest or network of it. A
   success without a known device clears the address's count, so a guesser on
@@ -852,7 +855,9 @@ file and grants no read or write operation.
   device's count. Residuals: rotating `AUTH_SECRET` resets every count and
   cookie; a browser that keeps no cookies, such as a private window, needs a
   new link for each sign-in while guessing goes on; a hostile sibling
-  subdomain can still evict the cookie by flooding the cookie jar; and
+  subdomain can still evict the cookie by flooding the cookie jar, and on an
+  address's first sign-in on a browser its entries sent first can push other
+  addresses' entries off the renewed cookie; and
   `audit_event` with Better Auth's per-client `rate_limit` rows can tie an IP
   address to an email address in a backup. A password person's
   facts are `emailVerifiedAtSignIn: true`, `domainVerified: false`,

@@ -114,13 +114,19 @@ an entry for another address, and one older than 30 days or more than five
 minutes ahead of the api's clock make no device known.
 
 A browser sends every cookie of the name it holds for the path, including
-one a site on a parent domain set, and may send that one first. The api
-reads every value of the name from the Cookie header, the first four, each
-of at most 512 characters (a longer one is skipped unread), and knows the
-device by a valid entry in any of them, so another cookie of the same name
-cannot hide it. The renewed cookie is built from well-formed, unexpired
-entries alone: a malformed, expired or over-long value is never signed again
-or carried forward. The cookie keeps `Path=/sign-in` rather than a
+ones a site on a parent domain, a host below the api or a Partitioned copy
+set, and may send any number of those first. The api reads every value of
+the name from the Cookie header, with no count of values as a bound, each
+of at most 512 characters (a longer one is skipped unread) and at most five
+entries of each, and knows the device by a valid entry in any of them, so
+other cookies of the same name cannot hide it. Node's limit on a request's
+headers, 16 KiB by default, which the api's server does not raise, bounds
+the work at a few hundred entries, one MAC each; the api adds no limit of
+its own on the Cookie header. The renewed cookie is built from well-formed,
+unexpired entries alone: a malformed, expired or over-long value is never
+signed again or carried forward. The value that holds the address's valid
+entry is the api's own, since no other site can sign one, so on renewal its
+other entries are kept first and other values' entries after them. The cookie keeps `Path=/sign-in` rather than a
 `__Host-` name, which would need `Path=/`. The set-password form
 is not on the cookie's path, so on a shared browser setting a password keeps
 only that address's entry; the others come back at their people's next
@@ -159,11 +165,14 @@ Residuals, accepted:
   While guessers hold the address, its person needs a new link for each
   sign-in there, and the guessing goes on.
 - A hostile or compromised sibling subdomain can set cookies for the parent
-  domain. It can no longer hide the device behind a cookie of the same name,
-  but it can evict the api's cookie by flooding the browser's cookie jar, or
-  push other addresses' entries off a shared browser's cookie with
-  well-formed entries of its own, which name no address and so cannot be
-  told apart. The person then asks for a new link, as on a new device.
+  domain. Cookies of the same name, however many, cannot hide the device,
+  but the sibling can evict the api's cookie by flooding the browser's
+  cookie jar, or fill the header past Node's limit so the browser's
+  requests are refused. On an address's first sign-in on a browser, when no
+  value holds its valid entry and the api's own value cannot be told apart,
+  well-formed entries of the sibling's sent first can push other addresses'
+  entries off a shared browser's cookie: they name no address and so cannot
+  be told apart. The person then asks for a new link, as on a new device.
 - A backup holds `audit_event`, which names the address of each sign-in and
   refusal, and Better Auth's per-client `rate_limit` rows, which name a
   client address for up to a day. Their times can tie an IP address to an
