@@ -25,6 +25,7 @@ from metrics_book.checks.runner import (
     TestCounts,
     completed_checks,
     format_result,
+    is_replayed,
 )
 from metrics_book.checks.services import process_alive
 from metrics_book.output import codes
@@ -427,7 +428,8 @@ def result_entry(result: CheckResult, check: Check) -> dict[str, object]:
             if key not in {"completed_at", "exit_code"}
             and (key != "findings" or value)
             and (
-                key not in {"partial_dataflow", "partial_parsing", "test_counts"}
+                key
+                not in {"partial_dataflow", "partial_parsing", "test_counts", "cache"}
                 or value is not None
             )
         },
@@ -492,7 +494,7 @@ def summary_table(
     rows = [
         (
             each.name,
-            "pass" if each.passed else "FAIL",
+            ("cached" if is_replayed(each) else "pass") if each.passed else "FAIL",
             *(
                 (
                     f"{each.test_counts.passed:,}",
@@ -519,10 +521,12 @@ def summary_table(
         return "  ".join(cells).rstrip()
 
     failed = sum(not each.passed for each in results)
+    cached = sum(map(is_replayed, results))
     status = ", ".join(
         part
         for part in (
             f"{len(results) - failed} passed",
+            f"{cached} cached" if cached else "",
             f"{failed} failed" if failed else "",
             f"{len(missing)} not run" if missing else "",
         )

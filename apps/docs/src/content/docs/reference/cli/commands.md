@@ -1731,6 +1731,7 @@ mb check [OPTIONS]
 - `--area`: Run every test of each changed area instead of the light set. A project always does. Default: `false`.
 - `--no-docker`: Leave Docker tests out of the core light set. Default: `false`.
 - `--dry-run`: Print the checks and tests it would run; run nothing. Default: `false`.
+- `--no-cache`: Run every check, and keep no result for a later run. Default: `false`.
 - `--e2e`: Also run the end-to-end test: mb dev up on examples/ecommerce, on duckdb and on postgres. Needs Docker and the core's checkout. Default: `false`.
 - `--protected-base VALUE`: Protected sync review base; defaults to origin's default branch.
 - `--jobs VALUE`: Budget of slots; defaults to one per usable CPU (affinity and cgroup limits, capped by the Docker engine's CPUs), fewer when memory cannot hold them. A heavier check runs alone; --jobs 1 runs serially.
