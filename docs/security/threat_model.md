@@ -2537,9 +2537,10 @@ anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
 other file the runner serves (the served file, the template and the image's
 baked file), refuse any value holding `${` with
 `data_source_environment_reference`, naming the field and never the value.
-`mb check`'s own staging (`stage()` and `dialect.py`) writes only fixed paths
-and stand-in constants. So no value the core writes there can name another
-variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
+`mb check`'s own staging (`stage()` and `dialect.py`) writes stand-in
+constants and database paths the core picks, which may lie under the checkout;
+that container has no network and holds no secret. So no value the runner
+writes there can name another variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
 reads anfra's environment, `PGPASSWORD` included; only the worker uid can
 write there, under `refuse_unsafe_serving_directory`. Nothing here proves that
 anfra leaves a bare `$NAME` alone: the probe proves only `${NAME}`.
