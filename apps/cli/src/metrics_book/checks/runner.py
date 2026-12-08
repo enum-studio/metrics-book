@@ -358,6 +358,9 @@ class CheckResult:
     # A test check's counts from its junit report; None for other checks and
     # when the suite wrote no report, such as a crash before it started.
     test_counts: TestCounts | None = None
+    # What the result cache did for this check: its status, code and key, and for
+    # a replayed result the run it came from (checks/result_cache.py).
+    cache: dict[str, object] | None = None
 
 
 class _CPUProcess(subprocess.Popen[str]):
@@ -1398,6 +1401,11 @@ def _collect_check(
     )
 
 
+def is_replayed(result: CheckResult) -> bool:
+    """Whether the result came from the cache of an earlier green run."""
+    return result.cache is not None and result.cache.get("status") == "hit"
+
+
 def format_result(result: CheckResult, *, prefix: bool = False) -> str:
     """One line with pass or fail and the duration.
 
@@ -1408,6 +1416,8 @@ def format_result(result: CheckResult, *, prefix: bool = False) -> str:
         f"{'' if prefix else result.name + '  '}{result.area}  "
         f"{result.duration_ms / 1000:.1f}s"
     )
+    if result.cache is not None and is_replayed(result):
+        line += f"  cached from run {result.cache.get('from_run')}"
     if result.test_counts is not None:
         line += f"  tests: {result.test_counts.describe()}"
     partial_count = result.partial_dataflow
