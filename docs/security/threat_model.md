@@ -725,7 +725,13 @@ file and grants no read or write operation.
   every name, value and link to one rule before writing it (no `<`, `>`, braces,
   `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
   from a short list, `var()` only of another `--mb-` token), and a kit it
-  refuses fails that block alone. After the look it writes the kit block, the
+  refuses fails that block alone. A project's own font file reaches the
+  frame as one `@font-face` whose family is a quoted checked family name,
+  whose address is a checked file name under the root-relative
+  `/brand/fonts/` (no host, query, traversal or encoded form), and whose
+  weight and style are a hundred step and `normal` or `italic`; at most 16.
+  The `/report-frame` policy's `font-src` already names that folder at
+  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,

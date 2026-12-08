@@ -380,7 +380,9 @@ hash, as the reports do today. `mb fmt` writes that `<link>` between
 `<!-- font -->` and `<!-- font end -->` markers, the same way it writes the
 palette block, in the project's typeface (Inter for a template). The block
 defines `--mb-font`; a report sets its body in `var(--mb-font)` and its charts
-read the property, and names no typeface of its own. The list is short on purpose: each typeface is checked at the
+read the property, and names no typeface of its own. A project's own font files
+reach a report through the same block, an `@font-face` for each at
+`/brand/fonts/<file>`. The list is short on purpose: each typeface is checked at the
 type scale, and in tables with tabular figures.
 
 | Name | Why it is on the list |

@@ -89,9 +89,9 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   only files and numbers: the icons, the logo and mark in each mode, the
   social image and a swatch sheet of every role by group, with a ratio and
   a pass or fail mark only where a rule holds it (text 4.5:1, graphics 3:1). Every render loads a project's own font
-  files from `/brand/fonts/`, by GET and as a font only; a report's font
-  block still draws an own face in the `font` pin until it names that
-  address.
+  files from `/brand/fonts/`, by GET and as a font only. A report's font
+  block and a custom block's frame name each own file there as an
+  `@font-face` at its root-relative address.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
@@ -216,11 +216,14 @@ it opens in.
 
 ## Two decisions in step 2
 
-**A report draws a project's own font files in the `font` pin.** A report is
-written before it is deployed, so it cannot name the api's `/brand/fonts/`
-address yet. Until a report can, each role whose face is the project's own
-files falls back to `brand.font` there, and `mb check` warns
-`brand.font_report_fallback`. The SPA draws the own files as before.
+**A report draws a project's own font files from `/brand/fonts/`.** Step 2
+drew them in the `font` pin, since a report is written before it is
+deployed. Step 6 names each file as an `@font-face` at the root-relative
+`/brand/fonts/<file>`, in a report's font block and a custom block's frame
+alike, so `brand.font_report_fallback` is gone. In a person's browser the
+address resolves at `PUBLIC_BASE_URL`, which the report frame policies name
+in `font-src`. A font block written before is a warning,
+`brand.font_block_faces`.
 
 **The look block is written only from a look that passes its rules.** The
 block sits inside the report's `<style>`, from settings anyone with a commit

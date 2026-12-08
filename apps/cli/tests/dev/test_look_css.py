@@ -130,9 +130,18 @@ def test_brand_json_gives_the_custom_block_frame_the_report_values(
     assert light["--mb-type-ui"] == "13px"
     assert light["--mb-surface"] != dark["--mb-surface"]
     assert light["--mb-shadow-card"] != dark["--mb-shadow-card"]
-    # The project's own face is drawn in the `font` pin, as in reports.
-    inter = '"Inter Variable", system-ui, sans-serif'
-    assert light["--mb-font-text"] == light["--mb-font"] == inter
+    # The project's own face reaches the frame by role, with its file as an
+    # @font-face at the api's /brand/fonts/, as a report's font block loads it.
+    assert light["--mb-font"] == '"Inter Variable", system-ui, sans-serif'
+    assert light["--mb-font-text"].startswith('"Acme Sans", ')
+    assert kit["faces"] == [
+        {
+            "family": '"Acme Sans"',
+            "src": "/brand/fonts/acme-sans-400.woff2",
+            "weight": "400",
+            "style": "normal",
+        }
+    ]
     assert light["--mb-font-display"].startswith('"Public Sans Variable"')
     assert [link["integrity"] for link in kit["fonts"]] == [
         PINS["inter"].integrity,

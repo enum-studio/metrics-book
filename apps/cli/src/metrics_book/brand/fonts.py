@@ -3,13 +3,27 @@ report between `<!-- font -->` and `<!-- font end -->` (docs/design/brand.md).
 
 A report is one file that anfra serves, so it loads its font from a pinned jsdelivr
 fontsource URL, and the integrity hash makes the browser refuse a file that is not
-the one pinned. The hashes are those of `index.css` at the pinned version."""
+the one pinned. The hashes are those of `index.css` at the pinned version. A project's
+own font files are named at the api's root-relative `/brand/fonts/` address: a report
+and a custom block are drawn in a frame of the api's origin, whose content policy
+lets fonts load from there."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 START = "<!-- font -->"
 END = "<!-- font end -->"
+
+
+@dataclass(frozen=True)
+class Face:
+    """One of the project's own font files as an @font-face: the quoted family, the
+    file's address under /brand/fonts/, its weight and its style."""
+
+    family: str
+    src: str
+    weight: str
+    style: str
 
 
 @dataclass(frozen=True)
@@ -82,15 +96,32 @@ def text_family(font: str) -> str:
     return f'"{PINS[font].family}", system-ui, sans-serif'
 
 
-def block(fonts: str | Sequence[str], indent: str = "    ") -> list[str]:
-    """The lines of the font block: a stylesheet for each typeface the look names,
-    the flat `font` first, and the one CSS property, `--mb-font`, a report sets its
-    text in, which is that first face. The look block names the rest by role."""
+def font_face(face: Face, indent: str = "") -> list[str]:
+    """One own file's @font-face rule, set out as prettier sets out CSS."""
+    return [
+        f"{indent}@font-face {{",
+        f"{indent}  font-family: {face.family};",
+        f'{indent}  src: url("{face.src}");',
+        f"{indent}  font-weight: {face.weight};",
+        f"{indent}  font-style: {face.style};",
+        f"{indent}  font-display: swap;",
+        f"{indent}}}",
+    ]
+
+
+def block(
+    fonts: str | Sequence[str], indent: str = "    ", own: Sequence[Face] = ()
+) -> list[str]:
+    """The lines of the font block: a stylesheet for each pinned typeface the look
+    names, the flat `font` first, an @font-face for each of the project's own font
+    files, and the one CSS property, `--mb-font`, a report sets its text in, which is
+    that first pinned face. The look block names every face by role."""
     faces = [fonts] if isinstance(fonts, str) else list(fonts)
     lines = [
         START,
         *(line for font in faces for line in _link(font)),
         "<style>",
+        *(line for face in own for line in font_face(face, "  ")),
         "  :root {",
         f"    --mb-font: {text_family(faces[0])};",
         "  }",
@@ -100,9 +131,12 @@ def block(fonts: str | Sequence[str], indent: str = "    ") -> list[str]:
     return [indent + line for line in lines]
 
 
-def stamp(text: str, fonts: str | Sequence[str]) -> str | None:
-    """text with its font block replaced by the one for fonts, or None when the
-    report has no markers: a report takes the block where it marks the place."""
+def stamp(
+    text: str, fonts: str | Sequence[str], own: Sequence[Face] = ()
+) -> str | None:
+    """text with its font block replaced by the one for fonts and own files, or None
+    when the report has no markers: a report takes the block where it marks the
+    place."""
     lines = text.splitlines()
     starts = [n for n, line in enumerate(lines) if line.strip() == START]
     ends = [n for n, line in enumerate(lines) if line.strip() == END]
@@ -110,5 +144,5 @@ def stamp(text: str, fonts: str | Sequence[str]) -> str | None:
         return None
     opening = lines[starts[0]]
     indent = opening[: len(opening) - len(opening.lstrip())]
-    lines[starts[0] : ends[0] + 1] = block(fonts, indent)
+    lines[starts[0] : ends[0] + 1] = block(fonts, indent, own)
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

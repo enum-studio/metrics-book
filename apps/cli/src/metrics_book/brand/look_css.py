@@ -2,12 +2,12 @@
 
 import fnmatch
 from collections.abc import Mapping
-from pathlib import PurePosixPath
 
 from metrics_book.brand import BrandError, Settings
 from metrics_book.brand import material as glass
 from metrics_book.brand import tokens as kit
-from metrics_book.brand.look import FILE_NAME, check_look, modes_of, with_defaults
+from metrics_book.brand.fonts import font_face
+from metrics_book.brand.look import check_look, modes_of, with_defaults
 from metrics_book.brand.media import position_of
 from metrics_book.palettes import Palette
 
@@ -42,7 +42,6 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette)
     look = with_defaults(settings)
     radius = settings.get("radius")
     own_radii = set(radius) if isinstance(radius, dict) else set()
-    fonts = look["fonts"]
     by_mode = kit.tokens(settings)
     resolved = by_mode[modes_of(settings)[0]]
     # The app's own names keep the light values they always had; its CSS switches
@@ -117,26 +116,6 @@ def stylesheet(settings: Settings, files: Mapping[str, bytes], palette: Palette)
             "  }",
             "}",
         ]
-    for role in ("text", "display"):
-        entry = fonts[role]
-        if not isinstance(entry, dict):
-            continue
-        name = kit.family(entry).split(",", 1)[0]
-        for path in font_files({"fonts": {"text": entry}}, files):
-            found = FILE_NAME.fullmatch(PurePosixPath(path).name)
-            if found is None:
-                raise ValueError("checked font has an invalid name")
-            weight = {"regular": "400", "bold": "700"}.get(
-                found["weight"], found["weight"]
-            )
-            style = "italic" if found["italic"] else "normal"
-            lines += [
-                "@font-face {",
-                f"  font-family: {name};",
-                f'  src: url("/brand/{path}");',
-                f"  font-weight: {weight};",
-                f"  font-style: {style};",
-                "  font-display: swap;",
-                "}",
-            ]
+    for face in kit.own_fonts(settings, files):
+        lines += font_face(face)
     return "\n".join(lines) + "\n"

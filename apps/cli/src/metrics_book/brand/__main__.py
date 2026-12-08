@@ -22,9 +22,6 @@ from metrics_book.brand.edit import drawn, load
 from metrics_book.brand.icons import icon_warnings
 from metrics_book.brand.material import warnings as material_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
-from metrics_book.brand.tokens import own_faces
-from metrics_book.output import codes
-from metrics_book.output.refusal import Refusal
 from metrics_book.output.result import sentence
 from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve_project
 from metrics_book.project import ProjectError
@@ -68,22 +65,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         for finding in material_warnings(brand.settings, brand.colours):
             refusal = finding.refusal
             where = {"file": palette, "line": 0, "what": finding.what}
-            print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
-        if roles := own_faces(brand.settings):
-            # A report cannot load the project's own font files yet (design kit,
-            # K2), so these roles fall back to the `font` pin there.
-            refusal = Refusal(
-                codes.BRAND_FONT_REPORT_FALLBACK,
-                "brand.fonts",
-                ", ".join(roles),
-                "reports and custom blocks draw every face from a pinned font",
-                "set brand.font to the pinned face nearest your own",
-            )
-            what = (
-                f"reports draw {', '.join(roles)} in the `font` pin, "
-                "not the project's own font files"
-            )
-            where = {"file": "stack.yml", "line": 0, "what": what}
             print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
     return 1 if failed else 0
 

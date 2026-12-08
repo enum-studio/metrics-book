@@ -8,12 +8,16 @@ measure, the pill, the circle and the pane's corner and shadow come from
 same numbers. The line heights, states, focus and motion are the kit's own, here.
 """
 
+import fnmatch
 from collections.abc import Mapping
+from dataclasses import asdict
+from pathlib import PurePosixPath
 
 from metrics_book.brand import DEFAULTS, BrandError, Settings
-from metrics_book.brand.fonts import PINS, link, text_family
+from metrics_book.brand.fonts import PINS, Face, link, text_family
 from metrics_book.brand.look import (
     FAMILY_NAME,
+    FILE_NAME,
     PILL,
     fallback_of,
     family_name,
@@ -139,11 +143,10 @@ def text_font(settings: Settings) -> object:
     return settings.get("font", DEFAULTS["font"])
 
 
-def faces(settings: Settings, *, report: bool = False) -> dict[str, object]:
-    """The face of each role: a pinned name or a project's own font entry. In a
-    report, a face from the project's own files is the flat `font` pin instead, which
-    the font block loads: a report, written before it is deployed, cannot name the
-    api's /brand/fonts/ address yet (K2)."""
+def faces(settings: Settings) -> dict[str, object]:
+    """The face of each role: a pinned name or a project's own font entry. A report
+    and a custom block draw an own face too: their font block loads its files from
+    the api's /brand/fonts/ (K2)."""
     fonts = with_defaults(settings)["fonts"]
     text = text_font(settings)
     display = text if fonts["display"] == "text" else fonts["display"]
@@ -151,27 +154,41 @@ def faces(settings: Settings, *, report: bool = False) -> dict[str, object]:
         str(fonts["numbers"]), fonts["numbers"]
     )
     labels = display if fonts["labels"]["font"] == "display" else text
-    chosen = {"text": text, "display": display, "numbers": numbers, "labels": labels}
-    if report:
-        fallback = settings.get("font", DEFAULTS["font"])
-        chosen = {
-            role: face if isinstance(face, str) else fallback
-            for role, face in chosen.items()
-        }
-    return chosen
-
-
-def own_faces(settings: Settings) -> list[str]:
-    """The roles whose face is the project's own files, which reports draw in the
-    `font` pin instead."""
-    return [role for role, face in faces(settings).items() if not isinstance(face, str)]
+    return {"text": text, "display": display, "numbers": numbers, "labels": labels}
 
 
 def pinned_faces(settings: Settings) -> list[str]:
     """Every pinned face a report needs, the flat `font` first, once each."""
     names = [str(settings.get("font", DEFAULTS["font"]))]
-    names += [face for face in faces(settings, report=True).values() if face in PINS]
+    names += [face for face in faces(settings).values() if isinstance(face, str)]
     return [name for name in dict.fromkeys(names) if name in PINS]
+
+
+def own_fonts(settings: Settings, files: Mapping[str, bytes]) -> list[Face]:
+    """Each file of the project's own faces as an @font-face, its address under the
+    api's /brand/fonts/: what look.css, a report's font block and a custom block's
+    frame load. files are the brand's files by path under brand/; a file the look's
+    rules refuse by its name is left out, as those rules refuse the brand."""
+    look = with_defaults(settings)
+    found: list[Face] = []
+    for role in ("text", "display"):
+        entry = look["fonts"][role]
+        if not isinstance(entry, dict):
+            continue
+        pattern = str(entry["files"]).removeprefix("brand/")
+        name = family(entry).split(",", 1)[0]
+        for path in sorted(files):
+            parts = FILE_NAME.fullmatch(PurePosixPath(path).name)
+            if parts is None or not fnmatch.fnmatchcase(path, pattern):
+                continue
+            weight = {"regular": "400", "bold": "700"}.get(
+                parts["weight"], parts["weight"]
+            )
+            style = "italic" if parts["italic"] else "normal"
+            face = Face(name, f"/brand/{path}", weight, style)
+            if face not in found:
+                found.append(face)
+    return found
 
 
 def radius_css(value: object) -> str:
@@ -216,7 +233,7 @@ def _tooltip_style(components: object) -> object:
     return "raised" if entry is None else entry
 
 
-def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, str]]:
+def tokens(settings: Settings) -> dict[str, dict[str, str]]:
     """Every look token by mode, `--mb-` left off: `light` and `dark` hold the same
     names, and differ only in the shadows."""
     look = with_defaults(settings)
@@ -255,10 +272,7 @@ def tokens(settings: Settings, *, report: bool = False) -> dict[str, dict[str, s
     shared = {
         **{f"type-{size}": value for size, value in TYPE.items()},
         **{f"leading-{size}": value for size, value in LEADING.items()},
-        **{
-            f"font-{role}": family(face)
-            for role, face in faces(settings, report=report).items()
-        },
+        **{f"font-{role}": family(face) for role, face in faces(settings).items()},
         "label-case": CASES[case],
         "label-tracking": f"{tracking:g}em",
         **{f"space-{step}": value for step, value in SPACE.items()},
@@ -321,14 +335,12 @@ def declaration(indent: str, name: str, value: str) -> list[str]:
     return [*lines, f"{inner}{current};"]
 
 
-def rules(
-    settings: Settings, modes: tuple[str, ...], indent: str, *, report: bool = False
-) -> list[str]:
+def rules(settings: Settings, modes: tuple[str, ...], indent: str) -> list[str]:
     """The look as CSS rules: every token on :root in the first mode offered, the
     shadows again under `.dark` when dark is offered beside light, and motion still
     under reduced motion. The same selectors as the palette's block (palettes.render).
     palettes.render.look_shaped reads exactly these shapes back."""
-    by_mode = tokens(settings, report=report)
+    by_mode = tokens(settings)
     first = by_mode[modes[0]]
     lines = [f"{indent}:root {{"]
     for name, value in first.items():
@@ -356,7 +368,7 @@ def block(name: str, settings: Settings, modes: tuple[str, ...]) -> str:
     return "\n".join(
         [
             f"{BLOCK_INDENT}{LOOK_START}{name}: {note} */",
-            *rules(settings, modes, BLOCK_INDENT, report=True),
+            *rules(settings, modes, BLOCK_INDENT),
             f"{BLOCK_INDENT}{LOOK_END}",
         ]
     )
@@ -378,13 +390,15 @@ def everything(
 
 
 def frame(
-    settings: Settings, palette: Mapping[str, Mapping[str, str]]
+    settings: Settings,
+    palette: Mapping[str, Mapping[str, str]],
+    files: Mapping[str, bytes],
 ) -> dict[str, object]:
-    """What a custom block's frame gets, as brand.json's `kit`: the values and pinned
-    faces of a report's palette, look and font blocks, `--mb-font` included, in each
-    mode the project offers, and each font stylesheet with its integrity hash. A face
-    from the project's own files is the `font` pin, as in reports."""
-    looks = tokens(settings, report=True)
+    """What a custom block's frame gets, as brand.json's `kit`: the values and faces
+    of a report's palette, look and font blocks, `--mb-font` included, in each mode
+    the project offers, each font stylesheet with its integrity hash, and each of the
+    project's own font files as an @font-face, as a report's font block loads it."""
+    looks = tokens(settings)
     font = text_family(str(settings.get("font", DEFAULTS["font"])))
     return {
         "tokens": {
@@ -401,4 +415,5 @@ def frame(
             for mode in palette
         },
         "fonts": [link(name) for name in pinned_faces(settings)],
+        "faces": [asdict(face) for face in own_fonts(settings, files)],
     }

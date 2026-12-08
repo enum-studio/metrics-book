@@ -206,7 +206,7 @@ def test_look_css_carries_the_glass_and_no_report_or_frame_does() -> None:
 
     css = stylesheet(settings, {}, palette)
     block = kit.block("harbor", settings, ("light", "dark"))
-    frame = kit.frame(settings, palette)
+    frame = kit.frame(settings, palette, {})
 
     assert re.search(r"^  --mb-material-ground: light-dark\(", css, re.M)
     assert "--mb-material-blur: blur(20px) saturate(1.6);" in css

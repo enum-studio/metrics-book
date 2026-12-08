@@ -159,8 +159,11 @@ A state is the content's colour laid over its ground at that strength:
 ```
 
 `--mb-font` is still the face of `brand.font`, which the font block loads.
-In a report, a face from the project's own font files is drawn in that pin
-instead, and `mb check` warns `brand.font_report_fallback`.
+The font block also loads the project's own font files, each as an
+`@font-face` at `/brand/fonts/<file>`, so `--mb-font-text` and the other
+roles draw an own face in a report and a custom block as in the app. A font
+block written before that is a warning, `brand.font_block_faces`, until
+`mb fmt`.
 
 Not yours to write: the core's own names (`--bg`, `--raised`, `--ink-2`,
 `--accent-hover`, `--type-hero`). The core's `--raised` is not the palette's

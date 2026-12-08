@@ -116,7 +116,7 @@ def stage_brand(root: Path) -> Path:
         "default_mode": default_mode,
         "font_files": [name.removeprefix("fonts/") for name in fonts],
         # The values and pinned faces the SPA writes into a custom block's frame.
-        "kit": frame(brand.settings, brand.colours),
+        "kit": frame(brand.settings, brand.colours, brand.files),
         "paths": paths,
         # paths.logo names the core's logo when the project has none; the api's
         # sign-in corner draws a logo only when it is the
