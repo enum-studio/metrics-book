@@ -48,6 +48,7 @@ from metrics_book.checks.registry import (
 from metrics_book.checks.registry import Outcome as Outcome
 from metrics_book.checks.tools import ToolUnavailableError, config_snapshot, resolve
 from metrics_book.checks.verdict import failure_reason
+from metrics_book.dbt_packages import package_git_environment
 from metrics_book.dev.test_resources import cleanup_resources
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
@@ -59,6 +60,20 @@ _environment: ContextVar[Mapping[str, str] | None] = ContextVar(
     "check_environment", default=None
 )
 _deadline_at: ContextVar[float | None] = ContextVar("check_deadline_at", default=None)
+
+
+def child_environment() -> dict[str, str]:
+    """The environment of every process mb check starts, without Git's repository.
+
+    A Git hook runs mb check with GIT_INDEX_FILE, and on some paths GIT_DIR and
+    GIT_WORK_TREE, naming the commit being made. A test's own git, or dbt deps
+    cloning a package, would write into that index. mb check reads the staged
+    files itself before any check starts, and a check finds its repository from
+    its folder.
+    """
+    return package_git_environment()
+
+
 # A stopped check gets TERM, then KILL after this many seconds, so a test suite
 # can write its report first. A stop then skips the waits for late Docker
 # creation and a failed check's cleanup, so its result lands within a
@@ -472,7 +487,7 @@ def _subprocess_runner(
             container = _container_prefix(cwd) + uuid4().hex
             command[2:2] = ["--name", container]
     groups = _process_groups.get() or _ProcessGroups()
-    environment = {**os.environ, **(_environment.get() or {})}
+    environment = {**child_environment(), **(_environment.get() or {})}
     sampler = container_cpu.current.get()
     check_run = environment.get("MB_CHECK_DOCKER_RUN_ID")
     if container and sampler is not None and check_run is not None:
