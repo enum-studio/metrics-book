@@ -36,11 +36,24 @@ for a report's filters and drill-downs.
    wrong, change it with `mb brand` and show the person (`mb help brand`).
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
-7. Run `mb kit check --json` and fix every warning: each names the file,
-   the line, the selector and the token to use instead. Then run
-   `mb check` and fix every finding, warnings included.
-8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light and
-   in dark, before you call it done. Show the person the PNGs.
+7. Prove it in three layers, in this order, and say which ran:
+   - **Files.** Run `mb kit check --json` and fix every warning: each names
+     the file, the line, the selector and the token to use instead. Then run
+     `mb check` and fix every finding, warnings included.
+   - **The render.** With the dev stack up (`mb dev up --json`), run
+     `mb kit preview <page or report> --json`. It shoots 1920, 1280, 768 and
+     375 pixels wide in each mode and refuses what it measures: contrast,
+     text under 11 px, text that cannot grow to 200%, a chart with no label,
+     a page that scrolls sideways, cut text, a target under 44 px at 375,
+     more than eight series and console errors. Each finding has an
+     `owner`: fix every `project` finding with its suggestion and run it
+     again until it exits 0. `core` findings (severity info) are the app
+     shell's to fix and never change the exit code; report them to the
+     person instead.
+   - **Eyes.** Read every PNG it lists before you call it done, and show
+     them to the person: one primary action, the KPI row first, nothing
+     scrolling sideways, numbers aligned, dark as readable as light.
+   If you could not run a layer, such as the render without Docker, say so.
 
 ## A report built from the kit
 

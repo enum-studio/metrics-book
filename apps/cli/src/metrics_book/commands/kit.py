@@ -7,17 +7,21 @@ properties it may set (`mb help kit`). It reads files and writes nothing.
 `mb kit components` lists the components (K9) with the project's variants.
 """
 
+from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
 from metrics_book.checks.findings import render_finding
 from metrics_book.commands import JsonOption, project_unusable
+from metrics_book.kit import render
 from metrics_book.kit.block import version
 from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
 from metrics_book.kit.files import files_of
 from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project
 
@@ -104,3 +108,160 @@ def components(json_output: JsonOption = False) -> None:
             for each in found
         ),
     )
+
+
+class Size(StrEnum):
+    """The four sizes of the kit render (metrics_book.kit.render.SIZES)."""
+
+    WIDE = "1920x1080"
+    DESKTOP = "1280x800"
+    TABLET = "768x1024"
+    PHONE = "375x812"
+
+
+@app.command("preview")
+@refusing(
+    "kit preview",
+    (
+        *render.CODES,
+        codes.KIT_PREVIEW_NO_STACK,
+        codes.KIT_PREVIEW_TARGET,
+        codes.KIT_PREVIEW_FAILED,
+        codes.KIT_PREVIEW_PENDING,
+        codes.KIT_PREVIEW_SYMLINK,
+        codes.PROJECT_UNUSABLE,
+        codes.DEV_REFUSED,
+        codes.DEV_CHAIN_RUNNING,
+        codes.DEV_REMOTE_TARGET,
+        codes.DEV_REQUEST_ID_INVALID,
+        codes.DEV_RUN_FAILED,
+        codes.DEV_RUN_PENDING,
+        codes.DEV_RUN_STATUS_INVALID,
+        codes.FILESYSTEM,
+    ),
+)
+def preview_command(
+    target: Annotated[
+        str,
+        typer.Argument(
+            help="A page path, such as management/overview, or a report path "
+            "as `mb help reports` names it."
+        ),
+    ],
+    size: Annotated[
+        list[Size] | None,
+        typer.Option(
+            "--size",
+            help="One of the four sizes; repeat for more. Every size by default.",
+        ),
+    ] = None,
+    timeout: Annotated[
+        int,
+        typer.Option(
+            "--timeout",
+            min=1,
+            help="Seconds to wait for the chain, then again for the shots. By "
+            "default the job's own budget, its wait for the api and a minute.",
+        ),
+    ] = render.WAIT_SECONDS,
+    request: Annotated[
+        str | None,
+        typer.Option(
+            "--request",
+            help="Wait for an earlier run instead of asking again: the request "
+            "id a kit.preview.pending refusal names.",
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Shoot a page or report on the local dev stack and measure it (K6 layer 2).
+
+    Starts nothing: without a running stack it refuses kit.preview.no_stack
+    with `mb dev up --json`. It runs the build chain as `mb dev run chain
+    --wait` does, then the kit_preview job, which shoots 1920x1080, 1280x800,
+    768x1024 and 375x812 in each mode brand.modes offers, as the stored
+    previews' account and role. It writes PNGs and measurements.json under
+    .metrics_book/state/kit-preview/<kind>-<target>/ and nothing else.
+
+    Each finding has an `owner`. `project` findings are what the project's
+    files draw (a report, a custom block, a page's own text) and refuse
+    (exit 1); `core` findings are the app shell's own controls and charts,
+    listed with severity info for the core to fix, and leave the exit code
+    alone. A run still going when the wait ends refuses kit.preview.pending
+    with `--request <id>` to wait for that same run.
+
+    The render checks, each with the size, mode and CSS selector in `field`,
+    the measured `value` and a `suggestion`:
+    kit.render.contrast (under 4.5:1, or 3:1 for large text, named by role),
+    .min_size (under 11 px, or 12 px in a paragraph), .zoom (overflow or cut
+    text at 1280 with the type and leading tokens doubled), .chart_label (no
+    accessible name, or no visible summary or table), .overflow (wider than
+    the window), .clipped (text cut without an ellipsis), .tap (a control
+    under 44 px at 375), .series (more than eight) and .error (a console
+    error or refused request, redacted). --json lists every PNG with its
+    size and mode, and every measurement. Read the PNGs before saying the
+    work looks right.
+
+    Example: mb kit preview management/overview --json
+    """
+    from metrics_book.commands.dev import executor, stack_refused, workspace_here
+    from metrics_book.dev import DevError
+    from metrics_book.kit.preview import core_findings, preview, refusals
+
+    workspace = workspace_here()
+    try:
+        document = preview(
+            workspace,
+            executor,
+            target,
+            [each.value for each in size or ()],
+            timeout=timeout,
+            request=request,
+        )
+    except DevError as error:
+        raise stack_refused(error) from error
+    found = refusals(document)
+    core = core_findings(document)
+    project_count = max(_count(document.get("project_count"), len(found)), len(found))
+    core_count = _count(document.get("core_count"), len(core))
+    note = (
+        f"{core_count} findings are the core's to fix, not this project's: "
+        "listed with owner core and severity info."
+        if core_count
+        else ""
+    )
+    if found:
+        raise RefusalError(
+            found,
+            f"{project_count} render findings on {target}"
+            + (f"; {note}" if note else ""),
+            details=document,
+        )
+    pngs = document["pngs"]
+    paths = [
+        str(png["path"])
+        for png in (pngs if isinstance(pngs, list) else [])
+        if isinstance(png, dict)
+    ]
+    emit(
+        "kit preview",
+        Result(details=document),
+        json_output=json_output,
+        text="\n".join(
+            [
+                *paths,
+                *(
+                    f"core (info): {each['code']} {each['size']} {each['mode']} "
+                    f"{each['field']}: {each['rule']}"
+                    for each in core
+                ),
+                *([note] if note else []),
+                f"{target}: no render findings of this project's. Read the PNGs above.",
+            ]
+        ),
+    )
+
+
+def _count(value: object, listed: int) -> int:
+    """The job's own count, which the capped list may fall short of."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else listed

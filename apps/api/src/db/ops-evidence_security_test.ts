@@ -49,6 +49,7 @@ const USAGE =
 const QUERY = `query:${randomUUID()}`;
 const MODEL = "model:model.project.orders";
 const BACKUP = `20261028T120000Z-${randomUUID()}`;
+const SIZES = ["1920x1080", "1280x800", "768x1024", "375x812"];
 
 it("api_rw cannot forge query clocks or update compiled evidence", async () => {
   await asRole("api_rw", async (client) => {
@@ -115,6 +116,13 @@ it("database rejects mismatched built-in args and bench scale", async () => {
       ["backup", {}, "schedule"],
       ["backup", {}, "manual"],
       ["project_job", { custom: true }, "schedule"],
+      ["kit_preview", { target: "management/overview" }, "manual"],
+      [
+        "kit_preview",
+        { target: "orders/weekly.html", sizes: ["375x812", "1280x800"] },
+        "manual",
+      ],
+      ["kit_preview", { target: "x".repeat(200), sizes: SIZES }, "manual"],
     ] as const) {
       // Each valid body stands alone; pending-job admission is tested separately.
       await client.query("savepoint valid_body");
@@ -165,6 +173,39 @@ it("database rejects mismatched built-in args and bench scale", async () => {
       ["restore_test", { backup_id: BACKUP }, "deploy"],
       ["backup", { path: "/tmp" }, "manual"],
       ["backup", {}, "bench"],
+      ["kit_preview", {}, "manual"],
+      ["kit_preview", [], "manual"],
+      [
+        "kit_preview",
+        { target: "management/overview", path: "/tmp" },
+        "manual",
+      ],
+      ["kit_preview", { target: "management/overview", script: "1" }, "manual"],
+      ["kit_preview", { target: 7 }, "manual"],
+      ["kit_preview", { target: "x".repeat(201) }, "manual"],
+      ["kit_preview", { target: "../../etc/passwd" }, "manual"],
+      ["kit_preview", { target: "management/../../secrets" }, "manual"],
+      ["kit_preview", { target: "management/./overview" }, "manual"],
+      ["kit_preview", { target: "management//overview" }, "manual"],
+      ["kit_preview", { target: "management/" }, "manual"],
+      ["kit_preview", { target: "management/.." }, "manual"],
+      ["kit_preview", { target: "/etc/passwd" }, "manual"],
+      ["kit_preview", { target: "a\\..\\b" }, "manual"],
+      ["kit_preview", { target: "page%2F..%2F.." }, "manual"],
+      ["kit_preview", { target: "overview", sizes: ["1280x801"] }, "manual"],
+      ["kit_preview", { target: "overview", sizes: ["1280X800"] }, "manual"],
+      ["kit_preview", { target: "overview", sizes: [1280] }, "manual"],
+      ["kit_preview", { target: "overview", sizes: [["1280x800"]] }, "manual"],
+      ["kit_preview", { target: "overview", sizes: [] }, "manual"],
+      ["kit_preview", { target: "overview", sizes: "1280x800" }, "manual"],
+      [
+        "kit_preview",
+        { target: "overview", sizes: [...SIZES, "1280x800"] },
+        "manual",
+      ],
+      ["kit_preview", { target: "overview" }, "schedule"],
+      ["kit_preview", { target: "overview" }, "deploy"],
+      ["kit_preview", { target: "overview" }, "bench"],
     ] as const) {
       expect(
         await refused(client, JOB, [job, JSON.stringify(args), trigger]),

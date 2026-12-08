@@ -7,7 +7,7 @@ import secrets
 import stat
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID
@@ -701,7 +701,15 @@ def run_job(
     wait: bool,
     dry_run: bool,
     timeout: int,
+    arguments: Mapping[str, object] | None = None,
+    request_id: str | None = None,
 ) -> dict[str, object]:
+    """Request one job on the local stack; arguments go to the job as JSON.
+
+    mbr request takes arguments for kit_preview alone (mb kit preview). With
+    request_id it requests nothing and waits for that request's run instead,
+    as `mb kit preview --request` does after a wait ran out.
+    """
     docker = local_docker_environment(workspace.project.root, executor)
     started = existing_stack(workspace, executor)
     environment = {**started.environment(), **docker}
@@ -761,8 +769,32 @@ def run_job(
     }
     if dry_run:
         return result
+    if request_id is not None:
+        try:
+            request_id = str(UUID(request_id))
+        except ValueError:
+            raise refuse(
+                codes.DEV_REQUEST_ID_INVALID,
+                "A request to wait for is one UUID.",
+                field="request_id",
+                value=request_id[:64],
+                suggestion="Use the request_id a refusal or `mb dev run --json` gave.",
+            ) from None
+    else:
+        request_id = _requested(capture, pipeline, arguments)
+    result["request_id"] = request_id
+    if not wait:
+        return result
+    return _waited(capture, request_id, result, timeout)
+
+
+def _requested(
+    capture: Callable[..., str],
+    pipeline: str,
+    arguments: Mapping[str, object] | None,
+) -> str:
     try:
-        request_id = str(
+        return str(
             UUID(
                 json.loads(
                     capture(
@@ -774,6 +806,11 @@ def run_job(
                         pipeline,
                         "--by",
                         "mb dev",
+                        *(
+                            ("--args", json.dumps(dict(arguments)))
+                            if arguments is not None
+                            else ()
+                        ),
                         "--json",
                         refusals=(CHAIN_PENDING,),
                     )
@@ -792,9 +829,14 @@ def run_job(
             value="invalid",
             suggestion="Check `mb dev logs jobs` before retrying; a request may exist.",
         ) from None
-    result["request_id"] = request_id
-    if not wait:
-        return result
+
+
+def _waited(
+    capture: Callable[..., str],
+    request_id: str,
+    result: dict[str, object],
+    timeout: int,
+) -> dict[str, object]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -820,7 +862,9 @@ try {
                 coalesce(run.finished_at,clock_timestamp())-run.started_at)*1000)::bigint,0)
                 as duration_ms,
             coalesce((select name from run_step where run_id=run.id and status='failed'
-                order by id desc limit 1),'') as failed_step
+                order by id desc limit 1),'') as failed_step,
+            coalesce((select detail->>'code' from run_step where run_id=run.id
+                and status='failed' order by id desc limit 1),'') as failed_code
             from job_request request left join run on run.id=request.run_id
             where request.id=$1::uuid`,
         values: [process.argv[2]],
@@ -865,6 +909,9 @@ try {
         )
         if values["outcome"] in {"passed", "failed", "skipped"}:
             if values["outcome"] != "passed":
+                # The failed step's own code, for a caller that names it.
+                code = values.get("failed_code")
+                failed_code = code if isinstance(code, str) and code else None
                 raise RefusalError(
                     [
                         Refusal(
@@ -876,7 +923,7 @@ try {
                             "Read the failed step with `mb dev logs jobs`.",
                         )
                     ],
-                    details=result,
+                    details={**result, "failed_code": failed_code},
                 )
             return result
         time.sleep(min(1, max(0, deadline - time.monotonic())))

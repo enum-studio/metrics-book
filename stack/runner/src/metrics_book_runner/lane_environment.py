@@ -69,6 +69,10 @@ BUILD = (
             "REPORT_PREVIEW_API_URL",
             "REPORT_PREVIEW_ASSETS_URI",
             "PUBLIC_BASE_URL",
+            # The kit render's dev-only folder, and the provider it checks
+            # to refuse outside the dev stack (jobs/kit_preview.py).
+            "KIT_PREVIEW_URI",
+            "MB_SECRETS_PROVIDER",
             "PLAYWRIGHT_BROWSERS_PATH",
             "RUNTIME__DLTHUB_TELEMETRY",
         ]

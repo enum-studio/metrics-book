@@ -4873,6 +4873,48 @@ guard in Phase 7.
   per key in a transaction after decoding the PNG. A failed render keeps the
   previous PNG. No mount or network changes are made for the read route.
 
+- The kit render (`kit_preview`, `mb kit preview`) shoots one page or report
+  with the same confined render child, identity, account and audience role
+  as stored previews, in the dev stack only. It refuses unless the dev
+  overlay's `KIT_PREVIEW_URI`, the `env` secrets provider and a localhost
+  `PUBLIC_BASE_URL` are all present, and its only output is the project's
+  `.metrics_book/state/kit-preview/<kind>-<target>/`, a bind mount only that
+  overlay adds: a folder name holds no separator or dot segment, the folder
+  and files open without following links, each file is created new
+  (`O_EXCL`) so a planted link or hard link is refused rather than
+  truncated, and nothing goes to Postgres. The job sets both folders to mode
+  0700 when its uid owns them. A Linux bind mount keeps that mode; Docker
+  Desktop's file sharing ignores owners and modes, so on a Mac or Windows
+  host every uid in the jobs container can write the folder. It holds only a
+  local dev stack's PNGs and measurements, the render child writes nothing
+  there, and `mb kit preview` refuses a link anywhere under
+  `.metrics_book/state/kit-preview` (`kit.preview.symlink`) and reads
+  `measurements.json` without following one, as data. The sizes are a fixed
+  list of four, refused otherwise by the job and by its PNG check. The
+  database holds a requested job's arguments (`ops_job_args_valid`,
+  migration 0113): the `manual` trigger, only `target` and `sizes`, the
+  target to the job's pattern with no empty, `.` or `..` segment and at most
+  200 characters, and sizes from the four; the job checks them again because
+  `mbr run kit_preview --args` has no request row. The measuring script is
+  `kit_measure.js` from the image; no request field can carry a script. The
+  child returns PNG bytes and facts (numbers, colours, selectors); the worker
+  decides the findings, keeps only selectors of tag names, ids, class names
+  and `:nth-of-type(n)`, and redacts console lines as engine errors are
+  (secrets, the token, URLs, key=value credentials, quoted users, paths,
+  addresses and ports). The child sends a console line whole or as a fixed
+  note when it is over 16,384 characters, never cut, and the worker redacts
+  before it cuts, so no part of a secret straddles a cut. A finding's owner
+  decides whether it refuses, and a frame cannot choose it: a frame's facts
+  are built in its own JavaScript world, so the worker sets every fact of a
+  report or custom block frame to `project` and decides `frame`, `child` and
+  `unmeasured` in its own loop, and an unmeasured frame always refuses. A
+  console line is the core's only when a CDP session on the page saw it
+  logged from the main frame's own context, matched by the browser's
+  timestamp, and only for a page target; never by its text or a URL, which a
+  script can rename with `//# sourceURL`. `mbr request --args` is accepted
+  for `kit_preview` alone. Tests:
+  `kit_preview_security_test.py` and `ops-evidence_security_test.ts`.
+
 - Model row previews are collected in the build lane, bound to both the
   serving run and catalog generation, and replaced with the catalog graph in
   the same transaction. The API returns a retryable `model_material_busy`

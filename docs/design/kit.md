@@ -54,6 +54,23 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   scroll-driven animation (`animation-timeline` other than `auto`) is not
   a motion literal, and the `font` shorthand is read for its size,
   weight and family.
+- **The render** of K6 layer 2: `mb kit preview <page or report>`
+  (`apps/cli/src/metrics_book/kit/preview.py`) runs the dev stack's chain,
+  then the `kit_preview` job (`stack/runner/.../jobs/kit_preview.py`). The
+  job shoots with the stored previews' renderer and account, at the four
+  sizes of `kit/render.py` in each mode, runs the core's measuring script
+  (`metrics_book_runner/kit_measure.js`) in every frame after the page
+  settles, and at 1280 again with the px type and leading tokens doubled.
+  The script returns facts; `kit/render.py` decides the nine
+  `kit.render.*` findings with the palette core's contrast and names
+  colours by role. PNGs and `measurements.json` go to the project's
+  `.metrics_book/state/kit-preview/`, which only the dev overlay mounts.
+  Each finding has an owner, read from where its element sits: the
+  project's (a report, a custom block's frame, a page block's own text)
+  refuse; the core's (the shell's controls, links, tables and charts) are listed
+  as information and leave the exit code alone. They are not part of
+  `mb check`. The
+  specimen page (`--specimen`, K7) and the own-font proof come next.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
