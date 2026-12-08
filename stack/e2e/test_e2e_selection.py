@@ -843,6 +843,13 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     )
     assert collected.returncode == 0, collected.stdout + collected.stderr
     rows = json.loads(output.read_text())
+    from e2e_selection import FULL_RUN_GROUPS
+
+    # A full run leaves no security test to a release (rule 13).
+    secured = {
+        group.split("::")[0] for node, group in rows if "_security_test.py::" in node
+    }
+    assert secured and secured <= FULL_RUN_GROUPS, secured - FULL_RUN_GROUPS
     groups = [group for _, group in rows]
     starts = list(dict.fromkeys(groups))
     assert {group.split("::")[0] for group in starts} == GROUP_SECONDS.keys()

@@ -249,6 +249,26 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
 }
 
 
+# The groups a full run (mb check --all --e2e) keeps: each that holds a
+# *_security_test file, the template removal proof (rule 9) and the stackless
+# cases. Every other group runs on release runs, which set MB_TEST_ROTATION=all
+# (Martin, 8 December 2026): the 0.1.2 gate ran 220 minutes, and the groups
+# were half of its CPU. sample_postgres is the Postgres chain, so a full run
+# still publishes on both warehouses (rule 11 for the core path).
+FULL_RUN_GROUPS = frozenset(
+    {
+        "main_duckdb",
+        "main_policy_duckdb",
+        "previews_postgres",
+        "sample_postgres",
+        "scale_1_duckdb",
+        "scale_1_postgres",
+        "template_removal",
+        "no_stack",
+    }
+)
+
+
 def case_group(module: str, test: str) -> str:
     """One case's xdist group. xdist reads a name ending in "]" as no group."""
     return f"{module}::{test.replace('[', '_').replace(']', '')}"
