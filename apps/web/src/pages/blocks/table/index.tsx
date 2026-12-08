@@ -6,6 +6,7 @@ import { formatValue } from "@metrics-book/charts";
 import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { sentence, readable } from "../../../shell/text";
 import { accountQueryReference } from "../../../api/account-reference";
@@ -390,10 +391,11 @@ export default function Table(props: BlockProps) {
         {shown.map((row) => (
           <DataRow
             key={text(row[key])}
+            linked={typeof inputs.link === "string"}
             cells={declared.map((column, index) =>
               index === 0 && typeof inputs.link === "string" ? (
                 <Link
-                  className="link"
+                  className={`link ${LINK_CARD_TARGET}`}
                   to="/pages/$"
                   params={{
                     _splat: inputs.link.replace(
