@@ -317,7 +317,7 @@ export function createAuth(deps: AuthDeps) {
         "/jwks": false,
         // Each request writes a row, so an address makes few.
         "/device/code": { window: 60, max: 5 },
-        // Each attempt costs a scrypt hash. Per address here; password.ts
+        // Each attempt costs a scrypt hash. Per client address (IP) here; password.ts
         // also slows each email address after five attempts.
         [PASSWORD_SIGN_IN_PATH]: { window: 60, max: 5 },
         [PASSWORD_SET_PATH]: { window: 60, max: 5 },

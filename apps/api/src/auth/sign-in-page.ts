@@ -2,6 +2,7 @@ import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
 import { isScreenPath } from "../spa/spa.js";
 import { CLIENT_ICON, splitAccessPage } from "./access-parts.js";
+import { MAX_PASSWORD_LENGTH } from "./password.js";
 
 /** Where a client's authorize request is asked again once its person has signed in. */
 export const AUTHORIZE_RETURN = "/api/auth/oauth2/authorize?";
@@ -220,7 +221,7 @@ export function signInPage(
       name="password"
       type="password"
       required
-      maxlength="128"
+      maxlength="${MAX_PASSWORD_LENGTH}"
       autocomplete="current-password"
     />
     <button class="primary">Sign in</button>
