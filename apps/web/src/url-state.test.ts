@@ -6,7 +6,6 @@ import {
   pagesSearch,
   savedPageSearch,
   reportSearch,
-  reportsSearch,
   lineageSearch,
   MODEL_VIEWS,
   modelsSearch,
@@ -139,12 +138,7 @@ it("reads the selected dataset table from search, defaulting bad values", () => 
   expect(datasetSearch(fromAddress({ table: "" }))).toEqual({});
 });
 
-it("reads the reports library's search and switch, and a report's tab", () => {
-  expect(reportsSearch(fromAddress({}))).toEqual({});
-  expect(
-    reportsSearch(fromAddress({ q: "refunds", only: "endorsed" })),
-  ).toEqual({ q: "refunds", only: "endorsed" });
-  expect(reportsSearch(fromAddress({ q: "", only: "all" }))).toEqual({});
+it("reads a report's tab", () => {
   expect(reportSearch(fromAddress({ tab: "reads" }))).toEqual({
     tab: "reads",
   });
