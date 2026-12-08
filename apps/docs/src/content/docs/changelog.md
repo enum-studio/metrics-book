@@ -9,6 +9,95 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.1.2 (2026-12-08)
+
+Project format 1. To upgrade: `mb upgrade 0.1.2`. Nothing in a project has to
+change by hand: every new check is a warning, and every new setting keeps
+today's look when it is left out.
+
+### Design kit for a project's agent
+
+- **One vocabulary for reports and custom blocks.** Every size, space,
+  corner, shadow, face and colour is a `--mb-` token, named as Material 3 and
+  Apple name theirs. `mb fmt` writes the project's values into each report as
+  a look block, and custom blocks get the same tokens. `mb help kit` has a
+  crosswalk to Material 3 and Apple.
+  ([#122](https://github.com/enum-studio/metrics-book/pull/122),
+  [#128](https://github.com/enum-studio/metrics-book/pull/128),
+  [#131](https://github.com/enum-studio/metrics-book/pull/131),
+  [#133](https://github.com/enum-studio/metrics-book/pull/133),
+  [#138](https://github.com/enum-studio/metrics-book/pull/138))
+- **The app's components in every report.** `kit.css` holds twelve
+  components, such as KPI tiles, tables, trends, buttons and notices, in the
+  project's look. `mb fmt` writes it into each report, and
+  `mb kit components --json` lists each one with its markup.
+  ([#144](https://github.com/enum-studio/metrics-book/pull/144))
+- **Warnings where a report skips the kit.** `mb kit check` and `mb check`
+  warn on a literal value that should be a token, a palette role used for the
+  wrong property, and weak palette contrast, each with a suggestion that
+  passes. The core palettes' field edges now reach 3:1.
+  ([#135](https://github.com/enum-studio/metrics-book/pull/135))
+
+### Brand and house style
+
+- **A house style without CSS.** The rail can fill the current row, use
+  larger items and size the logo from 12 to 32 pixels, which also sizes the
+  logo in the sign-in corner. Tooltips can be inverse, a gradient strip can
+  run across the top, and section numbers and KPI tiles take more styles.
+  ([#136](https://github.com/enum-studio/metrics-book/pull/136),
+  [#141](https://github.com/enum-studio/metrics-book/pull/141),
+  [#145](https://github.com/enum-studio/metrics-book/pull/145))
+- **Glass.** `material: glass` frosts what floats over the page: the stuck
+  filter bar, menus, popovers and the phone top bar. Under the default,
+  `solid`, the phone top bar is now solid in the page colour.
+  ([#149](https://github.com/enum-studio/metrics-book/pull/149))
+- **The core's logo is the filled tile** in light and dark, as on
+  metricsbook.io. A project's own logo is untouched.
+  ([#151](https://github.com/enum-studio/metrics-book/pull/151))
+- **A light-only project keeps a dark rail dark**, and `mb check` measures
+  its dark colours and dark logo.
+  ([#139](https://github.com/enum-studio/metrics-book/pull/139))
+
+### Sign-in
+
+- **A brand panel with your photo or video.** `sign_in` takes an eyebrow,
+  headline and line over the palette's dark colours, or over a photo and a
+  silent looping video. `pause_button: false` leaves out the video's pause
+  button, and `inset: none` draws the panel edge to edge. The logo now sits
+  only in the page's corner, never on the panel, and the headline scales with
+  the panel's width.
+  ([#141](https://github.com/enum-studio/metrics-book/pull/141),
+  [#147](https://github.com/enum-studio/metrics-book/pull/147),
+  [#148](https://github.com/enum-studio/metrics-book/pull/148),
+  [#150](https://github.com/enum-studio/metrics-book/pull/150),
+  [#154](https://github.com/enum-studio/metrics-book/pull/154))
+- **Declare the sign-in options in `stack.yml`.**
+  `sign_in: {providers: [microsoft, oidc]}` shows exactly those buttons, in
+  that order, and the api refuses to start when a declared option has no
+  client or a client is set for an undeclared one. A project without the
+  block keeps today's behaviour, with a warning at start. `mb help sign_in`
+  explains it.
+  ([#127](https://github.com/enum-studio/metrics-book/pull/127))
+- **A development stack with no provider shows a plain sign-in form.**
+  ([#137](https://github.com/enum-studio/metrics-book/pull/137))
+- **`mb brand preview` draws the sign-in page as it looks.**
+  ([#125](https://github.com/enum-studio/metrics-book/pull/125))
+
+### Fixes
+
+- **Two development stacks on one machine no longer sign each other out.**
+  On plain http the session cookie's name carries the port. https is
+  unchanged. ([#129](https://github.com/enum-studio/metrics-book/pull/129))
+- **The PyPI page shows the README with its pictures.**
+  ([#134](https://github.com/enum-studio/metrics-book/pull/134))
+- **A project with a large page catalog builds its images.** The page and
+  report catalogs reach the api image as files, not build arguments, which
+  Linux caps at 128 KiB.
+  ([#157](https://github.com/enum-studio/metrics-book/pull/157))
+- **`mb marts build` loads a project's seeds before its models**, so a mart
+  that reads a seed builds and `mb marts compare` can run.
+  ([#158](https://github.com/enum-studio/metrics-book/pull/158))
+
 ## 0.1.1 (2026-12-07)
 
 Project format 1. To upgrade: `mb upgrade 0.1.1`. Nothing in a project has to
