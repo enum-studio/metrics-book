@@ -5010,9 +5010,17 @@ guard in Phase 7.
   service account (a page export token and an anonymous visitor are
   refused), which draws the kit with fixed text and loads only its build's
   assets and the public brand files; and `/sign-in` with no query, opened
-  without the preview credential, as anyone opens it, which loads only its
-  brand files, read from the api when the page names them at
-  `PUBLIC_BASE_URL`. Neither may load a data, query, catalog, record or
+  without the preview credential, as anyone opens it, at
+  `PUBLIC_BASE_URL + "/sign-in"`, the origin its unchanged content policy
+  names, which loads only its brand files. A request to exactly that origin
+  (scheme, host and port, no userinfo; a `PUBLIC_BASE_URL` with a path,
+  query, fragment or userinfo opens nothing) is checked against the
+  specimen allowlist on its own path, then fetched from the api's internal
+  origin at the same path with no credential and no redirect followed, and
+  fulfilled. Only that origin is rewritten, only to the api, and only for
+  the sign-in; every other origin, another port, scheme or look-alike host
+  included, meets the guard as before, so neither a redirect nor a link the
+  page names reaches another host. Neither may load a data, query, catalog, record or
   report route, the other's page, a look-alike (a trailing slash, a dot
   segment, a second query) or a percent-encoded form of any path; a page or
   report render never opens either. No public path is added. A
@@ -8377,7 +8385,12 @@ without following redirects so a redirected credential cannot escape the
 allowlist. Other API paths, including preferences, operations and credential
 administration, are aborted. Brand locale and currency travel in the
 authenticated report definition response. The renderer does not fetch
-`/brand/brand.json`; that path remains blocked for report renders. The only external URLs answered are exact entries
+`/brand/brand.json`; that path remains blocked for report renders. Every
+render, report, page, kit sheet and sign-in alike, loads a project's own font
+file only from the API's `/brand/fonts/<name>-<weight>[-italic].<woff2|woff|ttf|otf>`
+by GET, with no query and no percent-encoded form, and fulfils it only when the
+API answers it as that extension's font type; another `/brand/` path, a
+traversal or another host is aborted. The only external URLs answered are exact entries
 in `stack/runner/preview_assets.lock.json`, fulfilled from immutable image
 files without a token and with CORS for integrity checks. The image build
 verifies both digests; runtime verifies SHA-256 again. Chromium archives are

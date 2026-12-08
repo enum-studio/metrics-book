@@ -643,8 +643,40 @@ BRAND_FONT = (
     r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?"
     r"\.(?:woff2|woff|ttf|otf)"
 )
+# A project's own font file is fulfilled only as the font its name says.
+FONT_TYPES = {
+    "woff2": "font/woff2",
+    "woff": "font/woff",
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+}
+
+
+def font_refused(path: str, response: Any) -> bool:
+    """Whether a /brand/fonts/ answer is anything but the font its name says."""
+    if re.fullmatch(BRAND_FONT, path) is None:
+        return False
+    kind = str(response.headers.get("content-type", "")).split(";")[0]
+    return kind.strip().lower() != FONT_TYPES[path.rsplit(".", 1)[-1]]
+
+
 # The kit specimen's pages (jobs/kit_preview): the kit sheet and the sign-in.
 SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
+
+
+def public_origin(value: str) -> str:
+    """PUBLIC_BASE_URL as the origin a browser writes, or "" if it is not one."""
+    url = urlsplit(value.rstrip("/"))
+    if (
+        url.scheme not in {"http", "https"}
+        or not url.hostname
+        or "@" in url.netloc
+        or url.path
+        or url.query
+        or url.fragment
+    ):
+        return ""
+    return url.scheme + "://" + url.netloc.lower()
 
 
 class BrowserRequests:
@@ -660,9 +692,11 @@ class BrowserRequests:
         public: str = "",
     ) -> None:
         self.kind = kind
-        # The sign-in page names its brand files at PUBLIC_BASE_URL; the
-        # renderer reads them from the api, the same files.
-        self.public = public if kind == "sign_in" else ""
+        # The sign-in page is opened at PUBLIC_BASE_URL, the origin its
+        # content policy names, and every request to exactly that origin is
+        # read from the api (design kit, K7). Only a bare origin is accepted:
+        # a path, query, fragment or userinfo leaves the sign-in unreachable.
+        self.public = public_origin(public) if kind == "sign_in" else ""
         # The rendered page's own read, its path matched literally.
         self.read_path = f"/api/v1/pages/{page}/read" if kind == "page" and page else ""
         self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
@@ -786,6 +820,9 @@ class BrowserRequests:
             re.fullmatch(pattern, path)
             for pattern in (
                 r"/report-preview/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2)",
+                # A report's or custom block's font block names the project's
+                # own font files (design kit, K2).
+                BRAND_FONT,
                 r"/api/v1/reports/(?!.*\.\.)[^\\\x00-\x1f]+\.html(?:/definition)?",
             )
         )
@@ -852,19 +889,22 @@ class BrowserRequests:
         url = urlsplit(request.url)
         path = unquote(url.path)
         origin = url.scheme + "://" + url.netloc
-        if self.kind in SPECIMEN_KINDS and path != url.path:
-            # The specimen's paths are plain; an encoded form is a look-alike.
+        if (self.kind in SPECIMEN_KINDS or re.fullmatch(BRAND_FONT, path)) and (
+            path != url.path or (re.fullmatch(BRAND_FONT, path) and url.query)
+        ):
+            # The specimen's paths and a font's are plain; an encoded form or
+            # a font with a query is a look-alike.
             self.block(request.url)
             route.abort()
             return
         if (
             self.public
             and origin == self.public
-            and path.startswith("/brand/")
             and self.allowed(request.method, path, url.query)
         ):
+            # The public origin's one rewrite: the same path at the api.
             response = self.fetch(route, request, url=self.origin + url.path)
-            if response.status != 200:
+            if response.status != 200 or font_refused(path, response):
                 self.block(request.url)
                 response.dispose()
                 route.abort()
@@ -875,7 +915,7 @@ class BrowserRequests:
         if origin == self.origin and self.allowed(request.method, path, url.query):
             if self.kind in SPECIMEN_KINDS:
                 response = self.fetch(route, request)
-                if response.status != 200:
+                if response.status != 200 or font_refused(path, response):
                     self.block(request.url)
                     response.dispose()
                     route.abort()
@@ -922,6 +962,11 @@ class BrowserRequests:
             response = self.fetch(route, request)
             if 300 <= response.status < 400:
                 self.block(urljoin(request.url, response.headers.get("location", "")))
+                response.dispose()
+                route.abort()
+                return
+            if font_refused(path, response):
+                self.block(request.url)
                 response.dispose()
                 route.abort()
                 return
@@ -1296,6 +1341,8 @@ def render_page(
                 if not shutting_down:
                     raise
 
+        if kind == "sign_in" and not policy.public:
+            raise ValueError("preview_host_refused")
         context.route("**/*", guard)
         page = context.new_page()
         if main_console is not None:
@@ -1348,10 +1395,11 @@ def render_page(
         try:
             response = page.goto(
                 # The specimen's pages (K7): the kit sheet with its theme alone,
-                # and the api's sign-in page as anyone opens it.
+                # and the sign-in page at its public address, as anyone opens
+                # it, read from the api by the public origin's rewrite.
                 api + "/kit-preview?" + urlencode({"theme": theme})
                 if kind == "kit"
-                else api + "/sign-in"
+                else policy.public + "/sign-in"
                 if kind == "sign_in"
                 else api
                 + ("/page-preview?" if kind == "page" else "/report-preview?")

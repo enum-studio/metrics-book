@@ -209,14 +209,23 @@ PUBLIC = "http://localhost:31234"
 class Routed:
     """A route the policy handles: what it fetched, fulfilled or aborted."""
 
-    def __init__(self, url: str, method: str = "GET") -> None:
+    def __init__(self, url: str, method: str = "GET", content_type: str = "") -> None:
         self.request = SimpleNamespace(url=url, method=method, headers={})
         self.fetched: list[dict[str, Any]] = []
         self.outcome = ""
+        # The api answers a font file as the font its name says.
+        extension = url.rsplit(".", 1)[-1]
+        self.content_type = content_type or report_previews.FONT_TYPES.get(
+            extension, "text/html"
+        )
 
     def fetch(self, **options: Any) -> Any:
         self.fetched.append(options)
-        return SimpleNamespace(status=200, headers={}, dispose=lambda: None)
+        return SimpleNamespace(
+            status=200,
+            headers={"content-type": self.content_type},
+            dispose=lambda: None,
+        )
 
     def fulfill(self, **_options: Any) -> None:
         self.outcome = "fulfilled"
@@ -244,6 +253,9 @@ SPECIMEN_ALLOWED = [
     ("kit", API + "/brand/palette.css"),
     ("kit", API + "/brand/fonts/house-sans-400.woff2"),
     ("sign_in", API + "/sign-in"),
+    # The sign-in at its public address, read from the api (K7).
+    ("sign_in", PUBLIC + "/sign-in"),
+    ("sign_in", PUBLIC + "/brand/palette.css"),
     ("sign_in", PUBLIC + "/brand/access.css"),
     ("sign_in", PUBLIC + "/brand/mark.svg"),
     ("sign_in", API + "/brand/palette.css"),
@@ -305,11 +317,30 @@ def test_the_specimen_opens_its_two_pages_and_their_brand_files(
         ("sign_in", API + "/api/auth/get-session"),
         ("sign_in", API + "/brand/brand.json"),
         ("sign_in", API + "/brand/fonts/../secrets.yml"),
-        # Another origin, and the public origin outside /brand/.
+        # Another origin, and the public origin for any page but the sign-in.
         ("kit", PUBLIC + "/kit-preview?theme=light"),
         ("kit", PUBLIC + "/brand/look.css"),
-        ("sign_in", PUBLIC + "/sign-in"),
+        ("kit", PUBLIC + "/sign-in"),
         ("sign_in", "https://outside.example/brand/mark.svg"),
+        ("sign_in", "https://outside.example/sign-in"),
+        # Look-alikes of the public origin: another port, another scheme,
+        # userinfo, and the public host as another host's userinfo.
+        ("sign_in", "http://localhost:31235/sign-in"),
+        ("sign_in", "https://localhost:31234/sign-in"),
+        ("sign_in", "http://user@localhost:31234/sign-in"),
+        ("sign_in", "http://localhost:31234@outside.example/sign-in"),
+        ("sign_in", "http://localhost.outside.example:31234/sign-in"),
+        ("sign_in", "http://127.0.0.1:31234/sign-in"),
+        # The rewrite's path is the specimen's: exactly /sign-in, no query.
+        ("sign_in", PUBLIC + "/sign-in/callback"),
+        ("sign_in", PUBLIC + "/sign-in?return=/api/v1/query"),
+        ("sign_in", PUBLIC + "/sign-in/"),
+        ("sign_in", PUBLIC + "/sign%2Din"),
+        ("sign_in", PUBLIC + "/sign-in%2Fcallback"),
+        ("sign_in", PUBLIC + "/sign-in/../api/v1/catalog/tree"),
+        ("sign_in", PUBLIC + "/api/auth/get-session"),
+        ("sign_in", PUBLIC + "/api/v1/datasets/orders"),
+        ("sign_in", PUBLIC + "/kit-preview?theme=light"),
     ],
 )
 def test_the_specimen_refuses_every_other_path(
@@ -321,6 +352,85 @@ def test_the_specimen_refuses_every_other_path(
         assert route.fetched == []
     route = handled(kind, SPECIMEN_ALLOWED[0][1], tmp_path, "POST")
     assert route.outcome == "aborted"
+
+
+def test_the_public_rewrite_reads_only_the_same_path_from_the_api(
+    tmp_path: Path,
+) -> None:
+    route = handled("sign_in", PUBLIC + "/sign-in", tmp_path)
+    (fetched,) = route.fetched
+    assert fetched["url"] == API + "/sign-in"
+    # The fetch follows no redirect and carries no credential.
+    assert fetched["max_redirects"] == 0
+    assert not {"authorization", "cookie"} & {
+        name.lower() for name in fetched["headers"]
+    }
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 404, 500])
+def test_a_redirect_or_failure_through_the_rewrite_is_refused(
+    status: int, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), "sign_in", public=PUBLIC
+    )
+    route = Routed(PUBLIC + "/sign-in")
+    route.fetch = lambda **options: SimpleNamespace(  # type: ignore[method-assign]
+        status=status,
+        headers={"location": "https://outside.example/sign-in"},
+        dispose=lambda: None,
+    )
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted"
+    assert policy.blocked
+
+
+@pytest.mark.parametrize(
+    "public",
+    [
+        "",
+        "localhost:31234",
+        "ftp://localhost:31234",
+        "http://user@localhost:31234",
+        "http://localhost:31234/mb",
+        "http://localhost:31234?x=1",
+        "http://localhost:31234#x",
+    ],
+)
+def test_a_public_base_url_that_is_not_a_bare_origin_opens_nothing(
+    public: str, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), "sign_in", public=public
+    )
+    assert policy.public == ""
+    for url in (PUBLIC + "/sign-in", "http://localhost:31234/mb/sign-in"):
+        route = Routed(url)
+        policy.handle(route)  # type: ignore[arg-type]
+        assert route.outcome == "aborted"
+        assert route.fetched == []
+
+
+def test_the_sign_in_render_refuses_without_a_public_origin(tmp_path: Path) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+
+    class Browser:
+        def new_context(self, **_options: object) -> Any:
+            return SimpleNamespace(close=lambda: None)
+
+    with pytest.raises(ValueError, match="preview_host_refused"):
+        report_previews.render_page(
+            Browser(),  # type: ignore[arg-type]
+            API,
+            "mb_pr_token123",
+            "/sign-in",
+            "light",
+            tmp_path,
+            kind="sign_in",
+            public="http://user@localhost:31234",
+        )
 
 
 @pytest.mark.parametrize("kind", ["page", "report"])
@@ -755,3 +865,101 @@ def test_a_replaced_console_is_a_finding_of_whoever_draws_the_frame() -> None:
     source = inspect.getsource(kit_preview.run)
     assert 'frame.get("console_replaced") is True' in source
     assert 'page in CORE_KINDS and frame.get("child") is False' in source
+
+
+FONT = "/brand/fonts/house-sans-400.woff2"
+
+
+@pytest.mark.parametrize("kind", ["report", "page", "kit", "sign_in"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        FONT,
+        "/brand/fonts/house-sans-700-italic.woff",
+        "/brand/fonts/house-sans-regular.ttf",
+        "/brand/fonts/house-sans-bold.otf",
+    ],
+)
+def test_every_render_loads_the_projects_own_font_files(
+    kind: str, path: str, tmp_path: Path
+) -> None:
+    route = handled(kind, API + path, tmp_path)
+    assert route.outcome == "fulfilled", (kind, path)
+    (fetched,) = route.fetched
+    assert fetched.get("url", API + path) == API + path
+
+
+@pytest.mark.parametrize("kind", ["report", "page", "kit", "sign_in"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        # Another /brand/ path, and a font name outside the pattern.
+        API + "/brand/fonts.json",
+        API + "/brand/secrets.yml",
+        API + "/brand/fonts/secrets.yml",
+        API + "/brand/fonts/house-sans.woff2",
+        API + "/brand/fonts/house-sans-400.woff2.js",
+        API + "/brand/fonts/house-sans-400.svg",
+        API + "/brand/fonts/House-Sans-400.woff2",
+        API + "/brand/fonts/sub/house-sans-400.woff2",
+        # A traversal, plain and encoded.
+        API + "/brand/fonts/../secrets.yml",
+        API + "/brand/fonts/../../api/v1/catalog/tree",
+        API + "/brand/fonts/%2e%2e/house-sans-400.woff2",
+        API + "/brand/fonts/house-sans-400%2Ewoff2",
+        API + "/brand/fonts/house-sans-400.woff2?v=1",
+        # Another host, and the public origin for a report.
+        "https://outside.example" + FONT,
+        "http://localhost:31235" + FONT,
+    ],
+)
+def test_a_font_look_alike_or_another_host_is_refused(
+    kind: str, url: str, tmp_path: Path
+) -> None:
+    for method in ("GET", "POST"):
+        route = handled(kind, url, tmp_path, method)
+        assert route.outcome == "aborted", (kind, method, url)
+        assert route.fetched == []
+
+
+@pytest.mark.parametrize("kind", ["report", "page", "kit"])
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        "text/html",
+        "application/javascript",
+        "text/css",
+        "font/woff",
+        "",
+        "image/svg+xml",
+    ],
+)
+def test_a_font_path_answered_as_anything_but_its_font_is_refused(
+    kind: str, content_type: str, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), kind, public=PUBLIC
+    )
+    route = Routed(API + FONT, content_type=content_type or "none/none")
+    if not content_type:
+        route.content_type = ""
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted", content_type
+    assert policy.blocked
+
+
+def test_the_public_origin_serves_the_sign_in_its_font_as_a_font_only(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), "sign_in", public=PUBLIC
+    )
+    route = Routed(PUBLIC + FONT, content_type="text/html")
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted"
+    route = Routed(PUBLIC + FONT)
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "fulfilled"
+    assert route.fetched[0]["url"] == API + FONT

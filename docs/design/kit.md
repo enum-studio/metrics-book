@@ -83,10 +83,15 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   (`apps/web/src/pages/kit-specimen.tsx`, in the page preview's build), every
   K3 component in the project's look with each state beside its rest state
   and fixed sample text, and the api's `/sign-in`, through the same job,
-  sizes and modes. Its findings are the core's. `mb brand preview` draws
+  sizes and modes. The sign-in is opened at `PUBLIC_BASE_URL`, the origin
+  its unchanged content policy names, and the renderer reads that one
+  origin's requests from the api. Its findings are the core's. `mb brand preview` draws
   only files and numbers: the icons, the logo and mark in each mode, the
   social image and a swatch sheet of every role by group, with a ratio and
-  a pass or fail mark only where a rule holds it (text 4.5:1, graphics 3:1). The own-font proof comes next.
+  a pass or fail mark only where a rule holds it (text 4.5:1, graphics 3:1). Every render loads a project's own font
+  files from `/brand/fonts/`, by GET and as a font only; a report's font
+  block still draws an own face in the `font` pin until it names that
+  address.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
