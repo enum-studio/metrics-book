@@ -1823,9 +1823,16 @@ GROUPS = {
         "volume_previews_security_test",
         with_monitoring=True,
     ),
+    # The Postgres report preview proof reads this chain, and its named store
+    # observation restarts jobs, so it runs last.
     "sample": Group(
-        ("test_end_to_end", "test_semantic_filters", "policy_tags_security_test"),
-        "test_semantic_filters",
+        (
+            "test_end_to_end",
+            "test_semantic_filters",
+            "policy_tags_security_test",
+            "full_template_previews_security_test",
+        ),
+        "full_template_previews_security_test",
         record_notes=True,
         only_warehouses=("postgres",),
     ),
@@ -1858,6 +1865,7 @@ FIXTURES = {
     "volume_previews_security_test": "stack",
     "test_semantic_filters": "stack",
     "policy_tags_security_test": "stack",
+    "full_template_previews_security_test": "stack",
     "test_anfra_upgrade": "stack",
     "test_phase_eight_screens": "screens",
     "test_phase_7": "phase_7",
@@ -1871,7 +1879,6 @@ OWN_MODULES = (
 OWN_STACKS = (
     "test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish",
     "test_removing_the_template_leaves_a_project_that_passes_every_check",
-    "test_one_postgres_report_preview",
     "test_railway_images_run_without_shared_files_or_baked_passwords",
 )
 OWN_GROUPS = dict(
@@ -1880,7 +1887,6 @@ OWN_GROUPS = dict(
         (
             "bootstrap_failure",
             "template_removal",
-            "previews",
             "railway",
         ),
         strict=True,

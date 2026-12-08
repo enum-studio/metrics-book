@@ -621,7 +621,6 @@ def test_only_volume_groups_use_scale_one(
     monkeypatch.setenv("MB_TEST_ROTATION", "all" if full else "")
     assert chain_scale("scale_1") == "1"
     assert chain_scale("sample") == ("0.1" if full else "0.01")
-    assert chain_scale("previews") == "0.1"
     assert chain_scale("bootstrap_failure") == "0.01"
     assert chain_scale("reverse_etl_legacy") == "0.01"
     for group in OPERATIONS_GROUPS:
@@ -649,18 +648,24 @@ def test_phase_seven_declares_every_tests_warehouse_coverage() -> None:
         warehouses("test_phase_7", "test_new_operation")
 
 
-def test_postgres_preview_keeps_one_report(tmp_path: Path) -> None:
-    from e2e_support import make_project
-    from full_template_previews_security_test import prepare_postgres
+def test_postgres_sample_previews_one_report_and_no_page(tmp_path: Path) -> None:
+    import yaml
+    from e2e_support import GROUPS, make_project
 
+    from metrics_book.project.pages import load_pages
     from metrics_book.report_catalog import report_catalog
 
     root = make_project(
-        tmp_path, "postgres", name_containers=False, prepare=prepare_postgres
+        tmp_path,
+        "postgres",
+        name_containers=False,
+        prepare=GROUPS["sample"].prepare_copy(),
     )
     (report,) = report_catalog(root)
     assert report["path"] == "fixtures/ecommerce/executive/flash.html"
     assert report["audience"] == ["viewer"]
+    assert not load_pages(root)
+    assert yaml.safe_load((root / "stack.yml").read_text())["reports"]["previews"]
 
 
 def test_phase_seven_keeps_postgres_for_warehouse_operations() -> None:
@@ -952,9 +957,9 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         "stack/e2e/test_end_to_end.py",
         "stack/e2e/test_phase_eight_screens.py",
         "stack/e2e/template_previews_security_test.py",
-        "stack/e2e/test_semantic_filters.py",
         "stack/e2e/preview_store_security_test.py",
         "stack/e2e/policy_tags_security_test.py",
+        "stack/e2e/test_semantic_filters.py",
         "stack/e2e/test_conventions.py",
     ]
     assert main["main"][0] == "stack/e2e/test_end_to_end.py"
@@ -979,9 +984,11 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
             f"stack/e2e/test_anfra_upgrade.py::{name}[duckdb]" for name in names
         }
     assert "previews_duckdb" not in starts
-    assert [node for node, group in rows if group == "previews_postgres"] == [
-        "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]"
-    ]
+    assert "previews_postgres" not in starts
+    assert [
+        "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]",
+        "sample_postgres",
+    ] in rows
 
 
 def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
@@ -1004,7 +1011,6 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
     [
         "main",
         "main_semantic",
-        "main_policy",
         "main_conventions",
         "anfra_upgrade",
         "anfra_upgrade_grouped",
@@ -1318,8 +1324,9 @@ def test_main_and_postgres_sample_share_their_chains() -> None:
         "test_end_to_end",
         "test_semantic_filters",
         "policy_tags_security_test",
+        "full_template_previews_security_test",
     )
-    assert GROUPS["sample"].prepare == "test_semantic_filters"
+    assert GROUPS["sample"].prepare == "full_template_previews_security_test"
     assert "sample_screens" not in GROUPS
 
 
@@ -1474,7 +1481,7 @@ def test_preview_readers_keep_volume_and_restart_order() -> None:
         "volume_previews_security_test",
     )
     assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
-    assert GROUPS["main_policy"].modules == (
+    assert GROUPS["main"].modules[-2:] == (
         "preview_store_security_test",
         "policy_tags_security_test",
     )
