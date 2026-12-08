@@ -293,6 +293,16 @@ hashes without a local-path header. See `mb python-packages-lock --help`.
 Review the whole lock: each package can run in every pipeline's uid 1000 child,
 read that pipeline's credentials and write the build and marts stores.
 
+A source that carries a column nobody needs in the warehouse (sensitive or
+heavy) leaves it out before the load in `pipelines/<name>/pipeline.yml`:
+`resources: {customers: {drop: [notes], pseudonymize: [email]}}`. Pseudonymize
+only a column used to join, count or deduplicate; it needs the core secret
+`PIPELINES_PSEUDONYMIZE_KEY`, which a person makes with `mb secrets generate`.
+Never encrypt, rename or derive a column before the load: that is dbt's. The
+same file sets `timeout_minutes`, `buffer_max_items`, `file_max_bytes` and
+`extract_workers`; `mb check` validates it. Rules and refusals:
+`.metrics_book/standards/pipelines.md`, Before the load.
+
 For models:
 
 - A model goes in `transform/models/<package>/<layer>/` (`staging`,

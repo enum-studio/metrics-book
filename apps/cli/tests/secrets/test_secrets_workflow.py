@@ -357,11 +357,13 @@ def test_generate_missing_makes_only_the_names_that_are_not_set(
         "VICTORIAMETRICS_PASSWORD",
         "VICTORIAMETRICS_ADMIN_KEY",
         "SYNC_MASKING_KEY",
+        "PIPELINES_PSEUDONYMIZE_KEY",
     ]
     assert names_held(workflow, "jobs") == {
         SIGNING,
         "VICTORIAMETRICS_PASSWORD",
         "SYNC_MASKING_KEY",
+        "PIPELINES_PSEUDONYMIZE_KEY",
     }
     assert names_held(workflow, "api") == {
         "AUTH_SECRET",

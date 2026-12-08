@@ -373,6 +373,13 @@ services:
     environment:
       MARTS_URI: file:///data/marts
       BUILD_ARTIFACTS_URI: ${BUILD_ARTIFACTS_URI:-file:///data/build/artifacts}
+      # dlt's working files, on the build volume's disk, never the /tmp tmpfs
+      # that would count them against this container's memory. A load stops
+      # once one pipeline's files pass the ceiling or the disk's free space
+      # falls below the floor (deploy/vm.md).
+      LOAD_SCRATCH_URI: ${LOAD_SCRATCH_URI:-file:///data/build/scratch}
+      LOAD_DISK_FLOOR_BYTES: ${LOAD_DISK_FLOOR_BYTES:-2147483648}
+      LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-8589934592}
       SYNC_API_ORIGIN: ${MB_SYNC_API_ORIGIN:-}
       SYNC_STATE_URI: file:///data/sync
       BACKUP_URI: ${BACKUP_URI:-file:///data/backups}

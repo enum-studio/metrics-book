@@ -7,6 +7,13 @@ from typing import Final
 
 TRANSACTION_BUSY: Final = "transaction.busy"
 PIPELINES_RESERVED_NAME: Final = "pipelines.reserved_name"
+PIPELINES_SETTINGS_INVALID: Final = "pipelines.settings_invalid"
+PIPELINES_RESOURCE_UNKNOWN: Final = "pipelines.resource_unknown"
+PIPELINES_COLUMN_CONFLICT: Final = "pipelines.column_conflict"
+PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"
+PIPELINES_PSEUDONYMIZE_VALUE: Final = "pipelines.pseudonymize_value"
+LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
+LOAD_DISK_FLOOR: Final = "load.disk_floor"
 TRANSACTION_ROLLBACK_FAILED: Final = "transaction.rollback_failed"
 
 PERF_RULES_STALE: Final = "perf_rules_stale"

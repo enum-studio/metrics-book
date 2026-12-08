@@ -11,10 +11,12 @@ import pytest
 from runner_support import steps
 from testkit.postgres import Database
 
+from metrics_book.output import codes
 from metrics_book.project import Project, WarehouseConfig
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext, LockLost, StepFailed
 from metrics_book_runner.lock import BUILD_LOCK
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseChildMonitor,
     WarehouseError,
@@ -241,6 +243,37 @@ def test_budget_stop_reaps_the_child_before_provider_cancellation(
     (step,) = steps(context)
     assert step["status"] == "failed"
     assert step["detail"]["error"] == "warehouse_budget_exhausted"
+
+
+def test_a_watch_refusal_stops_the_child_and_is_recorded_by_its_code(
+    context: JobContext,
+) -> None:
+    calls = 0
+
+    def watch() -> None:
+        nonlocal calls
+        calls += 1
+        if calls > 2:
+            raise StepRefusal(
+                codes.LOAD_SCRATCH_CEILING,
+                field="shop",
+                value=1,
+                rule="r",
+                suggestion="s",
+            )
+
+    with pytest.raises(StepRefusal):
+        context.run_watched_step(
+            "shop",
+            "dbt_build",
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            timeout_seconds=20,
+            watch=watch,
+        )
+    (step,) = steps(context)
+    assert step["status"] == "failed"
+    assert step["detail"]["error"] == codes.LOAD_SCRATCH_CEILING
+    assert step["wall_ms"] < 15_000
 
 
 def test_warehouse_monitor_recovers_and_accounts_for_an_unsettled_invocation(

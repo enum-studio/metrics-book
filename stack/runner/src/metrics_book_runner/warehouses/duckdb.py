@@ -775,7 +775,13 @@ def resolved_credentials(
         {"database": database, "read_only": read_only}
     )
     if build_threads is not None:
-        credentials.global_config = {"threads": build_threads}
+        # A load gives DuckDB the dbt build's budget: the two never run at once,
+        # and without it DuckDB takes 80% of the container beside dlt's own
+        # memory (docs/decisions/runner.md, dlt in production).
+        credentials.global_config = {
+            "threads": build_threads,
+            "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+        }
     credentials.resolve()
     return credentials
 

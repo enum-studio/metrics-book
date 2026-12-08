@@ -81,6 +81,11 @@ source, row for row.
 Filtering by what the API call asks for (records updated since the cursor)
 is not business logic, and belongs in the resource.
 
+Two things are not renaming or business logic and happen before the load:
+leaving a column out, and pseudonymizing one (Before the load, below). The
+package's `pipeline.yml` names each, so a reader of the raw table knows
+where `notes` went and why `email` reads `p_3f9a...`.
+
 ## Every resource declares
 
 | Declaration | Rule |
@@ -145,6 +150,149 @@ def orders(
   `updated_at_min` are Shopify's). Read its API documentation; never guess
   them.
 
+### Load strategies
+
+- `merge` on DuckDB is dlt's `delete-insert`, its default. dlt has no
+  `upsert` on DuckDB; Postgres has both, and `delete-insert` is right there
+  too.
+- `replace` keeps dlt's default, `truncate-and-insert`. Raw tables are never
+  served, and a failed load stops the chain before `publish`, so no reader
+  sees the table empty.
+- Write `write_disposition={"disposition": "replace"}` when a replaced
+  resource also has an incremental cursor. The shorthand `"replace"` resets
+  the cursor's state on every run.
+- `append` without a `primary_key` can load a page twice when a load fails
+  part way and runs again. Give an append resource its key, and dedupe in
+  staging on it.
+- dlt runs one load package at a time per pipeline, keeps its files on disk
+  while it works, and deletes them once loaded. A load that would hold more
+  than the operator's ceiling at once stops with `load.scratch_ceiling`:
+  load less at once with a cursor or a smaller first window.
+- `TMPDIR` is the package's own folder beside dlt's, on disk, counted
+  against the same ceiling and removed after the package. A source that opens
+  its own DuckDB connection sets `temp_directory` under it, so a spill never
+  lands in the container's small in-memory `/tmp`:
+
+  ```python
+  connection = duckdb.connect(config={"temp_directory": os.environ["TMPDIR"]})
+  ```
+
+- A very large file loads fastest as a file: the source writes Parquet with
+  its own DuckDB and hands it over with `dlt.mark.with_file_import(path,
+  "parquet", rows, hints=...)`, so no row passes through Python. Compact
+  small row groups to about 122,880 rows as it writes; a footer with many
+  thousands of them takes memory DuckDB's limit does not count.
+
+## Before the load
+
+dbt does every business transformation. Before the load, a source may do two
+things, and only for one of two reasons:
+
+| Before the load | Why | Never this |
+|---|---|---|
+| **Drop a column** | It is sensitive and never needed (national ids, free-text notes), or heavy and never needed (HTML bodies, base64 images, raw payloads) | Dropping a column "we probably won't need" |
+| **Pseudonymize a column** | It is needed only to join, count or deduplicate on (an email, a phone number, a customer id) | A column analysed by its value |
+
+How each kind of resource takes them:
+
+| The resource yields | Drop | Pseudonymize |
+|---|---|---|
+| Records (dicts) | Yes | Yes |
+| Arrow tables or record batches, pandas frames | Yes | Yes |
+| A file it wrote itself (`dlt.mark.with_file_import`) | The source leaves the columns out where it writes the file; the load proves it from the Parquet schema | No: yield Arrow batches or records for that resource |
+
+Both run in the extract step, before dlt writes a file. A dropped or
+pseudonymized value never reaches dlt's working files on disk, the
+warehouse, the backups or anything downstream.
+
+- **Ask the system for less first.** A `fields=` or `select=` parameter,
+  or a column list in the export query of a source read from a database or a
+  warehouse, beats a drop, because the column never crosses the network
+  either. Drop only what the system cannot leave out.
+- **"Never needed" is a business decision.** Two free-form JSON columns of
+  event properties can be most of an event table's bytes and feed no metric
+  today. Leave them out of the mart, which speeds the build, and keep them in
+  raw until the owner of the data decides no metric will ever want them: a
+  dropped column cannot be loaded back without a full reload from a source
+  that may no longer hold it.
+- **Never encrypt a column before the load.** Ciphertext changes on every
+  write, so nothing joins or deduplicates on it, and dbt cannot decrypt it
+  unless the key is in the warehouse, which defeats the point. A value nobody
+  may read in the warehouse is dropped. Encryption at rest is the host's
+  disk encryption (deploy/vm.md).
+- **Never rename or add a column before the load.** dlt's normaliser names
+  columns; staging renames and derives.
+- **A pseudonymized column is still personal data.** It keeps its `pii` tag
+  (Personal data, below). Only a drop removes the data.
+- **A drop or pseudonym starts at the next load.** dlt never drops a column
+  from the warehouse, so rows already loaded keep the clear value. To clear
+  them, reload the source in full and list its raw tables in
+  `warehouse_drops.yml`. Its pull request states any change to a closed
+  period's numbers in `expected_changes`.
+
+### pipeline.yml
+
+A package names its columns, and the few dlt settings that depend on its
+source, in `pipelines/<name>/pipeline.yml`. The file is optional; `mb check`
+validates it, and the load child applies it. Column names are the
+record's top-level fields, after dlt's snake_case normaliser.
+
+```yaml
+timeout_minutes: 120        # default 360; the load stops the package after it
+buffer_max_items: 1000      # rows dlt holds per table before writing; default 5000
+file_max_bytes: 67108864    # rotate dlt's files at this size; default none
+extract_workers: 5          # threads for parallelized=True resources; default 5
+resources:
+  customers:
+    drop: [notes, avatar_base64]
+    pseudonymize: [email, phone]
+```
+
+- Lower `buffer_max_items` for a source whose records are wide; dlt holds
+  that many per table in memory.
+- `drop` and `pseudonymize` name top-level columns. A source loads lists and
+  objects as one JSON column (Nested data, below), so a drop takes the whole
+  JSON column; a key inside it is staging's to leave out. A name with `__`,
+  dlt's join of a nested field, is refused: the load sees only top-level
+  fields, so it would match nothing.
+- A source that opens its own DuckDB sets `memory_limit` well under the
+  container's memory: the core limits only dlt's own connection, and a
+  Parquet footer DuckDB reads sits outside any limit.
+- A pseudonym is `p_` and 32 hex characters: a keyed HMAC-SHA256 of the
+  value as text, under the core secret `PIPELINES_PSEUDONYMIZE_KEY`. The same
+  value gives the same pseudonym in every source while the key is unchanged,
+  so a customer joins across systems. It hashes the exact text: `A@x.com`
+  and `a@x.com` differ, as they do in the source.
+- Pseudonymize takes text and whole numbers. A missing value stays missing.
+- A person sets the key with `mb secrets generate PIPELINES_PSEUDONYMIZE_KEY`
+  or `mb secrets provision`. Rotate it only when it leaks: every pseudonym
+  changes, so each source that uses it needs a full reload.
+- The load refuses, before it reads a row, a resource the source does not
+  have (`pipelines.resource_unknown`); a dropped primary key, merge key,
+  cursor or hinted column; and a pseudonymized cursor or a pseudonymized
+  column hinted as anything but text (`pipelines.column_conflict`). A
+  pseudonymized primary key is fine: the pseudonym is as unique as the key.
+- A source that writes its own file reads what to leave out with
+  `columns_dropped_before_load`, so the list lives only in pipeline.yml. The
+  load refuses the file (`pipelines.column_conflict`) when its Parquet schema
+  or its hints still hold a dropped column:
+
+  ```python
+  from metrics_book_runner.pipeline_privacy import columns_dropped_before_load
+
+  dropped = columns_dropped_before_load("events")
+  exclude = f" exclude ({', '.join(dropped)})" if dropped else ""
+  connection.execute(
+      f"copy (select *{exclude} from read_parquet('{source}')) to '{target}' "
+      "(format parquet, row_group_size 122880)"
+  )
+  ```
+- Each `dlt_resource` step records `detail.before_load`: how many records
+  each named column was dropped or pseudonymized in. A column at 0 in a run
+  that loaded rows is a name that matched nothing; check its spelling.
+- Everything else about how dlt runs is the core's, and pipeline.yml refuses
+  it: docs/decisions/runner.md, dlt in production.
+
 ## Nested data
 
 dlt only loads; dbt does every transformation. Every source sets
@@ -191,6 +339,11 @@ model, mart and field downstream, and masking applies everywhere there, for
 everyone who is not allowed to unmask it. The sample data holds one invented
 personal column, `customers.email`, tagged this way.
 
+Masking keeps the value in the warehouse and hides it on the way out. When
+nobody needs the value itself, keep it out of the warehouse instead: drop it,
+or pseudonymize it when it is a key (Before the load, above). A
+pseudonymized column keeps its `pii` tag.
+
 ## README
 
 Every source has a README in this shape, so an agent finds the same facts
@@ -218,7 +371,13 @@ Hourly, in the chain job (stack.yml).
 ## Known quirks
 Only the last 60 days of orders come back unless the token also has the
 read_all_orders scope.
+
+## Left out or hidden before load
+customers.notes is dropped: free text, never needed. customers.email is
+pseudonymized: needed only to join customers to Klaviyo's profiles.
 ```
+
+A source with no `pipeline.yml` columns leaves the last section out.
 
 The pipeline that loads a source is the package named for its raw schema
 (`raw_shopify` is loaded by `pipelines/shopify/`), and its README's `## Schedule`

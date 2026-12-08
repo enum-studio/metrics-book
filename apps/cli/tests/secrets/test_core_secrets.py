@@ -115,6 +115,9 @@ NOT_SECRETS = {
     "BUILD_ARTIFACTS_URI": (
         "a path on the build volume where a failed build's artifacts are kept"
     ),
+    "LOAD_SCRATCH_URI": "a path on the build volume where dlt keeps its working files",
+    "LOAD_DISK_FLOOR_BYTES": "minimum free bytes a load keeps on the build volume",
+    "LOAD_SCRATCH_CEILING_BYTES": "maximum bytes one pipeline's working files take",
     "SOURCES__SAMPLE_ECOMMERCE__SCALE": "how much sample data to make",
     "VICTORIAMETRICS_URL": "where metrics go using VICTORIAMETRICS_PASSWORD",
     "GATUS_URL": "where run reports go; GATUS_TOKEN is their credential",

@@ -299,6 +299,8 @@ labels.undeclared
 labels.unknown
 labels.unknown_resource
 lane.arguments_invalid
+load.disk_floor
+load.scratch_ceiling
 local_uri_invalid
 locale_invalid
 mark_not_square
@@ -383,7 +385,12 @@ perf_rules_stale
 pins.limit
 pins.order_invalid
 pins.revision_conflict
+pipelines.column_conflict
+pipelines.pseudonymize_key
+pipelines.pseudonymize_value
 pipelines.reserved_name
+pipelines.resource_unknown
+pipelines.settings_invalid
 png_invalid
 png_too_large
 png_too_small

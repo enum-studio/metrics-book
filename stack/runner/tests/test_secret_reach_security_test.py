@@ -383,6 +383,7 @@ def running_job(
         "BACKUP_DATABASE_URL": "synthetic_backup_value_for_proc_test",
         "OPENAI_API_KEY": "synthetic_embedding_token",
         "GATUS_TOKEN": "synthetic_reporting_token",
+        "PIPELINES_PSEUDONYMIZE_KEY": "synthetic_pseudonymize_key_for_proc_test",
         SECRET_NAME: "synthetic_source_token",
     }
     secrets.update(extra_secrets or {})

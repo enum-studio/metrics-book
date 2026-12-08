@@ -99,6 +99,13 @@ and add a line under Changes. Do not delete the row.
 | `quality.tests_missing` | current |
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
+| `pipelines.settings_invalid` | current |
+| `pipelines.resource_unknown` | current |
+| `pipelines.column_conflict` | current |
+| `pipelines.pseudonymize_key` | current |
+| `pipelines.pseudonymize_value` | current |
+| `load.scratch_ceiling` | current |
+| `load.disk_floor` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
 | `records.field_too_long` | current |
@@ -906,6 +913,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-08: `pipelines.settings_invalid`, `pipelines.resource_unknown`,
+  `pipelines.column_conflict`, `pipelines.pseudonymize_key`,
+  `pipelines.pseudonymize_value`, `load.scratch_ceiling` and `load.disk_floor`
+  added for a pipeline package's `pipeline.yml` and the load job's disk limits.
 - 2026-11-30: `saved.*`, `pins.*`, `question_not_found` and `questions.*` added for
   `mb saved` and `mb questions`; they are the api's own codes.
 - 2026-11-29: `domains.invalid`, `domains.undeclared`, `domains.dataset_missing`,
