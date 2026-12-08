@@ -18,6 +18,7 @@ import duckdb
 import psycopg
 from psycopg.sql import SQL, Identifier
 
+from metrics_book.output.codes import PARTIAL_BUILD_UNSUPPORTED
 from metrics_book.project.warehouse_drops import DropEntry, validate_names
 from metrics_book_runner import records
 from metrics_book_runner.lock import holds_run_locks
@@ -171,6 +172,24 @@ class PruningWarehouse(ABC):
     def serving_catalog_missing(self) -> bool:
         """Cloud adapters have no local serving catalog to recover."""
         return False
+
+    def refuse_partial_build(self) -> None:
+        """A build of part of the project needs the marts dbt skips carried into
+        the run's generation; a warehouse that cannot do that refuses one."""
+        raise WarehouseRefusal(
+            PARTIAL_BUILD_UNSUPPORTED,
+            field="args.select",
+            value=getattr(self, "type", None),
+            rule="This warehouse serves only marts the run itself built, so a "
+            "run builds the whole project.",
+            suggestion="Run the chain without select or exclude.",
+        )
+
+    def carry_marts(
+        self, run_id: str, manifest: Mapping[str, object], built: frozenset[str]
+    ) -> tuple[str, ...]:
+        self.refuse_partial_build()
+        return ()
 
     @abstractmethod
     def dlt_read_destination(self) -> Any: ...

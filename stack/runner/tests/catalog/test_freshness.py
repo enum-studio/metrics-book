@@ -123,3 +123,62 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
                 "freshness_run_id": original,
             },
         }
+
+
+def test_a_model_a_partial_build_skipped_keeps_the_time_it_was_last_built(
+    context: JobContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = context.connection
+    built, skipped = "model.example.orders", "model.example.events"
+
+    def chain(hour: int, models: list[str], selection: dict[str, str] | None) -> str:
+        run = start_run(
+            connection, job="chain", trigger="manual", git_sha=context.git_sha
+        )
+        for name, kind, detail in [
+            ("dbt build", "dbt_build", {"selection": selection} if selection else None),
+            *((model, "dbt_model", None) for model in models),
+            ("publish", "publish", {"run_id": run, "marts": ["orders", "events"]}),
+        ]:
+            insert_step(
+                connection,
+                run_id=run,
+                name=name,
+                kind=kind,
+                started_at=datetime(2026, 12, 8, hour, tzinfo=UTC),
+                wall_ms=1000,
+                status="passed",
+                detail=detail,
+            )
+        return run
+
+    chain(1, [built, skipped], None)
+    chain(2, [built], {"exclude": "events"})
+    served = chain(3, [built], {"exclude": "events"})
+    graph = Graph(
+        [
+            Node(
+                f"dbt_model:{name}",
+                "dbt_model",
+                "mart",
+                name,
+                attrs={"unique_id": model},
+            )
+            for name, model in (("orders", built), ("events", skipped))
+        ]
+    )
+    monkeypatch.setattr(
+        type(context.warehouse), "current_run", lambda warehouse: served
+    )
+
+    # Both are evidence for the served publication; events was built at 1.
+    assert read_freshness(context, graph) == {
+        "dbt_model:orders": {
+            "transformed_at": "2026-12-08T03:00:01Z",
+            "freshness_run_id": served,
+        },
+        "dbt_model:events": {
+            "transformed_at": "2026-12-08T01:00:01Z",
+            "freshness_run_id": served,
+        },
+    }

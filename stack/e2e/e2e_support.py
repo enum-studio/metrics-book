@@ -1388,12 +1388,8 @@ with urllib.request.urlopen(request, timeout=300) as response:
                 f"{RUN_TIMEOUT_SECONDS} s"
             )
         self.started.add(row["id"])
-        self.job_timings.append(
-            {
-                "name": row["job"],
-                "status": row["status"],
-                "wall_seconds": float(row["wall_seconds"]),
-            }
+        self.record_timing(
+            row["id"], row["job"], row["status"], float(row["wall_seconds"])
         )
         return JobRun(
             row["id"],
@@ -1455,13 +1451,7 @@ with urllib.request.urlopen(request, timeout=300) as response:
             (job,),
         )
         assert row["id"] in self.started - before, row
-        self.job_timings.append(
-            {
-                "name": job,
-                "status": row["status"],
-                "wall_seconds": float(row["wall_seconds"]),
-            }
-        )
+        self.record_timing(row["id"], job, row["status"], float(row["wall_seconds"]))
         return JobRun(
             row["id"], job, row["status"], row["error"], float(row["wall_seconds"])
         )
@@ -1561,6 +1551,22 @@ with urllib.request.urlopen(request, timeout=300) as response:
         container = self.services()["jobs"]["ID"]
         return int(
             run(["docker", "inspect", "--format", "{{.RestartCount}}", container])
+        )
+
+    def record_timing(
+        self, run_id: str, job: str, status: str, wall_seconds: float
+    ) -> None:
+        # Each step's wall time goes with its run, so a slow chain says where.
+        self.job_timings.append(
+            {
+                "name": job,
+                "status": status,
+                "wall_seconds": wall_seconds,
+                "steps": [
+                    [step["name"], step["kind"], step["wall_ms"]]
+                    for step in self.steps(run_id)
+                ],
+            }
         )
 
     def steps(self, run_id: str) -> list[dict[str, Any]]:

@@ -255,6 +255,14 @@ class Warehouse(Protocol):
     def remove_stale_staging(self) -> int: ...
     def current_run(self) -> str | None: ...
     def serving_catalog_missing(self) -> bool: ...
+    def refuse_partial_build(self) -> None: ...
+    def carry_marts(
+        self, run_id: str, manifest: Mapping[str, object], built: frozenset[str]
+    ) -> tuple[str, ...]:
+        """Gives run_id's generation the served copy of each mart in manifest
+        whose unique_id is not in built, and returns their names."""
+        ...
+
     def rollback_target(self) -> tuple[str, str]: ...
     def rollback(self, *, expected: tuple[str, str] | None = None) -> str: ...
     def explain(self, sql: str) -> QueryPlan: ...
@@ -708,9 +716,10 @@ def model_layer(fqn: Sequence[str]) -> str | None:
     )
 
 
-def manifest_marts(
+def manifest_mart_nodes(
     manifest: Mapping[str, object] | None, *, materialized: str | None = None
-) -> tuple[str, ...]:
+) -> dict[str, str]:
+    """The root project's marts in manifest, alias by unique_id."""
     if manifest is None:
         raise WarehouseError(
             "publish_manifest_required: supply the successful run manifest"
@@ -718,8 +727,8 @@ def manifest_marts(
     nodes, metadata = manifest.get("nodes"), manifest.get("metadata")
     if not isinstance(nodes, Mapping) or not isinstance(metadata, Mapping):
         raise WarehouseError("publish_manifest_invalid")
-    names = []
-    for node in nodes.values():
+    marts = {}
+    for unique_id, node in nodes.items():
         if not isinstance(node, Mapping):
             raise WarehouseError("publish_manifest_invalid")
         fqn, config = node.get("fqn"), node.get("config")
@@ -739,8 +748,16 @@ def manifest_marts(
                 or any(part in name for part in ("/", "\\", "\x00"))
             ):
                 raise WarehouseError("publish_manifest_invalid")
-            names.append(name)
-    return tuple(sorted(set(names)))
+            marts[str(unique_id)] = name
+    return marts
+
+
+def manifest_marts(
+    manifest: Mapping[str, object] | None, *, materialized: str | None = None
+) -> tuple[str, ...]:
+    return tuple(
+        sorted(set(manifest_mart_nodes(manifest, materialized=materialized).values()))
+    )
 
 
 def prepare_sync_inputs(config: WarehouseConfig) -> None:
