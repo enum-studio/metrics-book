@@ -1184,6 +1184,8 @@ describe("the set-password page", () => {
       "content-security-policy",
     );
     expect(signInPolicy).toContain("default-src");
+    // No <base> can move the page's relative form and asset addresses.
+    expect(signInPolicy).toContain("base-uri 'none'");
     // The sign-in form's answer redirects to a provider or an OAuth client's
     // redirect URI, which form-action would block; the set-password form's
     // answer stays on this site.
@@ -1195,7 +1197,7 @@ describe("the set-password page", () => {
     ]) {
       const page = await send(path);
       expect(page.headers.get("content-security-policy"), path).toBe(
-        `${String(signInPolicy)}; form-action 'self'; base-uri 'none'`,
+        `${String(signInPolicy)}; form-action 'self'`,
       );
       expect(page.headers.get("x-frame-options")).toBe("DENY");
       expect(page.headers.get("referrer-policy")).toBe("same-origin");
@@ -1308,6 +1310,16 @@ describe("an MCP client's authorization", () => {
     expect(asked.status).toBe(302);
     const consent = new URL(asked.headers.get("location") ?? "", BASE);
     expect(consent.pathname).toBe("/consent");
+    const consentPage = await send(consent.pathname + consent.search, {
+      headers: { cookie },
+    });
+    expect(consentPage.status).toBe(200);
+    expect(consentPage.headers.get("content-security-policy")).toContain(
+      "base-uri 'none'",
+    );
+    expect(consentPage.headers.get("content-security-policy")).not.toContain(
+      "form-action",
+    );
     const allowed = await form(
       "/consent",
       { decision: "allow", oauth_query: consent.search.slice(1) },

@@ -465,7 +465,7 @@ describe("the consent page", () => {
     expect(page.status).toBe(200);
     // The api's policy first, then the page's own, which only tightens it.
     expect(page.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src ${BASE}/brand/access.css ${BASE}/brand/palette.css ${BASE}/brand/look.css; font-src ${BASE}/brand/fonts/; img-src ${BASE}/brand/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src ${BASE}/brand/access.css ${BASE}/brand/palette.css ${BASE}/brand/look.css; font-src ${BASE}/brand/fonts/; img-src ${BASE}/brand/; base-uri 'none'; frame-ancestors 'none'`,
     );
     expect(page.headers.get("x-frame-options")).toBe("DENY");
     expect(page.headers.get("referrer-policy")).toBe("same-origin");
