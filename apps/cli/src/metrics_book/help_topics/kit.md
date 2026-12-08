@@ -113,7 +113,8 @@ selected segment told apart without colour alone, table numbers aligned,
 every control at least 44 px at 375, and the sign-in page's logo and
 mark, title and buttons in this look. `mb brand preview` no longer draws
 components; it draws the files and a swatch sheet of every colour role
-with its contrast on page and surface.
+by group, with a ratio and a pass or fail mark only where a rule holds
+it: text at 4.5:1 on the grounds it sits on, graphics at 3:1.
 
 ## The tokens
 

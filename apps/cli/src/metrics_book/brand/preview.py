@@ -17,6 +17,7 @@ import math
 from collections.abc import Mapping
 from html import escape
 from pathlib import Path
+from typing import cast
 
 from metrics_book.brand import DEFAULTS, PREVIEW, BrandError, Settings, support_link
 from metrics_book.brand.assets import effective, ensure_inside, pick, safe_write
@@ -24,30 +25,73 @@ from metrics_book.brand.check import check_brand
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import family_name, with_defaults
 from metrics_book.brand.raster import rasterise
-from metrics_book.palettes import GRADIENT_ROLES, ROLES, Palette
+from metrics_book.palettes import GRADIENT_ROLES, Palette
 from metrics_book.palettes.colour import contrast, over
 
 WIDTH = 1280
-# The icons drawn small in a row, then the two 512 px ones, then the social image.
-SMALL = (
-    ("favicon.svg", 16),
-    ("favicon.svg", 32),
-    ("favicon.svg", 48),
+# The icons in one row: the favicons at true size, then the large ones drawn at one
+# display size, each labelled with its real size.
+SMALL = (("favicon.svg", 16), ("favicon.svg", 32), ("favicon.svg", 48))
+LARGE = (
     ("apple-touch-icon.png", 180),
     ("icon-192.png", 192),
+    ("icon-512.png", 512),
+    ("icon-maskable-512.png", 512),
 )
-LARGE = ("icon-512.png", "icon-maskable-512.png")
+ICON_CELL = 120
 SOCIAL_SIZE = (1200, 630)
-# The swatch sheet: six columns of 200, eight rows of 52, room for every role.
-SWATCH_COLUMNS, SWATCH_WIDTH, SWATCH_ROW = 6, 200, 52
-SWATCH_Y = 300
-SMALL_Y = SWATCH_Y + 8 * SWATCH_ROW + 80
-LARGE_Y = SMALL_Y + 192 + 80
-SOCIAL_Y = LARGE_Y + 512 + 80
-HEIGHT = SOCIAL_Y + SOCIAL_SIZE[1] + 80
+SOCIAL_SHOWN = (600, 315)
+# The swatch sheet: four columns of 300 under a heading per group.
+SWATCH_COLUMNS, SWATCH_WIDTH, SWATCH_ROW = 4, 300, 64
 GENERIC = ("serif", "sans-serif", "monospace", "system-ui")
-# Each role's contrast is measured on these two grounds, as the palette rules do.
-GROUNDS = ("page", "surface")
+TEXT, GRAPHIC = 4.5, 3.0
+# Every role, grouped by what it is (docs/design/palettes.md).
+GROUPS = (
+    (
+        "Grounds",
+        ("page", "surface", "surface-raised", "sunken", "border", "input"),
+    ),
+    ("Lines", ("chart-grid", "chart-axis")),
+    ("Ink", ("ink", "ink-secondary", "ink-muted", "chart-text")),
+    (
+        "Accent",
+        (
+            *("accent", "accent-ink", "accent-soft", "nav-highlight", "badge"),
+            *("badge-ink", "current", "previous", "plan"),
+        ),
+    ),
+    ("Categories", tuple(f"cat-{n}" for n in range(1, 9))),
+    ("Sequential", tuple(f"seq-{n}" for n in range(1, 8))),
+    (
+        "Outcomes",
+        ("better", "better-soft", "worse", "worse-soft", "warning", "warning-soft"),
+    ),
+    ("Gradient", GRADIENT_ROLES),
+)
+
+
+def measures(role: str) -> tuple[tuple[str, str, float], ...]:
+    """The pairs a role's swatch shows, as (colour role, ground, minimum ratio):
+    text on the grounds it sits on at 4.5:1, as the palette rules hold it, and a
+    graphic role on page and surface at 3:1. A ground, a line or a soft fill has
+    none: its contrast with the page tells nobody anything."""
+    if role in ("ink", "ink-secondary", "ink-muted"):
+        return ((role, "page", TEXT), (role, "surface", TEXT))
+    if role == "chart-text":
+        return ((role, "surface", TEXT),)
+    if role == "accent-ink":
+        return ((role, "accent", TEXT),)
+    if role == "badge-ink":
+        return ((role, "badge", TEXT),)
+    if role == "nav-highlight":
+        return (("ink", role, TEXT),)
+    if role in ("better", "worse", "warning"):
+        return ((role, "surface", TEXT), (role, f"{role}-soft", TEXT))
+    if role in ("current", "previous", "plan"):
+        return ((role, "surface", GRAPHIC),)
+    if role in ("input", "accent") or role.startswith(("cat-", "seq-")):
+        return ((role, "page", GRAPHIC), (role, "surface", GRAPHIC))
+    return ()
 
 
 def _uri(name: str, data: bytes) -> str:
@@ -75,31 +119,49 @@ def _text(
 
 
 def swatches(palette: Palette) -> list[dict[str, object]]:
-    """Every colour role in each mode with its contrast on page and on surface, as
-    the palette rules measure it: a colour with alpha is drawn over surface first,
-    and a ratio is rounded down to two places."""
+    """Every colour role in each mode, in its group, with the contrast of each pair
+    it is measured in (measures) as the palette rules measure it: a colour with
+    alpha is drawn over surface first, and a ratio is rounded down to two places."""
     found: list[dict[str, object]] = []
     for mode, colours in palette.items():
         surface = colours["surface"]
-        for role in (*ROLES, *GRADIENT_ROLES):
-            if role not in colours:
-                continue
-            solid = over(colours[role], surface)
-            found.append(
-                {
-                    "mode": mode,
-                    "role": role,
-                    "colour": colours[role],
-                    **{
-                        f"contrast_on_{ground}": math.floor(
-                            contrast(solid, over(colours[ground], surface)) * 100
-                        )
-                        / 100
-                        for ground in GROUNDS
-                    },
-                }
-            )
+        for group, roles in GROUPS:
+            for role in roles:
+                if role not in colours:
+                    continue
+                pairs = []
+                for of, on, minimum in measures(role):
+                    ratio = contrast(
+                        over(colours[of], surface), over(colours[on], surface)
+                    )
+                    shown = math.floor(ratio * 100) / 100
+                    pairs.append(
+                        {
+                            "role": of,
+                            "on": on,
+                            "ratio": shown,
+                            "minimum": minimum,
+                            "passed": shown >= minimum,
+                        }
+                    )
+                found.append(
+                    {
+                        "mode": mode,
+                        "group": group,
+                        "role": role,
+                        "colour": colours[role],
+                        "contrast": pairs,
+                    }
+                )
     return found
+
+
+def _ratio(pair: Mapping[str, object]) -> str:
+    """One measured pair as the sheet writes it: "4.32:1 on surface, needs 4.5:1",
+    or "ink 12.30:1 on it" for the nav highlight, whose ink is what it measures."""
+    on = "it" if pair["on"] == "nav-highlight" else str(pair["on"])
+    lead = "ink " if pair["on"] == "nav-highlight" else ""
+    return f"{lead}{pair['ratio']:.2f}:1 on {on}, needs {pair['minimum']:g}:1"
 
 
 def scene(
@@ -109,7 +171,17 @@ def scene(
     palette: Palette,
     mode: str,
 ) -> str:
-    """One mode of the preview as an SVG of WIDTH x HEIGHT."""
+    """One mode of the preview as an SVG WIDTH wide, as tall as what it draws."""
+    return _scene(brand, files, icons, palette, mode)[0]
+
+
+def _scene(
+    brand: Settings,
+    files: Mapping[str, bytes],
+    icons: Mapping[str, bytes],
+    palette: Palette,
+    mode: str,
+) -> tuple[str, int]:
     colours = palette[mode]
     dark = mode == "dark"
     look = with_defaults(brand)
@@ -120,7 +192,11 @@ def scene(
         else str(brand.get("font", DEFAULTS["font"]))
     )
     family = family_name(body)
-    ink, muted = colours["ink"], colours["ink-muted"]
+    ink, muted, secondary = (
+        colours["ink"],
+        colours["ink-muted"],
+        colours["ink-secondary"],
+    )
     logo = pick(files, "logo", dark=dark)
     mark = pick(files, "mark", dark=dark)
 
@@ -132,63 +208,113 @@ def scene(
     def image(file: tuple[str, bytes], x: float, y: float, w: float, h: float) -> str:
         return f'<image href="{_uri(*file)}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
 
-    def shown(file: str, size: int, x: int, y: int) -> str:
-        # favicon.svg switches on the reader's colour scheme, which resvg does not
-        # read, so the scene draws the mark that scheme would show.
-        picture = (file, icons[file]) if file != "favicon.svg" else mark
-        return (
-            image(picture, x, y, size, size)
-            + text(x, y + size + 22, 12, ink, file)
-            + text(x, y + size + 40, 12, muted, f"{size} px")
-        )
+    def heading(y: float, words: str) -> str:
+        return text(40, y, 16, ink, words, 600)
 
-    parts = [
-        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{colours["page"]}"/>',
-        text(40, 52, 14, muted, f"{mode} mode"),
-        f'<rect x="40" y="76" width="1200" height="148" rx="12" '
-        f'fill="{colours["surface"]}" stroke="{colours["border"]}"/>',
-        image(logo, 68, 100, 280, 46),
-        image(mark, 400, 100, 96, 96),
-        text(528, 154, 14, muted, "The logo and the mark in this mode"),
+    # The mode, then the logo card: logo, mark and caption on one centre line, the
+    # card as tall as the mark and its padding.
+    parts = [text(40, 56, 28, ink, mode.capitalize(), 600)]
+    card_y, mark_size, pad = 84, 64, 24
+    middle = card_y + pad + mark_size / 2
+    parts += [
+        f'<rect x="40" y="{card_y}" width="1200" height="{mark_size + 2 * pad}" '
+        f'rx="12" fill="{colours["surface"]}" stroke="{colours["border"]}"/>',
+        image(logo, 68, middle - 23, 280, 46),
+        image(mark, 380, middle - mark_size / 2, mark_size, mark_size),
+        text(476, middle + 5, 14, secondary, "The logo and the mark in this mode"),
+    ]
+    y = card_y + mark_size + 2 * pad + 64
+    parts += [
+        heading(y, "Colour roles"),
         text(
             40,
-            SWATCH_Y - 28,
-            14,
+            y + 22,
+            12,
             muted,
-            "Every colour role, with its contrast ratio on page and on surface",
+            "Text is measured on the grounds it sits on at 4.5:1; marks and chart "
+            "colours on page and surface at 3:1.",
         ),
     ]
-    for n, swatch in enumerate(
-        each for each in swatches(palette) if each["mode"] == mode
-    ):
-        x = 40 + (n % SWATCH_COLUMNS) * SWATCH_WIDTH
-        y = SWATCH_Y + (n // SWATCH_COLUMNS) * SWATCH_ROW
-        ratios = "  ".join(
-            f"{ground} {swatch[f'contrast_on_{ground}']:.2f}" for ground in GROUNDS
-        )
-        parts += [
-            f'<rect x="{x}" y="{y}" width="36" height="36" rx="6" '
-            f'fill="{swatch["colour"]}" stroke="{colours["input"]}"/>',
-            text(x + 46, y + 15, 12, ink, str(swatch["role"]), 500),
-            text(x + 46, y + 32, 11, muted, ratios),
-        ]
-    parts.append(text(40, SMALL_Y - 20, 14, muted, "Icons, at their sizes"))
+    y += 56
+    shown = [each for each in swatches(palette) if each["mode"] == mode]
+    for group, _ in GROUPS:
+        members = [each for each in shown if each["group"] == group]
+        if not members:
+            continue
+        parts.append(text(40, y, 13, secondary, group, 600))
+        y += 14
+        for n, swatch in enumerate(members):
+            x = 40 + (n % SWATCH_COLUMNS) * SWATCH_WIDTH
+            top = y + (n // SWATCH_COLUMNS) * SWATCH_ROW
+            parts += [
+                f'<rect x="{x}" y="{top}" width="36" height="36" rx="6" '
+                f'fill="{swatch["colour"]}" stroke="{colours["input"]}"/>',
+                text(x + 46, top + 14, 12, ink, str(swatch["role"]), 500),
+            ]
+            pairs = cast(list[dict[str, object]], swatch["contrast"])
+            for line, pair in enumerate(pairs):
+                mark_word = "pass" if pair["passed"] else "fail"
+                words = _ratio(pair)
+                baseline = top + 30 + line * 15
+                parts += [
+                    text(x + 46, baseline, 11, muted, words),
+                    text(
+                        x + 254,
+                        baseline,
+                        11,
+                        ink if pair["passed"] else colours["worse"],
+                        mark_word,
+                        600,
+                    ),
+                ]
+        rows = -(-len(members) // SWATCH_COLUMNS)
+        y += rows * SWATCH_ROW + 24
+
+    # Icons: the favicons at true size, the large ones at one display size, all
+    # centred in cells of one height with their captions on one line.
+    y += 32
+    parts.append(heading(y, "Icons"))
+    top = y + 20
+    caption = top + ICON_CELL + 22
     x = 40
     for file, size in SMALL:
-        parts.append(shown(file, size, x, SMALL_Y))
-        x += max(size, 150) + 30
-    for n, file in enumerate(LARGE):
-        parts.append(shown(file, 512, 40 + n * 552, LARGE_Y))
-    width, height = SOCIAL_SIZE
+        # favicon.svg switches on the reader's colour scheme, which resvg does not
+        # read, so the scene draws the mark that scheme would show.
+        offset = (ICON_CELL - size) / 2
+        parts += [
+            image(mark, x + offset, top + offset, size, size),
+            text(x, caption, 12, ink, file),
+            text(x, caption + 18, 12, muted, f"{size} px"),
+        ]
+        x += ICON_CELL + 40
+    for file, size in LARGE:
+        parts += [
+            image((file, icons[file]), x, top, ICON_CELL, ICON_CELL),
+            text(x, caption, 12, ink, file),
+            text(x, caption + 18, 12, muted, f"{size} px, shown at {ICON_CELL}"),
+        ]
+        x += ICON_CELL + 60
+
+    # The social image, scaled, with a hairline so its edge shows on the page.
+    y = caption + 18 + 64
+    parts.append(heading(y, "Social image"))
+    top = y + 20
+    (width, height), (w, h) = SOCIAL_SIZE, SOCIAL_SHOWN
     parts += [
-        image(("social.png", icons["social.png"]), 40, SOCIAL_Y, width, height),
-        text(40, SOCIAL_Y + height + 22, 12, ink, "social.png"),
-        text(40, SOCIAL_Y + height + 40, 12, muted, f"{width} x {height} px"),
+        image(("social.png", icons["social.png"]), 40, top, w, h),
+        f'<rect x="40.5" y="{top + 0.5}" width="{w - 1}" height="{h - 1}" '
+        f'fill="none" stroke="{colours["input"]}"/>',
+        text(40, top + h + 22, 12, ink, "social.png"),
+        text(40, top + h + 40, 12, muted, f"{width} x {height} px, shown at half size"),
     ]
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" '
-        f'viewBox="0 0 {WIDTH} {HEIGHT}">{"".join(parts)}</svg>'
+    total = int(top + h + 40 + 48)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{total}" '
+        f'viewBox="0 0 {WIDTH} {total}">'
+        f'<rect width="{WIDTH}" height="{total}" fill="{colours["page"]}"/>'
+        f"{''.join(parts)}</svg>"
     )
+    return svg, total
 
 
 def write_preview(
@@ -214,10 +340,10 @@ def write_preview(
         ensure_inside(root, target)
     shown = effective(files, palette)
     icons = render_icons(shown, palette)
-    scenes = {mode: scene(settings, shown, icons, palette, mode) for mode in palette}
+    scenes = {mode: _scene(settings, shown, icons, palette, mode) for mode in palette}
     figures = "".join(
         f'<h2>{mode}</h2><img width="{WIDTH}" src="{_uri("scene.svg", svg.encode())}">'
-        for mode, svg in scenes.items()
+        for mode, (svg, _) in scenes.items()
     )
     sizes = "".join(
         f'<figure><img src="{_uri(name, data)}">'
@@ -241,6 +367,7 @@ def write_preview(
     written = [page]
     if png_directory is not None:
         for mode, target in zip(palette, targets[1:], strict=True):
-            safe_write(root, target, rasterise(scenes[mode], WIDTH, HEIGHT))
+            svg, height = scenes[mode]
+            safe_write(root, target, rasterise(svg, WIDTH, height))
             written.append(target)
     return written

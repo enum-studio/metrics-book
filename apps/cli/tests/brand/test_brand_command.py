@@ -9,7 +9,7 @@ from metrics_book.brand import PREVIEW
 from metrics_book.brand.assets import effective
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.png import read
-from metrics_book.brand.preview import HEIGHT, WIDTH, scene
+from metrics_book.brand.preview import SOCIAL_SHOWN, WIDTH, scene
 from metrics_book.brand.svg import clean_svg
 from metrics_book.commands import brand as brand_command
 from metrics_book.project import ProjectError, load_project, parse_stack
@@ -356,7 +356,8 @@ def test_preview_png_writes_light_and_dark_screenshots_and_opens_nothing(
     ink = next(
         each for each in swatches if each["mode"] == "dark" and each["role"] == "ink"
     )
-    assert ink["contrast_on_surface"] >= 4.5
+    assert ink["group"] == "Ink"
+    assert all(pair["passed"] and pair["minimum"] == 4.5 for pair in ink["contrast"])
     assert {each["mode"] for each in swatches} == {"light", "dark"}
 
 
@@ -385,9 +386,10 @@ def test_the_screenshots_cover_every_icon_and_the_social_image(
 
     for mode in ("light", "dark"):
         image = read((shots / f"preview-{mode}.png").read_bytes())
-        # The 512 px icons and the 1200 x 630 social image sit below the cards.
-        assert (image.width, image.height) == (WIDTH, HEIGHT)
-        assert HEIGHT > 2000
+        # The scene is as tall as it draws: the swatches, the icons and the social
+        # image at its shown size end it, with no empty band after.
+        assert image.width == WIDTH
+        assert 1500 + SOCIAL_SHOWN[1] < image.height < 2600
 
 
 def test_the_dark_scene_draws_the_dark_mark_in_the_favicon_sizes() -> None:

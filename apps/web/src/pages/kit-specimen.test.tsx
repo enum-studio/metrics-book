@@ -54,6 +54,16 @@ it("draws every component the kit lists, with its states, and no data", () => {
     host.querySelector('.mb-segmented [aria-pressed="true"]'),
   ).not.toBeNull();
   // One primary action per group of actions, and no link or form anywhere.
+  const rows = host.querySelectorAll(
+    '[data-specimen="button-states"] [role="group"]',
+  );
+  expect(rows).toHaveLength(5);
+  for (const row of Array.from(rows))
+    expect(row.querySelectorAll(".mb-button.primary")).toHaveLength(1);
+  for (const group of Array.from(host.querySelectorAll('[role="group"]')))
+    expect(
+      group.querySelectorAll(".mb-button.primary").length,
+    ).toBeLessThanOrEqual(1);
   expect(host.querySelectorAll("a, form, iframe, img")).toHaveLength(0);
   expect(host.querySelector('[data-mb-chart] svg[role="img"]')).not.toBeNull();
 });

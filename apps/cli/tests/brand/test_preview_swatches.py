@@ -8,8 +8,8 @@ from brand_support import HARBOR
 
 from metrics_book.brand.assets import effective
 from metrics_book.brand.icons import render_icons
-from metrics_book.brand.preview import scene, swatches
-from metrics_book.palettes import ROLES
+from metrics_book.brand.preview import GROUPS, scene, swatches
+from metrics_book.palettes import GRADIENT_ROLES, ROLES
 from metrics_book.palettes.colour import contrast, over
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -20,23 +20,49 @@ def drawn(settings: dict[str, object], mode: str = "light") -> str:
     return scene(settings, files, render_icons(files, HARBOR), HARBOR, mode)
 
 
-def test_every_role_is_drawn_with_its_contrast_on_page_and_surface() -> None:
+def test_every_role_is_drawn_once_in_its_group() -> None:
+    grouped = [role for _, roles in GROUPS for role in roles]
+    assert sorted(grouped) == sorted({*ROLES, *GRADIENT_ROLES})
+    for mode in HARBOR:
+        svg = drawn({}, mode)
+        texts = [node.text for node in ET.fromstring(svg).iter(f"{SVG}text")]
+        for group, roles in GROUPS:
+            assert group in texts, (mode, group)
+            for role in roles:
+                assert texts.count(role) == 1, (mode, role)
+        assert mode.capitalize() in texts
+
+
+def test_a_ratio_is_shown_only_where_a_rule_holds_it() -> None:
     found = swatches(HARBOR)
     for mode, colours in HARBOR.items():
         shown = {each["role"]: each for each in found if each["mode"] == mode}
-        assert set(ROLES) <= set(shown)
-        ink = shown["ink"]
         surface = colours["surface"]
+        ink = {pair["on"]: pair for pair in shown["ink"]["contrast"]}
         measured = contrast(over(colours["ink"], surface), surface)
-        assert ink["contrast_on_surface"] == int(measured * 100) / 100
-        assert ink["contrast_on_surface"] >= 4.5
-        # A colour with alpha is measured over surface, as the palette rules do.
-        assert 1 <= shown["border"]["contrast_on_page"] < 4.5
+        assert ink["surface"]["ratio"] == int(measured * 100) / 100
+        assert ink["surface"]["minimum"] == 4.5 and ink["surface"]["passed"]
+        # A ground, a line or a soft fill against the page tells nobody anything.
+        for role in ("page", "surface", "border", "chart-grid", "accent-soft"):
+            assert shown[role]["contrast"] == [], (mode, role)
+        # Text is held to 4.5:1 on what it sits on, graphics to 3:1.
+        assert [(p["on"], p["minimum"]) for p in shown["accent-ink"]["contrast"]] == [
+            ("accent", 4.5)
+        ]
+        assert [(p["role"], p["on"]) for p in shown["nav-highlight"]["contrast"]] == [
+            ("ink", "nav-highlight")
+        ]
+        assert {p["minimum"] for p in shown["cat-1"]["contrast"]} == {3.0}
         svg = drawn({}, mode)
         texts = [node.text for node in ET.fromstring(svg).iter(f"{SVG}text")]
-        for role in ROLES:
-            assert role in texts, (mode, role)
-        assert f"page {shown['ink']['contrast_on_page']:.2f}  surface " in svg
+        assert f"{ink['page']['ratio']:.2f}:1 on page, needs 4.5:1" in texts
+        failed = [
+            p for each in shown.values() for p in each["contrast"] if not p["passed"]
+        ]
+        assert texts.count("fail") == len(failed)
+        assert texts.count("pass") == sum(
+            len(each["contrast"]) for each in shown.values()
+        ) - len(failed)
 
 
 def test_components_have_left_the_brand_preview() -> None:

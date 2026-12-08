@@ -110,27 +110,24 @@ function Caption({ children }: { children: ReactNode }) {
   return <span className="mb-type-meta">{children}</span>;
 }
 
-function State({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span
-      style={{
-        display: "grid",
-        gap: "var(--mb-space-1)",
-        justifyItems: "start",
-      }}
-    >
-      {children}
-      <Caption>{label}</Caption>
-    </span>
-  );
-}
-
-const STATE_LABELS = [
+/**
+ * The buttons as rows of one state each: a primary, a plain and a destructive
+ * button side by side, as they sit in a real group, so no row holds more than
+ * one primary action.
+ */
+const BUTTON_STATES = [
   ["rest", undefined],
   ["hover", "hover"],
   ["pressed", "pressed"],
   ["focus", "focus"],
+  ["disabled", "disabled"],
 ] as const;
+const BUTTON_KINDS = [
+  ["primary", "Download CSV"],
+  ["", "Copy link"],
+  ["destructive", "Remove filter"],
+] as const;
+const stateLabelStyle: CSSProperties = { minWidth: "4.5rem" };
 
 function Trend() {
   return (
@@ -301,64 +298,34 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
 
       <Group number={4} title="Actions">
         <div style={gridStyle}>
-          <Specimen name="Primary button">
-            <div style={rowStyle}>
-              {STATE_LABELS.map(([label, state]) => (
-                <State key={label} label={label}>
-                  <button
-                    className="mb-button primary"
-                    type="button"
-                    tabIndex={-1}
-                    data-specimen-state={state}
-                  >
-                    Download CSV
-                  </button>
-                </State>
-              ))}
-            </div>
-          </Specimen>
-          <Specimen name="Button">
-            <div style={rowStyle}>
-              {STATE_LABELS.map(([label, state]) => (
-                <State key={label} label={label}>
-                  <button
-                    className="mb-button"
-                    type="button"
-                    tabIndex={-1}
-                    data-specimen-state={state}
-                  >
-                    Copy link
-                  </button>
-                </State>
-              ))}
-              <State label="disabled">
-                <button className="mb-button" type="button" disabled>
-                  Copy link
-                </button>
-              </State>
-            </div>
-          </Specimen>
-          <Specimen name="Destructive button">
-            <div style={rowStyle}>
-              <State label="rest">
-                <button
-                  className="mb-button destructive"
-                  type="button"
-                  tabIndex={-1}
+          <Specimen name="Buttons">
+            <div style={stackStyle} data-specimen="button-states">
+              {BUTTON_STATES.map(([label, state]) => (
+                <div
+                  key={label}
+                  style={rowStyle}
+                  role="group"
+                  aria-label={label}
                 >
-                  Remove filter
-                </button>
-              </State>
-              <State label="hover">
-                <button
-                  className="mb-button destructive"
-                  type="button"
-                  tabIndex={-1}
-                  data-specimen-state="hover"
-                >
-                  Remove filter
-                </button>
-              </State>
+                  <span className="mb-type-meta" style={stateLabelStyle}>
+                    {label}
+                  </span>
+                  {BUTTON_KINDS.map(([kind, text]) => (
+                    <button
+                      key={kind}
+                      className={`mb-button${kind ? ` ${kind}` : ""}`}
+                      type="button"
+                      tabIndex={-1}
+                      disabled={state === "disabled"}
+                      data-specimen-state={
+                        state === "disabled" ? undefined : state
+                      }
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              ))}
             </div>
           </Specimen>
           <Specimen name="Segmented">

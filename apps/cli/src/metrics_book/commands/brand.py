@@ -427,9 +427,11 @@ def preview(
     json_output: JsonOption = False,
 ) -> None:
     """Write a page of every icon at its sizes, the logo and mark in each mode,
-    the social image and a swatch sheet of every colour role with its contrast
-    on page and surface, and open it. With --png, write screenshots an agent
-    can read. --json lists each role's colour and contrast under `swatches`.
+    the social image and a swatch sheet of every colour role in its group, and
+    open it. Text roles show their contrast on the grounds they sit on against
+    4.5:1, graphic roles on page and surface against 3:1, each with pass or
+    fail. With --png, write screenshots an agent can read. --json lists each
+    role's group, colour and measured pairs under `swatches`.
 
     Components, such as buttons, tables and the sign-in page, are not drawn
     here: run mb kit preview --specimen --json on the dev stack to see them in

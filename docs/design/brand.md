@@ -314,7 +314,7 @@ what it changed, takes `--json`, and refuses with the reason and the fix.
 | `mb brand palette fjord` | names a core or project palette |
 | `mb brand font ibm-plex-sans` | sets the typeface; `mb brand font` lists the choices |
 | `mb brand locale da-DK [--currency DKK] [--week-starts monday]` | sets how numbers read |
-| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark in each mode, the social image and a swatch sheet of every colour role with its contrast on page and surface; with `--png`, screenshots of it in each mode instead of opening it. Components and the sign-in page are shot by `mb kit preview --specimen` |
+| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark in each mode, the social image and a swatch sheet of every colour role by group, with its contrast where a rule holds it; with `--png`, screenshots of it in each mode instead of opening it. Components and the sign-in page are shot by `mb kit preview --specimen` |
 | `mb brand reset [name\|logo\|mark\|accent\|font\|locale]` | returns that part, or all of it, to the default |
 
 `accent` sets `accent` and `current` to the one colour in each mode, and
