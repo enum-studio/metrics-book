@@ -14,7 +14,7 @@
   background: var(--mb-surface-raised);
   color: var(--mb-ink);
   box-shadow: var(--shadow);
-  animation: context-menu-in 120ms ease-out;
+  animation: context-menu-in var(--mb-duration-short) var(--mb-ease);
 }
 @keyframes context-menu-in {
   from {

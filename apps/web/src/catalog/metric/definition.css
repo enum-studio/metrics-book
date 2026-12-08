@@ -62,7 +62,7 @@
   @apply col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1;
 }
 .fold-chevron {
-  @apply shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-reduce:transition-none;
+  @apply shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-(--mb-duration-short) motion-safe:ease-(--mb-ease) motion-reduce:transition-none;
 }
 details[open] > summary .fold-chevron {
   @apply rotate-180;

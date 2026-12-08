@@ -68,7 +68,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .link-card {
-    transition: background-color var(--mb-duration-short, 200ms);
+    transition: background-color var(--mb-duration-short);
   }
 }
 

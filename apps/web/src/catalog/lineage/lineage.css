@@ -338,9 +338,9 @@ details > .lineage-fields {
 .lineage-card {
   cursor: pointer;
   transition:
-    opacity 180ms,
-    border-color 150ms,
-    box-shadow 150ms;
+    opacity var(--mb-duration-short),
+    border-color var(--mb-duration-short),
+    box-shadow var(--mb-duration-short);
 }
 .lineage-card:hover {
   background: color-mix(
@@ -384,7 +384,7 @@ details > .lineage-fields {
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity 120ms;
+  transition: opacity var(--mb-duration-short);
 }
 .lineage-edge-label[data-shown],
 .lineage-edge-label:focus-visible {
@@ -497,7 +497,7 @@ details > .lineage-fields {
   color: var(--mb-ink);
   box-shadow: var(--shadow);
   cursor: auto;
-  animation: lineage-preview-in 160ms ease-out;
+  animation: lineage-preview-in var(--mb-duration-short) var(--mb-ease);
 }
 @keyframes lineage-preview-in {
   from {

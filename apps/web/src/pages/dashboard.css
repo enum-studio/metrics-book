@@ -208,8 +208,8 @@
    and names the page, so a long dashboard keeps its context. */
 .page-filters {
   transition:
-    box-shadow 200ms,
-    border-color 200ms;
+    box-shadow var(--mb-duration-short),
+    border-color var(--mb-duration-short);
 }
 
 .page-filters[data-stuck] {
