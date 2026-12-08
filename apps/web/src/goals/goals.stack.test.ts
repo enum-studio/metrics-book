@@ -32,7 +32,16 @@ it("fits the goals table in its card from 1024 up, the level goal's row included
       // The signed-in person's own plan, Marketing, opens first.
       await page.goto("/goals");
       // The first row waits out the cold read; the named row is then there.
-      await page.locator(".goal-row").first().waitFor();
+      // A refused read shows its alert instead, and the test names it.
+      await page
+        .locator(".goal-row")
+        .or(page.getByRole("alert"))
+        .first()
+        .waitFor();
+      expect(
+        await page.getByRole("alert").allTextContents(),
+        `at ${String(width)}`,
+      ).toEqual([]);
       // The level goal, whose target cell once carried the plan file's path.
       await browserExpect(
         page.locator(".goal-row", {
