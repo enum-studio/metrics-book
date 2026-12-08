@@ -155,3 +155,13 @@ it("marks a list item that is only one link, and no item with text around it", a
     ),
   ).toEqual([true, false, false, true]);
 });
+
+it("keeps a footnote item's id, where its link jumps", async () => {
+  await show("Net of returns.[^1]\n\n[^1]: Returns within 30 days.");
+  const target = document
+    .querySelector("sup a")
+    ?.getAttribute("href")
+    ?.split("#")[1];
+  expect(target).toBeTruthy();
+  expect(document.querySelector("li")?.id).toBe(target);
+});

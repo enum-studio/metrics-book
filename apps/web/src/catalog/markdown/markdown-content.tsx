@@ -163,8 +163,9 @@ export function MarkdownContent<T extends { to?: string }>({
               internalLink(reference, href, children)
             );
           },
-          li: ({ node, children }) => (
-            <li data-link-only={linkOnly(node) ? "" : undefined}>{children}</li>
+          // Keeps what the item came with: a footnote's id is where its link jumps.
+          li: ({ node, ...props }) => (
+            <li {...props} data-link-only={linkOnly(node) ? "" : undefined} />
           ),
           table: ({ children }) => (
             <div
