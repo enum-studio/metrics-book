@@ -75,8 +75,16 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   project's (a report, a custom block's frame, a page block's own text)
   refuse; the core's (the shell's controls, links, tables and charts) are listed
   as information and leave the exit code alone. They are not part of
-  `mb check`. The
-  specimen page (`--specimen`, K7) and the own-font proof come next.
+  `mb check`. The measuring script runs in an isolated world in each
+  frame, so a report's own script cannot patch what it reads.
+- **The specimen** of K7: `mb kit preview --specimen` shoots `/kit-preview`
+  (`apps/web/src/pages/kit-specimen.tsx`, in the page preview's build), every
+  K3 component in the project's look with each state beside its rest state
+  and fixed sample text, and the api's `/sign-in`, through the same job,
+  sizes and modes. Its findings are the core's. `mb brand preview` draws
+  only files and numbers: the icons, the logo and mark in each mode, the
+  social image and a swatch sheet of every role with its contrast on page
+  and surface. The own-font proof comes next.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).

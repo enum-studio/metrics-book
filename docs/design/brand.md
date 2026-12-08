@@ -286,9 +286,10 @@ check` guards both routes. For an agent, that means:
 - **`--dry-run`** shows the files a command would write, as a diff, without
   writing them.
 - **A preview the agent can see.** `mb brand preview --png <dir>` writes
-  screenshots, light and dark, of the icons, the sign-in page and a report
-  header. The agent reads them to judge its own work, and shows them to the
-  person.
+  screenshots, light and dark, of the icons, the logo and mark and a swatch
+  sheet of every colour role with its contrast; `mb kit preview --specimen`
+  shoots every component and the sign-in page in the running app. The agent
+  reads them to judge its own work, and shows them to the person.
 - **Documented where agents look.** The project's `AGENTS.md` managed block
   says how to rebrand, in five lines with one example.
 
@@ -313,7 +314,7 @@ what it changed, takes `--json`, and refuses with the reason and the fix.
 | `mb brand palette fjord` | names a core or project palette |
 | `mb brand font ibm-plex-sans` | sets the typeface; `mb brand font` lists the choices |
 | `mb brand locale da-DK [--currency DKK] [--week-starts monday]` | sets how numbers read |
-| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark on light and dark, a report header and the sign-in page; with `--png`, screenshots of it in both modes instead of opening it |
+| `mb brand preview [--png <dir>]` | writes a page showing every icon at size, the logo and mark in each mode, the social image and a swatch sheet of every colour role with its contrast on page and surface; with `--png`, screenshots of it in each mode instead of opening it. Components and the sign-in page are shot by `mb kit preview --specimen` |
 | `mb brand reset [name\|logo\|mark\|accent\|font\|locale]` | returns that part, or all of it, to the default |
 
 `accent` sets `accent` and `current` to the one colour in each mode, and
@@ -518,5 +519,4 @@ to Intl.NumberFormat. The report host installs a frame plugin before a definitio
 locale to that frame's Intl.NumberFormat constructors while retaining each
 report's currency, precision and compact notation. Money formatters without
 a currency use the brand currency. The preview renderer uses the same
-host and the definition response's brand settings. Operations costs remain fixed USD. `mb brand preview`
-shows 12345.67 as a decimal and a money value in both modes.
+host and the definition response's brand settings. Operations costs remain fixed USD.

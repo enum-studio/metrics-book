@@ -19,8 +19,9 @@ mb brand show --json       # tokens: every --mb- token and its value, per mode
 mb fmt                     # writes the palette, font, look and kit blocks
 mb kit check --json        # every literal and misused colour, with the token to use
 mb check                   # runs the same checks; a stale look or kit block is a warning
-mb brand preview --png .metrics_book/state/brand --json
+mb brand preview --png .metrics_book/state/brand --json   # files and swatches
 mb kit preview <page or report> --json   # the render: shots and measurements
+mb kit preview --specimen --json         # every component and the sign-in page
 ```
 
 Read the PNGs before you call a look done.
@@ -89,6 +90,30 @@ Say which layers you ran when you report the work.
 3. **Eyes**: read every PNG yourself and show them to the person. Look for
    one primary action, the KPI row first, nothing scrolling sideways,
    numbers aligned in their column, and dark as readable as light.
+
+## The specimen
+
+`mb kit preview --specimen --json` shoots the kit's own sheet,
+`/kit-preview`, and the api's sign-in page, `/sign-in`, through the same
+job, sizes, modes, measurements, `--json` shape and exit codes as a page.
+It takes no page or report: both together exit 2. The sheet draws every
+component of `mb help components` in this project's look with fixed sample
+text and no data, each hover, pressed, focus, disabled and selected state
+beside its rest state. The sign-in page is opened as anyone opens it. PNGs
+are `kit-<size>-<mode>.png` and `sign-in-<size>-<mode>.png` under
+`.metrics_book/state/kit-preview/specimen/`; each PNG and finding names its
+`page`. Every specimen finding is the core's, so it informs and leaves the
+exit code alone: it shows what this look does to the core's components.
+
+Run it after any change to the look, the palette or the fonts. Look for
+the same things as on a page, and in particular: a primary button whose
+label still reads on the accent in both modes, a focus ring you can see on
+every ground, disabled controls that look disabled but stay legible, the
+selected segment told apart without colour alone, table numbers aligned,
+every control at least 44 px at 375, and the sign-in page's logo and
+mark, title and buttons in this look. `mb brand preview` no longer draws
+components; it draws the files and a swatch sheet of every colour role
+with its contrast on page and surface.
 
 ## The tokens
 

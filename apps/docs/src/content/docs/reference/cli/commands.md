@@ -1503,7 +1503,7 @@ mb brand palette harbor --json
 
 ### `mb brand preview`
 
-Write a page of every icon, the logo and mark, a report header and the sign-in page, and open it. With --png, write screenshots an agent can read.
+Write a page of every icon at its sizes, the logo and mark in each mode, the social image and a swatch sheet of every colour role with its contrast on page and surface, and open it. With --png, write screenshots an agent can read. --json lists each role's colour and contrast under `swatches`.
 
 **Usage**
 

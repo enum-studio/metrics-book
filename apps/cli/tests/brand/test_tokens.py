@@ -178,12 +178,11 @@ def test_a_button_radius_and_a_serif_fallback_the_look_sets_reach_the_tokens() -
     assert resolved["font-display"] == '"Acme Serif", ui-serif, Georgia, serif'
 
 
-def test_every_card_shadow_the_look_offers_has_a_kit_and_a_preview_shadow() -> None:
-    from metrics_book.brand import look, preview
+def test_every_card_shadow_the_look_offers_has_a_kit_shadow() -> None:
+    from metrics_book.brand import look
 
     for mode in kit.MODES:
         assert tuple(kit.SHADOWS[mode]) == look.SHADOWS
-    assert tuple(preview.SHADOWS) == look.SHADOWS
     # The kit's tinted shadow holds no palette reference, so a report's look block
     # and a custom block's frame can carry it.
     assert "var(" not in kit.SHADOWS["light"]["tinted"]

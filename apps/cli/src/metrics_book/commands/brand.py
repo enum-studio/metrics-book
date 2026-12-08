@@ -22,7 +22,7 @@ from metrics_book.brand.assets import effective
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.document import from_document
 from metrics_book.brand.look import with_defaults
-from metrics_book.brand.preview import write_preview
+from metrics_book.brand.preview import swatches, write_preview
 from metrics_book.brand.reset import RESET_PARTS
 from metrics_book.brand.reset import reset as reset_change
 from metrics_book.brand.theme import set_theme
@@ -426,8 +426,14 @@ def preview(
     ] = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Write a page of every icon, the logo and mark, a report header and the
-    sign-in page, and open it. With --png, write screenshots an agent can read.
+    """Write a page of every icon at its sizes, the logo and mark in each mode,
+    the social image and a swatch sheet of every colour role with its contrast
+    on page and surface, and open it. With --png, write screenshots an agent
+    can read. --json lists each role's colour and contrast under `swatches`.
+
+    Components, such as buttons, tables and the sign-in page, are not drawn
+    here: run mb kit preview --specimen --json on the dev stack to see them in
+    this look.
 
     Example: mb brand preview --png .metrics_book/state/brand --json
     """
@@ -442,7 +448,7 @@ def preview(
     )
     emit(
         "brand preview",
-        Result(changed=paths),
+        Result(changed=paths, details={"swatches": swatches(brand.colours)}),
         json_output=json_output,
         text="\n".join(f"wrote {path}" for path in paths),
     )
