@@ -16,7 +16,9 @@ from pathlib import Path
 from metrics_book.brand import Settings
 from metrics_book.brand.look import with_defaults
 from metrics_book.brand.tokens import PANE_RADIUS, PILL_RADIUS, SPACE, TYPE
+from metrics_book.kit.compose import check_page, check_script
 from metrics_book.kit.css import SCRIPT, STYLE_ATTRIBUTE, Declaration, declarations
+from metrics_book.kit.files import BLOCK_SUFFIX, BLOCKS_FOLDER, PAGES_FOLDER
 from metrics_book.kit.variants import check_variants
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
@@ -193,10 +195,36 @@ def check_file(
                 warning=True,
             )
         ]
+    if path.suffix == ".yml":
+        return check_page(text, name, _block_reader(path))
     found = check_text(text, name)
+    found += check_script(text, name, report=path.suffix == ".html")
     if settings is not None and path.suffix == ".html":
         found += check_variants(text, name, settings)
     return found
+
+
+def _block_reader(page: Path) -> Callable[[str], str | None]:
+    """Reads blocks/<name>.js of the project a page file belongs to."""
+    root = next((f.parent for f in page.parents if f.name == PAGES_FOLDER), None)
+
+    def read(block: str) -> str | None:
+        if root is None:
+            return None
+        folder = root / BLOCKS_FOLDER
+        path = folder / f"{block}{BLOCK_SUFFIX}"
+        try:
+            # Only a regular file inside blocks/: never a link out of it, and never
+            # a FIFO or device, whose read would hang the check.
+            if path.is_symlink() or not path.is_file():
+                return None
+            if not path.resolve().is_relative_to(folder.resolve()):
+                return None
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    return read
 
 
 def check_text(text: str, name: str) -> list[Finding]:

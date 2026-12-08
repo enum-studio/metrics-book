@@ -1,7 +1,7 @@
 """mb kit: the design kit (docs/specs/2026-12-07-design-kit.md).
 
 `mb kit check` runs the kit's file checks alone, as `mb brand check` runs the
-brand's: every report (semantic/apps/**/*.html) and every blocks/*.js, for a
+brand's: every report (semantic/apps/**/*.html), every blocks/*.js and every page, for a
 literal where a `--mb-` token belongs and a palette role used outside the
 properties it may set (`mb help kit`). It reads files and writes nothing.
 `mb kit components` lists the components (K9) with the project's variants.
@@ -37,7 +37,9 @@ def check(json_output: JsonOption = False) -> None:
     `what`, `code`, `field` (the file, the line and the selector), `value` (the
     literal or the role), `rule` and a `suggestion` naming the nearest token.
     The codes: kit.literal.size, .space, .radius, .shadow, .font, .weight,
-    .focus, .motion, kit.role.property, kit.file.encoding (a file that is not
+    .focus, .motion, kit.role.property, kit.compose.kpi_row (a page),
+    kit.compose.glow (a report, block or page) and kit.compose.primary (a report
+    or block; `value` is the count), kit.file.encoding (a file that is not
     UTF-8) and kit.variant.stale (a kit component's data- variant attribute in a
     report that differs from the look, with the look's value as the suggestion).
 
