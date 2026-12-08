@@ -42,6 +42,9 @@ today's look when it is left out.
   wrong property, and weak palette contrast, each with a suggestion that
   passes. The core palettes' field edges now reach 3:1.
   ([#135](https://github.com/enum-studio/metrics-book/pull/135))
+- **Warnings on a crowded page.** `mb check` warns when a dashboard row holds
+  more than eight KPI tiles, or a page has more than one glow or primary
+  button. ([#163](https://github.com/enum-studio/metrics-book/pull/163))
 
 ### Brand and house style
 
