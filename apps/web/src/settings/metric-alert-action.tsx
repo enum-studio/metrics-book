@@ -53,7 +53,7 @@ export function MetricAlertAction({
       <button
         ref={trigger}
         type="button"
-        className="mb-button inline-flex items-center gap-2"
+        className="mb-button"
         aria-expanded={open}
         aria-controls={open ? choicesId : undefined}
         onClick={() => {

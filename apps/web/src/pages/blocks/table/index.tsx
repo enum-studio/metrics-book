@@ -359,7 +359,7 @@ export default function Table(props: BlockProps) {
             label: label(column.name),
             className:
               column.kind === "metric" || column.show === "count"
-                ? "text-right tabular-nums"
+                ? "mb-table-num"
                 : undefined,
             sort:
               sort === column.name

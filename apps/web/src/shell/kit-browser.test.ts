@@ -177,11 +177,12 @@ async function shot(
   kind: "app" | "kit",
   body: string,
   routes = false,
+  width = 720,
 ): Promise<Buffer> {
   const tab = await open(
     kind,
     // Smoothed on both pages, as the app's body and a report's pane are.
-    `${routes ? routeSheets : ""}<div id="it" style="box-sizing:border-box;padding:8px;width:720px;background:var(--mb-surface);-webkit-font-smoothing:antialiased">${body}</div>`,
+    `${routes ? routeSheets : ""}<div id="it" style="box-sizing:border-box;padding:8px;width:${String(width)}px;background:var(--mb-surface);-webkit-font-smoothing:antialiased">${body}</div>`,
   );
   try {
     return await tab.locator("#it").screenshot();
@@ -204,6 +205,10 @@ const rows: [string, string][] = [
   ["Stores", "391,930"],
 ];
 
+/** DataTable's markup (data-table.tsx), the frame the kit's mb-table. */
+const dataTable = `<div class="data-table"><div class="table-frame mb-table" tabindex="0" role="region" aria-label="Rows"><table role="table" aria-label="Rows" class="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Channel</th><th role="columnheader" scope="col" class="mb-table-num">Net sales</th></tr></thead><tbody role="rowgroup">${rows.map(([name, value]) => `<tr role="row" class="data-row"><th role="rowheader" scope="row" class="data-title break-words">${name}</th><td role="cell" data-label="Net sales" class="data-cell break-words mb-table-num"><div class="data-value">${value}</div></td></tr>`).join("")}</tbody></table></div></div>`;
+const kitTable = `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td class="mb-table-num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`;
+
 /** Each component the app draws today, in its markup and in the kit's. */
 const PAIRS: Record<
   string,
@@ -212,6 +217,8 @@ const PAIRS: Record<
     kit: string;
     /** The app's page needs its routes' sheets (dashboard.css). */
     routes?: boolean;
+    /** The box's width: a table needs 56rem for columns, not cards. */
+    width?: number;
   }
 > = {
   kpi: {
@@ -245,10 +252,7 @@ const PAIRS: Record<
     app: `<p data-notice class="mb-notice">November is not final until 5 December.</p>`,
     kit: `<p class="mb-notice">November is not final until 5 December.</p>`,
   },
-  table: {
-    app: `<div class="table-frame"><table class="table"><thead><tr><th>Channel</th><th class="text-right">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td class="primary-cell">${name}</td><td class="text-right tabular-nums">${value}</td></tr>`).join("")}</tbody></table></div>`,
-    kit: `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${name}</td><td class="mb-table-num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`,
-  },
+  table: { app: dataTable, kit: kitTable, width: 960 },
 };
 
 /**
@@ -258,10 +262,9 @@ const PAIRS: Record<
  * (step 5b), so the two are the same drawing. Section titles: a report's
  * is the kit's; a dashboard's adds a rule to the right edge (dashboard.css),
  * the only pixels that differ, and a guide's takes the kit's heading size
- * (mb-type-heading), 6 px taller, as an article reads. Table: the kit sets K1's
- * line heights (ui 18, meta 16) where the app inherits 1.5 (19.5, 18), so
- * its rows are 2 to 3 px shorter. Button and segmented: the app renders
- * the kit's markup (step 5b), so the two are the same drawing.
+ * (mb-type-heading), 6 px taller, as an article reads. Button, segmented
+ * and table: the app renders the kit's markup (step 5b), so the two are the
+ * same drawing; a table's card per row below 1024 is the app's own (below).
  */
 const MEASURED: Record<string, number> = {
   kpi: 0,
@@ -271,15 +274,15 @@ const MEASURED: Record<string, number> = {
   button: 0,
   segmented: 0,
   notice: 0,
-  table: 0.07,
+  table: 0,
 };
 
 describe("kit.css beside the app", () => {
   for (const [name, pair] of Object.entries(PAIRS)) {
     it(`draws ${name} as the app does, within the recorded difference`, async () => {
       const [before, after] = [
-        await shot("app", pair.app, pair.routes),
-        await shot("kit", pair.kit),
+        await shot("app", pair.app, pair.routes, pair.width),
+        await shot("kit", pair.kit, false, pair.width),
       ];
       // KIT_SHOTS=<folder> keeps both shots, to look at what differs.
       const keep = process.env.KIT_SHOTS;
@@ -469,6 +472,59 @@ describe("four KPI tiles in the app", () => {
           });
         expect(measured.perRow, what).toEqual(perRow);
         expect(measured.ends, what).toEqual(perRow.map(() => 0));
+      } finally {
+        await tab.close();
+      }
+    }
+  }, 60_000);
+});
+
+describe("a DataTable in the app", () => {
+  // The kit draws the table where it has room; below 1024, and in a column
+  // narrower than 56rem, the app's card per row draws over the kit's
+  // divided list, so a phone and a tablet both show cards.
+  const cases: [number, number, boolean][] = [
+    [1280, 960, false],
+    [1280, 600, true],
+    [1000, 960, true],
+    [768, 720, true],
+    [375, 343, true],
+  ];
+
+  it("is the kit's table with room and a card per row without", async () => {
+    for (const [viewport, width, cards] of cases) {
+      const tab = await open(
+        "app",
+        `<div style="width:${String(width)}px">${dataTable}</div>`,
+        viewport,
+      );
+      try {
+        const measured = await tab.evaluate(() => {
+          const rows = [...document.querySelectorAll("tr.data-row")];
+          const frame = document.querySelector(".table-frame");
+          if (!frame || rows.length === 0) throw new Error("No table");
+          return {
+            rows: rows.map((row) => {
+              const style = getComputedStyle(row);
+              return `${style.display} ${style.borderTopWidth} ${style.borderTopLeftRadius === "0px" ? "square" : "round"}`;
+            }),
+            frame: getComputedStyle(frame).borderTopWidth,
+            head: document.querySelector("thead")?.getBoundingClientRect()
+              .height,
+          };
+        });
+        const what = `${String(width)} at ${String(viewport)}`;
+        if (cards) {
+          expect(measured.rows, what).toEqual(rows.map(() => "grid 1px round"));
+          expect(measured.frame, what).toBe("0px");
+          expect(measured.head, what).toBeLessThanOrEqual(1);
+        } else {
+          expect(measured.rows, what).toEqual(
+            rows.map(() => "table-row 0px square"),
+          );
+          expect(measured.frame, what).toBe("1px");
+          expect(measured.head, what).toBeGreaterThan(20);
+        }
       } finally {
         await tab.close();
       }

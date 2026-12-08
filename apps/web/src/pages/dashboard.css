@@ -281,17 +281,20 @@
   border-radius: var(--radius-card);
 }
 
-/* A dashboard table keeps its tinted header in view: from where the table has
-   room for columns, its frame scrolls inside one screen and the header sticks. */
+/* A dashboard table keeps its tinted header in view: where the table shows
+   columns, not cards (styles.css), its frame scrolls inside one screen and
+   the header sticks. */
 @container data-table (width >= 56rem) {
-  .dashboard-section [data-block="table"] .table-frame {
-    max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
-    overflow: auto;
-  }
+  @media (min-width: 1024px) {
+    .dashboard-section [data-block="table"] .table-frame {
+      max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
+      overflow: auto;
+    }
 
-  .dashboard-section [data-block="table"] .table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
+    .dashboard-section [data-block="table"] .table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
   }
 }

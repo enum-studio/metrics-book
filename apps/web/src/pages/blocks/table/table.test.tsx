@@ -251,12 +251,10 @@ it("formats currency cells and aligns the metric header and values", async () =>
   expect(document.querySelectorAll(".data-row")[1]?.textContent).toContain(
     "€0.00",
   );
+  // A number column is the kit's: right aligned in tabular figures.
   expect(
     document.querySelector("th[aria-sort=descending]")?.className,
-  ).toContain("text-right");
-  expect(
-    document.querySelector("th[aria-sort=descending]")?.className,
-  ).toContain("tabular-nums");
+  ).toContain("mb-table-num");
   expect(
     document.querySelector("[data-bar]")?.parentElement?.className,
   ).toContain("justify-end");

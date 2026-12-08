@@ -1,3 +1,7 @@
+/* The design kit's layer sits between Tailwind's base and the app's
+   components: the app's rules and Tailwind's utilities draw over the kit,
+   and the kit draws over the base. */
+@layer theme, base, kit, components, utilities;
 @import "tailwindcss";
 /* The tokens sit in their own layer, after Tailwind's, so they still beat every
    Tailwind layer but lose to unlayered CSS: a project's /brand/look.css is
@@ -7,10 +11,10 @@
 @import "@enum-studio/tokens/theme.css";
 @import "@enum-studio/tokens/fonts.css";
 /* The design kit's components (packages/kit), the same file every report
-   carries. Unlayered, as in a report, so a block that renders a kit class
-   draws as the kit does; it loads after /brand/look.css, whose tokens it
-   reads. */
-@import "../../../packages/kit/kit.css";
+   carries, in its own layer (above), so a block that renders a kit class
+   draws as the kit does unless the app says otherwise: a table's card per
+   row below 1024 is the app's, where a report draws a divided list. */
+@import "../../../packages/kit/kit.css" layer(kit);
 
 /*
  * `table` is our component class (below), not Tailwind's `display: table`
@@ -18,6 +22,16 @@
  */
 @source not inline("table");
 @custom-variant dark (&:where(.dark, .dark *));
+/* A list of records shows a card per row below 1024 and wherever its own
+   width is under 56rem, such as a narrow column on a wide screen. */
+@custom-variant cards {
+  @container data-table (width < 56rem) {
+    @slot;
+  }
+  @media (max-width: 1023px) {
+    @slot;
+  }
+}
 /* A phone takes the 44 px touch target too, as kit.render.tap measures at
    375 whatever the pointer. */
 @custom-variant pointer-coarse {
@@ -513,9 +527,8 @@
     @apply mt-0.5 min-w-0 break-words text-ink;
   }
 
-  /* A rounded frame around a table; it scrolls sideways inside itself on a phone. */
+  /* The kit's table frame (mb-table) sizes the detail row below. */
   .table-frame {
-    @apply max-w-full overflow-x-auto rounded border border-border;
     container-type: inline-size;
   }
 
@@ -527,38 +540,7 @@
     @apply sticky left-3 max-w-[calc(100cqw-1.5rem)];
   }
 
-  .table {
-    @apply w-full border-collapse text-left;
-  }
-
-  /* A tinted header, between the sunken ground and the card, as the prototype's. */
-  .table thead th {
-    @apply border-b border-border px-3 py-1.5 text-meta font-medium whitespace-nowrap text-ink-secondary;
-    background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
-  }
-
-  .table tbody th,
-  .table tbody td {
-    @apply border-b border-border align-middle font-normal text-ink-secondary;
-    padding: calc(var(--density-pad) * 0.5) calc(var(--density-pad) * 0.75);
-  }
-
-  .table tbody tr {
-    height: var(--density-row);
-  }
-
-  .table tbody tr:last-child > * {
-    border-bottom: 0;
-  }
-
-  .table tbody tr:hover {
-    background: color-mix(
-      in srgb,
-      var(--mb-ink) var(--mb-state-hover),
-      transparent
-    );
-  }
-
+  /* A column in the ink of a row's title (the kit draws the title's). */
   .table .primary-cell {
     color: var(--mb-ink);
   }
@@ -591,9 +573,11 @@
     display: none;
   }
 
-  @container data-table (width < 56rem) {
+  /* The card rules draw over the kit's table: its frame and rule lines on
+     a wide screen, its divided list below 1024. */
+  @variant cards {
     .data-table .table-frame {
-      @apply overflow-visible rounded-none border-0;
+      @apply overflow-visible rounded-none border-0 bg-transparent;
     }
 
     .data-table .table,
@@ -607,7 +591,7 @@
     }
 
     .data-table .table tbody > tr {
-      height: auto;
+      @apply h-auto border-0 p-0;
     }
 
     .data-table .table tbody > tr:hover {
@@ -623,7 +607,7 @@
     }
 
     .data-table tr.data-row > * {
-      @apply col-span-full border-0 p-0 text-start;
+      @apply col-span-full block border-0 p-0 text-start whitespace-normal;
     }
 
     /* The title first, then the lead cell, wherever the lead's column is. */
