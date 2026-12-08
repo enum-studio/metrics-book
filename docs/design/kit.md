@@ -118,7 +118,7 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   States mix the content over its ground at the state tokens, focus is the
   ring on `:focus-visible` only, the shimmer holds still under reduced
   motion, and more contrast draws `ink-muted` as `ink-secondary` and
-  `border` as `input`. Minified it is 12,077 bytes of its 12,288-byte budget,
+  `border` as `input`. Minified it is 12,011 bytes of its 12,288-byte budget,
   which `packages/kit/kit.test.ts` holds, with no `url()`, `@import` or
   literal where a token belongs.
 - **The manifest.** `packages/kit/components.yml` gives each component its

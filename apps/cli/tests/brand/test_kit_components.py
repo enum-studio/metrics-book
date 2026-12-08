@@ -62,7 +62,7 @@ def test_kit_components_gives_the_projects_chosen_variants(
     result = json.loads(output)
 
     assert code == 0 and result["ok"]
-    assert result["kit"] == "0.1.1"
+    assert result["kit"] == "0.1.0"
     by_name = {each["name"]: each for each in result["components"]}
     assert len(by_name) == 12
     kpi = by_name["kpi"]
