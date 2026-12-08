@@ -14,6 +14,7 @@ from sync_destination_security_test import (
     Harness,
     container_upserts,
     harness,
+    sync_service,
     upserts,
 )
 from testkit.postgres import container_name, docker
@@ -22,7 +23,7 @@ from warehouses.warehouses_support import warehouse_url
 
 from metrics_book.definition_digest import definition_digest
 
-__all__ = ["container_upserts", "harness", "uid_image", "upserts"]
+__all__ = ["container_upserts", "harness", "sync_service", "uid_image", "upserts"]
 
 
 def prepare_joined(value: Harness, engine: str) -> str:

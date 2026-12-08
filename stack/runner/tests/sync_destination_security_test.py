@@ -73,7 +73,8 @@ const require = createRequire(ROOT/apps/api/package.json');
 const pg = require('pg');
 const input = createInterface({input:process.stdin});
 const lines = input[Symbol.asyncIterator]();
-const c = JSON.parse((await lines.next()).value);
+// Cerbos holds no state between decisions and these rules never change, so
+// one policy server decides every session this process serves.
 const policy = startCerbosPolicy({'sync.yaml': `
     - actions: [send]
       effect: EFFECT_ALLOW
@@ -82,54 +83,187 @@ const policy = startCerbosPolicy({'sync.yaml': `
       effect: EFFECT_ALLOW
       roles: [admin]
 `});
-const pool = deadlinedPool(c.url, 500, 750); pool.options.max = 1; pool.maxWaiting = 0;
-const dependencies = {pool,
-  listener:()=>new pg.Client({connectionString:c.url}),
-  authorizer:createAuthorizer(policy.url),
-  access:{assignments:[],serviceAccounts:new Map(
-    ['orders','customers'].map(name=>['sync_'+name,{
-      name:'sync_'+name,owner:'data@example.com',roles:['exporter','sales_viewer'],
-      attributes:{},credential_kinds:[],max_key_age_days:90}]))},
-  datasets:{names:()=>['orders'],attributes:async()=>({tags:['domain:sales'],template:null,
-    domain:'sales',restricted:false,declared:true})},
-  // Parsed as the api parses its baked catalog, so a fixture that drifts
-  // from the catalog format stops here instead of refusing every admission.
-  catalog:parseSyncCatalog({git_sha:c.sha,definition_digest:c.digest,
-    syncs:[c.entry,{...c.entry,name:'customers',principal:'sync_customers'}]}),
-  deployment:{repository:'example/repository',branch:'main',git_sha:c.sha,definition_digest:c.digest,ownership_digest:c.digest},
-  revalidate:async caller=>({id:caller.principal_id,kind:'person',roles:['admin'],
-    attributes:{},via:caller.via,client_id:null})};
-const service = createSyncService(dependencies);
-const auditPool = c.joined ? new pg.Pool({connectionString:c.audit_url}) : null;
-const requestsPool = c.joined ? deadlinedPool(c.url) : null;
-try {
-  await service.start(); process.stdout.write('ready\n');
-  if (!c.joined) await lines.next();
-  else {
-    const audit = createAuditLog(auditPool, requestsPool);
-    const requests = createSyncRequests({...dependencies,pool:requestsPool,audit,
-      act:createOpsAction({authorizer:dependencies.authorizer,audit,
-        limiter:createRateLimiter(requestsPool)})});
-    for await (const line of {[Symbol.asyncIterator]:()=>lines}) {
-      if (line === 'close') break;
-      const command = JSON.parse(line);
-      try {
-        const result = await requests.enqueue({requestId:command.request_id,
-          principal:{id:'synthetic_caller',kind:'person',roles:command.roles,
-            attributes:{},via:'browser',client_id:null,
-            connection:{kind:'session',id:'synthetic_session'}}},
-          c.entry.name,{source_run_id:command.source},false,null);
-        process.stdout.write(JSON.stringify(result)+'\n');
-      } catch (error) {
-        process.stdout.write(JSON.stringify({code:error.code,status:error.status})+'\n');
+// One session per harness: a sync service built from nothing but its line,
+// started, and stopped with its pools before the next line is read.
+async function session(c) {
+  const pool = deadlinedPool(c.url, 500, 750);
+  pool.options.max = 1; pool.maxWaiting = 0;
+  const dependencies = {pool,
+    listener:()=>new pg.Client({connectionString:c.url}),
+    authorizer:createAuthorizer(policy.url),
+    access:{assignments:[],serviceAccounts:new Map(
+      ['orders','customers'].map(name=>['sync_'+name,{
+        name:'sync_'+name,owner:'data@example.com',roles:['exporter','sales_viewer'],
+        attributes:{},credential_kinds:[],max_key_age_days:90}]))},
+    datasets:{names:()=>['orders'],attributes:async()=>({tags:['domain:sales'],template:null,
+      domain:'sales',restricted:false,declared:true})},
+    // Parsed as the api parses its baked catalog, so a fixture that drifts
+    // from the catalog format stops here instead of refusing every admission.
+    catalog:parseSyncCatalog({git_sha:c.sha,definition_digest:c.digest,
+      syncs:[c.entry,{...c.entry,name:'customers',principal:'sync_customers'}]}),
+    deployment:{repository:'example/repository',branch:'main',git_sha:c.sha,definition_digest:c.digest,ownership_digest:c.digest},
+    revalidate:async caller=>({id:caller.principal_id,kind:'person',roles:['admin'],
+      attributes:{},via:caller.via,client_id:null})};
+  const service = createSyncService(dependencies);
+  const auditPool = c.joined ? new pg.Pool({connectionString:c.audit_url}) : null;
+  const requestsPool = c.joined ? deadlinedPool(c.url) : null;
+  try {
+    await service.start(); process.stdout.write('ready\n');
+    if (!c.joined) await lines.next();
+    else {
+      const audit = createAuditLog(auditPool, requestsPool);
+      const requests = createSyncRequests({...dependencies,pool:requestsPool,audit,
+        act:createOpsAction({authorizer:dependencies.authorizer,audit,
+          limiter:createRateLimiter(requestsPool)})});
+      for (let next = await lines.next(); !next.done; next = await lines.next()) {
+        const line = next.value;
+        if (line === 'close') break;
+        const command = JSON.parse(line);
+        try {
+          const result = await requests.enqueue({requestId:command.request_id,
+            principal:{id:'synthetic_caller',kind:'person',roles:command.roles,
+              attributes:{},via:'browser',client_id:null,
+              connection:{kind:'session',id:'synthetic_session'}}},
+            c.entry.name,{source_run_id:command.source},false,null);
+          process.stdout.write(JSON.stringify(result)+'\n');
+        } catch (error) {
+          process.stdout.write(JSON.stringify({code:error.code,status:error.status})+'\n');
+        }
       }
+    }
+  } finally {
+    await service.stop(); await pool.end();
+    await auditPool?.end(); await requestsPool?.end();
+  }
+}
+try {
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    try {
+      await session(JSON.parse(next.value));
+      process.stdout.write('closed\n');
+    } catch (error) {
+      const reason = String(error?.stack ?? error);
+      process.stdout.write('failed '+JSON.stringify(reason)+'\n');
     }
   }
 } finally {
-  await service.stop(); await pool.end();
-  await auditPool?.end(); await requestsPool?.end(); policy.close(); input.close();
+  policy.close(); input.close();
 }
 """
+
+
+class SyncServiceHost:
+    """One sync-service process per worker, so Node, the TypeScript loader and
+    the policy Cerbos start once. Each harness opens one session on it: a
+    fresh sync service and pools, stopped before the harness is torn down."""
+
+    def __init__(self, script: Path) -> None:
+        self.script = script
+        self.process: subprocess.Popen[str] | None = None
+        self.errors: list[str] = []
+        self.drain: threading.Thread | None = None
+
+    def _start(self) -> subprocess.Popen[str]:
+        node = shutil.which("node")
+        assert node is not None
+        assert subprocess.check_output([node, "--version"], text=True).startswith(
+            "v24."
+        )
+        process = subprocess.Popen(
+            [
+                node,
+                str(REPOSITORY / "apps/api/node_modules/tsx/dist/cli.mjs"),
+                str(self.script),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        errors = process.stderr
+        assert errors is not None
+        self.errors = []
+        self.drain = threading.Thread(
+            target=lambda: self.errors.extend(errors), daemon=True
+        )
+        self.drain.start()
+        self.process = process
+        return process
+
+    @contextmanager
+    def session(self, config: dict[str, object]) -> Iterator[subprocess.Popen[str]]:
+        process = self.process
+        if process is None or process.poll() is not None:
+            process = self._start()
+        assert process.stdin is not None and process.stdout is not None
+        logged = len(self.errors)
+        process.stdin.write(json.dumps(config) + "\n")
+        process.stdin.flush()
+        ready = process.stdout.readline()
+        if ready != "ready\n":
+            raise AssertionError(
+                "sync service did not start: " + ready + self.stderr(logged)
+            )
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.stdin.write("close\n")
+                process.stdin.flush()
+            stuck = threading.Event()
+
+            def stop() -> None:
+                stuck.set()
+                process.kill()
+
+            watchdog = threading.Timer(300, stop)
+            watchdog.start()
+            try:
+                # As before, output after ready that is not the reply is ignored.
+                reply = process.stdout.readline()
+                while reply and reply != "closed\n" and not reply.startswith("failed "):
+                    reply = process.stdout.readline()
+            finally:
+                watchdog.cancel()
+            if stuck.is_set():
+                process.wait()
+                pytest.fail("sync service did not stop after close")
+            assert reply == "closed\n", reply + self.stderr(logged)
+
+    def stderr(self, since: int) -> str:
+        process, drain = self.process, self.drain
+        if process is not None and drain is not None and process.poll() is not None:
+            # What an exited process wrote is read to its end first.
+            drain.join(timeout=10)
+        return "".join(self.errors[since:])
+
+    def close(self) -> None:
+        process = self.process
+        if process is None:
+            return
+        assert process.stdin is not None
+        if process.poll() is None:
+            process.stdin.close()
+        try:
+            process.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            pytest.fail("sync service did not stop after its last session")
+        assert process.returncode == 0, self.stderr(0)
+
+
+@pytest.fixture(scope="session")
+def sync_service(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[SyncServiceHost]:
+    script = tmp_path_factory.mktemp("sync-service") / "sync-service.mts"
+    script.write_text(SERVICE.replace("ROOT", "'" + str(REPOSITORY)))
+    host = SyncServiceHost(script)
+    try:
+        yield host
+    finally:
+        host.close()
 
 
 class Upserts(ThreadingHTTPServer):
@@ -570,6 +704,7 @@ def harness(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     upserts: tuple[Upserts, Path],
+    sync_service: SyncServiceHost,
 ) -> Iterator[Harness]:
     scenario = (
         request.param[2]
@@ -751,8 +886,6 @@ def harness(
                     "select sync_verify(true,'example/repository','main',%s,%s,%s,300)",
                     (sha, digest, digest),
                 )
-            script = tmp_path / "sync-service.mts"
-            script.write_text(SERVICE.replace("ROOT", "'" + str(REPOSITORY)))
             entry = {
                 "name": "orders",
                 "principal": "sync_orders",
@@ -807,57 +940,18 @@ def harness(
                     "timeout_seconds": 300,
                 },
             }
-            node = shutil.which("node")
-            assert node is not None
-            assert subprocess.check_output([node, "--version"], text=True).startswith(
-                "v24."
-            )
-            with subprocess.Popen(
-                [
-                    node,
-                    str(REPOSITORY / "apps/api/node_modules/tsx/dist/cli.mjs"),
-                    str(script),
-                ],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
+            with sync_service.session(
+                {
+                    "url": database.url("api_rw"),
+                    "sha": sha,
+                    "digest": digest,
+                    "entry": entry,
+                    "joined": joined,
+                    "audit_url": database.url("audit_writer"),
+                }
             ) as process:
-                assert process.stdin is not None and process.stdout is not None
-                process.stdin.write(
-                    json.dumps(
-                        {
-                            "url": database.url("api_rw"),
-                            "sha": sha,
-                            "digest": digest,
-                            "entry": entry,
-                            "joined": joined,
-                            "audit_url": database.url("audit_writer"),
-                        }
-                    )
-                    + "\n"
-                )
-                process.stdin.flush()
-                try:
-                    ready = process.stdout.readline()
-                    if ready != "ready\n":
-                        raise AssertionError(
-                            "sync service did not start: "
-                            + process.communicate(timeout=10)[1]
-                        )
-                    value.service_process = process
-                    yield value
-                finally:
-                    if process.poll() is None:
-                        process.stdin.write("close\n")
-                        process.stdin.flush()
-                    try:
-                        _, errors = process.communicate(timeout=300)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.communicate()
-                        pytest.fail("sync service did not stop after close")
-                    assert process.returncode == 0, errors
+                value.service_process = process
+                yield value
         admin.execute("alter role warehouse_export_reader nologin password null")
         admin.execute("alter role sync_grant_consumer nologin password null")
         admin.execute("alter role sync_result_writer nologin password null")
