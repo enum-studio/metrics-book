@@ -315,6 +315,8 @@ def command(
     A check that starts containers, such as an e2e group, carries
     container_cpus: the CPU limits of the services its compose files keep up,
     plus worker_container_cpus for each worker when each worker starts its own.
+    An e2e group counts the lower of that and 3 CPUs, the busiest stack's
+    measured average doubled (STACK_BUSY_CPUS in stack/e2e/e2e_selection.py).
     Running checks' container_cpus stay within container_budget, twice the
     CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
     checks without containers keep starting. Such a suite gets no more workers
