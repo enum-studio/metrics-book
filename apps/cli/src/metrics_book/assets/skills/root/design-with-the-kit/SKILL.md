@@ -9,23 +9,20 @@ Read `mb help kit` first: the tokens, what each colour may colour and the
 layouts. Then `mb help components`: the twelve components every report is
 built from, each with its markup. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
-for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
-same `--mb-` tokens as reports, with `.dark` on the frame's root in dark mode,
-but not the components yet.
+for a report's filters and drill-downs.
 
 1. Pick the layout before any markup. A report opens with the question as its
    title, then its filters, then the answer as one figure or table, then what
    explains it. A dashboard opens with its KPI row. Below 1024 pixels every
    block is full width and a table becomes a list, one block per row.
 2. Use kit components first: `mb-pane`, `mb-card`, `mb-kpi`, `mb-table`,
-   `mb-button` and the rest. They carry their states, focus ring, phone
-   layout and dark mode, so you draw none of those. Run
-   `mb kit components --json` and write each variant the project chose
-   (`chosen`) as its data attribute, such as `data-layout="joined"`. A
-   class says what an instance is (`primary`, `destructive`), a `data-`
-   attribute how the look draws it, and native or ARIA attributes its state
-   (`disabled`, `aria-pressed`). Text outside a component takes a
-   `mb-type-*` text style.
+   `mb-button` and the rest. They carry their states, focus ring, phone layout
+   and dark mode, so you draw none of those. Run `mb kit components --json` and
+   write each variant the project chose (`chosen`) as its data attribute, such
+   as `data-layout="joined"`. A class says what an instance is (`primary`,
+   `destructive`), a `data-` attribute how the look draws it, and native or ARIA
+   attributes its state (`disabled`, `aria-pressed`). Text outside a component
+   takes a `mb-type-*` text style.
 3. Write your own CSS only for the layout around the components, and write
    every size, space, corner, shadow, face and colour in it as a `--mb-`
    token. `mb brand show --json` lists each one with its value in each mode.
@@ -35,21 +32,20 @@ but not the components yet.
    an ink as `color`, a chart role as SVG `fill` or `stroke`. The accent fills
    the one primary action of a view. `better` and `worse` always come with an
    arrow and a sign.
-5. Never pick a colour, corner or face for the brand by hand. When the look
-   is wrong, change the brand with `mb brand` and show the person
-   (`mb help brand`).
+5. Never pick a colour, corner or face for the brand by hand. When the look is
+   wrong, change it with `mb brand` and show the person (`mb help brand`).
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
 7. Run `mb kit check --json` and fix every warning: each names the file,
    the line, the selector and the token to use instead. Then run
    `mb check` and fix every finding, warnings included.
-8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light
-   and in dark, before you call it done. Show the person the PNGs.
+8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light and
+   in dark, before you call it done. Show the person the PNGs.
 
 ## A report built from the kit
 
-A KPI row, a card with its trend and a table, and the one primary action.
-The only CSS of the report's own is the grid around the cards.
+A KPI row, a card with its trend and a table, and the one primary action. The
+only CSS of the report's own is the grid around the cards.
 
 ```html
 <main class="mb-pane" data-inset="normal">
@@ -88,7 +84,6 @@ The only CSS of the report's own is the grid around the cards.
   </div>
 </main>
 ```
-
 ```css
 .cards {
   display: grid;
@@ -97,26 +92,25 @@ The only CSS of the report's own is the grid around the cards.
 }
 ```
 
-A KPI figure is `title` size, not `display`: `display` is for one hero figure
-a view leads with. Tiles fill their row and numbers never wrap; `mb-kpi-row`
-does both. `data-outcome` on a change is `better` or `worse`: the metric's
-direction applied to the change's sign, never the direction itself. A
-trend's labels go in `mb-trend-axis` under the plot, so they stay readable
-on a phone. A table cell's `data-label` names its column where a row becomes
-a block below 1024 pixels. A loading block is `mb-loading`, an empty one
-`mb-empty` with one sentence and one action, a failed one `mb-error` with
-the engine's error.
+A KPI figure is `title` size, not `display`: `display` is for one hero figure a
+view leads with. Tiles fill their row and numbers never wrap; `mb-kpi-row` does
+both. `data-outcome` on a change is `better` or `worse`: the metric's direction
+applied to the change's sign, never the direction itself. A trend's labels go in
+`mb-trend-axis` under the plot, so they stay readable on a phone. A table cell's
+`data-label` names its column where a row becomes a block below 1024 pixels. A
+loading block is `mb-loading`, an empty one `mb-empty` with one sentence and one
+action, a failed one `mb-error` with the engine's error.
 
-A custom block (`blocks/*.js`) gets the tokens but not the kit block yet:
-draw it in `--mb-` tokens to the same rules. Draw focus and hover only on
-their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
-`var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
+A custom block (`blocks/*.js`) gets the tokens, with `.dark` on its frame's root
+in dark mode, but not the kit block yet: draw it in `--mb-` tokens to the same
+rules. Draw focus and hover only on their state, never at rest, and a tooltip on
+`var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`, which the look's
+`components.tooltip.style` sets.
 
-Never draw glass in a report or a custom block. The look's `material: glass`
-frosts only the app's floating layer; its `--mb-material-*` tokens are not
-in a report's look block or a block's frame. When a person asks for glass,
-set `material: glass` and run `mb brand check`: a palette whose glass draws
-solid warns `brand.material.opaque` with the role to change.
+Never draw glass in a report or a custom block: `material: glass` frosts only
+the app's floating layer, and its `--mb-material-*` tokens reach no report or
+block. When a person asks for glass, set it and run `mb brand check`, which
+warns `brand.material.opaque` with the role to change if the glass draws solid.
 
 ## Writing on screen
 

@@ -87,9 +87,11 @@ def test_area_skill_commands_and_third_party_helpers_exist(
         if item.area == skill.split("/")[0]
     }
     assert helpers.intersection(snippets), "Route tool-specific work to a pinned skill"
+    # A skill named in the text is a pinned helper or one of our root skills.
+    own = {path.name for path in (ASSETS / "skills/root").iterdir() if path.is_dir()}
     assert {
         value for value in snippets if re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", value)
-    } <= helpers
+    } <= helpers | own
 
 
 @pytest.mark.parametrize("skill", SKILLS)

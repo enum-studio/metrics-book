@@ -86,20 +86,20 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         }
 
 
-def test_the_dark_core_mark_has_light_strokes() -> None:
+def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
     mark = ElementTree.fromstring((ASSETS / "brand/mark-dark.svg").read_bytes())
-    # The frame is a stroke and the two rules are fills.
-    drawn = [
+    # The tile is a filled square; on it the frame is a stroke and the two
+    # rules are fills.
+    tile, *lines = [
         shape.attrib.get("stroke") or shape.attrib["fill"]
         for shape in mark
         if "rect" in shape.tag
     ]
 
-    assert len(drawn) == 3
-    assert all(
-        contrast(colour, resolve("bottle")["dark"]["surface"]) >= 4.5
-        for colour in drawn
-    )
+    assert len(lines) == 3
+    # A graphic needs 3:1 against what it sits on; its marks need 4.5:1.
+    assert contrast(tile, resolve("bottle")["dark"]["surface"]) >= 3
+    assert all(contrast(colour, tile) >= 4.5 for colour in lines)
 
 
 @pytest.mark.parametrize(
