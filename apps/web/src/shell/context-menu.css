@@ -58,8 +58,8 @@
   background: var(--mb-sunken);
 }
 .context-menu [role="menuitem"]:focus-visible {
-  outline: 2px solid var(--mb-accent);
-  outline-offset: -2px;
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width) * -1);
 }
 @media (pointer: coarse) {
   .context-menu [role="menuitem"] {

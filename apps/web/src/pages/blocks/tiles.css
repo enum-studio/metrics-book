@@ -16,11 +16,6 @@
   border-color: var(--mb-border-strong, var(--mb-border));
 }
 
-.kpi-link:focus-visible {
-  outline: 2px solid var(--mb-accent);
-  outline-offset: 2px;
-}
-
 /* Tabular, open digits: a column of tiles lines its numbers up. Scoped to the
    tile: the root element carries brand attributes of its own. */
 [data-kpi-tile] [data-kpi-at] {
@@ -116,10 +111,4 @@
 [data-kpi-tile] [data-kpi-change]:hover + [data-kpi-hint],
 .kpi-link:focus-visible [data-kpi-hint] {
   display: block;
-}
-
-/* The tile's graph takes focus to step through its points. */
-[data-kpi-tile] [data-line-chart]:focus-visible {
-  outline: 2px solid var(--mb-accent);
-  outline-offset: 2px;
 }
