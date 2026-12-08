@@ -224,7 +224,9 @@ alike, so `brand.font_report_fallback` is gone. In a person's browser the
 address resolves at `PUBLIC_BASE_URL`, which the report frame policies name
 in `font-src`. The renderer opens report and page previews at
 `PUBLIC_BASE_URL` too, reading that one origin's requests from the api, so a
-preview draws the own faces under the same policy. A font block written
+preview draws the own faces under the same policy. A page export (PDF or
+PPTX) renders at the api's own origin, which the frame policy does not name,
+so its reports load no own fonts and draw the fallback. A font block written
 before is a warning,
 `brand.font_block_faces`.
 

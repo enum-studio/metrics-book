@@ -876,3 +876,23 @@ are still proved compile-only on Postgres by
 `apps/api/src/semantic/masked-plan-functions_security_test.ts`, which compiles
 every template metric there. Making those queries answer within the budget on
 Postgres is a follow-up.
+
+## Own-font proof serves a stand-in api (design kit, step 6)
+
+`stack/runner/tests/jobs/test_report_own_fonts.py::test_a_report_and_a_custom_block_draw_the_projects_own_font`
+draws a report's font block and a custom block's frame in Chromium, through
+the renderer's own request policy and its rewrite of PUBLIC_BASE_URL, and
+measures that the project's own face is drawn. The api it meets is a small
+HTTP server in the test, not the api: it answers `/report-preview`,
+`/report-preview-frame` and the font file itself, under the frame policy read
+from `REPORT_FRAME_POLICY` in `apps/api/src/spa/report-frame.ts`. The custom
+block's `@font-face` rules are written by the test from the Python kit
+(`metrics_book.brand.tokens.frame`), in the shape `look.ts` writes.
+
+No longer measured there: the api's real `/report-preview-frame` route (its
+headers, its policy as served, its brand routes' answer for the font file),
+and the `@font-face` rules `apps/web/src/pages/blocks/custom/look.ts` itself writes into a
+custom block's frame. Still measured: the frame route and its policy by
+`apps/api/src/spa/report-preview_security_test.ts`, and the faces `look.ts`
+writes, with their hostile cases, by `look.test.tsx` and
+`frame_security_test.tsx` beside it.

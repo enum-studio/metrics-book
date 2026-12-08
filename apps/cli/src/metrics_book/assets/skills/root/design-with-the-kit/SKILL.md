@@ -63,9 +63,8 @@ root in dark mode, so their HTML uses the same components.
 
 ## A report built from the kit
 
-A KPI row, a card with a table, and the one primary action. The report's only
-own CSS is its grid: `.cards { display: grid; gap: var(--mb-density-gap);
-grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)) }`.
+A KPI row, a card with a table, and the one primary action. Its only own CSS
+is `.cards { display: grid; gap: var(--mb-density-gap); grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)) }`.
 
 ```html
 <main class="mb-pane" data-inset="normal">
@@ -111,8 +110,7 @@ their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
 `var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
 
 Never draw glass in a report or a custom block: `material: glass` frosts only
-the app's floating layer. When a person asks for glass, set it and run
-`mb brand check`; it warns `brand.material.opaque` if the glass draws solid.
+the app's floating layer; `mb brand check` warns `brand.material.opaque` if it draws solid.
 
 ## Writing on screen
 
