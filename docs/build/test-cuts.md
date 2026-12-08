@@ -1,5 +1,37 @@
 # Test cuts
 
+## A full run keeps the security tests; a release runs the rest (8 December 2026)
+
+`mb check --all` without `MB_TEST_ROTATION=all` no longer runs everything.
+The 0.1.2 gate took 220 minutes, and the recorded work (76,500 CPU-seconds) is
+106 minutes on 12 CPUs even when perfectly packed, so no schedule reaches 30
+minutes. Martin chose to keep every security test in the full run and move
+the rest to release runs (`apps/cli/src/metrics_book/checks/full_run.py`).
+Nothing is deleted: each test below still runs in the light set when its file
+changes, under `--only`, and on every release run.
+
+| Left to release runs | No longer measured by a full run | Still measured in a full run |
+|---|---|---|
+| Non-security files of the `pytest apps/cli` shards (7,766 of 14,934 tests) | CLI commands, checks, templates and dev tooling outside their security files | Every `*_security_test.py` in those shards: 7,168 tests, the same count a whole shard collects |
+| Non-security files of the `pytest stack/runner` shards (1,941 of 4,851 tests) | Runner jobs, catalog, warehouses and lanes outside their security files; `pytest stack/runner: lanes` keeps 61 of 363 | Every runner `*_security_test.py`: 2,910 tests |
+| `vitest apps/web: stack_admin`, `stack_shell` and the non-security files of `stack_catalog` | The web screens against a seeded stack | `src/reports/host_security_test.stack.test.ts`; the web unit project runs whole |
+| e2e `main_semantic_duckdb` and the six `main_semantic_oracles_*` groups | Semantic filters on the main project and the full warning sweep | `sample_postgres` runs the semantic filters on Postgres at the sample scale |
+| e2e `main_conventions_duckdb` | The house style proof on a running stack | `mb check` convention rules on files, every light and full run |
+| e2e `reverse_etl_sync_*`, `reverse_etl_replay_*`, `reverse_etl_legacy_duckdb` | Reverse ETL sends, replay after a crash, and the legacy lane, end to end | The sync sender, worker and destination security tests in `pytest stack/runner: syncs` (715 tests) |
+| e2e `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb` | An anfra pin change against approved numbers | Release runs, and the light set when the pin changes |
+| e2e `ops_*`, `monitoring_duckdb`, `bootstrap_failure`, `railway`, `test_demo_project`, `test_upgrade_from_wheel`, `test_own_source` | Operations, monitoring, bootstrap, cloud images, the demo, wheel upgrades and own sources end to end | Their security files in `stack/tests`, `stack/monitoring` and the CLI shards |
+
+The full run keeps the e2e groups that hold a `*_security_test` case
+(`FULL_RUN_GROUPS` in `stack/e2e/e2e_selection.py`; `test_e2e_selection.py`
+fails if one is left out), `template_removal` (rule 9) and `no_stack`.
+`main_duckdb` and `sample_postgres` are the core path on each warehouse.
+
+Predicted, with the scheduler simulator on the recorded durations and each
+narrowed shard scaled by its share of tests: 59 minutes on 8 slots, 56 once
+`stack_tests: other` stops hanging at its deadline. The security tests
+themselves set the floor (about 42 minutes of CPU on 12 CPUs), so the next
+steps make them cheaper without loosening them: docs/build/full-run-plan.md.
+
 ## Share the host crash dump observation with ops diagnostics
 
 `stack/e2e/test_phase_7.py::test_ops_leaves_preserve_causes_and_refuse_viewers`

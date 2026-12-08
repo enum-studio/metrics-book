@@ -1,6 +1,7 @@
 """mb check: run the checks the change calls for."""
 
 import os
+import runpy
 import shlex
 import time
 from contextlib import suppress
@@ -30,6 +31,12 @@ from metrics_book.checks.e2e_proofs import (
     e2e_checks,
     proof_decisions,
     with_run_groups,
+)
+from metrics_book.checks.full_run import (
+    full_run_groups,
+    release_entries,
+    release_rotation,
+    security_only,
 )
 from metrics_book.checks.light import (
     AREA_TESTS,
@@ -150,7 +157,11 @@ def command(
             "--all",
             help="Check every file and scan local builds. Fixable HIGH/CRITICAL fail; "
             "unfixed HIGH warn, unfixed CRITICAL need a reviewed core exception. "
-            "Missing builds warn.",
+            "Missing builds warn. In the core, a full run keeps every "
+            "*_security_test file and the e2e groups that hold one; the other "
+            "pytest apps/cli, pytest stack/runner and web stack files and e2e "
+            "groups wait for MB_TEST_ROTATION=all, and --json lists them under "
+            "left_out_by_design and security_only.",
         ),
     ] = False,
     area: Annotated[
@@ -547,9 +558,15 @@ def command(
         if everything and not project
         else []
     )
-    release_details = (
+    # A full run keeps every security test; a release runs the rest too
+    # (checks/full_run.py). --only names what to run whole.
+    lean = everything and not project and not only and not release_rotation()
+    narrowed: list[str] = []
+    release_details: dict[str, object] = (
         {"left_out_by_design": left_out_by_design} if everything and not project else {}
     )
+    if lean:
+        release_details["security_only"] = narrowed
     if no_docker and mode != "light":
         raise refuse(
             codes.USAGE,
@@ -657,6 +674,9 @@ def command(
             else item
             for item in planned
         ]
+    if lean:
+        planned, narrowed[:], unsecured = security_only(root, planned)
+        left_out_by_design += release_entries(unsecured)
     end_to_end = end_to_end or any(name.startswith("e2e ") for name in only or [])
     e2e_expected: dict[str, float] = {}
     if end_to_end:
@@ -677,6 +697,14 @@ def command(
                 triggered[proof]["ran"] = True
                 triggered[proof]["selected_by"] = "--only"
         grouped, e2e_expected = e2e_checks(root, triggered, parsed_jobs)
+        if lean:
+            keep = full_run_groups(
+                runpy.run_path(str(root / END_TO_END / "e2e_selection.py"))
+            )
+            left_out_by_design += release_entries(
+                each.name for each in grouped if each.name[4:] not in keep
+            )
+            grouped = [each for each in grouped if each.name[4:] in keep]
         planned.extend(grouped)
     scheduling_seconds = {**e2e_expected, **(expected_durations or {})} or None
     if everything and loaded:

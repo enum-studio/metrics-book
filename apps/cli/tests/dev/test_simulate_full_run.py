@@ -161,8 +161,8 @@ def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     assert entries["pytest apps/cli: check"]["weight"] == 4
     assert entries["pytest apps/cli: check"]["after"] == ["test_images"]
     # A shard that runs one file at a time gets one worker.
-    assert entries["vitest apps/web: stack_admin"]["weight"] == 1
-    assert entries["vitest apps/web: stack_admin"]["most_workers"] == 1
+    assert entries["vitest apps/web: stack_catalog"]["weight"] == 1
+    assert entries["vitest apps/web: stack_catalog"]["most_workers"] == 1
     assert entries["dbt_rules"]["resources"] == ["dbt-packages"]
     assert entries["e2e main_duckdb"]["after"] == []
     # stack/e2e/e2e_selection.py GROUP_SECONDS, main's first part.
