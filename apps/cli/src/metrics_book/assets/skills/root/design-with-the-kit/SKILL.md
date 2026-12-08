@@ -37,8 +37,8 @@ for a report's filters and drill-downs.
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
 7. Run `mb kit check --json` and fix every warning: each names the file,
-   the line, the selector and the token to use instead. Then run
-   `mb check` and fix every finding, warnings included.
+   the line and the token or composition rule (at most eight KPI tiles a row,
+   one `mb-glow`, one `mb-button primary`). Then fix every `mb check` finding.
 8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light and
    in dark, before you call it done. Show the person the PNGs.
 
