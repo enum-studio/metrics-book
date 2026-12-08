@@ -74,7 +74,7 @@ export function setPasswordPage(
                   <p class="meta">
                     At least ${MIN_PASSWORD_LENGTH} characters, not your email
                     address and not a common password. Setting it signs you out
-                    everywhere else.
+                    everywhere, this browser included.
                   </p>
                 </form>
               </section>`

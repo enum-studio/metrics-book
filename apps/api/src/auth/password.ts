@@ -281,7 +281,9 @@ function knownDevice(
  * this address's valid entry is the api's own, as no other site can sign
  * one, so its other entries come next and the rest after them: a sibling's
  * entries sent first cannot push them out. A malformed, expired or over-long
- * value is carried nowhere and never signed again.
+ * value is carried nowhere and never signed again. On /set-password the
+ * browser sends no value, as the cookie's path is /sign-in, so the cookie
+ * written there holds this address alone.
  */
 function withDevice(
   check: DeviceCheck,

@@ -68,7 +68,8 @@ password in a try that goes through clears the count, and so does a quiet day.
 A browser that signed in with the address, or set its password
 through a link, in the last 30 days keeps a cookie that makes it known: it is
 counted alone, five wrong answers then the same wait, so guessers elsewhere never
-hold it. A person held on a new browser asks for a new link with
+hold it. The cookie is sent to `/sign-in` only, so setting a password writes a
+cookie that holds that one address alone. A person held on a new browser asks for a new link with
 `mb access password-link`; setting the password makes that browser known.
 A link sets nothing once the person's access is removed. Removing `password`
 from the list hides the form, but password people keep their sessions until
