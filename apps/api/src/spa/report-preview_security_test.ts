@@ -42,6 +42,7 @@ afterAll(() => {
 
 const paths = [
   "/page-preview?path=overview&theme=light",
+  "/kit-preview?theme=light",
   "/page-preview/assets/page-12345678.js",
   "/report-preview",
   "/report-preview-frame",
@@ -196,7 +197,9 @@ it.each(paths)(
       );
       expect(response.headers.get("x-frame-options")).toBe("DENY");
       expect(await response.text()).toBe(
-        path.startsWith("/page-preview?") || path === "/report-preview"
+        path.startsWith("/page-preview?") ||
+          path.startsWith("/kit-preview?") ||
+          path === "/report-preview"
           ? entry
           : "export {};",
       );

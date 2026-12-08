@@ -379,6 +379,7 @@ export function createApp(
     if (
       c.req.path.startsWith("/api/v1/") ||
       c.req.path === "/page-preview" ||
+      c.req.path === "/kit-preview" ||
       c.req.path.startsWith("/page-preview/assets/") ||
       c.req.path === "/report-preview" ||
       c.req.path === "/report-preview-frame" ||
