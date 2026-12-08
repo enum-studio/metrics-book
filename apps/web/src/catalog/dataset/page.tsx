@@ -14,6 +14,8 @@ import { byTier, nestedDomains } from "../../shell/tree";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { DataFreshnessDetails } from "../data-freshness";
 import { words } from "../formula/formula";
+import { Markdown } from "../markdown/markdown";
+import { linked, operands } from "../metric/queries";
 import { datasetQuery, traceQuery, type Dataset, type Model } from "./queries";
 import { rowsFor } from "./layout";
 import { useEffect, useRef, useState } from "react";
@@ -220,6 +222,9 @@ function Content({ dataset }: { dataset: Dataset }) {
     });
   };
   const terms = new Set(tree.data.terms.map((term) => term.id));
+  // The description reads as the metric card's documentation does: the same
+  // safe markdown, with [[metric]] naming a metric of this dataset.
+  const resolve = operands(tree.data, dataset.name);
   const labels = new Map(
     tree.data.domains
       .flatMap((domain) => domain.metrics)
@@ -261,14 +266,18 @@ function Content({ dataset }: { dataset: Dataset }) {
         <Link to="/catalog/models" className="link mt-2 inline-block">
           Browse dbt models
         </Link>
-        {dataset.description?.split(/\n\s*\n/u).map((paragraph) => (
-          <p
-            key={paragraph}
+        {dataset.description?.trim() && (
+          <div
+            data-dataset-description
             className="mt-3 max-w-(--measure) text-ink-secondary"
           >
-            {paragraph}
-          </p>
-        ))}
+            <Markdown
+              text={dataset.description}
+              lookup={(key) => linked(resolve(key))}
+              label={(key) => resolve(key)?.label}
+            />
+          </div>
+        )}
       </header>
       <DatasetTabs name={dataset.name} tab={tab} />
       {tab === "fields" && (
