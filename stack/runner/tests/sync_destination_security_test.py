@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import os
+import queue
 import shutil
 import signal
 import ssl
@@ -31,6 +32,8 @@ from testkit.postgres import Database
 from warehouses.parquet_support import copy_to_parquet
 from warehouses.warehouses_support import empty_warehouse, warehouse_url
 
+from metrics_book.dev.test_resources import CHECKOUT as CHECKOUT_LABEL
+from metrics_book.dev.test_resources import resource_labels
 from metrics_book.project.sync_adapters import AdapterDescriptor
 from metrics_book.project.syncs import SyncDefinition, SyncDestination, SyncLimits
 from metrics_book_runner import records, sync_destination, sync_sender
@@ -58,8 +61,10 @@ DESCRIPTOR = AdapterDescriptor(
 )
 
 SERVICE = r"""
+import { writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
+import { setImmediate as tick } from 'node:timers/promises';
 import { createSyncService } from ROOT/apps/api/src/services/sync.ts';
 import { createSyncRequests } from ROOT/apps/api/src/services/sync-requests.ts';
 import { parseSyncCatalog } from ROOT/apps/api/src/services/sync-project.ts';
@@ -71,6 +76,10 @@ import { deadlinedPool } from ROOT/apps/api/src/services/deadlined-pool.ts';
 import { startCerbosPolicy } from ROOT/apps/api/test/cerbos-policy.ts';
 const require = createRequire(ROOT/apps/api/package.json');
 const pg = require('pg');
+// Protocol lines go to a pipe of their own, so nothing the service logs on
+// stdout or stderr can be read as one.
+const protocol = Number(process.env.MB_SYNC_PROTOCOL_FD);
+const say = line => writeSync(protocol, line + '\n');
 const input = createInterface({input:process.stdin});
 const lines = input[Symbol.asyncIterator]();
 // Cerbos holds no state between decisions and these rules never change, so
@@ -83,6 +92,26 @@ const policy = startCerbosPolicy({'sync.yaml': `
       effect: EFFECT_ALLOW
       roles: [admin]
 `});
+// What keeps the event loop alive, counted by kind once pending callbacks ran.
+async function active() {
+  for (let i = 0; i < 5; i++) await tick();
+  const counts = new Map();
+  for (const kind of process.getActiveResourcesInfo())
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return counts;
+}
+// What a stopped session left keeping the loop alive. A process per session
+// proved this by exiting; here the session must leave no more than it found.
+async function leftover(baseline) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const left = [...await active()]
+      .filter(([kind, count]) => count > (baseline.get(kind) ?? 0))
+      .map(([kind, count]) => kind + ' x' + (count - (baseline.get(kind) ?? 0)));
+    if (left.length === 0 || Date.now() > deadline) return left;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 // One session per harness: a sync service built from nothing but its line,
 // started, and stopped with its pools before the next line is read.
 async function session(c) {
@@ -108,7 +137,7 @@ async function session(c) {
   const auditPool = c.joined ? new pg.Pool({connectionString:c.audit_url}) : null;
   const requestsPool = c.joined ? deadlinedPool(c.url) : null;
   try {
-    await service.start(); process.stdout.write('ready\n');
+    await service.start(); say('ready ' + c.session);
     if (!c.joined) await lines.next();
     else {
       const audit = createAuditLog(auditPool, requestsPool);
@@ -119,16 +148,17 @@ async function session(c) {
         const line = next.value;
         if (line === 'close') break;
         const command = JSON.parse(line);
+        let result;
         try {
-          const result = await requests.enqueue({requestId:command.request_id,
+          result = await requests.enqueue({requestId:command.request_id,
             principal:{id:'synthetic_caller',kind:'person',roles:command.roles,
               attributes:{},via:'browser',client_id:null,
               connection:{kind:'session',id:'synthetic_session'}}},
             c.entry.name,{source_run_id:command.source},false,null);
-          process.stdout.write(JSON.stringify(result)+'\n');
         } catch (error) {
-          process.stdout.write(JSON.stringify({code:error.code,status:error.status})+'\n');
+          result = {code:error.code,status:error.status};
         }
+        say('reply ' + c.session + ' ' + JSON.stringify(result));
       }
     }
   } finally {
@@ -137,13 +167,18 @@ async function session(c) {
   }
 }
 try {
+  say('host ' + policy.url.port);
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const c = JSON.parse(next.value);
+    const baseline = await active();
     try {
-      await session(JSON.parse(next.value));
-      process.stdout.write('closed\n');
+      await session(c);
+      const left = await leftover(baseline);
+      if (left.length === 0) say('closed ' + c.session);
+      else say('failed ' + c.session + ' ' +
+        JSON.stringify('left running after stop: ' + left.join(', ')));
     } catch (error) {
-      const reason = String(error?.stack ?? error);
-      process.stdout.write('failed '+JSON.stringify(reason)+'\n');
+      say('failed ' + c.session + ' ' + JSON.stringify(String(error?.stack ?? error)));
     }
   }
 } finally {
@@ -154,14 +189,19 @@ try {
 
 class SyncServiceHost:
     """One sync-service process per worker, so Node, the TypeScript loader and
-    the policy Cerbos start once. Each harness opens one session on it: a
-    fresh sync service and pools, stopped before the harness is torn down."""
+    the policy Cerbos start once. Each harness opens one numbered session on
+    it: a fresh sync service and pools, stopped before the harness is torn
+    down. Every protocol line names its session, so a stale or stray line
+    fails the case that reads it and the next case gets a fresh host."""
 
     def __init__(self, script: Path) -> None:
         self.script = script
         self.process: subprocess.Popen[str] | None = None
+        self.replies: queue.Queue[str] = queue.Queue()
         self.errors: list[str] = []
         self.drain: threading.Thread | None = None
+        self.cerbos: str | None = None
+        self.number = 0
 
     def _start(self) -> subprocess.Popen[str]:
         node = shutil.which("node")
@@ -169,66 +209,159 @@ class SyncServiceHost:
         assert subprocess.check_output([node, "--version"], text=True).startswith(
             "v24."
         )
-        process = subprocess.Popen(
-            [
-                node,
-                str(REPOSITORY / "apps/api/node_modules/tsx/dist/cli.mjs"),
-                str(self.script),
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        errors = process.stderr
-        assert errors is not None
-        self.errors = []
-        self.drain = threading.Thread(
-            target=lambda: self.errors.extend(errors), daemon=True
-        )
+        read, write = os.pipe()
+        try:
+            process = subprocess.Popen(
+                # tsx's loader in this process, not its CLI: the CLI runs the
+                # script in a child that inherits no protocol pipe, and a kill
+                # would reach only the parent.
+                [
+                    node,
+                    "--import",
+                    (REPOSITORY / "apps/api/node_modules/tsx/dist/loader.mjs").as_uri(),
+                    str(self.script),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                pass_fds=(write,),
+                env={**os.environ, "MB_SYNC_PROTOCOL_FD": str(write)},
+                text=True,
+            )
+        except BaseException:
+            os.close(read)
+            raise
+        finally:
+            os.close(write)
+        output = process.stdout
+        assert output is not None
+        errors: list[str] = []
+        replies: queue.Queue[str] = queue.Queue()
+
+        def relay() -> None:
+            with open(read, encoding="utf-8") as protocol:
+                for line in protocol:
+                    replies.put(line)
+            replies.put("")
+
+        threading.Thread(target=relay, daemon=True).start()
+        self.drain = threading.Thread(target=lambda: errors.extend(output), daemon=True)
         self.drain.start()
-        self.process = process
+        self.process, self.replies, self.errors = process, replies, errors
+        self.cerbos = None
+        started = self._reply(120)
+        if not started.startswith("host "):
+            self._abandon()
+            raise AssertionError(
+                "sync service host did not start: " + started + self.stderr(0)
+            )
+        self.cerbos = self._policy_container(started.split()[1])
         return process
 
+    def _policy_container(self, port: str) -> str:
+        # The policy Cerbos is found by the testkit labels it carries, so only
+        # an object this checkout's tests made is ever removed.
+        labels = resource_labels() or {CHECKOUT_LABEL: str(REPOSITORY.resolve())}
+        listed = subprocess.run(
+            [
+                "docker",
+                "ps",
+                *(f"--filter=label={key}={value}" for key, value in labels.items()),
+                "--filter=name=_policy_",
+                "--format={{.Names}} {{.Ports}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout.splitlines()
+        names = [
+            line.split()[0] for line in listed if f"127.0.0.1:{port}->3592/tcp" in line
+        ]
+        assert len(names) == 1, listed
+        return names[0]
+
+    def _reply(self, timeout: float) -> str:
+        try:
+            return self.replies.get(timeout=timeout)
+        except queue.Empty:
+            return f"no reply within {timeout:g} seconds\n"
+
+    def _abandon(self) -> None:
+        """Kill the host and its policy Cerbos, so the next case starts both
+        fresh. A kill is reported by the case that calls this."""
+        process, self.process = self.process, None
+        if process is not None:
+            process.kill()
+            process.wait()
+            if self.drain is not None:
+                # What the killed host wrote is read to its end first.
+                self.drain.join(timeout=10)
+        if self.cerbos is not None:
+            subprocess.run(
+                ["docker", "rm", "--force", "--volumes", self.cerbos],
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+            self.cerbos = None
+
     @contextmanager
-    def session(self, config: dict[str, object]) -> Iterator[subprocess.Popen[str]]:
+    def session(self, config: dict[str, object]) -> Iterator["SyncServiceHost"]:
         process = self.process
-        if process is None or process.poll() is not None:
-            process = self._start()
-        assert process.stdin is not None and process.stdout is not None
-        logged = len(self.errors)
-        process.stdin.write(json.dumps(config) + "\n")
-        process.stdin.flush()
-        ready = process.stdout.readline()
-        if ready != "ready\n":
+        if process is not None and process.poll() is not None:
+            # A host leaves only when its stdin closes; between sessions an
+            # exit is a crash, reported here with what it wrote.
+            code, logged = process.returncode, self.stderr(0)
+            self._abandon()
             raise AssertionError(
-                "sync service did not start: " + ready + self.stderr(logged)
+                f"sync service host exited with {code} between sessions: {logged}"
+            )
+        if process is None:
+            process = self._start()
+        assert process.stdin is not None
+        self.number += 1
+        number = self.number
+        logged = len(self.errors)
+        process.stdin.write(json.dumps({**config, "session": number}) + "\n")
+        process.stdin.flush()
+        ready = self._reply(120)
+        if ready != f"ready {number}\n":
+            self._abandon()
+            raise AssertionError(
+                f"sync service session {number} did not start: "
+                + ready
+                + self.stderr(logged)
             )
         try:
-            yield process
+            yield self
         finally:
             if process.poll() is None:
                 process.stdin.write("close\n")
                 process.stdin.flush()
-            stuck = threading.Event()
+            reply = self._reply(300)
+            if reply != f"closed {number}\n":
+                self._abandon()
+                pytest.fail(
+                    f"sync service session {number} did not stop cleanly: "
+                    + reply
+                    + self.stderr(logged)
+                )
 
-            def stop() -> None:
-                stuck.set()
-                process.kill()
-
-            watchdog = threading.Timer(300, stop)
-            watchdog.start()
-            try:
-                # As before, output after ready that is not the reply is ignored.
-                reply = process.stdout.readline()
-                while reply and reply != "closed\n" and not reply.startswith("failed "):
-                    reply = process.stdout.readline()
-            finally:
-                watchdog.cancel()
-            if stuck.is_set():
-                process.wait()
-                pytest.fail("sync service did not stop after close")
-            assert reply == "closed\n", reply + self.stderr(logged)
+    def request(self, command: dict[str, object]) -> dict:
+        """One sync request in the current joined session, and its reply."""
+        process = self.process
+        assert process is not None and process.stdin is not None
+        process.stdin.write(json.dumps(command) + "\n")
+        process.stdin.flush()
+        reply = self._reply(300)
+        prefix = f"reply {self.number} "
+        if not reply.startswith(prefix):
+            self._abandon()
+            raise AssertionError(
+                f"sync service session {self.number} sent no reply: " + reply
+            )
+        return json.loads(reply[len(prefix) :])
 
     def stderr(self, since: int) -> str:
         process, drain = self.process, self.drain
@@ -247,8 +380,7 @@ class SyncServiceHost:
         try:
             process.wait(timeout=300)
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+            self._abandon()
             pytest.fail("sync service did not stop after its last session")
         assert process.returncode == 0, self.stderr(0)
 
@@ -949,8 +1081,8 @@ def harness(
                     "joined": joined,
                     "audit_url": database.url("audit_writer"),
                 }
-            ) as process:
-                value.service_process = process
+            ) as service:
+                value.service = service
                 yield value
         admin.execute("alter role warehouse_export_reader nologin password null")
         admin.execute("alter role sync_grant_consumer nologin password null")
