@@ -128,8 +128,6 @@ export const reverseEtlSearch = (
   search.view === "mapping" || search.view === "history"
     ? { view: search.view }
     : {};
-/** The reports library: its search, and whether it shows only endorsed reports. */
-export type ReportsState = { q?: string; only?: "endorsed" };
 /** A report's tabs in the catalog, in order. Absent from the URL means the report itself. */
 export const REPORT_TABS = ["report", "reads", "definition"] as const;
 export type ReportTab = (typeof REPORT_TABS)[number];
@@ -210,13 +208,6 @@ export const catalogSearch = (search: Input<CatalogState>): CatalogState => ({
 });
 export const homeSearch = (search: Input<HomeState>): HomeState =>
   text(search.team) === undefined ? {} : { team: text(search.team) };
-export const reportsSearch = (search: Input<ReportsState>): ReportsState => {
-  const q = text(search.q);
-  return {
-    ...(q === undefined ? {} : { q }),
-    ...(search.only === "endorsed" ? { only: "endorsed" as const } : {}),
-  };
-};
 export const reportSearch = (search: Input<ReportState>): ReportState =>
   search.tab === "reads" || search.tab === "definition"
     ? { tab: search.tab }
