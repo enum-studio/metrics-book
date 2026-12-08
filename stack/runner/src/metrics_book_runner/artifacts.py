@@ -227,7 +227,8 @@ def build_evidence(
 # The build a state: selector compares against: the served run, when its own
 # build is the latest the build store has seen (nothing built since, failed or
 # unpublished, left other code in the build file), it built from the same
-# dbt_project.yml (dbt's state comparison does not see a changed var), and it
+# transform.PROJECT_FILES (dbt's state comparison does not see a changed var),
+# and it
 # left nothing stale: a full build, or a state:modified+ build with no exclude
 # that itself compared against such a build. By induction every mart it
 # carried matches its manifest.
