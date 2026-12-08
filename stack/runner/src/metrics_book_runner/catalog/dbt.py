@@ -9,6 +9,7 @@ into nodes and edges. Column lineage reads each model's compiled SQL with sqlglo
 
 import json
 import re
+import textwrap
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -118,6 +119,9 @@ class DbtTest:
     # any other test and for a target the manifest did not resolve.
     target_model: str | None = None
     target_column: str | None = None
+    # What the test checks, in the author's words (_test_description), before
+    # redaction and the column's length limit, which the store applies.
+    description: str | None = None
 
 
 @dataclass(frozen=True)
@@ -615,12 +619,37 @@ def _tests(
                 severity=test["config"]["severity"].lower(),
                 arguments=arguments,
                 column_argument=column_argument,
+                description=_test_description(test),
                 **_relationship_target(manifest, test, by_unique_id, columns)
                 if kind == "generic" and name == "relationships" and namespace is None
                 else {},
             )
         )
     return tests
+
+
+# A Jinja comment that opens a singular test's SQL, {# ... #} or {#- ... -#}.
+# Jinja ends a comment at its first #}.
+LEADING_COMMENT = re.compile(r"\s*\{#-?(.*?)-?#\}", re.DOTALL)
+
+
+def _test_description(test: Artifact) -> str | None:
+    """The test's yml description; else, for a singular test, the text of the
+    Jinja comment its SQL opens with, without its common indentation. None
+    when neither holds any text. A NUL or a lone surrogate, which Postgres
+    text cannot hold, is dropped."""
+    description = test.get("description")
+    text = _stored_text(description).strip() if isinstance(description, str) else ""
+    raw = test.get("raw_code")
+    if not text and test.get("test_metadata") is None and isinstance(raw, str):
+        comment = LEADING_COMMENT.match(raw)
+        if comment is not None:
+            text = textwrap.dedent(_stored_text(comment.group(1))).strip()
+    return text or None
+
+
+def _stored_text(text: str) -> str:
+    return text.replace("\x00", "").encode("utf-8", "ignore").decode()
 
 
 # The package of a ref('package', 'x'), which REF matches without keeping it.

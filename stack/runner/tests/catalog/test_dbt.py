@@ -536,7 +536,7 @@ def test_source_column_meta_marks_its_raw_column_as_the_catalog_stores_it(
     with psycopg.connect(database.url("migrator")) as owner:
         owner.execute(
             "truncate catalog_demo_profile_binding,catalog_model_preview,"
-            "catalog_model_sql,"
+            "catalog_model_sql,catalog_dbt_test_sql,"
             "catalog_node,catalog_edge,catalog_sync,catalog_dbt_test,"
             "catalog_model_test_scope"
         )
@@ -874,6 +874,51 @@ def test_a_relationship_target_is_only_what_the_manifest_resolved(
     assert found == target
 
 
+def described(test: dict[str, Any], **fields: object) -> str | None:
+    [read] = read_shop_tests([test | fields])
+    return read.description
+
+
+def test_a_test_description_is_its_yml_text_or_its_leading_comment() -> None:
+    """The yml description wins; a singular test without one is described by
+    the Jinja comment its SQL opens with, dedented. A generic test's SQL is
+    never read for one."""
+    singular = dbt_test_node(
+        "assert_fct_orders_positive", None, upstream=["model.proj.fct_orders"]
+    )
+    generic = dbt_test_node(
+        "not_null_fct_orders_id.1",
+        "model.proj.fct_orders",
+        column="id",
+        metadata={"name": "not_null", "namespace": None, "kwargs": {}},
+    )
+    comment = (
+        "\n{#\n    Every order total is positive.\n"
+        "      Refunds are their own model.\n#}\nselect 1"
+    )
+    assert (
+        described(singular, description=" Totals are positive.\n", raw_code=comment)
+        == "Totals are positive."
+    )
+    assert (
+        described(singular, description=" ", raw_code=comment)
+        == "Every order total is positive.\n  Refunds are their own model."
+    )
+    trimmed = "{#- Orders have a customer. -#}\nselect 1"
+    assert described(singular, raw_code=trimmed) == "Orders have a customer."
+    assert described(singular, raw_code="select 1 {# not leading #}") is None
+    assert described(singular, raw_code="{#  \n #}\nselect 1") is None
+    assert described(singular, raw_code="select 1") is None
+    assert described(singular) is None
+    assert described(generic, description="", raw_code=trimmed) is None
+    assert described(generic, description="Ids are set.") == "Ids are set."
+    # Postgres text holds no NUL and no lone surrogate.
+    assert described(singular, description="a\x00b") == "ab"
+    assert described(singular, description="a\ud800b") == "ab"
+    # The reader keeps the whole text; the store redacts, then cuts it.
+    assert described(singular, description="x" * 2500) == "x" * 2500
+
+
 def test_only_a_relationships_test_has_a_target() -> None:
     test = dbt_test_node(
         "mine_fct_orders_order_id.10",
@@ -983,7 +1028,8 @@ def test_a_sync_replaces_the_tests_and_a_severity_change_alone_syncs(
     with psycopg.connect(database.url("migrator")) as owner:
         owner.execute(
             "truncate catalog_demo_profile_binding,catalog_model_preview,"
-            "catalog_model_sql,catalog_node,catalog_edge,catalog_dbt_test,"
+            "catalog_model_sql,catalog_dbt_test_sql,catalog_node,catalog_edge,"
+            "catalog_dbt_test,"
             "catalog_model_test_scope"
         )
     tests = shop_tests()
@@ -1212,7 +1258,7 @@ def test_unresolved_columns_are_counted_per_model_in_the_sync_record(
     with psycopg.connect(database.url("migrator")) as owner:
         owner.execute(
             "truncate catalog_demo_profile_binding,catalog_model_preview,"
-            "catalog_model_sql,"
+            "catalog_model_sql,catalog_dbt_test_sql,"
             "catalog_node,catalog_edge,catalog_sync,catalog_dbt_test,"
             "catalog_model_test_scope"
         )

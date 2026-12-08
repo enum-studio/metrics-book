@@ -135,6 +135,8 @@ it("orders model-level tests first, then by column, name and id", async () => {
     severity: "error",
     target: null,
     arguments: null,
+    description: null,
+    code: null,
     latest: null,
     served: null,
     history: [],

@@ -21,7 +21,7 @@ REFERENCE = re.compile(
 )
 
 
-def _physical_compilation(manifest: Artifact, node: Artifact, dialect: str) -> bool:
+def physical_compilation(manifest: Artifact, node: Artifact, dialect: str) -> bool:
     """Only literal source SQL and manifest-bound source/ref substitution."""
     raw, compiled = node.get("raw_code"), node.get("compiled_code")
     if not isinstance(raw, str) or not isinstance(compiled, str):
@@ -134,7 +134,7 @@ def model_dataset_scope(
             or key in unproved
             or (
                 physical_dialect is not None
-                and not _physical_compilation(
+                and not physical_compilation(
                     manifest, manifest["nodes"][key], physical_dialect
                 )
             )

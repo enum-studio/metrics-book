@@ -8904,7 +8904,12 @@ export interface operations {
               arguments: {
                 [key: string]: unknown;
               } | null;
+              code: {
+                compiled_code: string | null;
+                raw_code: string | null;
+              } | null;
               column: string | null;
+              description: string | null;
               history: {
                 /** Format: date-time */
                 recorded_at: string;

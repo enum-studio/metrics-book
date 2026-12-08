@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { useId, useState } from "react";
 import {
   modelTestsQuery,
   type ModelTest,
@@ -11,6 +13,7 @@ import { utcDateTime } from "../../shell/dates";
 import { DataGroup, DataRow, DataTable } from "../../shell/data-table";
 import { EmptyState, ErrorState, Loading } from "../../shell/states";
 import { WithheldNote, type WithheldField } from "./material";
+import "./models.css";
 
 const STATUS_LOOK: Record<
   TestStatus,
@@ -243,31 +246,191 @@ export function unclaimedWithheld(data: ModelTests): WithheldField[] {
   return (data.withheld_fields ?? []).filter((field) => !claimed.has(field));
 }
 
+/** What a test checks, in one sentence, from what the answer shows of it. */
+export function checkSentence(test: ModelTest): string {
+  const column = test.column ?? "the column";
+  // The same, where it opens the sentence.
+  const subject = test.column ?? "The column";
+  const values = test.arguments?.values;
+  switch (
+    test.kind === "singular"
+      ? "singular"
+      : test.namespace === null
+        ? test.name
+        : ""
+  ) {
+    case "unique":
+      return `Every value of ${column} is unique.`;
+    case "not_null":
+      return `${subject} is never null.`;
+    case "accepted_values":
+      return values === undefined
+        ? `${subject} only holds the test's accepted values.`
+        : `${subject} only holds ${argumentText(values)}.`;
+    case "relationships":
+      return test.target === null
+        ? `Every ${column} value matches a row in another model.`
+        : `Every ${column} value matches ${test.target.column} in ${test.target.model}.`;
+    case "singular":
+      return "Its query returns the rows that break its rule. It passes when it returns none.";
+    default:
+      return test.namespace === null
+        ? `The project's own ${test.name} test.`
+        : `The ${test.name} test from ${test.namespace}.`;
+  }
+}
+
+/** The test's type as a reader names it. */
+const typeText = (test: ModelTest) =>
+  test.kind === "singular"
+    ? "Singular test: a SQL file of its own"
+    : `${test.name} (${test.namespace ?? "dbt"})`;
+
+const SEVERITY_TEXT = {
+  error: "error: a failure stops publish",
+  warn: "warn: a failure is reported and publish goes on",
+} as const;
+
+/** The SQL a test runs, as dbt code or compiled, where the catalog published it. */
+function TestSqlView({ test }: { test: ModelTest }) {
+  const sql = test.code;
+  const [chosen, setMode] = useState<"raw_code" | "compiled_code" | null>(null);
+  if (sql === null)
+    return (
+      <p className="m-0 text-ink-secondary">
+        This test&apos;s SQL is not shown.
+      </p>
+    );
+  const mode = chosen ?? (sql.raw_code != null ? "raw_code" : "compiled_code");
+  const code = sql[mode];
+  const label = mode === "raw_code" ? "dbt code" : "Compiled SQL";
+  return (
+    <div className="test-sql lineage-source min-w-0">
+      <div className="segmented" role="group" aria-label="SQL version">
+        {(["raw_code", "compiled_code"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={key === mode}
+            onClick={() => {
+              setMode(key);
+            }}
+          >
+            {key === "raw_code" ? "dbt code" : "Compiled SQL"}
+          </button>
+        ))}
+      </div>
+      {code ? (
+        <pre aria-label={`${label} of ${test.name}`} tabIndex={0}>
+          <code>{code}</code>
+        </pre>
+      ) : (
+        <p className="page-note">
+          {mode === "raw_code"
+            ? "No dbt code is published for this test."
+            : "No compiled SQL is published for this test."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The latest result's failing rows and dbt's message, or why they are not shown. */
+function LatestResult({
+  test,
+  withheld,
+  hidden,
+}: {
+  test: ModelTest;
+  withheld?: string;
+  hidden: string | null;
+}) {
+  const { latest } = test;
+  if (latest === null) return <>The latest build did not run this test.</>;
+  const failures = latest.failures;
+  const failed = latest.status === "fail" || latest.status === "warn";
+  return (
+    <>
+      <StatusMark status={latest.status} withWord />{" "}
+      <time dateTime={latest.recorded_at}>
+        {utcDateTime(latest.recorded_at)}
+      </time>
+      {failures !== null && (
+        <p className="m-0">
+          {failures.toLocaleString("en-GB")} failing{" "}
+          {failures === 1 ? "row" : "rows"}
+          {failed && failures > 0 && (
+            <span className="text-ink-secondary">
+              . The catalog keeps the count, not the rows.
+            </span>
+          )}
+        </p>
+      )}
+      {latest.message !== null && (
+        <p className="m-0 text-ink-secondary">dbt: {latest.message}</p>
+      )}
+      {failures === null && (
+        <p className="m-0 text-ink-secondary">
+          {withheld !== undefined
+            ? `Failing rows withheld for everyone: ${withheld}.`
+            : (hidden ??
+              "Failing rows are not shown for this test: it reads more than this model, a column whose values you may not see, or SQL the catalog cannot check.")}
+        </p>
+      )}
+    </>
+  );
+}
+
 function TestRow({
   test,
+  model,
   full,
+  hidden,
   withheld,
 }: {
   test: ModelTest;
+  model: string;
   full: boolean;
+  /** Why no test of this model shows its failing rows, or null. */
+  hidden: string | null;
   withheld?: string;
 }) {
+  // A test that failed or warned in the latest build starts open, so its
+  // failing rows show at a glance as they always have.
+  const [open, setOpen] = useState(
+    test.latest !== null &&
+      ["fail", "warn", "error"].includes(test.latest.status),
+  );
+  const detailId = useId();
   const { latest, served } = test;
-  const failures = latest?.failures ?? null;
   const shownArguments =
     full && test.target === null && test.arguments !== null
       ? Object.entries(test.arguments)
       : [];
-  const hasDetail =
-    full &&
-    ((failures !== null && failures > 0) ||
-      latest?.message != null ||
-      shownArguments.length > 0);
   return (
     <DataRow
+      onSelect={() => {
+        setOpen(!open);
+      }}
       cells={[
         <>
-          <span className="font-medium">{test.name}</span>
+          <button
+            type="button"
+            className="test-toggle"
+            aria-expanded={open}
+            aria-controls={open ? detailId : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              setOpen(!open);
+            }}
+          >
+            <ChevronRight
+              aria-hidden="true"
+              size={14}
+              className="test-chevron"
+            />
+            <span className="font-medium">{test.name}</span>
+          </button>
           {test.namespace !== null && (
             <span className="text-ink-muted"> · {test.namespace}</span>
           )}
@@ -310,26 +473,63 @@ function TestRow({
       ]}
       lead={2}
       detail={
-        hasDetail ? (
-          <div className="grid gap-1 text-ui">
-            {failures !== null && failures > 0 && (
-              <p>
-                {failures.toLocaleString("en-GB")} failing{" "}
-                {failures === 1 ? "row" : "rows"}
-              </p>
-            )}
-            {latest?.message != null && (
-              <p className="text-ink-secondary">{latest.message}</p>
-            )}
-            {shownArguments.length > 0 && (
-              <ul className="m-0 list-none p-0 text-meta text-ink-secondary">
-                {shownArguments.map(([key, value]) => (
-                  <li key={key}>
-                    {key}: {argumentText(value)}
-                  </li>
-                ))}
-              </ul>
-            )}
+        open ? (
+          <div
+            id={detailId}
+            className="test-detail"
+            aria-label={`Details of ${test.name}`}
+            role="group"
+          >
+            <p
+              className={
+                test.description === null
+                  ? "m-0 text-ink-secondary"
+                  : "m-0 whitespace-pre-line"
+              }
+            >
+              {test.description ?? "No description."}
+            </p>
+            <dl className="test-facts">
+              <dt>Checks</dt>
+              <dd>{checkSentence(test)}</dd>
+              <dt>Tests</dt>
+              <dd>
+                <code>
+                  {test.column === null ? model : `${model}.${test.column}`}
+                </code>
+                {test.target !== null && (
+                  <>
+                    {" → "}
+                    <code>
+                      {test.target.model}.{test.target.column}
+                    </code>
+                  </>
+                )}
+              </dd>
+              <dt>Type</dt>
+              <dd>{typeText(test)}</dd>
+              <dt>Severity</dt>
+              <dd>{SEVERITY_TEXT[test.severity]}</dd>
+              {shownArguments.length > 0 && (
+                <>
+                  <dt>Arguments</dt>
+                  <dd>
+                    <ul className="m-0 list-none p-0">
+                      {shownArguments.map(([key, value]) => (
+                        <li key={key}>
+                          {key}: {argumentText(value)}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </>
+              )}
+              <dt>Latest run</dt>
+              <dd>
+                <LatestResult test={test} withheld={withheld} hidden={hidden} />
+              </dd>
+            </dl>
+            <TestSqlView test={test} />
           </div>
         ) : undefined
       }
@@ -396,7 +596,9 @@ export function ModelTestsTab({ name }: { name: string }) {
                 <TestRow
                   key={test.id}
                   test={test}
+                  model={name}
                   full={full}
+                  hidden={note}
                   withheld={withheld.get(test.id)}
                 />
               ))}

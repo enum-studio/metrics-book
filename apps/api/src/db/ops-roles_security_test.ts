@@ -294,6 +294,7 @@ it("backup reader dumps noncredential app data but cannot read credentials or wr
           "--exclude-table-data=report_preview",
           "--exclude-table-data=page_preview",
           "--exclude-table-data=catalog_model_sql",
+          "--exclude-table-data=catalog_dbt_test_sql",
           "--exclude-table-data=catalog_model_preview",
           "--exclude-table-data=catalog_demo_profile_binding",
           "--exclude-table-data=catalog_model_profile",

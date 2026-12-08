@@ -132,6 +132,7 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=access_impersonation",
                         "--exclude-table-data=query_execution",
                         "--exclude-table-data=catalog_model_sql",
+                        "--exclude-table-data=catalog_dbt_test_sql",
                         "--exclude-table-data=catalog_model_preview",
                         "--exclude-table-data=catalog_demo_profile_binding",
                         "--exclude-table-data=catalog_model_profile",
