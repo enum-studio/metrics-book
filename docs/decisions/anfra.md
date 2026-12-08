@@ -57,7 +57,8 @@ line to change. The core's templates and example name every field.
 - **A refused query is a 422 `query_invalid`**, never the legacy compiler's
   500. The API already answers a 4xx as 400 `invalid_query`; it classifies
   "Relationship not found" from the 422 too, so unrelated dimensions keep their
-  own refusal. The legacy 500 shapes stay classified for a repo still on v1.
+  own refusal. No served repo runs v1; the legacy 500 shapes stay classified
+  because their security tests stay whole.
 - **`one_way` means what it meant.** A filter across a `one_way` relationship
   filters only what it can reach, in both compilers; issue 167's shape answers
   v1's numbers since 0.24.0.

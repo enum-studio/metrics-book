@@ -650,12 +650,16 @@ def environment_references(value: object, path: str) -> list[str]:
     if isinstance(value, str):
         return [path] if "${" in value else []
     if isinstance(value, dict):
+        # yaml writes a key as it is, so a key is checked like a value.
         return [
             found
             for key, each in value.items()
-            for found in environment_references(each, f"{path}.{key}")
+            for found in [
+                *environment_references(key, f"{path}.{key}"),
+                *environment_references(each, f"{path}.{key}"),
+            ]
         ]
-    if isinstance(value, list):
+    if isinstance(value, list | tuple):
         return [
             found
             for index, each in enumerate(value)

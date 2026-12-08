@@ -436,10 +436,11 @@ function anfraRequest(
 // The core runs anfra's AQL compiler v2, which refuses AQL as a 422
 // query_invalid. anfra's legacy compiler v1 answered some refusals as a 500
 // whose message names the compiler, such as a typecheck failure in a
-// condition; those shapes stay classified for a repo still served on v1. Each
-// is classified only by anfra's own shape, the status, the code and a message
-// anchored at its start: a data source error (`run query:`) can quote a stored
-// value that merely holds the same words.
+// condition. No served repo runs v1, but those shapes stay classified with
+// their security tests, which rule 13 keeps whole. Each is classified only by
+// anfra's own shape, the status, the code and a message anchored at its start:
+// a data source error (`run query:`) can quote a stored value that merely
+// holds the same words.
 const COMPILE_REFUSED =
   /^compile AQL for dataset "[^"\n]*": rpc aql\.compile_to_sql error -?\d+: /u;
 const RELATIONSHIP_NOT_FOUND =

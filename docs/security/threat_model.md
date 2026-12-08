@@ -2534,10 +2534,15 @@ turns `$${` into `${`. The renderer refuses a credential holding `${`
 (`value=environment_reference`), the template grammar admits no brace, and the
 anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
 `write_data_sources` and `write_credentialed_data_source`, which write every
-other `data_sources.yml` (the served file, the template and the image's baked
-file), refuse any value holding `${`
-with `data_source_environment_reference`, naming the field and never the
-value. So no value the core writes there can name another variable.
+other file the runner serves (the served file, the template and the image's
+baked file), refuse any value holding `${` with
+`data_source_environment_reference`, naming the field and never the value.
+`mb check`'s own staging (`stage()` and `dialect.py`) writes only fixed paths
+and stand-in constants. So no value the core writes there can name another
+variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
+reads anfra's environment, `PGPASSWORD` included; only the worker uid can
+write there, under `refuse_unsafe_serving_directory`. Nothing here proves that
+anfra leaves a bare `$NAME` alone: the probe proves only `${NAME}`.
 Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
 WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
 Any read of this file is a read of the reader's credential.
