@@ -27,7 +27,10 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createHome } from "../services/home.js";
 import { createTargetResolver } from "../services/pins.js";
 import { createQualityService } from "../services/quality.js";
-import { createRateLimiter } from "../services/rate-limit.js";
+import {
+  createRateLimiter,
+  RECENT_VISIT_RATE_LIMIT,
+} from "../services/rate-limit.js";
 import { createRecents } from "../services/recents.js";
 import { createTeamCuration } from "../services/team-curation.js";
 
@@ -327,8 +330,22 @@ it("records a visit once per target, newest first, and keeps 30", async () => {
 
 it("refuses a visit past 120 a minute with recents.rate_limited", async () => {
   const me = await person();
-  for (let index = 0; index < 120; index += 1)
-    await ok(await visit(me, "term", `rate_${String(index)}`));
+  // The limiter counts in windows on the database clock's whole minutes. A
+  // burst that straddles a minute's end starts a fresh count, so the burst
+  // starts with at least half a minute left and sends its visits at once.
+  const { rows } = await pool.query<{ left: string }>(
+    "select $1::int - extract(epoch from now()) % $1::int as left",
+    [RECENT_VISIT_RATE_LIMIT.windowSeconds],
+  );
+  const left = Number(rows[0]?.left);
+  if (left < 30)
+    await new Promise((settle) => setTimeout(settle, (left + 0.5) * 1000));
+  for (const response of await Promise.all(
+    Array.from({ length: 120 }, (_, index) =>
+      visit(me, "term", `rate_${String(index)}`),
+    ),
+  ))
+    await ok(response);
   const body = await refused(
     await visit(me, "term", "one_more"),
     429,

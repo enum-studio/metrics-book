@@ -113,8 +113,9 @@ def cli_home() -> Iterator[Path]:
 
 def sign_in(page: Page, email: str) -> None:
     page.goto("/sign-in")
-    page.get_by_label("Development sign-in").fill(email)
-    page.get_by_role("button", name="Sign in as this person").click()
+    # A stack with no provider shows the plain development form alone.
+    page.get_by_label("Email", exact=True).fill(email)
+    page.get_by_role("button", name="Sign in", exact=True).click()
     # The app opens on the person's home.
     expect(page).to_have_url("/")
 

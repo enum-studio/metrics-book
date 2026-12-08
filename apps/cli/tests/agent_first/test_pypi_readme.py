@@ -58,9 +58,12 @@ def test_the_runner_image_copies_the_readme_the_wheel_reads() -> None:
     assert readme
     wanted = f"apps/cli/{readme.group(1)}"
     dockerfile = (ROOT / "stack/runner/Dockerfile").read_text()
-    copied = re.search(
-        r"^COPY apps/cli/pyproject\.toml (.+) apps/cli/$", dockerfile, re.M
-    )
+    # The build stage copies it; the dependencies stage leaves it out, so a
+    # readme edit keeps the third-party layers cached.
+    build = dockerfile.split("\nFROM deps AS build\n", 1)[1].split("\nFROM ", 1)[0]
+    copied = re.search(r"^COPY (.+) apps/cli/$", build, re.M)
     assert copied and wanted in copied.group(1).split()
+    deps = dockerfile.split(" AS deps\n", 1)[1].split("\nFROM ", 1)[0]
+    assert wanted not in deps
     allowed = (ROOT / "stack/runner/Dockerfile.dockerignore").read_text().splitlines()
     assert f"!{wanted}" in allowed

@@ -155,6 +155,46 @@ def postgres_warning_sample(
     return set(selected.values())
 
 
+def oracle_warning_sample(
+    blocks: tuple[AmlBlock, ...],
+    part: set[str],
+    warehouse: str,
+    salt: str,
+    *,
+    full: bool = False,
+) -> set[tuple[str, str, str]]:
+    """The pairs one part of the warning oracle asks.
+
+    On DuckDB the sample is drawn from the part's own candidates, so it covers
+    every metric and field the part's datasets offer: a field shared by
+    several datasets is asked in each part, not only where a sample of the
+    whole catalog happened to take it.
+    """
+    if warehouse == "postgres":
+        return {p for p in postgres_warning_sample(blocks, salt) if p[0] in part}
+    return warning_sample(
+        [p for p in warning_candidates(blocks) if p[0] in part], salt, full=full
+    )
+
+
+def test_each_oracle_part_samples_its_own_metrics_and_fields() -> None:
+    blocks = read_repo(SEMANTIC)
+    pairs = warning_candidates(blocks)
+    parts = [
+        set(tests["test_warning_oracle"])
+        for tests in ORACLE_DATASETS.values()
+        if "test_warning_oracle" in tests
+    ]
+    assert len(parts) > 1
+    for part in parts:
+        candidates = {p for p in pairs if p[0] in part}
+        selected = oracle_warning_sample(blocks, part, "duckdb", "commit-one")
+        # test_warning_oracle observes every metric and field its part offers.
+        assert selected <= candidates
+        assert {(d, m) for d, m, _ in selected} == {(d, m) for d, m, _ in candidates}
+        assert {f for _, _, f in selected} == {f for _, _, f in candidates}, part
+
+
 def test_warning_sample_covers_catalog_without_the_cartesian_product() -> None:
     pairs = warning_candidates(read_repo(SEMANTIC))
     selected = warning_sample(pairs, "commit-one")
@@ -1161,15 +1201,9 @@ def test_warning_oracle(
         or {b.name for b in blocks if b.kind == "dataset"}
     )
     candidates = [pair for pair in every_candidate if pair[0] in part]
-    selection = {
-        pair
-        for pair in (
-            postgres_warning_sample(blocks, rotation)
-            if stack.warehouse == "postgres"
-            else warning_sample(every_candidate, rotation, full=FULL_WARNING_SWEEP)
-        )
-        if pair[0] in part
-    }
+    selection = oracle_warning_sample(
+        blocks, part, stack.warehouse, rotation, full=FULL_WARNING_SWEEP
+    )
     anchor, _, _ = send(
         "ecommerce_profit",
         ["total_gross_profit_excl_vat"],

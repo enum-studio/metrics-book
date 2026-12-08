@@ -518,3 +518,24 @@ def test_build_keeps_the_marts_and_the_manifest_layout_reads(
     code, document = mb("build", "--out", str(tmp_path / "broken"))
     (refusal,) = document["refusals"]
     assert (code, refusal["code"]) == (1, "marts.build_failed")
+
+
+def test_build_loads_the_seeds_a_mart_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = testkit.project(tmp_path / "project", "marts_build")
+    seed = root / "transform/seeds/markets.csv"
+    seed.parent.mkdir(parents=True, exist_ok=True)
+    seed.write_text("market_code,market_name\nDK,Denmark\nSE,Sweden\n")
+    model = root / "transform/models/orders/marts/dim_orders__markets.sql"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_text(
+        '{{ config(materialized="external") }}\n'
+        "select market_code, market_name from {{ ref('markets') }}\n"
+    )
+    monkeypatch.chdir(root)
+    code, document = mb("build", "--out", str(tmp_path / "out"))
+    assert (code, document["refusals"]) == (0, [])
+    assert [(m["name"], m["rows"]) for m in document["marts"]] == [
+        ("dim_orders__markets", 2)
+    ]

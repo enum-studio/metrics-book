@@ -5,10 +5,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from apps.cli.scripts.simulate_full_run import simulate
 from typer.testing import CliRunner
 
-from metrics_book.checks.registry import Invocation
+from metrics_book.checks.containers import CONTAINER_CPUS_ENV
+from metrics_book.checks.registry import SUITE_WORKERS, Invocation
 from metrics_book.cli import app
 
 
@@ -106,8 +108,12 @@ def test_stacks_over_the_container_budget_wait_while_light_checks_run(
 
 
 def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
-    tmp_path: Path, repo_root: Path
+    tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The plan reads the machine: pin what a run may have set around this test.
+    for suite in SUITE_WORKERS:
+        monkeypatch.delenv(f"MB_TEST_WORKERS_{suite.upper()}", raising=False)
+    monkeypatch.setenv(CONTAINER_CPUS_ENV, "32")
     result = CliRunner().invoke(
         app, ["check", "--all", "--e2e", "--dry-run", "--jobs", "8", "--json"]
     )

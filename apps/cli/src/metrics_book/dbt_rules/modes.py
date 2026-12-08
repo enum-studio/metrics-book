@@ -56,7 +56,7 @@ def catalog_failures_after_build(
         harness.dbt("parse")
         parsed = _read(harness.target / "manifest.json")
         harness.create_empty_sources(parsed)
-        if _has_seeds(parsed):
+        if has_seeds(parsed):
             harness.dbt("seed", *leave_out)
         harness.dbt("run", *leave_out)
         harness.dbt("docs", "generate", "--no-compile", *leave_out)
@@ -97,7 +97,7 @@ def catalog_failures_after_build(
         return sorted(found, key=lambda failure: (failure.file, failure.subject))
 
 
-def _has_seeds(manifest: Document) -> bool:
+def has_seeds(manifest: Document) -> bool:
     """Whether the project, the evaluator package left out, declares a seed."""
     return any(
         node.get("resource_type") == "seed"

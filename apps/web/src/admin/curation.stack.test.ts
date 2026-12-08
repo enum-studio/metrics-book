@@ -8,7 +8,7 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { navigation, startStack } from "../../scripts/check-ui-stack";
 import { deadlinedPool } from "../../../api/src/services/deadlined-pool";
 import { roleUrl } from "../../../api/test/database";
@@ -45,6 +45,13 @@ afterAll(async () => {
   await browser.close();
   await stack.close();
 });
+// Curation reads share the person's query allowance (60 a minute) with the
+// home's and editor's reads. Every case starts with the full allowance, so
+// whether a case meets the real limit does not depend on how fast the earlier
+// cases ran.
+beforeEach(async () => {
+  await stack.freshAllowance();
+});
 const post = (path: string, data: unknown) =>
   context.request.post(path, {
     headers: { origin: stack.baseURL },
@@ -55,9 +62,11 @@ async function change(
   items: { kind: "metric" | "area" | "report"; target_name: string }[],
   heading: string | null,
 ) {
-  const home = (await (
-    await context.request.get(`/api/v1/curation/teams/${role}?manage=true`)
-  ).json()) as Home;
+  const read = await context.request.get(
+    `/api/v1/curation/teams/${role}?manage=true`,
+  );
+  expect(read.status(), await read.text()).toBe(200);
+  const home = (await read.json()) as Home;
   const answer = await post("/api/v1/curation/changes", {
     kind: "replace",
     role,

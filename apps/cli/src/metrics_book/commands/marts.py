@@ -15,6 +15,7 @@ from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.evaluator import EVALUATOR_PACKAGE
 from metrics_book.dbt_rules.harness import HarnessError, dev_harness
+from metrics_book.dbt_rules.modes import has_seeds
 from metrics_book.dbt_rules.rules import layout_failures
 from metrics_book.marts import (
     MartDifference,
@@ -189,7 +190,11 @@ def build(
             harness.dbt("parse")
             manifest = json.loads((harness.target / "manifest.json").read_text())
             harness.create_empty_sources(manifest)
-            harness.dbt("run", "--exclude", f"package:{EVALUATOR_PACKAGE}")
+            leave_out = ("--exclude", f"package:{EVALUATOR_PACKAGE}")
+            # A model can read a seed, so the seeds load first, as in mb check.
+            if has_seeds(manifest):
+                harness.dbt("seed", *leave_out)
+            harness.dbt("run", *leave_out)
             shutil.copytree(
                 Path(harness.env["MB_RUN_MARTS_DIR"]), out, dirs_exist_ok=True
             )
