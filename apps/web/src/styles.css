@@ -1411,15 +1411,22 @@
     overscroll-behavior-x: contain;
     scroll-padding-inline: var(--sheet-pad-x, 0px);
     scrollbar-width: none;
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 var(--edge-start),
-      #000 calc(100% - var(--edge-end)),
-      transparent
-    );
-    animation: edge-fade linear both;
-    animation-timeline: scroll(self inline);
+  }
+
+  /* The fade follows the scroll position, so a browser without scroll
+     timelines draws the strip with no fade, never one on the wrong side. */
+  @supports (animation-timeline: scroll()) {
+    .edge-strip {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--edge-start),
+        #000 calc(100% - var(--edge-end)),
+        transparent
+      );
+      animation: edge-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
   }
 
   .edge-strip::-webkit-scrollbar {
