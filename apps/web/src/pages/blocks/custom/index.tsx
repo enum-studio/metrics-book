@@ -11,7 +11,7 @@ import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin } from "./bridge";
 import { useBlockRead } from "../../page-read";
 import { customDataQuery } from "./data";
-import { lookHead, NO_LOOK, parseLook, type FrameLook } from "./look";
+import { frameHead, NO_LOOK, parseLook, type FrameLook } from "./look";
 
 export function blockDefinition(
   script: string,
@@ -20,7 +20,7 @@ export function blockDefinition(
   const source = JSON.stringify(script).replaceAll("<", "\\u003c");
   // The theme carries colours only, and the sandbox cannot load the app's
   // fonts, so without a fallback every block draws in the browser's serif.
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${lookHead(look)}</head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);</script></body></html>`;
 }
 
 export function CustomFrame({
@@ -66,9 +66,18 @@ export function CustomFrame({
       setError(new Error("Custom block frame unavailable"));
       return;
     }
+    // A refused kit block fails this block alone, with nothing written into
+    // the frame, rather than throwing past BlockFailure to the page.
+    let definition: string;
+    try {
+      definition = blockDefinition(script, look);
+    } catch (refused) {
+      setError(refused instanceof Error ? refused : new Error(String(refused)));
+      return;
+    }
     mounted.current = mountReport(
       body,
-      blockDefinition(script, look),
+      definition,
       datasets,
       scheme.current,
       "Custom block",
@@ -111,6 +120,7 @@ export function CustomFrame({
       {error && <BlockFailure error={error} />}
       <iframe
         ref={frame}
+        hidden={error !== undefined}
         title="Custom block host"
         src={framePath}
         data-custom-settled={error ? "failed" : "pending"}
@@ -126,10 +136,15 @@ export function CustomFrame({
 export default function CustomBlock(props: BlockProps) {
   const previewIdentity = useContext(PreviewIdentity);
   const { data: brand, error: brandError } = useQuery(brandQuery);
-  // A kit that breaks the rule fails this block alone, not the whole SPA.
+  // A kit or a kit block that breaks the rule fails this block alone, not
+  // the whole SPA: both are checked here, before the frame draws.
   const look = useMemo(() => {
     try {
-      return parseLook(brand?.kit);
+      const parsed = parseLook(brand?.kit);
+      // Built only for its refusal: the frame builds its own head later,
+      // and a refusal there would land past this block's error box.
+      frameHead(parsed);
+      return parsed;
     } catch (error) {
       return error instanceof Error ? error : new Error(String(error));
     }

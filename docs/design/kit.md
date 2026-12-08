@@ -30,8 +30,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   brand.json as `kit`, with the pinned font stylesheets, and the host writes
   them into each block's frame: the first mode on `:root`, what dark changes
   under `.dark`, which the bridge sets on the frame's root, and motion stilled
-  under reduced motion. `look.ts` holds each name, value and link to one rule,
-  and a kit it refuses fails that block alone.
+  under reduced motion. Then it writes the kit block, the core's `kit.css`,
+  so a block's own HTML may use the kit's classes. `look.ts` holds each name,
+  value and link to one rule, holds `kit.css` to load and run nothing, and a
+  kit it refuses fails that block alone.
 - **`mb brand show --json`** returns `tokens`: every `--mb-` token with its
   value in each mode the project offers.
 - **The file checks** of K6 layer 1, in `apps/cli/src/metrics_book/kit/`:
@@ -135,6 +137,13 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   own CSS, scanned and locked. The CLI carries copies of `kit.css` and the
   manifest in `metrics_book/assets/kit`, which `sync_assets.py` keeps equal
   to `packages/kit`.
+- **The core's report fixtures.** The eight reports under
+  `stack/testkit/fixtures/reports/ecommerce` draw their KPI tiles, changes,
+  section titles and segmented controls with the kit and write every size,
+  space and corner as a token. `test_kit_checks.py` holds them to no
+  finding, so the core's examples pass the checks they teach. Their cards,
+  tables, buttons and states are the kit's too; only the date inputs are
+  still Basecoat, and the charts are ECharts, in tokens.
 - **Beside the app.** `apps/web/src/shell/kit-browser.test.ts` draws each
   component the SPA has beside the SPA's own, with the same tokens, and
   holds the pixel difference to what step 5a measured. Step 5b moves the
@@ -180,6 +189,13 @@ request, not in the repository):
 | Guide section title | `type-heading`, line height 1.3, a 16 px gap below | the kit's `mb-type-heading`: a 28 px line, a 12 px gap below | `guide-light-1280` (not shot; measured in `kit-browser.test.ts`) |
 | Dashboard hero tile | its own padding; two tiles wide only in a container of 48rem or more; its value tracked tight | the kit tile's padding; two tiles wide at every width, a whole row on a phone; the value at normal tracking | `dashboard-light-1280`, `dashboard-light-375` |
 | Rows | a report's grid: two columns from 640, an empty slot beside an odd last tile | rows that each fill their width; four tiles one row or two pairs; a dashboard keeps its own tile width, so four sit in one row from 768 | `dashboard-light-1280`, `report-light-375` |
+| Odd count of tiles | a report's lead took the row only from 640 to 1023, in a copy in each report; a dashboard stretched its last tile, so three tiles at 375 ended in one wide tile | `mb-kpi-row` gives the first tile the row at every width, counting only `mb-kpi` children, and the four under a lead of five pair up; a dashboard leads with its first tile by its metric count | `dashboard-light-375`, `report-light-768` (measured in `kit-browser.test.ts`) |
+| Report focus ring | a hand-written 2 px ring in Basecoat's `--ring` | the kit's ring: `--mb-focus-width` in the accent at `--mb-focus-offset` | `report-light-1280` (not shot) |
+| Report list tables | Basecoat's `table`, scrolling sideways at 375 under a sticky first column | the kit's `mb-table`: columns from 1024, a divided list below it, each value beside its column's name, nothing scrolling sideways | `flash-light-375`, `merchandising-light-1280` |
+| Report CSV and other buttons | Basecoat's `btn`; the CSV row as muted text without a border, pulled into the card's edge | the kit's `mb-button`, bordered, the CSV row in the card's own gap | `flash-light-1280` |
+| Report cards | Basecoat's `card`: 24 px padding, no shadow | the kit's `mb-card`: the density padding and `--mb-shadow-card`; the filter bar is a card too | `profit-light-1280` |
+| Report loading, empty and error | Basecoat's `skeleton`, a plain `empty` line and its `alert` | the kit's `mb-loading`, `mb-empty` and `mb-error`, the engine's error in `code` | not shot |
+| Two exceptions | | retention's cohort grid is a matrix and keeps its columns, scrolling inside its own card as a spreadsheet does; profit's by-period statement keeps one period at a time on a phone; both are drawn with the kit's table tokens: a rounded frame, a sunken header, tabular figures | `retention-light-375`, `profit-light-375` |
 
 ## Where the values come from
 

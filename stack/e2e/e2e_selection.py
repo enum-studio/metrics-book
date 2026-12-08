@@ -204,6 +204,15 @@ GROUP_SECONDS = {
 # railway runs the same services with docker run.
 PROJECT_COMPOSE = "examples/ecommerce/compose.yml"
 MONITORING = ("restarts_only",)
+# The CPUs a running group is admitted at, in place of its compose file's
+# limits (9.5 for a stack with monitoring). A stack's containers averaged 0.65
+# to 1.97 CPUs over 31 groups (full run at da41099 on 7 December 2026; 0.1.2
+# gate on 8 December, 12-CPU Linux VM, docker stats CPU over wall time). The
+# limits only cap a burst, and counting them let two stacks run at once on 12
+# CPUs, 1.6 of them busy: the gate held 1 to 2 checks for 90 minutes. 3.0 is
+# twice the busiest group's average, so a burst beside seven others still
+# fits; a stack whose limits are lower is admitted at those.
+STACK_BUSY_CPUS = 3.0
 GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "reverse_etl_legacy_duckdb": (PROJECT_COMPOSE, ()),
     "reverse_etl_sync_duckdb": (PROJECT_COMPOSE, MONITORING),

@@ -249,11 +249,15 @@ def test_without_a_budget_stacks_are_admitted_by_slots_alone(tmp_path: Path) -> 
 def test_every_e2e_check_carries_its_stack_cpus() -> None:
     checks, _ = e2e_checks(ROOT, {}, 12)
     cpus = {each.name: each.container_cpus for each in checks}
-    assert cpus["e2e main_duckdb"] == 9.5
-    assert cpus["e2e sample_postgres"] == 7.5
-    assert cpus["e2e test_demo_project"] == compose_cpus(ROOT / "stack/compose.yml")
-    assert cpus["e2e test_upgrade_from_wheel"] == compose_cpus(
-        ROOT / "apps/api/test/compose.yml"
+    # A group is admitted at its measured busy CPUs, not its compose limits.
+    assert cpus["e2e main_duckdb"] == cpus["e2e sample_postgres"] == 3.0
+    assert (
+        cpus["e2e test_demo_project"] == 3.0 < compose_cpus(ROOT / "stack/compose.yml")
+    )
+    assert (
+        cpus["e2e test_upgrade_from_wheel"]
+        == 3.0
+        < compose_cpus(ROOT / "apps/api/test/compose.yml")
     )
     assert cpus["e2e no_stack"] == cpus["e2e test_own_source"] == 0.0
     assert all(value >= 0 for value in cpus.values())
@@ -400,10 +404,11 @@ HEAVY = (
 @pytest.mark.parametrize(
     ("names", "started"),
     [
-        # The e2e groups come first: the heavy suites queue behind them.
+        # The e2e groups come first, at their measured 3 CPUs each: the first
+        # heavy suite fits beside them, and the rest queue behind it.
         (
             [*E2E_PAIR, *HEAVY, "ruff_check"],
-            [*E2E_PAIR, "ruff_check"],
+            [*E2E_PAIR, "pytest apps/cli: check", "ruff_check"],
         ),
         # The heavy suites come first: the runner's six workers, each with its
         # own Postgres and jobs container, do not fit beside apps/cli's, and
@@ -433,8 +438,9 @@ def test_two_e2e_groups_and_the_heavy_suites_no_longer_run_together(
     admitted = [each.name for _, each in admission.starts]
     assert admitted == started
     assert sum(each.container_cpus for _, each in admission.starts) <= 24.0
-    # The 3 December gate ran both groups beside five suites: 49.5 CPUs.
-    assert sum(each.container_cpus for _, each in pending) > 2 * 24.0
+    # The 3 December gate ran both groups beside five suites, 49.5 CPUs of
+    # limits; the groups now count 3 CPUs each, so 41.5 here.
+    assert sum(each.container_cpus for _, each in pending) > 24.0 + 12
 
 
 def test_worker_cpus_reads_compose_services_and_testkit_constants(

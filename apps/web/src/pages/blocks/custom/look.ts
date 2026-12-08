@@ -10,7 +10,12 @@
  * size, a shadow or an easing needs, and `var()` only of another `--mb-` token,
  * with no fallback. A font stylesheet is linked only from its jsdelivr fontsource pin, with
  * its sha384 integrity hash.
+ *
+ * After the look comes the kit block: the core's kit.css (packages/kit), the
+ * components a block's own HTML may use, as `mb fmt` writes it into a report.
+ * It is static and the core's, and it is held to load and run nothing.
  */
+import kitCss from "@metrics-book/kit/kit.css?raw";
 
 export type FontLink = { readonly href: string; readonly integrity: string };
 export type FrameLook = {
@@ -167,4 +172,31 @@ export function lookHead(look: FrameLook): string {
       : "",
     "</style>",
   ].join("\n");
+}
+
+// Anything that could end the <style>, load a resource or escape a character,
+// and any at-rule but the four kit.css uses, which load nothing.
+const UNSAFE_KIT = /<|\\|url\(|src\(|image\(|image-set\(|expression\(/iu;
+const AT_RULE = /@([a-z-]*)/giu;
+const AT_RULES = new Set(["media", "keyframes", "supports", "container"]);
+
+/**
+ * The kit block for the frame's head: kit.css in a <style> of its own,
+ * refused when it holds anything that could end the style or load a resource.
+ */
+export function kitHead(css: string = kitCss): string {
+  if (
+    UNSAFE_KIT.test(css) ||
+    [...css.matchAll(AT_RULE)].some(
+      (found) => !AT_RULES.has((found[1] ?? "").toLowerCase()),
+    )
+  )
+    throw new Error("kit.css holds markup or loads a resource");
+  return `<style>\n${css}\n</style>`;
+}
+
+/** The look's head, then the kit block, which draws only in the look's tokens. */
+export function frameHead(look: FrameLook): string {
+  const head = lookHead(look);
+  return head ? `${head}\n${kitHead()}` : "";
 }

@@ -725,7 +725,11 @@ file and grants no read or write operation.
   every name, value and link to one rule before writing it (no `<`, `>`, braces,
   `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
   from a short list, `var()` only of another `--mb-` token), and a kit it
-  refuses fails that block alone. The sandbox, the opaque origin and the
+  refuses fails that block alone. After the look it writes the kit block, the
+  core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
+  `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
+  function, `expression(` or an at-rule but `@media`, `@keyframes`,
+  `@supports` and `@container`. The sandbox, the opaque origin and the
   `/report-frame` policy do not change.
   The `export` permission and `exporter` role change nothing today: CSV
   reads ask `query`, and every query offers a CSV. A merged report or

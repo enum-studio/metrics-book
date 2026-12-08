@@ -9,7 +9,7 @@
 # carries the data's own meaning, which the report writes per row (data-outcome,
 # better or worse, on a change; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.1.0
+version: 0.2.0
 components:
   - name: pane
     title: Pane
