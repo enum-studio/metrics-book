@@ -437,17 +437,24 @@
   // (WCAG 2.5.8, inline): its nearest paragraph, list item, cell, definition
   // or quote holds words of its own besides its links and controls. Text of a
   // nested holder, such as a sub-list, is that holder's, not this one's. Only
-  // words a reader sees count: not text in a box of a pixel or less (a
-  // screen-reader label) nor inside an SVG. Nothing in a nav is a sentence.
+  // words a reader sees count: not text inside a box of a pixel or less or a
+  // clip (a screen-reader label, at any depth), moved off the page, or inside
+  // an SVG. Nothing in a navigation landmark is a sentence.
   const SENTENCE = "p, li, dd, td, blockquote";
-  const readable = (element) => {
-    if (!visible(element) || element.closest("svg")) return false;
-    const rect = element.getBoundingClientRect();
-    return rect.width > 1 && rect.height > 1;
+  const readable = (text) => {
+    const parent = text.parentElement;
+    if (!visible(parent) || parent.closest("svg")) return false;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const box = range.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return false;
+    if (box.right + window.scrollX <= 0 || box.bottom + window.scrollY <= 0)
+      return false;
+    return clipped(parent, box) !== null;
   };
   const inSentence = (link) => {
     const holder = link.parentElement?.closest(SENTENCE);
-    if (!holder || holder.closest("nav")) return false;
+    if (!holder || holder.closest("nav, [role='navigation']")) return false;
     const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       if (!/[\p{L}\p{N}]/u.test(text.data)) continue;
@@ -455,7 +462,7 @@
       if (!parent || parent.closest(SENTENCE) !== holder) continue;
       const control = parent.closest(CONTROL);
       if (control && holder.contains(control)) continue;
-      if (!readable(parent)) continue;
+      if (!readable(text)) continue;
       return true;
     }
     return false;

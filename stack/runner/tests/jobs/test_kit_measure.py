@@ -389,10 +389,15 @@ def test_a_list_item_cell_or_paragraph_that_is_only_links_is_measured(
         # Words a reader does not see are not a sentence.
         f'<ul><li>{link}<span style="position:absolute;width:1px;height:1px;'
         f'overflow:hidden;clip:rect(0 0 0 0)">current page</span></li></ul>',
+        f'<ul><li>{link}<span style="position:absolute;width:1px;height:1px;'
+        f'overflow:hidden;clip:rect(0 0 0 0)"><b>current</b> page</span></li></ul>',
+        f'<ul><li>{link}<span style="position:absolute;left:-10000px">'
+        "current page</span></li></ul>",
         f'<ul><li>{link}<svg width="40" height="20"><text y="15">Net</text>'
         "</svg></li></ul>",
         # A nav is never a sentence, whatever words sit beside its links.
         f"<nav><ul><li>Menu {link} {link}</li></ul></nav>",
+        f'<div role="navigation"><ul><li>Menu {link} {link}</li></ul></div>',
     ):
         assert "kit.render.tap" in codes_of(measured(browser, holder, 375, 812)), holder
 
