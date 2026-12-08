@@ -22,6 +22,7 @@
   "kit": 0.136,
   "labels": 1.387,
   "metric_values": 182.651,
+  "model_folder_readmes": 0.6,
   "monitoring_assets": 1.885,
   "monitoring_config": 0.558,
   "monitoring_tests": 298.416,

@@ -154,7 +154,7 @@ def test_legacy_reports_keep_their_audience_and_name_existing_datasets(
         assert lede is not None
         sentence = " ".join(lede[1].split()).split(".")[0] + "."
         assert report["description"] == sentence.replace(
-            ", set against the same days a year earlier", ""
+            ", set against the same days last year", ""
         )
     assert all(report["audience"] == ["viewer"] for report in reports)
     dataset_names = {dataset["name"] for dataset in dataset_catalog(root)}

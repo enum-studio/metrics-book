@@ -97,8 +97,9 @@
 }
 
 /* Tiles wrap in rows of up to four, 10rem or more each, and a row's tiles
-   share its width, so no row ends in an empty slot: a last pair or a last
-   tile spans the row. The hero takes two tiles' width. */
+   share its width, so no row ends in an empty slot. An odd count leads
+   with its first tile, as kit.css's mb-kpi-row does. The hero takes two
+   tiles' width. */
 .dashboard-metrics {
   --kpi-tile: min(
     100%,
@@ -114,16 +115,30 @@
   flex: 1 1 var(--kpi-tile);
 }
 
-/* Five tiles without a hero: three and two, or five across when the
-   section has the room. */
-.dashboard-metrics[data-metric-count="5"]:not(:has([data-hero])) {
-  --kpi-tile: max(10rem, calc((100% - 2 * var(--density-kpi-gap)) / 3 - 1px));
+/* Four tiles, alone or under a lead, sit four across or two and two,
+   never three and one: the middle term is far below the quarter when four
+   fit (the row is at least 42.5rem) and far above the half when not. */
+.dashboard-metrics:is([data-metric-count="4"], [data-metric-count="5"]):not(
+    :has([data-hero])
+  ) {
+  --kpi-tile: clamp(
+    (100% - 3 * var(--density-kpi-gap)) / 4 - 1px,
+    (42.5rem - 100%) * 999,
+    max(10rem, (100% - var(--density-kpi-gap)) / 2 - 1px)
+  );
 }
 
-@container (min-width: 64rem) {
-  .dashboard-metrics[data-metric-count="5"]:not(:has([data-hero])) {
-    --kpi-tile: calc((100% - 4 * var(--density-kpi-gap)) / 5 - 1px);
-  }
+/* The tiles come from several blocks, so the row counts them by its
+   metric count, where kit.css counts a row's own tiles. */
+.dashboard-metrics:is(
+    [data-metric-count="3"],
+    [data-metric-count="5"],
+    [data-metric-count="7"],
+    [data-metric-count="9"]
+  )
+  > [data-block]:first-child
+  .mb-kpi:first-child {
+  flex-basis: 100%;
 }
 
 /* Keep a box for the viewport observer and its keyboard loading control.

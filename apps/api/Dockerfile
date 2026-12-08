@@ -32,6 +32,7 @@ COPY packages/charts/package.json packages/charts/
 FROM pnpm AS web
 COPY apps/web/package.json apps/web/
 COPY packages/tokens/package.json packages/tokens/
+COPY packages/kit/package.json packages/kit/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   pnpm install --frozen-lockfile --filter @metrics-book/web...
 COPY packages/tokens/ packages/tokens/

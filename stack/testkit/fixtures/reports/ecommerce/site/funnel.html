@@ -45,27 +45,27 @@
     <style>
       /* palette bottle: written by mb fmt from the project's palette; change the palette, not this block */
       :root {
-        --mb-page: #f6f6f4;
+        --mb-page: #f8f9fa;
         --mb-surface: #ffffff;
         --mb-surface-raised: #ffffff;
-        --mb-sunken: #ececea;
-        --mb-ink: #161716;
-        --mb-ink-secondary: #464946;
-        --mb-ink-muted: #5c5f5b;
-        --mb-border: #dededa;
-        --mb-input: #838680;
+        --mb-sunken: #f1f3f4;
+        --mb-ink: #171b1e;
+        --mb-ink-secondary: #444d54;
+        --mb-ink-muted: #59636b;
+        --mb-border: #e4e7e9;
+        --mb-input: #7d858a;
         --mb-accent: #1f4a3a;
-        --mb-accent-ink: #f6f6f4;
-        --mb-accent-soft: #d5e0d8;
-        --mb-nav-highlight: #d5e0d8;
+        --mb-accent-ink: #ffffff;
+        --mb-accent-soft: #e5efe9;
+        --mb-nav-highlight: #e5efe9;
         --mb-badge: #1f4a3a;
-        --mb-badge-ink: #f6f6f4;
-        --mb-chart-text: #5c5f5b;
-        --mb-chart-grid: #dededa;
-        --mb-chart-axis: #c9c9c4;
+        --mb-badge-ink: #ffffff;
+        --mb-chart-text: #59636b;
+        --mb-chart-grid: #e4e7e9;
+        --mb-chart-axis: #cdd3d7;
         --mb-current: #2f6e55;
         --mb-previous: #94958f;
-        --mb-plan: #464946;
+        --mb-plan: #444d54;
         --mb-cat-1: #1d865a;
         --mb-cat-2: #d2983f;
         --mb-cat-3: #3d73b6;
@@ -82,34 +82,34 @@
         --mb-seq-6: #1b5a3e;
         --mb-seq-7: #133f2b;
         --mb-better: #1f4a3a;
-        --mb-better-soft: #d5e0d8;
+        --mb-better-soft: #e5efe9;
         --mb-worse: #9a2f22;
         --mb-worse-soft: #f4e4e1;
-        --mb-warning: #464946;
-        --mb-warning-soft: #ececea;
+        --mb-warning: #444d54;
+        --mb-warning-soft: #f1f3f4;
       }
       .dark {
-        --mb-page: #0b0d0f;
-        --mb-surface: #171a1f;
-        --mb-surface-raised: #1d2126;
-        --mb-sunken: #1d2126;
-        --mb-ink: #e9ecef;
-        --mb-ink-secondary: #a7b0b8;
-        --mb-ink-muted: #8c949b;
-        --mb-border: #24292e;
-        --mb-input: #6b737a;
+        --mb-page: #111416;
+        --mb-surface: #191e22;
+        --mb-surface-raised: #21272b;
+        --mb-sunken: #21272b;
+        --mb-ink: #edf0f2;
+        --mb-ink-secondary: #b0bac1;
+        --mb-ink-muted: #99a4ac;
+        --mb-border: #2d353b;
+        --mb-input: #737e86;
         --mb-accent: #8fc1a6;
-        --mb-accent-ink: #0b0d0f;
-        --mb-accent-soft: #1b2321;
-        --mb-nav-highlight: #1b2321;
+        --mb-accent-ink: #111416;
+        --mb-accent-soft: #21332b;
+        --mb-nav-highlight: #21332b;
         --mb-badge: #8fc1a6;
-        --mb-badge-ink: #0b0d0f;
-        --mb-chart-text: #8c949b;
-        --mb-chart-grid: #24292e;
-        --mb-chart-axis: #343b42;
+        --mb-badge-ink: #111416;
+        --mb-chart-text: #99a4ac;
+        --mb-chart-grid: #2d353b;
+        --mb-chart-axis: #3d484f;
         --mb-current: #8fc1a6;
-        --mb-previous: #6b737a;
-        --mb-plan: #a7b0b8;
+        --mb-previous: #737e86;
+        --mb-plan: #b0bac1;
         --mb-cat-1: #339c6d;
         --mb-cat-2: #b57e26;
         --mb-cat-3: #4c88d3;
@@ -126,13 +126,871 @@
         --mb-seq-6: #a3d9bb;
         --mb-seq-7: #cfeddc;
         --mb-better: #8fc1a6;
-        --mb-better-soft: #1b2321;
+        --mb-better-soft: #21332b;
         --mb-worse: #d98a80;
         --mb-worse-soft: #d98a801f;
-        --mb-warning: #a7b0b8;
-        --mb-warning-soft: #1d2126;
+        --mb-warning: #b0bac1;
+        --mb-warning-soft: #21272b;
       }
       /* palette end */
+      /* look bottle: written by mb fmt from the project's look; change the brand, not this block */
+      :root {
+        --mb-type-title: 28px;
+        --mb-type-heading: 20px;
+        --mb-type-body: 15px;
+        --mb-type-ui: 13px;
+        --mb-type-meta: 12px;
+        --mb-type-label: 11px;
+        --mb-type-display: clamp(2.2rem, 1.5rem + 2.6vw, 3.25rem);
+        --mb-leading-title: 36px;
+        --mb-leading-heading: 28px;
+        --mb-leading-body: 22px;
+        --mb-leading-ui: 18px;
+        --mb-leading-meta: 16px;
+        --mb-leading-label: 16px;
+        --mb-leading-display: 1.1;
+        --mb-font-text: "Inter Variable", system-ui, sans-serif;
+        --mb-font-display: "Inter Variable", system-ui, sans-serif;
+        --mb-font-numbers: "Inter Variable", system-ui, sans-serif;
+        --mb-font-labels: "Inter Variable", system-ui, sans-serif;
+        --mb-label-case: none;
+        --mb-label-tracking: 0em;
+        --mb-space-1: 4px;
+        --mb-space-2: 8px;
+        --mb-space-3: 12px;
+        --mb-space-4: 16px;
+        --mb-space-5: 20px;
+        --mb-space-6: 24px;
+        --mb-space-7: 28px;
+        --mb-space-8: 32px;
+        --mb-density-row: auto;
+        --mb-density-pad: 16px;
+        --mb-density-gap: 28px;
+        --mb-radius-control: 10px;
+        --mb-radius-button: 10px;
+        --mb-radius-card: 14px;
+        --mb-radius-chip: 9999px;
+        --mb-radius-nav-item: 10px;
+        --mb-radius-pane: 18px;
+        --mb-radius-pill: 9999px;
+        --mb-radius-circle: 50%;
+        --mb-read-max: 860px;
+        --mb-state-hover: 8%;
+        --mb-state-pressed: 10%;
+        --mb-state-dragged: 16%;
+        --mb-state-disabled: 38%;
+        --mb-state-disabled-container: 10%;
+        --mb-focus-width: 2px;
+        --mb-focus-offset: 2px;
+        --mb-duration-short: 200ms;
+        --mb-duration-medium: 280ms;
+        --mb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+        --mb-tooltip-ground: var(--mb-surface-raised);
+        --mb-tooltip-ink: var(--mb-ink);
+        --mb-shadow-card: none;
+        --mb-shadow-pane:
+          0 0 0 1px rgba(23, 27, 30, 0.07), 0 1px 2px rgba(23, 27, 30, 0.05),
+          0 6px 20px rgba(23, 27, 30, 0.04);
+      }
+      .dark {
+        --mb-shadow-card: none;
+        --mb-shadow-pane:
+          0 0 0 1px rgba(237, 240, 242, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4),
+          0 10px 30px rgba(0, 0, 0, 0.3);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :root {
+          --mb-duration-short: 0ms;
+          --mb-duration-medium: 0ms;
+        }
+      }
+      /* look end */
+      /* kit 0.2.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
+         K3), written only in --mb- tokens, at the app's sizes.
+         A class says what an instance is (mb-button, primary, destructive); a
+         data attribute named as the look setting says how the project draws it
+         (data-layout, data-style, data-inset, data-numbered); native and ARIA
+         attributes carry state (disabled, aria-pressed, aria-current,
+         aria-busy). States mix the content role over its ground at the state
+         tokens; focus is the ring, on :focus-visible only. It loads nothing.
+         Each line fits 74 columns, so the block mb fmt writes into a report is
+         what prettier writes there too. */
+
+      .mb-pane,
+      .mb-card,
+      .mb-panel,
+      .mb-glow,
+      .mb-kpi,
+      .mb-table,
+      .mb-notice,
+      .mb-button,
+      .mb-segmented,
+      .mb-section-title,
+      .mb-menu,
+      .mb-tooltip {
+        box-sizing: border-box;
+      }
+
+      /* Text smooths once, on the roots: the pane, which holds the page's
+         components, and the floating layer. */
+      .mb-pane,
+      .mb-menu,
+      .mb-tooltip {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+
+      /* The ui text style, set once for the components whose text is in it. */
+      .mb-pane,
+      .mb-table table,
+      .mb-notice,
+      .mb-segmented > *,
+      .mb-empty,
+      .mb-error {
+        font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+      }
+
+      /* Pane: the page's main area, as the app's main pane. */
+      .mb-pane {
+        min-width: 0;
+        padding: var(--mb-space-5) var(--mb-space-4);
+        padding-bottom: calc(var(--mb-space-5) * 2);
+        background: var(--mb-surface);
+        color: var(--mb-ink);
+        counter-reset: mb-section;
+      }
+
+      @media (min-width: 640px) {
+        .mb-pane {
+          padding-inline: var(--mb-space-6);
+        }
+      }
+
+      @media (min-width: 768px) {
+        .mb-pane {
+          padding-top: var(--mb-space-7);
+          padding-inline: var(--mb-space-8);
+        }
+      }
+
+      @media (min-width: 1024px) {
+        .mb-pane {
+          margin: var(--mb-space-2);
+          padding-top: var(--mb-space-8);
+          padding-inline: calc(var(--mb-space-5) * 2);
+          border-radius: var(--mb-radius-pane);
+          box-shadow: var(--mb-shadow-pane);
+        }
+
+        .mb-pane[data-inset="none"] {
+          margin: 0;
+          border-radius: 0;
+          box-shadow: none;
+        }
+      }
+
+      /* Card: one chart, one table or one tile; its first heading is drawn
+         with the section title. */
+      .mb-card {
+        min-width: 0;
+        padding: var(--mb-density-pad);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-card);
+        background: var(--mb-surface);
+        box-shadow: var(--mb-shadow-card);
+      }
+
+      /* Panel: one quiet grey area, no border. */
+      .mb-panel {
+        align-self: start;
+        padding: var(--mb-density-pad);
+        border-radius: var(--mb-radius-control);
+        background: var(--mb-sunken);
+        color: var(--mb-ink);
+      }
+
+      /* Glow: the ground of a reading page's one lead picture: the accent's
+         soft tint at the top, fading into the surface, in both modes. On it,
+         a label, the one hero figure and its trend. */
+      .mb-glow {
+        margin: 0;
+        padding: var(--mb-space-5);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-pane);
+        background: linear-gradient(
+          color-mix(in oklab, var(--mb-accent-soft) 70%, var(--mb-surface)),
+          var(--mb-surface) 85%
+        );
+      }
+
+      @media (min-width: 768px) {
+        .mb-glow {
+          padding: var(--mb-space-8);
+        }
+      }
+
+      .mb-glow > p {
+        margin: 0;
+      }
+
+      .mb-glow-value {
+        margin-block: var(--mb-space-1);
+        font: 600 var(--mb-type-display) / var(--mb-leading-display)
+          var(--mb-font-numbers);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .mb-glow > .mb-trend {
+        margin-block-start: var(--mb-space-6);
+      }
+
+      /* KPI tiles: rows that each fill their width, tiles of 14rem or more, so
+         a last row never ends in an empty slot. Four tiles are one row or two
+         rows of two, never three and one. */
+      .mb-kpi-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: calc(var(--mb-density-pad) - var(--mb-space-1));
+      }
+
+      .mb-kpi-row > * {
+        flex: 1 1 14rem;
+      }
+
+      /* The count rules sit in :where(), so they weigh no more than the rule
+         above and a page's own tile width (the app's dashboard) still wins.
+         (59rem - 100%) * 99 is a width switch without a media query: in a row
+         under 59rem it is large, so a tile takes 34% and two share a row; at
+         59rem or more it is negative, so a tile takes 14rem and four fit, which
+         assumes the default gap (4 x 14rem and 3 gaps of about 1rem). The four
+         under a lead of five share their rows the same way. */
+      .mb-kpi-row
+        > :where(
+          :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi),
+          :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi) ~ .mb-kpi,
+          :nth-child(1 of .mb-kpi):nth-last-child(5 of .mb-kpi) ~ .mb-kpi
+        ) {
+        flex-basis: max(14rem, min(34%, (59rem - 100%) * 99));
+      }
+
+      /* An odd count leads with its first tile, which takes the row at every
+         width, so no tile is left alone in the last one; a status or other
+         child of the row is not counted. */
+      .mb-kpi-row
+        > :where(:nth-child(1 of .mb-kpi):nth-last-child(odd of .mb-kpi)) {
+        flex-basis: 100%;
+      }
+
+      .mb-kpi {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: var(--mb-space-1);
+        padding: calc(var(--mb-density-pad) * 0.75);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-card);
+        background: var(--mb-surface);
+        box-shadow: var(--mb-shadow-card);
+        color: var(--mb-ink);
+      }
+
+      .mb-kpi-row[data-layout="joined"] {
+        gap: 0;
+        overflow: hidden;
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-card);
+        background: var(--mb-surface);
+        box-shadow: var(--mb-shadow-card);
+      }
+
+      .mb-kpi-row[data-layout="joined"] > .mb-kpi {
+        border: 0;
+        border-radius: 0;
+        box-shadow:
+          -1px 0 0 var(--mb-border),
+          0 -1px 0 var(--mb-border);
+      }
+
+      .mb-kpi > * {
+        margin: 0;
+      }
+
+      .mb-kpi-label,
+      .mb-glow-label {
+        color: var(--mb-ink-secondary);
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-labels);
+        letter-spacing: var(--mb-label-tracking);
+        text-transform: var(--mb-label-case);
+      }
+
+      .mb-kpi-value {
+        overflow: hidden;
+        color: var(--mb-ink);
+        font: 600 var(--mb-type-title) / var(--mb-leading-title)
+          var(--mb-font-numbers);
+        /* Tabular, open digits, in the app and in every report alike. */
+        font-feature-settings: "ss01", "tnum";
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Change: an arrow, a sign and the value, coloured by its outcome, as
+         wide as its text wherever it sits. */
+      .mb-change {
+        inline-size: fit-content;
+        color: var(--mb-ink-secondary);
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-numbers);
+        font-feature-settings: "ss01", "tnum";
+        white-space: nowrap;
+      }
+
+      .mb-change[data-outcome="better"] {
+        --_soft: var(--mb-better-soft);
+        color: var(--mb-better);
+      }
+
+      .mb-change[data-outcome="worse"] {
+        --_soft: var(--mb-worse-soft);
+        color: var(--mb-worse);
+      }
+
+      /* Pill: the change on its outcome's soft ground, as large as its text. */
+      .mb-change.pill {
+        padding: calc(var(--mb-space-1) / 2) var(--mb-space-2);
+        border-radius: var(--mb-radius-chip);
+        background: var(--_soft, var(--mb-sunken));
+      }
+
+      /* Trend: a metric over time. The plot stretches to the width at a fixed
+         height and keeps its strokes; the axis labels are HTML below it, so
+         they never shrink with the drawing. */
+      .mb-trend {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: var(--mb-space-2);
+        margin: 0;
+      }
+
+      .mb-trend > svg {
+        display: block;
+        width: 100%;
+        height: calc(var(--mb-space-8) * 5);
+        overflow: visible;
+      }
+
+      .mb-trend > svg * {
+        vector-effect: non-scaling-stroke;
+      }
+
+      .mb-trend .gridline {
+        stroke: var(--mb-chart-grid);
+        stroke-width: 1;
+      }
+
+      .mb-trend .mb-trend-baseline {
+        stroke: var(--mb-chart-axis);
+        stroke-width: 1;
+      }
+
+      .mb-trend :is(.current, .previous, .plan) {
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .mb-trend .current {
+        stroke: var(--mb-current);
+        stroke-width: 2.5;
+      }
+
+      /* The area under the current line, as Swift Charts' AreaMark. */
+      .mb-trend .area {
+        fill: color-mix(in oklab, var(--mb-current) 10%, transparent);
+      }
+
+      .mb-trend .previous {
+        stroke: var(--mb-previous);
+        stroke-width: 1.5;
+      }
+
+      .mb-trend .plan {
+        stroke: var(--mb-plan);
+        stroke-dasharray: 4 4;
+        stroke-width: 1.5;
+      }
+
+      .mb-trend-axis {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--mb-space-2);
+        color: var(--mb-ink-muted);
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-numbers);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      /* Table: rows of an entity or a breakdown, in a rounded frame. */
+      .mb-table {
+        max-width: 100%;
+        overflow-x: auto;
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-control);
+        background: var(--mb-surface);
+      }
+
+      .mb-table table {
+        width: 100%;
+        border-collapse: collapse;
+        color: var(--mb-ink-secondary);
+        text-align: left;
+      }
+
+      .mb-table thead th {
+        padding: calc(var(--mb-space-3) / 2) var(--mb-space-3);
+        border-bottom: 1px solid var(--mb-border);
+        background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
+        font-size: var(--mb-type-meta);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .mb-table tbody :is(th, td) {
+        padding: calc(var(--mb-density-pad) * 0.5)
+          calc(var(--mb-density-pad) * 0.75);
+        border-bottom: 1px solid var(--mb-border);
+        font-weight: 400;
+        vertical-align: middle;
+      }
+
+      .mb-table tbody tr {
+        height: var(--mb-density-row);
+      }
+
+      .mb-table tbody tr:last-child > * {
+        border-bottom: 0;
+      }
+
+      .mb-table tbody tr:hover {
+        background: color-mix(
+          in srgb,
+          var(--mb-ink) var(--mb-state-hover),
+          var(--mb-surface)
+        );
+      }
+
+      .mb-table tbody > tr > :first-child {
+        color: var(--mb-ink);
+      }
+
+      .mb-table .mb-table-num {
+        font-family: var(--mb-font-numbers);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      /* Below 1024 a table is a divided list, one row a block of its values,
+         each beside its column's name (data-label). The app draws a card per
+         row on its pages; the kit's table sits inside a card, where a card per
+         row would nest borders. The label is read once: a screen reader hears
+         the cell, not its label too, where alternative text is supported. */
+      @media (max-width: 1023px) {
+        .mb-table {
+          overflow: visible;
+          border: 0;
+          border-radius: 0;
+          background: none;
+        }
+
+        .mb-table :is(table, tbody, tr) {
+          display: block;
+        }
+
+        .mb-table thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+
+        .mb-table tbody tr {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          gap: var(--mb-space-1) var(--mb-space-4);
+          align-items: baseline;
+          height: auto;
+          padding: var(--mb-space-3) 0;
+          border-bottom: 1px solid var(--mb-border);
+        }
+
+        .mb-table tbody tr:first-child {
+          padding-top: 0;
+        }
+
+        .mb-table tbody tr:last-child {
+          padding-bottom: 0;
+          border-bottom: 0;
+        }
+
+        .mb-table tbody tr:hover {
+          background: var(--mb-surface);
+        }
+
+        .mb-table tbody tr > *,
+        .mb-table tbody tr > .mb-table-num {
+          display: grid;
+          grid-column: 1 / -1;
+          grid-template-columns: subgrid;
+          padding: 0;
+          border: 0;
+          text-align: start;
+        }
+
+        .mb-table tbody tr > :first-child {
+          display: block;
+          font-weight: 500;
+        }
+
+        .mb-table tbody tr > [data-label]:not(:first-child)::before {
+          color: var(--mb-ink-muted);
+          font-size: var(--mb-type-meta);
+          content: attr(data-label);
+          content: attr(data-label) / "";
+        }
+      }
+
+      /* Notice: one sentence about the data, its first word saying what. */
+      .mb-notice {
+        margin: 0;
+        padding: var(--mb-space-3);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-control);
+        background: var(--mb-warning-soft);
+        color: var(--mb-warning);
+      }
+
+      .mb-notice > strong:first-child {
+        font-weight: 600;
+      }
+
+      /* Button: an action. One primary per view, in the accent. A variant
+         sets its ink and ground; hover and press mix the ink over the ground,
+         on an enabled button only. */
+      .mb-button {
+        --_ink: var(--mb-ink);
+        --_ground: var(--mb-surface);
+        display: inline-flex;
+        height: 32px;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        gap: calc(var(--mb-space-3) / 2);
+        padding: 0 calc(var(--mb-density-pad) * 0.75);
+        border: 1px solid
+          color-mix(in srgb, var(--mb-input) 40%, var(--mb-border));
+        border-radius: var(--mb-radius-button);
+        background: var(--_ground);
+        color: var(--_ink);
+        font: 500 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color var(--mb-duration-short) var(--mb-ease);
+      }
+
+      .mb-button.primary {
+        --_ink: var(--mb-accent-ink);
+        --_ground: var(--mb-accent);
+        border-color: var(--mb-accent);
+      }
+
+      .mb-button.destructive {
+        --_ink: var(--mb-worse);
+      }
+
+      .mb-button:not(:disabled, [aria-disabled="true"]):hover {
+        background: color-mix(
+          in srgb,
+          var(--_ink) var(--mb-state-hover),
+          var(--_ground)
+        );
+      }
+
+      .mb-button:not(:disabled, [aria-disabled="true"]):active {
+        background: color-mix(
+          in srgb,
+          var(--_ink) var(--mb-state-pressed),
+          var(--_ground)
+        );
+      }
+
+      .mb-button:disabled,
+      .mb-button[aria-disabled="true"] {
+        border-color: transparent;
+        background: color-mix(
+          in srgb,
+          var(--mb-ink) var(--mb-state-disabled-container),
+          transparent
+        );
+        color: color-mix(
+          in srgb,
+          var(--mb-ink) var(--mb-state-disabled),
+          transparent
+        );
+        cursor: default;
+      }
+
+      /* Segmented: two to five views of one thing, one selected. */
+      .mb-segmented {
+        display: inline-flex;
+        max-width: 100%;
+        gap: calc(var(--mb-space-1) / 2);
+        padding: calc(var(--mb-space-1) / 2);
+        overflow-x: auto;
+        border-radius: var(--mb-radius-pill);
+        background: var(--mb-sunken);
+        scrollbar-width: none;
+      }
+
+      .mb-segmented > * {
+        display: inline-flex;
+        height: 28px;
+        align-items: center;
+        justify-content: center;
+        padding: 0 calc(var(--mb-space-5) / 2);
+        border: 0;
+        border-radius: var(--mb-radius-pill);
+        background: none;
+        color: var(--mb-ink-secondary);
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .mb-segmented > :hover {
+        color: var(--mb-ink);
+      }
+
+      .mb-segmented
+        > :is(
+          [aria-pressed="true"],
+          [aria-selected="true"],
+          [aria-current="page"]
+        ) {
+        background: var(--mb-surface);
+        box-shadow: var(--mb-shadow-pane);
+        color: var(--mb-ink);
+        font-weight: 500;
+      }
+
+      .mb-segmented[data-style="pills"] {
+        gap: var(--mb-space-2);
+        padding: 0;
+        background: none;
+      }
+
+      .mb-segmented[data-style="pills"] > * {
+        border: 1px solid var(--mb-border);
+      }
+
+      .mb-segmented[data-style="pills"] > [aria-pressed="true"] {
+        border-color: var(--mb-accent);
+        background: var(--mb-accent-soft);
+        box-shadow: none;
+      }
+
+      /* A phone's target is 44 px, as kit.render.tap measures at 375. */
+      @media (max-width: 639px), (pointer: coarse) {
+        .mb-button,
+        .mb-segmented > * {
+          min-height: 44px;
+        }
+
+        /* At 44 px a button keeps its proportion: 16 px each side, and a text
+           button half as wide again as it is tall; only an icon is square. */
+        .mb-button {
+          padding-inline: var(--mb-space-4);
+        }
+
+        .mb-button:not([aria-label]) {
+          min-width: 66px;
+        }
+      }
+
+      /* Section title: a section's name, a claim or a question. A card's
+         first heading is drawn the same, without the tightened tracking. */
+      .mb-section-title,
+      .mb-card > :is(h2, h3, h4):first-child {
+        margin: 0 0 var(--mb-space-3);
+        color: var(--mb-ink);
+        font: 600 var(--mb-type-body) / var(--mb-leading-body)
+          var(--mb-font-display);
+      }
+
+      .mb-section-title {
+        letter-spacing: -0.01em;
+      }
+
+      .mb-section-title[data-numbered="true"]::before {
+        margin-right: var(--mb-space-2);
+        color: var(--mb-ink-muted);
+        font-family: var(--mb-font-numbers);
+        content: counter(mb-section, decimal-leading-zero);
+        counter-increment: mb-section;
+      }
+
+      /* Text styles: a size with its line height, weight and face. */
+      .mb-type-display {
+        font: 600 var(--mb-type-display) / var(--mb-leading-display)
+          var(--mb-font-display);
+      }
+
+      .mb-type-title {
+        font: 600 var(--mb-type-title) / var(--mb-leading-title)
+          var(--mb-font-display);
+      }
+
+      .mb-type-heading {
+        font: 600 var(--mb-type-heading) / var(--mb-leading-heading)
+          var(--mb-font-display);
+      }
+
+      .mb-type-body {
+        font: 400 var(--mb-type-body) / var(--mb-leading-body)
+          var(--mb-font-text);
+      }
+
+      .mb-type-ui {
+        font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+      }
+
+      .mb-type-meta {
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-text);
+      }
+
+      .mb-type-label {
+        font: 500 var(--mb-type-label) / var(--mb-leading-label)
+          var(--mb-font-labels);
+        letter-spacing: var(--mb-label-tracking);
+        text-transform: var(--mb-label-case);
+      }
+
+      /* Focus: one ring in the accent, on keyboard focus only; every browser
+         the kit draws in rings only on keyboard focus by itself. */
+      :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
+        outline: var(--mb-focus-width) solid var(--mb-accent);
+        outline-offset: var(--mb-focus-offset);
+      }
+
+      /* Empty: one sentence on what is missing and one action. Error: the
+         engine's error beside its block. */
+      .mb-empty,
+      .mb-error {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--mb-space-2);
+        margin: 0;
+        color: var(--mb-ink-secondary);
+      }
+
+      .mb-error {
+        color: var(--mb-ink);
+      }
+
+      .mb-error code {
+        color: var(--mb-ink-secondary);
+        font-size: var(--mb-type-meta);
+        overflow-wrap: anywhere;
+      }
+
+      /* Loading: a shimmer the size of what it stands for, one sweep in four
+         medium steps; it holds still under reduced motion. */
+      .mb-loading {
+        display: block;
+        min-height: var(--mb-leading-ui);
+        border-radius: var(--mb-radius-control);
+        background: linear-gradient(
+            90deg,
+            var(--mb-sunken) 25%,
+            color-mix(in srgb, var(--mb-sunken) 35%, var(--mb-surface)) 50%,
+            var(--mb-sunken) 75%
+          )
+          0 0 / 200% 100%;
+        animation: mb-shimmer calc(var(--mb-duration-medium) * 4) infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .mb-loading {
+          animation: none;
+        }
+
+        .mb-button {
+          transition: none;
+        }
+      }
+
+      @keyframes mb-shimmer {
+        from {
+          background-position: 100% 0;
+        }
+
+        to {
+          background-position: -100% 0;
+        }
+      }
+
+      /* A menu or a tooltip floats over the page on surface-raised. */
+      .mb-menu,
+      .mb-tooltip {
+        padding: var(--mb-space-2) var(--mb-space-3);
+        border: 1px solid var(--mb-border);
+        border-radius: var(--mb-radius-control);
+        background: var(--mb-surface-raised);
+        box-shadow: var(--mb-shadow-pane);
+        color: var(--mb-ink);
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-text);
+      }
+
+      .mb-tooltip {
+        background: var(--mb-tooltip-ground);
+        color: var(--mb-tooltip-ink);
+      }
+
+      /* Dark: a menu or a tooltip sits on its ground with a hairline and no
+         shadow. */
+      .dark :is(.mb-menu, .mb-tooltip) {
+        box-shadow: none;
+      }
+
+      /* More contrast: muted text as secondary, a hairline as an input edge,
+         on each component's own class, so one outside a pane takes it too. */
+      @media (prefers-contrast: more) {
+        .mb-pane,
+        .mb-card,
+        .mb-panel,
+        .mb-kpi-row,
+        .mb-kpi,
+        .mb-trend,
+        .mb-table,
+        .mb-notice,
+        .mb-button,
+        .mb-segmented,
+        .mb-section-title,
+        .mb-menu,
+        .mb-tooltip {
+          --mb-ink-muted: var(--mb-ink-secondary);
+          --mb-border: var(--mb-input);
+        }
+      }
+      /* kit end */
 
       /* Basecoat's variables on the palette's roles. */
       :root {
@@ -155,101 +1013,85 @@
         --border: var(--mb-border);
         --input: var(--mb-input);
         --ring: var(--mb-accent);
-        --radius: 0.625rem;
+        --radius: var(--mb-radius-control);
       }
       .dark {
         color-scheme: dark;
       }
 
-      /* Three sizes only (20, 14, 12px), one control height (32px), tabular numerals. */
+      /* The kit's type scale, one control height (32px), tabular numerals. */
       body {
-        font: 14px/20px var(--mb-font);
+        font: var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font);
         font-variant-numeric: tabular-nums;
         background: var(--background);
         color: var(--foreground);
         margin: 0;
-        padding: 24px;
+        padding: var(--mb-space-6);
         max-width: 1280px;
         margin-inline: auto;
       }
       h1 {
-        font-size: 20px;
-        line-height: 28px;
+        font-size: var(--mb-type-heading);
+        line-height: var(--mb-leading-heading);
         font-weight: 600;
         margin: 0;
         text-wrap: balance;
       }
       .caption {
-        font-size: 12px;
-        line-height: 16px;
+        font-size: var(--mb-type-meta);
+        line-height: var(--mb-leading-meta);
         color: var(--muted-foreground);
         margin: 0;
       }
       .header {
         display: flex;
         flex-direction: column;
-        gap: 4px;
-        margin-bottom: 16px;
+        gap: var(--mb-space-1);
+        margin-bottom: var(--mb-space-4);
         max-width: 72ch;
       }
-      .btn,
       .input {
         height: 32px;
-        font-size: 14px;
+        font-size: var(--mb-type-ui);
       }
-      .card {
-        border-radius: 14px;
-        box-shadow: none;
+      /* A card stacks its header, what it draws and its CSV row. */
+      .mb-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--mb-space-4);
       }
-      .card > header .segmented {
-        margin-top: 12px;
+      .mb-card > header {
+        display: grid;
+        gap: var(--mb-space-1);
       }
-      .segmented {
-        display: inline-flex;
-      }
-      .segmented .btn {
-        border-radius: 0;
-      }
-      .segmented .btn + .btn {
-        margin-left: -1px;
-      }
-      .segmented .btn:first-child {
-        border-radius: var(--radius) 0 0 var(--radius);
-      }
-      .segmented .btn:last-child {
-        border-radius: 0 var(--radius) var(--radius) 0;
-      }
-      .segmented .btn[aria-pressed="true"] {
-        position: relative;
-      }
-      .card > header {
-        padding-bottom: 0;
-      }
-      .card h2 {
-        font-size: 14px;
-        line-height: 20px;
+      .mb-card h2 {
+        margin: 0;
+        font-size: var(--mb-type-ui);
+        line-height: var(--mb-leading-ui);
         font-weight: 600;
       }
-      .card > header p {
-        font-size: 12px;
-        line-height: 16px;
+      .mb-card > header p {
+        margin: 0;
+        color: var(--mb-ink-muted);
+        font-size: var(--mb-type-meta);
+        line-height: var(--mb-leading-meta);
       }
 
-      /* Basecoat's .card is a clipped column: make the bar a row. */
-      .card.filters {
+      /* The filter bar is a card laid out as a row. */
+      .mb-card.filters {
         flex-direction: row;
         flex-wrap: wrap;
-        gap: 16px;
+        gap: var(--mb-space-4);
         align-items: flex-end;
         justify-content: flex-start;
-        padding: 12px 16px;
-        margin-bottom: 16px;
+        padding: var(--mb-space-3) var(--mb-space-4);
+        margin-bottom: var(--mb-space-4);
         overflow: visible;
       }
       .field-group {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: var(--mb-space-2);
       }
       .field-group > label {
         font-weight: 500;
@@ -258,114 +1100,70 @@
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: var(--mb-space-2);
       }
       .date-range .input {
         width: 9.5rem;
-      }
-      .presets {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
-      /* A pressed button is the choice applied now. */
-      .btn[aria-pressed="true"] {
-        background: var(--mb-accent-soft);
-        border-color: var(--mb-accent);
-        color: var(--mb-ink);
       }
       /* Presets count back from the newest day loaded, and this chip names it. */
       .through {
         display: inline-flex;
         align-items: center;
         height: 24px;
-        padding: 0 8px;
-        border-radius: 999px;
+        padding: 0 var(--mb-space-2);
+        border-radius: var(--mb-radius-pill);
         background: var(--mb-sunken);
         color: var(--mb-ink-secondary);
-        font-size: 12px;
-        line-height: 16px;
+        font-size: var(--mb-type-meta);
+        line-height: var(--mb-leading-meta);
         font-weight: 500;
       }
       .through[hidden] {
         display: none;
       }
       .period {
-        margin-bottom: 8px;
+        margin-bottom: var(--mb-space-2);
       }
 
       /* A group is a few tiles that belong together; the lead tile, where it has one, is wider and tinted. */
       .group {
-        margin-bottom: 16px;
-      }
-      .group h2 {
-        font-size: 14px;
-        line-height: 20px;
-        font-weight: 600;
-        margin: 0;
+        margin-bottom: var(--mb-space-4);
       }
       .group .caption {
-        margin-bottom: 8px;
+        margin-bottom: var(--mb-space-2);
       }
       .tiles {
         position: relative;
-        display: grid;
-        grid-template-columns: var(--cols);
-        gap: 16px;
       }
-      .tile {
-        gap: 8px;
-        padding: 16px;
+      /* From 640, where tiles share a row, every label holds two lines, so the
+         figures of a row line up. */
+      @media (min-width: 640px) {
+        .tile .mb-kpi-label {
+          min-height: calc(var(--mb-leading-meta) * 2);
+        }
       }
-      .tile.star {
-        background: var(--mb-accent-soft);
+      /* A segmented control keeps its own width in a card's header. */
+      .mb-card > header .mb-segmented {
+        justify-self: start;
+        align-self: flex-start;
+        margin-top: var(--mb-space-3);
       }
-      .tile h2 {
-        margin: 0;
+      /* A section's title sits close to the caption under it. */
+      .group .mb-section-title {
+        margin-bottom: 0;
       }
       .tile .figure {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
-      }
-      .tile .value {
-        font-size: 20px;
-        line-height: 28px;
-        font-weight: 600;
-      }
-      .tile .badge {
-        font-size: 12px;
-        line-height: 16px;
-        font-weight: 500;
-      }
-      .tile .badge.better {
-        color: var(--mb-better);
-        background: var(--mb-better-soft);
-        border-color: transparent;
-      }
-      .tile .badge.worse {
-        color: var(--mb-worse);
-        background: var(--mb-worse-soft);
-        border-color: transparent;
-      }
-      .tile .badge[hidden] {
-        display: none;
-      }
-      @media (max-width: 960px) {
-        .tiles {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .tile.star {
-          grid-column: 1 / -1;
-        }
+        gap: var(--mb-space-2);
       }
 
       .grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 16px;
-        margin-bottom: 16px;
+        gap: var(--mb-space-4);
+        margin-bottom: var(--mb-space-4);
       }
       @media (max-width: 960px) {
         .grid {
@@ -376,19 +1174,13 @@
         grid-template-columns: 1fr;
       }
       @media (max-width: 600px) {
-        .card.filters .field-group {
+        .mb-card.filters .field-group {
           width: 100%;
         }
         .date-range .input {
           flex: 1 1 12rem;
           width: auto;
           min-width: 12rem;
-        }
-        .presets {
-          flex-basis: 100%;
-        }
-        .tile {
-          padding: 12px;
         }
       }
       .body {
@@ -398,9 +1190,9 @@
         height: 320px;
       }
       .chart:focus-visible {
-        outline: 2px solid var(--ring);
-        outline-offset: 4px;
-        border-radius: 4px;
+        outline: var(--mb-focus-width) solid var(--mb-accent);
+        outline-offset: var(--mb-focus-offset);
+        border-radius: var(--mb-radius-control);
       }
       .spoken {
         position: absolute;
@@ -410,42 +1202,26 @@
         clip-path: inset(50%);
         white-space: nowrap;
       }
-      .scroll {
-        overflow-x: auto;
-      }
-      .table td.number,
-      .table th.number {
-        text-align: right;
-        white-space: nowrap;
-      }
 
       .exports {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 4px;
-        margin-block: 8px;
+        gap: var(--mb-space-1);
+        margin-block: var(--mb-space-2);
       }
-      /* The CSV row sits close under what it downloads and close to the card's edge, its text in
-         line with the title's. */
-      .card > .exports {
-        margin: -16px 14px;
-      }
-      .exports .btn {
+      /* A long CSV label wraps inside its card instead of running past it. */
+      .exports .mb-button {
         height: auto;
         min-height: 32px;
         max-width: 100%;
         white-space: normal;
-        text-align: left;
-        background: transparent;
-        border: 0;
-        color: var(--mb-ink-muted);
-        font-size: 12px;
+        text-align: start;
       }
 
       /* A sortable header is a button. Its arrow shows the order applied now: before the label in a
          number column, so the label lines up with the numbers under it, and after it in a text one. */
-      .table th .sort {
+      .mb-table th .sort {
         padding: 0;
         border: 0;
         background: none;
@@ -454,38 +1230,38 @@
         text-align: inherit;
         cursor: pointer;
       }
-      .table th .sort:hover,
-      .table th[aria-sort] .sort {
+      .mb-table th .sort:hover,
+      .mb-table th[aria-sort] .sort {
         color: var(--mb-ink);
       }
-      .table th .sort:focus-visible {
-        outline: 2px solid var(--ring);
-        outline-offset: 2px;
-        border-radius: 2px;
+      .mb-table th .sort:focus-visible {
+        outline: var(--mb-focus-width) solid var(--mb-accent);
+        outline-offset: var(--mb-focus-offset);
+        border-radius: var(--mb-radius-control);
       }
-      .table th.number .sort::after {
+      .mb-table th.mb-table-num .sort::after {
         display: none;
       }
       /* A no-break space keeps the arrow on the line of the word beside it. */
-      .table th[aria-sort="descending"] .sort::after {
+      .mb-table th[aria-sort="descending"] .sort::after {
         content: "\00a0\2193";
       }
-      .table th.number[aria-sort="descending"] .sort::before {
+      .mb-table th.mb-table-num[aria-sort="descending"] .sort::before {
         content: "\2193\00a0";
       }
-      .table th[aria-sort="ascending"] .sort::after {
+      .mb-table th[aria-sort="ascending"] .sort::after {
         content: "\00a0\2191";
       }
-      .table th.number[aria-sort="ascending"] .sort::before {
+      .mb-table th.mb-table-num[aria-sort="ascending"] .sort::before {
         content: "\2191\00a0";
       }
-      .table th:not([aria-sort]) .sort:hover::after,
-      .table th:not([aria-sort]) .sort:focus-visible::after {
+      .mb-table th:not([aria-sort]) .sort:hover::after,
+      .mb-table th:not([aria-sort]) .sort:focus-visible::after {
         content: "\00a0\2195";
         color: var(--mb-ink-muted);
       }
-      .table th.number:not([aria-sort]) .sort:hover::before,
-      .table th.number:not([aria-sort]) .sort:focus-visible::before {
+      .mb-table th.mb-table-num:not([aria-sort]) .sort:hover::before,
+      .mb-table th.mb-table-num:not([aria-sort]) .sort:focus-visible::before {
         content: "\2195\00a0";
         color: var(--mb-ink-muted);
       }
@@ -497,7 +1273,7 @@
         display: none;
         align-items: center;
         justify-content: center;
-        border-radius: 14px;
+        border-radius: var(--mb-radius-card);
         background: color-mix(in oklab, var(--card) 85%, transparent);
       }
       .status.visible {
@@ -506,55 +1282,19 @@
       .status > * {
         width: 100%;
       }
-      .status .skeleton {
+      .status .mb-loading {
         height: 100%;
-        border-radius: 14px;
+        border-radius: var(--mb-radius-card);
       }
-      .status .empty {
+      .status .mb-empty {
+        align-items: center;
         text-align: center;
-        color: var(--muted-foreground);
-      }
-      /* A table wider than its card scrolls sideways under its first column, which stays put. Once
-         it scrolls, a rule on that column's edge shows the numbers pass under it. */
-      .scroll {
-        scroll-timeline: --across inline;
-      }
-      .scroll .table:not(.statement) tr > :first-child {
-        position: sticky;
-        left: 0;
-        z-index: 1;
-        background: var(--card);
-        animation: scrolled linear both;
-        animation-timeline: --across;
-        animation-range: 0 16px;
-      }
-      .scroll .table:not(.statement) tbody tr:hover > :first-child {
-        background: color-mix(in oklab, var(--muted) 50%, var(--card));
-      }
-      @keyframes scrolled {
-        to {
-          box-shadow: inset -1px 0 var(--mb-border);
-        }
       }
       /* A phone narrows the page's and each card's edge, so charts and tables keep the width, and a
          long first column wraps instead of pushing the numbers out of view. */
       @media (max-width: 600px) {
         body {
-          padding: 16px;
-        }
-        .card:not(.tile, .filters) {
-          gap: 16px;
-          padding-block: 16px;
-        }
-        .card:not(.tile) > :is(header, section) {
-          padding-inline: 16px;
-        }
-        .card > .exports {
-          margin: -8px 6px;
-        }
-        .scroll .table:not(.statement, .grid-table) tr > :first-child {
-          white-space: normal;
-          min-width: 7rem;
+          padding: var(--mb-space-4);
         }
         /* The dates stack and line up, with "to" before the second. */
         .date-range {
@@ -577,7 +1317,7 @@
         <h1>Site funnel</h1>
         <p class="caption">
           How visitors move from the first page to a purchase, set against the
-          same days a year earlier. Sessions are tracked visits to the web shop
+          same days last year. Sessions are tracked visits to the web shop
           and app on the UTC day they began; marketplace and store orders have
           no session. Net sales per session is before refunds, so the latest
           days read high until returns arrive.
@@ -585,7 +1325,7 @@
       </div>
 
       <div
-        class="card filters"
+        class="mb-card filters"
         data-anfra-container="controls"
         data-anfra-label="Controls"
       >
@@ -600,26 +1340,25 @@
             <input id="date-from" class="input" type="date" aria-label="From" />
             <span class="caption">to</span>
             <input id="date-to" class="input" type="date" aria-label="To" />
-            <div class="presets">
+            <div
+              class="presets mb-segmented"
+              data-style="joined"
+              role="group"
+              aria-label="Date presets"
+            >
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-preset="year"
               >
                 Last 12 months
               </button>
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-preset="ytd"
               >
                 Year to date
               </button>
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-preset="month"
               >
@@ -638,12 +1377,12 @@
         data-anfra-container="web"
         data-anfra-label="Web and app"
       >
-        <h2>Web and app</h2>
+        <h2 class="mb-section-title" data-numbered="false">Web and app</h2>
         <p class="caption">
           Net sales per session leads: what one visit is worth. Traffic,
           conversion, abandoned carts and engagement move it.
         </p>
-        <div class="tiles" id="web-tiles" style="--cols: 1.5fr repeat(4, 1fr)">
+        <div class="tiles mb-kpi-row" data-layout="cards" id="web-tiles">
           <div id="web-status" class="status"></div>
         </div>
       </section>
@@ -653,20 +1392,20 @@
         data-anfra-container="stores"
         data-anfra-label="Stores"
       >
-        <h2>Stores</h2>
+        <h2 class="mb-section-title" data-numbered="false">Stores</h2>
         <p class="caption">
           People counted at the store doors. Store conversion is store orders
           over visits on the same day, an estimate, since several people can
           share an order. It is shown by date only, never by store.
         </p>
-        <div class="tiles" id="stores-tiles" style="--cols: repeat(5, 1fr)">
+        <div class="tiles mb-kpi-row" data-layout="cards" id="stores-tiles">
           <div id="stores-status" class="status"></div>
         </div>
       </section>
 
       <div class="grid" data-anfra-container="funnel" data-anfra-label="Funnel">
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="funnel"
           data-anfra-label="Funnel from session to purchase"
         >
@@ -678,14 +1417,13 @@
               or device, each step shows its mix beside its total.
             </p>
             <div
-              class="segmented"
+            class="mb-segmented"
+            data-style="joined"
               role="group"
               aria-label="Split the funnel by"
               data-anfra-control="funnel-split"
             >
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-split="none"
                 aria-pressed="true"
@@ -693,8 +1431,6 @@
                 Whole
               </button>
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-split="channel"
                 aria-pressed="false"
@@ -702,8 +1438,6 @@
                 By channel
               </button>
               <button
-                class="btn"
-                data-variant="outline"
                 type="button"
                 data-split="device"
                 aria-pressed="false"
@@ -722,14 +1456,14 @@
           </section>
         </section>
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="net-per-session-by-month"
           data-anfra-label="Average net sales per session excl VAT by month"
         >
           <header>
             <h2>Average net sales per session excl VAT by month</h2>
             <p>
-              Each month of the period beside the same month a year earlier. Web
+              Each month of the period beside the same month last year. Web
               and app, before refunds. Not split by channel or device: orders
               have neither.
             </p>
@@ -751,15 +1485,15 @@
         data-anfra-label="Conversion"
       >
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="conversion-by-month"
           data-anfra-label="Conversion rate by month"
         >
           <header>
             <h2>Conversion rate by month</h2>
             <p>
-              Sessions with a purchase over sessions, beside the same month a
-              year earlier.
+              Sessions with a purchase over sessions, beside the same month last
+              year.
             </p>
           </header>
           <section class="body">
@@ -779,7 +1513,7 @@
         data-anfra-label="Store trends"
       >
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="store-visits-by-month"
           data-anfra-label="Store visits by month"
         >
@@ -797,7 +1531,7 @@
           </section>
         </section>
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="store-conversion-by-month"
           data-anfra-label="Store conversion rate by month"
         >
@@ -822,7 +1556,7 @@
         data-anfra-label="Segments"
       >
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="by-channel"
           data-anfra-label="Sessions by channel"
         >
@@ -835,24 +1569,24 @@
             </p>
           </header>
           <section class="body">
-            <div class="scroll">
-              <table class="table" data-anfra-query="byChannel">
+            <div class="mb-table">
+              <table data-anfra-query="byChannel">
                 <thead>
                   <tr>
                     <th data-sort="channel">Channel</th>
                     <th
-                      class="number"
+                      class="mb-table-num"
                       data-sort="sessions"
                       data-sort-default="desc"
                     >
                       Sessions
                     </th>
-                    <th class="number" data-sort="add_to_cart">Add to cart</th>
-                    <th class="number" data-sort="checkout">
+                    <th class="mb-table-num" data-sort="add_to_cart">Add to cart</th>
+                    <th class="mb-table-num" data-sort="checkout">
                       Reached checkout
                     </th>
-                    <th class="number" data-sort="conversion">Conversion</th>
-                    <th class="number" data-sort="engagement">Engagement</th>
+                    <th class="mb-table-num" data-sort="conversion">Conversion</th>
+                    <th class="mb-table-num" data-sort="engagement">Engagement</th>
                   </tr>
                 </thead>
                 <tbody id="by-channel-rows"></tbody>
@@ -862,7 +1596,7 @@
           </section>
         </section>
         <section
-          class="card"
+          class="mb-card"
           data-anfra-block="by-device"
           data-anfra-label="Sessions by device"
         >
@@ -874,24 +1608,24 @@
             </p>
           </header>
           <section class="body">
-            <div class="scroll">
-              <table class="table" data-anfra-query="byDevice">
+            <div class="mb-table">
+              <table data-anfra-query="byDevice">
                 <thead>
                   <tr>
                     <th data-sort="device">Device</th>
                     <th
-                      class="number"
+                      class="mb-table-num"
                       data-sort="sessions"
                       data-sort-default="desc"
                     >
                       Sessions
                     </th>
-                    <th class="number" data-sort="add_to_cart">Add to cart</th>
-                    <th class="number" data-sort="checkout">
+                    <th class="mb-table-num" data-sort="add_to_cart">Add to cart</th>
+                    <th class="mb-table-num" data-sort="checkout">
                       Reached checkout
                     </th>
-                    <th class="number" data-sort="conversion">Conversion</th>
-                    <th class="number" data-sort="engagement">Engagement</th>
+                    <th class="mb-table-num" data-sort="conversion">Conversion</th>
+                    <th class="mb-table-num" data-sort="engagement">Engagement</th>
                   </tr>
                 </thead>
                 <tbody id="by-device-rows"></tbody>
@@ -1329,8 +2063,8 @@
         maximumFractionDigits: 1,
       });
 
-      // The change of a tile comes from its query. `better` says which way is good; `star` marks the
-      // report's lead tile, which is wider and tinted.
+      // The change of a tile comes from its query. `better` says which way is good;
+      // the first tile leads.
       const TILES = [
         {
           group: "web",
@@ -1339,7 +2073,6 @@
           title: "Average net sales per session excl VAT",
           format: moneyCents,
           better: "up",
-          star: true,
         },
         {
           group: "web",
@@ -1403,20 +2136,19 @@
       }
 
       for (const tile of TILES) {
-        const el = element("section", `card tile${tile.star ? " star" : ""}`);
+        const el = element("section", "mb-kpi tile");
         el.dataset.tile = tile.key;
         Object.assign(el.dataset, {
           anfraBlock: tile.key.replaceAll("_", "-"),
           anfraLabel: tile.title,
           anfraQuery: tile.query,
         });
-        const badge = element("span", "badge");
-        badge.dataset.variant = "secondary";
+        const badge = element("span", "mb-change");
         badge.hidden = true;
         const figure = element("div", "figure");
-        figure.append(element("span", "value"), badge);
+        figure.append(element("span", "mb-kpi-value value"), badge);
         el.append(
-          element("h2", "", tile.title),
+          element("h2", "mb-kpi-label", tile.title),
           figure,
           element("div", "caption before"),
         );
@@ -1462,7 +2194,7 @@
                 .closest("[data-anfra-label]").dataset.anfraLabel;
             const button = element(
               "button",
-              "btn",
+              "mb-button",
               drawn.length > 1 ? `${label} CSV` : "CSV",
             );
             button.type = "button";
@@ -1503,7 +2235,7 @@
         );
         const headers = [...table.querySelectorAll("th[data-sort]")];
         const first = (th) =>
-          th.classList.contains("number") ? "desc" : "asc";
+          th.classList.contains("mb-table-num") ? "desc" : "asc";
         const applied = () => {
           const [sort] = query.sort;
           if (sort) return sort;
@@ -1554,6 +2286,22 @@
         show();
       }
 
+      // Below 1024 a list table draws each row as a block of its values, each
+      // beside its column's name: a cell takes its header's text as data-label.
+      for (const table of document.querySelectorAll(".mb-table table")) {
+        const label = () => {
+          const names = [...table.tHead.rows[0].cells].map((th) =>
+            th.textContent.trim(),
+          );
+          for (const row of table.tBodies[0].rows)
+            for (const cell of [...row.cells].slice(1))
+              cell.dataset.label = names[cell.cellIndex] ?? "";
+        };
+        new MutationObserver(label).observe(table.tBodies[0], {
+          childList: true,
+        });
+      }
+
       // One cover for the queries a block draws from: an error beats loading, loading beats empty.
       function renderStatus(drawn, elementId, isEmpty, emptyText) {
         const el = document.getElementById(elementId);
@@ -1561,26 +2309,24 @@
         el.replaceChildren();
         const failed = drawn.find((query) => query.state === "error");
         if (failed) {
-          const alert = element("div", "alert");
-          alert.dataset.variant = "destructive";
-          const detail = element("section", "", failed.error.message);
-          alert.append(
-            element("h2", "", "Couldn't load these numbers"),
-            detail,
+          const error = element("div", "mb-error");
+          error.append(
+            element("p", "", "Couldn't load these numbers"),
+            element("code", "", failed.error.message),
           );
-          el.append(alert);
+          el.append(error);
         } else if (
           drawn.some(
             // Idle is a query waiting for the newest day before its first run.
             (query) => query.state === "executing" || query.state === "idle",
           )
         ) {
-          el.append(element("div", "skeleton"));
+          el.append(element("div", "mb-loading"));
         } else if (
           drawn.every((query) => query.state === "success") &&
           isEmpty(drawn[0])
         ) {
-          el.append(element("div", "empty", emptyText));
+          el.append(element("p", "mb-empty", emptyText));
         }
         el.classList.toggle("visible", el.childElementCount > 0);
       }
@@ -1614,9 +2360,9 @@
             value === null ? "No data" : tile.format.format(value);
           el.querySelector(".before").textContent =
             before === null
-              ? "No data a year earlier"
-              : `${tile.format.format(before)} a year earlier`;
-          const badge = el.querySelector(".badge");
+              ? "No data last year"
+              : `${tile.format.format(before)} last year`;
+          const badge = el.querySelector(".mb-change");
           const text =
             delta === null
               ? ""
@@ -1635,13 +2381,14 @@
                 : "worse";
           badge.hidden = delta === null;
           badge.textContent = moved
-            ? `${rose ? "\u25b2" : "\u25bc"} ${text}`
+            ? `${rose ? "\u2191" : "\u2193"} ${text}`
             : text;
-          badge.className = `badge ${verdict}`;
+          if (verdict !== "neutral") badge.dataset.outcome = verdict;
+          else delete badge.dataset.outcome;
           badge.title =
             verdict === "worse"
-              ? `${text} on a year earlier, the wrong way`
-              : `${text} on a year earlier`;
+              ? `${text} on last year, the wrong way`
+              : `${text} on last year`;
         }
       }
 
@@ -1663,7 +2410,7 @@
       }
       function keyboardChart(chart, el) {
         chart.spokenName = el
-          .closest(".card")
+          .closest(".mb-card")
           .querySelector("h2")
           .textContent.replace(/\s+/g, " ")
           .trim();
@@ -1809,7 +2556,7 @@
               theme,
               months(rows),
               [
-                series("A year earlier", theme.previous, "value_year_before"),
+                series("Last year", theme.previous, "value_year_before"),
                 series("Selected period", theme.current, "value"),
               ],
               tick,
@@ -1829,7 +2576,7 @@
             const tr = document.createElement("tr");
             tr.append(
               ...columns.map(([key, format], index) =>
-                element("td", index ? "number" : "", format(row[key])),
+                element("td", index ? "mb-table-num" : "", format(row[key])),
               ),
             );
             return tr;

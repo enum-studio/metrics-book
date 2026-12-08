@@ -52,7 +52,10 @@ def e2e_checks(
             container_cpus=(
                 0.0
                 if stacks[group] is None
-                else compose_cpus(root / stacks[group][0], stacks[group][1])
+                else min(
+                    compose_cpus(root / stacks[group][0], stacks[group][1]),
+                    selection["STACK_BUSY_CPUS"],
+                )
             ),
         )
         invocation = suite_invocation(invocation, budget)

@@ -350,7 +350,7 @@ describe("a disabled kit button", () => {
 
 describe("a kit KPI row", () => {
   // In a report's pane and a phone's: every row ends at the row's edge, four
-  // tiles are never three and one, and a change, pill or not, is as wide
+  // tiles are never three and one, an odd count leads with its first tile, and a change, pill or not, is as wide
   // as its text.
   const row = (count: number, width: number) =>
     `<div class="mb-kpi-row" style="width:${String(width)}px">${Array.from(
@@ -359,7 +359,7 @@ describe("a kit KPI row", () => {
         `<div class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change${index % 2 ? " pill" : ""}" data-outcome="better">↑ 211,554.83 (7.1%)</p></div>`,
     ).join("")}</div>`;
   const cases: [number, number, number[]][] = [
-    [3, 600, [2, 1]],
+    [3, 600, [1, 2]],
     [4, 600, [2, 2]],
     [4, 800, [2, 2]],
     [4, 960, [4]],
@@ -413,6 +413,97 @@ describe("a kit KPI row", () => {
       }
     }
   }, 60_000);
+});
+
+describe("an odd count of KPI tiles", () => {
+  // Three and five tiles, on a dashboard and in a report, at the content
+  // width of a 375, 768, 1024 and 1280 viewport: the first tile takes the
+  // whole first row and every row after it ends at the row's edge.
+  const tiles = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, index) =>
+        `<div data-kpi-tile class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change pill" data-outcome="better">↑ 4.2%</p></div>`,
+    ).join("");
+  const row = (count: number) =>
+    `<div class="mb-kpi-row" data-layout="cards">${tiles(count)}</div>`;
+  const dashboard = (count: number, width: number) =>
+    `<section class="dashboard-section" style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-metric-count="${String(count)}" class="dashboard-metrics col-span-full"><div data-block="kpi_tiles" tabindex="-1" class="col-span-1 min-w-0">${row(count)}</div></div></div></section>`;
+  // A report's tiles beside a status, as the fixtures draw them: the status
+  // is not counted.
+  const report = (count: number, width: number) =>
+    `<section style="width:${String(width)}px"><div class="mb-kpi-row" data-layout="cards">${tiles(count)}<div class="status" hidden></div></div></section>`;
+  const widths: [number, number, number][] = [
+    [360, 328, 328],
+    [375, 344, 343],
+    [600, 560, 560],
+    [768, 722, 688],
+    [1024, 780, 944],
+    [1280, 940, 1184],
+  ];
+
+  it("leads with the first tile, which takes the row, at every width", async () => {
+    for (const count of [3, 5])
+      for (const [viewport, onDashboard, inReport] of widths)
+        for (const [page, body] of [
+          ["dashboard", dashboard(count, onDashboard)],
+          ["report", report(count, inReport)],
+        ] as const) {
+          const tab = await open(
+            page === "dashboard" ? "app" : "kit",
+            (page === "dashboard" ? routeSheets : "") + body,
+            viewport,
+          );
+          try {
+            const measured = await tab.evaluate(() => {
+              const edge = document
+                .querySelector("section")
+                ?.getBoundingClientRect();
+              if (edge === undefined) throw new Error("No section");
+              const boxes = [...document.querySelectorAll(".mb-kpi")].map(
+                (tile) => tile.getBoundingClientRect(),
+              );
+              const tops = [
+                ...new Set(boxes.map((box) => Math.round(box.top))),
+              ];
+              const inRow = (top: number) =>
+                boxes.filter((box) => Math.round(box.top) === top);
+              return {
+                first:
+                  Math.round(boxes[0]?.width ?? 0) - Math.round(edge.width),
+                firstRow: inRow(tops[0] ?? 0).length,
+                rows: tops.map((top) => inRow(top).length),
+                // The narrowest tile in a row it shares with another.
+                narrowest: Math.min(
+                  ...tops
+                    .map(inRow)
+                    .filter((row) => row.length > 1)
+                    .flat()
+                    .map((box) => Math.round(box.width)),
+                ),
+                ends: tops.map((top) =>
+                  Math.round(
+                    edge.right -
+                      Math.max(...inRow(top).map((box) => box.right)),
+                  ),
+                ),
+              };
+            });
+            const what = `${String(count)} tiles, ${page} at ${String(viewport)}`;
+            expect(measured.firstRow, what).toBe(1);
+            expect(measured.first, what).toBe(0);
+            // Unless the tiles stack one to a row, none is left alone on
+            // the last row.
+            if (measured.rows.length < count)
+              expect(measured.rows.at(-1), what).toBeGreaterThan(1);
+            // A tile that shares its row is never under 10rem.
+            expect(measured.narrowest, what).toBeGreaterThanOrEqual(160);
+            expect(measured.ends, what).toEqual(measured.ends.map(() => 0));
+          } finally {
+            await tab.close();
+          }
+        }
+  }, 120_000);
 });
 
 describe("four KPI tiles in the app", () => {

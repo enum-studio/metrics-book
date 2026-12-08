@@ -82,7 +82,8 @@
   }
 }
 
-/* Card: one chart, one table or one tile. */
+/* Card: one chart, one table or one tile; its first heading is drawn
+   with the section title. */
 .mb-card {
   min-width: 0;
   padding: var(--mb-density-pad);
@@ -90,13 +91,6 @@
   border-radius: var(--mb-radius-card);
   background: var(--mb-surface);
   box-shadow: var(--mb-shadow-card);
-}
-
-.mb-card > :is(h2, h3, h4):first-child {
-  margin: 0 0 var(--mb-space-3);
-  color: var(--mb-ink);
-  font: 600 var(--mb-type-body) / var(--mb-leading-body)
-    var(--mb-font-display);
 }
 
 /* Panel: one quiet grey area, no border. */
@@ -161,13 +155,23 @@
    (59rem - 100%) * 99 is a width switch without a media query: in a row
    under 59rem it is large, so a tile takes 34% and two share a row; at
    59rem or more it is negative, so a tile takes 14rem and four fit, which
-   assumes the default gap (4 x 14rem and 3 gaps of about 1rem). */
+   assumes the default gap (4 x 14rem and 3 gaps of about 1rem). The four
+   under a lead of five share their rows the same way. */
 .mb-kpi-row
   > :where(
-    :first-child:nth-last-child(4),
-    :first-child:nth-last-child(4) ~ *
+    :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi),
+    :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi) ~ .mb-kpi,
+    :nth-child(1 of .mb-kpi):nth-last-child(5 of .mb-kpi) ~ .mb-kpi
   ) {
   flex-basis: max(14rem, min(34%, (59rem - 100%) * 99));
+}
+
+/* An odd count leads with its first tile, which takes the row at every
+   width, so no tile is left alone in the last one; a status or other
+   child of the row is not counted. */
+.mb-kpi-row
+  > :where(:nth-child(1 of .mb-kpi):nth-last-child(odd of .mb-kpi)) {
+  flex-basis: 100%;
 }
 
 .mb-kpi {
@@ -564,8 +568,12 @@
   color: var(--mb-ink);
 }
 
-.mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]),
-.mb-segmented > [aria-current="page"] {
+.mb-segmented
+  > :is(
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    [aria-current="page"]
+  ) {
   background: var(--mb-surface);
   box-shadow: var(--mb-shadow-pane);
   color: var(--mb-ink);
@@ -606,12 +614,17 @@
   }
 }
 
-/* Section title: a section's name, a claim or a question. */
-.mb-section-title {
+/* Section title: a section's name, a claim or a question. A card's
+   first heading is drawn the same, without the tightened tracking. */
+.mb-section-title,
+.mb-card > :is(h2, h3, h4):first-child {
   margin: 0 0 var(--mb-space-3);
   color: var(--mb-ink);
   font: 600 var(--mb-type-body) / var(--mb-leading-body)
     var(--mb-font-display);
+}
+
+.mb-section-title {
   letter-spacing: -0.01em;
 }
 
@@ -660,11 +673,8 @@
   text-transform: var(--mb-label-case);
 }
 
-/* Focus: one ring in the accent, on keyboard focus only. */
-:is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus {
-  outline: none;
-}
-
+/* Focus: one ring in the accent, on keyboard focus only; every browser
+   the kit draws in rings only on keyboard focus by itself. */
 :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
   outline: var(--mb-focus-width) solid var(--mb-accent);
   outline-offset: var(--mb-focus-offset);
