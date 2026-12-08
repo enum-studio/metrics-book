@@ -298,6 +298,8 @@ marts.out_not_empty
 marts.path_glob
 marts.unknown_column
 marts.unreadable
+model_folder.no_readme
+model_folder.readme_unusable
 monitoring_config_stale
 monitoring_setting_invalid
 monitoring_traefik_host

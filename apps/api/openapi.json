@@ -12159,6 +12159,9 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "description": {
+                            "type": ["string", "null"]
+                          },
                           "failing_count": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -12206,7 +12209,8 @@
                           "not_built_count",
                           "undocumented_count",
                           "layer",
-                          "package"
+                          "package",
+                          "description"
                         ],
                         "type": "object"
                       },
@@ -12226,6 +12230,9 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "description": {
+                            "type": ["string", "null"]
+                          },
                           "failing_count": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -12273,7 +12280,8 @@
                           "not_built_count",
                           "undocumented_count",
                           "layer",
-                          "package"
+                          "package",
+                          "description"
                         ],
                         "type": "object"
                       },
@@ -12474,6 +12482,9 @@
                       ],
                       "type": "object"
                     },
+                    "readme": {
+                      "type": ["string", "null"]
+                    },
                     "undocumented_count": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -12482,6 +12493,7 @@
                   },
                   "required": [
                     "path",
+                    "readme",
                     "model_count",
                     "folder_count",
                     "failing_count",

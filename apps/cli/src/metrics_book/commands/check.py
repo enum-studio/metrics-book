@@ -253,6 +253,12 @@ def command(
     or special file before any manifest is read. Move the blocking input aside
     and create a regular project file at the affected path.
 
+    Each dbt model folder the change touches needs a README.md that describes
+    it: model_folder.no_readme warns when one is missing, and
+    model_folder.readme_unusable when it is a link, not UTF-8, over 32 KiB or
+    in a folder whose name the catalog cannot show.
+    Both are warnings and never fail the check.
+
     A sync's unmask (syncs.yml) names only declared policy tags that one of
     its columns carries; a column whose tag is deny or unfit for it needs that
     tag under unmask. Refusals: sync.unmask_undeclared, sync.unmask_unused and

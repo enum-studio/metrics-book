@@ -82,6 +82,7 @@ export function QuestionsTable({
         return (
           <DataRow
             key={question.id}
+            linked
             cells={[
               <Link
                 key="title"

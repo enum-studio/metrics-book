@@ -7877,6 +7877,7 @@ export interface operations {
               synced_at: string;
             };
             descendants?: {
+              description: string | null;
               failing_count: number;
               folder_count: number;
               layer: string | null;
@@ -7890,6 +7891,7 @@ export interface operations {
             failing_count: number;
             folder_count: number;
             folders: {
+              description: string | null;
               failing_count: number;
               folder_count: number;
               layer: string | null;
@@ -7935,6 +7937,7 @@ export interface operations {
               undocumented_count: number;
               unplaced_count: number;
             };
+            readme: string | null;
             undocumented_count: number;
           };
         };

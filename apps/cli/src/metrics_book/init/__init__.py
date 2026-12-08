@@ -58,7 +58,6 @@ FOLDERS = (
     "connections",
     "alerts",
     "pipelines",
-    "transform/models",
     "transform/tests",
     "semantic/models",
     "semantic/datasets",
@@ -139,6 +138,12 @@ def make_project(
         .replace(DBT_PROJECT_NAME, name),
         **agent_config_files(name, __version__),
         **{f"{folder}/.gitkeep": "" for folder in FOLDERS},
+        # A model folder describes itself in a README.md (mb check warns
+        # without one), so the two folders every project has come with theirs.
+        "transform/models/README.md": (ASSETS / "project/models/README.md").read_text(),
+        "transform/models/templates/README.md": (
+            ASSETS / "project/models/templates_README.md"
+        ).read_text(),
         **managed_files(name),
     }
     for relative, text in files.items():
