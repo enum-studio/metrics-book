@@ -11,7 +11,9 @@ without changing how a project draws, and lists the rest for the agent:
   ordering are listed, never guessed;
 - a font-size or a space literal in a report or a custom block that is exactly a
   type or space token, which a project cannot change, becomes that token; rem
-  and em count at 16 px, as mb check counts them; a
+  and em count at 16 px, as mb check counts them, so an em on an element whose
+  font is not 16 px, or a rem under a root that is not, draws a little
+  differently after the rewrite; a
   radius, shadow or face literal stays even when it matches today's default, and
   a literal with no exact match stays;
 - every report gets the palette, look and kit blocks mb fmt writes;
@@ -275,7 +277,8 @@ def _rewrite(root: Path, path: Path) -> list[dict[str, object]]:
     line its declaration sits; a value written another way is left and listed.
     The file's bytes are kept but for the rewrite, line endings included, and two
     declarations on one line are two rewrites."""
-    text = read_utf8(path) or ""
+    text = read_utf8(path)
+    assert text is not None, "_kit_files keeps only UTF-8 files"
     lines = text.split("\n")
     done = []
     for declaration in declarations(text):
