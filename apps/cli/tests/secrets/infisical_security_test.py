@@ -97,7 +97,9 @@ class Fake:
         self.bin.mkdir()
         script = self.bin / "infisical"
         fake = Path(__file__).with_name("fake_infisical.py")
-        script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
+        # -S: the fake needs only the standard library. Skipping site's startup
+        # takes a fifth off each of the dozens of calls one mb check makes.
+        script.write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{fake}" "$@"\n')
         script.chmod(0o755)
         self.log = directory / "infisical_calls.jsonl"
         self.log.touch()
