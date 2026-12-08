@@ -38,8 +38,10 @@ for a report's filters and drill-downs.
    report. Never edit inside those blocks.
 7. Prove it in three layers, in this order, and say which ran:
    - **Files.** Run `mb kit check --json` and fix every warning: each names
-     the file, the line, the selector and the token to use instead. Then run
-     `mb check` and fix every finding, warnings included.
+     the file, the line, the selector and the token to use instead, or the
+     composition rule (at most eight KPI tiles a row, one `mb-glow`, one
+     `mb-button primary`). Then run `mb check` and fix every finding,
+     warnings included.
    - **The render.** With the dev stack up (`mb dev up --json`), run
      `mb kit preview <page or report> --json`. It shoots 1920, 1280, 768 and
      375 pixels wide in each mode and refuses what it measures: contrast,
