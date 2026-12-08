@@ -1,13 +1,3 @@
-.report-card {
-  overflow: hidden;
-  border: 1px solid var(--mb-border);
-  border-radius: var(--radius-card);
-  background: var(--mb-surface);
-  box-shadow: var(--shadow-card);
-}
-.report-card:hover {
-  border-color: var(--mb-input);
-}
 .report-preview {
   display: grid;
   place-items: center;
