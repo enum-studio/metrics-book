@@ -6,6 +6,8 @@ anchors:
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
     materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
+    options: { compression: zstd }
     tags: ["template:ecommerce"]
 
   - &type_string string
