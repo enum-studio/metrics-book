@@ -260,6 +260,17 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    71 s against 28 s for a full refresh
    ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
    A closed period still changes only with `expected_changes`.
+9. **Build only what changed.** A chain builds the whole project unless its
+   arguments name part of it in dbt's own
+   [selector syntax](https://docs.getdbt.com/reference/node-selection/syntax):
+   `mbr run chain --args '{"select": "state:modified+"}'` builds the models
+   whose code changed since the last published build that left nothing stale,
+   and everything downstream of them; `"fct_orders+"`, `"+fct_orders"`,
+   `"stg_orders+,+fct_orders"` (between two models) and `"tag:nightly"` work
+   too, and `exclude` leaves a heavy model out. A mart dbt skips is served as
+   the served generation has it, so its data is as old as its last build.
+   Partial builds work on DuckDB; other warehouses refuse them
+   (`partial_build_unsupported`).
 
 ## Queries: as few as the page needs
 

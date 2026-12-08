@@ -134,6 +134,7 @@ build.core_image_unavailable
 build.core_version_mismatch
 build.target_requires_env
 build.target_requires_postgres
+chain_argument_unknown
 check.cpu_ledger_invalid
 check.deadline
 check.duration_exceeded
@@ -363,6 +364,9 @@ palette.report.stale
 palette.role.missing
 palette.sequential.order
 palette.unknown
+partial_build_mart_unserved
+partial_build_synced_mart_skipped
+partial_build_unsupported
 perf_rules_invalid
 perf_rules_stale
 pins.limit
@@ -590,6 +594,7 @@ template.sample_not_installed
 template.unknown
 transaction.busy
 transaction.rollback_failed
+transform_selector_invalid
 unknown_field
 upgrade.changelog_missing
 upgrade.check_failed

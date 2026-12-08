@@ -878,6 +878,9 @@ try {
 # The api admits two anfra queries at a time (ANFRA_QUERIES_IN_FLIGHT); four
 # keeps both slots busy while two answers are checked, audited and stored.
 ORACLE_THREADS = 4
+# The api's anfra budget, ANFRA_TIMEOUT_MS in apps/api/src/main.ts, is 30 s;
+# an answer that took this long used it.
+ANFRA_BUDGET_SECONDS = 28
 Row = list[str | bool | None]
 
 
@@ -1013,11 +1016,19 @@ def test_every_template_metric_passes_the_plan_allowlist(
         last = "no candidate dimension"
         for aql in candidates:
             # engine_unavailable says retry in a few seconds: anfra did not
-            # answer, which a busy machine can cause. Its detail is kept.
+            # answer, which a busy machine can cause. Its detail is kept. An
+            # answer that took the api's whole budget is a shape too slow for
+            # this warehouse, retried once in case load made it so. Its three
+            # retries held every thread at the budget's rate reset: on the
+            # Postgres sample nine shapes never answer in time, and their 36
+            # tries were most of this test's 526 s (Mac, 8 December 2026).
+            tries = 4
             for attempt in range(4):
                 response = budget.query({"dataset": dataset, "aql": aql, "limit": 1})
                 body = response.json() if response.status_code != 200 else {}
-                if body.get("error") != "engine_unavailable" or attempt == 3:
+                if response.elapsed.total_seconds() >= ANFRA_BUDGET_SECONDS:
+                    tries = min(tries, attempt + 2)
+                if body.get("error") != "engine_unavailable" or attempt + 1 == tries:
                     break
                 time.sleep(3)
             if response.status_code == 200:
