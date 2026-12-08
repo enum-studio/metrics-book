@@ -11,10 +11,12 @@ import { brandQuery, type Brand } from "../shell/brand";
  * state, from the kit's own rules (`stateRules`), so a still image shows them.
  */
 
+// A pseudo-class, not an escaped colon inside a class name such as
+// `.hover\:underline:hover`, which the app's utility classes use.
 const STATES: ReadonlyArray<[RegExp, string]> = [
-  [/:hover\b/g, '[data-specimen-state~="hover"]'],
-  [/:active\b/g, '[data-specimen-state~="pressed"]'],
-  [/:focus-visible\b/g, '[data-specimen-state~="focus"]'],
+  [/(?<!\\):hover\b/g, '[data-specimen-state~="hover"]'],
+  [/(?<!\\):active\b/g, '[data-specimen-state~="pressed"]'],
+  [/(?<!\\):focus-visible\b/g, '[data-specimen-state~="focus"]'],
 ];
 
 /**
@@ -393,8 +395,14 @@ export function KitSpecimenPage() {
   const brand = useQuery(brandQuery);
   useEffect(() => {
     const sheet = new CSSStyleSheet();
-    for (const rule of stateRules(Array.from(document.styleSheets)))
-      sheet.insertRule(rule, sheet.cssRules.length);
+    for (const rule of stateRules(Array.from(document.styleSheets))) {
+      try {
+        sheet.insertRule(rule, sheet.cssRules.length);
+      } catch {
+        // A rule this browser cannot parse once rewritten draws no state; the
+        // sheet still settles, and the kit's own rules are plain selectors.
+      }
+    }
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     return () => {
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(

@@ -88,3 +88,20 @@ it("draws each state from the kit's own rule, written as an attribute", () => {
   );
   expect(rules).not.toContain(".mb-card");
 });
+
+it("leaves an escaped colon inside a class name alone", () => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(
+    ".\\[\\&\\:hover\\]\\:underline:hover { color: red }" +
+      ".hover\\:bg:hover { color: blue }",
+  );
+  const rules = stateRules([sheet]);
+  expect(rules).toHaveLength(2);
+  for (const rule of rules) {
+    expect(rule).toContain('[data-specimen-state~="hover"]');
+    expect(rule).not.toMatch(/\\\[data-specimen/);
+    expect(() => {
+      new CSSStyleSheet().insertRule(rule);
+    }).not.toThrow();
+  }
+});
