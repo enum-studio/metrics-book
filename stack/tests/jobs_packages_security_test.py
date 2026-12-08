@@ -354,7 +354,7 @@ def test_scanner_extracts_the_hashed_project_lock(
 
 
 def test_documented_lock_installs_on_both_jobs_architectures(
-    subprocess: ModuleType, project: Path
+    subprocess: ModuleType, project: Path, base: str
 ) -> None:
     from metrics_book.checks.python_packages import compile_command
 
@@ -391,21 +391,33 @@ def test_documented_lock_installs_on_both_jobs_architectures(
         "    raise SystemExit(0)\n"
     )
 
+    # The host's architecture uses the core every other test shares. The other
+    # one is built here from the same Dockerfile under emulation, without the
+    # report browser and the venv's bytecode: the lock's install and the
+    # load child use neither, and they were most of its translated CPU.
+    native = successful("image", "inspect", "--format={{.Architecture}}", base)
+    native = native.strip()
+
     def install(architecture: str) -> str:
-        core, image = f"{PREFIX}:{architecture}-core", f"{PREFIX}:{architecture}"
-        platform = f"linux/{architecture}"
+        image, platform = f"{PREFIX}:{architecture}", f"linux/{architecture}"
+        core = base if architecture == native else f"{PREFIX}:{architecture}-core"
         try:
-            successful(
-                "build",
-                "--memory=512m",
-                "--platform",
-                platform,
-                "-f",
-                "stack/runner/Dockerfile",
-                "-t",
-                core,
-                ".",
-            )
+            if core != base:
+                successful(
+                    "build",
+                    "--memory=512m",
+                    "--platform",
+                    platform,
+                    "--build-arg",
+                    "REPORT_BROWSER=without",
+                    "--build-arg",
+                    "COMPILE_BYTECODE=0",
+                    "-f",
+                    "stack/runner/Dockerfile",
+                    "-t",
+                    core,
+                    ".",
+                )
             successful(
                 "build",
                 "--memory=512m",
@@ -427,13 +439,14 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 name=f"{PREFIX}-{architecture}",
             )
         finally:
-            for tag in (image, core):
+            for tag in (image, core) if core != base else (image,):
                 if docker("image", "inspect", tag).returncode == 0:
                     successful("image", "rm", tag)
 
-    # The two architectures build side by side: an emulated arm64 build on an
-    # amd64 host takes minutes, and the native one fits inside it.
+    # The two architectures build side by side: the emulated one takes
+    # minutes, and the native one fits inside it.
     architectures = ("arm64", "amd64")
+    assert native in architectures, native
     with ThreadPoolExecutor(max_workers=len(architectures)) as pool:
         outputs = dict(
             zip(architectures, pool.map(install, architectures), strict=True)
