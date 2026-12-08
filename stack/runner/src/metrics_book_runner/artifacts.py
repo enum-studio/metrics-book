@@ -16,7 +16,8 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import RUN_ID
+from metrics_book_runner.warehouses import RUN_ID, WarehouseError
+from metrics_book_runner.warehouses.run_schemas import replay_publications
 
 MAX_BYTES = 32 * 1024 * 1024
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -226,26 +227,37 @@ def build_evidence(
 # A build whose every model is as its manifest says: a full build, or one that
 # rebuilt everything modified since such a build and all that depends on it.
 # Any other selection leaves models built from older code.
-STATE_BASELINE = (
+STATE_BASELINE_CANDIDATES = (
     "select r.id::text from run r join run_step b on b.run_id = r.id "
-    "where r.trigger <> 'bench' and r.status = 'passed' "
-    "and r.finished_at is not null "
+    "where r.id::text = any(%s) and r.trigger <> 'bench' "
+    "and r.status = 'passed' and r.finished_at is not null "
     "and b.kind = 'dbt_build' and b.name = 'dbt build' and b.status = 'passed' "
     "and b.detail ? 'artifact_sha256' "
     "and coalesce(b.detail->'selection'->>'exclude', '') = '' "
     "and coalesce(b.detail->'selection'->>'select', 'state:modified+') "
-    "= 'state:modified+' "
-    "and exists (select 1 from run_step p where p.run_id = r.id "
-    "and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed') "
-    "order by b.id desc limit 1"
+    "= 'state:modified+'"
 )
 
 
 def state_baseline(context: JobContext) -> str | None:
-    """The run whose manifest a state: selector compares against: the last
-    published run whose build left nothing stale. None when there is none."""
-    row = context.connection.execute(STATE_BASELINE).fetchone()
-    return None if row is None else str(row[0])
+    """The run whose manifest a state: selector compares against: the latest
+    publication still in the served lineage, so a rollback never leaves a
+    baseline the served marts were not built from, whose build left nothing
+    stale. None when there is none."""
+    try:
+        lineage = [run.run_id for run in replay_publications(context.connection)]
+    except WarehouseError as error:
+        logging.getLogger(__name__).warning("no state baseline: %s", error)
+        return None
+    if not lineage:
+        return None
+    eligible = {
+        str(row[0])
+        for row in context.connection.execute(
+            STATE_BASELINE_CANDIDATES, (lineage,)
+        ).fetchall()
+    }
+    return next((run for run in lineage if run in eligible), None)
 
 
 def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]:
@@ -484,9 +496,8 @@ def retain(context: JobContext, root: int) -> None:
     if rollback:
         keep.add(str(rollback[0]))
     # A state: selector compares against it, however many partial builds ago.
-    baseline = context.connection.execute(STATE_BASELINE).fetchone()
-    if baseline:
-        keep.add(str(baseline[0]))
+    if baseline := state_baseline(context):
+        keep.add(baseline)
     for status in ("passed", "failed"):
         row = context.connection.execute(
             "select r.id::text from run r join run_step s on s.run_id = r.id "

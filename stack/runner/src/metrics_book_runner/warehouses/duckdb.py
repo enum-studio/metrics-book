@@ -1479,28 +1479,32 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         target = self.marts / run_id
         for name in names:
+            # Links, FIFOs and names a step planted are refused: the source
+            # must be a regular file and the copy a new one.
             with directory((self.marts / served).absolute()) as source_parent:
                 source = os.open(
                     f"{name}.parquet",
                     os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                     dir_fd=source_parent,
                 )
-            with directory(target.absolute()) as target_parent:
-                output = os.open(
-                    f"{name}.parquet",
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                    SERVING_FILE_MODE,
-                    dir_fd=target_parent,
-                )
-            with os.fdopen(source, "rb") as reader, os.fdopen(output, "wb") as writer:
+            with os.fdopen(source, "rb") as reader:
                 if not stat.S_ISREG(os.fstat(reader.fileno()).st_mode):
                     raise WarehouseError(f"partial_build_mart_unsafe: {name}")
-                shutil.copyfileobj(reader, writer, 16 * 1024 * 1024)
-                writer.flush()
-                os.fsync(writer.fileno())
+                with directory(target.absolute()) as target_parent:
+                    output = os.open(
+                        f"{name}.parquet",
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        SERVING_FILE_MODE,
+                        dir_fd=target_parent,
+                    )
+                with os.fdopen(output, "wb") as writer:
+                    shutil.copyfileobj(reader, writer, 16 * 1024 * 1024)
+                    writer.flush()
+                    os.fsync(writer.fileno())
         sync_directory(target)
-        # The build lock is held: no dbt child has the file open.
-        with self._prune_session(write=True) as connection:
+        # The build file is step-written: only the step-identity child with a
+        # deadline opens it, as prune does.
+        with self.prune_session(write=True) as connection:
             connection.execute("create schema if not exists marts")
             for name in names:
                 parquet = ddl.string_literal(target / f"{name}.parquet")

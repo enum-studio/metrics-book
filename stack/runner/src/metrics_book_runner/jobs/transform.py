@@ -129,16 +129,21 @@ def plan_selection(
     record: dict[str, object] = {}
     uses_state = any(STATE_METHOD in value for value in chosen.values())
     baseline = state_baseline(context) if uses_state else None
-    if uses_state and baseline is not None:
+    fallback = "no_state_baseline"
+    manifest = None
+    if baseline is not None:
+        try:
+            manifest = read_run_manifest(context, baseline)
+        except ArtifactError:
+            fallback = "state_baseline_unreadable"
+    if uses_state and manifest is not None:
         state = run_dir / "state"
         state.mkdir()
-        (state / "manifest.json").write_text(
-            json.dumps(read_run_manifest(context, baseline), allow_nan=False)
-        )
+        (state / "manifest.json").write_text(json.dumps(manifest, allow_nan=False))
         flags += ["--state", str(state)]
         record["state_run_id"] = baseline
     elif uses_state:
-        record["fallback"] = "no_state_baseline"
+        record["fallback"] = fallback
         record["requested"] = dict(chosen)
         chosen = {
             name: value for name, value in chosen.items() if STATE_METHOD not in value

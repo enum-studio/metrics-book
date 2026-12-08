@@ -5145,6 +5145,19 @@ guard in Phase 7.
   schema-history decoding and writes in one transaction in one child.
   A read-only prune replays a regular WAL without removing it. A write prune
   commits it into the build file and removes it. Both now use the step's uid.
+  A partial build's carry-over (`DuckdbWarehouse.carry_marts`, 8 December 2026)
+  rewrites the build file's `marts.<name>` views through the same
+  `prune_session` child. Before that, the worker copies each mart dbt skipped
+  from the sealed served generation into the run's step-writable directory: the
+  source opens with `O_NOFOLLOW|O_NONBLOCK` and must be a regular file, and the
+  copy opens with `O_CREAT|O_EXCL|O_NOFOLLOW`, so a link, FIFO or file a step
+  planted under that name fails the run (`partial_build_security_test.py`).
+  Publish then copies and seals that directory as it does any run's. A `state:`
+  selector's baseline manifest comes from the worker-private, digest-bound
+  bundle of a run in the served lineage and is written into the run's shared
+  temporary directory, where the step reads it; that step's project wrote it.
+  Selectors reach dbt only from `mbr run --args` inside the jobs container, as
+  one argv element each in dbt's selector syntax.
   The worker still opens catalogs it authored in protected config. It never
   adopts a catalog produced by the child. It creates Parquet views using a
   temporary macro with a bound explicit schema, without binding the file.
