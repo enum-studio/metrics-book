@@ -819,8 +819,9 @@ file and grants no read or write operation.
   unused ones. It travels in the link's query string: the request log keeps
   the route pattern, the page sends `Referrer-Policy: same-origin`,
   `Cache-Control: no-store` and `X-Frame-Options: DENY` under the sign-in
-  page's CSP with `form-action 'self'` and `base-uri 'none'` added, and
-  showing the form spends nothing. The sign-in and consent pages cannot take
+  page's CSP with `form-action 'self'` added, and showing the form spends
+  nothing. Every api page's policy, sign-in and consent included, sets
+  `base-uri 'none'`. The sign-in and consent pages cannot take
   `form-action`: their answers redirect to a provider or to an OAuth client's
   redirect URI, which browsers check against it. Setting a password, in
   one transaction under the access lock, makes and admits the person on

@@ -347,7 +347,7 @@ export function createApp(
   // client's redirect URI, which browsers check against it.
   const setPasswordHeaders = {
     ...SET_PASSWORD_PAGE_HEADERS,
-    "Content-Security-Policy": `${shown.signInContentSecurityPolicy}; form-action 'self'; base-uri 'none'`,
+    "Content-Security-Policy": `${shown.signInContentSecurityPolicy}; form-action 'self'`,
   };
   // The options the sign-in page shows, the password form among them when
   // stack.yml declares it, in the declared order.
