@@ -85,7 +85,7 @@ PALETTE_ROLE_MISSING: Final = "palette.role.missing"
 PALETTE_CONTRAST_TEXT: Final = "palette.contrast.text"
 PALETTE_CONTRAST_CHANGE: Final = "palette.contrast.change"
 PALETTE_CONTRAST_MARK: Final = "palette.contrast.mark"
-# The design kit's palette rules (K6, Compatibility): warnings until the next major.
+# The design kit's palette rules (Compatibility): input and grounds refuse, ink warns.
 PALETTE_CONTRAST_INPUT: Final = "palette.contrast.input"
 PALETTE_CONTRAST_INK: Final = "palette.contrast.ink"
 PALETTE_GROUNDS_ORDER: Final = "palette.grounds.order"
@@ -104,8 +104,7 @@ KIT_LOOK_MISSING: Final = "kit.look.missing"
 KIT_LOOK_DUPLICATE: Final = "kit.look.duplicate"
 KIT_LOOK_STALE: Final = "kit.look.stale"
 KIT_LOOK_FOREIGN: Final = "kit.look.foreign"
-# The kit's file checks of reports and blocks (design kit, K6): warnings until the
-# next major version.
+# The kit's file checks of reports and blocks (design kit, K6): refusals.
 KIT_LITERAL_SIZE: Final = "kit.literal.size"
 KIT_LITERAL_SPACE: Final = "kit.literal.space"
 KIT_LITERAL_RADIUS: Final = "kit.literal.radius"
@@ -143,7 +142,7 @@ KIT_PREVIEW_FAILED: Final = "kit.preview.failed"
 # .metrics_book/state/kit-preview.
 KIT_PREVIEW_PENDING: Final = "kit.preview.pending"
 KIT_PREVIEW_SYMLINK: Final = "kit.preview.symlink"
-# How a page or report composes kit parts (design kit, K6): warnings too.
+# How a page or report composes kit parts (design kit, K6): refusals too.
 KIT_COMPOSE_KPI_ROW: Final = "kit.compose.kpi_row"
 KIT_COMPOSE_GLOW: Final = "kit.compose.glow"
 KIT_COMPOSE_PRIMARY: Final = "kit.compose.primary"

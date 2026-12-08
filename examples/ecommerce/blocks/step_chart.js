@@ -38,7 +38,8 @@ figure.style.cssText =
   "margin:0;height:100vh;display:flex;flex-direction:column";
 const picker = document.createElement("select");
 picker.setAttribute("aria-label", "Metric");
-picker.style.cssText = "margin:0.5rem 0.75rem 0;max-width:calc(100% - 1.5rem)";
+picker.style.cssText =
+  "margin:var(--mb-space-2) var(--mb-space-3) 0;max-width:calc(100% - 1.5rem)";
 entries.forEach(({ label }, index) => picker.add(new Option(label, index)));
 if (entries.length > 1) figure.append(picker);
 const plot = node("svg", {

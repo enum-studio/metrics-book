@@ -25,7 +25,7 @@ from metrics_book.palettes.render import block
 from metrics_book.palettes.resolve import resolve
 
 STACK = """\
-format: 1
+format: 2
 name: acme
 core: 0.1.0
 warehouse:
@@ -173,12 +173,12 @@ def test_the_field_is_the_file_the_line_and_the_selector() -> None:
 
     [finding] = check_text(text, "semantic/apps/sales/flash.html")
 
-    assert finding.warning
+    assert not finding.warning
     assert finding.line == 5
     assert (
         finding.refusal.field == "semantic/apps/sales/flash.html:5 .kpi .value, .kpi h2"
     )
-    assert finding.to_json()["severity"] == "warning"
+    assert "severity" not in finding.to_json()
 
 
 def test_style_attributes_and_style_strings_in_script_are_read() -> None:
@@ -260,19 +260,20 @@ def acme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_the_check_module_prints_warnings_and_exits_0(
+def test_the_check_module_prints_refusals_and_exits_1(
     acme: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     paths = ["semantic/apps/sales/flash.html", "blocks/bar.js", "stack.yml"]
 
-    assert main(["--json", *paths]) == 0
+    assert main(["--json", *paths]) == 1
 
     findings, rest = split_findings(capsys.readouterr().out)
     assert rest == ""
-    assert [(f["file"], f["code"], f["severity"]) for f in findings] == [
-        ("semantic/apps/sales/flash.html", "kit.literal.size", "warning"),
-        ("blocks/bar.js", "kit.literal.space", "warning"),
+    assert [(f["file"], f["code"], f.get("severity")) for f in findings] == [
+        ("semantic/apps/sales/flash.html", "kit.literal.size", None),
+        ("blocks/bar.js", "kit.literal.space", None),
     ]
+    assert main(["--json", "blocks/ok.js"]) == 0
 
 
 def test_mb_check_runs_the_kit_on_reports_and_blocks(acme: Path) -> None:
@@ -287,23 +288,23 @@ def test_mb_check_runs_the_kit_on_reports_and_blocks(acme: Path) -> None:
     assert not is_kit_input(acme / "pages/bar.js")
 
 
-def test_mb_kit_check_lists_every_warning_and_exits_0(acme: Path) -> None:
+def test_mb_kit_check_refuses_every_literal_and_exits_1(acme: Path) -> None:
     result = CliRunner().invoke(app, ["kit", "check", "--json"])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     document = json.loads(result.stdout)
-    assert document["ok"] is True
-    assert document["refusals"] == []
+    assert document["ok"] is False
     assert document["files"] == [
         "semantic/apps/sales/flash.html",
         "blocks/bar.js",
         "blocks/ok.js",
     ]
-    assert document["warnings_by_code"] == {
+    assert document["refusals_by_code"] == {
         "kit.literal.size": 1,
         "kit.literal.space": 1,
     }
-    first = document["warnings"][0]
+    assert document["warnings"] == []
+    first = document["refusals"][0]
     assert {key: first[key] for key in ("code", "field", "value", "suggestion")} == {
         "code": "kit.literal.size",
         "field": "semantic/apps/sales/flash.html:5 .x",
@@ -312,8 +313,8 @@ def test_mb_kit_check_lists_every_warning_and_exits_0(acme: Path) -> None:
     }
 
     text = CliRunner().invoke(app, ["kit", "check"])
-    assert text.exit_code == 0
-    assert "3 files, 2 warnings" in text.stdout
+    assert text.exit_code == 1
+    assert "var(--mb-type-ui)" in text.output
 
 
 def test_mb_kit_check_outside_a_project_is_used_wrongly(
@@ -333,7 +334,9 @@ def test_the_core_report_fixtures_pass_the_checks_they_teach(
     install_reports(acme)
     files = [str(path.relative_to(acme)) for path in files_of(acme)]
 
-    assert main(["--json", *files]) == 0
+    assert main(["--json", *files]) == 1  # acme's own flash.html and bar.js refuse
+    capsys.readouterr()
+    assert main(["--json", *(f for f in files if "fixtures/ecommerce/" in f)]) == 0
 
     findings, _ = split_findings(capsys.readouterr().out)
     fixtures = [f for f in findings if "apps/fixtures/ecommerce/" in f["file"]]
@@ -554,13 +557,13 @@ def test_a_timeline_set_in_supports_skips_the_animation_of_the_same_selector() -
     assert [f.refusal.value for f in check_text(other, "a.html")] == ["1s"]
 
 
-def test_a_file_that_is_not_utf8_is_one_warning(tmp_path: Path) -> None:
+def test_a_file_that_is_not_utf8_is_one_refusal(tmp_path: Path) -> None:
     path = tmp_path / "bad.html"
     path.write_bytes(b"<style>.x { font-family: Caf\xe9; }</style>")
 
     [finding] = check_file(path, "bad.html")
 
-    assert finding.warning
+    assert not finding.warning
     assert finding.file == "bad.html"
     assert finding.refusal.code == "kit.file.encoding"
     assert finding.refusal.suggestion == "Save this file as UTF-8"

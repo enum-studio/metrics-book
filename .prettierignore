@@ -15,6 +15,10 @@ templates/*/warehouse_objects.json
 /apps/cli/src/metrics_book/assets/app_guides/
 /apps/cli/src/metrics_book/assets/kit/
 
+# The kit.css core 0.1.2 shipped, byte for byte: a test holds its digest to
+# the one the kit block recognises.
+/apps/cli/tests/upgrade/kit-0.1.0.css
+
 # Never source
 node_modules/
 .venv/

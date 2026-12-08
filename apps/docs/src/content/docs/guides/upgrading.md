@@ -6,7 +6,7 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 1
+format: 2
 core: 0.1.0
 ```
 
@@ -25,7 +25,9 @@ mb upgrade 0.1.0 --dry-run --json
 mb upgrade 0.1.0 --json
 ```
 
-Use your target version in both commands. Read `details.changelog`, `details.migrations` and `details.kept` in the dry-run result before applying it. The dry run shows the diff and changelog without changing files or running checks. The upgrade applies shipped format migrations, refreshes managed files and runs `mb check --all`. Edited agent configs are kept and listed in `details.kept`. Version 0.1.0 ships no format migrations.
+Use your target version in both commands. Read `details.changelog`, `details.migrations` and `details.kept` in the dry-run result before applying it. The dry run shows the diff and changelog without changing files or running checks. The upgrade applies shipped format migrations, refreshes managed files and runs `mb check --all`. Edited agent configs are kept and listed in `details.kept`.
+
+The migration from format 1 to 2 makes the design kit's file checks and two palette rules refuse: `input` at 3:1 on `surface`, and in dark mode `page`, `surface` and `surface-raised` growing lighter. `ink` at 7:1 stays a warning. The migration moves your own palette's `input` to the nearest passing colour, rewrites a font size or space literal that is exactly a type or space token to that token, and writes the palette, look and kit blocks into every report, as `mb fmt` does. A radius, shadow or face literal stays, and so does a literal with no exact match. `details.migrated` lists every colour it moved with the old and new value and the measured ratio, every dark ordering it left for you, every literal it rewrote and every literal it left.
 
 `details.kept` lists generated agent configs or ignore files whose current bytes differ from the managed lock.
 An older project without `.metrics_book/managed.lock.yml` keeps these files too; it has no recorded hashes to prove they are unchanged.

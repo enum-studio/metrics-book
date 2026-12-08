@@ -259,6 +259,15 @@ def command(
     in a folder whose name the catalog cannot show.
     Both are warnings and never fail the check.
 
+    The design kit's file checks of reports, blocks and pages (kit.literal.*,
+    kit.role.property, kit.compose.*, and kit.file.encoding for a file that is
+    not UTF-8) refuse, and so do the palette rules input at 3:1 on surface and
+    lighter dark grounds; each refusal names the token, colour or fix that
+    passes (mb help kit). These warn and never fail the check: ink under 7:1,
+    a missing or stale look or kit block (mb fmt writes it) and
+    kit.variant.stale. mb upgrade to project format 2 fixes what it can of
+    these and lists the rest.
+
     A sync's unmask (syncs.yml) names only declared policy tags that one of
     its columns carries; a column whose tag is deny or unfit for it needs that
     tag under unmask. Refusals: sync.unmask_undeclared, sync.unmask_unused and

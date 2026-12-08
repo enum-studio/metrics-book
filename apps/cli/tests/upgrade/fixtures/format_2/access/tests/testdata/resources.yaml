@@ -1,0 +1,149 @@
+# Datasets and reports with the attributes the api sends, and with every shape
+# of a missing, empty, mistyped or near-miss tag and audience.
+resources:
+  restricted_dataset:
+    kind: dataset
+    id: margins
+    attr: { tags: ["domain:finance", "sensitivity:restricted"] }
+  open_dataset:
+    kind: dataset
+    id: orders
+    attr: { tags: ["domain:sales"] }
+  open_finance_dataset:
+    kind: dataset
+    id: invoices
+    attr: { tags: ["domain:finance"] }
+  unowned_restricted_dataset:
+    kind: dataset
+    id: salaries
+    attr: { tags: ["sensitivity:restricted"] }
+  capitalised_restricted_dataset:
+    kind: dataset
+    id: capitalised
+    attr: { tags: ["domain:sales", "Sensitivity:restricted"] }
+  padded_restricted_dataset:
+    kind: dataset
+    id: padded
+    attr: { tags: ["domain:sales", "sensitivity:restricted "] }
+  zero_width_restricted_dataset:
+    kind: dataset
+    id: zero_width_restricted
+    attr: { tags: ["domain:sales", "sensitivity:restricted\u200B"] }
+  spaced_restricted_dataset:
+    kind: dataset
+    id: spaced_restricted
+    attr: { tags: ["domain:sales", "sensitivity: restricted"] }
+  dotted_restricted_dataset:
+    kind: dataset
+    id: dotted_restricted
+    attr: { tags: ["domain:sales", "SENS\u0130T\u0130V\u0130TY:restricted"] }
+  fullwidth_restricted_dataset:
+    kind: dataset
+    id: fullwidth_restricted
+    attr: { tags: ["domain:sales", "sensitivity\uFF1Arestricted"] }
+  bare_restricted_dataset:
+    kind: dataset
+    id: bare_restricted
+    attr: { tags: ["domain:sales", "Restricted"] }
+  other_sensitivity_dataset:
+    kind: dataset
+    id: other_sensitivity
+    attr: { tags: ["domain:sales", "Sensitivity:Confidential"] }
+  turkish_lower_dataset:
+    kind: dataset
+    id: turkish_lower
+    attr:
+      { tags: ["domain:sales", "sens\u0131t\u0131v\u0131ty:restr\u0131cted"] }
+  fullwidth_all_dataset:
+    kind: dataset
+    id: fullwidth_all
+    attr:
+      {
+        tags:
+          [
+            "domain:sales",
+            "\uFF53\uFF45\uFF4E\uFF53\uFF49\uFF54\uFF49\uFF56\uFF49\uFF54\uFF59\uFF1A\uFF52\uFF45\uFF53\uFF54\uFF52\uFF49\uFF43\uFF54\uFF45\uFF44",
+          ],
+      }
+  zero_width_inside_dataset:
+    kind: dataset
+    id: zero_width_inside
+    attr: { tags: ["domain:sales", "sensi\u200Btivity:restr\u200Bicted"] }
+  cyrillic_dataset:
+    kind: dataset
+    id: cyrillic
+    attr: { tags: ["domain:sales", "\u0455\u0435nsitivity:r\u0435stricted"] }
+  long_s_dataset:
+    kind: dataset
+    id: long_s
+    attr: { tags: ["domain:sales", "\u017Fensitivity:re\u017Ftricted"] }
+  untagged_dataset:
+    kind: dataset
+    id: untagged
+    attr: {}
+  empty_tags_dataset:
+    kind: dataset
+    id: empty_tags
+    attr: { tags: [] }
+  null_tags_dataset:
+    kind: dataset
+    id: null_tags
+    attr: { tags: null }
+  string_tags_dataset:
+    kind: dataset
+    id: string_tags
+    attr: { tags: "sensitivity:restricted" }
+  map_tags_dataset:
+    kind: dataset
+    id: map_tags
+    attr: { tags: { "domain:sales": "yes" } }
+  capitalised_domain_dataset:
+    kind: dataset
+    id: capitalised_domain
+    attr: { tags: ["domain:Finance"] }
+  nested_domain_dataset:
+    kind: dataset
+    id: nested_domain
+    attr: { tags: ["domain:finance:extra"] }
+  region_dataset:
+    kind: dataset
+    id: region
+    attr: { tags: ["region:finance"] }
+  bare_domain_dataset:
+    kind: dataset
+    id: bare_domain
+    attr: { tags: ["domain:"] }
+  finance_report:
+    kind: report
+    id: margins_by_month
+    attr: { audience: [finance_viewer] }
+  viewer_report:
+    kind: report
+    id: orders_by_day
+    attr: { audience: [viewer] }
+  report_without_audience:
+    kind: report
+    id: drafts
+    attr: {}
+  empty_audience_report:
+    kind: report
+    id: empty_audience
+    attr: { audience: [] }
+  string_audience_report:
+    kind: report
+    id: string_audience
+    attr: { audience: viewer }
+  null_audience_report:
+    kind: report
+    id: null_audience
+    attr: { audience: null }
+  map_audience_report:
+    kind: report
+    id: map_audience
+    attr: { audience: { viewer: "yes" } }
+  ops:
+    kind: ops
+    id: stack
+  admin:
+    kind: admin
+    id: stack

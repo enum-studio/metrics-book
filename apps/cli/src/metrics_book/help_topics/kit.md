@@ -18,7 +18,7 @@ mb kit components --json   # the same, with the variant this project chose
 mb brand show --json       # tokens: every --mb- token and its value, per mode
 mb fmt                     # writes the palette, font, look and kit blocks
 mb kit check --json        # every literal and misused colour, with the token to use
-mb check                   # runs the same checks; a stale look or kit block is a warning
+mb check                   # runs the same checks; a stale look or kit block only warns
 mb brand preview --png .metrics_book/state/brand --json
 mb kit preview <page or report> --json   # the render: shots and measurements
 ```
@@ -39,8 +39,8 @@ lock leaves all three blocks out.
 
 Say which layers you ran when you report the work.
 
-1. **Files**: `mb kit check` and `mb check`, no Docker. Literals and
-   misused colours, as warnings (below).
+1. **Files**: `mb kit check` and `mb check`, no Docker. Literals,
+   misused colours and compositions refuse (below).
 2. **The render**: `mb kit preview <page or report> --json`, on the local
    dev stack. It starts nothing: without a running stack it refuses
    `kit.preview.no_stack`; run `mb dev up --json` first. It runs the build
@@ -201,10 +201,13 @@ take `border` or `input`. `stop-color` counts as `fill`;
 `blocks/*.js`: the CSS in `<style>`, in `style` attributes and in style
 strings in script (`el.style.cssText`, `el.style.padding`, `setProperty`).
 It skips the blocks `mb fmt` writes. `mb check` runs the same checks on
-the files you changed. Each finding is a warning, so both exit 0 for
-now; the next major version makes them refusals. Fix them anyway.
+the files you changed. Each finding refuses, and both exit 1, except
+`kit.variant.stale`, which warns. `mb upgrade` to project format 2 rewrites
+a `font-size` or space literal that is exactly a type or space token, such
+as `13px` to `var(--mb-type-ui)`, and lists every literal it leaves and
+every file that is not UTF-8 for you to fix.
 
-| Code | Warns on | Suggests |
+| Code | Refuses | Suggests |
 |---|---|---|
 | `kit.literal.size` | a `font-size`, or the size in a `font`, that is not a type token | the nearest, such as `var(--mb-type-ui)` for `14px` |
 | `kit.literal.space` | a `margin`, `padding` or `gap` that is not a space or density token | the nearest space token |
@@ -215,7 +218,7 @@ now; the next major version makes them refusals. Fix them anyway.
 | `kit.literal.focus` | `outline: none` or `0` with no `:focus-visible` rule of the same selector that draws one | the kit's focus ring on `<selector>:focus-visible` |
 | `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
-| `kit.file.encoding` | a report or block that is not UTF-8, so nothing in it was checked | save the file as UTF-8 |
+| `kit.file.encoding` | a report, block or page that is not UTF-8, so none of the other checks reached it | save the file as UTF-8 |
 | `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
 | `kit.compose.glow` | more than one `mb-glow` in a report, a custom block, or a page (the glows of each block it draws, counted each time it is drawn; the class in markup or in a script string, never a selector or `classList.contains`; a regex literal or a `${}` in a template string is not read); `value` is the count | keep the first glow |
 | `kit.compose.primary` | more than one `mb-button primary` (both classes, any order) in one report or one block; `value` is the count | keep the first, drop `primary` from the rest |
@@ -225,32 +228,35 @@ percentage, a token, and a negative token such as
 `calc(-1 * var(--mb-space-2))`. Inside `calc()`, a token multiplied by a
 quarter step (0.25, 0.5, 0.75) or by 2 to 5, or divided by 2 or 4, passes, such as
 `calc(var(--mb-density-pad) * 0.75)` or `calc(var(--mb-space-1) / 2)`; other
-factors reach sizes off the scale and warn, and a type size is never scaled. A
+factors reach sizes off the scale and refuse, and a type size is never scaled. A
 sum of terms that pass passes too, such as
 `calc(var(--mb-density-pad) - var(--mb-space-1))`; a length in the sum, as
-in `calc(var(--mb-space-8) + 8px)`, still warns. A weight of `normal` or
+in `calc(var(--mb-space-8) + 8px)`, still refuses. A weight of `normal` or
 `bold` passes, and so does an easing left out. Your own custom property carries what it is
 set to: with `--primary: var(--mb-accent)`, `fill: var(--primary)` is
 the accent as a fill. A shadow in `accent`, `border` or `input` is a
 focus ring or an inset line, and a colour mixed in at a `--mb-state-`
 strength is a state layer, also through your own property, as in
 `color-mix(in srgb, var(--_ink) var(--mb-state-hover), var(--_ground))`;
-neither warns. A value built at run time,
+neither refuses. A value built at run time,
 such as `` `${pad}px` ``, is not read, and neither are the descriptors
 of `@font-face` and `@page`. A rule that sets `animation-timeline` to
 anything but `auto` runs on scroll, so its animation has no duration to
 check, and so does any other rule for a selector that sets it, such as one
 inside `@supports`. A length under 2px, such as the `-1px` overlap of
-joined buttons, is a hairline and not spacing, so it does not warn. A value that is not in `px`, `em` or `rem`, such as `4mm` or a
+joined buttons, is a hairline and not spacing, so it passes. A value that is not in `px`, `em` or `rem`, such as `4mm` or a
 `clamp()`, gets the scale as its suggestion, such as
 `a var(--mb-space-N), N from 1 to 8`. A finding's `field` is the file,
 the line and the selector.
 
-The palette has three rules of the kit's own, also warnings: `input` at
-least 3:1 on `surface` (`palette.contrast.input`), `ink` at least 7:1 on
-`surface` (`palette.contrast.ink`), and in dark mode `page`, `surface`
-and `surface-raised` each lighter than the one before
-(`palette.grounds.order`). `mb check` and `mb brand theme` report them.
+The palette has three rules of the kit's own. Two refuse: `input` at
+least 3:1 on `surface` (`palette.contrast.input`), and in dark mode
+`page`, `surface` and `surface-raised` each lighter than the one before
+(`palette.grounds.order`). `ink` at least 7:1 on `surface`
+(`palette.contrast.ink`) is an aim, so it warns. `mb check` and
+`mb brand theme` report all three. `mb upgrade` to project format 2 moves
+your own palette's `input` to the colour the refusal suggests, and lists a
+dark ordering for you to fix.
 
 ## Layout
 

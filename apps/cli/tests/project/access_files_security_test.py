@@ -10,7 +10,12 @@ import pytest
 from project_support import STACK, write
 
 from metrics_book.output.refusal import RefusalError
-from metrics_book.project import ProjectError, load_database_project, load_project
+from metrics_book.project import (
+    FORMAT,
+    ProjectError,
+    load_database_project,
+    load_project,
+)
 
 RULE = "- email: a@example.com\n  roles: [viewer]\n"
 ONE_MATCHER = "a rule matches exactly one of email, domain or idp_group"
@@ -363,8 +368,14 @@ def test_the_two_yaml_versions_the_api_takes_load(
 
 def test_a_stack_format_that_is_text_is_not_quoted(tmp_path: Path) -> None:
     write(tmp_path, "access/assignments.yml", "[]")
-    write(tmp_path, "stack.yml", STACK.replace("format: 1", "format: brummerstedt"))
+    write(
+        tmp_path,
+        "stack.yml",
+        STACK.replace(f"format: {FORMAT}", "format: brummerstedt"),
+    )
     with pytest.raises(ProjectError) as raised:
         load_project(tmp_path)
 
-    assert str(raised.value) == "stack.yml: format must be a whole number, like 1"
+    assert (
+        str(raised.value) == f"stack.yml: format must be a whole number, like {FORMAT}"
+    )

@@ -50,7 +50,7 @@ MODEL = """Model fct_orders {
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     files = {
-        "stack.yml": "format: 1\n",
+        "stack.yml": "format: 2\n",
         "access/domains.yml": DOMAINS,
         "semantic/datasets/orders.dataset.aml": DATASET,
         "semantic/models/fct_orders.model.aml": MODEL,
@@ -227,7 +227,7 @@ def test_counts_come_from_the_manifest_so_a_folder_group_counts_each_model(
 ) -> None:
     root = tmp_path / "project"
     shutil.copytree(CHECKOUT / "stack/testkit/fixtures/restricted_domains", root)
-    (root / "stack.yml").write_text("format: 1\n")
+    (root / "stack.yml").write_text("format: 2\n")
     monkeypatch.chdir(root)
 
     code, out = run()

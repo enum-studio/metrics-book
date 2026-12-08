@@ -26,7 +26,7 @@ from metrics_book.init.managed_lock import (
     write_lock,
 )
 from metrics_book.output import codes
-from metrics_book.output.refusal import refuse
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.perf.format import format_rules, rules_path
 from metrics_book.project import FORMAT, ProjectError, find_root, parse_yaml
 from metrics_book.templates.lock import sha256
@@ -36,6 +36,7 @@ from metrics_book.upgrade.changelog import (
     version_tuple,
 )
 from metrics_book.upgrade.migrations import MIGRATIONS, Migration
+from metrics_book.upgrade.stack_file import set_top_level
 
 # Core macro files mb init copies and the core owns: mb upgrade writes each one
 # a project lacks and rewrites one it has to the core's version.
@@ -146,6 +147,8 @@ class UpgradePlan:
 @dataclass(frozen=True)
 class UpgradeOutcome:
     kept: tuple[str, ...]
+    # What each migration did and left for the agent, by from_format.
+    migrated: tuple[dict[str, object], ...] = ()
 
 
 def plan_upgrade(
@@ -333,9 +336,14 @@ def apply_upgrade(
     ):
         ensure_inside(root, root / relative)
     chain = {migration.from_format: migration for migration in migrations}
+    migrated: list[dict[str, object]] = []
     for number in plan.migrations:
         try:
-            chain[number].apply(root)
+            report = chain[number].apply(root)
+            if report is not None:
+                migrated.append({"from_format": number, **report})
+        except RefusalError:
+            raise
         except Exception as error:
             raise refuse(
                 codes.UPGRADE_MIGRATION_FAILED,
@@ -350,15 +358,10 @@ def apply_upgrade(
     if plan.current_format != plan.target_format:
         replacements["format"] = str(plan.target_format)
     for key, value in replacements.items():
-        text, count = re.subn(
-            rf"^((?:{key}|\"{key}\"|'{key}'):[ \t]*)"
-            r"(?:\"[0-9.]+\"|'[0-9.]+'|[0-9.]+)(?=[ \t]*(?:#|\r?$))",
-            rf"\g<1>{value}",
-            text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if count != 1:
+        rewritten = set_top_level(text, key, value)
+        if rewritten is not None:
+            text = rewritten
+        else:
             raise project_unusable(
                 ProjectError(f"stack.yml: cannot rewrite the {key} line"),
                 field=f"stack.yml.{key}",
@@ -458,4 +461,4 @@ def apply_upgrade(
     for target in kept:
         document["files"][target] = f"sha256:{sha256(generated[target].encode())}"
     path.write_text(HEADER + yaml.safe_dump(document, sort_keys=False))
-    return UpgradeOutcome(tuple(kept))
+    return UpgradeOutcome(tuple(kept), tuple(migrated))

@@ -1,0 +1,128 @@
+# Every default role against every resource kind and action, `delete` added as
+# an action no policy names. A pair the input holds and `expected` does not
+# list is refused every action, and an action an entry leaves out is refused
+# too. The lookalike tags and the mistyped tags and audiences are here so that
+# a missing guard that would let someone in fails lenient too; the other
+# missing guards fail strict, where the error refuses admin. The suite sets no
+# option: mb check runs it strict, and refuses an option the server lacks.
+name: DefaultRoles
+description: The default roles mb init writes, and what each may do.
+tests:
+  - name: A dataset is read by its roles and refused when its tags are missing, empty or not a list
+    input:
+      principals: &everyone
+        - viewer
+        - finance_viewer
+        - fin_viewer
+        - blank_viewer
+        - ops_reader
+        - admin
+        - stranger
+      resources: &every_dataset
+        - restricted_dataset
+        - open_dataset
+        - open_finance_dataset
+        - unowned_restricted_dataset
+        - capitalised_restricted_dataset
+        - padded_restricted_dataset
+        - zero_width_restricted_dataset
+        - spaced_restricted_dataset
+        - dotted_restricted_dataset
+        - fullwidth_restricted_dataset
+        - bare_restricted_dataset
+        - other_sensitivity_dataset
+        - turkish_lower_dataset
+        - fullwidth_all_dataset
+        - zero_width_inside_dataset
+        - cyrillic_dataset
+        - long_s_dataset
+        - untagged_dataset
+        - empty_tags_dataset
+        - null_tags_dataset
+        - string_tags_dataset
+        - map_tags_dataset
+        - capitalised_domain_dataset
+        - nested_domain_dataset
+        - region_dataset
+        - bare_domain_dataset
+      actions: [describe, query, delete]
+    expected:
+      # Not restricted and tagged: viewer reads it, whatever its domain tag.
+      - principals: [viewer]
+        resources: &open_datasets
+          - open_dataset
+          - open_finance_dataset
+          - capitalised_domain_dataset
+          - nested_domain_dataset
+          - region_dataset
+          - bare_domain_dataset
+        actions: &read { describe: EFFECT_ALLOW, query: EFFECT_ALLOW }
+      # Exactly domain:finance, restricted or not.
+      - principals: [finance_viewer]
+        resources: &finance_datasets [restricted_dataset, open_finance_dataset]
+        actions: *read
+      - principals: [admin]
+        resources: *every_dataset
+        actions: *read
+  - name: A report is seen by a role its audience lists, and one whose audience is missing, empty or not a list by admin alone
+    input:
+      principals: *everyone
+      resources: &every_report
+        - finance_report
+        - viewer_report
+        - report_without_audience
+        - empty_audience_report
+        - string_audience_report
+        - null_audience_report
+        - map_audience_report
+      actions: [view, delete]
+    expected:
+      - principals: [finance_viewer]
+        resources: [finance_report]
+        actions: &view { view: EFFECT_ALLOW }
+      - principals: [viewer]
+        resources: [viewer_report]
+        actions: *view
+      - principals: [admin]
+        resources: *every_report
+        actions: *view
+  - name: ops_reader reads ops, and admin alone rolls back and administers
+    input:
+      principals: *everyone
+      resources: [ops, admin]
+      actions:
+        - read
+        - rollback
+        - manage_credentials
+        - revoke_connection
+        - read_audit
+        - delete
+    expected:
+      - principal: ops_reader
+        resource: ops
+        actions: { read: EFFECT_ALLOW }
+      - principal: admin
+        resource: ops
+        actions: { read: EFFECT_ALLOW, rollback: EFFECT_ALLOW }
+      - principal: admin
+        resource: admin
+        actions:
+          manage_credentials: EFFECT_ALLOW
+          revoke_connection: EFFECT_ALLOW
+          read_audit: EFFECT_ALLOW
+  - name: Only people may queue operational jobs
+    input:
+      principals: [ops_reader, admin, ops_service, admin_service]
+      resources: [ops]
+      actions: [read, queue, rollback]
+    expected:
+      - principals: [ops_reader]
+        resource: ops
+        actions: { read: EFFECT_ALLOW, queue: EFFECT_ALLOW }
+      - principals: [admin]
+        resource: ops
+        actions:
+          { read: EFFECT_ALLOW, queue: EFFECT_ALLOW, rollback: EFFECT_ALLOW }
+      - principals: [ops_service, admin_service]
+        resource: ops
+        actions: { read: EFFECT_ALLOW }

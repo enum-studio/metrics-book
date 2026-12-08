@@ -336,6 +336,7 @@ def test_a_palette_change_is_held_to_the_logo_contrast(project: Path) -> None:
     (project / "palettes").mkdir()
     (project / "palettes/grey.yml").write_text(
         'extends: harbor\nlight:\n  surface: "#f0f0f0"\n  previous: "#6b6b6b"\n'
+        '  input: "#858585"\n'
     )
     (project / "logo.svg").write_bytes(
         svg(40, 10, '<rect width="40" height="10" fill="#949494"/>')

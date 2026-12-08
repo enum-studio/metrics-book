@@ -7,6 +7,7 @@ properties it may set (`mb help kit`). It reads files and writes nothing.
 `mb kit components` lists the components (K9) with the project's variants.
 """
 
+from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -32,20 +33,43 @@ app = typer.Typer(
 
 
 @app.command("check")
-@refusing("kit check", (codes.PROJECT_UNUSABLE, codes.FILESYSTEM))
+@refusing(
+    "kit check",
+    (
+        codes.PROJECT_UNUSABLE,
+        codes.FILESYSTEM,
+        codes.KIT_LITERAL_SIZE,
+        codes.KIT_LITERAL_SPACE,
+        codes.KIT_LITERAL_RADIUS,
+        codes.KIT_LITERAL_SHADOW,
+        codes.KIT_LITERAL_FONT,
+        codes.KIT_LITERAL_WEIGHT,
+        codes.KIT_LITERAL_FOCUS,
+        codes.KIT_LITERAL_MOTION,
+        codes.KIT_ROLE_PROPERTY,
+        codes.KIT_COMPOSE_KPI_ROW,
+        codes.KIT_COMPOSE_GLOW,
+        codes.KIT_COMPOSE_PRIMARY,
+    ),
+)
 def check(json_output: JsonOption = False) -> None:
     """Run only the kit's file checks on every report and custom block.
 
-    Each finding is a warning until the next major version, so the command exits
-    0 with findings. With --json, `warnings` holds each with `file`, `line`,
-    `what`, `code`, `field` (the file, the line and the selector), `value` (the
-    literal or the role), `rule` and a `suggestion` naming the nearest token.
-    The codes: kit.literal.size, .space, .radius, .shadow, .font, .weight,
-    .focus, .motion, kit.role.property, kit.compose.kpi_row (a page),
-    kit.compose.glow (a report, block or page) and kit.compose.primary (a report
-    or block; `value` is the count), kit.file.encoding (a file that is not
-    UTF-8) and kit.variant.stale (a kit component's data- variant attribute in a
-    report that differs from the look, with the look's value as the suggestion).
+    A literal, a misused role or a composition refuses, and the command exits 1.
+    Each refusal carries `code`, `field` (the file, the line and the selector),
+    `value` (the literal, the role or the count), `rule` and a `suggestion`
+    naming the nearest token. The refusing codes: kit.literal.size, .space,
+    .radius, .shadow, .font, .weight, .focus, .motion, kit.role.property,
+    kit.compose.kpi_row (a page), kit.compose.glow (a report, block or page),
+    kit.compose.primary (a report or block) and kit.file.encoding (a file that
+    is not UTF-8, which the kit cannot check; save it as UTF-8). One is a
+    warning and leaves the exit at 0: kit.variant.stale (a kit component's
+    data- variant attribute in a report that differs from the look, with the
+    look's value as the suggestion).
+    With --json, `warnings` holds each warning with `file`, `line` and `what`
+    besides its code, and `refusals_by_code` and `warnings_by_code` count them.
+    `mb upgrade` rewrites an exact type-size or space literal to its token and
+    lists every literal it leaves.
 
     Example: mb kit check --json
     """
@@ -55,26 +79,36 @@ def check(json_output: JsonOption = False) -> None:
         raise project_unusable(error) from error
     root = project.root
     files = files_of(root)
-    findings = [
-        finding.to_json()
+    found = [
+        finding
         for path in files
         for finding in check_file(path, _shown(path, root), project.stack.brand)
     ]
-    counts: dict[str, int] = {}
-    for finding in findings:
-        code = str(finding["code"])
-        counts[code] = counts.get(code, 0) + 1
+    findings = [finding.to_json() for finding in found if finding.warning]
+    refused = [finding for finding in found if not finding.warning]
     result = Result(
+        refusals=tuple(finding.refusal for finding in refused),
         details={
             "files": [_shown(path, root) for path in files],
+            "refusals_by_code": _counts(f.refusal.code for f in refused),
             "warning_count": len(findings),
-            "warnings_by_code": dict(sorted(counts.items())),
+            "warnings_by_code": _counts(str(f["code"]) for f in findings),
             "warnings": findings,
-        }
+        },
     )
-    lines = [f"warning: {render_finding(finding)}" for finding in findings]
-    lines.append(f"{len(files)} files, {len(findings)} warnings")
+    lines = [f"refused: {render_finding(f.to_json())}" for f in refused]
+    lines += [f"warning: {render_finding(finding)}" for finding in findings]
+    lines.append(
+        f"{len(files)} files, {len(refused)} refused, {len(findings)} warnings"
+    )
     emit("kit check", result, json_output=json_output, text="\n".join(lines))
+
+
+def _counts(found: Iterable[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for code in found:
+        counts[code] = counts.get(code, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def _shown(path: Path, root: Path) -> str:

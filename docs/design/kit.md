@@ -47,8 +47,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `kit.compose.glow` (more than one `mb-glow` in a report, or across the
   blocks a page draws, each counted every time it is drawn) and
   `kit.compose.primary` (more than one `mb-button primary`) in one report or
-  block. Every finding
-  is a warning. `mb kit check` runs them alone over the whole project, and
+  block. From project format 2 every finding refuses, `kit.file.encoding`
+  (a file the kit cannot read) included, except `kit.variant.stale`, which
+  warns; `mb upgrade` rewrites an exact type-size or space literal to its
+  token and lists the rest, and every file that is not UTF-8. `mb kit check` runs them alone over the whole project, and
   `mb check` runs them on the changed reports, blocks and pages. `kit/properties.json` is the one list of
   properties each literal check reads; `apps/web/src/look_tokens.test.ts`
   reads it too and holds the SPA to the codes under `spa` (radius, shadow
@@ -79,9 +81,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   as information and leave the exit code alone. They are not part of
   `mb check`. The
   specimen page (`--specimen`, K7) and the own-font proof come next.
-- **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
-  and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
-  lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
+- **The kit's palette rules** in `mb check`, `mb brand check` and
+  `mb brand theme`: `input` at 3:1 on `surface` and lighter raised grounds in
+  dark mode refuse from project format 2 (`palettes/rules.py`, `check`);
+  `ink` at 7:1 on `surface` warns (`warnings`).
   Harbor, Fjord and Graphite's `input` moved to pass
   (`docs/design/palettes.md`).
 - **Rail items and tooltips.** The look's `components.nav_item.style` draws
