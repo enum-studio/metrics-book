@@ -68,9 +68,13 @@ ENV UV_COMPILE_BYTECODE=1 \
   UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /repo
 ARG WAREHOUSE_EXTRA=""
+# Only what resolves the lock: the readmes and the CLI's build hook wait for
+# the build stage, so a README edit or a release's PYPI.md leaves this layer and
+# the chromium stage cached. Cold, an emulated arm64 build spends most of its
+# time in these two stages.
 COPY pyproject.toml uv.lock ./
-COPY apps/cli/pyproject.toml apps/cli/PYPI.md apps/cli/hatch_build.py apps/cli/
-COPY stack/runner/pyproject.toml stack/runner/README.md stack/runner/
+COPY apps/cli/pyproject.toml apps/cli/
+COPY stack/runner/pyproject.toml stack/runner/
 # Third-party dependencies first, so a change to the code reuses this layer.
 RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
   set --; if [ -n "$WAREHOUSE_EXTRA" ]; then set -- --extra "$WAREHOUSE_EXTRA"; fi; \
@@ -82,6 +86,9 @@ RUN apt-get update \
 
 # The workspace packages, installed into a copy of the dependencies' venv.
 FROM deps AS build
+# hatchling reads the readme each pyproject names, and the CLI's build hook.
+COPY apps/cli/PYPI.md apps/cli/hatch_build.py apps/cli/
+COPY stack/runner/README.md stack/runner/
 COPY apps/cli/src apps/cli/src
 # The CLI's build hook adds the public documents and template library to its wheel.
 COPY apps/api/openapi.json apps/api/
