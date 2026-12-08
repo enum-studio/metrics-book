@@ -92,6 +92,10 @@ The core keeps eight report fixtures under `stack/testkit/fixtures/reports/ecomm
 to test the report contract. They are not installed in projects. The e-commerce
 template uses built-in pages; these patterns apply to a project's own reports.
 
+- Every report draws its KPI tiles, changes, section titles and segmented
+  controls with the kit's classes (`mb help components`) and writes every
+  size, space and corner as a token, so `mb kit check` finds nothing in it.
+
 - Every report has a date filter: two date inputs with presets for the last
   12 months, the year to date and last month, and one date control mapped to
   each query's date field.

@@ -114,7 +114,7 @@ it("mounts a fixture report and preserves its frame across theme changes", async
     // them. A section shows a skeleton while its queries run or wait; a query
     // that passed its deadline leaves the section's error showing for good,
     // so the wait is for the skeletons, not for every status to clear.
-    await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
+    await browserExpect(frame.locator(".status .mb-loading")).toHaveCount(0, {
       timeout: 60_000,
     });
     const inner = page.frames().find((frame) => frame.url() === "about:srcdoc");
@@ -252,7 +252,7 @@ it.each(REPORTS)(
         .find((frame) => frame.url() === "about:srcdoc");
       if (!inner) throw new Error("No report frame");
       await browserExpect(frame.locator("html")).toHaveClass(/dark/);
-      await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
+      await browserExpect(frame.locator(".status .mb-loading")).toHaveCount(0, {
         timeout: 60_000,
       });
       let queries = 0;
@@ -284,11 +284,15 @@ it.each(REPORTS)(
           .not.toBe(before);
         for (const width of [375, 1280]) {
           await page.setViewportSize({ width, height: 900 });
-          expect(
-            await inner.evaluate(
-              () => document.documentElement.scrollWidth <= innerWidth,
-            ),
-          ).toBe(true);
+          // The settled page, not a frame mid-redraw: a chart drawn for the
+          // last width is redrawn for this one after the resize.
+          await browserExpect
+            .poll(() =>
+              inner.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth,
+              ),
+            )
+            .toBe(true);
           expect(
             await frame.locator("[data-export]").evaluateAll((buttons) =>
               buttons
@@ -342,7 +346,7 @@ it.each(REPORTS)(
             ".chart[_echarts_instance_]",
           ),
         ].map((chart) => {
-          const heading = chart.closest(".card")?.querySelector("h2");
+          const heading = chart.closest(".mb-card")?.querySelector("h2");
           return {
             tabIndex: chart.tabIndex,
             role: chart.getAttribute("role"),
@@ -531,7 +535,7 @@ it("sends each Merchandising query once when the brand table answers first", asy
     await browserExpect(frame.locator("tr.others")).toBeVisible({
       timeout: 90_000,
     });
-    await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
+    await browserExpect(frame.locator(".status .mb-loading")).toHaveCount(0, {
       timeout: 60_000,
     });
     expect(aborted).toEqual([]);
@@ -586,7 +590,7 @@ it("retries a real query limit once, then shows it when the limit still holds", 
     await browserExpect(frame.locator("canvas").first()).toBeVisible({
       timeout: 60_000,
     });
-    await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
+    await browserExpect(frame.locator(".status .mb-loading")).toHaveCount(0, {
       timeout: 60_000,
     });
     await fillQueryLimit(pool);
@@ -679,7 +683,7 @@ async function openFlash() {
   await browserExpect(frame.locator("canvas").first()).toBeVisible({
     timeout: 60_000,
   });
-  await browserExpect(frame.locator(".status .skeleton")).toHaveCount(0, {
+  await browserExpect(frame.locator(".status .mb-loading")).toHaveCount(0, {
     timeout: 60_000,
   });
   const inner = page.frames().find((frame) => frame.url() === "about:srcdoc");
@@ -831,12 +835,11 @@ it("exports the applied date filter in the CSV", async () => {
     await report.frame
       .getByRole("button", { name: "Last month", exact: true })
       .click();
-    await browserExpect(report.frame.locator(".status .skeleton")).toHaveCount(
-      0,
-      {
-        timeout: 60_000,
-      },
-    );
+    await browserExpect(
+      report.frame.locator(".status .mb-loading"),
+    ).toHaveCount(0, {
+      timeout: 60_000,
+    });
     const response = report.page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/v1/query",
     );
@@ -975,9 +978,9 @@ it("keeps report legends, numbers and desktop tables inside their space", async 
                 if (box.x < -1 || box.x + box.width > chart.getWidth() + 1) errors.push(element.id + ': clipped ' + item.style.text);
               }
             }
-            for (const badge of document.querySelectorAll('.tile .badge:not([hidden])')) {
+            for (const badge of document.querySelectorAll('.tile .mb-change:not([hidden])')) {
               const box = badge.getBoundingClientRect(), tile = badge.closest('.tile').getBoundingClientRect();
-              if (box.right > tile.right || box.left < tile.left) errors.push('clipped pill: ' + badge.textContent);
+              if (box.right > tile.right || box.left < tile.left) errors.push('clipped change: ' + badge.textContent);
             }
             for (const button of document.querySelectorAll('main[data-anfra-label="Merchandising"] [data-export]')) {
               const range = document.createRange();

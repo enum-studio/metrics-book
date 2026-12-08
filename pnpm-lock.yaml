@@ -239,6 +239,9 @@ importers:
       '@metrics-book/charts':
         specifier: workspace:*
         version: link:../../packages/charts
+      '@metrics-book/kit':
+        specifier: workspace:*
+        version: link:../../packages/kit
       '@tanstack/react-query':
         specifier: 5.104.5
         version: 5.104.5(@types/react@19.3.0)(react@19.3.1)
