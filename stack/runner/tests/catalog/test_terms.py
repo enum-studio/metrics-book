@@ -7,7 +7,6 @@ EXAMPLE = Path(__file__).resolve().parents[4] / "examples/ecommerce"
 
 def test_term_files_link_to_metrics_and_dimensions() -> None:
     graph = read_terms(EXAMPLE)
-    assert len([n for n in graph.nodes.values() if n.kind == "term"]) == 5
     node = graph.nodes["term:cohort"]
     assert node.label == "Cohort"
     assert node.attrs["aliases"] == ["Customer cohort", "Acquisition cohort"]

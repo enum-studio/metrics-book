@@ -12,7 +12,6 @@ from metrics_book.model_domains_catalog import (
     COMPILE_SECONDS,
     MANIFEST,
     CompileError,
-    ExposedError,
     main,
     model_domains_catalog,
 )
@@ -75,24 +74,6 @@ def test_the_map_names_each_declared_domain_and_every_nodes_restricted_ones(
     }
 
 
-def test_a_dataset_exposing_another_domains_restricted_model_stops_the_build(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    project = _project(tmp_path, "sales", "fct_cost")
-
-    with pytest.raises(ExposedError) as raised:
-        model_domains_catalog(project)
-    assert [each.value for each in raised.value.problems] == ["m"]
-
-    output = tmp_path / "out"
-    output.mkdir()
-    assert main([str(project), "--output", str(output)]) == 1
-    assert "domains.restricted_exposed: dataset d:models: dataset d exposes m" in (
-        capsys.readouterr().err
-    )
-    assert not (output / "model_domains.json").exists()
-
-
 def test_a_dataset_in_the_restricted_domain_builds(tmp_path: Path) -> None:
     project = _project(tmp_path, "people", "fct_cost")
     output = tmp_path / "out"
@@ -152,74 +133,3 @@ def test_the_example_compiles_with_no_warehouse_and_reads_budget_records(
         node for node in nodes if node["name"] == "stg_planning_base__records_budget"
     ]
     assert '"raw_records"."budget"' in records["compiled_code"]
-
-
-# A reader rule from before access by domain: it reads tags, not `restricted`.
-OLD_READERS = """apiVersion: api.cerbos.dev/v1
-derivedRoles:
-  name: dataset_readers
-  definitions:
-    - name: open_reader
-      parentRoles: [viewer]
-      condition:
-        match:
-          expr: size(R.attr.tags) > 0
-"""
-
-
-def test_policies_that_cannot_enforce_a_restricted_domain_stop_the_build(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """mb check was skipped or never ran: the build refuses the old policies."""
-    project = _project(tmp_path, "people", "fct_cost")
-    readers = project / "access/policies/dataset_readers.yaml"
-    shipped = readers.read_text()
-    readers.write_text(OLD_READERS)
-    output = tmp_path / "out"
-    output.mkdir()
-
-    assert main([str(project), "--output", str(output)]) == 1
-    assert "domains.policies_outdated: access/policies:" in capsys.readouterr().err
-    assert not (output / "model_domains.json").exists()
-    # The suggestion, mb access policies sync, writes the shipped copy back.
-    readers.write_text(shipped)
-    assert main([str(project), "--output", str(output)]) == 0
-
-
-@pytest.mark.parametrize("where", ["dataset", "field"])
-def test_a_retired_sensitivity_tag_stops_the_build(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
-) -> None:
-    """mb check was skipped: current policies ignore the tag, so the build
-    refuses it rather than open the dataset silently."""
-    project = _project(tmp_path, "sales", "fct_orders")
-    if where == "dataset":
-        path = project / "semantic/d.dataset.aml"
-        path.write_text("@tag('sensitivity:restricted')\n" + path.read_text())
-    else:
-        path = project / "semantic/m.model.aml"
-        path.write_text(
-            path.read_text().replace(
-                "}\n",
-                "  @tag('sensitivity:restricted')\n  dimension x {\n"
-                "    type: 'text'\n    definition: @sql {{ #SOURCE.x }};;\n  }\n}\n",
-            )
-        )
-    output = tmp_path / "out"
-    output.mkdir()
-
-    assert main([str(project), "--output", str(output)]) == 1
-    assert "access.sensitivity_tag_retired:" in capsys.readouterr().err
-    with pytest.raises(ExposedError) as raised:
-        model_domains_catalog(project)
-    [problem] = raised.value.problems
-    assert problem.suggestion.startswith("Remove @tag('sensitivity:restricted').")
-    # The suggestion as written: remove the tag and restrict the dataset's domain.
-    path.write_text(path.read_text().replace("@tag('sensitivity:restricted')", ""))
-    domains = project / "access/domains.yml"
-    domains.write_text(
-        domains.read_text().replace(
-            "sales@example.com\n", "sales@example.com\n    restricted: true\n"
-        )
-    )
-    assert main([str(project), "--output", str(output)]) == 0

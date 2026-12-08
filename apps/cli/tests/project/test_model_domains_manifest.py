@@ -303,15 +303,6 @@ def test_execute_source_is_missing_from_depends_on_but_not_from_compiled_sql(
 
 
 @pytest.mark.parametrize("model", sorted(LEAKS))
-def test_a_relation_built_in_jinja_carries_its_restriction(
-    leaky: tuple[Path, dict[str, Any]], model: str
-) -> None:
-    nodes = restricted_by_node(leaky[1], {"people"})
-
-    assert nodes[f"dbt_model:{model}"] == ["people"]
-
-
-@pytest.mark.parametrize("model", sorted(LEAKS))
 def test_a_sales_dataset_exposing_a_jinja_read_is_refused_by_check_and_build(
     tmp_path: Path, leaky: tuple[Path, dict[str, Any]], model: str
 ) -> None:
@@ -370,33 +361,6 @@ def _fragment(root: Path, sql: str) -> Path:
         )
     )
     return path
-
-
-@pytest.mark.parametrize(
-    "relation", ["marts.pay_lines", '"MARTS"."FCT_COST"', "hr.salaries"]
-)
-def test_an_aml_sql_fragment_reading_a_restricted_relation_is_refused(
-    project: tuple[Path, dict[str, Any]], relation: str
-) -> None:
-    root, manifest = project
-    sql = f"(select max(amount) from {relation} where id = {{{{ #SOURCE.id }}}})"
-    path = _fragment(root, sql)
-
-    [found] = check_root(root, manifest)
-
-    assert found["code"] == codes.DOMAINS_RESTRICTED_EXPOSED
-    assert found["field"] == "semantic/orders.model.aml:model orders:@sql"
-    assert "people" in str(found["rule"])
-    (root / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-    (root / MANIFEST).write_text(json.dumps(manifest))
-    with pytest.raises(ExposedError) as raised:
-        model_domains_catalog(root)
-    assert [each.code for each in raised.value.problems] == [
-        codes.DOMAINS_RESTRICTED_EXPOSED
-    ]
-    # The suggestion: remove the relation from the fragment.
-    path.write_text(path.read_text().replace(sql, "{{ #SOURCE.id }}"))
-    assert check_root(root, manifest) == []
 
 
 def test_an_aml_sql_fragment_reading_no_node_is_refused(

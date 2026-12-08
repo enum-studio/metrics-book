@@ -1,5 +1,30 @@
 # Test cuts
 
+## Tests that guarded nothing a kept test does not (8 December 2026)
+
+Read one by one against the lean-tests criteria. Each cut is a copy of a
+kept test, a pin on a number or a list that changes with ordinary work, or a
+check that something removed long ago stays removed. Collection drops from
+586 to 563 cases in the 14 files touched. No `*_security_test` is cut; one
+is made stronger.
+
+| Test or assert | Action | Kind | Still guarded by |
+|---|---|---|---|
+| `test_model_domains_catalog.py`: the restricted-dataset, old-readers policy and retired-tag tests (4 cases) | Deleted | Copy | `model_domains_build_security_test.py`, which holds the same cases; its retired-tag test now also asserts the suggestion the copy checked |
+| `test_model_domains_manifest.py`: the Jinja relation and AML fragment tests (7 cases) | Deleted | Copy | `domain_exposure_security_test.py`, same leaks and parametrization, more asserts |
+| `test_release_workflow.py::test_dry_run_keeps_shared_resource_names` (2 cases) | Deleted | Tied to the implementation | Nothing needed: a rename costs one cold build cache, and the script's cleanup docstring names the kept volume |
+| `brand/test_look.py::test_the_new_palette_roles_are_in_every_core_palette_in_both_modes` | Deleted | Copy | `palettes/test_palette_rules.py::test_the_core_palettes_pass_every_rule` and `palettes/test_palette_resolve.py::test_every_role_is_set_in_both_modes_in_lower_case` |
+| `semantic_rules/test_semantic_check.py::test_rule_sets_share_one_keyword_signature` | Deleted | Tied to the implementation | Every rule-set call in the semantic check tests, which fails on a mismatched keyword |
+| `test_cli.py::test_the_real_app_has_check_and_fmt_and_every_command_takes_json` | Deleted | Copy | `remote/test_phase_6_surface.py::test_all_phase_6_leaves_publish_the_agent_contract` and `agent_first/test_refusal_codes.py` |
+| `remote/test_phase_6_surface.py`: `--lite` is not a flag | Assert dropped | The past | Nothing needed: the flag was removed |
+| `check/test_python_tool_pins.py`: the exact list of config file names | Assert dropped | Tied to the implementation | The same test's check that the sync script ships every config file |
+| `stack/e2e/test_e2e_selection.py`: removed groups and files stay removed, and `monitoring_duckdb == 389` | Asserts dropped | The past; a pinned measurement | `test_each_group_declares_the_stack_it_keeps_up` and the group inventory tests |
+| `stack/e2e/test_e2e_selection.py::test_reverse_etl_has_one_planned_group_per_stack` | Deleted | Copy of `GROUP_SECONDS` | `test_each_group_declares_the_stack_it_keeps_up` and the scheduling test |
+| `stack/e2e/test_warning_sweep_mode.py`: `len(candidates) == 10_968` | Assert dropped | Tied to the template's size | The same test's check that every candidate is selected |
+| `stack/e2e/demo_flood_test.py::test_any_5xx_on_any_control_probe_fails` (5 cases) | Deleted | Copy | `test_no_unexpected_5xx_also_reads_controls`, which trips on one 503 for every control probe |
+| `stack/runner/tests/catalog/test_terms.py`: five terms in the example | Assert dropped | Tied to the example's size | The same test's term, alias and link asserts |
+| `stack/runner/tests/warehouses/test_duckdb.py::test_retired_publication_history_lasts_until_physical_prune` | Deleted | Tied to the implementation (private calls) | `test_serving_recovery.py::test_history_keeps_stamps_until_grace_passes_and_the_folder_is_gone` |
+
 ## A full run keeps the security tests; a release runs the rest (8 December 2026)
 
 `mb check --all` without `MB_TEST_ROTATION=all` no longer runs everything.
