@@ -106,24 +106,22 @@ export function MetricCardContent({
   // it. Names, synonyms and look-alikes are reference, so they sit last and
   // quieter, with who owns it and who may see it.
   return (
-    <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 md:p-6">
-      <h3 className="text-heading" title={metric.name}>
+    <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 text-body text-ink md:p-6">
+      <h3 className="mb-type-title tracking-tight text-ink" title={metric.name}>
         {metric.label ?? sentence(metric.name)}
       </h3>
       {summary !== null && (
         <div
           data-card-summary
-          className="mt-2 max-w-(--measure) text-body text-ink"
+          className="mt-2 max-w-(--measure) text-ink-secondary"
         >
           {markdown(summary)}
         </div>
       )}
       {why !== null && (
         <section data-card-why className="mt-5 max-w-(--measure) break-words">
-          <h4 className="mb-1 text-meta font-semibold text-ink">
-            Why it matters
-          </h4>
-          <div className="text-body">{markdown(why)}</div>
+          <h4 className="mb-type-heading mb-2 text-ink">Why it matters</h4>
+          {markdown(why)}
         </section>
       )}
       {(formula !== null || caveats !== null) && (
@@ -131,9 +129,7 @@ export function MetricCardContent({
           data-card-group="counted"
           className="mt-6 border-t border-border pt-5 min-w-0 break-words"
         >
-          <h4 className="mb-3 look-label text-label text-ink-muted">
-            How it is counted
-          </h4>
+          <h4 className="mb-type-heading mb-3 text-ink">How it is counted</h4>
           {formula !== null &&
             (expression === null ? (
               markdown(formula)
@@ -143,9 +139,9 @@ export function MetricCardContent({
           {caveats !== null && (
             <section
               data-card-caveats
-              className="mt-4 rounded-control border border-border bg-warning-soft p-3 text-warning"
+              className="mt-4 rounded-card border border-border bg-sunken p-4"
             >
-              <h5 className="mb-1 font-semibold">Caveats</h5>
+              <h5 className="section-title mb-1">Caveats</h5>
               {markdown(caveats)}
             </section>
           )}
@@ -156,13 +152,11 @@ export function MetricCardContent({
           data-card-group="using"
           className="mt-6 border-t border-border pt-5"
         >
-          <h4 className="mb-3 look-label text-label text-ink-muted">
-            Using it
-          </h4>
+          <h4 className="mb-type-heading mb-3 text-ink">Using it</h4>
           <div className="grid min-w-0 grid-cols-1 gap-5 @2xl:grid-cols-2">
             {using.map(([label, text]) => (
               <section key={label} className="min-w-0 break-words">
-                <h5 className="mb-1 text-meta text-ink-secondary">{label}</h5>
+                <h5 className="section-title mb-1">{label}</h5>
                 {markdown(text)}
               </section>
             ))}
@@ -171,9 +165,7 @@ export function MetricCardContent({
       )}
       {moves.length > 0 && (
         <section data-moves-with className="mt-6 border-t border-border pt-5">
-          <h4 className="mb-2 look-label text-label text-ink-muted">
-            Moves with it
-          </h4>
+          <h4 className="mb-type-heading mb-3 text-ink">Moves with it</h4>
           <ul className="divide-y divide-border">
             {(all ? moves : moves.slice(0, show)).map((move) => (
               <li
@@ -212,11 +204,13 @@ export function MetricCardContent({
       {reference.length > 0 && (
         <dl
           data-card-reference
-          className="mt-6 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 rounded-control bg-sunken p-4 text-ink-secondary @xl:grid-cols-[9rem_minmax(0,1fr)] @xl:gap-y-3"
+          className="mt-6 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 rounded-card bg-sunken p-4 text-ink-secondary @xl:grid-cols-[9rem_minmax(0,1fr)] @xl:gap-y-3"
         >
           {reference.map(([label, text]) => (
             <Fragment key={label}>
-              <dt className="text-meta text-ink-muted">{label}</dt>
+              <dt className="text-ui font-semibold text-ink-secondary">
+                {label}
+              </dt>
               <dd className="mb-2 min-w-0 break-words @xl:mb-0">
                 {label === "Read it by" ? (
                   <ReadItBy text={text} />
