@@ -29,8 +29,13 @@ MARKER = re.compile(
 )
 # The sha256 of the lines between the markers of each kit block an earlier core
 # wrote, so a report from before an upgrade holds a stale block, which mb fmt
-# replaces, and not CSS of its own. None yet: 0.1.0 is the first kit.
-EARLIER: frozenset[str] = frozenset()
+# replaces, and not CSS of its own.
+EARLIER: frozenset[str] = frozenset(
+    {
+        # 0.1.0
+        "e984056b1475aabc1831b59b6e9263ff79e9798d0642923c1ccd5e611d192418",
+    }
+)
 # Copies of packages/kit, kept equal to it by apps/cli/scripts/sync_assets.py.
 KIT = ASSETS / "kit"
 
