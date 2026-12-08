@@ -70,6 +70,8 @@ def prepare(root: Path) -> None:
     config = root / "stack.yml"
     # PyYAML's safe loader would read the `checks: off` key as the boolean false.
     document = yaml.load(config.read_text(), Loader=ProjectLoader)
+    # The sample group's prepare, full_template_previews_security_test's, turns
+    # them on again for one report, whose preview proof reads this chain.
     document.setdefault("reports", {})["previews"] = False
     config.write_text(yaml.safe_dump(document))
 

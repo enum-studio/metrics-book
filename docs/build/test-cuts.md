@@ -107,7 +107,7 @@ Kept exceptions decided from the dispatch rules:
 The remaining callers in this dispatch are kept exceptions listed above.
 
 Martin, 23 November 2026: every Medium and Low importance test area gets 3x faster by measuring less. High importance stays exactly as it is.
-High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb and its five dataset parts (main_semantic_oracles_profit, _marketing, _customers, _inventory and _copies, cut on 6 December 2026), main_policy_duckdb and main_conventions_duckdb (main, split in four on 3 December 2026, and its semantic part in two on 4 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync and reverse_etl_replay on both warehouses (reverse_etl_sync_duckdb split in two on 3 December, reverse_etl_sync_postgres on 4 December 2026), test_upgrade_from_wheel and template_removal, and the scanners.
+High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb and its five dataset parts (main_semantic_oracles_profit, _marketing, _customers, _inventory and _copies, cut on 6 December 2026), main_conventions_duckdb (main, split in four on 3 December 2026, its semantic part in two on 4 December, and its policy part folded back into main_duckdb on 8 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync and reverse_etl_replay on both warehouses (reverse_etl_sync_duckdb split in two on 3 December, reverse_etl_sync_postgres on 4 December 2026), test_upgrade_from_wheel and template_removal, and the scanners.
 The baseline is the Mac night run of 710186e9.
 
 Each row names the file, its seconds before and after, what it no longer measures, and which test still covers that.
@@ -642,6 +642,29 @@ scale 1 and every High group retain their existing setup, data and assertions.
 No timings were collected on the shared machine. The heavy track must verify
 the estimates with `mb check --only "e2e <group>" --json`.
 
+## Fewer stacks for the full run's security groups (8 December 2026)
+
+Step 4 of `docs/build/full-run-plan.md`. Two e2e groups each started a stack
+and ran a chain for a few minutes of security proofs. Their cases now read
+another group's chain. Every assertion is unchanged.
+
+| Group | Before | After | No longer measured | Still proved by |
+|---|---|---|---|---|
+| `main_policy_duckdb` | its own DuckDB stack and 0.1 chain, 802 to 846 CPU-seconds (VM, 7 and 8 December) | `preview_store_security_test` and `policy_tags_security_test` run in `main_duckdb`, after main's readers | Nothing: the same project copy, prepare, monitoring and 0.1 chain | The same cases, on main's chain |
+| `previews_postgres` | its own Postgres stack and 0.1 chain rendering flash.html, 981 CPU-seconds | `test_one_postgres_report_preview` runs last in `sample_postgres`, whose chain now renders flash.html and no page | The flash render at scale 0.1: it renders at the sample's 0.01 outside release runs. Who may read the definition, the audit of each read and the PNG rows do not depend on the data's size | The same `assert_previews` and named store observation on Postgres; DuckDB's 16 report renders in `main_duckdb`, and both warehouses' page renders at scale 1 in the volume proof |
+
+`sample_postgres` loses the pages, blocks, goals and shell of its copy and
+every report but flash.html. None of its modules read them
+(`test_end_to_end`, `test_semantic_filters` and `policy_tags_security_test`
+query datasets, the catalog and access). Its chain renders 2 reports more
+than before, when previews were off.
+
+The e2e harness now waits for a run inside the jobs container, on one
+read-only connection, instead of a compose ps, a docker inspect and a compose
+exec of Python from the host every 0.5 s. It measures nothing less: the same
+query decides when a run ended, and a jobs restart still ends the wait with
+the log.
+
 ## Setup outside the shared layer
 
 | File | Kind | Reason |
@@ -715,7 +738,7 @@ the estimates with `mb check --only "e2e <group>" --json`.
 | `stack/e2e/reverse_etl_support.py::fixture_image` | setup.image_build | Shared image setup (phase 5, partial): Its context holds a certificate and key made fresh each run on that run's `mb build --core` image, so its key never repeats; a shared entry would only outlive the run |
 | `stack/e2e/test_e2e_selection.py::test_dead_e2e_run_sweep_removes_only_exact_recorded_objects` | setup.service | Uses the Cerbos image only as a pinned image to prove exact image and container cleanup ownership. |
 | `stack/e2e/test_e2e_selection.py::test_image_tag_kept_while_a_container_uses_it_then_swept` | setup.image_build | Shared image setup (phase 5, partial): Proves a unique tag's deletion after container removal; testkit's shared lease would prevent that deletion |
-| `stack/e2e/test_e2e_selection.py::test_postgres_preview_keeps_one_report` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
+| `stack/e2e/test_e2e_selection.py::test_postgres_sample_previews_one_report_and_no_page` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e/test_end_to_end.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e_real/conftest.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/monitoring/tests/monitoring_compose_security_test.py::native_monitoring_checks` | setup.service | Brings up the product's monitoring compose file; its services as configured are the subject |
