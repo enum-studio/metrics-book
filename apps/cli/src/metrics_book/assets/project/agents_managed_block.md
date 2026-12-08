@@ -298,6 +298,20 @@ For models:
   `transform/macros/generate_schema_name.sql`. Its materialization is set in
   the layer's yml, as `.metrics_book/standards/sql.md` (Layers) shows: an
   `anchors:` block at the top and `config: *layer` on each model.
+- Each folder that holds a model, at any depth, describes itself in a
+  `README.md` in the folder: a `# <folder>` heading, then one paragraph,
+  under 300 characters, on what the folder holds and what reads it. dbt has
+  no folder description, and folder `+meta` is copied onto each model. The
+  models screen shows that paragraph on the folder's card and the whole
+  README, as Markdown without HTML or images, at the top of the folder's
+  page. `mb check` warns about a model folder without one
+  (`model_folder.no_readme`) and one it cannot use: a link, not UTF-8 or
+  over 32 KiB, or in a folder whose name holds a character other than
+  letters, digits, `_`, `-` and `.` (`model_folder.readme_unusable`).
+  A folder's README is readable by anyone who sees a model at or below it,
+  including an anonymous demo visitor where model paths are shown: it holds
+  no secret, not even in an HTML comment, which the screen hides but the API
+  serves, and does not describe folders some readers may not see.
 - A project with syncs must keep the shipped schema macro unchanged and use
   its shipped macro path, without schema naming overrides.
 - A template's dbt files are copied into the same folders, below

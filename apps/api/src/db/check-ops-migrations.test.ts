@@ -229,6 +229,7 @@ it("orders compact access after the unchanged public demo flood migration", () =
     { idx: 111, tag: "0111_access_person_prefilter" },
     { idx: 112, tag: "0112_catalog_sync_latest_idx" },
     { idx: 113, tag: "0113_password_sign_in" },
+    { idx: 114, tag: "0114_catalog_model_folders" },
   ]);
   expect(journal.entries.at(-1)?.when).toBeGreaterThan(
     journal.entries.at(-2)?.when ?? 0,

@@ -85,6 +85,7 @@ TABLES = frozenset(
         "catalog_dbt_test",
         "catalog_edge",
         "catalog_label",
+        "catalog_model_folder",
         "catalog_model_sql",
         "catalog_model_test_scope",
         "catalog_node",

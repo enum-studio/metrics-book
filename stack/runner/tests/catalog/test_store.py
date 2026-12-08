@@ -17,6 +17,7 @@ from runner_support import GIT_SHA, quoted_scope
 from testkit.postgres import Database
 
 from metrics_book.project.labels import Label
+from metrics_book.project.model_folders import FolderReadme
 from metrics_book.secrets import redact
 from metrics_book_runner import records
 from metrics_book_runner.catalog import store
@@ -46,7 +47,7 @@ def connection(database: Database) -> Iterator[psycopg.Connection[Any]]:
         owner.execute(
             "truncate catalog_demo_profile_binding,catalog_model_preview,"
             "catalog_model_sql,catalog_node,catalog_edge,catalog_dbt_test,"
-            "catalog_model_test_scope,catalog_label"
+            "catalog_model_test_scope,catalog_label,catalog_model_folder"
         )
     with psycopg.connect(database.url("jobs_rw"), autocommit=True) as writer:
         yield writer
@@ -954,6 +955,79 @@ def test_a_sync_replaces_the_declared_labels(
     ]
     labelled(shopify, hash="b" * 64)
     assert reader.execute("select name from catalog_label").fetchall() == [("shopify",)]
+
+
+def test_a_sync_replaces_the_model_folder_readmes(
+    connection: psycopg.Connection[Any],
+    reader: psycopg.Connection[Any],
+    run_id: str,
+) -> None:
+    def described(readmes: dict[str, FolderReadme], hash: str) -> None:
+        replace_graph(
+            connection,
+            graph_of("net"),
+            run_id=run_id,
+            git_sha=GIT_SHA,
+            input_hash=hash,
+            embeddings={},
+            unresolved_columns={},
+            warnings={},
+            redact=lambda text: text,
+            folder_readmes=readmes,
+        )
+
+    staging = FolderReadme("# staging\n\nOne model per table.", "One model per table.")
+    marts = FolderReadme("# marts", None)
+    described({"models/staging": staging, "models/marts": marts}, "a" * 64)
+    assert reader.execute(
+        "select path, readme, summary from catalog_model_folder order by path"
+    ).fetchall() == [
+        ("models/marts", "# marts", None),
+        ("models/staging", "# staging\n\nOne model per table.", "One model per table."),
+    ]
+    described({"models/staging": staging}, "b" * 64)
+    assert reader.execute("select path from catalog_model_folder").fetchall() == [
+        ("models/staging",)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "readme"),
+    [
+        ("/models", FolderReadme("text", None)),
+        ("models/../secrets", FolderReadme("text", None)),
+        ("models/staging", FolderReadme("", None)),
+        ("models/staging", FolderReadme("a" * 32769, None)),
+        ("models/staging", FolderReadme("text", "")),
+        ("models/staging", FolderReadme("text", "a" * 301)),
+    ],
+)
+def test_the_database_refuses_a_malformed_folder_readme_and_keeps_the_old_graph(
+    connection: psycopg.Connection[Any],
+    reader: psycopg.Connection[Any],
+    run_id: str,
+    path: str,
+    readme: FolderReadme,
+) -> None:
+    sync(connection, graph_of("net"), run_id)
+    with pytest.raises(StoreError, match="catalog_model_folder"):
+        replace_graph(
+            connection,
+            graph_of("gross"),
+            run_id=run_id,
+            git_sha=GIT_SHA,
+            input_hash="b" * 64,
+            embeddings={},
+            unresolved_columns={},
+            warnings={},
+            redact=lambda text: text,
+            folder_readmes={path: readme},
+        )
+    assert snapshot(reader)[0] == [
+        "dbt_model:fct_orders",
+        "metric:sales.net",
+        "model:orders",
+    ]
 
 
 @pytest.mark.parametrize(

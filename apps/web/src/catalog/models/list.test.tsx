@@ -30,6 +30,7 @@ function child(path: string, fields: Partial<ChildFolder> = {}): ChildFolder {
     folder_count: 0,
     layer: null,
     package: false,
+    description: null,
     ...health,
     ...fields,
   };
@@ -80,6 +81,7 @@ function answer(
 ): FolderAnswer {
   return {
     path,
+    readme: null,
     model_count: 6,
     folder_count: folders.length,
     ...health,
@@ -137,7 +139,10 @@ const INDEX = answer("", ROOT.folders, [], {
       not_built_count: 1,
       undocumented_count: 1,
     }),
-    child("models/staging/shop", { failing_count: 1 }),
+    child("models/staging/shop", {
+      failing_count: 1,
+      description: "One model per table the shop's system records.",
+    }),
     child("models/marts", { layer: "mart", undocumented_count: 1 }),
     child("models/utilities", { model_count: 1 }),
   ],
@@ -198,6 +203,81 @@ it("opens on the project's counts and its folders by layer", async () => {
   expect(
     main()?.querySelector("a.md-card[href*='marts']")?.textContent,
   ).toContain("Tests pass");
+});
+
+it("shows a folder's README summary on its card, and nothing for a folder without one", async () => {
+  await openAt("/catalog/models", seed);
+  const shop = main()?.querySelector("section[aria-label=Staging] a.md-card");
+  const lines = [...(shop?.children ?? [])].map((each) => each.textContent);
+  // Under the "N models" line, before the health pills.
+  expect(lines.slice(1, 3)).toEqual([
+    "2 models",
+    "One model per table the shop's system records.",
+  ]);
+  const marts = main()?.querySelector("a.md-card[href*='marts']");
+  expect(marts?.querySelector(".md-card-description")).toBeNull();
+});
+
+it("shows a folder's whole README as Markdown at the top of its page, without raw HTML", async () => {
+  await openAt("/catalog/models?path=models/staging", (client) => {
+    seed(client);
+    client.setQueryData(folderModelsQuery("models/staging").queryKey, {
+      pages: [
+        {
+          ...STAGING,
+          readme:
+            "# staging\n\nOne folder per **source**, see [dbt](https://docs.getdbt.com).\n\n" +
+            "- `stg_orders`: orders\n\n<script>alert(1)</script><b>bold</b>\n\n![x](https://example.com/x.png)\n\n" +
+            "Next: [the marts](../marts/).",
+        },
+      ],
+      pageParams: [0],
+    });
+  });
+  const readme = main()?.querySelector(
+    "section[aria-label='About this folder']",
+  );
+  expect(readme).not.toBeNull();
+  // The page's own heading names the folder; the README's first heading is left out.
+  expect(readme?.querySelector("h1")).toBeNull();
+  expect(readme?.querySelector("strong")?.textContent).toBe("source");
+  expect(readme?.querySelector("li code")?.textContent).toBe("stg_orders");
+  expect(readme?.querySelector("a")?.getAttribute("href")).toBe(
+    "https://docs.getdbt.com/",
+  );
+  expect(readme?.querySelector("script, b, img")).toBeNull();
+  expect(readme?.textContent).not.toContain("alert");
+  // A relative link points into the repository, so it reads as plain text.
+  expect(readme?.textContent).toContain("Next: the marts.");
+  expect(readme?.querySelectorAll("a")).toHaveLength(1);
+  // It sits above the chips and the folder's models.
+  const chips = main()?.querySelector(".md-chips");
+  expect(
+    readme &&
+      chips &&
+      readme.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it("shows a folder's README on a filtered page too, from one request for its first page", async () => {
+  const { client } = await openAt(
+    "/catalog/models?path=models/staging&only=failing",
+    (client) => {
+      seed(client);
+      client.setQueryData(folderModelsQuery("models/staging").queryKey, {
+        pages: [{ ...STAGING, readme: "# staging\n\nOne model per table." }],
+        pageParams: [0],
+      });
+    },
+  );
+  expect(
+    main()?.querySelector("section[aria-label='About this folder']")
+      ?.textContent,
+  ).toBe("One model per table.");
+  expect(folderRequests(client)).toEqual([
+    folderIndexQuery.queryKey,
+    folderModelsQuery("models/staging").queryKey,
+  ]);
 });
 
 it("opens a folder with the index and one request for its own models", async () => {

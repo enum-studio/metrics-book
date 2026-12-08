@@ -88,6 +88,7 @@ import {
 } from "./catalog-models-sql.js";
 import {
   type ModelFilter,
+  type FolderReadme,
   type ModelFolderAnswer,
   type ModelListAnswer,
   type ModelsRow,
@@ -956,6 +957,28 @@ function catalogService(
       summary: firstSentence,
       metrics,
     });
+  }
+
+  /**
+   * Each model folder's summary the catalog job stored, by path, and the
+   * whole README of `own` alone: a card shows only the summary, and only the
+   * asked folder's first page shows its README.
+   */
+  async function modelFolderReadmes(db: Queryable, own: string | null) {
+    const { rows } = await db.query<{
+      path: string;
+      readme: string | null;
+      summary: string | null;
+    }>(
+      "select path, case when path = $1 then readme end as readme, summary from catalog_model_folder",
+      [own],
+    );
+    return new Map<string, FolderReadme>(
+      rows.map((row) => [
+        row.path,
+        { readme: row.readme, summary: row.summary },
+      ]),
+    );
   }
 
   const service: CatalogService = {
@@ -2080,12 +2103,21 @@ function catalogService(
         (allowed) =>
           snapshot(async (db) => {
             const placed = await placedModels(db, principal, allowed);
+            // modelFolder keeps a folder's README only where it shows the folder.
+            const readmes =
+              placed.models.length === 0
+                ? new Map<string, FolderReadme>()
+                : await modelFolderReadmes(
+                    db,
+                    input.offset === 0 ? input.path : null,
+                  );
             const answer = modelFolder(
               placed.models,
               {
                 ...input,
                 unplaced: placed.unplaced,
                 lastRunAt: placed.lastRunAt,
+                readmes,
               },
               await catalogSync(db),
             );

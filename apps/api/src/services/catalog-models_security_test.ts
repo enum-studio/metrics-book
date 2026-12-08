@@ -78,7 +78,12 @@ beforeEach(async () => {
     );
   }
 });
-afterEach(() => fixture.remove());
+afterEach(async () => {
+  await migrator.query("delete from catalog_model_folder where path like $1", [
+    `models/${fixture.prefix}%`,
+  ]);
+  await fixture.remove();
+});
 afterAll(async () => {
   await migrator.query(
     "delete from audit_event where principal_id = any($1::text[])",
@@ -204,6 +209,65 @@ it("counts and lists only models the caller sees, in folders and search alike", 
   expect((await list(admin, { q: "margin" })).models[0]?.id).toBe(
     fixture.id.martFinance,
   );
+});
+
+it("shows a folder's README only to a caller who sees a model in it", async () => {
+  await migrator.query(
+    `insert into catalog_model_folder (path, readme, summary) values
+       ($1, '# marts\n\nEvery mart.', 'Every mart.'),
+       ($2, '# sales\n\nSales rows.', 'Sales rows.'),
+       ($3, '# finance\n\nMargin by ledger.', 'Margin by ledger.'),
+       ($4, '# staging\n\nRaw orders.', 'Raw orders.')`,
+    [
+      `${root}/marts`,
+      `${root}/marts/sales`,
+      `${root}/marts/finance`,
+      `${root}/staging`,
+    ],
+  );
+  const admin = caller(["admin"]);
+  const sales = caller(["sales_viewer"]);
+
+  const adminMarts = await folder(admin, `${root}/marts`);
+  expect(adminMarts.readme).toBe("# marts\n\nEvery mart.");
+  expect(
+    adminMarts.folders.map((child) => [child.name, child.description]),
+  ).toEqual([
+    ["finance", "Margin by ledger."],
+    ["sales", "Sales rows."],
+  ]);
+  expect((await folder(admin, `${root}/staging`)).readme).toBe(
+    "# staging\n\nRaw orders.",
+  );
+  // Only the first page of a folder's models carries its README.
+  const later = await service().modelFolder(admin, {
+    path: `${root}/marts`,
+    offset: 1,
+    limit: 100,
+  });
+  expect(later.readme).toBeNull();
+
+  const salesMarts = await folder(sales, `${root}/marts`);
+  expect(salesMarts.readme).toBe("# marts\n\nEvery mart.");
+  expect(
+    salesMarts.folders.map((child) => [child.name, child.description]),
+  ).toEqual([["sales", "Sales rows."]]);
+  const salesTree = await service().modelFolder(sales, {
+    path: root,
+    offset: 0,
+    limit: 100,
+    descendants: true,
+  });
+  // The finance and staging folders hold no model the sales viewer sees.
+  for (const path of [`${root}/marts/finance`, `${root}/staging`])
+    expect((await folder(sales, path)).readme).toBeNull();
+  const text = JSON.stringify([salesMarts, salesTree]);
+  for (const hidden of ["Margin by ledger", "Raw orders"])
+    expect(text).not.toContain(hidden);
+
+  // A caller who may not see model files gets no README at all.
+  const service_account = { ...admin, kind: "service_account" as const };
+  expect((await folder(service_account, `${root}/marts`)).readme).toBeNull();
 });
 
 it("places no model for a caller who may not see model files", async () => {
