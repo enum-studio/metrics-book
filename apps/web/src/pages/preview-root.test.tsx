@@ -2,7 +2,7 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
@@ -19,6 +19,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 let root: Root | undefined;
 afterEach(() => {
   act(() => root?.unmount());
+  vi.unstubAllGlobals();
 });
 
 it("provides the resolved page definition to blocks outside a page route", async () => {
@@ -138,3 +139,52 @@ it.each(["person", "service_account"] as const)(
     ).toBe("/catalog/metrics/shop/net_sales");
   },
 );
+
+it("numbers a page's section titles once it reads a brand that was not cached", async () => {
+  const brand = {
+    name: "Acme",
+    paths: {},
+    ...DEFAULT_NUMBER_BRAND,
+    ...DEFAULT_LOOK,
+    components: {
+      ...DEFAULT_LOOK.components,
+      section_titles: {
+        ...DEFAULT_LOOK.components.section_titles,
+        numbered: true,
+      },
+    },
+  };
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", (url: string) => {
+    asked.push(url);
+    return Promise.resolve(Response.json(brand));
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const preview = previewRoot(client, () => (
+    <PageContent
+      page={{ ...PAGE, sections: [{ title: "First", blocks: [] }] }}
+      blocks={{}}
+      filters={pageFilters(
+        [],
+        {},
+        { today: "2026-11-24", weekStarts: "monday" },
+      )}
+      theme="light"
+    />
+  ));
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(preview.element);
+    await preview.router.load();
+  });
+  await vi.waitFor(() => {
+    expect(
+      document
+        .querySelector("h2.mb-section-title")
+        ?.getAttribute("data-numbered"),
+    ).toBe("true");
+  });
+  expect(asked).toEqual(["/brand/brand.json"]);
+});

@@ -6,7 +6,14 @@ import {
 import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useContext, useId, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   hoveredIndex,
   useHoveredPoint,
@@ -123,12 +130,8 @@ export function compactValue(
 /** The number settings, and the look when the brand is known: how a change line reads. */
 type TileBrand = NumberBrand & Partial<Pick<Brand, "components">>;
 
-const VERDICT_CLASS = {
-  better: "text-better",
-  worse: "text-worse",
-  flat: "text-ink-secondary",
-  none: "text-ink-secondary",
-} as const;
+/** The tiles sit in a dashboard's grid, where the look's pill change is drawn. */
+export const DashboardTiles = createContext(false);
 
 function Tile({
   metric,
@@ -177,6 +180,7 @@ function TileView({
   brand: TileBrand;
 }) {
   const key = morphKey(metric.dataset, metric.metric);
+  const dashboard = useContext(DashboardTiles);
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
@@ -193,13 +197,13 @@ function TileView({
   }, [key, loaded]);
   if (error !== null)
     return (
-      <div data-kpi-tile>
+      <div data-kpi-tile className="mb-kpi">
         <BlockFailure error={error} />
       </div>
     );
   if (data === undefined)
     return (
-      <div data-kpi-tile>
+      <div data-kpi-tile className="mb-kpi">
         <Loading what="the metric" />
       </div>
     );
@@ -227,6 +231,9 @@ function TileView({
       ? delta / Math.abs(comparison)
       : null;
   const result = delta === null ? null : verdict(delta, direction);
+  // The kit colours a change by its outcome; flat or no direction stays secondary.
+  const outcome =
+    result === "better" || result === "worse" ? result : undefined;
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   const hint =
@@ -246,7 +253,7 @@ function TileView({
       data-kpi-tile
       data-hero={data.hero === true ? "" : undefined}
       data-at={atPoint === undefined ? undefined : ""}
-      className="relative flex min-w-0 flex-col gap-1"
+      className="mb-kpi relative"
     >
       <Link
         ref={link}
@@ -268,18 +275,14 @@ function TileView({
           startMorph(key, event.currentTarget);
         }}
       >
-        <p
-          data-kpi-label
-          data-morph="name"
-          className="text-meta text-ink-secondary"
-        >
+        <p data-kpi-label data-morph="name" className="mb-kpi-label">
           {label}
         </p>
         <p
           data-kpi-value
           data-kpi-missing={value === null ? "" : undefined}
           title={compact === null ? undefined : full}
-          className="text-title look-numbers tabular-nums"
+          className="mb-kpi-value"
         >
           {compact === null ? (
             full
@@ -299,18 +302,19 @@ function TileView({
             data-kpi-change
             data-kpi-inline
             data-verdict={result ?? "none"}
-            className="text-meta tabular-nums"
+            data-outcome={outcome}
+            className="mb-change"
           >
-            <span className={VERDICT_CLASS[result ?? "none"]}>
+            <span>
               {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
               {percent !== null
                 ? changeText(percent, brand)
                 : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatValue(Math.abs(delta), format, brand)}`}
-            </span>
+            </span>{" "}
             <span data-kpi-against className="text-ink-muted">
               {filters.compare === "prior_year"
-                ? " vs last year"
-                : " vs prior period"}
+                ? "vs last year"
+                : "vs prior period"}
             </span>
             {result !== null && result !== "flat" && (
               <span data-kpi-verdict>{` ${result}`}</span>
@@ -320,12 +324,21 @@ function TileView({
           <p
             data-kpi-change
             data-verdict={result ?? "none"}
-            className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
+            data-outcome={outcome}
+            className={dashboard ? "mb-change pill" : "mb-change"}
           >
-            {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatValue(Math.abs(delta), format, brand)}
-            {percent !== null &&
-              ` (${formatValue(Math.abs(percent), "0.0%", brand)})`}
+            {/* Two parts, each kept on one line: a narrow tile wraps
+                between them, never inside one. */}
+            <span>
+              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {formatValue(Math.abs(delta), format, brand)}
+            </span>
+            {percent !== null && (
+              <>
+                {" "}
+                <span>{`(${formatValue(Math.abs(percent), "0.0%", brand)})`}</span>
+              </>
+            )}
             {result !== null && result !== "flat" && (
               <span data-kpi-verdict>{` ${result}`}</span>
             )}
@@ -435,7 +448,7 @@ export default function KpiTiles(props: BlockProps) {
     return <BlockFailure error={viewerFailure} />;
   if (brand === undefined) return <Loading what="the tiles" />;
   return (
-    <div className="kpi-tiles grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
+    <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
       {read !== undefined ? (
         // The page read merges what one query can answer: each tile reads its own parts.
         metrics.map((metric, index) => (

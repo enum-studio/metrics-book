@@ -169,6 +169,47 @@ it("shows a tile's value, its absolute and percent change with a verdict, and a 
   ).toBe("yes");
 });
 
+it("draws the tiles with the kit's markup, the change a pill in a dashboard's grid", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const row = block("kpi_tiles").querySelector(".mb-kpi-row");
+  expect(row?.getAttribute("data-layout")).toBe("joined");
+  const tile = row?.querySelector(":scope > .mb-kpi[data-kpi-tile]");
+  expect(tile?.querySelector("a[data-kpi-link]")).not.toBeNull();
+  expect(tile?.querySelector("[data-kpi-label]")?.className).toBe(
+    "mb-kpi-label",
+  );
+  expect(tile?.querySelector("[data-kpi-value]")?.className).toBe(
+    "mb-kpi-value",
+  );
+  const change = tile?.querySelector("[data-kpi-change]");
+  expect(change?.className).toBe("mb-change pill");
+  expect(change?.getAttribute("data-outcome")).toBe("better");
+  // Its two parts each stay on one line (tiles.css): a narrow tile wraps
+  // between them, never inside one.
+  expect(
+    [
+      ...(change?.querySelectorAll(":scope > span:not([data-kpi-verdict])") ??
+        []),
+    ].map((part) => part.textContent),
+  ).toEqual(["↑ 200", "(20.0%)"]);
+});
+
+it("draws a guide's tile change without the pill", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      kind: "guide",
+      sections: [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
+    });
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.className).toBe("mb-change");
+  expect(change?.getAttribute("data-outcome")).toBe("better");
+});
+
 it("reads an inline change as the arrow, the signed share and what it is against", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
     const brand = client.getQueryData<Brand>(brandQuery.queryKey);
@@ -188,6 +229,9 @@ it("reads an inline change as the arrow, the signed share and what it is against
   expect(change?.querySelector("[data-kpi-against]")?.className).toContain(
     "text-ink-muted",
   );
+  // The inline change is the kit's change without its pill.
+  expect(change?.className).toBe("mb-change");
+  expect(change?.getAttribute("data-outcome")).toBe("better");
 });
 
 it("marks a fall in a higher-is-better metric worse and draws no sparkline without the input", async () => {
@@ -202,6 +246,9 @@ it("marks a fall in a higher-is-better metric worse and draws no sparkline witho
   expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
     "↓ 200 (20.0%) worse",
   );
+  expect(
+    tile.querySelector("[data-kpi-change]")?.getAttribute("data-outcome"),
+  ).toBe("worse");
   expect(tile.querySelector("[data-line]")).toBeNull();
 });
 
