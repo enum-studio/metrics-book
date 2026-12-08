@@ -40,24 +40,46 @@ images (about 150 s of the controller's time at 7 December, cache warm).
 
 ## Steps, in order of expected gain
 
-Savings are minutes of a 12-CPU run, from the recorded CPU-seconds above, so
-they add up only until the schedule is CPU bound, which the first step reaches.
-
 | # | Step | Predicted | Status |
 |---|---|---|---|
-| 1 | Admit e2e groups and shards at measured CPUs, not limits (D13) | 403 to 112 min by the simulator at 8 slots | PRs 174 and the one after it |
-| 2 | Proofs that run to the 1,800 s deadline stop early or finish: `reverse_etl_replay` on both warehouses (7,000 CPU-seconds, 9% of the work, both nights) and `jobs_packages_security_test::test_documented_lock_installs_on_both_jobs_architectures` (one test held `stack_tests: other` at its deadline both nights; it builds the whole runner image for both architectures, the foreign one emulated) | about 7 min, and three deadline failures gone | open: both need a diagnosis from a run that shows where they wait |
-| 3 | Build each image, project copy and chain once per run, in `stack/testkit`: 12 DuckDB groups run the same project copy and each builds images, starts a stack and runs the chain (560 to 820 s of each group on the VM, per the notes in `e2e_selection.py`) | about 17,000 CPU-seconds, 24 min | open: a chain snapshot restored into each group's stack |
-| 4 | Medium and Low e2e groups to a third (`reverse_etl_legacy`, `sample`, `scale_1_*`, `ops*`, `monitoring`, `bootstrap_failure`, `railway`, `demo`: 11,000 CPU-seconds) | about 7,000 CPU-seconds, 10 min | open; each cut goes in `test-cuts.md` |
-| 5 | Medium and Low shards of `pytest apps/cli` and `pytest stack/runner` to a third, from their junit files | about 9,000 CPU-seconds, 13 min | open: the per-test times come from `junit_xml` in a run |
-| 6 | Group splits so no check passes 10 minutes | none of its own; it keeps each check inside its deadline once the above lands | open |
+| 1 | Admit e2e groups and shards at measured CPUs, not limits (D13) | 403 to 112 min by the simulator at 8 slots | PRs 174 and 175 |
+| 2 | A full run keeps every security test, the e2e groups that hold one and the core path on each warehouse; the rest runs on release runs (`checks/full_run.py`, `FULL_RUN_GROUPS`; every cut in `test-cuts.md`) | 112 to 59 min; CPU work 30,300 s | this PR |
+| 3 | `jobs_packages_security_test::test_documented_lock_installs_on_both_jobs_architectures` holds `stack_tests: other` at its 1,800 s deadline on the VM: it builds the whole runner image for both architectures, the foreign one emulated. It waits on that emulated core: its critical path is `deps` (`uv sync` with bytecode compilation), then the chromium stage. `--memory=512m` is a no-op for BuildKit and the two legs already ran side by side. The host's architecture now uses the shared `testkit.core_image`; the emulated core leaves out the report browser and the venv's bytecode | 59 to 56 min | PR 186; not yet run on the VM, the next release run confirms it |
+| 4 | Make the heaviest security proofs cheaper without loosening them: share setup through `stack/testkit`, smaller data where the property does not depend on size, fewer per-worker containers | each 1,000 CPU-seconds saved is about 1.4 min at 12 CPUs | PRs 185, 187, 188 and 192 take out about 3,000 to 3,300 CPU-seconds, about 4 to 4.5 min, nothing measured less but the sample chain's pages; the other 6,000 are real work the proofs check (see the table). Not yet run on the VM, the next release run records it |
+| 5 | Prune the release-only tests by reading them (the `lean-tests` method: past, nothing, implementation, copy) | release time, not the full run's | open |
 
-After steps 1 to 5 the recorded work is about 38,000 CPU-seconds: 53 minutes
-at 12 busy CPUs. The rest of the gap to 30 minutes is the per-worker Postgres
-and jobs containers the runner and CLI shards each start (step 5 shares them
-through the testkit) and the e2e chains themselves (step 3 does not touch the
-first chain of each project). Each needs a measurement from a run that records
-per-test times; none of it is in the data above.
+Step 4's candidates, CPU-seconds in the full run (host plus containers, recorded):
+
+| Check | CPU-seconds | What holds it | Step 4 |
+|---|---|---|---|
+| e2e `scale_1_postgres` | 2,275 | one case, `volume_previews_security_test`, on a scale 1 chain | kept: the High volume proof keeps scale 1 data, the monitored stack and the chain (`test-cuts.md`, phase 4); its host polling is in the next row |
+| all e2e groups | | host-side polling: `compose ps`, `docker inspect` and a fresh `compose exec python` every 0.5 s while a run waits | PR 185: one read-only connection inside the jobs container waits for the run; about 1,000 to 1,300 |
+| `pytest stack/runner: serving` | 1,821 (est.) | 504 serving and export security cases | PR 188: one relayed operator session per worker; about 50. The rest is native DuckDB work and one Postgres backend per connection, which the cases check |
+| e2e `sample_postgres` | 1,677 | the Postgres chain; 10 policy tag security cases ride on it | PR 185: now also holds the preview case below; its pages, blocks, goals and shell renders are left out (`test-cuts.md`) |
+| e2e `main_policy_duckdb` | 802 to 846 | `preview_store` and `policy_tags` security cases, about 70 s of tests on a stack of their own | PR 185: folded back into `main_duckdb`; about 700 |
+| `pytest stack/runner: syncs` | 1,571 | 715 sync security cases | PR 192: one sync-service host and policy Cerbos per worker, a case per session; about 300 |
+| `pytest stack/runner: warehouses` | 1,314 (est.) | 658 warehouse security cases | nothing found: native DuckDB and Postgres work the cases check |
+| e2e `scale_1_duckdb` | 1,299 | the same volume case on DuckDB, and the dbt memory bound | kept, as `scale_1_postgres` |
+| `vitest apps/api: routes` | 1,254 | route authorization; 84% of the API's Postgres tests are security files | nothing inside the shard: the cost is `mb` start-up, about 0.4 to 0.75 CPU-seconds a call. Lazy imports in `apps/cli` are the lever; a fork server was refused because it shares an environment between calls |
+| `pytest apps/cli: project` | 1,225 (est.) | 3,853 security cases | PR 187: the fake Infisical starts without site; about 75. Next lever: a leaner fake for `test_internal_infisical_scope_refuses_launcher_controls`, 30% of the cost |
+| e2e `previews_postgres` | 981 | one case, `full_template_previews_security_test` | PR 185: runs last on `sample_postgres` against one report; about 900 |
+
+"est." scales the shard's recorded CPU by its share of tests that are security
+tests, which is what the full run keeps.
+
+After step 3 the work is about 30,000 CPU-seconds, 42 minutes at 12 busy CPUs,
+and the simulator puts the run at 56 minutes on 8 slots. Every remaining
+second is a security proof, lint, a type check, a scanner or a unit suite, so
+30 minutes needs step 4 to take about 9,000 CPU-seconds out of those proofs.
+Martin chose that over leaving security tests out of the full run (8 December
+2026).
+
+Step 4 found about a third of the 9,000 without loosening a proof, which puts the
+work near 27,000 CPU-seconds, about 37 minutes at 12 busy CPUs. The simulator
+reads recorded wall time, so it shows the gain only after a VM run records it.
+The levers left in the table are small (`mb` start-up, a leaner fake
+Infisical); the rest of the 9,000 is the scale 1 chains and container work the
+proofs check, so 30 minutes now needs a decision on what the full run keeps.
 
 ## How to check a step
 

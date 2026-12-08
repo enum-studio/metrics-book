@@ -5,11 +5,12 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from e2e_support import E2eStack, JobRun, running_stack
+import yaml
+from e2e_support import E2eStack, JobRun
 from test_phase_7 import named_store_observations
 
 from metrics_book.brand.look import modes_of
-from metrics_book.project import load_project, parse_yaml
+from metrics_book.project import ProjectLoader, load_project, parse_yaml
 from metrics_book.project.pages import load_pages
 from metrics_book.report_catalog import report_catalog
 
@@ -233,16 +234,27 @@ def assert_previews(
     return [str(s["detail"]) for s in budget]
 
 
-def prepare_postgres(root: Path) -> None:
-    from template_previews_security_test import prepare
+def prepare(root: Path) -> None:
+    """The Postgres sample's copy, rendering one report and no pages.
 
-    prepare(root)
+    The sample's modules read no report, page or goal, so its chain renders
+    only flash.html, and this proof shares the sample's stack and chain.
+    """
+    from test_semantic_filters import prepare as prepare_sample
+    from testkit.reports import report_only
+
+    prepare_sample(root)
+    report_only(root)
     for report in (root / "semantic/apps").rglob("*.html"):
         if report.name != "flash.html":
             report.unlink()
+    config = root / "stack.yml"
+    # PyYAML's safe loader would read the `checks: off` key as the boolean false.
+    document = yaml.load(config.read_text(), Loader=ProjectLoader)
+    document.setdefault("reports", {})["previews"] = True
+    config.write_text(yaml.safe_dump(document))
 
 
-def test_one_postgres_report_preview(warehouse: str) -> None:
-    with running_stack(warehouse, group="previews", prepare=prepare_postgres) as stack:
-        assert_previews(stack, stack.run_job("chain"), 2)
-        named_store_observations(stack)
+def test_one_postgres_report_preview(stack: E2eStack, first_run: JobRun) -> None:
+    assert_previews(stack, first_run, 2)
+    named_store_observations(stack)

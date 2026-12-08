@@ -17,6 +17,9 @@ last: a cache in front of a slow query hides the cost; it does not remove it.
 When you propose a speed change, name the layer it belongs to and say what
 you measured in the layers below it.
 
+A run's build is made fast in its own order:
+[Builds](#builds-how-a-run-gets-fast) below.
+
 ## Find the opportunities
 
 These are DuckDB's own tools and mb's; start with them. Use them from the
@@ -183,6 +186,91 @@ for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
   ([2.0 docs, Parquet, Partial reading](https://duckdb.org/docs/2.0/data/parquet/overview#partial-reading)).
   That arrives with an upgrade of the pinned DuckDB and anfra, not by a
   setting.
+
+## Builds: how a run gets fast
+
+Find where a build's time goes before you change it: `mb ops run <id>` lists
+the slowest models with their 7-day median, and
+`mb ops explain model:<unique id>` shows a model's plan.
+
+What costs the time depends on the data's size. On the sample data a build is
+mostly dbt's fixed cost per model: 29.9 CPU seconds at sample scale 0.1 and
+21.6 at 0.01, so ten times less data saved 28% (`docs/build/test-cuts.md`).
+There, fewer models is the lever, and a run builds only the project's own
+models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
+85-million-row events mart, DuckDB was the cost: that mart took 258 s of a
+338 s build and spilled 26.6 GB to disk. Work through this list in order:
+
+1. **Keep only the columns something reads.** Leave a text or JSON column out
+   of a large fact when no metric, dimension, test or row rule reads it. On
+   that project, two unread JSON columns taken out of the events mart cut the
+   build from 338 s to 111 s and its spill from 26.6 GB to 6.3 GB, every number
+   the same. A mart's bytes per column:
+
+   ```sql
+   select path_in_schema, sum(total_compressed_size) as bytes
+   from parquet_metadata('<marts dir>/<run>/<mart>.parquet')
+   group by all
+   order by bytes desc;
+   ```
+
+2. **Filter on the bare column.** `order_created_date >= date '2026-01-01'`
+   lets DuckDB skip row groups; `year(order_created_date) = 2026` or a cast of
+   the column makes it read every row, and so does arithmetic on the column
+   ([Optimizers in DuckDB](https://duckdb.org/2024/11/14/optimizers)). Compare
+   the column with a value of its own type.
+3. **Join on short keys.** DuckDB stores a string of up to 12 characters
+   inline, so a join on a short text id is cheap; a longer string costs more to
+   hash and compare, and a join on `bigint` is about 1.8 times faster than on
+   text ([Schema, Types](https://duckdb.org/docs/1.5/guides/performance/schema#types)).
+   Most of the template's join keys are source ids of up to 12 characters.
+   A mart's 32-character `_sk` proves its grain; it is no join key.
+4. **Write CTEs plainly.** DuckDB 1.5 inlines a CTE that is read once and
+   computes a CTE that is read twice only once; either way, the outer query's
+   filters still reach the table scan (checked on 1.5.6 with `EXPLAIN`). Write
+   the import and logical CTEs `sql.md` asks for, with no `materialized` hint
+   ([WITH, CTE materialization](https://duckdb.org/docs/1.5/sql/query_syntax/with#cte-materialization)).
+5. **Size memory for heavy models side by side.** DuckDB wants 1 to 4 GB a
+   thread, 3 to 4 GB for large joins
+   ([Environment](https://duckdb.org/docs/1.5/guides/performance/environment)).
+   A run's DuckDB gets 60% of the jobs container's memory, `MB_JOBS_MEMORY`,
+   and uses one thread per CPU the container has; dbt builds up to
+   `warehouse.settings.threads` models at once (4 by default), all sharing that
+   memory. The peak comes when two heavy models overlap: on the project above,
+   the events mart's date sort and a members model spilled together, at
+   10.3 GiB of 16. Raise `MB_JOBS_MEMORY` when a model spills, and lower
+   `threads` when heavy models overlap.
+6. **Keep `preserve_insertion_order` on in the build.** DuckDB's guide offers
+   turning it off to save memory. In a build it writes a mart's row groups out
+   of date order, and `mb marts layout` refuses the mart. A dlt load reads no
+   order and may turn it off.
+7. **Write marts as zstd.** dbt-duckdb writes Parquet as snappy unless a model
+   says otherwise, so every mart sets `options: { compression: zstd }` in its
+   layer's config (`sql.md`, Layers). The sample's marts went from 85.5 MB to
+   52.9 MB with the same values. On the real project the events mart went from
+   3.8 GB to 2.2 GB, its write took about 3 s longer and its scans were no
+   slower. A model that sets its own `options` names `compression: zstd` again,
+   since its `options` replace the layer's.
+8. **Make an intermediate incremental last.** Every run writes a new
+   generation of marts, and dbt-duckdb's `external` materialization has no
+   incremental mode, so marts stay full rebuilds. When one intermediate model
+   is the measured cost, make it `incremental` with `delete+insert` on its key
+   and a look-back window on its date, and prove a full refresh gives the same
+   numbers. `microbatch` buys recoverability, not speed: its authors measured
+   71 s against 28 s for a full refresh
+   ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
+   A closed period still changes only with `expected_changes`.
+9. **Build only what changed.** A chain builds the whole project unless its
+   arguments name part of it in dbt's own
+   [selector syntax](https://docs.getdbt.com/reference/node-selection/syntax):
+   `mbr run chain --args '{"select": "state:modified+"}'` builds the models
+   whose code changed since the last published build that left nothing stale,
+   and everything downstream of them; `"fct_orders+"`, `"+fct_orders"`,
+   `"stg_orders+,+fct_orders"` (between two models) and `"tag:nightly"` work
+   too, and `exclude` leaves a heavy model out. A mart dbt skips is served as
+   the served generation has it, so its data is as old as its last build.
+   Partial builds work on DuckDB; other warehouses refuse them
+   (`partial_build_unsupported`).
 
 ## Queries: as few as the page needs
 

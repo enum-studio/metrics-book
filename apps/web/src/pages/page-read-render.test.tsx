@@ -191,9 +191,10 @@ it("fails the blocks still waiting with the read's stop, and keeps the blocks th
       }),
   );
   await vi.waitFor(() => {
-    expect(notice()?.querySelector("[role=alert]")?.textContent).toContain(
-      "Demo temporarily busy",
-    );
+    expect(notice()?.querySelector("[data-block-unavailable]")).not.toBeNull();
+    expect(
+      document.querySelector("[data-page-failure]")?.textContent,
+    ).toContain("Demo temporarily busy");
   });
   expect(tile()).toBe("1,200");
   expect(page.requests).toHaveLength(1);

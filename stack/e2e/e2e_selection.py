@@ -36,20 +36,26 @@ MODULE_WAREHOUSES = {
     "test_e2e_selection": ("duckdb",),
 }
 
-# Main's modules in the order they run, cut in four so each part fits the
-# check deadline: whole, main_duckdb ran past 1800 s twice in the full gate on
-# a Linux test VM (3 December 2026), and with test_conventions after the policy
+# Main's modules in the order they run, cut in parts so each fits the check
+# deadline: whole, main_duckdb ran past 1800 s twice in the full gate on a
+# Linux test VM (3 December 2026), and with test_conventions after the policy
 # modules the third part still did at 3dd8443d2. Each part starts its own stack
 # of the same project copy and runs its own chain; test_end_to_end, which needs
 # a fresh stack, leads the first, and test_conventions, which commits, runs alone.
+# The policy modules rejoined the first part on 8 December 2026: apart they
+# cost a whole stack and chain (800 to 850 CPU-seconds on the VM) for about 70 s
+# of tests. Alone on the VM, main took 852 s (591 s of it the stack and chain)
+# and the policy part 869 s (799 s), so together they take about 930 s. The
+# named store observation restarts jobs, so its module runs after main's readers.
 MAIN_GROUPS = {
     "main": (
         "test_end_to_end",
         "test_phase_eight_screens",
         "template_previews_security_test",
+        "preview_store_security_test",
+        "policy_tags_security_test",
     ),
     "main_semantic": ("test_semantic_filters",),
-    "main_policy": ("preview_store_security_test", "policy_tags_security_test"),
     "main_conventions": ("test_conventions",),
 }
 
@@ -132,9 +138,9 @@ GROUP_SECONDS = {
     # the crash proof it took 1202 s at 3dd8443d2.
     "reverse_etl_sync_postgres": 1744,
     # Measured like the sync groups: 852 s, 591 s of it the stack and chain.
-    "main_duckdb": 852,
-    # Measured like main at 4cc7c75c9: 869 s, 799 s of it the stack and chain.
-    "main_policy_duckdb": 869,
+    # With the policy modules, measured apart like main at 4cc7c75c9 (869 s,
+    # 799 s of it the stack and chain): planned, not measured.
+    "main_duckdb": 930,
     # Measured like main at 3dd8443d2: 1628 s, its chain 452 s, with the oracles.
     # Without them, alone at a558b111e on the test VM, 4 December 2026, load
     # 12.2: 977 s, of which 563 s the stack and the chain; its images were
@@ -181,9 +187,10 @@ GROUP_SECONDS = {
     "ops_prune_postgres": 350,  # Estimate: no failed catalog chain.
     # High: only volume_previews_security_test remains, unchanged.
     "scale_1_postgres": 750,
-    "previews_postgres": 350,
     # Estimate: scale 0.01, one monthly metric per dataset; +60 s, 57 s measured.
-    "sample_postgres": 510,
+    # Planned +40 s for the Postgres report preview and named store proof,
+    # which had a stack and chain of their own until 8 December 2026.
+    "sample_postgres": 550,
     "scale_1_duckdb": 500,
     "bootstrap_failure": 450,
     "test_demo_project": 470,  # Observed: 465 s warm on the VM, 25 Nov 2026.
@@ -223,7 +230,6 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
         f"main_semantic_oracles{part}_duckdb": (PROJECT_COMPOSE, MONITORING)
         for part in ("", "_profit", "_marketing", "_customers", "_inventory", "_copies")
     },
-    "main_policy_duckdb": (PROJECT_COMPOSE, MONITORING),
     "main_conventions_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_duckdb": (PROJECT_COMPOSE, MONITORING),
     "reverse_etl_replay_postgres": (PROJECT_COMPOSE, MONITORING),
@@ -234,7 +240,6 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "ops_diagnostics_postgres": (PROJECT_COMPOSE, MONITORING),
     "ops_prune_postgres": (PROJECT_COMPOSE, MONITORING),
     "scale_1_postgres": (PROJECT_COMPOSE, MONITORING),
-    "previews_postgres": (PROJECT_COMPOSE, ()),
     "sample_postgres": (PROJECT_COMPOSE, ()),
     "scale_1_duckdb": (PROJECT_COMPOSE, MONITORING),
     "bootstrap_failure": (PROJECT_COMPOSE, ()),
@@ -247,6 +252,24 @@ GROUP_STACKS: dict[str, tuple[str, tuple[str, ...]] | None] = {
     "template_removal": None,
     "no_stack": None,
 }
+
+
+# The groups a full run (mb check --all --e2e) keeps: each that holds a
+# *_security_test file, the template removal proof (rule 9) and the stackless
+# cases. Every other group runs on release runs, which set MB_TEST_ROTATION=all
+# (Martin, 8 December 2026): the 0.1.2 gate ran 220 minutes, and the groups
+# were half of its CPU. sample_postgres is the Postgres chain, so a full run
+# still publishes on both warehouses (rule 11 for the core path).
+FULL_RUN_GROUPS = frozenset(
+    {
+        "main_duckdb",
+        "sample_postgres",
+        "scale_1_duckdb",
+        "scale_1_postgres",
+        "template_removal",
+        "no_stack",
+    }
+)
 
 
 def case_group(module: str, test: str) -> str:

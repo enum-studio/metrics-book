@@ -32,6 +32,10 @@ Read the project's AGENTS.md, [modeling](.metrics_book/standards/modeling.md),
    Test intermediate and mart logic with dbt unit tests; use the no-logic tag
    only for a model that just selects and renames. Keep money decimal and
    unrounded. Use SQL that both DuckDB and Postgres run.
+7. On a large fact, keep only the columns a metric, dimension, test or row
+   rule reads, and filter on bare columns, never a function of one. The
+   [performance](.metrics_book/standards/performance.md) standard's Builds
+   section says how to find a build's cost.
 
 Use `mb check --all` to build and run the column rules. In a core checkout,
 `mb check --e2e` builds the template and runs both warehouses. The pinned

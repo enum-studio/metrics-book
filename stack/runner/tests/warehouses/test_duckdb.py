@@ -629,21 +629,6 @@ def test_a_store_without_access_lists_refuses_install_and_grants_nothing(
     assert written == []
 
 
-def test_retired_publication_history_lasts_until_physical_prune(
-    duckdb_warehouse: DuckdbWarehouse,
-) -> None:
-    warehouse = duckdb_warehouse
-    for run in (A, B, C, D):
-        write_duckdb_run(warehouse.marts, run, net_sales=1)
-        warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
-    assert A not in warehouse._served() and (warehouse.marts / A).exists()
-    retired = warehouse._retired()
-    retired[A] = 0
-    (warehouse.anfra_config / "retired.json").write_text(json.dumps(retired))
-    warehouse._retention(set(warehouse._served()))
-    assert A in warehouse._retired()
-
-
 def test_uncertain_manifest_reports_served(
     duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:

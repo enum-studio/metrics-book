@@ -92,6 +92,8 @@ comes in more than one currency.
   no initialisms.
 - `!=`, `union all`, `where` over `having`, `group by 1, 2`; aggregate
   before joining.
+- Filter on the bare column (`order_created_date >= ...`), never a function
+  or cast of it, so DuckDB can skip row groups (`performance.md`, Builds).
 - Only what DuckDB and Postgres both run: dbt's cross-database macros for
   dates and types, no `try_cast`, no `qualify`, no `select * exclude`.
   `mb check --e2e` builds the template on both and fails on the rest.

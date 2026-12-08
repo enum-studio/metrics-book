@@ -392,7 +392,12 @@ def run_command(
         typer.Option(help="What asked: manual, schedule, deploy or bench."),
     ] = "manual",
     arguments: Annotated[
-        str, typer.Option("--args", help="The job's arguments, one JSON object.")
+        str,
+        typer.Option(
+            "--args",
+            help="The job's arguments, one JSON object. chain and transform take "
+            'dbt selectors: \'{"select": "state:modified+", "exclude": "fct_x"}\'.',
+        ),
     ] = "{}",
     max_wait_seconds: Annotated[
         float | None,

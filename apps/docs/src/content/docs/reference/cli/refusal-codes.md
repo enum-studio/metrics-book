@@ -50,6 +50,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.connection_not_yet` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
+| `chain_argument_unknown` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
 | `kit.block.foreign` | current |
@@ -87,6 +88,9 @@ and add a line under Changes. Do not delete the row.
 | `kit.render.zoom` | current |
 | `kit.role.property` | current |
 | `kit.variant.stale` | current |
+| `partial_build_mart_unserved` | current |
+| `partial_build_synced_mart_skipped` | current |
+| `partial_build_unsupported` | current |
 | `quality.documentation_missing` | current |
 | `quality.freshness_missing` | current |
 | `quality.manifest_unavailable` | current |
@@ -601,6 +605,7 @@ and add a line under Changes. Do not delete the row.
 | `template.unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
+| `transform_selector_invalid` | current |
 | `unknown_field` | current |
 | `upgrade.changelog_missing` | current |
 | `upgrade.check_failed` | current |

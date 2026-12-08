@@ -822,3 +822,26 @@ it("exposes the full model name in a hover title", async () => {
         ?.getAttribute("title"),
     ).toBe(model.name);
 });
+
+it("reads its description as the metric card's markdown, links a named metric and draws no raw HTML", async () => {
+  await open({
+    ...DATASET,
+    description:
+      "**Who it is for:** the sales team.\n\nRead [[total_sales]] first.\n\n<b>raw</b><script>alert(1)</script>",
+  });
+  const description = document.querySelector("[data-dataset-description]");
+  if (!description) throw new Error("Missing description");
+  expect(description.textContent).not.toContain("**");
+  expect(description.querySelector("strong")?.textContent).toBe(
+    "Who it is for:",
+  );
+  expect(description.querySelector("a")?.textContent).toBe(
+    "Total sales (tree label)",
+  );
+  expect(description.querySelector("b, script")).toBeNull();
+});
+
+it("draws no description when the dataset has none", async () => {
+  await open({ ...DATASET, description: null });
+  expect(document.querySelector("[data-dataset-description]")).toBeNull();
+});

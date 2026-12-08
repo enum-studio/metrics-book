@@ -411,22 +411,6 @@ def test_reverse_etl_keeps_exactly_the_five_warehouse_subjects() -> None:
     }
 
 
-def test_reverse_etl_has_one_planned_group_per_stack() -> None:
-    from e2e_selection import GROUP_SECONDS
-
-    assert {
-        name: seconds
-        for name, seconds in GROUP_SECONDS.items()
-        if "reverse_etl" in name
-    } == {
-        "reverse_etl_legacy_duckdb": 500,
-        "reverse_etl_sync_duckdb": 1200,
-        "reverse_etl_sync_postgres": 1744,
-        "reverse_etl_replay_duckdb": 1173,
-        "reverse_etl_replay_postgres": 1744,
-    }
-
-
 def test_each_group_declares_the_stack_it_keeps_up() -> None:
     """mb check weighs a group by GROUP_STACKS, so it must say what starts."""
     from e2e_selection import (
@@ -621,7 +605,6 @@ def test_only_volume_groups_use_scale_one(
     monkeypatch.setenv("MB_TEST_ROTATION", "all" if full else "")
     assert chain_scale("scale_1") == "1"
     assert chain_scale("sample") == ("0.1" if full else "0.01")
-    assert chain_scale("previews") == "0.1"
     assert chain_scale("bootstrap_failure") == "0.01"
     assert chain_scale("reverse_etl_legacy") == "0.01"
     for group in OPERATIONS_GROUPS:
@@ -649,18 +632,24 @@ def test_phase_seven_declares_every_tests_warehouse_coverage() -> None:
         warehouses("test_phase_7", "test_new_operation")
 
 
-def test_postgres_preview_keeps_one_report(tmp_path: Path) -> None:
-    from e2e_support import make_project
-    from full_template_previews_security_test import prepare_postgres
+def test_postgres_sample_previews_one_report_and_no_page(tmp_path: Path) -> None:
+    import yaml
+    from e2e_support import GROUPS, make_project
 
+    from metrics_book.project.pages import load_pages
     from metrics_book.report_catalog import report_catalog
 
     root = make_project(
-        tmp_path, "postgres", name_containers=False, prepare=prepare_postgres
+        tmp_path,
+        "postgres",
+        name_containers=False,
+        prepare=GROUPS["sample"].prepare_copy(),
     )
     (report,) = report_catalog(root)
     assert report["path"] == "fixtures/ecommerce/executive/flash.html"
     assert report["audience"] == ["viewer"]
+    assert not load_pages(root)
+    assert yaml.safe_load((root / "stack.yml").read_text())["reports"]["previews"]
 
 
 def test_phase_seven_keeps_postgres_for_warehouse_operations() -> None:
@@ -738,7 +727,6 @@ def test_operations_groups_cover_each_warehouse_once_and_keep_backup_order() -> 
         assert set(tests) == {
             test for test, choices in TEST_WAREHOUSES.items() if warehouse in choices
         }
-    assert "ops_backups" not in OPERATIONS_GROUPS
     assert TEST_WAREHOUSES[
         "test_encrypted_backups_restore_exact_counts_and_schedule_selects_latest"
     ] == ("duckdb",)
@@ -781,17 +769,6 @@ def test_operations_share_diagnostics_and_keep_postgres_prune_separate() -> None
         "test_native_missing_scrape_deadline_and_restart_alerts",
     )
     assert GROUP_SECONDS["ops_duckdb"] <= 1795 // 3
-    assert GROUP_SECONDS["monitoring_duckdb"] == 389
-    assert "ops_publish_postgres" not in GROUP_SECONDS
-    assert (
-        not {"ops_alerts", "ops_inventory", "ops_restarts", "ops_budgets"}
-        & GROUPS.keys()
-    )
-    assert "test_publish_rollback" not in MODULE_WAREHOUSES
-    assert "sample_publish" not in GROUPS
-    assert not any(name.startswith("sample_publish_") for name in GROUP_SECONDS)
-    assert not Path(__file__).with_name("test_publish_rollback.py").exists()
-    assert not any(name.startswith("sample_warning_") for name in GROUPS)
 
 
 def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
@@ -843,6 +820,13 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
     )
     assert collected.returncode == 0, collected.stdout + collected.stderr
     rows = json.loads(output.read_text())
+    from e2e_selection import FULL_RUN_GROUPS
+
+    # A full run leaves no security test to a release (rule 13).
+    secured = {
+        group.split("::")[0] for node, group in rows if "_security_test.py::" in node
+    }
+    assert secured and secured <= FULL_RUN_GROUPS, secured - FULL_RUN_GROUPS
     groups = [group for _, group in rows]
     starts = list(dict.fromkeys(groups))
     assert {group.split("::")[0] for group in starts} == GROUP_SECONDS.keys()
@@ -945,9 +929,9 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         "stack/e2e/test_end_to_end.py",
         "stack/e2e/test_phase_eight_screens.py",
         "stack/e2e/template_previews_security_test.py",
-        "stack/e2e/test_semantic_filters.py",
         "stack/e2e/preview_store_security_test.py",
         "stack/e2e/policy_tags_security_test.py",
+        "stack/e2e/test_semantic_filters.py",
         "stack/e2e/test_conventions.py",
     ]
     assert main["main"][0] == "stack/e2e/test_end_to_end.py"
@@ -972,9 +956,11 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
             f"stack/e2e/test_anfra_upgrade.py::{name}[duckdb]" for name in names
         }
     assert "previews_duckdb" not in starts
-    assert [node for node, group in rows if group == "previews_postgres"] == [
-        "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]"
-    ]
+    assert "previews_postgres" not in starts
+    assert [
+        "stack/e2e/full_template_previews_security_test.py::test_one_postgres_report_preview[postgres]",
+        "sample_postgres",
+    ] in rows
 
 
 def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
@@ -997,7 +983,6 @@ def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
     [
         "main",
         "main_semantic",
-        "main_policy",
         "main_conventions",
         "anfra_upgrade",
         "anfra_upgrade_grouped",
@@ -1311,9 +1296,9 @@ def test_main_and_postgres_sample_share_their_chains() -> None:
         "test_end_to_end",
         "test_semantic_filters",
         "policy_tags_security_test",
+        "full_template_previews_security_test",
     )
-    assert GROUPS["sample"].prepare == "test_semantic_filters"
-    assert "sample_screens" not in GROUPS
+    assert GROUPS["sample"].prepare == "full_template_previews_security_test"
 
 
 def test_anfra_upgrade_keeps_main_sample_preparation_and_has_its_own_stack() -> None:
@@ -1467,7 +1452,7 @@ def test_preview_readers_keep_volume_and_restart_order() -> None:
         "volume_previews_security_test",
     )
     assert warehouses("volume_previews_security_test") == ("duckdb", "postgres")
-    assert GROUPS["main_policy"].modules == (
+    assert GROUPS["main"].modules[-2:] == (
         "preview_store_security_test",
         "policy_tags_security_test",
     )

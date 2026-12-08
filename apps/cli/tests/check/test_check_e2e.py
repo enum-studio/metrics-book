@@ -2,6 +2,7 @@
 
 import json
 import math
+import runpy
 from pathlib import Path
 
 import pytest
@@ -46,9 +47,17 @@ def test_e2e_runs_the_end_to_end_test_from_the_repository_root(
     assert (result.exit_code, by_name["e2e main_duckdb"]["area"]) == (0, "stack")
     assert by_name["e2e anfra_upgrade_duckdb"]["area"] == "stack"
     calls = [call for call in fake_runner.calls if "stack/e2e" in call]
-    # One call a group; the DuckDB oracles run on six stacks since 6 December.
-    assert len(calls) == 31
-    assert all("--e2e-group" in call for call in calls)
+    # One call a group of the selection, less the groups whose proof is not due.
+    selection = runpy.run_path(str(core.root / "stack/e2e/e2e_selection.py"))
+    not_due = {
+        name.removesuffix(".py")
+        for name, entry in json.loads(result.stdout)["triggered"].items()
+        if not entry["ran"]
+    }
+    assert sorted(call[call.index("--e2e-group") + 1] for call in calls) == sorted(
+        selection["GROUP_SECONDS"].keys() - not_due
+    )
+    assert "test_upgrade_from_wheel" in not_due
     assert {arg for arg in calls[0] if arg.startswith("--ignore=")} == {
         "--ignore=stack/e2e/test_anfra_upgrade_contract.py",
         "--ignore=stack/e2e/test_anfra_grouped_upgrade_contract.py",
@@ -97,6 +106,8 @@ def test_each_e2e_bucket_has_its_own_deadline_and_workers(
     monkeypatch.chdir(repo_root)
     monkeypatch.setenv("MB_TEST_WORKERS_E2E", "3")
     monkeypatch.setenv("MB_E2E_UPGRADES", "full")
+    # A release plans every group; a full run keeps FULL_RUN_GROUPS.
+    monkeypatch.setenv("MB_TEST_ROTATION", "all")
     result = CliRunner().invoke(app, ["check", "--all", "--e2e", "--dry-run", "--json"])
     assert result.exit_code == 0, result.output
     selection = runpy.run_path(str(repo_root / "stack/e2e/e2e_selection.py"))
@@ -177,7 +188,8 @@ def test_e2e_plan_reads_the_checked_root(core: Repository) -> None:
     core.write(
         "stack/e2e/e2e_selection.py",
         "GROUP_SECONDS = {'branch_group': 321}\nOWN_CASE_MODULES = ()\n"
-        "GROUP_STACKS = {'branch_group': None}\n",
+        "GROUP_STACKS = {'branch_group': None}\n"
+        "FULL_RUN_GROUPS = frozenset({'branch_group'})\n",
     )
     result = CliRunner().invoke(app, ["check", "--all", "--e2e", "--dry-run", "--json"])
     assert result.exit_code == 0, result.output

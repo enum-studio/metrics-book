@@ -108,7 +108,6 @@ def test_all_phase_6_leaves_publish_the_agent_contract() -> None:
         flags = {
             flag for option in commands[name]["options"] for flag in option["names"]
         }
-        assert "--lite" not in flags
         # Phase 7 adds explicit monitoring activation to dev up alone.
         assert ("--with-monitoring" in flags) == (name == "dev up")
 

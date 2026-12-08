@@ -132,7 +132,7 @@ def arguments(requested: Mapping[str, object]) -> tuple[str, list[tuple[int, int
     """The target and the sizes asked for; any size outside the list is refused.
 
     The database holds a requested job's arguments (ops_job_args_valid, migration
-    0113). This check stays because `mbr run kit_preview --args` runs the job
+    0115). This check stays because `mbr run kit_preview --args` runs the job
     with no job_request row for the database to check.
     """
     if not set(requested) <= {"target", "sizes"} or not isinstance(

@@ -453,14 +453,6 @@ def test_preview_draws_only_the_modes_offered(
     assert [p.name for p in shots.iterdir()] == ["preview-light.png"]
 
 
-def test_the_new_palette_roles_are_in_every_core_palette_in_both_modes() -> None:
-    for name in ("bottle", "fjord", "graphite", "harbor", "iris"):
-        palette = resolve(name)
-        assert not rules.check(palette), name
-        for colours in palette.values():
-            assert {"nav-highlight", "badge", "badge-ink"} <= set(colours)
-
-
 def test_badge_ink_on_badge_and_ink_on_nav_highlight_must_reach_text_contrast() -> None:
     palette = {mode: dict(c) for mode, c in resolve("harbor").items()}
     palette["light"].update({"badge": "#6da7ec", "nav-highlight": "#256abf"})

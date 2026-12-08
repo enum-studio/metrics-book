@@ -44,7 +44,12 @@ from metrics_book_runner.catalog.graph import (
     raw_table_id,
 )
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
+from metrics_book_runner.jobs.transform import (
+    DBT,
+    EVALUATOR_PACKAGE,
+    TARGET_NAME,
+    attached_model,
+)
 from metrics_book_runner.warehouses import model_layer
 from metrics_book_runner.warehouses.model_profile import (
     PROFILE_ROLES,
@@ -57,7 +62,6 @@ DOCS_STEP = "dbt docs generate"
 # seed (its filter_exceptions macro), which a generation built without the seed
 # does not hold, so the catalog leaves the package out, as mb check's own
 # `docs generate` does (metrics_book.dbt_rules.modes).
-EVALUATOR_PACKAGE = "dbt_project_evaluator"
 MANIFEST = "manifest.json"
 # sqlglot's name for a type nobody declared; its columns still trace.
 UNKNOWN_TYPE = "unknown"
@@ -161,10 +165,13 @@ def generate_artifacts(
         "--exclude",
         f"package:{EVALUATOR_PACKAGE}",
     ]
+    # A partial build compiled only what it selected, so its manifest lacks
+    # the compiled SQL of every model it skipped: docs generate compiles them.
     built = context.connection.execute(
         "select r.git_sha from run r where r.id = %s and r.trigger <> 'bench' "
         "and exists (select 1 from run_step s where s.run_id = r.id "
-        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed')",
+        "and s.kind = 'dbt_build' and s.name = 'dbt build' and s.status = 'passed' "
+        "and not s.detail ? 'selection')",
         (context.run_id,),
     ).fetchone()
     if built == (context.git_sha,) and environment.get("MB_RUN_ID") == context.run_id:

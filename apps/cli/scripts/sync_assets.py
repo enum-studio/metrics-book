@@ -302,7 +302,7 @@ def expected_assets() -> dict[Path, str]:
     for name, text in compile_folder(REPOSITORY / APP_GUIDE_SOURCE).items():
         expected[APP_GUIDES / name] = text
     images = re.findall(
-        r"^FROM python:([0-9]+\.[0-9]+)-slim@sha256:",
+        r"^FROM (?:--platform=\S+ )?python:([0-9]+\.[0-9]+)-slim@sha256:",
         (REPOSITORY / "stack/runner/Dockerfile").read_text(),
         re.MULTILINE,
     )

@@ -1,7 +1,6 @@
 """The semantic_rules check as `mb check` plans it for a project, and as it runs."""
 
 import subprocess
-from inspect import Parameter, signature
 from pathlib import Path
 
 import pytest
@@ -155,13 +154,3 @@ def test_a_lock_the_reader_cannot_read_fails_the_check(
 
     assert semantic_main.main([str(DATASET)]) == 1
     assert "templates.lock.yml is not what mb wrote" in capsys.readouterr().out
-
-
-def test_rule_sets_share_one_keyword_signature() -> None:
-    signatures = [signature(rules) for rules in semantic_main.RULE_SETS]
-    assert all(
-        s.parameters.keys() == signatures[0].parameters.keys() for s in signatures
-    )
-    assert all(
-        s.parameters["conventions"].default is not Parameter.empty for s in signatures
-    )

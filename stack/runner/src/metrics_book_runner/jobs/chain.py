@@ -7,6 +7,9 @@ A job that fails raises, which ends the chain and fails the run, so a run
 whose load, dbt build or policy tag lineage step failed never reaches
 publish. The lineage step writes the run's flags before publish, so no
 generation is served before every data exit can read them.
+
+A chain's arguments are transform's selection, {"select": ..., "exclude": ...},
+in dbt's selector syntax; the other jobs run with none.
 """
 
 import os
@@ -14,14 +17,35 @@ import sys
 import time
 from datetime import UTC, datetime
 
+from metrics_book.output.codes import CHAIN_ARGUMENT_UNKNOWN
+from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.jobs import find_job, quality_score
+from metrics_book_runner.jobs import find_job, quality_score, transform
 from metrics_book_runner.report import Outcome, report
 
 JOBS = ("load", "transform", "policy_tag_lineage", "publish", "catalog", "prune")
 
 
 def run(context: JobContext) -> None:
+    arguments = context.args
+    if unknown := sorted(set(arguments) - set(transform.SELECTION_ARGUMENTS)):
+        raise RefusalError(
+            [
+                Refusal(
+                    CHAIN_ARGUMENT_UNKNOWN,
+                    f"args.{unknown[0]}",
+                    unknown[0],
+                    "A chain takes select and exclude, dbt selectors for its "
+                    "transform, and nothing else.",
+                    'Use --args \'{"select": "fct_orders+"}\' or no --args.',
+                )
+            ],
+            f"chain_argument_unknown: args.{unknown[0]}",
+            exit_code=2,
+        )
+    if transform.selection(arguments):
+        # Before load spends anything.
+        context.warehouse.refuse_partial_build()
     catalog_ran = False
     try:
         for name in JOBS:
@@ -29,6 +53,7 @@ def run(context: JobContext) -> None:
                 "select trigger from run where id = %s", (context.run_id,)
             ).fetchone() == ("bench",):
                 return
+            context.args = arguments if name == "transform" else {}
             find_job(name, context.project.root)(context)
             catalog_ran = catalog_ran or name == "catalog"
             if name == "publish":
@@ -40,6 +65,8 @@ def run(context: JobContext) -> None:
         if not catalog_ran:
             quality_score.after_run(context)
         raise
+    finally:
+        context.args = arguments
     started, tick = datetime.now(UTC), time.monotonic()
     try:
         find_job("report_previews", context.project.root)(context)

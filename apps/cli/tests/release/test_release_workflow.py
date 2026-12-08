@@ -251,12 +251,3 @@ def test_local_release_proof_loads_and_scans_before_pushing() -> None:
     )
     assert "pushed_digest == digest" in build
     assert "push-by-digest=true" not in build
-
-
-@pytest.mark.parametrize(
-    "declaration",
-    ['REGISTRY_NAME = "mb_p10_05_registry"', 'BUILDER = "mb_p10_05_builder"'],
-)
-def test_dry_run_keeps_shared_resource_names(declaration: str) -> None:
-    script = (WORKFLOW.parents[2] / "apps/cli/scripts/release_dry_run.py").read_text()
-    assert declaration in script

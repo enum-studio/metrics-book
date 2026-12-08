@@ -9,7 +9,7 @@ import pytest
 from brand_support import STACK, make_project, run
 
 from metrics_book import help_topics
-from metrics_book.kit.block import css
+from metrics_book.kit.block import css, version
 from metrics_book.kit.components import components, topic
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -62,7 +62,7 @@ def test_kit_components_gives_the_projects_chosen_variants(
     result = json.loads(output)
 
     assert code == 0 and result["ok"]
-    assert result["kit"] == "0.1.0"
+    assert result["kit"] == version()
     by_name = {each["name"]: each for each in result["components"]}
     assert len(by_name) == 12
     kpi = by_name["kpi"]

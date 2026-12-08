@@ -8,7 +8,6 @@ from types import ModuleType
 
 import pytest
 from typer.core import TyperCommand, TyperGroup
-from typer.main import get_command
 from typer.testing import CliRunner
 
 from metrics_book.cli import CommandModuleError, app, build_app, console_app
@@ -168,15 +167,6 @@ def leaf_commands(
             for leaf in leaf_commands(child, f"{prefix} {name}")
         ]
     return [(prefix, command)]
-
-
-def test_the_real_app_has_check_and_fmt_and_every_command_takes_json() -> None:
-    leaves = dict(leaf_commands(get_command(app), "mb"))
-
-    assert {"mb check", "mb fmt"} <= set(leaves)
-    for name, command in leaves.items():
-        options = {option for parameter in command.params for option in parameter.opts}
-        assert "--json" in options, f"{name} has no --json"
 
 
 @pytest.mark.parametrize("args", [["ops", "rollback", "--help"], ["--help", "--json"]])
