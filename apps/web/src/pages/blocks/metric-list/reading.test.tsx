@@ -322,7 +322,9 @@ it.each(["areas", "metrics", "glossary", "metric_list", "naming"])(
     expect(block(name)?.querySelector("[data-refusal]")).not.toBeNull();
     close();
     await show(name, {}, null, 500);
-    expect(block(name)?.querySelector("[role=alert]")).not.toBeNull();
+    expect(
+      block(name)?.querySelector("[data-block-unavailable]"),
+    ).not.toBeNull();
     close();
     await show(name, {}, { ...TREE, domains: [], terms: [] });
     expect(block(name)?.querySelector("[data-empty-state]")).not.toBeNull();

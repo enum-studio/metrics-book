@@ -675,9 +675,15 @@ it.each(["kpi_tiles", "trend", "notice"])(
         new ApiError(500, "query.failed", "The query failed"),
       );
     });
-    expect(block(name).querySelector("[role=alert]")?.textContent).toContain(
-      "The query failed",
+    // The block keeps its place quietly; the page says it once, calmly.
+    expect(
+      block(name).querySelector("[data-block-unavailable]"),
+    ).not.toBeNull();
+    const notice = document.querySelector("[data-page-failure]");
+    expect(notice?.textContent).toContain(
+      "These numbers can't be shown right now.",
     );
+    expect(notice?.textContent).not.toContain("The query failed");
   },
 );
 
@@ -703,7 +709,7 @@ it.each(["loading", "error", "refusal"])(
           ? "[data-loading]"
           : state === "refusal"
             ? "[data-refusal]"
-            : "[role=alert]",
+            : "[data-block-unavailable]",
       ),
     ).not.toBeNull();
   },
@@ -739,7 +745,7 @@ it.each(
             ? name === "equation"
               ? "[data-not-visible]"
               : "[data-refusal]"
-            : "[role=alert]",
+            : "[data-block-unavailable]",
     ),
   ).not.toBeNull();
 });
@@ -770,7 +776,11 @@ it("shows tiles and trends refused when the viewer's profile cannot load", async
     await vi.waitFor(() => {
       expect(block(name).querySelector("[data-loading]")).toBeNull();
       expect(
-        block(name).querySelector('[role="alert"]')?.textContent,
+        block(name).querySelector("[data-block-unavailable]"),
+      ).not.toBeNull();
+      expect(document.querySelectorAll("[data-page-failure]")).toHaveLength(1);
+      expect(
+        document.querySelector("[data-page-failure]")?.textContent,
       ).toContain("Demo temporarily busy");
     });
 });
@@ -797,7 +807,10 @@ it("shows a notice refused when the viewer's profile cannot load", async () => {
   await vi.waitFor(() => {
     expect(block("notice").querySelector("[data-loading]")).toBeNull();
     expect(
-      block("notice").querySelector('[role="alert"]')?.textContent,
+      block("notice").querySelector("[data-block-unavailable]"),
+    ).not.toBeNull();
+    expect(
+      document.querySelector("[data-page-failure]")?.textContent,
     ).toContain("Demo temporarily busy");
   });
 });
