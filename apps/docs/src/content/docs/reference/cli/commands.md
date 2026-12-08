@@ -2628,11 +2628,12 @@ Shoot a page or report on the local dev stack and measure it (K6 layer 2).
 **Usage**
 
 ```text
-mb kit preview [OPTIONS] TARGET
+mb kit preview [OPTIONS] [TARGET]
 ```
 
 **Options**
 
+- `--specimen`: Shoot the kit's specimen instead: every component in the project's look (/kit-preview) and the sign-in page. Default: `false`.
 - `--size VALUE`: One of the four sizes; repeat for more. Every size by default.
 - `--timeout VALUE`: Seconds to wait for the chain, then again for the shots. By default the job's own budget, its wait for the api and a minute. Default: `1020`.
 - `--request VALUE`: Wait for an earlier run instead of asking again: the request id a kit.preview.pending refusal names.
@@ -2646,7 +2647,7 @@ mb kit preview management/overview --json
 
 **Refusal codes**
 
-`kit.render.contrast`, `kit.render.min_size`, `kit.render.zoom`, `kit.render.chart_label`, `kit.render.overflow`, `kit.render.clipped`, `kit.render.tap`, `kit.render.series`, `kit.render.error`, `kit.preview.no_stack`, `kit.preview.target`, `kit.preview.failed`, `kit.preview.pending`, `kit.preview.symlink`, `project.unusable`, `dev.refused`, `dev.chain_running`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `filesystem.error`, `usage`.
+`kit.render.contrast`, `kit.render.min_size`, `kit.render.zoom`, `kit.render.chart_label`, `kit.render.overflow`, `kit.render.clipped`, `kit.render.tap`, `kit.render.series`, `kit.render.error`, `kit.preview.no_stack`, `kit.preview.target`, `kit.preview.failed`, `kit.preview.pending`, `kit.preview.symlink`, `project.unusable`, `usage`, `usage.conflict`, `dev.refused`, `dev.chain_running`, `dev.remote_target`, `dev.request_id_invalid`, `dev.run_failed`, `dev.run_pending`, `dev.run_status_invalid`, `filesystem.error`, `usage`.
 
 ## labels
 

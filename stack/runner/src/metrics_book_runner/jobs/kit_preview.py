@@ -41,6 +41,7 @@ from metrics_book.kit.render import (
     PROJECT,
     SHA_WAIT_SECONDS,
     SIZE_NAMES,
+    SPECIMEN,
     folder_name,
     parse_size,
     shot_findings,
@@ -77,7 +78,7 @@ FACTS_MAX_BYTES = 4 * 1024 * 1024
 FRAME_MAX_BYTES = 4 + PNG_MAX_BYTES + FACTS_MAX_BYTES
 MEASUREMENTS_FILE = "measurements.json"
 TARGET = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./\[\]-]{0,199}")
-PNG_NAME = re.compile(r"\d{3,4}x\d{3,4}-(light|dark)\.png")
+PNG_NAME = re.compile(r"(?:kit-|sign-in-)?\d{3,4}x\d{3,4}-(light|dark)\.png")
 FINDINGS_MAX = 500
 SETTLE_MS = 250
 # Targets whose main frame the core draws; a report's host page carries the
@@ -157,25 +158,34 @@ def arguments(requested: Mapping[str, object]) -> tuple[str, list[tuple[int, int
 
 
 def catalog_entry(root: Path, target: str) -> dict[str, Any]:
-    """The page or report the target names, as the stored previews read it."""
+    """The page or report the target names, as the stored previews read it, or
+    the specimen, shot as the service account's first role."""
+    if target == SPECIMEN:
+        return {"kind": "specimen", "audience": account_roles(root)[:1]}
     for entry in report_catalog(root):
         if entry["path"] == target:
             return {**entry, "kind": "report"}
     if (root / "pages").is_dir():
-        accounts = parse_yaml(
-            "access/service_accounts.yml",
-            (root / "access/service_accounts.yml").read_text(),
-        )
-        roles: list[str] = next(
-            (account["roles"] for account in accounts if account["name"] == ACCOUNT),
-            [],
-        )
         for entry in page_targets(
-            json.loads(page_catalog_json(root)), roles, guide_reads(root)
+            json.loads(page_catalog_json(root)), account_roles(root), guide_reads(root)
         ):
             if entry["path"] == target:
                 return entry
     raise ValueError("kit_preview_target_unknown")
+
+
+def account_roles(root: Path) -> list[str]:
+    """The roles of the stored previews' service account."""
+    accounts = parse_yaml(
+        "access/service_accounts.yml",
+        (root / "access/service_accounts.yml").read_text(),
+    )
+    return list(
+        next(
+            (account["roles"] for account in accounts if account["name"] == ACCOUNT),
+            [],
+        )
+    )
 
 
 # Engine-error redaction (apps/api/src/semantic/engine-errors.ts,
@@ -386,7 +396,19 @@ def run(context: JobContext) -> None:
         )
         if path is None:
             raise ValueError("preview_entity_empty")
-        shots = [(width, height, mode) for width, height in sizes for mode in modes]
+        # The specimen (K7) shoots the kit sheet and the sign-in page; a page
+        # or report is shot alone. Each shot: its page's kind, path and prefix.
+        pages = (
+            [("kit", "/kit-preview", "kit-"), ("sign_in", "/sign-in", "sign-in-")]
+            if kind == "specimen"
+            else [(kind, path, "")]
+        )
+        shots = [
+            (page, shown, prefix, width, height, mode)
+            for page, shown, prefix in pages
+            for width, height in sizes
+            for mode in modes
+        ]
         folder = opened_folder(base, folder_name(kind, target))
         pngs: list[dict[str, object]] = []
         measurements: list[dict[str, object]] = []
@@ -402,15 +424,16 @@ def run(context: JobContext) -> None:
                 assets,
                 targets=[
                     {
-                        "path": path,
-                        "kind": kind,
+                        "path": shown,
+                        "kind": page,
                         "datasets": list(entry.get("datasets", [])),
                         "alert_rules": list(entry.get("alert_rules", [])),
                         "width": width,
                         "height": height,
                         "theme": mode,
+                        "public": public if page == "sign_in" else "",
                     }
-                    for width, height, mode in shots
+                    for page, shown, _, width, height, mode in shots
                 ],
                 timeout_seconds=TOTAL_TIMEOUT_SECONDS,
                 module=__name__,
@@ -418,7 +441,9 @@ def run(context: JobContext) -> None:
                 frame_max=FRAME_MAX_BYTES,
             )
             with closing(results):
-                for (width, height, mode), result in zip(shots, results, strict=False):
+                for (page, _, prefix, width, height, mode), result in zip(
+                    shots, results, strict=False
+                ):
                     name = size_name(width, height)
                     try:
                         if isinstance(result, Exception):
@@ -429,7 +454,7 @@ def run(context: JobContext) -> None:
                         main = (
                             error.main_console if isinstance(error, ShotError) else []
                         )
-                        lines, core_lines = console_owners(console, main, kind)
+                        lines, core_lines = console_owners(console, main, page)
                         cause = error.error if isinstance(error, ShotError) else error
                         message = (
                             "preview_request_blocked "
@@ -451,9 +476,9 @@ def run(context: JobContext) -> None:
                                 redacted(line, secrets) for line in core_lines
                             ],
                         )
-                        measurements += [each.to_json() for each in found]
+                        measurements += shown_on(found, kind, page)
                         continue
-                    file = f"{name}-{mode}.png"
+                    file = f"{prefix}{name}-{mode}.png"
                     written(folder, file, png)
                     pngs.append(
                         {
@@ -463,6 +488,7 @@ def run(context: JobContext) -> None:
                             "height": height,
                             "mode": mode,
                             "bytes": len(png),
+                            **({"page": page} if kind == "specimen" else {}),
                         }
                     )
                     frames = _frames(facts.get("frames"))
@@ -480,11 +506,11 @@ def run(context: JobContext) -> None:
                     lines, core_lines = console_owners(
                         _list(facts.get("console")),
                         _list(facts.get("main_console")),
-                        kind,
+                        page,
                     )
                     for frame in frames:
                         if frame.get("console_replaced") is True:
-                            core = kind in CORE_KINDS and frame.get("child") is False
+                            core = page in CORE_KINDS and frame.get("child") is False
                             (core_lines if core else lines).append(CONSOLE_REPLACED)
                     found = shot_findings(
                         frames,
@@ -496,11 +522,12 @@ def run(context: JobContext) -> None:
                         errors=[redacted(line, secrets) for line in lines],
                         core_errors=[redacted(line, secrets) for line in core_lines],
                     )
-                    measurements += [each.to_json() for each in found]
+                    measurements += shown_on(found, kind, page)
                     measured.append(
                         {
                             "size": name,
                             "mode": mode,
+                            **({"page": page} if kind == "specimen" else {}),
                             "frames": len(frames),
                             "texts": sum(len(_list(f.get("texts"))) for f in frames),
                             "charts": sum(len(_list(f.get("charts"))) for f in frames),
@@ -555,6 +582,12 @@ def run(context: JobContext) -> None:
             status=status,
             detail=detail,
         )
+
+
+def shown_on(found: list[Any], kind: str, page: str) -> list[dict[str, object]]:
+    """Each finding as JSON; on the specimen, with the page it was found on."""
+    extra = {"page": page} if kind == "specimen" else {}
+    return [{**each.to_json(), **extra} for each in found]
 
 
 def console_owners(
@@ -878,6 +911,7 @@ def shoot(
             tuple(target["datasets"]),
             target["kind"],
             alert_rules=tuple(target["alert_rules"]),
+            public=str(target.get("public", "")),
             viewport=size,
             after_settle=measure,
             console=console,

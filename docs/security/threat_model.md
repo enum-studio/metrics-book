@@ -4992,7 +4992,26 @@ guard in Phase 7.
   decides whether it refuses, and a frame cannot choose it: a frame's facts
   are built in its own JavaScript world, so the worker sets every fact of a
   report or custom block frame to `project` and decides `frame`, `child` and
-  `unmeasured` in its own loop, and an unmeasured frame always refuses. A
+  `unmeasured` in its own loop, and an unmeasured frame always refuses. The
+  script runs in a CDP isolated world created for each frame, found through
+  the browser's frame trees, out-of-process frames included, so a report's
+  or custom block's script that patches `querySelectorAll`,
+  `getComputedStyle` or `getBoundingClientRect` changes nothing the script
+  reads, and one that replaces `console.error` is a `kit.render.error` of
+  whoever draws that frame; a frame no world reaches stays unmeasured and
+  refuses.
+  The specimen (`mb kit preview --specimen`) adds exactly two navigations to
+  the renderer's allowlist: `/kit-preview?theme=light|dark`, the page
+  preview's build at its own path, served only to the `report_preview`
+  service account (a page export token and an anonymous visitor are
+  refused), which draws the kit with fixed text and loads only its build's
+  assets and the public brand files; and `/sign-in` with no query, opened
+  without the preview credential, as anyone opens it, which loads only its
+  brand files, read from the api when the page names them at
+  `PUBLIC_BASE_URL`. Neither may load a data, query, catalog, record or
+  report route, the other's page, a look-alike (a trailing slash, a dot
+  segment, a second query) or a percent-encoded form of any path; a page or
+  report render never opens either. No public path is added. A
   console line is the core's only when a CDP session on the page saw it
   logged from the main frame's own context, matched by the browser's
   timestamp, and only for a page target; never by its text or a URL, which a

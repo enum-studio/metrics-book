@@ -14,6 +14,7 @@ import os
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -21,7 +22,7 @@ from PIL import Image
 from playwright.sync_api import Browser, Playwright, sync_playwright
 
 import metrics_book_runner
-from metrics_book.kit.render import shot_findings
+from metrics_book.kit.render import SPECIMEN, shot_findings
 from metrics_book_runner.jobs import kit_preview, report_previews
 from metrics_book_runner.jobs.kit_preview import (
     SCRIPT,
@@ -198,6 +199,161 @@ def test_the_job_records_its_refusal_before_reading_anything(
         kit_preview.run(Context())  # type: ignore[arg-type]
     (step,) = steps
     assert step["status"] == "failed"
+    assert step["detail"] == {"code": "kit_preview_not_dev"}
+
+
+API = "http://api:3000"
+PUBLIC = "http://localhost:31234"
+
+
+class Routed:
+    """A route the policy handles: what it fetched, fulfilled or aborted."""
+
+    def __init__(self, url: str, method: str = "GET") -> None:
+        self.request = SimpleNamespace(url=url, method=method, headers={})
+        self.fetched: list[dict[str, Any]] = []
+        self.outcome = ""
+
+    def fetch(self, **options: Any) -> Any:
+        self.fetched.append(options)
+        return SimpleNamespace(status=200, headers={}, dispose=lambda: None)
+
+    def fulfill(self, **_options: Any) -> None:
+        self.outcome = "fulfilled"
+
+    def abort(self) -> None:
+        self.outcome = "aborted"
+
+
+def handled(kind: str, url: str, tmp_path: Path, method: str = "GET") -> Routed:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), kind, public=PUBLIC
+    )
+    route = Routed(url, method)
+    policy.handle(route)  # type: ignore[arg-type]
+    return route
+
+
+SPECIMEN_ALLOWED = [
+    ("kit", API + "/kit-preview?theme=light"),
+    ("kit", API + "/kit-preview?theme=dark"),
+    ("kit", API + "/page-preview/assets/index-AbC123.js"),
+    ("kit", API + "/brand/brand.json"),
+    ("kit", API + "/brand/look.css"),
+    ("kit", API + "/brand/palette.css"),
+    ("kit", API + "/brand/fonts/house-sans-400.woff2"),
+    ("sign_in", API + "/sign-in"),
+    ("sign_in", PUBLIC + "/brand/access.css"),
+    ("sign_in", PUBLIC + "/brand/mark.svg"),
+    ("sign_in", API + "/brand/palette.css"),
+]
+
+
+@pytest.mark.parametrize(("kind", "url"), SPECIMEN_ALLOWED)
+def test_the_specimen_opens_its_two_pages_and_their_brand_files(
+    kind: str, url: str, tmp_path: Path
+) -> None:
+    route = handled(kind, url, tmp_path)
+    assert route.outcome == "fulfilled"
+    (fetched,) = route.fetched
+    # The kit sheet is the preview account's; the sign-in is opened as anyone.
+    assert ("authorization" in fetched["headers"]) is (kind == "kit")
+    if url.startswith(PUBLIC):
+        assert fetched["url"] == API + url.removeprefix(PUBLIC)
+
+
+@pytest.mark.parametrize(
+    ("kind", "url"),
+    [
+        # Look-alikes of the two paths.
+        ("kit", API + "/kit-preview"),
+        ("kit", API + "/kit-preview?x="),
+        ("kit", API + "/kit-preview?theme=light&x=1"),
+        ("kit", API + "/kit-preview?theme=sepia"),
+        ("kit", API + "/kit-preview/"),
+        ("kit", API + "/kit-preview/../api/v1/catalog/tree"),
+        ("kit", API + "/kit-preview/%2e%2e/api/v1/query"),
+        ("kit", API + "/kit%2Dpreview%3Ftheme=light"),
+        ("kit", API + "/kit%2Dpreview?theme=light"),
+        ("kit", API + "/kit-preview%2F?theme=light"),
+        ("kit", API + "/brand/look%2Ecss"),
+        ("sign_in", API + "/sign%2Din"),
+        ("sign_in", PUBLIC + "/brand/%61ccess.css"),
+        ("kit", API + "/kit-preview%3Fx=?theme=light"),
+        ("kit", API + "/%6Bit-preview/x?theme=light"),
+        ("kit", API + "/kit-preview.html?theme=light"),
+        ("kit", API + "//kit-preview?theme=light"),
+        ("sign_in", API + "/sign-in/callback"),
+        ("sign_in", API + "/sign-in?return=/api/v1/query"),
+        ("sign_in", API + "/sign-in/"),
+        ("sign_in", API + "/sign-in%2Fcallback"),
+        ("sign_in", API + "/sign-in/../api/v1/catalog/tree"),
+        # The other side's page, and the stored previews' own routes.
+        ("kit", API + "/sign-in"),
+        ("sign_in", API + "/kit-preview?theme=light"),
+        ("kit", API + "/page-preview?path=overview&theme=light"),
+        ("kit", API + "/report-preview"),
+        ("sign_in", API + "/page-preview/assets/index-AbC123.js"),
+        # No data, record, catalog or report route, and no write.
+        ("kit", API + "/api/v1/query"),
+        ("kit", API + "/api/v1/datasets/orders"),
+        ("kit", API + "/api/v1/catalog/tree"),
+        ("kit", API + "/api/v1/alerts"),
+        ("kit", API + "/api/v1/query-results/00000000-0000-4000-8000-000000000000"),
+        ("sign_in", API + "/api/v1/datasets/orders"),
+        ("sign_in", API + "/api/auth/get-session"),
+        ("sign_in", API + "/brand/brand.json"),
+        ("sign_in", API + "/brand/fonts/../secrets.yml"),
+        # Another origin, and the public origin outside /brand/.
+        ("kit", PUBLIC + "/kit-preview?theme=light"),
+        ("kit", PUBLIC + "/brand/look.css"),
+        ("sign_in", PUBLIC + "/sign-in"),
+        ("sign_in", "https://outside.example/brand/mark.svg"),
+    ],
+)
+def test_the_specimen_refuses_every_other_path(
+    kind: str, url: str, tmp_path: Path
+) -> None:
+    for method in ("GET", "POST"):
+        route = handled(kind, url, tmp_path, method)
+        assert route.outcome == "aborted", (method, url)
+        assert route.fetched == []
+    route = handled(kind, SPECIMEN_ALLOWED[0][1], tmp_path, "POST")
+    assert route.outcome == "aborted"
+
+
+@pytest.mark.parametrize("kind", ["page", "report"])
+@pytest.mark.parametrize("path", ["/kit-preview", "/sign-in"])
+def test_a_page_or_report_never_opens_the_specimens_paths(
+    kind: str, path: str, tmp_path: Path
+) -> None:
+    route = handled(
+        kind, API + path + ("?theme=light" if "kit" in path else ""), tmp_path
+    )
+    assert route.outcome == "aborted"
+    assert route.fetched == []
+
+
+def test_the_specimen_job_refuses_outside_the_dev_stack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("KIT_PREVIEW_URI", raising=False)
+    steps: list[dict[str, object]] = []
+
+    class Context:
+        args: ClassVar[dict[str, str]] = {"target": SPECIMEN}
+
+        @property
+        def project(self) -> object:
+            raise AssertionError("read the project outside the dev stack")
+
+        def record_step(self, name: str, kind: str, **fields: object) -> None:
+            steps.append({"name": name, **fields})
+
+    with pytest.raises(ValueError, match="kit_preview_not_dev"):
+        kit_preview.run(Context())  # type: ignore[arg-type]
+    (step,) = steps
     assert step["detail"] == {"code": "kit_preview_not_dev"}
 
 
@@ -598,4 +754,4 @@ def test_a_replaced_console_is_a_finding_of_whoever_draws_the_frame() -> None:
     # The job turns a frame's mark into a line by the frame's place alone.
     source = inspect.getsource(kit_preview.run)
     assert 'frame.get("console_replaced") is True' in source
-    assert 'kind in CORE_KINDS and frame.get("child") is False' in source
+    assert 'page in CORE_KINDS and frame.get("child") is False' in source

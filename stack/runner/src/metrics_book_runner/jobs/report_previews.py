@@ -639,6 +639,14 @@ def explanation_datasets(answer: Any) -> set[str]:
     }
 
 
+BRAND_FONT = (
+    r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?"
+    r"\.(?:woff2|woff|ttf|otf)"
+)
+# The kit specimen's pages (jobs/kit_preview): the kit sheet and the sign-in.
+SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
+
+
 class BrowserRequests:
     def __init__(
         self,
@@ -649,8 +657,12 @@ class BrowserRequests:
         kind: str = "report",
         alert_rules: tuple[str, ...] | None = None,
         page: str = "",
+        public: str = "",
     ) -> None:
         self.kind = kind
+        # The sign-in page names its brand files at PUBLIC_BASE_URL; the
+        # renderer reads them from the api, the same files.
+        self.public = public if kind == "sign_in" else ""
         # The rendered page's own read, its path matched literally.
         self.read_path = f"/api/v1/pages/{page}/read" if kind == "page" and page else ""
         self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
@@ -726,7 +738,9 @@ class BrowserRequests:
             and failure == "net::ERR_ABORTED"
         )
 
-    def allowed(self, method: str, path: str) -> bool:
+    def allowed(self, method: str, path: str, query: str = "") -> bool:
+        if self.kind in SPECIMEN_KINDS:
+            return self.specimen_allowed(method, path, query)
         if method == "POST":
             return path == "/api/v1/query" or (
                 self.read_path != "" and path == self.read_path
@@ -765,7 +779,7 @@ class BrowserRequests:
                     # A guide's bridge and drivers blocks; handle binds both
                     # the asked metric and every line to declared datasets.
                     EXPLAIN_PATH,
-                    r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)",
+                    BRAND_FONT,
                 )
             )
         return path in {"/report-preview", "/report-preview-frame"} or any(
@@ -773,6 +787,52 @@ class BrowserRequests:
             for pattern in (
                 r"/report-preview/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2)",
                 r"/api/v1/reports/(?!.*\.\.)[^\\\x00-\x1f]+\.html(?:/definition)?",
+            )
+        )
+
+    def specimen_allowed(self, method: str, path: str, query: str) -> bool:
+        """The kit specimen's two pages (design kit, K7) and what each loads.
+
+        /kit-preview is the page preview's build at its own path, with the
+        theme its one query; it reads the public brand files and no data.
+        /sign-in is the api's public page, read with no query and no session.
+        No query, record, catalog or report route is allowed for either.
+        """
+        if method != "GET" or "\\" in path or ".." in path:
+            return False
+        if any(segment in {"", "."} for segment in path.split("/")[1:]):
+            return False
+        if self.kind == "kit":
+            if path == "/kit-preview":
+                return query in {"theme=light", "theme=dark"}
+            return not query and (
+                path in {"/brand/brand.json", "/brand/look.css", "/brand/palette.css"}
+                or any(
+                    re.fullmatch(pattern, path)
+                    for pattern in (
+                        r"/page-preview/assets/[A-Za-z0-9_-]+\.(?:js|css|woff2)",
+                        BRAND_FONT,
+                    )
+                )
+            )
+        if path == "/sign-in":
+            return not query
+        return not query and (
+            path
+            in {
+                "/brand/access.css",
+                "/brand/look.css",
+                "/brand/palette.css",
+                "/brand/favicon.svg",
+                "/brand/favicon.ico",
+                "/brand/apple-touch-icon.png",
+            }
+            or any(
+                re.fullmatch(pattern, path)
+                for pattern in (
+                    r"/brand/[A-Za-z0-9_-]+\.(?:svg|png|webp|jpg|jpeg)",
+                    BRAND_FONT,
+                )
             )
         )
 
@@ -791,9 +851,38 @@ class BrowserRequests:
             return
         url = urlsplit(request.url)
         path = unquote(url.path)
-        if url.scheme + "://" + url.netloc == self.origin and self.allowed(
-            request.method, path
+        origin = url.scheme + "://" + url.netloc
+        if self.kind in SPECIMEN_KINDS and path != url.path:
+            # The specimen's paths are plain; an encoded form is a look-alike.
+            self.block(request.url)
+            route.abort()
+            return
+        if (
+            self.public
+            and origin == self.public
+            and path.startswith("/brand/")
+            and self.allowed(request.method, path, url.query)
         ):
+            response = self.fetch(route, request, url=self.origin + url.path)
+            if response.status != 200:
+                self.block(request.url)
+                response.dispose()
+                route.abort()
+                return
+            route.fulfill(response=response)
+            response.dispose()
+            return
+        if origin == self.origin and self.allowed(request.method, path, url.query):
+            if self.kind in SPECIMEN_KINDS:
+                response = self.fetch(route, request)
+                if response.status != 200:
+                    self.block(request.url)
+                    response.dispose()
+                    route.abort()
+                    return
+                route.fulfill(response=response)
+                response.dispose()
+                return
             if path == "/api/v1/alerts" and self.alert_rules is not None:
                 asked = parse_qs(url.query).get("rules", [])
                 if len(asked) != 1 or not set(asked[0].split(",")) <= self.alert_rules:
@@ -909,7 +998,12 @@ class BrowserRequests:
                         "referer",
                     }
                 },
-                "authorization": "Bearer " + self.token,
+                # The sign-in page is opened as anyone sees it: no session.
+                **(
+                    {}
+                    if self.kind == "sign_in"
+                    else {"authorization": "Bearer " + self.token}
+                ),
             },
             max_redirects=0,
             timeout=60000,
@@ -1162,6 +1256,7 @@ def render_page(
     after_settle: Callable[[Page], None] | None = None,
     console: list[str] | None = None,
     main_console: list[str] | None = None,
+    public: str = "",
 ) -> bytes:
     # viewport, after_settle and console serve the kit render (jobs/kit_preview):
     # one of its fixed sizes, its measuring script after the shot, and the
@@ -1187,7 +1282,7 @@ def render_page(
     pending: list[tuple[str, object]] = []
     try:
         policy = BrowserRequests(
-            api, token, assets, datasets, kind, alert_rules, page=path
+            api, token, assets, datasets, kind, alert_rules, page=path, public=public
         )
 
         def guard(route: Route) -> None:
@@ -1252,7 +1347,13 @@ def render_page(
             page.on("console", logged)
         try:
             response = page.goto(
-                api
+                # The specimen's pages (K7): the kit sheet with its theme alone,
+                # and the api's sign-in page as anyone opens it.
+                api + "/kit-preview?" + urlencode({"theme": theme})
+                if kind == "kit"
+                else api + "/sign-in"
+                if kind == "sign_in"
+                else api
                 + ("/page-preview?" if kind == "page" else "/report-preview?")
                 + urlencode(
                     {
@@ -1272,21 +1373,32 @@ def render_page(
             )
             if response is None or response.status != 200:
                 raise ValueError("preview_host_refused")
-            marker = (
-                page.locator("body[data-page-settled]")
-                if kind == "page"
-                else page.frame_locator("iframe").locator("body[data-report-settled]")
-            )
-            with expose_page_drawings(page) if kind == "page" else nullcontext():
-                marker.wait_for(timeout=remaining(90000))
-            if (
-                marker.get_attribute(
-                    "data-page-settled" if kind == "page" else "data-report-settled",
-                    timeout=remaining(30000),
+            if kind == "sign_in":
+                # The api's page runs no script; it is drawn once it and its
+                # fonts have loaded.
+                page.wait_for_load_state("load", timeout=remaining(60000))
+                page.wait_for_function(
+                    "document.fonts.status === 'loaded'", timeout=remaining(30000)
                 )
-                != "passed"
-            ):
-                raise ValueError(policy.last_failure or "preview_query_failed")
+            else:
+                drawn = kind in {"page", "kit"}
+                marker = (
+                    page.locator("body[data-page-settled]")
+                    if drawn
+                    else page.frame_locator("iframe").locator(
+                        "body[data-report-settled]"
+                    )
+                )
+                with expose_page_drawings(page) if kind == "page" else nullcontext():
+                    marker.wait_for(timeout=remaining(90000))
+                if (
+                    marker.get_attribute(
+                        "data-page-settled" if drawn else "data-report-settled",
+                        timeout=remaining(30000),
+                    )
+                    != "passed"
+                ):
+                    raise ValueError(policy.last_failure or "preview_query_failed")
             if output_format == "pptx":
                 from metrics_book_runner.page_powerpoint import (
                     capture_powerpoint,
