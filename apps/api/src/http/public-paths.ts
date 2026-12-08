@@ -49,6 +49,10 @@ export const PUBLIC_PATHS: readonly string[] = [
   // The sign-in page and its form, which a person reaches before they have a
   // session; the form only asks Better Auth for a provider's sign-in page.
   "/sign-in",
+  // Where an admin's one-time set-password link lands: the person has no
+  // session yet. Its handlers answer 404 unless stack.yml declares password,
+  // and the link's token is the credential each one checks.
+  "/set-password",
   // The CLI's code page. Its own handler reads the session first and sends a
   // person without one to /sign-in, which brings them back here bare.
   "/device",

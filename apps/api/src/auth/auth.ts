@@ -33,6 +33,11 @@ import {
 } from "./database-errors.js";
 import { devSignIn } from "./dev-sign-in.js";
 import {
+  PASSWORD_SET_PATH,
+  PASSWORD_SIGN_IN_PATH,
+  passwordSignIn,
+} from "./password.js";
+import {
   oidcProviderFor,
   type SignInProviders,
   signInOrderOf,
@@ -136,6 +141,11 @@ export function createAuth(deps: AuthDeps) {
       anonymousLimits === null ? deps.pool : deps.deadlinePool,
     ),
     socialProviders: socialProvidersFor(deps.providers),
+    // Better Auth's own email and password stays off even when a project
+    // declares password: it keeps the hash in account.password, which
+    // account_no_provider_tokens_check keeps empty and backups copy, and it
+    // would bring sign-up and reset routes. password.ts signs in from
+    // password_credential instead, and only an admin's link sets a password.
     emailAndPassword: { enabled: false },
     // The jwt plugin's session-to-JWT endpoint: only the OAuth provider signs
     // tokens, and routes.ts does not serve this either.
@@ -307,6 +317,10 @@ export function createAuth(deps: AuthDeps) {
         "/jwks": false,
         // Each request writes a row, so an address makes few.
         "/device/code": { window: 60, max: 5 },
+        // Each attempt costs a scrypt hash. Per client address (IP) here; password.ts
+        // also slows each email address after five attempts.
+        [PASSWORD_SIGN_IN_PATH]: { window: 60, max: 5 },
+        [PASSWORD_SET_PATH]: { window: 60, max: 5 },
         // A CLI polls every 5 s and slow_down paces each code, so the device
         // grant gets room for a few CLIs behind one address. The bucket is the
         // address's for the whole token endpoint: its polls count against the
@@ -340,6 +354,15 @@ export function createAuth(deps: AuthDeps) {
         ? []
         : [genericOAuth({ config: [oidcProviderFor(deps.providers.oidc)] })]),
       ...(deps.devSignIn ? [devSignIn()] : []),
+      ...(deps.providers.password === true
+        ? [
+            passwordSignIn({
+              pool: deps.pool,
+              rateLimitPool: deps.rateLimitPool,
+              audit: deps.audit,
+            }),
+          ]
+        : []),
       ...oauthPlugins({
         anonymous: deps.anonymous !== undefined && deps.anonymous !== null,
         baseUrl: deps.baseUrl,
@@ -359,6 +382,8 @@ export function createAuth(deps: AuthDeps) {
   return Object.assign(instance, {
     // The order the sign-in page shows the providers in (stack.yml sign_in).
     signInOrder: signInOrderOf(deps.providers),
+    // Whether stack.yml declares password: the page's form and /set-password.
+    password: deps.providers.password === true,
     anonymous: deps.anonymous ?? null,
     anonymousLimits,
     logger: deps.logger,

@@ -141,6 +141,8 @@ def run(context: JobContext) -> None:
                         "--exclude-table-data=query_result_link",
                         "--exclude-table-data=session",
                         "--exclude-table-data=sync_caller",
+                        "--exclude-table-data=password_link",
+                        "--exclude-table-data=password_credential",
                         "--exclude-table-data=jwks",
                         "--exclude-table-data=report_preview",
                         "--exclude-table-data=page_preview",

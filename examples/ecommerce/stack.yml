@@ -17,8 +17,9 @@ search:
   provider: openai
   model: text-embedding-3-large
 sign_in:
-  # The options the sign-in page shows, in this order: google, microsoft and
-  # oidc. Each needs its client id and secret; mb help sign_in says how.
+  # The options the sign-in page shows, in this order: google, microsoft,
+  # oidc and password. Each but password needs its client id and secret;
+  # mb help sign_in says how.
   providers: []
 checks:
   off: []

@@ -10,7 +10,6 @@ export const RESOURCE_SECTIONS = [
   { to: "/catalog/models", label: "dbt models" },
   { to: "/catalog/data-sources", label: "Data sources" },
   { to: "/catalog/reverse-etl", label: "Reverse ETL" },
-  { to: "/catalog/reports", label: "Reports" },
   { to: "/catalog/terms", label: "Terms" },
 ] as const;
 
@@ -51,8 +50,6 @@ export function resourceSection(
     return find("/catalog/data-sources");
   if (node !== undefined && nodeId(node).startsWith("dbt_model:"))
     return find("/catalog/models");
-  if (path === "/reports" || path.startsWith("/reports/"))
-    return find("/catalog/reports");
   return RESOURCE_SECTIONS.findLast(
     ({ to }) => path === to || path.startsWith(to + "/"),
   );

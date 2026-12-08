@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sectionOf } from "./section";
+import { RESOURCE_SECTIONS, sectionOf } from "./section";
 
 it.each([
   ["/", "Home"],
@@ -11,8 +11,7 @@ it.each([
   ["/catalog/models", "dbt models"],
   ["/catalog/data-sources/shopify", "Data sources"],
   ["/catalog/reverse-etl/braze", "Reverse ETL"],
-  ["/catalog/reports/finance/weekly.html", "Reports"],
-  ["/reports/finance/weekly.html", "Reports"],
+  ["/catalog/reports/finance/weekly.html", "Catalog"],
   ["/catalog/terms/net_sales", "Terms"],
   ["/goals", "Goals"],
   ["/saved", "Saved"],
@@ -26,6 +25,11 @@ it.each([
   ["/admin/people", "Settings"],
 ])("names the section of %s as %s", (path, label) => {
   expect(sectionOf(path)?.label).toBe(label);
+});
+
+it("lists no Reports among the resources, and names no section for the reports tree", () => {
+  expect(RESOURCE_SECTIONS.map(({ label }) => label)).not.toContain("Reports");
+  expect(sectionOf("/reports/finance/weekly.html")).toBeUndefined();
 });
 
 it("names the list a lineage node belongs to, and no section for a project page", () => {

@@ -136,3 +136,26 @@ def test_address(email: str, *, url: str | None) -> Result:
     return remote_result(
         reply.data, status_code=reply.status_code, request_id=reply.request_id
     )
+
+
+def issue_password_link(email: str, *, url: str | None, dry_run: bool) -> Result:
+    """Ask the api for a one-time set-password link, which is in this result alone."""
+    body: JsonObject = {"email": email}
+    validate_request("issue_password_link", body=body)
+    if dry_run:
+        return proposed({"kind": "password-link", "email": email})
+    client = remote_client(url)
+    reply = client.call("issue_password_link", body=body)
+    result = remote_result(
+        reply.data, status_code=reply.status_code, request_id=reply.request_id
+    )
+    assert isinstance(reply.data, dict)
+    result.details.update(
+        {
+            "applied": True,
+            "actor": reply.data["actor"],
+            "affected_count": 1,
+            "changes": [{"kind": "password_link", "id": reply.data["email"]}],
+        }
+    )
+    return result

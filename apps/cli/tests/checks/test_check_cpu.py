@@ -79,6 +79,29 @@ def test_invalid_container_stream_records_stop_reason(row: bytes) -> None:
         assert sampler.total("check") is None
 
 
+def test_stop_kills_a_sampler_that_ignores_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from metrics_book.checks import container_cpu
+
+    monkeypatch.setattr(container_cpu, "STOP_GRACE_SECONDS", 0.2)
+    ignore = (
+        "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print('ready', flush=True); time.sleep(60)"
+    )
+    sampler = container_cpu.ContainerCPU(lookup=lambda: {})
+    with subprocess.Popen(
+        [sys.executable, "-c", ignore], stdout=subprocess.PIPE
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.readline() == b"ready\n"
+        sampler.process = process
+        started = time.monotonic()
+        sampler.stop()
+        assert time.monotonic() - started < 10
+        assert process.returncode is not None and process.returncode < 0
+
+
 @pytest.mark.parametrize("second_cpu, expected", [(200, 300), (None, None)])
 def test_retry_sums_both_scans(
     tmp_path: Path, second_cpu: int | None, expected: int | None

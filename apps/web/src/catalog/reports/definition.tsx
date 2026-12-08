@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Expand, Lock } from "lucide-react";
+import { BadgeCheck, Expand, Lock } from "lucide-react";
 import { Fragment } from "react";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { QuestionsSection } from "../../questions/questions-section";
@@ -26,14 +26,22 @@ import {
 import { sentence } from "../../shell/text";
 import { REPORT_TABS, type ReportTab } from "../../url-state";
 import { words } from "../formula/formula";
-import { Endorsed } from "./list";
 import "./definition.css";
+
+function Endorsed() {
+  return (
+    <span className="badge gap-1" title="Endorsed by its owner">
+      <BadgeCheck size={13} strokeWidth={1.75} aria-hidden="true" />
+      Endorsed
+    </span>
+  );
+}
 
 const route = getRouteApi("/shell/tree/catalog/reports/$");
 
 const reportsCrumb = {
   label: "Reports",
-  link: { to: "/catalog/reports" },
+  link: { to: "/reports/$", params: { _splat: "" } },
 } as const;
 
 const TAB_TEXT: Record<ReportTab, string> = {
@@ -277,7 +285,7 @@ export default function ReportDefinition() {
         <p className="page-note">
           This report does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog/reports" className="button mt-4">
+        <Link to="/reports/$" params={{ _splat: "" }} className="button mt-4">
           Open the reports
         </Link>
       </>

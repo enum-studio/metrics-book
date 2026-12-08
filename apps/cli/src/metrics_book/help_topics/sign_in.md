@@ -8,8 +8,9 @@ sign_in:
   oidc_label: Acme SSO
 ```
 
-`providers` lists `google`, `microsoft` and `oidc`, each at most once. The page
-shows a button for each, in this order. An empty list shows none. `oidc_label`
+`providers` lists `google`, `microsoft`, `oidc` and `password`, each at most
+once. The page shows a button for each, and the email and password form for
+`password`, in this order. An empty list shows none. `oidc_label`
 is the name on the OIDC button after "Continue with"; it is allowed only with
 `oidc` in the list and defaults to `OIDC_PROVIDER_ID`.
 
@@ -32,6 +33,47 @@ The declaration is enforced both ways:
 Without a `sign_in` block, every option whose client is set is shown, as in
 releases before this setting; the api logs a warning at start. Declare the
 block to choose.
+
+## Email and password
+
+`password` needs no client and is never on without the block. Nobody signs up,
+and the stack sends no email. An admin invites the address for the provider
+`password`, then issues a one-time link:
+
+```bash
+mb access invitations create --email pat@acme.example --provider password --role viewer --json
+mb login --scopes access:write --url https://metrics.acme.example
+mb access password-link pat@acme.example --url https://metrics.acme.example --json
+```
+
+The link opens a page where the person types a new password twice: 12 to 128
+characters, not their address, not a common password. It lives 24 hours and
+works once. A newer link replaces an unused one, so the same command resets a
+forgotten password; setting it ends every session and connection the person
+held. The admin hands the link over themselves; it is a credential, so keep it
+out of logs, tickets and chat history. `--dry-run` shows the change without the
+link. For the first admin of a deployment with only password sign-in, the
+operator runs `mb access bootstrap --email ADDRESS --provider password --json`,
+which also prints a link: `set_password_link` when `PUBLIC_BASE_URL` is set,
+otherwise `set_password_path`, the path to append to the deployment's address.
+Running it again while the claim is pending prints a fresh link and ends the
+earlier one; `recover-admin` does the same for its claim.
+
+A password proves the address alone: domain and group rules never match a
+password person, only an email rule for `password`. Wrong answers all read
+"Email or password is wrong.". After five wrong answers at one address from any
+clients, a browser the person has not used for it gets one try a minute, the wait
+doubling to 15. A try during a wait is refused, the right password too; a right
+password in a try that goes through clears the count, and so does a quiet day.
+A browser that signed in with the address, or set its password
+through a link, in the last 30 days keeps a cookie that makes it known: it is
+counted alone, five wrong answers then the same wait, so guessers elsewhere never
+hold it. The cookie is sent to `/sign-in` only, so setting a password writes a
+cookie that holds that one address alone. A person held on a new browser asks for a new link with
+`mb access password-link`; setting the password makes that browser known.
+A link sets nothing once the person's access is removed. Removing `password`
+from the list hides the form, but password people keep their sessions until
+they expire; remove their assignments to end them.
 
 The development sign-in is never declared here. It opens only when the api runs
 with `NODE_ENV` development or test, `ALLOW_DEV_SIGN_IN=1` and a loopback
