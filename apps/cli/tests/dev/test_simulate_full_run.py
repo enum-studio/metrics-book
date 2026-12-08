@@ -107,6 +107,44 @@ def test_stacks_over_the_container_budget_wait_while_light_checks_run(
     assert simulate(plan, seconds, {}, 8, tmp_path).total_seconds == 300
 
 
+def test_measured_busy_cpus_replace_declared_limits_in_container_admission(
+    tmp_path: Path,
+) -> None:
+    # Two shards declare 17.8 CPUs of limits each; measured, each is busy 1 CPU.
+    plan = [
+        Invocation(name, "python", (name,), weight=2, container_cpus=17.8)
+        for name in ("shard_a", "shard_b")
+    ]
+    seconds = {"shard_a": 100, "shard_b": 100}
+    measured = simulate(
+        plan, seconds, {"shard_a": 0.5, "shard_b": 0.5}, 8, tmp_path, 24
+    )
+    assert [(each.start_seconds, each.container_cpus) for each in measured.checks] == [
+        (0, 2.0),
+        (0, 2.0),
+    ]
+    assert measured.total_seconds == 100
+    # Without a measurement the limits count, so the second shard waits.
+    declared = simulate(plan, seconds, {}, 8, tmp_path, 24)
+    assert [each.start_seconds for each in declared.checks] == [0, 100]
+    assert declared.checks[1].waited_on == ("containers",)
+    assert declared.total_seconds == 200
+
+
+def test_container_cost_never_exceeds_the_limits_or_counts_a_check_without_any() -> (
+    None
+):
+    from metrics_book.checks.runner import container_cost
+
+    shard = Invocation("shard", "python", ("shard",), weight=4, container_cpus=17.8)
+    assert container_cost(shard, None) == 17.8
+    assert container_cost(shard, {"other": 1.0}) == 17.8
+    assert container_cost(shard, {"shard": 0.5}) == 4.0
+    assert container_cost(shard, {"shard": 5.0}) == 17.8
+    bare = Invocation("bare", "python", ("bare",), weight=4)
+    assert container_cost(bare, {"bare": 5.0}) == 0.0
+
+
 def test_dry_run_exports_scheduler_fields_and_saved_plan_runs(
     tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
