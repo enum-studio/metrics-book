@@ -45,6 +45,7 @@ from metrics_book.checks.registry import (
     invocations,
     workspace_members,
 )
+from metrics_book.checks.runner import child_environment
 from metrics_book.project import ProjectError
 
 FAST_SUITE = (
@@ -363,6 +364,7 @@ def _collected_files(tests: Sequence[Path], marker: str) -> list[str]:
             marker,
             *(str(path) for path in tests),
         ],
+        env=child_environment(),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
