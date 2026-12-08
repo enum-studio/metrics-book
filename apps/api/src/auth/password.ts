@@ -87,13 +87,6 @@ export const DEVICE_LIFETIME_MS = 30 * 86_400_000;
 export const DEVICE_ADDRESSES = 5;
 /** Five entries and their separators fit; a longer value is no device's. */
 const DEVICE_COOKIE_MAX = 512;
-/**
- * Values of the cookie's name read from one request. A sibling site can set
- * the name for a parent domain, which the browser may send before the api's
- * own (docs/decisions/password_sign_in.md), so every value is read, the first
- * few alone: a sibling places one per parent domain and path.
- */
-const DEVICE_COOKIE_VALUES = 4;
 /** How far ahead of this clock an entry's issue time may be: another api's clock. */
 const DEVICE_CLOCK_SKEW_MS = 5 * 60_000;
 
@@ -184,15 +177,26 @@ function rateKey(
     .digest("hex")}`;
 }
 
+/**
+ * What a request checks its device entries against: the device cookie's key,
+ * derived once a request, and the address's digest.
+ */
+type DeviceCheck = { key: Buffer; digest: string };
+
+function deviceCheck(secret: string, address: string): DeviceCheck {
+  return {
+    key: passwordKey(secret, "device cookie"),
+    digest: createHash("sha256").update(address, "utf8").digest("hex"),
+  };
+}
+
 /** A device entry's MAC over the address's digest, its issue time and its nonce. */
 function deviceMac(
-  secret: string,
-  address: string,
+  { key, digest }: DeviceCheck,
   issued: string,
   nonce: string,
 ): string {
-  const digest = createHash("sha256").update(address, "utf8").digest("hex");
-  return createHmac("sha256", passwordKey(secret, "device cookie"))
+  return createHmac("sha256", key)
     .update(JSON.stringify([digest, issued, nonce]))
     .digest("base64url");
 }
@@ -200,19 +204,22 @@ function deviceMac(
 const DEVICE_ENTRY = /^(\d{13})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
 
 /**
- * Every value of the cookie in a Cookie header, the first DEVICE_COOKIE_VALUES
- * of them, each of at most DEVICE_COOKIE_MAX characters; a longer one is
- * skipped unread. Better Call's getCookie keeps only the first value of a name.
+ * Every value of the cookie in a Cookie header, each of at most
+ * DEVICE_COOKIE_MAX characters; a longer one is skipped unread. Better Call's
+ * getCookie keeps only the first value of a name. A sibling site can set the
+ * name for a parent domain, a host below the api or a Partitioned copy, and
+ * the browser may send any number of those before the api's own
+ * (docs/decisions/password_sign_in.md), so no count of values is a bound:
+ * every value is read. Node's limit on a request's headers, 16 KiB by
+ * default and not raised by the api's server (main.ts), bounds the work: a
+ * few hundred entries, each one MAC.
  */
 function deviceCookieValues(header: string | null, name: string): string[] {
   const values: string[] = [];
   if (header === null) return values;
-  let seen = 0;
   for (const pair of header.split(";")) {
-    if (seen === DEVICE_COOKIE_VALUES) break;
     const equals = pair.indexOf("=");
     if (equals === -1 || pair.slice(0, equals).trim() !== name) continue;
-    seen += 1;
     const value = pair.slice(equals + 1).trim();
     if (value.length <= DEVICE_COOKIE_MAX) values.push(value);
   }
@@ -221,66 +228,78 @@ function deviceCookieValues(header: string | null, name: string): string[] {
 
 /**
  * The cookie values' well-formed, unexpired entries, in the order sent, each
- * once and at most DEVICE_ADDRESSES of each value.
+ * once and at most DEVICE_ADDRESSES of each value, with the index of the
+ * value it came from.
  */
 function deviceEntries(cookies: readonly string[], now: number) {
   const seen = new Set<string>();
-  return cookies
-    .flatMap((cookie) => cookie.split("~").slice(0, DEVICE_ADDRESSES))
-    .flatMap((entry) => {
-      if (seen.has(entry)) return [];
-      seen.add(entry);
-      const [, issued = "", nonce = "", mac = ""] =
-        DEVICE_ENTRY.exec(entry) ?? [];
-      const at = Number(issued);
-      return issued !== "" &&
-        at > now - DEVICE_LIFETIME_MS &&
-        at <= now + DEVICE_CLOCK_SKEW_MS
-        ? [{ entry, issued, nonce, mac }]
-        : [];
-    });
+  return cookies.flatMap((cookie, value) =>
+    cookie
+      .split("~")
+      .slice(0, DEVICE_ADDRESSES)
+      .flatMap((entry) => {
+        if (seen.has(entry)) return [];
+        seen.add(entry);
+        const [, issued = "", nonce = "", mac = ""] =
+          DEVICE_ENTRY.exec(entry) ?? [];
+        const at = Number(issued);
+        return issued !== "" &&
+          at > now - DEVICE_LIFETIME_MS &&
+          at <= now + DEVICE_CLOCK_SKEW_MS
+          ? [{ entry, issued, nonce, mac, value }]
+          : [];
+      }),
+  );
+}
+
+/** Whether an entry is this address's, signed under the api's device key. */
+function isAddressEntry(
+  check: DeviceCheck,
+  { issued, nonce, mac }: { issued: string; nonce: string; mac: string },
+): boolean {
+  const expected = Buffer.from(deviceMac(check, issued, nonce));
+  const given = Buffer.from(mac);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** The MAC of the first entry for this address in any value, which names the device, or null. */
 function knownDevice(
-  secret: string,
+  check: DeviceCheck,
   cookies: readonly string[],
-  address: string,
   now: number,
 ): string | null {
-  for (const { issued, nonce, mac } of deviceEntries(cookies, now)) {
-    const expected = Buffer.from(deviceMac(secret, address, issued, nonce));
-    const given = Buffer.from(mac);
-    if (given.length === expected.length && timingSafeEqual(given, expected))
-      return mac;
-  }
-  return null;
+  return (
+    deviceEntries(cookies, now).find((each) => isAddressEntry(check, each))
+      ?.mac ?? null
+  );
 }
 
 /**
  * One cookie value from every value sent: a new entry for this address first,
  * in place of its old ones; well-formed, unexpired entries for other
- * addresses are kept, the last dropped past the bound. A malformed, expired
- * or over-long value is carried nowhere and never signed again.
+ * addresses are kept, the last dropped past the bound. The value that holds
+ * this address's valid entry is the api's own, as no other site can sign
+ * one, so its other entries come next and the rest after them: a sibling's
+ * entries sent first cannot push them out. A malformed, expired or over-long
+ * value is carried nowhere and never signed again.
  */
 function withDevice(
-  secret: string,
+  check: DeviceCheck,
   cookies: readonly string[],
-  address: string,
   now: number,
 ): string {
   const issued = String(now);
   const nonce = randomBytes(16).toString("base64url");
-  const others = deviceEntries(cookies, now)
-    .filter(
-      ({ issued: at, nonce: once, mac }) =>
-        mac !== deviceMac(secret, address, at, once),
-    )
-    .map(({ entry }) => entry);
+  const entries = deviceEntries(cookies, now);
+  const own = entries.filter((each) => isAddressEntry(check, each));
+  const home = own[0]?.value;
+  const others = entries.filter((each) => !own.includes(each));
   return [
-    `${issued}.${nonce}.${deviceMac(secret, address, issued, nonce)}`,
-    ...others,
+    `${issued}.${nonce}.${deviceMac(check, issued, nonce)}`,
+    ...others.filter(({ value }) => value === home),
+    ...others.filter(({ value }) => value !== home),
   ]
+    .map((each) => (typeof each === "string" ? each : each.entry))
     .slice(0, DEVICE_ADDRESSES)
     .join("~");
 }
@@ -298,7 +317,7 @@ function setDeviceCookie(
     getHeader: (name: string) => string | null;
     setCookie: (name: string, value: string, options?: object) => string;
   },
-  address: string,
+  check: DeviceCheck,
 ): void {
   const { name, attributes } = context.context.createAuthCookie(DEVICE_COOKIE, {
     path: DEVICE_COOKIE_PATH,
@@ -307,9 +326,8 @@ function setDeviceCookie(
   context.setCookie(
     name,
     withDevice(
-      context.context.secret,
+      check,
       deviceCookieValues(context.getHeader("cookie"), name),
-      address,
       Date.now(),
     ),
     attributes,
@@ -496,15 +514,15 @@ export function passwordSignIn(deps: PasswordDeps) {
           );
           // A device this address signed in from, or set its password on,
           // is counted alone: guessers who hold the address do not hold it.
-          // Every value of its name is read: a sibling site's cookie of the
-          // same name, sent first, cannot hide it.
+          // Every value of its name is read: a sibling site's cookies of the
+          // same name, however many are sent first, cannot hide it.
+          const check = deviceCheck(secret, address);
           const device = knownDevice(
-            secret,
+            check,
             deviceCookieValues(
               context.getHeader("cookie"),
               context.context.createAuthCookie(DEVICE_COOKIE).name,
             ),
-            address,
             Date.now(),
           );
           const keys =
@@ -563,7 +581,7 @@ export function passwordSignIn(deps: PasswordDeps) {
           // (auth.ts), and records the sign-in.
           const session = await adapter.createSession(user.id);
           await setSessionCookie(context, { session, user });
-          setDeviceCookie(context, address);
+          setDeviceCookie(context, check);
           return context.json({ signed_in: true });
         },
       ),
@@ -601,7 +619,10 @@ export function passwordSignIn(deps: PasswordDeps) {
           });
           // The device that set the password is known: a person whose
           // address guessers hold gets back in with a new link.
-          setDeviceCookie(context, foldAddress(email));
+          setDeviceCookie(
+            context,
+            deviceCheck(context.context.secret, foldAddress(email)),
+          );
           return context.json({ email, password_set: true });
         },
       ),

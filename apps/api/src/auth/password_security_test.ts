@@ -779,15 +779,93 @@ describe("the rate limits", () => {
     expect(renewed).toMatch(/^\d{13}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
     expect(renewed).not.toContain("tossed");
     expect(renewed).not.toContain(known.slice(DEVICE_COOKIE.length + 1));
-    // Reading is bounded: past four values of the name, the rest are not
-    // read, and the address is still held for a client without its device.
+    // No count of values hides it: a sibling can place a value for each
+    // parent domain, a host below the api and a Partitioned copy, each sent
+    // before the api's own. Eight well-formed values of the name, signed
+    // under another secret, and the device is still known behind them.
+    const sibling = [1, 2, 3, 4, 5, 6, 7, 8].map(
+      () =>
+        `${DEVICE_COOKIE}=${deviceEntry(email, Date.now(), "another-secret-of-the-same-length-as-this-api-has")}`,
+    );
     expect(
       (
         await signIn(email, password, {
-          cookie: `${[1, 2, 3, 4].map(() => tossed).join("; ")}; ${known}`,
+          cookie: `${[tossed, ...sibling].join("; ")}; ${known}`,
         })
       ).status,
-    ).toBe(429);
+    ).toBe(303);
+  });
+
+  it("know the person's device at the end of a Cookie header near Node's 16 KiB limit, in bounded time", async () => {
+    const { email, password } = await withPassword();
+    const known = deviceOf(await signIn(email, password)) ?? "";
+    expect(known).not.toBe("");
+    await hold(email);
+    // Values of five distinct well-formed entries each, the most MACs a
+    // header can ask for, then junk, to just under Node's default limit on
+    // a request's headers, which the api's server does not raise.
+    const foreign = "another-secret-of-the-same-length-as-this-api-has";
+    const values: string[] = [];
+    let length = known.length;
+    for (;;) {
+      const value = `${DEVICE_COOKIE}=${[1, 2, 3, 4, 5]
+        .map(() => deviceEntry(email, Date.now(), foreign))
+        .join("~")}`;
+      if (length + value.length + 2 > 12_000) break;
+      values.push(value);
+      length += value.length + 2;
+    }
+    while (length + DEVICE_COOKIE.length + 4 < 16_000) {
+      values.push(`${DEVICE_COOKIE}=x`);
+      length += DEVICE_COOKIE.length + 4;
+    }
+    const cookie = `${values.join("; ")}; ${known}`;
+    expect(cookie.length).toBeGreaterThan(15_900);
+    expect(cookie.length).toBeLessThan(16_384);
+    const started = performance.now();
+    const behind = await signIn(email, password, { cookie });
+    const took = performance.now() - started;
+    expect(behind.status).toBe(303);
+    // The password's hash dominates; the cookie adds a few hundred MACs.
+    expect(took).toBeLessThan(2_000);
+    const renewed = (deviceOf(behind) ?? "").slice(DEVICE_COOKIE.length + 1);
+    expect(renewed.split("~")).toHaveLength(5);
+  });
+
+  it("keep the api's own other entries first on renewal, ahead of a sibling's sent before them", async () => {
+    const { email, password } = await withPassword();
+    const known = deviceOf(await signIn(email, password)) ?? "";
+    expect(known).not.toBe("");
+    // Three other people who signed in on this browser, in the api's own
+    // value beside the person's entry.
+    const others = await Promise.all([1, 2, 3].map(() => withPassword()));
+    const real = others.map(({ email: theirs }) => deviceEntry(theirs));
+    const own = `${known}~${real.join("~")}`;
+    // A sibling's value of four well-formed entries it cannot sign for any
+    // address, sent first.
+    const foreign = "another-secret-of-the-same-length-as-this-api-has";
+    const forged = [1, 2, 3, 4].map(() =>
+      deviceEntry(email, Date.now(), foreign),
+    );
+    const renewal = await signIn(email, password, {
+      cookie: `${DEVICE_COOKIE}=${forged.join("~")}; ${own}`,
+    });
+    expect(renewal.status).toBe(303);
+    const renewed = (deviceOf(renewal) ?? "")
+      .slice(DEVICE_COOKIE.length + 1)
+      .split("~");
+    expect(renewed).toHaveLength(5);
+    for (const entry of real) expect(renewed).toContain(entry);
+    // And the renewed cookie still knows another person's device.
+    const [first] = others;
+    await hold(first?.email ?? "");
+    expect(
+      (
+        await signIn(first?.email ?? "", first?.password ?? "", {
+          cookie: `${DEVICE_COOKIE}=${renewed.join("~")}`,
+        })
+      ).status,
+    ).toBe(303);
   });
 
   it("slow a known device after five failures from any network, so a stolen cookie cannot guess freely", async () => {
