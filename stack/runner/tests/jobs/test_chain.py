@@ -13,7 +13,7 @@ from metrics_book_runner.cli import execute
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import chain, policy_tag_lineage, publish
 from metrics_book_runner.lock import take_build_lock
-from metrics_book_runner.warehouses import Warehouse
+from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 
 PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
 STG_ORDERS = "model.runner_fixture.stg_orders"
@@ -80,6 +80,18 @@ def test_a_chain_hands_its_selection_to_transform_and_prunes_after_it(
     assert "prune" in [step.name for step in recorded]
     assert served_run(warehouse) == outcome.run_id != before
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+
+
+@pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
+def test_a_chain_refuses_a_selection_its_warehouse_cannot_serve_before_loading(
+    unbuilt_chained: Project, runs: Runs
+) -> None:
+    context = runs.start("chain")
+    context.args = {"select": "fct_orders+"}
+    with pytest.raises(WarehouseRefusal) as refused:
+        chain.run(context)
+    assert refused.value.code == "partial_build_unsupported"
+    assert steps(context.run_id) == []
 
 
 def test_a_chain_refuses_arguments_that_are_not_a_selection(

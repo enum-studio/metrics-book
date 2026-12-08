@@ -120,6 +120,8 @@ def test_a_failing_dbt_test_fails_transform_after_recording_its_models(
     ]
     assert recorded[0].log_tail is not None
     assert "assert_fct_orders_net_sales_not_negative" in recorded[0].log_tail
+    # A failed build is the latest build too, and says what it read.
+    assert recorded[0].detail["project_digest"] == transform.project_digest(context)
 
 
 def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(

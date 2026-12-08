@@ -5154,8 +5154,10 @@ guard in Phase 7.
   planted under that name fails the run (`partial_build_security_test.py`).
   Publish then copies and seals that directory as it does any run's. A `state:`
   selector's baseline manifest comes from the worker-private, digest-bound
-  bundle of the served run, and only when that run's build is the latest the
-  build file has seen and read the same `dbt_project.yml`. It is written into
+  bundle of the served run, and only when that run published a full or
+  `state:modified+` build, that build is the latest the build file has seen
+  (no build recorded after it and no chain stopped mid-run since), and it read
+  the same `dbt_project.yml`, `packages.yml` and `dependencies.yml`. It is written into
   the run's shared temporary directory, where the step reads it; that step's
   project wrote it. A partial build that skipped a mart a sync sends is refused
   (`partial_build_synced_mart_skipped`), so a sync's evidence is always its

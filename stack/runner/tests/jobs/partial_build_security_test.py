@@ -17,6 +17,7 @@ from metrics_book_runner.artifacts import (
 )
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import publish, rollback, transform
+from metrics_book_runner.records import STOPPED_MID_RUN
 from metrics_book_runner.warehouses import Warehouse, WarehouseError
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -116,6 +117,16 @@ def test_a_state_baseline_is_only_the_served_full_build_nothing_built_after(
     assert baseline(context) is None
     project_file.write_text(original)
     assert baseline(context) == first
+
+    # A runner that died mid-build recorded no build step, but dbt may have
+    # rewritten the build file.
+    stopped = runs.start("chain")
+    stopped.connection.execute(
+        "update run set status = 'failed', error = %s, finished_at = now() "
+        "where id = %s",
+        (STOPPED_MID_RUN, stopped.run_id),
+    )
+    assert baseline(context) is None
 
     # A build that was never published left other code in the build file.
     later = runs.start("chain")

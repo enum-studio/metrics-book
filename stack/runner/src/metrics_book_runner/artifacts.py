@@ -16,6 +16,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.records import STOPPED_MID_RUN
 from metrics_book_runner.warehouses import RUN_ID
 
 MAX_BYTES = 32 * 1024 * 1024
@@ -243,7 +244,12 @@ STATE_BASELINE = (
     "and exists (select 1 from run_step p where p.run_id = r.id "
     "and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed') "
     "and b.id = (select max(s.id) from run_step s join run x on x.id = s.run_id "
-    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build')"
+    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build') "
+    # A build step is recorded when dbt exits, so a runner that died mid-build
+    # left none: any chain or transform it stopped in since voids the baseline.
+    "and not exists (select 1 from run d where d.trigger <> 'bench' "
+    "and d.job in ('chain', 'transform') and d.error = %(stopped)s "
+    "and d.started_at >= b.started_at)"
 )
 
 
@@ -254,7 +260,8 @@ def state_baseline(context: JobContext, project_digest: str) -> str | None:
     if served is None:
         return None
     row = context.connection.execute(
-        STATE_BASELINE, {"served": served, "digest": project_digest}
+        STATE_BASELINE,
+        {"served": served, "digest": project_digest, "stopped": STOPPED_MID_RUN},
     ).fetchone()
     return None if row is None else str(row[0])
 
