@@ -222,7 +222,10 @@ deployed. Step 6 names each file as an `@font-face` at the root-relative
 `/brand/fonts/<file>`, in a report's font block and a custom block's frame
 alike, so `brand.font_report_fallback` is gone. In a person's browser the
 address resolves at `PUBLIC_BASE_URL`, which the report frame policies name
-in `font-src`. A font block written before is a warning,
+in `font-src`. The renderer opens report and page previews at
+`PUBLIC_BASE_URL` too, reading that one origin's requests from the api, so a
+preview draws the own faces under the same policy. A font block written
+before is a warning,
 `brand.font_block_faces`.
 
 **The look block is written only from a look that passes its rules.** The

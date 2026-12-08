@@ -662,6 +662,10 @@ def font_refused(path: str, response: Any) -> bool:
 
 # The kit specimen's pages (jobs/kit_preview): the kit sheet and the sign-in.
 SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
+# The pages opened at PUBLIC_BASE_URL, the origin their content policies name:
+# the sign-in, and report and page previews, whose frame policy names the
+# project's own fonts there (design kit, K2 and K7). The kit sheet is not.
+PUBLIC_KINDS = frozenset({"sign_in", "report", "page"})
 
 
 def public_origin(value: str) -> str:
@@ -692,11 +696,13 @@ class BrowserRequests:
         public: str = "",
     ) -> None:
         self.kind = kind
-        # The sign-in page is opened at PUBLIC_BASE_URL, the origin its
-        # content policy names, and every request to exactly that origin is
-        # read from the api (design kit, K7). Only a bare origin is accepted:
-        # a path, query, fragment or userinfo leaves the sign-in unreachable.
-        self.public = public_origin(public) if kind == "sign_in" else ""
+        # The sign-in page, and a report or page preview, is opened at
+        # PUBLIC_BASE_URL, the origin its content policy names, and every
+        # request to exactly that origin is read from the api at the same
+        # path, under the same checks (design kit, K2 and K7). Only a bare
+        # origin is accepted: a path, query, fragment or userinfo leaves the
+        # sign-in unreachable and a preview at the api's own origin.
+        self.public = public_origin(public) if kind in PUBLIC_KINDS else ""
         # The rendered page's own read, its path matched literally.
         self.read_path = f"/api/v1/pages/{page}/read" if kind == "page" and page else ""
         self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
@@ -762,8 +768,9 @@ class BrowserRequests:
         """
         url = urlsplit(value)
         path = unquote(url.path)
+        origin = url.scheme + "://" + url.netloc
         return (
-            url.scheme + "://" + url.netloc == self.origin
+            (origin == self.origin or (self.public != "" and origin == self.public))
             and method == "POST"
             and (
                 path == "/api/v1/query"
@@ -898,7 +905,8 @@ class BrowserRequests:
             route.abort()
             return
         if (
-            self.public
+            self.kind in SPECIMEN_KINDS
+            and self.public
             and origin == self.public
             and self.allowed(request.method, path, url.query)
         ):
@@ -912,7 +920,16 @@ class BrowserRequests:
             route.fulfill(response=response)
             response.dispose()
             return
-        if origin == self.origin and self.allowed(request.method, path, url.query):
+        # A report or page preview at the public origin: each request is the
+        # same path and query at the api, under every check below.
+        rewrite = (
+            {"url": self.origin + url.path + ("?" + url.query if url.query else "")}
+            if self.kind not in SPECIMEN_KINDS and self.public and origin == self.public
+            else {}
+        )
+        if (origin == self.origin or rewrite) and self.allowed(
+            request.method, path, url.query
+        ):
             if self.kind in SPECIMEN_KINDS:
                 response = self.fetch(route, request)
                 if response.status != 200 or font_refused(path, response):
@@ -935,7 +952,7 @@ class BrowserRequests:
                 route.abort()
                 return
             if request.method == "POST" and path == self.read_path:
-                self.handle_read(route, request)
+                self.handle_read(route, request, **rewrite)
                 return
             if request.method == "POST":
                 try:
@@ -959,7 +976,7 @@ class BrowserRequests:
                 self.fail("preview_dataset_undeclared", request.method, path)
                 route.abort()
                 return
-            response = self.fetch(route, request)
+            response = self.fetch(route, request, **rewrite)
             if 300 <= response.status < 400:
                 self.block(urljoin(request.url, response.headers.get("location", "")))
                 response.dispose()
@@ -1055,7 +1072,7 @@ class BrowserRequests:
             **overrides,
         )
 
-    def handle_read(self, route: Route, request: Request) -> None:
+    def handle_read(self, route: Route, request: Request, **rewrite: str) -> None:
         """The page's one read: its plan's datasets are checked before it runs.
 
         The read's lines do not name their datasets, so the same body is asked
@@ -1071,7 +1088,9 @@ class BrowserRequests:
             self.fail("preview_request_blocked", "POST", self.read_path, "body")
             route.abort()
             return
-        plan = self.fetch(route, request, post_data=json.dumps({**body, "plan": True}))
+        plan = self.fetch(
+            route, request, post_data=json.dumps({**body, "plan": True}), **rewrite
+        )
         if plan.status != 200:
             error = api_error(plan.body())
             self.fail(
@@ -1108,7 +1127,7 @@ class BrowserRequests:
             )
             route.abort()
             return
-        response = self.fetch(route, request)
+        response = self.fetch(route, request, **rewrite)
         if 300 <= response.status < 400:
             self.block(urljoin(request.url, response.headers.get("location", "")))
             response.dispose()
@@ -1167,6 +1186,7 @@ def render(
     output_format: str = "png",
     filters: dict[str, object] | None = None,
     alert_rules: tuple[str, ...] | None = None,
+    public: str = "",
 ) -> bytes:
     if output_format not in {"png", "pdf", "pptx"} or (
         output_format != "png" and kind != "page"
@@ -1196,6 +1216,7 @@ def render(
                 output_format,
                 filters,
                 alert_rules,
+                public=public,
             )
         finally:
             browser.close()
@@ -1228,6 +1249,7 @@ def render_targets(
                         tuple(target["datasets"]),
                         target["kind"],
                         alert_rules=tuple(target.get("alert_rules", [])),
+                        public=str(target.get("public", "")),
                     )
                     if len(output) > OUTPUT_MAX_BYTES:
                         raise ValueError("preview_output_too_large")
@@ -1396,12 +1418,14 @@ def render_page(
             response = page.goto(
                 # The specimen's pages (K7): the kit sheet with its theme alone,
                 # and the sign-in page at its public address, as anyone opens
-                # it, read from the api by the public origin's rewrite.
+                # it, read from the api by the public origin's rewrite. A
+                # report or page preview opens at its public address too, so
+                # it is drawn under the policy production serves (K2).
                 api + "/kit-preview?" + urlencode({"theme": theme})
                 if kind == "kit"
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
-                else api
+                else (policy.public or api)
                 + ("/page-preview?" if kind == "page" else "/report-preview?")
                 + urlencode(
                     {
@@ -2037,6 +2061,7 @@ def run(context: JobContext) -> None:
                                         "datasets": later["datasets"],
                                         "kind": later.get("kind", "report"),
                                         "alert_rules": later_rules,
+                                        "public": public,
                                     }
                                 )
                         results = children.enter_context(

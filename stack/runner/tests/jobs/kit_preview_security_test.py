@@ -963,3 +963,133 @@ def test_the_public_origin_serves_the_sign_in_its_font_as_a_font_only(
     policy.handle(route)  # type: ignore[arg-type]
     assert route.outcome == "fulfilled"
     assert route.fetched[0]["url"] == API + FONT
+
+
+# A report or page preview opens at PUBLIC_BASE_URL too, so it is drawn under
+# the frame policy production serves (design kit, K2): each request to exactly
+# that origin is the same path and query at the api, under every check the
+# api's own origin meets. The kit sheet stays at the api.
+PREVIEW_AT_PUBLIC = [
+    ("report", "/report-preview?path=site%2Ffunnel.html&theme=light"),
+    ("report", "/report-preview-frame"),
+    ("report", "/report-preview/assets/index-AbC123.js"),
+    ("report", "/brand/palette.css"),
+    ("report", FONT),
+    ("page", "/page-preview?path=overview&theme=dark"),
+    ("page", "/page-preview/assets/index-AbC123.js"),
+    ("page", "/brand/look.css"),
+    ("page", "/api/v1/catalog/tree"),
+    ("page", FONT),
+]
+
+
+@pytest.mark.parametrize(("kind", "path"), PREVIEW_AT_PUBLIC)
+def test_a_preview_at_the_public_origin_is_read_from_the_api_at_the_same_path(
+    kind: str, path: str, tmp_path: Path
+) -> None:
+    route = handled(kind, PUBLIC + path, tmp_path)
+    assert route.outcome == "fulfilled", (kind, path)
+    (fetched,) = route.fetched
+    assert fetched["url"] == API + path
+    # The preview account's credential goes to the api alone, with no
+    # redirect followed.
+    assert fetched["headers"]["authorization"] == "Bearer mb_pr_token123"
+    assert fetched["max_redirects"] == 0
+
+
+@pytest.mark.parametrize("kind", ["report", "page"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        # Another host, and look-alikes of the public origin: another port,
+        # another scheme, userinfo, and the public host as another's userinfo.
+        "https://outside.example/report-preview-frame",
+        "http://localhost:31235/report-preview-frame",
+        "https://localhost:31234/report-preview-frame",
+        "http://user@localhost:31234/report-preview-frame",
+        "http://localhost:31234@outside.example/report-preview-frame",
+        "http://localhost.outside.example:31234/report-preview-frame",
+        "http://127.0.0.1:31234/report-preview-frame",
+        "https://outside.example" + FONT,
+        # Through the rewrite, every path the api's own origin refuses.
+        PUBLIC + "/sign-in",
+        PUBLIC + "/sign-in/callback",
+        PUBLIC + "/kit-preview?theme=light",
+        PUBLIC + "/api/auth/get-session",
+        PUBLIC + "/api/v1/reports/../../secrets.yml",
+        PUBLIC + "/brand/secrets.yml",
+        PUBLIC + "/brand/fonts/../secrets.yml",
+        PUBLIC + "/brand/fonts/%2e%2e/house-sans-400.woff2",
+        PUBLIC + "/brand/fonts/house-sans-400%2Ewoff2",
+        PUBLIC + FONT + "?v=1",
+    ],
+)
+def test_a_preview_reaches_no_other_origin_and_no_other_path_through_the_rewrite(
+    kind: str, url: str, tmp_path: Path
+) -> None:
+    for method in ("GET", "DELETE"):
+        route = handled(kind, url, tmp_path, method)
+        assert route.outcome == "aborted", (kind, method, url)
+        assert route.fetched == []
+
+
+@pytest.mark.parametrize("kind", ["report", "page"])
+def test_an_undeclared_query_through_the_rewrite_is_refused_before_the_api(
+    kind: str, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, ("orders",), kind, public=PUBLIC
+    )
+    route = Routed(PUBLIC + "/api/v1/query", "POST")
+    route.request.post_data = json.dumps({"dataset": "customers"})
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted"
+    assert route.fetched == []
+    assert policy.last_failure == "preview_dataset_undeclared"
+
+
+@pytest.mark.parametrize("kind", ["report", "page"])
+@pytest.mark.parametrize("status", [301, 302, 307])
+def test_a_page_cannot_steer_the_rewrite_with_a_redirect(
+    kind: str, status: int, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), kind, public=PUBLIC
+    )
+    route = Routed(PUBLIC + "/report-preview-frame")
+    route.fetch = lambda **options: SimpleNamespace(  # type: ignore[method-assign]
+        status=status,
+        headers={"location": "https://outside.example/report-preview-frame"},
+        dispose=lambda: None,
+    )
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted"
+    assert policy.blocked == ["https://outside.example/report-preview-frame"]
+
+
+@pytest.mark.parametrize("kind", ["report", "page"])
+@pytest.mark.parametrize(
+    "public", ["", "http://user@localhost:31234", "http://localhost:31234/mb"]
+)
+def test_a_preview_without_a_bare_public_origin_rewrites_nothing(
+    kind: str, public: str, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), kind, public=public
+    )
+    assert policy.public == ""
+    route = Routed(PUBLIC + "/report-preview-frame")
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "aborted"
+    assert route.fetched == []
+
+
+def test_the_kit_sheet_takes_no_public_origin(tmp_path: Path) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), "kit", public=PUBLIC
+    )
+    assert policy.public == ""

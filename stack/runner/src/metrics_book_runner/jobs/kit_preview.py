@@ -431,7 +431,7 @@ def run(context: JobContext) -> None:
                         "width": width,
                         "height": height,
                         "theme": mode,
-                        "public": public if page == "sign_in" else "",
+                        "public": public if page != "kit" else "",
                     }
                     for page, shown, _, width, height, mode in shots
                 ],

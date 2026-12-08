@@ -5023,8 +5023,9 @@ guard in Phase 7.
   query, fragment or userinfo opens nothing) is checked against the
   specimen allowlist on its own path, then fetched from the api's internal
   origin at the same path with no credential and no redirect followed, and
-  fulfilled. Only that origin is rewritten, only to the api, and only for
-  the sign-in; every other origin, another port, scheme or look-alike host
+  fulfilled. Only that origin is rewritten, only to the api, and for the
+  specimen only for the sign-in (a report or page preview's rewrite keeps
+  the stored previews' checks); every other origin, another port, scheme or look-alike host
   included, meets the guard as before, so neither a redirect nor a link the
   page names reaches another host. Neither may load a data, query, catalog, record or
   report route, the other's page, a look-alike (a trailing slash, a dot
@@ -8388,7 +8389,17 @@ renders when this enforcement is deployed; no query evidence column is needed.
 The route handler attaches that token only to the configured API origin and
 an explicit method and path allowlist in `jobs/report_previews.py`. It fetches
 without following redirects so a redirected credential cannot escape the
-allowlist. Other API paths, including preferences, operations and credential
+allowlist. A report or page preview is opened at `PUBLIC_BASE_URL`, as a
+person's browser opens it, so it is drawn under the frame policy production
+serves, whose `font-src` names `PUBLIC_BASE_URL` alone (unchanged). A request
+to exactly that origin (scheme, host and port, no userinfo; a
+`PUBLIC_BASE_URL` with a path, query, fragment or userinfo rewrites nothing)
+meets every check the API's own origin meets, the path allowlist and the
+dataset checks included, and is then fetched from the API's internal origin
+at the same path and query, with the token and no redirect followed. Only
+that origin is rewritten, only to the API; another origin, port, scheme or
+look-alike host meets the guard as before, and the kit sheet takes no public
+origin. Other API paths, including preferences, operations and credential
 administration, are aborted. Brand locale and currency travel in the
 authenticated report definition response. The renderer does not fetch
 `/brand/brand.json`; that path remains blocked for report renders. Every
