@@ -70,8 +70,11 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   card per row on its pages; the kit draws a table as a divided list,
   because the kit's table sits inside a card, where a card per row would
   nest borders. Its column labels have empty alternative text, so a
-  screen reader does not hear a label twice. Two KPI tiles share a row from 640
-  (one below, where a title-size value would not fit), a trend's labels
+  screen reader does not hear a label twice. KPI tiles wrap at 14rem or
+  more and share each row's width, so a row never ends in an empty slot,
+  and four tiles are one row or two pairs. A KPI value is semibold, as
+  Apple's Health and Stocks draw their figures, and a change, pill or
+  not, is as wide as its text. A trend's labels
   are HTML under a plot that stretches, so they stay 11px, and a panel
   keeps its own height beside a taller card. The names follow Material 3
   and Apple (K3's variant rule): `mb-pane`, `mb-kpi-row`, `data-outcome`
@@ -84,7 +87,7 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   States mix the content over its ground at the state tokens, focus is the
   ring on `:focus-visible` only, the shimmer holds still under reduced
   motion, and more contrast draws `ink-muted` as `ink-secondary` and
-  `border` as `input`. Minified it is about 11.9 KB of its 12 KB budget,
+  `border` as `input`. Minified it is 12,011 bytes of its 12,288-byte budget,
   which `packages/kit/kit.test.ts` holds, with no `url()`, `@import` or
   literal where a token belongs.
 - **The manifest.** `packages/kit/components.yml` gives each component its
@@ -104,7 +107,9 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
 - **Beside the app.** `apps/web/src/shell/kit-browser.test.ts` draws each
   component the SPA has beside the SPA's own, with the same tokens, and
   holds the pixel difference to what step 5a measured. Step 5b moves the
-  built-in blocks onto the kit and brings each to zero.
+  built-in blocks onto the kit and brings each to zero, or names what
+  remains: a dashboard's section title runs a rule to the edge, and a
+  guide's takes the heading size.
 - **Glass.** The look's `material: glass` frosts the app's floating layer:
   the stuck filter bar, the phone top bar, menus, popovers, the command menu
   and the `raised` KPI hint (`apps/web/src/shell/material.css`). The ground
@@ -122,6 +127,28 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   the canvas, which no backdrop filter reaches. Under reduced transparency,
   without `backdrop-filter`, or under more contrast (with an `input` edge),
   the glass is solid `surface-raised`.
+
+## What moved on screen in step 5b, batch 1
+
+The app's KPI tiles, change, notice and section titles now draw from
+`kit.css`, so the app and every report draw the same figures. Each change,
+before and after, with the review shot that shows it
+(`before-` and `after-<page>-<mode>-<width>.png`, kept with the pull
+request, not in the repository):
+
+| Change | Before | After | Shot |
+|---|---|---|---|
+| Notice | grey `sunken` ground, `ink` text | `warning-soft` ground, `warning` text | `report-light-1280` |
+| Report hero value | up to `type-display` | up to 1.3 times `type-title`, as the dashboard's hero | `report-light-1280` |
+| Inline change's figure | weight 600 | weight 400, coloured by its outcome | `report-light-1280` |
+| Pill | weight 500, corner `radius-pill`, dropped in a narrow tile | weight 400, corner `radius-chip`, kept in a narrow tile, as wide as its text | `dashboard-light-375` |
+| Tile padding | the density padding | 0.75 of the density padding | `dashboard-light-1280` |
+| KPI value | weight 400 in a report; line height 1.5 in a report, 1.12 on a dashboard | weight 600 everywhere; K1's title line height | `report-light-1280`, `dashboard-light-1280` |
+| KPI label | dashboard: `type-ui` at weight 500 | `type-meta` at 400, as a report's | `dashboard-light-1280` |
+| Digits | open and tabular in the app, tabular only in a report file's kit tiles | open and tabular (`"ss01", "tnum"`) on every value and change, the kit's too | `report-light-1280` |
+| Guide section title | `type-heading`, line height 1.3, a 16 px gap below | the kit's `mb-type-heading`: a 28 px line, a 12 px gap below | `guide-light-1280` (not shot; measured in `kit-browser.test.ts`) |
+| Dashboard hero tile | its own padding; two tiles wide only in a container of 48rem or more; its value tracked tight | the kit tile's padding; two tiles wide at every width, a whole row on a phone; the value at normal tracking | `dashboard-light-1280`, `dashboard-light-375` |
+| Rows | a report's grid: two columns from 640, an empty slot beside an odd last tile | rows that each fill their width; four tiles one row or two pairs; a dashboard keeps its own tile width, so four sit in one row from 768 | `dashboard-light-1280`, `report-light-375` |
 
 ## Where the values come from
 

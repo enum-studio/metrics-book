@@ -116,8 +116,9 @@ async function brandAttributes(): Promise<string[]> {
   );
 }
 
+// The app's tile markup: the kit's classes beside the data attributes.
 const TILE =
-  '<div data-kpi-tile><a class="kpi-link"><p data-kpi-label>Orders</p><p data-kpi-value>120</p><p data-kpi-change>+4</p></a></div>';
+  '<div data-kpi-tile class="mb-kpi"><a class="kpi-link"><p data-kpi-label class="mb-kpi-label">Orders</p><p data-kpi-value class="mb-kpi-value">120</p><p data-kpi-change class="mb-change">+4</p></a></div>';
 
 /** The cursor and font features of <html> and of a tile's change. */
 async function rootAndTile(

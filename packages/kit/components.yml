@@ -74,7 +74,7 @@ components:
         attribute: data-layout
         container: mb-kpi-row
         values: [cards, joined]
-    do: the value in the numbers face, the change beside it
+    do: the value in the numbers face, semibold, the change under it; tiles of 14rem or more share each row, so no row ends in an empty slot
     dont: colour the value
     markup: |
       <div class="mb-kpi-row" data-layout="cards">
@@ -91,7 +91,9 @@ components:
     variants:
       - setting: radius.chip
         token: --mb-radius-chip
-    do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign
+      - class: shape
+        values: [pill]
+    do: an arrow, a sign and the value; data-outcome better or worse, from the metric's direction and the change's sign; as wide as its text; pill, on its outcome's soft ground, where a dashboard tile draws components.kpi_tiles.change pill
     dont: colour alone; colour a metric whose direction is neutral
     markup: |
       <span class="mb-change" data-outcome="worse">↓ −1.8%</span>

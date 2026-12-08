@@ -44,12 +44,12 @@
   container-type: inline-size;
 }
 
+/* The kit draws the title (mb-section-title); a dashboard's runs a rule
+   to the right edge. */
 .dashboard-section-title {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
-  margin-block-end: var(--space-3);
-  font-size: var(--type-body);
 }
 
 .dashboard-section-title::after {
@@ -96,76 +96,58 @@
   }
 }
 
+/* Tiles wrap in rows of up to four, 10rem or more each, and a row's tiles
+   share its width, so no row ends in an empty slot: a last pair or a last
+   tile spans the row. The hero takes two tiles' width. */
 .dashboard-metrics {
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(
-      min(100%, max(10rem, calc((100% - 3 * var(--density-kpi-gap)) / 4))),
-      1fr
-    )
+  --kpi-tile: min(
+    100%,
+    max(10rem, calc((100% - 3 * var(--density-kpi-gap)) / 4 - 1px))
   );
+
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--density-kpi-gap);
 }
 
-/* Five wide cards fit in one row when the section has the room. */
+.dashboard-metrics .mb-kpi {
+  flex: 1 1 var(--kpi-tile);
+}
+
+/* Five tiles without a hero: three and two, or five across when the
+   section has the room. */
+.dashboard-metrics[data-metric-count="5"]:not(:has([data-hero])) {
+  --kpi-tile: max(10rem, calc((100% - 2 * var(--density-kpi-gap)) / 3 - 1px));
+}
+
 @container (min-width: 64rem) {
-  .dashboard-metrics[data-metric-count="5"] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+  .dashboard-metrics[data-metric-count="5"]:not(:has([data-hero])) {
+    --kpi-tile: calc((100% - 4 * var(--density-kpi-gap)) / 5 - 1px);
   }
 }
 
 /* Keep a box for the viewport observer and its keyboard loading control.
    Once the cards mount, the block still owns its data and DOM order. */
 .dashboard-metrics > [data-block] {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 
-.dashboard-metrics > [data-block]:not(:focus):has(> .kpi-tiles),
-.dashboard-metrics > [data-block]:not(:focus) > .kpi-tiles {
+.dashboard-metrics > [data-block]:not(:focus):has(> .mb-kpi-row),
+.dashboard-metrics > [data-block]:not(:focus) > .mb-kpi-row {
   display: contents;
 }
 
-.dashboard-metrics .kpi-tiles > [data-kpi-tile] {
-  display: flex;
+/* The kit draws the tile (mb-kpi); in the dashboard each tile is as tall
+   as its row's, and every label, the hero's too, holds two lines, so a
+   row's labels, values and changes sit at the same offsets. A narrow
+   tile's value shrinks with it (tiles.css). */
+.dashboard-metrics .mb-kpi {
   min-height: calc(4 * var(--space-8));
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 0;
-  padding: var(--density-pad);
-  border: 1px solid var(--mb-border);
-  border-radius: var(--radius-card);
-  background: var(--mb-surface);
-  box-shadow: var(--shadow-card);
-  container-type: inline-size;
 }
 
-.dashboard-metrics [data-kpi-label] {
+.dashboard-metrics .mb-kpi-label {
   min-height: 2lh;
-  color: var(--mb-ink-secondary);
-  font-size: var(--type-ui);
-  font-weight: 500;
-  line-height: 1.3;
   overflow-wrap: anywhere;
-}
-
-.dashboard-metrics [data-kpi-value] {
-  margin-block: var(--space-2);
-  font-size: clamp(var(--type-heading), 13cqi, var(--type-title));
-  font-weight: 600;
-  letter-spacing: var(--tracking-tight);
-  line-height: 1.12;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-/* A narrow tile, two to a phone row or four at 768px: a heading-size floor
-   broke "€3,191,554.83" across lines, so the value shrinks with its tile. */
-@container (max-width: 12rem) {
-  .dashboard-metrics [data-kpi-value] {
-    font-size: clamp(var(--type-ui), 12cqi, var(--type-heading));
-  }
 }
 
 .dashboard-metrics [data-kpi-missing] {
@@ -174,48 +156,7 @@
   font-weight: 500;
 }
 
-.dashboard-metrics [data-kpi-change] {
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--mb-sunken);
-  font-size: var(--type-meta);
-  font-weight: 500;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.dashboard-metrics [data-verdict="better"] {
-  background: var(--mb-better-soft);
-  color: var(--mb-better);
-}
-
-.dashboard-metrics [data-verdict="worse"] {
-  background: var(--mb-worse-soft);
-  color: var(--mb-worse);
-}
-
-/* A brand's inline change (components.kpi_tiles.change): no pill, the figure
-   in its verdict's colour on the surface. */
-.dashboard-metrics [data-kpi-change][data-kpi-inline] {
-  padding: 0;
-  background: none;
-  color: var(--mb-ink-muted);
-  font-weight: 600;
-}
-
-.dashboard-metrics [data-kpi-inline] [data-kpi-against] {
-  font-weight: 400;
-}
-
-/* In a narrow tile the change wraps, so it drops its pill and keeps its colour. */
-@container (max-width: 12rem) {
-  .dashboard-metrics [data-kpi-change] {
-    padding: 0;
-    background: none;
-  }
-}
-
+/* The change is the kit's (mb-change), a pill in the dashboard's grid. */
 .dashboard-metrics [data-kpi-verdict] {
   position: absolute;
   width: 1px;
@@ -225,25 +166,11 @@
   white-space: nowrap;
 }
 
-.dashboard-metrics [data-line] {
-  align-self: stretch;
-  margin-block-start: var(--space-2);
-}
-
 :root[data-kpi-layout="joined"] .dashboard-metrics {
   gap: 1px;
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-card);
   background: var(--mb-border);
-}
-
-:root[data-kpi-layout="joined"]
-  .dashboard-metrics
-  .kpi-tiles
-  > [data-kpi-tile] {
-  border: 0;
-  border-radius: var(--radius-none);
-  box-shadow: var(--shadow-none);
 }
 
 :root[data-kpi-layout="joined"] .dashboard-metrics > [data-block] {
@@ -312,37 +239,11 @@
   }
 }
 
-/* A north-star tile, as task C marks it: larger, on the same flat surface; its number's size sets it apart. */
-.dashboard-metrics .kpi-tiles > [data-kpi-tile][data-hero] {
-  gap: var(--space-2);
-  padding: var(--space-5) calc(var(--density-pad) + var(--space-1))
-    var(--space-4);
-  background: var(--mb-surface);
-}
-
-@container (min-width: 48rem) {
-  .dashboard-metrics .kpi-tiles > [data-kpi-tile][data-hero] {
-    grid-column: span 2;
-  }
-}
-
-.dashboard-metrics [data-hero] [data-kpi-label] {
-  min-height: 0;
-}
-
-.dashboard-metrics [data-hero] [data-kpi-value] {
-  font-size: clamp(var(--type-title), 15cqi, calc(var(--type-title) * 1.3));
-}
-
-.dashboard-metrics [data-hero] [data-line] {
-  min-height: calc(var(--space-8) + var(--space-6));
-}
-
-:root[data-kpi-layout="joined"]
-  .dashboard-metrics
-  .kpi-tiles
-  > [data-kpi-tile][data-hero] {
-  border-radius: var(--radius-none);
+/* A north-star tile, as task C marks it: two tiles wide, a phone's whole
+   row, on the same flat surface and in the same rhythm as its row; its
+   number's size sets it apart. */
+.dashboard-metrics .mb-kpi[data-hero] {
+  flex-basis: calc(2 * var(--kpi-tile) + var(--density-kpi-gap));
 }
 
 /* A dashboard block's loading state is a shimmering shape of the block. A

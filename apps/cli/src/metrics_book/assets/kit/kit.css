@@ -143,26 +143,31 @@
   margin-block-start: var(--mb-space-6);
 }
 
-/* KPI tiles: a row that fills its width, each tile a label, a value in
-   the numbers face and its change. */
+/* KPI tiles: rows that each fill their width, tiles of 14rem or more, so
+   a last row never ends in an empty slot. Four tiles are one row or two
+   rows of two, never three and one. */
 .mb-kpi-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: calc(var(--mb-density-pad) - var(--mb-space-1));
 }
 
-/* Two to a row from 640, so four tiles are two rows of two, never three
-   and one; from 1024 as many as fit at 14rem each. */
-@media (min-width: 640px) {
-  .mb-kpi-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.mb-kpi-row > * {
+  flex: 1 1 14rem;
 }
 
-@media (min-width: 1024px) {
-  .mb-kpi-row {
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  }
+/* The count rules sit in :where(), so they weigh no more than the rule
+   above and a page's own tile width (the app's dashboard) still wins.
+   (59rem - 100%) * 99 is a width switch without a media query: in a row
+   under 59rem it is large, so a tile takes 34% and two share a row; at
+   59rem or more it is negative, so a tile takes 14rem and four fit, which
+   assumes the default gap (4 x 14rem and 3 gaps of about 1rem). */
+.mb-kpi-row
+  > :where(
+    :first-child:nth-last-child(4),
+    :first-child:nth-last-child(4) ~ *
+  ) {
+  flex-basis: max(14rem, min(34%, (59rem - 100%) * 99));
 }
 
 .mb-kpi {
@@ -211,28 +216,40 @@
 .mb-kpi-value {
   overflow: hidden;
   color: var(--mb-ink);
-  font: 400 var(--mb-type-title) / var(--mb-leading-title)
+  font: 600 var(--mb-type-title) / var(--mb-leading-title)
     var(--mb-font-numbers);
-  font-variant-numeric: tabular-nums;
+  /* Tabular, open digits, in the app and in every report alike. */
+  font-feature-settings: "ss01", "tnum";
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Change: an arrow, a sign and the value, coloured by its outcome. */
+/* Change: an arrow, a sign and the value, coloured by its outcome, as
+   wide as its text wherever it sits. */
 .mb-change {
+  inline-size: fit-content;
   color: var(--mb-ink-secondary);
   font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
     var(--mb-font-numbers);
-  font-variant-numeric: tabular-nums;
+  font-feature-settings: "ss01", "tnum";
   white-space: nowrap;
 }
 
 .mb-change[data-outcome="better"] {
+  --_soft: var(--mb-better-soft);
   color: var(--mb-better);
 }
 
 .mb-change[data-outcome="worse"] {
+  --_soft: var(--mb-worse-soft);
   color: var(--mb-worse);
+}
+
+/* Pill: the change on its outcome's soft ground, as large as its text. */
+.mb-change.pill {
+  padding: calc(var(--mb-space-1) / 2) var(--mb-space-2);
+  border-radius: var(--mb-radius-chip);
+  background: var(--_soft, var(--mb-sunken));
 }
 
 /* Trend: a metric over time. The plot stretches to the width at a fixed

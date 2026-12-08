@@ -1,5 +1,6 @@
-/* KPI tiles: the link to the metric, a hero tile, numbers, a compact value in
-   a narrow tile and the change pill's sentence. Colours are palette roles. */
+/* KPI tiles: the kit draws the row, the tile, its label, value and change
+   (packages/kit, mb-kpi). Here: the link to the metric, the hero tile, a
+   narrow tile and the change's sentence. Colours are palette roles. */
 
 [data-kpi-tile] {
   container-type: inline-size;
@@ -22,15 +23,14 @@
 
 /* Tabular, open digits: a column of tiles lines its numbers up. Scoped to the
    tile: the root element carries brand attributes of its own. */
-[data-kpi-tile] [data-kpi-value],
-[data-kpi-tile] [data-kpi-change],
 [data-kpi-tile] [data-kpi-at] {
   font-feature-settings: "tnum", "ss01";
 }
 
-/* A north-star metric: a larger value. */
+/* A north-star metric: a larger value on the row's title line, so its
+   label, value and change keep the row's offsets. */
 [data-kpi-tile][data-hero] [data-kpi-value] {
-  font-size: clamp(var(--type-title), 15cqi, var(--type-display));
+  font-size: clamp(var(--type-title), 15cqi, calc(var(--type-title) * 1.3));
 }
 
 /* The point hovered on the trend. */
@@ -40,6 +40,28 @@
 
 [data-value-compact] {
   display: none;
+}
+
+/* A narrow tile, two to a phone row: the value steps down to K1's heading
+   size on the title's line, so it fits rather than clipping and keeps
+   its row's offsets beside a wider tile, and the change keeps its pill
+   and may wrap between its parts, never inside one. Here, not in
+   kit.css: a report's kit block holds no @container
+   (kit_block_security_test allows @media and @keyframes). */
+@container (max-width: 12rem) {
+  [data-kpi-tile] .mb-kpi-value {
+    font-size: var(--mb-type-heading);
+  }
+
+  [data-kpi-tile] .mb-change {
+    white-space: normal;
+  }
+}
+
+/* A change's parts: the arrow and its figure, the percent, what it is
+   measured against. */
+[data-kpi-change] > span {
+  white-space: nowrap;
 }
 
 @container (max-width: 12.5rem) {
