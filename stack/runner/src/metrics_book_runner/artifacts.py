@@ -16,6 +16,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.records import STOPPED_MID_RUN
 from metrics_book_runner.warehouses import RUN_ID
 
 MAX_BYTES = 32 * 1024 * 1024
@@ -223,11 +224,90 @@ def build_evidence(
     )
 
 
-def save_manifest(context: JobContext, manifest_path: Path) -> None:
+# The build a state: selector compares against: the served run, when its own
+# build is the latest the build store has seen (nothing built since, failed or
+# unpublished, left other code in the build file), it built from the same
+# transform.PROJECT_FILES (dbt's state comparison does not see a changed var),
+# and it
+# left nothing stale: a full build, or a state:modified+ build with no exclude
+# that itself compared against such a build. By induction every mart it
+# carried matches its manifest.
+STATE_BASELINE = (
+    "select r.id::text from run r join run_step b on b.run_id = r.id "
+    "where r.id = %(served)s and r.trigger <> 'bench' "
+    "and r.status = 'passed' and r.finished_at is not null "
+    "and b.kind = 'dbt_build' and b.name = 'dbt build' and b.status = 'passed' "
+    "and b.detail ? 'artifact_sha256' "
+    "and b.detail->>'project_digest' = %(digest)s "
+    "and coalesce(b.detail->'selection'->>'exclude', '') = '' "
+    "and coalesce(b.detail->'selection'->>'select', 'state:modified+') "
+    "= 'state:modified+' "
+    "and exists (select 1 from run_step p where p.run_id = r.id "
+    "and p.kind = 'publish' and p.name = 'publish' and p.status = 'passed') "
+    "and b.id = (select max(s.id) from run_step s join run x on x.id = s.run_id "
+    "where x.trigger <> 'bench' and s.kind = 'dbt_build' and s.name = 'dbt build') "
+    # A build step is recorded when dbt exits, so a runner that died mid-build
+    # left none: any chain or transform it stopped in since voids the baseline.
+    "and not exists (select 1 from run d where d.trigger <> 'bench' "
+    "and d.job in ('chain', 'transform') and d.error = %(stopped)s "
+    "and d.started_at >= b.started_at)"
+)
+
+
+def state_baseline(context: JobContext, project_digest: str) -> str | None:
+    """The run whose manifest a state: selector compares against, as
+    STATE_BASELINE says; None when the served run is not one."""
+    served = context.warehouse.current_run()
+    if served is None:
+        return None
+    row = context.connection.execute(
+        STATE_BASELINE,
+        {"served": served, "digest": project_digest, "stopped": STOPPED_MID_RUN},
+    ).fetchone()
+    return None if row is None else str(row[0])
+
+
+def carried_results(context: JobContext, run_id: str) -> list[dict[str, object]]:
+    """Each node's latest result as of run_id's build: its own results, then
+    the ones it carried for nodes it did not run. Only ids, statuses and the
+    run that ran them, never a message."""
+    step_id, _, _, _, _, digest, _ = build_evidence(context, run_id)
+    if digest is None:
+        raise ArtifactError("recorded build has no artifact digest")
+    with root_directory(context) as root:
+        document = read_document(root, f"{run_id}.json", private=True, digest=digest)
+    if (document.get("run_id"), document.get("build_step_id")) != (run_id, step_id):
+        raise ArtifactError("build evidence disagrees with its recorded run")
+    results = document.get("run_results")
+    own = results.get("results") if isinstance(results, dict) else None
+    earlier = document.get("carried_results", [])
+    if not isinstance(own, list) or not isinstance(earlier, list):
+        raise ArtifactError("run results are incomplete")
+    latest: dict[str, dict[str, object]] = {}
+    for result, ran_in in [*((r, run_id) for r in own), *((r, None) for r in earlier)]:
+        if not isinstance(result, dict):
+            raise ArtifactError("run result is incomplete")
+        unique_id, outcome = result.get("unique_id"), result.get("status")
+        ran = result.get("run_id", ran_in)
+        if not isinstance(unique_id, str) or not isinstance(outcome, str):
+            raise ArtifactError("run result is incomplete")
+        if not isinstance(ran, str) or not RUN_ID.fullmatch(ran):
+            raise ArtifactError("carried result names no run")
+        latest.setdefault(
+            unique_id, {"unique_id": unique_id, "status": outcome, "run_id": ran}
+        )
+    return list(latest.values())
+
+
+def save_manifest(
+    context: JobContext, manifest_path: Path, *, carried_from: str | None = None
+) -> None:
     """Save a valid manifest and its results before transform's tempdir ends.
 
     A failed build may have no results. Its manifest remains diagnosis only.
     Bundles are immutable; the build lock serialises writes and retention.
+    A partial build also keeps, for each node it did not run, the latest
+    result carried_from's bundle holds, so measures read one bundle.
     """
     context._confirm_locks("save manifest")
     step_id, status, sha, _, _, _, _ = build_evidence(context, context.run_id)
@@ -241,7 +321,7 @@ def save_manifest(context: JobContext, manifest_path: Path) -> None:
             if os.path.exists(manifest_path.with_name("run_results.json"))
             else None
         )
-    document = {
+    document: dict[str, object] = {
         "run_id": context.run_id,
         "git_sha": sha,
         "status": status,
@@ -249,6 +329,32 @@ def save_manifest(context: JobContext, manifest_path: Path) -> None:
         "manifest": manifest,
         "run_results": results,
     }
+    if carried_from is not None:
+        own = results.get("results") if results is not None else None
+        ran = {
+            result.get("unique_id")
+            for result in (own if isinstance(own, list) else [])
+            if isinstance(result, dict)
+        }
+        nodes = manifest["nodes"]
+        assert isinstance(nodes, dict)
+
+        def reran(unique_id: object) -> bool:
+            # A test that reads a model this build ran describes the old model.
+            node = nodes.get(unique_id)
+            depends = node.get("depends_on") if isinstance(node, dict) else None
+            upstream = depends.get("nodes") if isinstance(depends, dict) else None
+            return isinstance(upstream, list) and bool(ran.intersection(upstream))
+
+        document["carried_results"] = [
+            result
+            for result in carried_results(context, carried_from)
+            if result["unique_id"] not in ran
+            and not (
+                str(result["unique_id"]).startswith("test.")
+                and reran(result["unique_id"])
+            )
+        ]
     data = json.dumps(document, allow_nan=False).encode()
     if len(data) > MAX_BYTES:
         raise ArtifactError("artifact bundle exceeds 32 MiB")
