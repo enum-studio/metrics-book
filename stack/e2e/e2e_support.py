@@ -16,7 +16,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1366,11 +1366,17 @@ with urllib.request.urlopen(request, timeout=300) as response:
                 (request_id,),
             )
         except CommandError:
-            if self.jobs_restarts() == restarts:
-                raise
+            # Docker may count the restart a moment after the exec ends.
+            settle = time.monotonic() + 10
+            while self.jobs_restarts() == restarts:
+                if time.monotonic() >= settle:
+                    raise
+                time.sleep(POLL_SECONDS)
         if self.jobs_restarts() != restarts:
-            requested()
             log = self.compose("logs", "--no-color", "--tail", "60", "jobs")
+            with suppress(CommandError):
+                # A crash-looping jobs refuses the exec; the log says why.
+                requested()
             raise CommandError(
                 f"jobs restarted during the {job} run of request {request_id}, "
                 f"which stays running; the end of its log:\n{log}"
