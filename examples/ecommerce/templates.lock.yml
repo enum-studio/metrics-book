@@ -11,7 +11,7 @@ templates:
       actions/close_metric_follow_up.yml: 983b02f4f91267e07cea32646beac65d011f92bac181fdddd874a7661a4c68c6
       actions/set_budget.yml: 7db5f63867c1cde1f3bca566dcf1e246e496695b8d98ea2d5fc2c1caf3097644
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
-      blocks/step_chart.js: da118e4d2c57c0cd81462b02a074df531195a4a5b1673b19c0cae473799215b1
+      blocks/step_chart.js: df86af957ac381750ab87af588963c98ac2043ac5c78a4af05edd0e5422543c6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
       pages/guides/how-the-shop-makes-money.yml: b075f83854b51d5e83ee9ef049aa57043b8903cd082275ec83fc407181a808f5

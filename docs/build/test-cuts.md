@@ -691,6 +691,17 @@ exec of Python from the host every 0.5 s. It measures nothing less: the same
 query decides when a run ended, and a jobs restart still ends the wait with
 the log.
 
+## A browser test reads the core palettes through the CLI (8 December 2026)
+
+`apps/web/src/shell/kit-browser.test.ts::corePalettes` runs `uv run python`
+once to render each core palette's stylesheet, because the palettes live in
+the CLI's Python (`metrics_book.palettes`) and the test must draw a field on
+every one of them. The setup guard does not flag it, so it is listed here.
+
+| Test or assert | Action | Kind | Still guarded by |
+|---|---|---|---|
+| `kit-browser.test.ts::corePalettes` shells out to `uv run python` | Kept | Setup outside the shared layer: no testkit piece renders a palette's stylesheet | The palettes' own rules in `apps/cli/tests/palettes`; a testkit helper that returns the core palettes' stylesheets replaces this call when one exists |
+
 ## Setup outside the shared layer
 
 | File | Kind | Reason |

@@ -22,9 +22,19 @@ const months = (start: string, count: number) =>
   });
 
 let width = 0;
+const sizes = ["clientWidth", "clientHeight"] as const;
+const original = sizes.map(
+  (name) =>
+    [name, Object.getOwnPropertyDescriptor(Element.prototype, name)] as const,
+);
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  // The block's sizes are stubbed on the prototype; put each back.
+  for (const [name, descriptor] of original) {
+    if (descriptor) Object.defineProperty(Element.prototype, name, descriptor);
+    else Reflect.deleteProperty(Element.prototype, name);
+  }
 });
 
 function draw(current: number, previous: number) {

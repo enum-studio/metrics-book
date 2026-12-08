@@ -90,8 +90,25 @@
   outline-offset: calc(var(--mb-focus-width) * -1);
 }
 
-/* As a card (`.data-table` in styles.css) the row is a box again and wears the ring. */
+/* As a card (`.data-table` in styles.css) the row is a box again and wears
+   the ring: in a narrow container, and below 1024 where the cards variant
+   turns every row into a card. */
 @container data-table (width < 56rem) {
+  .data-table
+    tr.link-card:has(
+      :is(.link-card-target, .data-title .row-link):focus-visible
+    ) {
+    outline: var(--mb-focus-width) solid var(--mb-accent);
+  }
+
+  .data-table
+    tr.link-card
+    :is(.link-card-target, .data-title .row-link):focus-visible::after {
+    outline: none;
+  }
+}
+
+@media (max-width: 1023px) {
   .data-table
     tr.link-card:has(
       :is(.link-card-target, .data-title .row-link):focus-visible
