@@ -413,6 +413,83 @@ def test_a_public_base_url_that_is_not_a_bare_origin_opens_nothing(
         assert route.fetched == []
 
 
+# PUBLIC_BASE_URL is compared with the origin Chromium writes, so it is first
+# written the way a browser writes it: the default port dropped, the host in
+# lower case and an international name in punycode.
+@pytest.mark.parametrize(
+    ("public", "origin"),
+    [
+        ("https://metrics.example.com:443", "https://metrics.example.com"),
+        ("http://Metrics.Example.COM:80/", "http://metrics.example.com"),
+        ("http://localhost:031234", "http://localhost:31234"),
+        ("https://metrics.example.com:8443", "https://metrics.example.com:8443"),
+        ("https://Bücher.example", "https://xn--bcher-kva.example"),
+        ("https://bücher.example:443", "https://xn--bcher-kva.example"),
+        ("http://[::1]:31234", "http://[::1]:31234"),
+    ],
+)
+def test_the_public_origin_is_written_as_a_browser_writes_it(
+    public: str, origin: str
+) -> None:
+    assert report_previews.public_origin(public) == origin
+
+
+@pytest.mark.parametrize(
+    "public",
+    [
+        "http://localhost:99999",
+        "http://localhost:port",
+        "http://exa mple.com",
+        "http://metrics..example.com",
+        "http://" + "a" * 64 + ".example.com",
+        "http://metrics%2eexample.com",
+        "http://metrics.example.com\\@other.example",
+    ],
+)
+def test_a_public_base_url_no_browser_could_open_opens_nothing(
+    public: str, tmp_path: Path
+) -> None:
+    assert report_previews.public_origin(public) == ""
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), "sign_in", public=public
+    )
+    assert policy.public == ""
+    with pytest.raises(ValueError, match="preview_host_refused"):
+        report_previews.render_page(
+            SimpleNamespace(  # type: ignore[arg-type]
+                new_context=lambda **_options: SimpleNamespace(close=lambda: None)
+            ),
+            API,
+            "mb_pr_token123",
+            "/sign-in",
+            "light",
+            tmp_path,
+            kind="sign_in",
+            public=public,
+        )
+
+
+@pytest.mark.parametrize("kind", ["sign_in", "report"])
+def test_an_idn_or_default_port_public_origin_is_read_from_the_api(
+    kind: str, tmp_path: Path
+) -> None:
+    (tmp_path / "lock.json").write_text("[]")
+    policy = report_previews.BrowserRequests(
+        API, "mb_pr_token123", tmp_path, (), kind, public="https://Bücher.example:443"
+    )
+    route = Routed("https://xn--bcher-kva.example" + FONT)
+    policy.handle(route)  # type: ignore[arg-type]
+    assert route.outcome == "fulfilled"
+    assert route.fetched[0]["url"] == API + FONT
+    # The raw spelling is never what a browser asks for, and opens nothing.
+    for url in ("https://bücher.example" + FONT, "https://xn--bcher-kva.example:443"):
+        route = Routed(url + ("" if url.endswith(".woff2") else FONT))
+        policy.handle(route)  # type: ignore[arg-type]
+        assert route.outcome == "aborted", url
+        assert route.fetched == []
+
+
 def test_the_sign_in_render_refuses_without_a_public_origin(tmp_path: Path) -> None:
     (tmp_path / "lock.json").write_text("[]")
 

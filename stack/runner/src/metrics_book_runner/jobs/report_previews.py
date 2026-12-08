@@ -668,8 +668,19 @@ SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
 PUBLIC_KINDS = frozenset({"sign_in", "report", "page"})
 
 
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
 def public_origin(value: str) -> str:
-    """PUBLIC_BASE_URL as the origin a browser writes, or "" if it is not one."""
+    """PUBLIC_BASE_URL as the origin a browser writes, or "" if it is not one.
+
+    The value is written as Chromium writes a URL's origin: the scheme and
+    host in lower case, an international name in punycode, and the scheme's
+    default port dropped. A host or port a browser could not open is "", so
+    the sign-in refuses (preview_host_refused) and a preview stays at the
+    api. The stdlib codec is IDNA 2003 and Chromium's UTS 46, so a name they
+    write apart (such as one with "ß") never matches: it fails closed.
+    """
     url = urlsplit(value.rstrip("/"))
     if (
         url.scheme not in {"http", "https"}
@@ -680,7 +691,20 @@ def public_origin(value: str) -> str:
         or url.fragment
     ):
         return ""
-    return url.scheme + "://" + url.netloc.lower()
+    try:
+        port = url.port
+        host = url.hostname.encode("idna").decode("ascii").lower()
+    except (ValueError, UnicodeError):
+        return ""
+    if ":" in host:
+        if re.fullmatch(r"[0-9a-f:.]+", host) is None:
+            return ""
+        host = "[" + host + "]"
+    elif re.fullmatch(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?", host) is None:
+        return ""
+    if port is not None and port != DEFAULT_PORTS[url.scheme]:
+        host += ":" + str(port)
+    return url.scheme + "://" + host
 
 
 class BrowserRequests:
