@@ -117,3 +117,9 @@
 .kpi-link:focus-visible [data-kpi-hint] {
   display: block;
 }
+
+/* The tile's graph takes focus to step through its points. */
+[data-kpi-tile] [data-line-chart]:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
