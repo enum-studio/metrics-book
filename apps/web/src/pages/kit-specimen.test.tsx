@@ -3,10 +3,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
-import { parseBrand } from "../shell/brand";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expect, it, vi } from "vitest";
+import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
-import { KitSpecimen, stateRules } from "./kit-specimen";
+import {
+  KitSpecimen,
+  KitSpecimenPage,
+  insertStateRules,
+  stateRules,
+} from "./kit-specimen";
 
 const brand = parseBrand({
   ...DEFAULT_LOOK,
@@ -16,14 +22,92 @@ const brand = parseBrand({
   currency: "EUR",
 });
 
-function drawn(): HTMLElement {
+function drawn(rejected = 0, look = brand): HTMLElement {
   const host = document.createElement("div");
   document.body.append(host);
   act(() => {
-    createRoot(host).render(<KitSpecimen brand={brand} />);
+    createRoot(host).render(<KitSpecimen brand={look} rejected={rejected} />);
   });
   return host;
 }
+
+const kitCss = readFileSync(
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../packages/kit/kit.css",
+  ),
+  "utf8",
+);
+
+it("draws every class kit.css draws", () => {
+  const classes = new Set(
+    [...kitCss.matchAll(/\.(mb-[a-z0-9-]+)/g)].map((match) => match[1]),
+  );
+  expect(classes.size).toBeGreaterThanOrEqual(20);
+  const host = drawn();
+  for (const each of classes)
+    expect(host.querySelector(`.${String(each)}`), each).not.toBeNull();
+});
+
+it("draws the block states, a menu and the tooltip in both styles", () => {
+  const host = drawn();
+  expect(host.querySelector(".mb-empty .mb-button")).not.toBeNull();
+  expect(host.querySelector(".mb-error code")).not.toBeNull();
+  expect(host.querySelectorAll(".mb-loading").length).toBeGreaterThan(0);
+  expect(
+    host.querySelectorAll('.mb-menu[role="menu"] [role="menuitem"]').length,
+  ).toBeGreaterThan(1);
+  const styles = (look: Element) =>
+    [...look.querySelectorAll(".mb-tooltip")].map((tip) => [
+      tip.getAttribute("data-specimen-tooltip"),
+      (tip as HTMLElement).style.getPropertyValue("--mb-tooltip-ground"),
+      tip.parentElement?.querySelector(".mb-type-meta")?.textContent,
+    ]);
+  expect(styles(host)).toEqual([
+    ["raised", "var(--mb-surface-raised)", "Raised, this look"],
+    ["inverse", "var(--mb-ink)", "Inverse"],
+  ]);
+  const inverse = parseBrand({
+    ...DEFAULT_LOOK,
+    name: "Acme",
+    paths: {},
+    locale: "en-GB",
+    currency: "EUR",
+    components: {
+      ...DEFAULT_LOOK.components,
+      tooltip: { style: "inverse" },
+    },
+  });
+  expect(styles(drawn(0, inverse)).map((row) => row[2])).toEqual([
+    "Raised",
+    "Inverse, this look",
+  ]);
+  // The segmented control's every state beside its selected one.
+  const segmented = host.querySelector(".mb-segmented");
+  for (const state of ["hover", "pressed", "focus"])
+    expect(
+      segmented?.querySelector(`[data-specimen-state="${state}"]`),
+      state,
+    ).not.toBeNull();
+  expect(segmented?.querySelector("button:disabled")).not.toBeNull();
+  expect(segmented?.querySelectorAll("button")).toHaveLength(5);
+});
+
+it("counts the state rules the browser refuses and shows the count", () => {
+  const sheet = new CSSStyleSheet();
+  expect(
+    insertStateRules(sheet, [
+      '.mb-button[data-specimen-state~="hover"] { color: red }',
+      ".mb-button[ { color: blue }",
+      "@@ nonsense",
+    ]),
+  ).toBe(2);
+  expect(sheet.cssRules).toHaveLength(1);
+  expect(drawn().querySelector('[data-specimen="rejected"]')).toBeNull();
+  expect(
+    drawn(2).querySelector('[data-specimen="rejected"]')?.textContent,
+  ).toBe("2 state rules of the kit could not be drawn.");
+});
 
 it("draws every component the kit lists, with its states, and no data", () => {
   // Each component's class line in the kit's manifest, such as
@@ -131,4 +215,49 @@ it("shows the change in both styles and names each trend line at its end", () =>
       (label) => label.textContent,
     ),
   ).toEqual(["This year", "Plan", "Last year"]);
+});
+
+it("settles as failed when a rewritten state rule is refused", () => {
+  // jsdom has no adopted sheets or font set; the browser's are an array and
+  // a set whose fonts are ready.
+  Object.defineProperty(document, "adoptedStyleSheets", {
+    value: [],
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(document, "fonts", {
+    value: { ready: Promise.resolve() },
+    configurable: true,
+  });
+  const style = document.createElement("style");
+  style.textContent = ".mb-button:hover { color: red }";
+  document.head.append(style);
+  const refuse = vi
+    .spyOn(CSSStyleSheet.prototype, "insertRule")
+    .mockImplementation(() => {
+      throw new DOMException("refused", "SyntaxError");
+    });
+  const client = new QueryClient();
+  client.setQueryData(brandQuery.queryKey, brand);
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    act(() => {
+      createRoot(host).render(
+        <QueryClientProvider client={client}>
+          <KitSpecimenPage />
+        </QueryClientProvider>,
+      );
+    });
+    expect(document.body.getAttribute("data-page-settled")).toBe("failed");
+    expect(
+      host.querySelector('[data-specimen="rejected"]')?.textContent,
+    ).toMatch(/^[1-9][0-9]* state rules? of the kit could not be drawn\.$/);
+  } finally {
+    refuse.mockRestore();
+    style.remove();
+    Reflect.deleteProperty(document, "adoptedStyleSheets");
+    Reflect.deleteProperty(document, "fonts");
+    document.body.removeAttribute("data-page-settled");
+  }
 });

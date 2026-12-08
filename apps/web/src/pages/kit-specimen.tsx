@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { brandQuery, type Brand } from "../shell/brand";
 
 /**
@@ -53,6 +53,25 @@ export function stateRules(sheets: Iterable<CSSStyleSheet>): string[] {
     visit(list, (text) => text);
   }
   return rules;
+}
+
+/**
+ * Adds each rewritten state rule to the sheet and returns how many it refused.
+ * A refused rule draws no state, so the specimen counts it as a failure.
+ */
+export function insertStateRules(
+  sheet: CSSStyleSheet,
+  rules: Iterable<string>,
+): number {
+  let rejected = 0;
+  for (const rule of rules) {
+    try {
+      sheet.insertRule(rule, sheet.cssRules.length);
+    } catch {
+      rejected += 1;
+    }
+  }
+  return rejected;
 }
 
 const sheetStyle: CSSProperties = {
@@ -167,6 +186,43 @@ function Changes({ look }: { look: "pill" | "inline" }) {
 }
 
 /**
+ * The tooltip in both of the look's styles (K8), the look's own named: each
+ * sets the ground and text `components.tooltip.style` gives the tokens.
+ */
+const TOOLTIPS = {
+  raised: { ground: "var(--mb-surface-raised)", ink: "var(--mb-ink)" },
+  inverse: { ground: "var(--mb-ink)", ink: "var(--mb-surface)" },
+} as const;
+
+function Tooltips({ look }: { look: keyof typeof TOOLTIPS }) {
+  return (
+    <div style={stackStyle}>
+      {(["raised", "inverse"] as const).map((style) => (
+        <div key={style} style={rowStyle}>
+          <span className="mb-type-meta" style={changeLabelStyle}>
+            {style === "raised" ? "Raised" : "Inverse"}
+            {style === look ? ", this look" : ""}
+          </span>
+          <span
+            className="mb-tooltip"
+            role="tooltip"
+            data-specimen-tooltip={style}
+            style={
+              {
+                "--mb-tooltip-ground": TOOLTIPS[style].ground,
+                "--mb-tooltip-ink": TOOLTIPS[style].ink,
+              } as CSSProperties
+            }
+          >
+            Net sales, week 48: DKK 301,930
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Each line named at its right end, the chart standard's direct labels: the
  * plot leaves a column for them, and each sits at its line's last value.
  */
@@ -244,7 +300,13 @@ function Trend() {
   );
 }
 
-export function KitSpecimen({ brand }: { brand: Brand }) {
+export function KitSpecimen({
+  brand,
+  rejected = 0,
+}: {
+  brand: Brand;
+  rejected?: number;
+}) {
   const { components } = brand;
   const segmented = components.segmented.style;
   const tileChange =
@@ -261,6 +323,13 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
           Every component of the design kit with fixed sample text. Each state
           stands beside its rest state.
         </p>
+        {rejected > 0 && (
+          <p className="mb-error" role="alert" data-specimen="rejected">
+            {rejected === 1
+              ? "1 state rule of the kit could not be drawn."
+              : `${String(rejected)} state rules of the kit could not be drawn.`}
+          </p>
+        )}
       </header>
 
       <Group number={1} title="Figures">
@@ -422,18 +491,80 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
                   type="button"
                   tabIndex={-1}
                   aria-pressed="false"
+                  data-specimen-state="pressed"
+                >
+                  Quarter
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed="false"
                   data-specimen-state="focus"
                 >
                   Year
                 </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed="false"
+                  disabled
+                >
+                  All
+                </button>
               </div>
-              <Caption>selected, hover, focus</Caption>
+              <Caption>selected, hover, pressed, focus, disabled</Caption>
             </div>
           </Specimen>
         </div>
       </Group>
 
-      <Group number={5} title="Text">
+      <Group number={5} title="Floating">
+        <div style={gridStyle}>
+          <Specimen name="Tooltip">
+            <Tooltips look={components.tooltip.style} />
+          </Specimen>
+          <Specimen name="Menu">
+            <div className="mb-menu" role="menu" aria-label="Report">
+              <div role="menuitem" tabIndex={-1}>
+                Copy link
+              </div>
+              <div role="menuitem" tabIndex={-1}>
+                Download CSV
+              </div>
+              <div role="menuitem" tabIndex={-1}>
+                Open in a new tab
+              </div>
+            </div>
+          </Specimen>
+        </div>
+      </Group>
+
+      <Group number={6} title="Block states">
+        <div style={gridStyle}>
+          <Specimen name="Empty">
+            <div className="mb-empty">
+              <p>No orders from marketplaces in November.</p>
+              <button className="mb-button" type="button" tabIndex={-1}>
+                Show the last 12 months
+              </button>
+            </div>
+          </Specimen>
+          <Specimen name="Error">
+            <div className="mb-error">
+              <p>Net sales did not load. Ask again in a minute.</p>
+              <code>query_timeout: the engine stopped after 30 s</code>
+            </div>
+          </Specimen>
+          <Specimen name="Loading">
+            <div style={stackStyle} role="status" aria-label="Loading">
+              <span className="mb-loading" />
+              <span className="mb-loading" />
+            </div>
+          </Specimen>
+        </div>
+      </Group>
+
+      <Group number={7} title="Text">
         <div style={gridStyle}>
           <Specimen name="Section title">
             <h2 className="mb-section-title" data-numbered="false">
@@ -462,16 +593,14 @@ export function KitSpecimen({ brand }: { brand: Brand }) {
 /** The specimen page: the brand first, then the sheet, then the marker. */
 export function KitSpecimenPage() {
   const brand = useQuery(brandQuery);
+  const [rejected, setRejected] = useState(0);
   useEffect(() => {
     const sheet = new CSSStyleSheet();
-    for (const rule of stateRules(Array.from(document.styleSheets))) {
-      try {
-        sheet.insertRule(rule, sheet.cssRules.length);
-      } catch {
-        // A rule this browser cannot parse once rewritten draws no state; the
-        // sheet still settles, and the kit's own rules are plain selectors.
-      }
-    }
+    // A rule this browser cannot parse once rewritten draws no state, so the
+    // page settles as failed and shows how many.
+    setRejected(
+      insertStateRules(sheet, stateRules(Array.from(document.styleSheets))),
+    );
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     return () => {
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
@@ -480,7 +609,7 @@ export function KitSpecimenPage() {
     };
   }, []);
   useEffect(() => {
-    if (brand.isError) {
+    if (brand.isError || rejected > 0) {
       document.body.setAttribute("data-page-settled", "failed");
       return;
     }
@@ -497,8 +626,8 @@ export function KitSpecimenPage() {
     return () => {
       stopped = true;
     };
-  }, [brand.isError, brand.isSuccess]);
+  }, [brand.isError, brand.isSuccess, rejected]);
   if (brand.isError) return <p className="mb-error">The brand did not load.</p>;
   if (!brand.isSuccess) return null;
-  return <KitSpecimen brand={brand.data} />;
+  return <KitSpecimen brand={brand.data} rejected={rejected} />;
 }
