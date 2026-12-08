@@ -1,4 +1,10 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -45,24 +51,43 @@ export const LINK_UNUSABLE =
   "This link has expired, was already used, or was replaced by a newer one. Ask your administrator for a new link.";
 
 /**
- * Consecutive attempts at one address from one client network (an IPv4
- * address, an IPv6 /64) before that network is slowed: five go through, then
- * each waits a minute, doubling up to fifteen. A success from the network
- * clears its count, a new link clears every count of the address, and a day
- * without an attempt forgets it. A guesser elsewhere never slows the person's
- * own network.
+ * Consecutive attempts before a count slows: five go through, then each waits
+ * a minute, doubling up to fifteen, and a day without an attempt forgets it.
+ * Three counts use it (docs/decisions/password_sign_in.md):
+ *
+ * - an address, from every client without a known device for it: the bound
+ *   on guessing from any number of networks, and one that refuses the right
+ *   password too;
+ * - an address from one client network (an IPv4 address, an IPv6 /64),
+ *   counted first, so a guesser's network stays slowed when the person's own
+ *   success clears the address's count;
+ * - a known device of the address, from any network, in place of both: a
+ *   guesser cannot hold the person's own device, and a stolen device cookie
+ *   guesses no faster than an address.
+ *
+ * A success clears the counts it was checked against.
  */
 export const EMAIL_FREE_ATTEMPTS = 5;
 export const EMAIL_BACKOFF_MS = 60_000;
 export const EMAIL_BACKOFF_CAP_MS = 15 * 60_000;
 
 /**
- * The ceiling on one address from every network together: thirty attempts in
- * an hour's fixed window. One network's backoff allows at most twelve in an
- * hour, so only guessing from several networks reaches it.
+ * A known device: a cookie the api sets on a password sign-in or a password
+ * set, holding for each address an entry of its issue time, a random nonce
+ * and an HMAC of both and the address's digest under a key derived from
+ * AUTH_SECRET. It holds no address. Thirty days, renewed by each sign-in: a
+ * person who signs in monthly keeps it, and a stolen or forgotten cookie ends
+ * within the month. Five addresses at most, the newest kept, on the sign-in
+ * path alone.
  */
-export const EMAIL_CEILING_ATTEMPTS = 30;
-export const EMAIL_CEILING_WINDOW_MS = 60 * 60_000;
+export const DEVICE_COOKIE = "password_device";
+export const DEVICE_COOKIE_PATH = "/sign-in";
+export const DEVICE_LIFETIME_MS = 30 * 86_400_000;
+export const DEVICE_ADDRESSES = 5;
+/** Five entries and their separators fit; a longer cookie is no device's. */
+const DEVICE_COOKIE_MAX = 512;
+/** How far ahead of this clock an entry's issue time may be: another api's clock. */
+const DEVICE_CLOCK_SKEW_MS = 5 * 60_000;
 
 /**
  * A new link's token, and the only thing the database keeps of it: the
@@ -114,30 +139,150 @@ function characters(text: string): number {
   return text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length;
 }
 
-/** An address's digest, so the rate-limit table holds no address. */
-function emailDigest(email: string): string {
-  return createHash("sha256")
-    .update(asciiLowercase(email.trim()), "utf8")
-    .digest("hex");
+/** An address as the counts and the device cookie name it. */
+function foldAddress(email: string): string {
+  return asciiLowercase(email.trim());
 }
 
 /**
- * The rate-limit key of an address from one client network. Migration 0113's
- * password_link_issue functions clear every key of an address by this form.
+ * A key for one use, derived from AUTH_SECRET, which signs Better Auth's
+ * cookies and tokens: the device cookie's MAC and the rate-limit keys each
+ * have their own.
  */
-function emailKey(email: string, network: string): string {
-  return `password-email|${emailDigest(email)}|${network}`;
+function derivedKey(secret: string, use: string): Buffer {
+  return createHmac("sha256", secret)
+    .update(`metrics-book password ${use} v1`)
+    .digest();
 }
 
-/** The rate-limit key of an address's ceiling across every network. */
-function ceilingKey(email: string): string {
-  return `password-address|${emailDigest(email)}`;
+/**
+ * A rate-limit key: an HMAC under the api's secret, so `rate_limit`, which
+ * backups copy, holds no address, no digest anyone can compute from one, and
+ * no client network.
+ */
+function rateKey(
+  secret: string,
+  kind: "address" | "network" | "device",
+  ...parts: string[]
+): string {
+  return `password-${kind}|${createHmac(
+    "sha256",
+    derivedKey(secret, "rate limit"),
+  )
+    .update(JSON.stringify([kind, ...parts]))
+    .digest("hex")}`;
+}
+
+/** A device entry's MAC over the address's digest, its issue time and its nonce. */
+function deviceMac(
+  secret: string,
+  address: string,
+  issued: string,
+  nonce: string,
+): string {
+  const digest = createHash("sha256").update(address, "utf8").digest("hex");
+  return createHmac("sha256", derivedKey(secret, "device cookie"))
+    .update(JSON.stringify([digest, issued, nonce]))
+    .digest("base64url");
+}
+
+const DEVICE_ENTRY = /^(\d{13})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
+
+/** A cookie's well-formed, unexpired entries, newest first, at most DEVICE_ADDRESSES. */
+function deviceEntries(cookie: string | null, now: number) {
+  if (cookie === null || cookie.length > DEVICE_COOKIE_MAX) return [];
+  return cookie
+    .split("~")
+    .slice(0, DEVICE_ADDRESSES)
+    .flatMap((entry) => {
+      const [, issued = "", nonce = "", mac = ""] =
+        DEVICE_ENTRY.exec(entry) ?? [];
+      const at = Number(issued);
+      return issued !== "" &&
+        at > now - DEVICE_LIFETIME_MS &&
+        at <= now + DEVICE_CLOCK_SKEW_MS
+        ? [{ entry, issued, nonce, mac }]
+        : [];
+    });
+}
+
+/** The MAC of the cookie's entry for this address, which names the device, or null. */
+function knownDevice(
+  secret: string,
+  cookie: string | null,
+  address: string,
+  now: number,
+): string | null {
+  for (const { issued, nonce, mac } of deviceEntries(cookie, now)) {
+    const expected = Buffer.from(deviceMac(secret, address, issued, nonce));
+    const given = Buffer.from(mac);
+    if (given.length === expected.length && timingSafeEqual(given, expected))
+      return mac;
+  }
+  return null;
+}
+
+/**
+ * The cookie with a new entry for this address first, in place of its old
+ * one; entries for other addresses are kept, the oldest dropped past the bound.
+ */
+function withDevice(
+  secret: string,
+  cookie: string | null,
+  address: string,
+  now: number,
+): string {
+  const issued = String(now);
+  const nonce = randomBytes(16).toString("base64url");
+  const own = knownDevice(secret, cookie, address, now);
+  const others = deviceEntries(cookie, now)
+    .filter(({ mac }) => mac !== own)
+    .map(({ entry }) => entry);
+  return [
+    `${issued}.${nonce}.${deviceMac(secret, address, issued, nonce)}`,
+    ...others,
+  ]
+    .slice(0, DEVICE_ADDRESSES)
+    .join("~");
+}
+
+/** Sets the known-device cookie for this address on the answer. */
+function setDeviceCookie(
+  context: {
+    context: {
+      secret: string;
+      createAuthCookie: (
+        name: string,
+        attributes?: Record<string, unknown>,
+      ) => { name: string; attributes: Record<string, unknown> };
+    };
+    getCookie: (name: string) => string | null;
+    setCookie: (name: string, value: string, options?: object) => string;
+  },
+  address: string,
+): void {
+  const { name, attributes } = context.context.createAuthCookie(DEVICE_COOKIE, {
+    path: DEVICE_COOKIE_PATH,
+    maxAge: DEVICE_LIFETIME_MS / 1000,
+  });
+  context.setCookie(
+    name,
+    withDevice(
+      context.context.secret,
+      context.getCookie(name),
+      address,
+      Date.now(),
+    ),
+    attributes,
+  );
 }
 
 // One statement, as rate-limit-storage.ts counts: an attempt is counted when
 // fewer than EMAIL_FREE_ATTEMPTS came before it, or when the backoff since
-// the last counted one has passed; a refused attempt changes nothing.
-const EMAIL_ATTEMPT = `with now_ms as (
+// the last counted one has passed; a refused attempt changes nothing, so
+// polling never lengthens a backoff. The row as it was (seen) comes back too,
+// so a later count's refusal can put this one back.
+const BACKOFF_ATTEMPT = `with now_ms as (
     select (extract(epoch from now()) * 1000)::bigint as ms
   ),
   counted as (
@@ -152,75 +297,71 @@ const EMAIL_ATTEMPT = `with now_ms as (
       or r.count < $2::int
       or r.last_request <= (select ms from now_ms)
         - least($3::bigint * power(2, least(r.count - $2::int, 10))::bigint, $4::bigint)
-    returning count
+    returning count, last_request
   )
-  select (select count from counted) as count,
+  select counted.count, counted.last_request::text,
+    seen.count as seen_count, seen.last_request::text as seen_last,
     greatest(1, ceil((seen.last_request
       + least($3::bigint * power(2, least(greatest(seen.count - $2::int, 0), 10))::bigint, $4::bigint)
       - now_ms.ms) / 1000.0))::int as retry_after
-  from now_ms left join rate_limit seen on seen.key = $1`;
+  from now_ms
+    left join rate_limit seen on seen.key = $1
+    left join counted on true`;
 
-// A fixed window: last_request holds the window's start, so steady attempts
-// cannot keep the window open; a refused attempt changes nothing.
-const CEILING_ATTEMPT = `with now_ms as (
-    select (extract(epoch from now()) * 1000)::bigint as ms
-  ),
-  counted as (
-    insert into rate_limit as r (id, key, count, last_request)
-    select gen_random_uuid()::text, $1, 1, ms from now_ms
-    on conflict (key) do update set
-      count = case
-        when r.last_request <= (select ms from now_ms) - $3::bigint then 1
-        else r.count + 1 end,
-      last_request = case
-        when r.last_request <= (select ms from now_ms) - $3::bigint
-          then (select ms from now_ms)
-        else r.last_request end
-    where r.last_request <= (select ms from now_ms) - $3::bigint
-      or r.count < $2::int
-    returning count
-  )
-  select (select count from counted) as count,
-    greatest(1, ceil((seen.last_request + $3::bigint - now_ms.ms) / 1000.0))::int
-      as retry_after
-  from now_ms left join rate_limit seen on seen.key = $1`;
+// Puts back what a count wrote, unless another attempt has changed it since.
+const UNCOUNT_NEW =
+  "delete from rate_limit where key = $1 and count = $2 and last_request = $3::bigint";
+const UNCOUNT =
+  "update rate_limit set count = $4, last_request = $5::bigint where key = $1 and count = $2 and last_request = $3::bigint";
+
+type Counted = {
+  count: number | null;
+  last_request: string | null;
+  seen_count: number | null;
+  seen_last: string | null;
+  retry_after: number | null;
+};
 
 /**
- * Counts one attempt at an address, or refuses it with how long to wait:
- * first against the client network's backoff, then against the address's
- * ceiling, so a network that is already slowed spends none of the ceiling.
+ * Counts one attempt against each key in turn, or refuses it with how long to
+ * wait. A refusal spends nothing: the key that refuses is unchanged, the keys
+ * after it are not counted, and the ones before it are put back. So a network
+ * that is already slowed spends none of its address's count, and an address
+ * that is held spends none of a network's.
  */
-async function countAttempt(
-  pool: Pool,
-  email: string,
-  network: string,
-): Promise<void> {
-  await countOne(pool, EMAIL_ATTEMPT, [
-    emailKey(email, network),
-    EMAIL_FREE_ATTEMPTS,
-    EMAIL_BACKOFF_MS,
-    EMAIL_BACKOFF_CAP_MS,
-  ]);
-  await countOne(pool, CEILING_ATTEMPT, [
-    ceilingKey(email),
-    EMAIL_CEILING_ATTEMPTS,
-    EMAIL_CEILING_WINDOW_MS,
-  ]);
+async function countAttempt(pool: Pool, keys: readonly string[]) {
+  const spent: { key: string; row: Counted }[] = [];
+  for (const key of keys) {
+    const row = await countOne(pool, key);
+    if (row.count !== null) {
+      spent.push({ key, row });
+      continue;
+    }
+    for (const { key: earlier, row: was } of spent.reverse())
+      await uncount(pool, earlier, was);
+    throw new APIError(
+      "TOO_MANY_REQUESTS",
+      {
+        code: "too_many_attempts",
+        message: "Too many attempts. Wait a while and try again.",
+      },
+      { "retry-after": String(row.retry_after ?? 60) },
+    );
+  }
 }
 
-async function countOne(
-  pool: Pool,
-  statement: string,
-  parameters: (string | number)[],
-): Promise<void> {
-  let row: { count: number | null; retry_after: number } | undefined;
+async function countOne(pool: Pool, key: string): Promise<Counted> {
   try {
-    ({
+    const {
       rows: [row],
-    } = await pool.query<{
-      count: number | null;
-      retry_after: number;
-    }>(statement, parameters));
+    } = await pool.query<Counted>(BACKOFF_ATTEMPT, [
+      key,
+      EMAIL_FREE_ATTEMPTS,
+      EMAIL_BACKOFF_MS,
+      EMAIL_BACKOFF_CAP_MS,
+    ]);
+    if (row === undefined) throw new Error("the count returned no row");
+    return row;
   } catch {
     // Uncounted is refused, as every other limit here (rate-limit-storage.ts).
     throw APIError.fromStatus("SERVICE_UNAVAILABLE", {
@@ -228,17 +369,18 @@ async function countOne(
       message: "Sign-in cannot be checked right now. Try again in a minute.",
     });
   }
-  if (row?.count === null || row === undefined) {
-    const retryAfter = String(row?.retry_after ?? 60);
-    throw new APIError(
-      "TOO_MANY_REQUESTS",
-      {
-        code: "too_many_attempts",
-        message: "Too many attempts. Wait a while and try again.",
-      },
-      { "retry-after": retryAfter },
-    );
-  }
+}
+
+/** Puts one count back; one that cannot be put back stays spent, the stricter way. */
+async function uncount(pool: Pool, key: string, was: Counted): Promise<void> {
+  await pool
+    .query(
+      was.seen_count === null ? UNCOUNT_NEW : UNCOUNT,
+      was.seen_count === null
+        ? [key, was.count, was.last_request]
+        : [key, was.count, was.last_request, was.seen_count, was.seen_last],
+    )
+    .catch(() => undefined);
 }
 
 /** A refused sign-in, on record like every other: never the password. */
@@ -301,8 +443,10 @@ export function passwordSignIn(deps: PasswordDeps) {
         { method: "POST", use: [formCsrfMiddleware], body: signInBody },
         async (context) => {
           const { email, password } = context.body;
+          const address = foldAddress(email);
+          const { secret } = context.context;
           // The client's network, as Better Auth's limiter resolves the
-          // client: a guesser's network is slowed, never the person's own.
+          // client from TRUSTED_PROXIES, never a header the client wrote.
           const network = failureBucket(
             context.request === undefined
               ? null
@@ -311,8 +455,25 @@ export function passwordSignIn(deps: PasswordDeps) {
                   context.context.options.advanced?.ipAddress,
                 ),
           );
+          // A device this address signed in from, or set its password on,
+          // is counted alone: guessers who hold the address do not hold it.
+          const device = knownDevice(
+            secret,
+            context.getCookie(
+              context.context.createAuthCookie(DEVICE_COOKIE).name,
+            ),
+            address,
+            Date.now(),
+          );
+          const keys =
+            device === null
+              ? [
+                  rateKey(secret, "network", address, network),
+                  rateKey(secret, "address", address),
+                ]
+              : [rateKey(secret, "device", device)];
           try {
-            await countAttempt(deps.rateLimitPool, email, network);
+            await countAttempt(deps.rateLimitPool, keys);
           } catch (error) {
             if (error instanceof APIError && error.statusCode === 429)
               await recordRefusal(deps.audit, email, "too_many_attempts");
@@ -346,8 +507,8 @@ export function passwordSignIn(deps: PasswordDeps) {
             });
           }
           await deps.rateLimitPool.query(
-            "delete from rate_limit where key = $1",
-            [emailKey(email, network)],
+            "delete from rate_limit where key = any($1)",
+            [keys],
           );
           const adapter = context.context.internalAdapter;
           const user = await adapter.findUserById(found.id);
@@ -360,6 +521,7 @@ export function passwordSignIn(deps: PasswordDeps) {
           // (auth.ts), and records the sign-in.
           const session = await adapter.createSession(user.id);
           await setSessionCookie(context, { session, user });
+          setDeviceCookie(context, address);
           return context.json({ signed_in: true });
         },
       ),
@@ -395,6 +557,9 @@ export function passwordSignIn(deps: PasswordDeps) {
             hash,
             newId: () => context.context.generateId({ model: "user" }),
           });
+          // The device that set the password is known: a person whose
+          // address guessers hold gets back in with a new link.
+          setDeviceCookie(context, foldAddress(email));
           return context.json({ email, password_set: true });
         },
       ),

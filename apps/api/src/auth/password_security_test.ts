@@ -1,4 +1,10 @@
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  randomUUID,
+} from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -19,8 +25,6 @@ import { createLogger } from "../log.js";
 import { createAuth } from "./auth.js";
 import { clientMetadataFetch } from "./oauth.js";
 import {
-  EMAIL_CEILING_ATTEMPTS,
-  EMAIL_CEILING_WINDOW_MS,
   EMAIL_FREE_ATTEMPTS,
   LINK_UNUSABLE,
   newLinkToken,
@@ -30,9 +34,9 @@ import {
 import type { SignInProviders } from "./providers.js";
 
 // Password sign-in (docs/decisions/password_sign_in.md): off unless declared,
-// no sign-up, one sentence for every wrong answer, counted per address and per
-// client in Postgres, and an admin's one-time link as the only way to set a
-// password. Each flow hashes with scrypt a few times: a longer limit, not a retry.
+// no sign-up, one sentence for every wrong answer, counted per address, per
+// client and per known device in Postgres, and an admin's one-time link as the
+// only way to set a password. Each flow hashes with scrypt a few times: a longer limit, not a retry.
 vi.setConfig({ testTimeout: 60_000 });
 
 const BASE = "http://localhost:3000";
@@ -40,6 +44,9 @@ const MCP = `${BASE}/api/mcp`;
 const SECRET = "the-password-tests-keep-one-secret-for-their-signing-key";
 const DOMAIN = `password-${randomUUID()}.example.com`;
 const PUBLIC = "8.8.8.8";
+// A known device's cookie, as auth/password.ts writes it over http.
+const DEVICE_COOKIE = "better-auth-3000.password_device";
+const DEVICE_DAYS = 30;
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
@@ -96,15 +103,16 @@ beforeAll(async () => {
 const assignments: AssignmentRule[] = [];
 const addresses: string[] = [];
 const emails: string[] = [];
+const devices: string[] = [];
 
-function appWith(providers: SignInProviders) {
+function appWith(providers: SignInProviders, base = BASE) {
   const auth = createAuth({
     authorizer: createAuthorizer(cerbosUrl()),
     audit: signInAudit,
     pool,
     deadlinePool: pool,
     rateLimitPool: pool,
-    baseUrl: new URL(BASE),
+    baseUrl: new URL(base),
     secret: SECRET,
     devSignIn: false,
     trustedProxies: ["127.0.0.1"],
@@ -140,11 +148,14 @@ afterAll(async () => {
   await migrator.query("delete from rate_limit where key like any($1)", [
     addresses.map((address) => `${address}|%`),
   ]);
-  await migrator.query("delete from rate_limit where key like any($1)", [
-    emails.map((email) => `${emailKey(email)}|%`),
-  ]);
   await migrator.query("delete from rate_limit where key = any($1)", [
-    emails.map(ceilingKey),
+    [
+      ...emails.map(addressKey),
+      ...emails.flatMap((email) =>
+        addresses.map((address) => networkKey(email, address)),
+      ),
+      ...devices.map(deviceKey),
+    ],
   ]);
   await migrator.query(`delete from "user" where email like $1`, [
     `%@${DOMAIN}`,
@@ -178,14 +189,19 @@ function send(
 function form(
   path: string,
   fields: Record<string, string>,
-  options: { address?: string; through?: typeof app; cookie?: string } = {},
+  options: {
+    address?: string;
+    through?: typeof app;
+    cookie?: string;
+    origin?: string;
+  } = {},
 ) {
   return send(
-    path,
+    options.origin === undefined ? path : `${options.origin}${path}`,
     {
       method: "POST",
       headers: {
-        origin: BASE,
+        origin: options.origin ?? BASE,
         "content-type": "application/x-www-form-urlencoded",
         ...(options.cookie !== undefined && { cookie: options.cookie }),
       },
@@ -200,15 +216,63 @@ function digestOf(email: string): string {
   return createHash("sha256").update(email.toLowerCase()).digest("hex");
 }
 
-/** The per-address count of one network, or the prefix of every network's. */
-function emailKey(email: string, address?: string): string {
-  const key = `password-email|${digestOf(email)}`;
-  return address === undefined ? key : `${key}|${address}`;
+/** A key derived from the auth secret for one use, as auth/password.ts derives it. */
+function derivedKey(use: string): Buffer {
+  return createHmac("sha256", SECRET)
+    .update(`metrics-book password ${use} v1`)
+    .digest();
 }
 
-/** The address's ceiling across every network. */
-function ceilingKey(email: string): string {
-  return `password-address|${digestOf(email)}`;
+/** A rate-limit key: an HMAC under the auth secret, never an address or a network. */
+function rateKey(kind: string, ...parts: string[]): string {
+  return `password-${kind}|${createHmac("sha256", derivedKey("rate limit"))
+    .update(JSON.stringify([kind, ...parts]))
+    .digest("hex")}`;
+}
+
+/** The count of one address from one client network. */
+function networkKey(email: string, address: string): string {
+  return rateKey("network", email.toLowerCase(), address);
+}
+
+/** The count of one address from every client without a known device. */
+function addressKey(email: string): string {
+  return rateKey("address", email.toLowerCase());
+}
+
+/** The count of one known device, from any network. */
+function deviceKey(entry: string): string {
+  return rateKey("device", entry.split(".")[2] ?? "");
+}
+
+/** A device entry for an address, signed under a secret, issued at a time. */
+function deviceEntry(
+  email: string,
+  issued = Date.now(),
+  secret = SECRET,
+): string {
+  const nonce = randomBytes(16).toString("base64url");
+  const key = createHmac("sha256", secret)
+    .update("metrics-book password device cookie v1")
+    .digest();
+  const mac = createHmac("sha256", key)
+    .update(JSON.stringify([digestOf(email), String(issued), nonce]))
+    .digest("base64url");
+  const entry = `${String(issued)}.${nonce}.${mac}`;
+  devices.push(entry);
+  return entry;
+}
+
+/** The known-device cookie a response sets, as a Cookie header, or null. */
+function deviceOf(response: Response): string | null {
+  const set = response.headers
+    .getSetCookie()
+    .find((each) => each.startsWith(`${DEVICE_COOKIE}=`));
+  if (set === undefined) return null;
+  const pair = set.split(";")[0] ?? "";
+  for (const entry of pair.slice(DEVICE_COOKIE.length + 1).split("~"))
+    devices.push(entry);
+  return pair;
 }
 
 function newEmail(): string {
@@ -247,7 +311,12 @@ function setPassword(token: string, password: string, confirm = password) {
 function signIn(
   email: string,
   password: string,
-  options: { address?: string; through?: typeof app; returnTo?: string } = {},
+  options: {
+    address?: string;
+    through?: typeof app;
+    returnTo?: string;
+    cookie?: string;
+  } = {},
 ) {
   return form(
     "/sign-in",
@@ -267,13 +336,38 @@ function cookieOf(response: Response): string {
     .join("; ");
 }
 
-/** A person with a password set, ready to sign in. */
+/** A person with a password set, ready to sign in, and the device that set it. */
 async function withPassword(roles = ["viewer"]) {
   const email = await invited(roles);
   const password = newPassword();
   const set = await setPassword(await issue(email), password);
   expect(set.status).toBe(303);
-  return { email, password };
+  return { email, password, device: deviceOf(set) };
+}
+
+/** Five wrong passwords at an address, each from a client of its own: the address is held. */
+async function hold(email: string): Promise<void> {
+  for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+    expect((await signIn(email, newPassword())).status).toBe(401);
+}
+
+/**
+ * Forgets Better Auth's per-client minute for an address, so the next attempt
+ * from it reaches the plugin's own counts rather than that limit.
+ */
+async function nextMinute(address: string): Promise<void> {
+  await migrator.query("delete from rate_limit where key like $1", [
+    `${address}|%`,
+  ]);
+}
+
+/** A rate-limit row's count and start, or undefined. */
+async function counted(key: string) {
+  const { rows } = await owner.query<{ count: number; last: string }>(
+    "select count, last_request::text as last from rate_limit where key = $1",
+    [key],
+  );
+  return rows[0];
 }
 
 async function userOf(email: string) {
@@ -481,95 +575,328 @@ describe("a wrong answer", () => {
 });
 
 describe("the rate limits", () => {
-  it("slow one address from one network after five failures, the right password included, in Postgres", async () => {
+  it("slow one address after five failures from any client, the right password included, in Postgres", async () => {
+    const { email, password } = await withPassword();
+    // Each from a client of its own, and the right password from a sixth on
+    // another api.
+    await hold(email);
+    const slowed = await signIn(email, password, { through: otherApp });
+    expect(slowed.status).toBe(429);
+    expect(Number(slowed.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await slowed.text()).toContain("Too many attempts");
+    expect(slowed.headers.getSetCookie()).toEqual([]);
+    // Still held for a client with no known device after more of them.
+    for (let attempt = 0; attempt < 3; attempt += 1)
+      expect((await signIn(email, password)).status).toBe(429);
+    expect((await counted(addressKey(email)))?.count).toBe(EMAIL_FREE_ATTEMPTS);
+    // Every password key is an HMAC under the auth secret: the table holds
+    // no address, no digest anyone can compute, and no client network.
+    const { rows } = await owner.query<{ key: string }>(
+      "select key from rate_limit where key like 'password-%'",
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const { key } of rows) {
+      expect(key).toMatch(/^password-(network|address|device)\|[0-9a-f]{64}$/);
+      expect(key).not.toContain(digestOf(email));
+    }
+    const named = await owner.query<{ n: number }>(
+      "select count(*)::int as n from rate_limit where key like $1 or key like $2",
+      [`%${email}%`, `%${digestOf(email)}%`],
+    );
+    expect(named.rows[0]?.n).toBe(0);
+  });
+
+  it("slow one address from one network after five failures, the right password included", async () => {
     const { email, password } = await withPassword();
     const address = freshAddress();
     for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
       expect((await signIn(email, newPassword(), { address })).status).toBe(
         401,
       );
+    await nextMinute(address);
     const slowed = await signIn(email, password, {
       address,
       through: otherApp,
     });
     expect(slowed.status).toBe(429);
-    expect(Number(slowed.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await slowed.text()).toContain("Too many attempts");
-    expect(slowed.headers.getSetCookie()).toEqual([]);
-    // The key is the address's digest and the network; the table holds no address.
-    const { rows } = await owner.query<{ key: string; count: number }>(
-      "select key, count from rate_limit where key = $1",
-      [emailKey(email, address)],
+    expect((await counted(networkKey(email, address)))?.count).toBe(
+      EMAIL_FREE_ATTEMPTS,
     );
-    expect(rows[0]?.count).toBe(EMAIL_FREE_ATTEMPTS);
-    const all = await owner.query<{ n: number }>(
-      "select count(*)::int as n from rate_limit where key like $1",
-      [`%${email}%`],
-    );
-    expect(all.rows[0]?.n).toBe(0);
   });
 
-  it("leave the person's own network alone while another network is slowed", async () => {
-    const { email, password } = await withPassword();
+  it("let the person's known device through while guessers hold the address, and no other client", async () => {
+    const { email, password, device } = await withPassword();
+    expect(device).not.toBeNull();
+    const signedIn = await signIn(email, password);
+    expect(signedIn.status).toBe(303);
+    const known = deviceOf(signedIn) ?? "";
+    expect(known).not.toBe("");
+    await hold(email);
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+      await signIn(email, newPassword());
+    expect((await signIn(email, password)).status).toBe(429);
+    // From another network, on another api, and from a guesser's own network.
+    expect(
+      (await signIn(email, password, { cookie: known, through: otherApp }))
+        .status,
+    ).toBe(303);
     const guesser = freshAddress();
-    for (let attempt = 0; attempt <= EMAIL_FREE_ATTEMPTS; attempt += 1)
-      await signIn(email, newPassword(), { address: guesser });
-    expect((await signIn(email, password, { address: guesser })).status).toBe(
-      429,
-    );
-    expect((await signIn(email, password)).status).toBe(303);
+    await signIn(email, newPassword(), { address: guesser });
+    expect(
+      (await signIn(email, password, { cookie: known, address: guesser }))
+        .status,
+    ).toBe(303);
+    // The device that set the password is known too.
+    expect(
+      (await signIn(email, password, { cookie: device ?? "" })).status,
+    ).toBe(303);
   });
 
-  it("hold one address after a ceiling of failures from any networks, the right password included", async () => {
+  it("issue a known-device cookie that holds no address and lives thirty days, on the sign-in path alone", async () => {
     const { email, password } = await withPassword();
-    for (let attempt = 0; attempt < EMAIL_CEILING_ATTEMPTS; attempt += 1)
-      expect((await signIn(email, newPassword())).status).toBe(401);
-    const held = await signIn(email, password, { through: otherApp });
-    expect(held.status).toBe(429);
-    const wait = Number(held.headers.get("retry-after"));
-    expect(wait).toBeGreaterThan(0);
-    expect(wait).toBeLessThanOrEqual(EMAIL_CEILING_WINDOW_MS / 1000);
-    expect(held.headers.getSetCookie()).toEqual([]);
-    // The page names the wait Retry-After carries, not a minute.
-    expect(await held.text()).toContain(
-      `Too many attempts. Wait ${String(Math.ceil(wait / 60))} minutes and try again.`,
+    const signedIn = await signIn(email, password);
+    const set = signedIn.headers
+      .getSetCookie()
+      .find((each) => each.startsWith(`${DEVICE_COOKIE}=`));
+    expect(set).toBeDefined();
+    const attributes = (set ?? "").split(/;\s*/).slice(1);
+    expect(attributes).toEqual(
+      expect.arrayContaining([
+        `Max-Age=${String(DEVICE_DAYS * 86_400)}`,
+        "Path=/sign-in",
+        "HttpOnly",
+        "SameSite=Lax",
+      ]),
     );
+    const value = (set ?? "").split(";")[0]?.slice(DEVICE_COOKIE.length + 1);
+    expect(value).toMatch(/^\d{13}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
+    for (const text of [email, digestOf(email), email.split("@")[0] ?? ""])
+      expect(decodeURIComponent(value ?? "")).not.toContain(text);
+    // Over https, the cookie is Secure and carries the prefix that demands it.
+    const secure = appWith(DECLARED, "https://metrics.acme.example");
+    const overHttps = await form(
+      "/sign-in",
+      { email, password },
+      { through: secure, origin: "https://metrics.acme.example" },
+    );
+    expect(overHttps.status).toBe(303);
+    const secureSet = overHttps.headers
+      .getSetCookie()
+      .find((each) => each.startsWith("__Secure-better-auth.password_device="));
+    expect(secureSet?.split(/;\s*/)).toEqual(
+      expect.arrayContaining(["Secure", "HttpOnly", "Path=/sign-in"]),
+    );
+    // And it is read back by that name: held, the device still gets in.
+    await hold(email);
+    const known = await form(
+      "/sign-in",
+      { email, password },
+      {
+        through: secure,
+        origin: "https://metrics.acme.example",
+        cookie: secureSet?.split(";")[0] ?? "",
+      },
+    );
+    expect(known.status).toBe(303);
   });
 
-  it("let the right password through and clear the network's count before the limit", async () => {
+  it("keep a cookie of several addresses bounded, replacing the address's own entry", async () => {
+    const people = await Promise.all(
+      [1, 2, 3, 4, 5, 6].map(() => withPassword()),
+    );
+    let cookie = "";
+    for (const { email, password } of people) {
+      const signedIn = await signIn(email, password, { cookie });
+      expect(signedIn.status).toBe(303);
+      cookie = deviceOf(signedIn) ?? "";
+    }
+    const entries = cookie.slice(DEVICE_COOKIE.length + 1).split("~");
+    expect(entries).toHaveLength(5);
+    const last = people[5];
+    const again = await signIn(last?.email ?? "", last?.password ?? "", {
+      cookie,
+    });
+    expect(
+      (deviceOf(again) ?? "").slice(DEVICE_COOKIE.length + 1).split("~"),
+    ).toHaveLength(5);
+    // The oldest person's entry went; the newest's is still known.
+    const first = people[0];
+    await hold(first?.email ?? "");
+    expect(
+      (await signIn(first?.email ?? "", first?.password ?? "", { cookie }))
+        .status,
+    ).toBe(429);
+    await hold(last?.email ?? "");
+    expect(
+      (await signIn(last?.email ?? "", last?.password ?? "", { cookie }))
+        .status,
+    ).toBe(303);
+  });
+
+  it("know no device by a forged, another address's, expired or foreign-secret cookie", async () => {
+    const { email, password } = await withPassword();
+    const other = await withPassword();
+    const theirs = deviceOf(await signIn(other.email, other.password)) ?? "";
+    await hold(email);
+    const fresh = deviceEntry(email);
+    const forged = `${fresh.slice(0, -2)}${fresh.endsWith("AA") ? "AB" : "AA"}`;
+    for (const cookie of [
+      `${DEVICE_COOKIE}=${forged}`,
+      theirs,
+      `${DEVICE_COOKIE}=${deviceEntry(email, Date.now() - (DEVICE_DAYS * 86_400_000 + 60_000))}`,
+      `${DEVICE_COOKIE}=${deviceEntry(email, Date.now() + 3_600_000)}`,
+      `${DEVICE_COOKIE}=${deviceEntry(email, Date.now(), "another-secret-of-the-same-length-as-this-api-has")}`,
+      `${DEVICE_COOKIE}=${fresh}${"~x".repeat(400)}`,
+    ])
+      expect((await signIn(email, password, { cookie })).status, cookie).toBe(
+        429,
+      );
+    // The same entry, signed as the api signs one, is known.
+    expect(
+      (await signIn(email, password, { cookie: `${DEVICE_COOKIE}=${fresh}` }))
+        .status,
+    ).toBe(303);
+  });
+
+  it("slow a known device after five failures from any network, so a stolen cookie cannot guess freely", async () => {
+    const { email, password } = await withPassword();
+    const known = deviceOf(await signIn(email, password)) ?? "";
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+      expect(
+        (await signIn(email, newPassword(), { cookie: known })).status,
+      ).toBe(401);
+    const slowed = await signIn(email, password, {
+      cookie: known,
+      through: otherApp,
+    });
+    expect(slowed.status).toBe(429);
+    expect(Number(slowed.headers.get("retry-after"))).toBeGreaterThan(0);
+    // A known device's guesses spend nothing of the address's own count.
+    expect(await counted(addressKey(email))).toBeUndefined();
+  });
+
+  it("let a held person back in with a new link: setting the password makes the device known", async () => {
+    const { email, password } = await withPassword();
+    await hold(email);
+    expect((await signIn(email, password)).status).toBe(429);
+    const newer = newPassword();
+    const set = await setPassword(await issue(email), newer);
+    expect(set.status).toBe(303);
+    const device = deviceOf(set) ?? "";
+    expect(device).not.toBe("");
+    expect(set.headers.getSetCookie().join("\n")).toContain("Path=/sign-in");
+    // The guessers keep going; the new device still gets in.
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+      expect((await signIn(email, newPassword())).status).not.toBe(303);
+    expect((await signIn(email, newer)).status).toBe(429);
+    expect((await signIn(email, newer, { cookie: device })).status).toBe(303);
+  });
+
+  it("let the right password through and clear the counts before the limit", async () => {
     const { email, password } = await withPassword();
     const address = freshAddress();
     for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS - 1; attempt += 1)
       expect((await signIn(email, newPassword(), { address })).status).toBe(
         401,
       );
+    expect(await counted(networkKey(email, address))).toBeDefined();
     expect((await signIn(email, password, { address })).status).toBe(303);
-    const { rows } = await owner.query(
-      "select 1 from rate_limit where key = $1",
-      [emailKey(email, address)],
-    );
-    expect(rows).toEqual([]);
+    expect(await counted(networkKey(email, address))).toBeUndefined();
+    expect(await counted(addressKey(email))).toBeUndefined();
   });
 
-  it("are cleared for the address by a new link, so an admin can let the person back in", async () => {
+  it("leave a backoff as it was when it refuses, so polling cannot lengthen it", async () => {
     const { email, password } = await withPassword();
     const address = freshAddress();
     for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
       await signIn(email, newPassword(), { address });
-    for (let attempt = 0; attempt < EMAIL_CEILING_ATTEMPTS; attempt += 1)
-      await signIn(email, newPassword());
-    expect((await signIn(email, password, { address })).status).toBe(429);
-    await issue(email);
-    const { rows } = await owner.query(
-      "select 1 from rate_limit where key like $1 or key = $2",
-      [`${emailKey(email)}|%`, ceilingKey(email)],
+    const before = await counted(networkKey(email, address));
+    const addressBefore = await counted(addressKey(email));
+    expect(before?.count).toBe(EMAIL_FREE_ATTEMPTS);
+    expect(addressBefore?.count).toBe(EMAIL_FREE_ATTEMPTS);
+    const waits: number[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await nextMinute(address);
+      const refused = await signIn(email, password, { address });
+      expect(refused.status).toBe(429);
+      waits.push(Number(refused.headers.get("retry-after")));
+    }
+    expect(await counted(networkKey(email, address))).toEqual(before);
+    expect(await counted(addressKey(email))).toEqual(addressBefore);
+    expect(waits[2]).toBeLessThanOrEqual(waits[0] ?? 0);
+  });
+
+  it("spend none of the address's count from a network that is already slowed", async () => {
+    const { email, password } = await withPassword();
+    const guesser = freshAddress();
+    for (let attempt = 0; attempt < EMAIL_FREE_ATTEMPTS - 1; attempt += 1)
+      await signIn(email, newPassword(), { address: guesser });
+    // The person signs in from elsewhere, which clears the address's count
+    // but not the guesser's network.
+    expect((await signIn(email, password)).status).toBe(303);
+    await signIn(email, newPassword(), { address: guesser });
+    expect((await counted(networkKey(email, guesser)))?.count).toBe(
+      EMAIL_FREE_ATTEMPTS,
     );
-    expect(rows).toEqual([]);
-    // Better Auth's per-client minute is its own limit; let it pass.
-    await migrator.query("delete from rate_limit where key like $1", [
-      `${address}|%`,
-    ]);
-    expect((await signIn(email, password, { address })).status).toBe(303);
+    expect((await counted(addressKey(email)))?.count).toBe(1);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await nextMinute(guesser);
+      expect(
+        (await signIn(email, newPassword(), { address: guesser })).status,
+      ).toBe(429);
+    }
+    expect((await counted(networkKey(email, guesser)))?.count).toBe(
+      EMAIL_FREE_ATTEMPTS,
+    );
+    expect((await counted(addressKey(email)))?.count).toBe(1);
+  });
+
+  it("spend none of a network's count when the address is held", async () => {
+    const { email, password } = await withPassword();
+    const one = freshAddress();
+    expect((await signIn(email, newPassword(), { address: one })).status).toBe(
+      401,
+    );
+    for (let attempt = 1; attempt < EMAIL_FREE_ATTEMPTS; attempt += 1)
+      await signIn(email, newPassword());
+    const before = await counted(networkKey(email, one));
+    expect(before?.count).toBe(1);
+    expect((await signIn(email, password, { address: one })).status).toBe(429);
+    expect(await counted(networkKey(email, one))).toEqual(before);
+    const fresh = freshAddress();
+    expect((await signIn(email, password, { address: fresh })).status).toBe(
+      429,
+    );
+    expect(await counted(networkKey(email, fresh))).toBeUndefined();
+  });
+
+  it("count a client behind the trusted proxy by the address the proxy saw, never a prefix the client sent", async () => {
+    const { email } = await withPassword();
+    const real = freshAddress();
+    const spoofed = freshAddress();
+    expect(
+      (await signIn(email, newPassword(), { address: `${spoofed}, ${real}` }))
+        .status,
+    ).toBe(401);
+    expect((await counted(networkKey(email, real)))?.count).toBe(1);
+    expect(await counted(networkKey(email, spoofed))).toBeUndefined();
+    // Better Auth's per-client minute counts the same client.
+    for (let attempt = 1; attempt < 5; attempt += 1)
+      expect(
+        (
+          await signIn(newEmail(), newPassword(), {
+            address: `${freshAddress()}, ${real}`,
+          })
+        ).status,
+      ).toBe(401);
+    expect(
+      (
+        await signIn(newEmail(), newPassword(), {
+          address: `${freshAddress()}, ${real}`,
+        })
+      ).status,
+    ).toBe(429);
   });
 
   it("slow one client after five attempts at any addresses, on every api", async () => {
@@ -903,7 +1230,10 @@ describe("secrets", () => {
     await setPassword(token, "short", "short");
     expect((await setPassword(token, password)).status).toBe(303);
     await signIn(email, newPassword());
-    expect((await signIn(email, password)).status).toBe(303);
+    const signedIn = await signIn(email, password);
+    expect(signedIn.status).toBe(303);
+    const device = (deviceOf(signedIn) ?? "").split("=")[1] ?? "";
+    expect(device).not.toBe("");
     const user = await userOf(email);
     const { rows } = await owner.query<{ hash: string }>(
       "select password_hash as hash from password_credential where user_id = $1",
@@ -924,6 +1254,8 @@ describe("secrets", () => {
       password,
       hash,
       hash.split(":")[1] ?? "",
+      device,
+      device.split(".")[2] ?? "",
     ];
     for (const text of [...logged, ...audit.rows.map((each) => each.row)])
       for (const secret of secrets) expect(text).not.toContain(secret);

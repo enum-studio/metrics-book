@@ -44,9 +44,6 @@ revoke select on public.password_link, public.password_credential from backup_re
 grant maintain on public.password_link, public.password_credential to backup_reader;--> statement-breakpoint
 grant select, insert, update on public.password_link to access_owner;--> statement-breakpoint
 grant select, insert, update on public.password_credential to access_owner;--> statement-breakpoint
--- A new link lets its person back in: the issue functions clear the address's
--- sign-in counts (auth/password.ts), keyed by its SHA-256 digest.
-grant select (key), delete on public.rate_limit to access_owner;--> statement-breakpoint
 -- An admin's link for an address: only one that may sign in with a password,
 -- through a live email assignment or pending invitation for provider password,
 -- and not one another provider's person holds. A newer link revokes the older.
@@ -76,8 +73,6 @@ begin
   get diagnostics revoked = row_count;
   insert into public.password_link(email,token_digest,created_by,created_at,expires_at)
     values(folded,digest,person_id,issued,issued+interval '24 hours') returning * into link;
-  delete from public.rate_limit where key = 'password-address|' || encode(sha256(convert_to(folded,'UTF8')),'hex')
-    or key like 'password-email|' || encode(sha256(convert_to(folded,'UTF8')),'hex') || '|%';
   perform public.access_event(person_id,session_id,channel,client,request,'password_link_issue',folded,'allow','ok',null,
     jsonb_build_object('link_id',link.id,'email',folded,'expires_at',link.expires_at,'revoked_links',revoked),actor_roles);
   return jsonb_build_object('id',link.id,'email',folded,'expires_at',link.expires_at,'revoked_links',revoked);
@@ -107,8 +102,6 @@ begin
   get diagnostics revoked = row_count;
   insert into public.password_link(email,token_digest,created_by,created_at,expires_at)
     values(folded,digest,operator_id,issued,issued+interval '24 hours') returning * into link;
-  delete from public.rate_limit where key = 'password-address|' || encode(sha256(convert_to(folded,'UTF8')),'hex')
-    or key like 'password-email|' || encode(sha256(convert_to(folded,'UTF8')),'hex') || '|%';
   insert into public.audit_event(principal_kind,principal_id,via,request_id,action,resource_kind,resource_id,decision,status,"after")
     values('person',operator_id,'cli',gen_random_uuid(),'password_link_issue','access',folded,'allow','ok',
       jsonb_build_object('link_id',link.id,'email',folded,'expires_at',link.expires_at,'revoked_links',revoked,'local',true));

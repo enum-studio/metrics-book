@@ -830,14 +830,20 @@ file and grants no read or write operation.
   one sentence, "Email or password is wrong.", for an unknown address and a
   wrong password, and an unknown address pays one scrypt hash too. Attempts
   are counted per client address (Better Auth's limiter, 5 a minute on each
-  of the two routes) and in `rate_limit` under the address's SHA-256 digest,
-  twice: per address and client network (an IPv4 address, an IPv6 /64), 5
-  free, then a backoff from one minute doubling to 15, cleared by a success
-  from that network; and per address from every network, 30 in a fixed hour.
-  Both refuse the right password too. Issuing a new link clears both counts
-  of its address. A password person's facts are
-  `emailVerifiedAtSignIn: true`, `domainVerified: false`, `groups: []`, so
-  only email rules match. Every sign-in, refusal, link and password set is
+  of the two routes) and in `rate_limit`, each count 5 free, then a backoff
+  from one minute doubling to 15 that a refused attempt never lengthens: per
+  address from every client without a known device (the right password
+  refused too), and per address and client network (an IPv4 address, an IPv6
+  /64) ahead of it; a refusal spends neither. A known device, a browser that
+  signed in with the address or set its password in the last 30 days, holds
+  an HttpOnly, SameSite=Lax cookie on `/sign-in` (Secure and `__Secure-` over
+  https) of entries each an HMAC under a key derived from `AUTH_SECRET` over
+  the address's digest, an issue time and a nonce, naming no address; it is
+  counted per device from any network instead. Every plugin key in
+  `rate_limit` is an HMAC under another key derived from `AUTH_SECRET`, so
+  backups hold no address, digest or network of it. A password person's
+  facts are `emailVerifiedAtSignIn: true`, `domainVerified: false`,
+  `groups: []`, so only email rules match. Every sign-in, refusal, link and password set is
   in `audit_event`, never the token, the password or the hash. Tests:
   `password_security_test.ts`, `cli-access_security_test.ts`,
   `sign-in-declaration_security_test.ts`.
@@ -7423,7 +7429,8 @@ every way of naming a hidden object.
 | B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
 | B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |
-| B1: a guesser slows a password person's sign-in | the backoff refuses the right password too, so a guesser's network that keeps retaking its slot never gets in; guessing from several networks reaches the address's ceiling, which holds every network for up to an hour | the backoff is per address and client network, so one network's guesses never slow the person's own; one network's backoff allows at most 12 attempts an hour, below the ceiling of 30; existing sessions are unaffected; a new link from an admin (`mb access password-link`, or `recover-admin` for the last admin) clears both counts at once; an attacker holding many networks can still hold the address an hour at a time |
+| B1: a guesser holds a password person's address | five failures from any clients hold the address for every client without a known device, the right password included, doubling to 15 minutes and renewed while guessing goes on | the person's known devices (a browser that signed in with the address or set its password in the last 30 days) are counted alone, so guessers never hold them; a person held on a new device asks for a new link, and setting the password makes that device known; existing sessions are unaffected; on a shared browser, setting a password drops the cookie's entries for other addresses until their next sign-in |
+| B1: a stolen known-device cookie | the cookie is HttpOnly and on `/sign-in` alone, so taking it needs the browser or its profile | it signs no one in; it adds the device's count at one address to the address's (5, then the backoff, from any networks), at most twice the guesses, and lets its holder slow that one device; it lapses after 30 days or when `AUTH_SECRET` changes; a new link gives the person a device the holder lacks |
 | B1: scrypt costs memory and time per attempt | each sign-in and each password set hashes with about 32 MiB, unknown addresses included | the per-client limit allows 5 a minute on each route; scrypt's cost barely grows with the input, whose length the 1 MiB body limit and the forms' 4096-character field limit bound; a new password is at most 128 characters, and sign-in hashes a longer one only to answer like a wrong one |
 | Row policies | the pinned semantic server does not apply the person's attributes itself | the API verifies protected queries against the declared field and assigned values before execution; unsupported query plans are refused |
 | B2: `hidden_count` tells a caller that something hidden sits next to a node it can see | an agent needs to know the lineage it sees is incomplete | a count, never a name, kind or dataset, and walks go through visible nodes only; by varying the start, direction, level and depth, a caller can learn how many hidden neighbours each visible node has and whether two of them share one |
