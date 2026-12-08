@@ -1,9 +1,34 @@
+import { useContext, useEffect, useId } from "react";
 import { ApiError } from "../../api/client";
 import { EmptyState, ErrorState, RefusalState } from "../../shell/states";
+import { PageFailures } from "../failures";
 import { useClearFilters } from "../use-filters";
 
+/**
+ * A block that could not draw. On a page, the page says what went wrong once
+ * above its sections, and the block keeps its place with a quiet line; a
+ * refusal stays with its block, since it names what this reader may not see.
+ * Elsewhere the block says what went wrong itself.
+ */
 export function BlockFailure({ error }: { error: unknown }) {
-  return error instanceof ApiError && error.status === 403 ? (
+  const report = useContext(PageFailures);
+  const block = useId();
+  const refused = error instanceof ApiError && error.status === 403;
+  const collected = report !== undefined && !refused;
+  useEffect(() => {
+    if (!collected) return;
+    report(block, error);
+    return () => {
+      report(block, undefined);
+    };
+  }, [collected, report, block, error]);
+  if (collected)
+    return (
+      <p data-block-unavailable className="py-2 text-meta text-ink-muted">
+        Not available right now
+      </p>
+    );
+  return refused ? (
     <RefusalState error={error} />
   ) : (
     <ErrorState error={error} />

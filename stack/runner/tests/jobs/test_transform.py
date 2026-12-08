@@ -125,7 +125,7 @@ def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(
     assert fct_orders["dbt_status"] == "skipped"
 
 
-def test_dbt_runs_as_prod_with_telemetry_off_and_no_password_in_its_profile(
+def test_dbt_runs_as_prod_without_the_evaluator_telemetry_or_a_password(
     runs: Runs, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DBT_SEND_ANONYMOUS_USAGE_STATS", "true")
@@ -142,6 +142,7 @@ def test_dbt_runs_as_prod_with_telemetry_off_and_no_password_in_its_profile(
     transform.run(context)
 
     assert context.dbt_flags["send_anonymous_usage_stats"] is False
+    assert context.dbt_flags["exclude"] == ["package:dbt_project_evaluator"]
     profile = yaml.safe_load(context.profile)["metrics_book"]
     assert profile["target"] == "prod"
     target = profile["outputs"]["prod"]

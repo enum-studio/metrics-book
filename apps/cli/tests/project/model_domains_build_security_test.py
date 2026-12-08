@@ -160,6 +160,10 @@ def test_a_retired_sensitivity_tag_stops_the_build(
 
     assert main([str(project), "--output", str(output)]) == 1
     assert "access.sensitivity_tag_retired:" in capsys.readouterr().err
+    with pytest.raises(ExposedError) as raised:
+        model_domains_catalog(project)
+    [problem] = raised.value.problems
+    assert problem.suggestion.startswith("Remove @tag('sensitivity:restricted').")
     # The suggestion as written: remove the tag and restrict the dataset's domain.
     path.write_text(path.read_text().replace("@tag('sensitivity:restricted')", ""))
     domains = project / "access/domains.yml"

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
+from uuid import uuid4
 
 import pytest
 import testkit
@@ -19,6 +20,12 @@ NO_SYSTEM_PIP = (
     "assert not list("
     "Path('/usr/local/lib/python3.13/ensurepip/_bundled').glob('pip-*'))"
 )
+
+
+def container(stem: str = PREFIX) -> str:
+    # `docker run --rm` can return before the daemon has removed the
+    # container, so a reused name clashes with the next probe under load.
+    return f"{stem}-{uuid4().hex[:8]}"
 
 
 def docker(*args: str) -> subprocess.CompletedProcess[str]:
@@ -74,14 +81,14 @@ def build(project: Path, base: str, tag: str) -> subprocess.CompletedProcess[str
     )
 
 
-def run(image: str, program: str, uid: int = 1000, name: str = PREFIX) -> str:
+def run(image: str, program: str, uid: int = 1000, stem: str = PREFIX) -> str:
     return successful(
         "run",
         "--rm",
         "--init",
         "--pids-limit=64",
         "--name",
-        name,
+        container(stem),
         "--memory=512m",
         "--network=none",
         "--read-only",
@@ -282,7 +289,7 @@ def test_load_import_does_not_expose_packages_to_worker(
                 "run",
                 "--rm",
                 "--name",
-                PREFIX,
+                container(),
                 "--memory=512m",
                 "--network=none",
                 "--cap-drop=ALL",
@@ -333,7 +340,7 @@ def test_scanner_extracts_the_hashed_project_lock(
         "run",
         "--rm",
         "--name",
-        f"{PREFIX}-osv",
+        container(f"{PREFIX}-osv"),
         "--memory=512m",
         "--volume",
         f"{project}:/src:ro",
@@ -354,7 +361,7 @@ def test_scanner_extracts_the_hashed_project_lock(
 
 
 def test_documented_lock_installs_on_both_jobs_architectures(
-    subprocess: ModuleType, project: Path
+    subprocess: ModuleType, project: Path, base: str
 ) -> None:
     from metrics_book.checks.python_packages import compile_command
 
@@ -391,21 +398,33 @@ def test_documented_lock_installs_on_both_jobs_architectures(
         "    raise SystemExit(0)\n"
     )
 
+    # The host's architecture uses the core every other test shares. The other
+    # one is built here from the same Dockerfile under emulation, without the
+    # report browser and the venv's bytecode: the lock's install and the
+    # load child use neither, and they were most of its translated CPU.
+    native = successful("image", "inspect", "--format={{.Architecture}}", base)
+    native = native.strip()
+
     def install(architecture: str) -> str:
-        core, image = f"{PREFIX}:{architecture}-core", f"{PREFIX}:{architecture}"
-        platform = f"linux/{architecture}"
+        image, platform = f"{PREFIX}:{architecture}", f"linux/{architecture}"
+        core = base if architecture == native else f"{PREFIX}:{architecture}-core"
         try:
-            successful(
-                "build",
-                "--memory=512m",
-                "--platform",
-                platform,
-                "-f",
-                "stack/runner/Dockerfile",
-                "-t",
-                core,
-                ".",
-            )
+            if core != base:
+                successful(
+                    "build",
+                    "--memory=512m",
+                    "--platform",
+                    platform,
+                    "--build-arg",
+                    "REPORT_BROWSER=without",
+                    "--build-arg",
+                    "COMPILE_BYTECODE=0",
+                    "-f",
+                    "stack/runner/Dockerfile",
+                    "-t",
+                    core,
+                    ".",
+                )
             successful(
                 "build",
                 "--memory=512m",
@@ -424,16 +443,17 @@ def test_documented_lock_installs_on_both_jobs_architectures(
                 "from pathlib import Path; "
                 "from metrics_book_runner.jobs.load import load_in_child; "
                 "load_in_child('probe', Path('/project'), Path('/tmp/report.json'))",
-                name=f"{PREFIX}-{architecture}",
+                stem=f"{PREFIX}-{architecture}",
             )
         finally:
-            for tag in (image, core):
+            for tag in (image, core) if core != base else (image,):
                 if docker("image", "inspect", tag).returncode == 0:
                     successful("image", "rm", tag)
 
-    # The two architectures build side by side: an emulated arm64 build on an
-    # amd64 host takes minutes, and the native one fits inside it.
+    # The two architectures build side by side: the emulated one takes
+    # minutes, and the native one fits inside it.
     architectures = ("arm64", "amd64")
+    assert native in architectures, native
     with ThreadPoolExecutor(max_workers=len(architectures)) as pool:
         outputs = dict(
             zip(architectures, pool.map(install, architectures), strict=True)

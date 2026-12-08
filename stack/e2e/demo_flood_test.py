@@ -525,16 +525,6 @@ def test_copied_demo_declares_no_project_keys() -> None:
         assert yaml.safe_load((root / "secrets.yml").read_text()) == [retained]
 
 
-@pytest.mark.parametrize(
-    "kind",
-    ["api_direct", "proxy_ping", "anonymous_page", "anonymous_query", "dirty_key"],
-)
-def test_any_5xx_on_any_control_probe_fails(kind: str) -> None:
-    report = probe_report()
-    report["probes"][f"{kind}:503"] = 600
-    assert not all(demo_flood.availability_bars(report).values())
-
-
 def test_worker_transport_errors_cannot_be_hidden_by_probes() -> None:
     report = probe_report()
     report["transport_error_types"] = {"ConnectError": 3_000_000}

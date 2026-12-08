@@ -15,10 +15,10 @@ import duckdb
 import psycopg
 import pytest
 from psycopg.sql import SQL, Identifier
-from sync_destination_security_test import Harness, harness, upserts
+from sync_destination_security_test import Harness, harness, sync_service, upserts
 from warehouses.parquet_support import copy_to_parquet
 
-__all__ = ["harness", "upserts"]
+__all__ = ["harness", "sync_service", "upserts"]
 
 from metrics_book.project.sync_adapters import AdapterDescriptor
 from metrics_book.project.syncs import SyncLimits

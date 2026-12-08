@@ -93,7 +93,8 @@ template models use the same schemas: `staging`, `intermediate` and `marts`.
 The project's `macros/generate_schema_name.sql` derives the layer from the
 path; the warehouse determines a mart's schema. Materialize staging as
 `view` and intermediate as `table`. Marts use `external` for `duckdb` and
-`table` for other warehouses. A folder pattern in `dbt_project.yml` cannot
+`table` for other warehouses, with `options: { compression: zstd }` so DuckDB
+writes their Parquet as zstd (`performance.md`, Builds). A folder pattern in `dbt_project.yml` cannot
 express this configuration. Start the layer's yml with shared config and
 merge it into every model:
 

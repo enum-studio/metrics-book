@@ -16,7 +16,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -174,6 +174,29 @@ with psycopg.connect(
 ) as connection:
     rows = connection.execute(sys.argv[2], json.loads(sys.argv[3])).fetchall()
     print(json.dumps(rows, default=str))
+"""
+
+# Waits in the jobs container on one connection until the query returns a row,
+# and prints whether it did before the deadline. One exec covers the whole
+# wait. Polling from the host cost a compose ps, a docker inspect and a compose
+# exec of Python every POLL_SECONDS for as long as a chain ran: scale_1_postgres,
+# the longest chain of a full run, spent 404 host CPU-seconds where groups with
+# a 0.1 DuckDB chain spent about 170 (12-CPU test VM, 8 December 2026).
+WAIT_SQL = """
+import json, os, sys, time
+import psycopg
+deadline = time.monotonic() + float(sys.argv[4])
+with psycopg.connect(
+    os.environ[sys.argv[1]], autocommit=True,
+    options="-c default_transaction_read_only=on",
+) as connection:
+    while not connection.execute(sys.argv[2], json.loads(sys.argv[3])).fetchone():
+        if time.monotonic() >= deadline:
+            print(json.dumps(False))
+            break
+        time.sleep(float(sys.argv[5]))
+    else:
+        print(json.dumps(True))
 """
 
 SAVE_LOGIN = """
@@ -1319,14 +1342,8 @@ with urllib.request.urlopen(request, timeout=300) as response:
             *arguments,
         )
         request_id = str(uuid.UUID(output.strip()))
-        deadline = time.monotonic() + RUN_TIMEOUT_SECONDS
-        while time.monotonic() < deadline:
-            if self.jobs_restarts() != restarts:
-                log = self.compose("logs", "--no-color", "--tail", "60", "jobs")
-                raise CommandError(
-                    f"jobs restarted during the {job} run of request {request_id}, "
-                    f"which stays running; the end of its log:\n{log}"
-                )
+
+        def requested() -> dict[str, Any]:
             (row,) = self.sql(
                 "jobs_rw",
                 "metrics_book",
@@ -1338,27 +1355,83 @@ with urllib.request.urlopen(request, timeout=300) as response:
             )
             if job == "chain" and row["id"] is not None:
                 self.chain_runs.add(row["id"])
-            if row["status"] not in (None, "running"):
-                self.started.add(row["id"])
-                self.job_timings.append(
-                    {
-                        "name": row["job"],
-                        "status": row["status"],
-                        "wall_seconds": float(row["wall_seconds"]),
-                    }
-                )
-                return JobRun(
-                    row["id"],
-                    row["job"],
-                    row["status"],
-                    row["error"],
-                    float(row["wall_seconds"]),
-                )
-            time.sleep(POLL_SECONDS)
-        raise TimeoutError(
-            f"the {job} run asked for by request {request_id} did not end within "
-            f"{RUN_TIMEOUT_SECONDS} s"
+            return row
+
+        # A restart of jobs ends the exec, and so the wait, at once.
+        ended = False
+        try:
+            ended = self.wait_for_row(
+                "select 1 from job_request join run on run.id = job_request.run_id "
+                "where job_request.id = %s and run.status <> 'running'",
+                (request_id,),
+            )
+        except CommandError:
+            # Docker may count the restart a moment after the exec ends.
+            settle = time.monotonic() + 10
+            while self.jobs_restarts() == restarts:
+                if time.monotonic() >= settle:
+                    raise
+                time.sleep(POLL_SECONDS)
+        if self.jobs_restarts() != restarts:
+            log = self.compose("logs", "--no-color", "--tail", "60", "jobs")
+            with suppress(CommandError):
+                # A crash-looping jobs refuses the exec; the log says why.
+                requested()
+            raise CommandError(
+                f"jobs restarted during the {job} run of request {request_id}, "
+                f"which stays running; the end of its log:\n{log}"
+            )
+        row = requested()
+        if not ended or row["status"] in (None, "running"):
+            raise TimeoutError(
+                f"the {job} run asked for by request {request_id} did not end within "
+                f"{RUN_TIMEOUT_SECONDS} s"
+            )
+        self.started.add(row["id"])
+        self.job_timings.append(
+            {
+                "name": row["job"],
+                "status": row["status"],
+                "wall_seconds": float(row["wall_seconds"]),
+            }
         )
+        return JobRun(
+            row["id"],
+            row["job"],
+            row["status"],
+            row["error"],
+            float(row["wall_seconds"]),
+        )
+
+    def wait_for_row(
+        self,
+        query: str,
+        parameters: Sequence[object] = (),
+        *,
+        seconds: float = RUN_TIMEOUT_SECONDS,
+    ) -> bool:
+        """Whether query, read every POLL_SECONDS on one connection inside the
+        jobs container, returned a row within seconds. Reads as the worker's
+        uid, as sql() does, so a publish is never refused for it."""
+        ended: bool = json.loads(
+            self.compose(
+                "exec",
+                "-T",
+                "--user",
+                OUTSIDE_BUILD_LANE,
+                "jobs",
+                "python",
+                "-",
+                "DATABASE_URL",
+                query,
+                json.dumps(parameters),
+                str(seconds),
+                str(POLL_SECONDS),
+                stdin=WAIT_SQL,
+                timeout=seconds + 120,
+            )
+        )
+        return ended
 
     def run_here(self, job: str, environment: Mapping[str, str]) -> JobRun:
         """mbr run job as a process of its own in the jobs container.
@@ -1455,8 +1528,15 @@ with urllib.request.urlopen(request, timeout=300) as response:
         """The state once every run and request has ended."""
         deadline = time.monotonic() + RUN_TIMEOUT_SECONDS
         while (observed := self.observe()).unfinished:
-            assert time.monotonic() < deadline, f"unfinished: {observed.unfinished}"
-            time.sleep(POLL_SECONDS)
+            # The unfinished work observe() reads, waited on in one exec.
+            remaining = deadline - time.monotonic()
+            assert remaining > 0 and self.wait_for_row(
+                "select 1 where not exists (select 1 from run "
+                "where status = 'running' and trigger <> 'schedule') "
+                "and not exists (select 1 from job_request "
+                "where completed_at is null and trigger <> 'schedule')",
+                seconds=remaining,
+            ), f"unfinished: {observed.unfinished}"
         return observed
 
     def served(self) -> str | None:
@@ -1749,9 +1829,16 @@ GROUPS = {
         "volume_previews_security_test",
         with_monitoring=True,
     ),
+    # The Postgres report preview proof reads this chain, and its named store
+    # observation restarts jobs, so it runs last.
     "sample": Group(
-        ("test_end_to_end", "test_semantic_filters", "policy_tags_security_test"),
-        "test_semantic_filters",
+        (
+            "test_end_to_end",
+            "test_semantic_filters",
+            "policy_tags_security_test",
+            "full_template_previews_security_test",
+        ),
+        "full_template_previews_security_test",
         record_notes=True,
         only_warehouses=("postgres",),
     ),
@@ -1784,6 +1871,7 @@ FIXTURES = {
     "volume_previews_security_test": "stack",
     "test_semantic_filters": "stack",
     "policy_tags_security_test": "stack",
+    "full_template_previews_security_test": "stack",
     "test_anfra_upgrade": "stack",
     "test_phase_eight_screens": "screens",
     "test_phase_7": "phase_7",
@@ -1797,7 +1885,6 @@ OWN_MODULES = (
 OWN_STACKS = (
     "test_a_failed_startup_bootstrap_does_not_stop_jobs_or_the_next_publish",
     "test_removing_the_template_leaves_a_project_that_passes_every_check",
-    "test_one_postgres_report_preview",
     "test_railway_images_run_without_shared_files_or_baked_passwords",
 )
 OWN_GROUPS = dict(
@@ -1806,7 +1893,6 @@ OWN_GROUPS = dict(
         (
             "bootstrap_failure",
             "template_removal",
-            "previews",
             "railway",
         ),
         strict=True,

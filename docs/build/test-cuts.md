@@ -1,5 +1,62 @@
 # Test cuts
 
+## Tests that guarded nothing a kept test does not (8 December 2026)
+
+Read one by one against the lean-tests criteria. Each cut is a copy of a
+kept test, a pin on a number or a list that changes with ordinary work, or a
+check that something removed long ago stays removed. Collection drops from
+586 to 563 cases in the 14 files touched. No `*_security_test` is cut; one
+is made stronger.
+
+| Test or assert | Action | Kind | Still guarded by |
+|---|---|---|---|
+| `test_model_domains_catalog.py`: the restricted-dataset, old-readers policy and retired-tag tests (4 cases) | Deleted | Copy | `model_domains_build_security_test.py`, which holds the same cases; its retired-tag test now also asserts the suggestion the copy checked |
+| `test_model_domains_manifest.py`: the Jinja relation and AML fragment tests (7 cases) | Deleted | Copy | `domain_exposure_security_test.py`, same leaks and parametrization, more asserts |
+| `test_release_workflow.py::test_dry_run_keeps_shared_resource_names` (2 cases) | Deleted | Tied to the implementation | Nothing needed: a rename costs one cold build cache, and the script's cleanup docstring names the kept volume |
+| `brand/test_look.py::test_the_new_palette_roles_are_in_every_core_palette_in_both_modes` | Deleted | Copy | `palettes/test_palette_rules.py::test_the_core_palettes_pass_every_rule` and `palettes/test_palette_resolve.py::test_every_role_is_set_in_both_modes_in_lower_case` |
+| `semantic_rules/test_semantic_check.py::test_rule_sets_share_one_keyword_signature` | Deleted | Tied to the implementation | Every rule-set call in the semantic check tests, which fails on a mismatched keyword |
+| `test_cli.py::test_the_real_app_has_check_and_fmt_and_every_command_takes_json` | Deleted | Copy | `remote/test_phase_6_surface.py::test_all_phase_6_leaves_publish_the_agent_contract` and `agent_first/test_refusal_codes.py` |
+| `remote/test_phase_6_surface.py`: `--lite` is not a flag | Assert dropped | The past | Nothing needed: the flag was removed |
+| `check/test_python_tool_pins.py`: the exact list of config file names | Assert dropped | Tied to the implementation | The same test's check that the sync script ships every config file |
+| `stack/e2e/test_e2e_selection.py`: removed groups and files stay removed, and `monitoring_duckdb == 389` | Asserts dropped | The past; a pinned measurement | `test_each_group_declares_the_stack_it_keeps_up` and the group inventory tests |
+| `stack/e2e/test_e2e_selection.py::test_reverse_etl_has_one_planned_group_per_stack` | Deleted | Copy of `GROUP_SECONDS` | `test_each_group_declares_the_stack_it_keeps_up` and the scheduling test |
+| `stack/e2e/test_warning_sweep_mode.py`: `len(candidates) == 10_968` | Assert dropped | Tied to the template's size | The same test's check that every candidate is selected |
+| `stack/e2e/demo_flood_test.py::test_any_5xx_on_any_control_probe_fails` (5 cases) | Deleted | Copy | `test_no_unexpected_5xx_also_reads_controls`, which trips on one 503 for every control probe |
+| `stack/runner/tests/catalog/test_terms.py`: five terms in the example | Assert dropped | Tied to the example's size | The same test's term, alias and link asserts |
+| `stack/runner/tests/warehouses/test_duckdb.py::test_retired_publication_history_lasts_until_physical_prune` | Deleted | Tied to the implementation (private calls) | `test_serving_recovery.py::test_history_keeps_stamps_until_grace_passes_and_the_folder_is_gone` |
+
+## A full run keeps the security tests; a release runs the rest (8 December 2026)
+
+`mb check --all` without `MB_TEST_ROTATION=all` no longer runs everything.
+The 0.1.2 gate took 220 minutes, and the recorded work (76,500 CPU-seconds) is
+106 minutes on 12 CPUs even when perfectly packed, so no schedule reaches 30
+minutes. Martin chose to keep every security test in the full run and move
+the rest to release runs (`apps/cli/src/metrics_book/checks/full_run.py`).
+Nothing is deleted: each test below still runs in the light set when its file
+changes, under `--only`, and on every release run.
+
+| Left to release runs | No longer measured by a full run | Still measured in a full run |
+|---|---|---|
+| Non-security files of the `pytest apps/cli` shards (7,766 of 14,934 tests) | CLI commands, checks, templates and dev tooling outside their security files | Every `*_security_test.py` in those shards: 7,168 tests, the same count a whole shard collects |
+| Non-security files of the `pytest stack/runner` shards (1,941 of 4,851 tests) | Runner jobs, catalog, warehouses and lanes outside their security files; `pytest stack/runner: lanes` keeps 61 of 363 | Every runner `*_security_test.py`: 2,910 tests |
+| `vitest apps/web: stack_admin`, `stack_shell` and the non-security files of `stack_catalog` | The web screens against a seeded stack | `src/reports/host_security_test.stack.test.ts`; the web unit project runs whole |
+| e2e `main_semantic_duckdb` and the six `main_semantic_oracles_*` groups | Semantic filters on the main project and the full warning sweep | `sample_postgres` runs the semantic filters on Postgres at the sample scale |
+| e2e `main_conventions_duckdb` | The house style proof on a running stack | `mb check` convention rules on files, every light and full run |
+| e2e `reverse_etl_sync_*`, `reverse_etl_replay_*`, `reverse_etl_legacy_duckdb` | Reverse ETL sends, replay after a crash, and the legacy lane, end to end | The sync sender, worker and destination security tests in `pytest stack/runner: syncs` (715 tests) |
+| e2e `anfra_upgrade_duckdb`, `anfra_upgrade_grouped_duckdb` | An anfra pin change against approved numbers | Release runs, and the light set when the pin changes |
+| e2e `ops_*`, `monitoring_duckdb`, `bootstrap_failure`, `railway`, `test_demo_project`, `test_upgrade_from_wheel`, `test_own_source` | Operations, monitoring, bootstrap, cloud images, the demo, wheel upgrades and own sources end to end | Their security files in `stack/tests`, `stack/monitoring` and the CLI shards |
+
+The full run keeps the e2e groups that hold a `*_security_test` case
+(`FULL_RUN_GROUPS` in `stack/e2e/e2e_selection.py`; `test_e2e_selection.py`
+fails if one is left out), `template_removal` (rule 9) and `no_stack`.
+`main_duckdb` and `sample_postgres` are the core path on each warehouse.
+
+Predicted, with the scheduler simulator on the recorded durations and each
+narrowed shard scaled by its share of tests: 59 minutes on 8 slots, 56 once
+`stack_tests: other` stops hanging at its deadline. The security tests
+themselves set the floor (about 42 minutes of CPU on 12 CPUs), so the next
+steps make them cheaper without loosening them: docs/build/full-run-plan.md.
+
 ## Share the host crash dump observation with ops diagnostics
 
 `stack/e2e/test_phase_7.py::test_ops_leaves_preserve_causes_and_refuse_viewers`
@@ -47,6 +104,7 @@ Durations for Docker callers are not measured here. The phase session runs them.
 | `stack/runner/tests/uid_boundary_security_test.py` | Own docker build per session | Same mutation inputs and assertions; nothing dropped |
 | `stack/runner/tests/test_secret_reach_security_test.py` | Own docker build per session for patient and parked images | Same faults and assertions; nothing dropped |
 | `stack/tests/jobs_packages_security_test.py` | Own core and traced-base builds | Core uses `testkit.core_image`; traced recipe uses `testkit.image`; existing assertions unchanged |
+| `stack/tests/jobs_packages_security_test.py::test_documented_lock_installs_on_both_jobs_architectures` | Its own core build for the host's architecture. In the emulated core for the other one, the report browser and the venv's bytecode (the build arguments `REPORT_BROWSER` set to `without` and `COMPILE_BYTECODE` set to `0`), which neither the lock's install nor the load child uses | The host's architecture uses `testkit.core_image`. The other still builds `stack/runner/Dockerfile` and `stack/project/jobs.Dockerfile` for its platform; the hashed install and the closure walk in the load child are unchanged on both |
 | `stack/tests/api_image_files_security_test.py` | Own jobs and api core builds, the api one with `--no-cache-filter=build` and both with `--memory=512m` | Both use `testkit.core_image`, which builds with the layer cache, the `GIT_SHA` build arg and `--platform`; assertions unchanged. No longer measured: that the api `build` stage compiles with no cached layers (added in ffc26331a) |
 | `stack/tests/worker_startup_security_test.py` | Own jobs core build for privileged startup | Uses `testkit.core_image`; assertions unchanged |
 | `apps/cli/tests/conftest.py::native_restore_image` | Direct `ensure_image` call | Uses `testkit.core_image`; fixture name and session scope retained |
@@ -75,7 +133,7 @@ Kept exceptions decided from the dispatch rules:
 The remaining callers in this dispatch are kept exceptions listed above.
 
 Martin, 23 November 2026: every Medium and Low importance test area gets 3x faster by measuring less. High importance stays exactly as it is.
-High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb and its five dataset parts (main_semantic_oracles_profit, _marketing, _customers, _inventory and _copies, cut on 6 December 2026), main_policy_duckdb and main_conventions_duckdb (main, split in four on 3 December 2026, and its semantic part in two on 4 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync and reverse_etl_replay on both warehouses (reverse_etl_sync_duckdb split in two on 3 December, reverse_etl_sync_postgres on 4 December 2026), test_upgrade_from_wheel and template_removal, and the scanners.
+High: every `*_security_test` file, the warning decision sweep (D8), the e2e groups main_duckdb, main_semantic_duckdb, main_semantic_oracles_duckdb and its five dataset parts (main_semantic_oracles_profit, _marketing, _customers, _inventory and _copies, cut on 6 December 2026), main_conventions_duckdb (main, split in four on 3 December 2026, its semantic part in two on 4 December, and its policy part folded back into main_duckdb on 8 December), anfra_upgrade_duckdb and anfra_upgrade_grouped_duckdb (anfra_upgrade_duckdb, split in two on 4 December), reverse_etl_sync and reverse_etl_replay on both warehouses (reverse_etl_sync_duckdb split in two on 3 December, reverse_etl_sync_postgres on 4 December 2026), test_upgrade_from_wheel and template_removal, and the scanners.
 The baseline is the Mac night run of 710186e9.
 
 Each row names the file, its seconds before and after, what it no longer measures, and which test still covers that.
@@ -610,6 +668,29 @@ scale 1 and every High group retain their existing setup, data and assertions.
 No timings were collected on the shared machine. The heavy track must verify
 the estimates with `mb check --only "e2e <group>" --json`.
 
+## Fewer stacks for the full run's security groups (8 December 2026)
+
+Step 4 of `docs/build/full-run-plan.md`. Two e2e groups each started a stack
+and ran a chain for a few minutes of security proofs. Their cases now read
+another group's chain. Every assertion is unchanged.
+
+| Group | Before | After | No longer measured | Still proved by |
+|---|---|---|---|---|
+| `main_policy_duckdb` | its own DuckDB stack and 0.1 chain, 802 to 846 CPU-seconds (VM, 7 and 8 December) | `preview_store_security_test` and `policy_tags_security_test` run in `main_duckdb`, after main's readers | Nothing: the same project copy, prepare, monitoring and 0.1 chain | The same cases, on main's chain |
+| `previews_postgres` | its own Postgres stack and 0.1 chain rendering flash.html, 981 CPU-seconds | `test_one_postgres_report_preview` runs last in `sample_postgres`, whose chain now renders flash.html and no page | The flash render at scale 0.1: it renders at the sample's 0.01 outside release runs. Who may read the definition, the audit of each read and the PNG rows do not depend on the data's size | The same `assert_previews` and named store observation on Postgres; DuckDB's 16 report renders in `main_duckdb`, and both warehouses' page renders at scale 1 in the volume proof |
+
+`sample_postgres` loses the pages, blocks, goals and shell of its copy and
+every report but flash.html. None of its modules read them
+(`test_end_to_end`, `test_semantic_filters` and `policy_tags_security_test`
+query datasets, the catalog and access). Its chain renders 2 reports more
+than before, when previews were off.
+
+The e2e harness now waits for a run inside the jobs container, on one
+read-only connection, instead of a compose ps, a docker inspect and a compose
+exec of Python from the host every 0.5 s. It measures nothing less: the same
+query decides when a run ended, and a jobs restart still ends the wait with
+the log.
+
 ## Setup outside the shared layer
 
 | File | Kind | Reason |
@@ -683,7 +764,7 @@ the estimates with `mb check --only "e2e <group>" --json`.
 | `stack/e2e/reverse_etl_support.py::fixture_image` | setup.image_build | Shared image setup (phase 5, partial): Its context holds a certificate and key made fresh each run on that run's `mb build --core` image, so its key never repeats; a shared entry would only outlive the run |
 | `stack/e2e/test_e2e_selection.py::test_dead_e2e_run_sweep_removes_only_exact_recorded_objects` | setup.service | Uses the Cerbos image only as a pinned image to prove exact image and container cleanup ownership. |
 | `stack/e2e/test_e2e_selection.py::test_image_tag_kept_while_a_container_uses_it_then_swept` | setup.image_build | Shared image setup (phase 5, partial): Proves a unique tag's deletion after container removal; testkit's shared lease would prevent that deletion |
-| `stack/e2e/test_e2e_selection.py::test_postgres_preview_keeps_one_report` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
+| `stack/e2e/test_e2e_selection.py::test_postgres_sample_previews_one_report_and_no_page` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e/test_end_to_end.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/e2e_real/conftest.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
 | `stack/monitoring/tests/monitoring_compose_security_test.py::native_monitoring_checks` | setup.service | Brings up the product's monitoring compose file; its services as configured are the subject |

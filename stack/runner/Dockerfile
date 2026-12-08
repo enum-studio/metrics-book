@@ -10,6 +10,15 @@
 # workspace, the two Python packages, the template library the CLI's wheel
 # carries and the secrets entrypoint. `mb build`
 # layers a project's files onto this image at /project.
+#
+# Two build arguments exist for the emulated foreign-architecture core of
+# stack/tests/jobs_packages_security_test.py, which proves a project's package
+# lock installs on both architectures and touches neither: REPORT_BROWSER=without
+# leaves the report browser out, and COMPILE_BYTECODE=0 leaves the whole venv,
+# the workspace packages included, as source. Under emulation each costs
+# minutes of translated CPU. Every other build keeps the defaults.
+
+ARG REPORT_BROWSER=with
 
 FROM ghcr.io/astral-sh/uv:0.12.8@sha256:d1cbaeadc234fe19c0d93daabcf5e98738cd93c6d1dd4918ef6aa30735feb23a AS uv
 
@@ -62,7 +71,8 @@ FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf107
 COPY --from=uv /uv /usr/local/bin/uv
 # Compiled and copied in, so the runtime needs neither uv nor a writable cache;
 # the interpreter is the base image's, the same one the runtime has.
-ENV UV_COMPILE_BYTECODE=1 \
+ARG COMPILE_BYTECODE=1
+ENV UV_COMPILE_BYTECODE=${COMPILE_BYTECODE} \
   UV_LINK_MODE=copy \
   UV_PYTHON_DOWNLOADS=never \
   UV_PROJECT_ENVIRONMENT=/app/.venv
@@ -124,6 +134,9 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
 # Direct headless-shell links, plus fontconfig and fallback faces. Gallium and
 # its LLVM closure are build-only dependencies of Debian's GBM package. Only
 # the amd64 shell links the ATK bridge; arm64 installs it and never copies it.
+# The runtime copies only /out and /opt/chromium from this stage, through
+# report_browser, so its apt lists never reach an image.
+# hadolint ignore=DL3009
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     fonts-wqy-zenhei=0.9.45-8 \
@@ -157,6 +170,15 @@ RUN /app/.venv/bin/python -c "import zipfile; zipfile.ZipFile('/tmp/chromium.zip
   && rm /tmp/chromium.zip
 COPY stack/runner/prepare_chromium.py /opt/prepare_chromium.py
 RUN /app/.venv/bin/python /opt/prepare_chromium.py
+
+# The runtime copies the browser from report_browser: the stage above, or with
+# REPORT_BROWSER=without two empty folders, so the browser stage never builds.
+FROM chromium AS report_browser_with
+FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS report_browser_without
+RUN mkdir /out /opt/chromium
+# The stage is picked by a build argument, so no tag can be read here.
+# hadolint ignore=DL3006
+FROM report_browser_${REPORT_BROWSER} AS report_browser
 
 FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
 # Project builds mount pip only for wheel installation; its vendors stay out of runtime.
@@ -217,9 +239,9 @@ COPY --from=secret_tools /out/ /usr/local/bin/
 COPY --from=tools /supercronic /usr/local/bin/
 COPY --from=deps /app/.venv /app/.venv
 COPY --chmod=755 stack/secrets/anfra_render.sh /usr/local/bin/anfra_render.sh
-RUN --mount=from=chromium,source=/out,target=/opt/chromium-runtime,ro \
+RUN --mount=from=report_browser,source=/out,target=/opt/chromium-runtime,ro \
   cp -a --update=none /opt/chromium-runtime/. / && ldconfig
-COPY --from=chromium /opt/chromium /opt/chromium
+COPY --from=report_browser /opt/chromium /opt/chromium
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/chromium
 COPY stack/runner/preview_assets.lock.json /opt/preview-assets/lock.json
 COPY stack/runner/fetch_preview_assets.py /opt/fetch_preview_assets.py

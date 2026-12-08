@@ -60,6 +60,11 @@ STAGE_CHOICES = {
         ("with", "without"),
         "api and jobs end in a stage with or without the Infisical CLI",
     ),
+    "REPORT_BROWSER": (
+        ("with", "without"),
+        "the runner copies the report browser, or two empty folders for the "
+        "emulated core of the documented lock proof",
+    ),
 }
 # Every tracked file that passes a STAGE_CHOICES argument to a build, and the
 # variable it passes when the value is computed rather than written out.
@@ -67,6 +72,7 @@ CHOICE_CALLERS = {
     # infisical = "with" if ... else "without"
     "apps/cli/src/metrics_book/dev/images.py": "infisical",
     "apps/cli/tests/dev/test_images.py": None,
+    "stack/tests/jobs_packages_security_test.py": None,
 }
 # Every name a `--from=` may use that is neither a stage nor a pinned image.
 NAMED_BUILD_CONTEXTS = {
@@ -633,6 +639,21 @@ def test_a_stage_choice_reports_each_failure(text: str, reported: list[str]) -> 
     ]
     assert len(problems) == len(reported), problems
     assert all(want in got for want, got in zip(reported, problems, strict=True))
+
+
+@pytest.mark.parametrize(
+    "stage",
+    ["tools_arm64", "chromium_archive_amd64", "report_browser_without"],
+)
+def test_every_stage_selector_of_the_runner_names_only_its_stages(
+    stage: str,
+) -> None:
+    # Without the stage, BuildKit reads the selector as a registry image.
+    text = read_dockerfile(ROOT / "stack/runner/Dockerfile")
+    assert text.count(f" AS {stage}\n") == 1
+    renamed = text.replace(f" AS {stage}\n", f" AS {stage}_renamed\n")
+    assert unpinned_base_images(text) == []
+    assert unpinned_base_images(renamed) != []
 
 
 def test_every_build_of_a_stage_choice_passes_an_allowed_value() -> None:

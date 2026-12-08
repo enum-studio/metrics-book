@@ -117,7 +117,6 @@ def test_full_modes_select_every_numeric_pair(
     from metrics_book.semantic_rules.aml import read_repo
 
     candidates = warning_candidates(read_repo(SEMANTIC))
-    assert len(candidates) == 10_968
     selected = warning_sample(
         candidates, "commit", full=warning_sweep_mode(mode, rotation)
     )

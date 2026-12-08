@@ -73,6 +73,7 @@ NOT_SECRETS = {
     "RUNNER_SHARED_STORE_URIS": "public volume URIs whose owner repairs access",
     "REPORT_PREVIEW_API_URL": "the api origin reached through the preview network",
     "REPORT_PREVIEW_ASSETS_URI": "the immutable pinned browser asset cache",
+    "KIT_PREVIEW_URI": "where the dev overlay's kit render writes its PNGs",
     "ALLOW_ANONYMOUS_ACCESS": "a second lock for the public sample demo",
     "ALERT_RECEIVER": "the selected native receiver, never its credential",
     "ALERT_EMAIL_TO": "the public receiver's destination address",

@@ -67,6 +67,7 @@ const ownership = {
 const metric: CardMetric = {
   name: "sales",
   label: "Sales",
+  summary: "What customers paid for items.",
   tags: ["owner:commercial"],
   when_to_use: "Compare demand.",
   formula: "[[sales]] / [[orders]]",
@@ -102,23 +103,35 @@ it.each(["/", "divided by"])(
         owners={ownership}
       />,
     );
+    // What it is and why it matters, how it is counted, how to use it,
+    // what moves with it, then the reference facts.
     expect(
-      [...document.querySelectorAll("h4")].map((node) => node.textContent),
+      document.querySelector("article h3 + [data-card-summary]")?.textContent,
+    ).toBe("What customers paid for items.");
+    expect(
+      [...document.querySelectorAll("h4, h5, dt")].map(
+        (node) => node.textContent,
+      ),
     ).toEqual([
       "Why it matters",
+      "How it is counted",
+      "Caveats",
+      "Using it",
       "Use for",
       "Not for",
       "Decisions",
       "When it moves",
-      "Read it by",
-      "Formula",
-      "Not the same as",
-      "Caveats",
-      "Also called",
-      "Who may see it",
-      "Owner",
       "Moves with it",
+      "Read it by",
+      "Also called",
+      "Not the same as",
     ]);
+    expect(
+      document.querySelector("[data-card-caveats]")?.textContent,
+    ).toContain("Refunds arrive later.");
+    expect(
+      document.querySelector("article")?.lastElementChild?.textContent,
+    ).toBe("Owner: Commercial · Who may see it: Everyone signed in");
     expect(document.querySelector("[data-fraction]")).not.toBeNull();
     expect(
       document.querySelector("[data-denominator] a")?.getAttribute("href"),
@@ -146,12 +159,71 @@ it("omits empty fields and leaves a rule in words as written", async () => {
     />,
   );
   expect(
-    [...document.querySelectorAll("h4")].map((node) => node.textContent),
-  ).toEqual(["Formula"]);
+    [...document.querySelectorAll("h4, h5, dt")].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual(["How it is counted"]);
+  expect(document.querySelector("[data-card-reference]")).toBeNull();
+  expect(document.querySelector("[data-card-meta]")).toBeNull();
   expect(document.querySelector("[data-fraction]")).toBeNull();
   expect(document.body.textContent).toContain(
     "Count ORDERS where the order is paid.",
   );
+});
+it("reads a bare metric name as its label and links it", async () => {
+  await show(
+    <MetricCardContent
+      metric={{
+        ...metric,
+        documentation: {
+          "Not for": "Refunds by payment day; use returns_paid.",
+        },
+      }}
+      tree={{
+        ...tree,
+        domains: [
+          {
+            name: "sales",
+            metrics: [
+              ...(tree.domains[0]?.metrics ?? []),
+              {
+                name: "returns_paid",
+                label: "Returns paid",
+                dataset: "shop",
+                tier: null,
+              },
+            ],
+          },
+        ],
+      }}
+      dataset="shop"
+      show={6}
+      owners={ownership}
+    />,
+  );
+  const using = document.querySelector("[data-card-group='using']");
+  expect(using?.textContent).toContain("use Returns paid.");
+  expect(using?.textContent).not.toContain("returns_paid");
+  expect(
+    using?.querySelector('a[href="/catalog/metrics/shop/returns_paid"]'),
+  ).not.toBeNull();
+});
+it("keeps a word with an underscore that names no metric as written", async () => {
+  await show(
+    <MetricCardContent
+      metric={{
+        ...metric,
+        documentation: { "Not for": "Filtering on order_status." },
+      }}
+      tree={tree}
+      dataset="shop"
+      show={6}
+      owners={ownership}
+    />,
+  );
+  expect(
+    document.querySelector("[data-card-group='using']")?.textContent,
+  ).toContain("Filtering on order_status.");
 });
 it("orders moves by importance, shows six, and reveals the rest", async () => {
   await show(
@@ -264,8 +336,10 @@ it("shows the declared Not for field between use and decisions", async () => {
     />,
   );
   expect(
-    [...document.querySelectorAll("h4")].map((node) => node.textContent),
-  ).toContain("Not for");
+    [...document.querySelectorAll("[data-card-group='using'] h5")].map(
+      (node) => node.textContent,
+    ),
+  ).toEqual(["Use for", "Not for", "Decisions", "When it moves"]);
 });
 
 it("capitalises related labels and reasons while preserving metric keys in links", async () => {
@@ -337,9 +411,10 @@ it("keeps the server's owner, title and follower line last among fields", async 
       }}
     />,
   );
-  const fields = document.querySelector("article > div");
-  expect(fields?.lastElementChild?.textContent).toBe(
-    "OwnerFinance · Alex, Finance lead · 4 followers",
+  const meta = document.querySelector("article")?.lastElementChild;
+  expect(meta?.hasAttribute("data-card-meta")).toBe(true);
+  expect(meta?.textContent).toBe(
+    "Owner: Finance · Alex, Finance lead · 4 followers · Who may see it: Everyone signed in",
   );
 });
 
