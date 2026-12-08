@@ -138,7 +138,7 @@ def simulate(
             starts[result.name],
             starts[result.name] + seconds[result.name],
             result.cost_slots,
-            by_name[result.name].container_cpus,
+            runner.container_cost(by_name[result.name], cpus),
         )
         for result in sorted(results, key=lambda each: each.start_order)
     ]

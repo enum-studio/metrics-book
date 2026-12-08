@@ -884,6 +884,29 @@ def check_cost(
     )
 
 
+CONTAINER_HEADROOM = 2.0
+"""Container CPUs admission counts per busy CPU a check measured."""
+
+
+def container_cost(
+    invocation: Invocation, expected_cpus: Mapping[str, float] | None
+) -> float:
+    """The container CPUs admission counts for a check.
+
+    A suite declares the CPU limits of every container its workers start, which
+    only cap a burst: the 8 December gate measured 0.5 to 2.4 CPUs for shards
+    that declare 17.8, so one such shard filled the budget. A check with a
+    measured busy-CPU figure counts CONTAINER_HEADROOM times that instead, never
+    more than its limits. A check without one counts its limits.
+    """
+    expected = None if expected_cpus is None else expected_cpus.get(invocation.name)
+    if expected is None or invocation.container_cpus <= 0:
+        return invocation.container_cpus
+    return min(
+        invocation.container_cpus, CONTAINER_HEADROOM * expected * invocation.weight
+    )
+
+
 @dataclass(frozen=True)
 class _Running:
     """A running check as admission sees it."""
@@ -910,6 +933,7 @@ def _admit(
     container_budget: float | None,
     expected_seconds: Mapping[str, float] | None,
     now: float,
+    containers_of: Callable[[Invocation], float] = lambda each: each.container_cpus,
 ) -> _Admission:
     """Which pending checks start now, in order, and which are dropped.
 
@@ -937,15 +961,13 @@ def _admit(
             continue
         if not invocation.after <= done.keys():
             continue
+        container_cpus = containers_of(invocation)
         if (
             container_budget is not None
-            and invocation.container_cpus > 0
+            and container_cpus > 0
             and (
                 containers_held
-                or (
-                    containers > 0
-                    and containers + invocation.container_cpus > container_budget
-                )
+                or (containers > 0 and containers + container_cpus > container_budget)
             )
         ):
             containers_held = True
@@ -972,14 +994,14 @@ def _admit(
         running.append(
             _Running(
                 cost_slots,
-                invocation.container_cpus,
+                container_cpus,
                 invocation.resources,
                 None if seconds is None else now + seconds,
             )
         )
         held |= invocation.resources
         occupied += cost_slots
-        containers += invocation.container_cpus
+        containers += container_cpus
     return _Admission(starts, dropped)
 
 
@@ -1014,6 +1036,7 @@ def _schedule(
     container_budget: float | None,
 ) -> Iterator[tuple[int, CheckResult]]:
     cost = partial(check_cost, jobs=jobs, expected_cpus=expected_cpus)
+    containers_of = partial(container_cost, expected_cpus=expected_cpus)
     pending = _ordered(invocations, expected_seconds)
     completed: dict[str, bool] = {}
     if reap_created and runner is subprocess_runner:
@@ -1044,7 +1067,7 @@ def _schedule(
             [
                 _Running(
                     cost(item),
-                    item.container_cpus,
+                    containers_of(item),
                     item.resources,
                     expected_ends[future],
                 )
@@ -1056,6 +1079,7 @@ def _schedule(
             container_budget=container_budget,
             expected_seconds=expected_seconds,
             now=now,
+            containers_of=containers_of,
         )
         for entry in admission.dropped:
             pending.remove(entry)

@@ -316,6 +316,16 @@ Twice the CPUs admits two monitored stacks or three plain ones on that VM.
 The simulator puts the full run at about 83 minutes on 9 slots with the planned group seconds; the planned work does not fit 30 minutes on 12 CPUs by scheduling alone, and the scheduler's job is that every check finishes within its deadline.
 It stops being right when a quiet VM run, load logged, shows the stacks leave CPUs idle or still drive load past the CPU count; then the budget's factor follows that run.
 
+Admission counts measured CPUs, not limits (8 December 2026).
+The 0.1.2 gate on the 12-CPU test VM held one or two checks running for its last 90 minutes: an e2e stack declares 9.5 CPUs and measured 0.65 to 1.97 (31 groups, `docker stats` over wall time), a runner or CLI shard declares 17.8 and measured 0.5 to 2.4, and the 24 CPU budget fitted two stacks or one shard.
+An e2e group now counts the lower of its limits and `STACK_BUSY_CPUS`, 3 CPUs, twice the busiest group's average.
+Any other check with a figure in `check-cpu.json` counts `CONTAINER_HEADROOM`, 2, times its measured busy CPUs and its workers (`container_cost` in `checks/runner.py`), never more than its limits.
+`container_cpus` in `--dry-run --json` stays the limits, and the worker count a suite gets still fits the limits beside its shared stack.
+The slot budget now holds the busy CPUs near the machine's: eight slots cost 1.35 to 1.6 busy CPUs each, 11 to 13 on 12 CPUs.
+That is the figure to watch against the 1 December overload above (eight stacks, load 40 to 48, deadline failures): the first full run after this change records its load, and a run that shows the machine overloaded lowers `STACK_BUSY_CPUS` or the slot budget, not the limit rule.
+The simulator puts the run at 112 minutes on 8 slots, where the recorded work is 76,500 CPU-seconds, 106 minutes of 12 busy CPUs.
+So order is no longer the limit; the work is (the steps and their predicted savings are in `docs/build/full-run-plan.md`).
+
 Test suites that start containers are admitted the same way (3 December 2026).
 Each names the compose stacks its tests keep up: `TEST_STACKS` beside `TEST_SERVICES` in `checks/builtin.py`, and `stacks` on `stack_tests` and `monitoring_tests`.
 A suite that borrows the API test stack counts all of it, 5.75 CPUs: `pytest apps/cli`, `pytest stack/runner`, `pytest_agent_evals`, `vitest apps/api` and `vitest apps/web`.
