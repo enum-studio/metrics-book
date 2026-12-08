@@ -388,6 +388,7 @@ function Sparkline({
       format={format}
       brand={brand}
       label={`${label} over the period`}
+      dateGrain="week"
     />
   );
 }
