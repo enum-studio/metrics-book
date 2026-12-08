@@ -418,7 +418,7 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                 stdin=json.dumps(endpoints),
             )
         )
-        assert versions == {"before": "0.14.2", "after": "0.24.0"}, versions
+        assert versions == {"before": "0.14.2", "after": "0.25.0"}, versions
         yield endpoints
         assert canonical == compose("ps", "--quiet", "anfra").splitlines()
 

@@ -12,6 +12,12 @@ allowBuilds:
   # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
   lefthook: false
 
+# The anfra SDK moves with the anfra image pin (docs/decisions/anfra.md), so a
+# pin bump on release day takes this exact version, integrity in the lock.
+# Drop the line once it is older than the release-age window.
+minimumReleaseAgeExclude:
+  - "@holistics/anfra-sdk@0.25.0"
+
 overrides:
   # GHSA-g3hv-75wg-m249 is fixed only in minimatch 11 and GHSA-3924-r96c-gp9w
   # in 11.0.10, and eslint and @redocly/openapi-core pin older majors. All of

@@ -29,7 +29,7 @@ import { createLogger } from "../log.js";
 import type { Principal } from "../access/principal.js";
 import { parseQueryResult, parseShowResult } from "./parse.js";
 
-// Every operation of anfra 0.24.0's core API, and whether the api passes it.
+// Every operation of anfra 0.25.0's core API, and whether the api passes it.
 // An SDK bump that adds one fails to compile here until it is decided.
 const CORE_OPERATIONS = {
   "/core.cache.clean": false,
@@ -1020,6 +1020,34 @@ test("anfra 0.23's expression, models and relationships never leave the parser",
   }
   const dataset = parseShowResult(recorded("core.show.json"), "core.show");
   expect(dataset.object).not.toHaveProperty("relationships");
+});
+test("anfra 0.25's location and @tags never leave the parser", () => {
+  // The recorded 0.25.0 dataset carries its location; the probe's AML has no
+  // @tags, so they are added to that answer in 0.25.0's ShowTag shape.
+  const answer = recorded("core.show.json") as {
+    object: { location?: unknown; models: Record<string, unknown>[] };
+  };
+  const location = answer.object.location as { file?: unknown } | undefined;
+  expect(typeof location?.file).toBe("string");
+  const tags = [{ name: "finance", color: "green", description: "Money" }];
+  const [first, ...rest] = answer.object.models;
+  const tagged = {
+    ...answer,
+    object: {
+      ...answer.object,
+      tags,
+      models: [{ ...first, tags, location: { file: "m.model.aml" } }, ...rest],
+    },
+  };
+  const { object } = parseShowResult(tagged, "core.show");
+  if (object.kind !== "dataset") throw new Error("expected a dataset");
+  expect(object).not.toHaveProperty("location");
+  expect(object).not.toHaveProperty("tags");
+  expect(object.models).toHaveLength(answer.object.models.length);
+  for (const model of object.models ?? []) {
+    expect(model).not.toHaveProperty("location");
+    expect(model).not.toHaveProperty("tags");
+  }
 });
 for (const limit of [1000, 50000]) {
   test(`transport cap refuses before parsing at row limit ${String(limit)}`, async () => {

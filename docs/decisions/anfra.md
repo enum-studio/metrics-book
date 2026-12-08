@@ -1,7 +1,7 @@
-# anfra 0.24.0 on the Parquet hand-off
+# anfra 0.25.0 on the Parquet hand-off
 
-The core pins anfra 0.24.0 and SDK 0.24.0 together. The image's multi-platform
-digest is `sha256:3069516e661de41df1a0f8a60bfbd71304e93e6ad5b3edbe4f9baf93dc3e8f41`.
+The core pins anfra 0.25.0 and SDK 0.25.0 together. The image's multi-platform
+digest is `sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df`.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Serve the sidecars from the image
@@ -48,6 +48,27 @@ The candidate is kept on branch `k4/anfra-v2` and is not merged. This stops
 being right when a pinned anfra answers issue 167's shape on v2: then switch,
 with the 422 mapping, the regenerated grouped pin and the datetime readers
 proven. Recheck at each pin bump.
+
+## Upgrade on 8 December 2026
+
+The [0.25.0 probe record](anfra/upgrade_0_25.md) answers the five upgrade questions.
+0.25.0 adds no core API operation, listener, process or cache change.
+The parsers drop the two new `core.show` fields, a dataset's `location` and
+`@tags`. `core.lineage` may now trace a whole parent, and its answer's
+`target.child` becomes optional; the API always asks for one field.
+
+What 0.25.0 brings that the core can use, each its own change:
+
+- anfra reads `${VAR}` in `data_sources.yml` from its environment. That can
+  replace `anfra_render.sh` and the rule 12 exception it exists for, after a
+  security review.
+- `core.show` returns AML `@tags`. `mb check` can compare them with the
+  catalog's own reading, so a tag the reader misses fails a check.
+- The SDK waits for a run in flight instead of aborting and resending it.
+
+The AQL compiler stays v1 until a review on 0.25.0 says otherwise.
+Issue 167's shape answers correctly on v2 since 0.24.0, by the maintainer's
+reply on the issue, but anfra still calls v2 experimental.
 
 ## Upgrade on 30 November 2026
 

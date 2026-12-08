@@ -307,7 +307,7 @@ export class AnfraError extends Error {
   }
 }
 
-/** An operation of anfra 0.24.0's core API, as the SDK names it. */
+/** An operation of anfra 0.25.0's core API, as the SDK names it. */
 export type CoreOperation = keyof paths;
 
 /**
