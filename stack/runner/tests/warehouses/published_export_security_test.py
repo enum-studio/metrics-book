@@ -27,6 +27,7 @@ import pytest
 import yaml
 from jobs.jobs_support import Runs
 from psycopg.conninfo import make_conninfo
+from psycopg.pq import TransactionStatus
 from psycopg.sql import SQL, Identifier, Literal
 from runner_support import REPOSITORY, local_operator_endpoint, write_project
 from testkit.host import ADD_HOST
@@ -1949,16 +1950,44 @@ def published(
         yield warehouse, source
 
 
-@pytest.fixture
-def consumer(database: Database) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+@pytest.fixture(scope="session")
+def consumer_session(
+    server: Database,
+) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+    # Each relayed connection costs a docker exec, so a worker opens this one once.
     with (
-        local_operator_endpoint(database) as port,
-        psycopg.connect(
-            database.url("postgres"), port=port, autocommit=True
-        ) as connection,
+        local_operator_endpoint(server) as port,
+        psycopg.connect(server.url("postgres"), port=port, autocommit=True) as session,
     ):
-        connection.execute("set session authorization sync_grant_consumer")
-        yield connection
+        yield session
+
+
+@pytest.fixture
+def consumer(
+    database: Database, consumer_session: psycopg.Connection[tuple[object, ...]]
+) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+    # Each test's consumer starts as a new connection would: what DISCARD ALL
+    # resets, apart from the driver's own prepared statements, which it keeps.
+    reset_session(consumer_session)
+    consumer_session.execute("set session authorization sync_grant_consumer")
+    yield consumer_session
+    if consumer_session.info.transaction_status != TransactionStatus.IDLE:
+        consumer_session.rollback()
+    reset_session(consumer_session)
+
+
+def reset_session(connection: psycopg.Connection[tuple[object, ...]]) -> None:
+    for statement in (
+        "reset session authorization",
+        "close all",
+        "reset all",
+        "unlisten *",
+        "select pg_advisory_unlock_all()",
+        "discard plans",
+        "discard temp",
+        "discard sequences",
+    ):
+        connection.execute(statement)
 
 
 def lease(
@@ -2013,24 +2042,26 @@ def lease(
 
 
 @pytest.fixture
-def export_login(database: Database, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    # Only this fixture enables LOGIN, on its disposable cluster.
-    with (
-        local_operator_endpoint(database) as port,
-        psycopg.connect(database.url("postgres"), port=port, autocommit=True) as admin,
-    ):
-        admin.execute(
-            "alter role warehouse_export_reader login password 'synthetic_export'"
-        )
-        monkeypatch.setenv(
-            "WAREHOUSE_EXPORT_READER_DATABASE_URL",
-            warehouse_url(database).replace(
-                "warehouse:warehouse_test",
-                "warehouse_export_reader:synthetic_export",
-            ),
-        )
-        yield
-        admin.execute("alter role warehouse_export_reader nologin password null")
+def export_login(
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    snapshot_operator: psycopg.Connection,
+) -> Iterator[None]:
+    # Only this fixture enables LOGIN, on its disposable cluster, through the
+    # worker's own operator session rather than a relay of its own.
+    admin = snapshot_operator
+    admin.execute(
+        "alter role warehouse_export_reader login password 'synthetic_export'"
+    )
+    monkeypatch.setenv(
+        "WAREHOUSE_EXPORT_READER_DATABASE_URL",
+        warehouse_url(database).replace(
+            "warehouse:warehouse_test",
+            "warehouse_export_reader:synthetic_export",
+        ),
+    )
+    yield
+    admin.execute("alter role warehouse_export_reader nologin password null")
 
 
 def test_exact_types_and_handoff(
