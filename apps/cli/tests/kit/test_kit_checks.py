@@ -327,7 +327,7 @@ def test_mb_kit_check_outside_a_project_is_used_wrongly(
     assert json.loads(result.stdout)["refusals"][0]["code"] == "project.unusable"
 
 
-def test_the_core_report_fixtures_warn_and_the_kit_check_still_passes(
+def test_the_core_report_fixtures_pass_the_checks_they_teach(
     acme: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     install_reports(acme)
@@ -336,8 +336,9 @@ def test_the_core_report_fixtures_warn_and_the_kit_check_still_passes(
     assert main(["--json", *files]) == 0
 
     findings, _ = split_findings(capsys.readouterr().out)
-    assert len(findings) > 100
-    assert {f["severity"] for f in findings} == {"warning"}
+    fixtures = [f for f in findings if "apps/fixtures/ecommerce/" in f["file"]]
+    assert len({f for f in files if "apps/fixtures/ecommerce/" in f}) == 8
+    assert fixtures == []
 
 
 def test_the_spa_test_reads_the_one_property_list() -> None:

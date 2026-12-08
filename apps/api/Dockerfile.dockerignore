@@ -19,6 +19,7 @@
 !apps/site/src/data/stars.json
 !packages/tokens
 !packages/kit/kit.css
+!packages/kit/package.json
 !packages/charts
 !stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json
 apps/api/node_modules

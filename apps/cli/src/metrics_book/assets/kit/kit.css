@@ -161,13 +161,23 @@
    (59rem - 100%) * 99 is a width switch without a media query: in a row
    under 59rem it is large, so a tile takes 34% and two share a row; at
    59rem or more it is negative, so a tile takes 14rem and four fit, which
-   assumes the default gap (4 x 14rem and 3 gaps of about 1rem). */
+   assumes the default gap (4 x 14rem and 3 gaps of about 1rem). The four
+   under a lead of five share their rows the same way. */
 .mb-kpi-row
   > :where(
-    :first-child:nth-last-child(4),
-    :first-child:nth-last-child(4) ~ *
+    :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi),
+    :nth-child(1 of .mb-kpi):nth-last-child(4 of .mb-kpi) ~ .mb-kpi,
+    :nth-child(1 of .mb-kpi):nth-last-child(5 of .mb-kpi) ~ .mb-kpi
   ) {
   flex-basis: max(14rem, min(34%, (59rem - 100%) * 99));
+}
+
+/* An odd count leads with its first tile, which takes the row at every
+   width, so no tile is left alone in the last one; a status or other
+   child of the row is not counted. */
+.mb-kpi-row
+  > :where(:nth-child(1 of .mb-kpi):nth-last-child(odd of .mb-kpi)) {
+  flex-basis: 100%;
 }
 
 .mb-kpi {

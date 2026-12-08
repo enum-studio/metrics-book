@@ -7,9 +7,9 @@ sit in two blocks `mb fmt` writes into each report: the palette block
 (colours) and the look block (the rest). After them `mb fmt` writes the kit
 block, the core's `kit.css`: the components, drawn only in those tokens.
 Change the brand to change a value, never a block (`mb help brand`).
-Custom blocks (`blocks/*.js`) get the same tokens, but not the components
-yet: the host writes the tokens into the block's frame, with `.dark` on its
-root in dark mode. A face from the project's own font files is drawn in the
+Custom blocks (`blocks/*.js`) get the same tokens and the kit block: the
+host writes both into the block's frame, with `.dark` on its root in dark
+mode, so a block's own HTML may use the kit's classes. A face from the project's own font files is drawn in the
 `font` pin there too.
 
 ```bash

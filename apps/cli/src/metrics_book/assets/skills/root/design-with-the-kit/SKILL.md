@@ -9,7 +9,9 @@ Read `mb help kit` first: the tokens, what each colour may colour and the
 layouts. Then `mb help components`: the twelve components every report is
 built from, each with its markup. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
-for a report's filters and drill-downs.
+for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
+same `--mb-` tokens and kit block as reports, with `.dark` on the frame's
+root in dark mode, so their HTML uses the same components.
 
 1. Pick the layout before any markup. A report opens with the question as its
    title, then its filters, then the answer as one figure or table, then what
@@ -116,11 +118,11 @@ applied to the change's sign, never the direction itself. A trend's labels go in
 loading block is `mb-loading`, an empty one `mb-empty` with one sentence and one
 action, a failed one `mb-error` with the engine's error.
 
-A custom block (`blocks/*.js`) gets the tokens, with `.dark` on its frame's root
-in dark mode, but not the kit block yet: draw it in `--mb-` tokens to the same
-rules. Draw focus and hover only on their state, never at rest, and a tooltip on
-`var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`, which the look's
-`components.tooltip.style` sets.
+A custom block (`blocks/*.js`) gets the tokens and the kit block: its own
+HTML uses the kit's classes, such as `mb-kpi-row` or `mb-table`, and draws
+what the kit lacks in `--mb-` tokens to the same rules. Draw focus and hover only on
+their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
+`var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
 
 Never draw glass in a report or a custom block: `material: glass` frosts only
 the app's floating layer, and its `--mb-material-*` tokens reach no report or
