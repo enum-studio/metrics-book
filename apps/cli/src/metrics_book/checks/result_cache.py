@@ -226,6 +226,9 @@ class Store:
         """Refuse a store another user could have written to, or a link into
         another folder: an entry is trusted because only this user can write it
         (docs/specs/2026-11-17-test-architecture.md, D14)."""
+        parent = folder.parent.lstat()
+        if parent.st_mode & 0o002 and not parent.st_mode & stat.S_ISVTX:
+            raise StoreError(f"{folder.parent} can be written by anyone")
         status = folder.lstat()
         if folder.is_symlink() or not stat.S_ISDIR(status.st_mode):
             raise StoreError(f"{folder} is a link or not a folder")
@@ -292,9 +295,13 @@ def _replayable(result: object) -> bool:
     if not isinstance(result, dict) or result.get("passed") is not True:
         return False
     counts = result.get("test_counts")
+    findings = result.get("findings")
+    workers = result.get("workers")
     return (
         isinstance(result.get("duration_ms"), int)
-        and isinstance(result.get("findings"), list)
+        and isinstance(findings, list)
+        and all(isinstance(each, dict) for each in findings)
+        and (workers is None or (type(workers) is int and workers >= 1))
         and (counts is None or _clean_counts(counts))
     )
 
@@ -476,6 +483,12 @@ def tree_state(root: Path, salt: bytes) -> tuple[dict[str, str], str]:
             f"{hidden[0]} is hidden by a .gitignore that Git does not track"
         )
     paths = sorted({each for each in listed if not each.startswith(RUN_STATE)})
+    for each in paths:
+        # pytest and the bundlers follow a link to a folder; a file inside it
+        # is not a path of the listing, so its content would not be keyed.
+        target = root / each
+        if target.is_symlink() and target.is_dir():
+            raise UncacheableError(f"{each} is a link to a folder")
     lines: dict[str, list[str]] = {}
     stats: list[str] = []
     for path in paths:

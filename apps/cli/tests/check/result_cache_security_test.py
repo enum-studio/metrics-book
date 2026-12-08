@@ -374,3 +374,46 @@ def test_the_installed_tools_are_in_the_key(
     first = result_cache.tools_component(repo.root, b"s" * 32)
     monkeypatch.setattr(result_cache, "_command", lambda *_a, **_k: "tool 2.0")
     assert result_cache.tools_component(repo.root, b"s" * 32) != first
+
+
+def test_a_link_to_a_folder_turns_the_cache_off(
+    repo: Repository, store: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (outside / "test_late.py").write_text("x\n")
+    os.symlink(outside, repo.root / "linked")
+    cache = plan(repo.root, store, [pytest_invocation()])
+    assert cache.unavailable is not None and "link to a folder" in cache.unavailable
+
+
+def test_a_store_under_a_folder_anyone_can_write_is_not_trusted(
+    repo: Repository, tmp_path: Path
+) -> None:
+    open_folder = tmp_path / "open"
+    open_folder.mkdir()
+    open_folder.chmod(0o777)
+    cache = plan(repo.root, open_folder / "store", [pytest_invocation()])
+    assert cache.unavailable is not None and "anyone" in cache.unavailable
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda r: r.update(workers="many"),
+        lambda r: r.update(workers=0),
+        lambda r: r.update(findings=["text"]),
+    ],
+    ids=["text workers", "zero workers", "text finding"],
+)
+def test_an_entry_with_odd_workers_or_findings_is_a_miss(
+    repo: Repository,
+    store: Path,
+    tamper,  # type: ignore[no-untyped-def]
+) -> None:
+    planned = [pytest_invocation()]
+    run_green(repo.root, store, planned)
+    edit_entries(store, tamper)
+    cache = plan(repo.root, store, planned)
+    assert cache.decisions[SECURITY_SHARD].status == "miss"
+    assert cache.split(planned)[1] == []
