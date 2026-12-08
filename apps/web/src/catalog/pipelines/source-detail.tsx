@@ -5,6 +5,7 @@ import { Link, getRouteApi } from "@tanstack/react-router";
 import { ArrowRight, ChevronDown, CircleX } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { Breadcrumbs } from "../../shell/page";
 import {
   EmptyState,
@@ -272,10 +273,11 @@ function SourceOverview({ source }: { source: Source }) {
               return (
                 <DataRow
                   key={resource.id}
+                  linked
                   cells={[
                     <span className="grid min-w-0">
                       <Link
-                        className="link wrap-anywhere"
+                        className={`link wrap-anywhere ${LINK_CARD_TARGET}`}
                         to="/catalog/data-sources/$source"
                         params={{ source: source.id }}
                         search={{ tab: "resources" }}

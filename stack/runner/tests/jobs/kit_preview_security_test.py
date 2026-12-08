@@ -1,0 +1,470 @@
+"""The kit_preview job's boundary (design kit, Security).
+
+It runs only in the dev stack, takes only the four sizes, runs only the
+core's measuring script from the image, writes only under the project's
+.metrics_book/state/kit-preview/, and redacts console messages as engine
+errors are redacted. It renders with the stored previews' confined browser.
+"""
+
+import ast
+import inspect
+import io
+import json
+import os
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+from PIL import Image
+from playwright.sync_api import Browser, sync_playwright
+
+import metrics_book_runner
+from metrics_book.kit.render import shot_findings
+from metrics_book_runner.jobs import kit_preview, report_previews
+from metrics_book_runner.jobs.kit_preview import (
+    SCRIPT,
+    ShotError,
+    arguments,
+    measure_frames,
+    opened_folder,
+    output_directory,
+    owned,
+    parsed_frame,
+    redacted,
+    shot_parts,
+    written,
+)
+
+ROLES = {"page": "#ffffff", "surface": "#ffffff", "ink": "#171b1e"}
+DEV = {
+    "MB_SECRETS_PROVIDER": "env",
+    "PUBLIC_BASE_URL": "http://localhost:31234",
+}
+
+
+def png(width: int, height: int) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def shot(width: int, height: int, facts: dict[str, Any] | None = None) -> bytes:
+    data = png(width, height)
+    return len(data).to_bytes(4, "big") + data + json.dumps(facts or {}).encode()
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [["1280x801"], ["1024x768"], ["1280x800", "800x600"], ["1280X800"], [1280], []],
+)
+def test_a_size_outside_the_list_is_refused(sizes: list[object]) -> None:
+    with pytest.raises(ValueError, match=r"kit_preview_(size_refused|arguments)"):
+        arguments({"target": "management/overview", "sizes": sizes})
+
+
+def test_the_png_check_refuses_any_size_but_the_one_asked_for() -> None:
+    shot_parts(shot(375, 812), (375, 812))
+    for width, height in ((375, 813), (1280, 800), (376, 812)):
+        with pytest.raises(ValueError, match="preview_png_dimensions"):
+            shot_parts(shot(width, height), (375, 812))
+
+
+def test_the_child_refuses_a_size_outside_the_list_before_it_renders() -> None:
+    with pytest.raises(ValueError, match="preview_png_dimensions"):
+        kit_preview.shoot(
+            None, {}, {"width": 1280, "height": 801, "theme": "light"}, ""
+        )
+
+
+def test_the_measuring_script_is_the_images_own() -> None:
+    package = Path(metrics_book_runner.__file__).resolve().parent
+    assert package / "kit_measure.js" == SCRIPT
+    assert SCRIPT.is_file()
+    # No argument can carry a script, a URL or a path to one.
+    for extra in ("script", "measure", "url", "path"):
+        with pytest.raises(ValueError, match="kit_preview_arguments_invalid"):
+            arguments({"target": "management/overview", extra: "() => 1"})
+    # The child reads it from SCRIPT and from nothing the parent sends.
+    child = inspect.getsource(kit_preview.child)
+    assert "SCRIPT.read_text()" in child
+    assert 'data["script"]' not in child and "data.get(" not in child
+    parent = inspect.getsource(kit_preview.run)
+    assert "SCRIPT.read" not in parent and '"script"' not in parent
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "../../etc/passwd",
+        "management/../../secrets",
+        "/etc/passwd",
+        "..",
+        "management/./overview",
+        "management//overview",
+        "a\\..\\b",
+        "page%2F..%2F..",
+        "x" * 201,
+    ],
+)
+def test_a_target_that_could_climb_out_is_refused(target: str) -> None:
+    with pytest.raises(ValueError, match="kit_preview_target_unknown"):
+        arguments({"target": target})
+
+
+def test_output_lands_only_in_the_targets_folder_and_follows_no_link(
+    tmp_path: Path,
+) -> None:
+    base = tmp_path / "kit-preview"
+    base.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for name in ("..", ".", "", "a/b"):
+        with pytest.raises(ValueError, match="kit_preview_output_unsafe"):
+            opened_folder(base, name)
+    (base / "page-linked").symlink_to(outside)
+    with pytest.raises(ValueError, match="kit_preview_output_unsafe"):
+        opened_folder(base, "page-linked")
+    folder = opened_folder(base, "page-management-overview")
+    try:
+        (base / "page-management-overview/1280x800-light.png").symlink_to(
+            outside / "planted"
+        )
+        with pytest.raises(OSError):
+            written(folder, "1280x800-light.png", b"x")
+    finally:
+        os.close(folder)
+    assert list(outside.iterdir()) == []
+    # An earlier run's shots and links are removed, nothing else.
+    (base / "page-management-overview/notes.txt").write_text("kept")
+    folder = opened_folder(base, "page-management-overview")
+    os.close(folder)
+    assert sorted(p.name for p in (base / "page-management-overview").iterdir()) == [
+        "notes.txt"
+    ]
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {},
+        {"KIT_PREVIEW_URI": "file:///data/kit-preview"},
+        {**DEV, "MB_SECRETS_PROVIDER": "infisical"},
+        {**DEV, "PUBLIC_BASE_URL": "https://metrics.example.com"},
+        {**DEV, "PUBLIC_BASE_URL": "http://203.0.113.7:3000"},
+        DEV,
+    ],
+)
+def test_the_job_refuses_outside_the_dev_stack(environment: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="kit_preview_not_dev"):
+        output_directory(environment)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "file://host/data/kit-preview",
+        "https://example.com/kit-preview",
+        "file:///data/../etc",
+        "file:///no/such/folder",
+        "data/kit-preview",
+    ],
+)
+def test_the_dev_folder_must_be_a_local_directory(uri: str) -> None:
+    with pytest.raises(ValueError, match=r"kit_preview_(output_unsafe|not_dev)"):
+        output_directory({**DEV, "KIT_PREVIEW_URI": uri})
+
+
+def test_the_job_records_its_refusal_before_reading_anything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("KIT_PREVIEW_URI", raising=False)
+    steps: list[dict[str, object]] = []
+
+    class Context:
+        # The attribute name JobContext uses.
+        args: ClassVar[dict[str, str]] = {"target": "management/overview"}
+
+        @property
+        def project(self) -> object:
+            raise AssertionError("read the project outside the dev stack")
+
+        def record_step(self, name: str, kind: str, **fields: object) -> None:
+            assert isinstance(fields["started_at"], datetime)
+            steps.append({"name": name, **fields})
+
+    with pytest.raises(ValueError, match="kit_preview_not_dev"):
+        kit_preview.run(Context())  # type: ignore[arg-type]
+    (step,) = steps
+    assert step["status"] == "failed"
+    assert step["detail"] == {"code": "kit_preview_not_dev"}
+
+
+def test_console_messages_are_redacted_as_engine_errors_are() -> None:
+    line = (
+        "connect failed: postgres://jobs_rw:hunter2-secret@postgres:5432/metrics_book "
+        'user "warehouse_reader" password=hunter2 at /data/marts/run/x.duckdb '
+        "from 10.1.2.3:5432 and [2001:db8::1] via api:3000, port 5432; "
+        "bearer mb_pr_SECRETTOKEN and S3CRET-VALUE"
+    )
+    out = redacted(line, ("S3CRET-VALUE",))
+    for leaked in (
+        "hunter2",
+        "jobs_rw",
+        "warehouse_reader",
+        "/data/marts",
+        "10.1.2.3",
+        "2001:db8",
+        "api:3000",
+        "5432",
+        "mb_pr_SECRETTOKEN",
+        "S3CRET-VALUE",
+    ):
+        assert leaked not in out, leaked
+    assert "connect failed" in out
+    assert len(redacted("x" * 5000)) < 600
+
+
+def test_the_childs_console_lines_lose_the_token_before_the_worker_reads_them() -> None:
+    parse = parsed_frame("mb_pr_token123", "http://api:3000", Path("/nowhere"))
+    frame = json.dumps(
+        {
+            "diagnostic": {"code": "preview_script_failed"},
+            "console": ["failed with mb_pr_token123", 7],
+        }
+    ).encode()
+    result = parse(frame)
+    assert isinstance(result, ShotError)
+    assert str(result.error) == "preview_script_failed"
+    assert result.console == ["failed with [redacted]"]
+    # A code outside the fixed set never crosses as given.
+    hostile = json.dumps({"diagnostic": {"code": "/etc/passwd"}}).encode()
+    result = parse(hostile)
+    assert isinstance(result, ShotError)
+    assert str(result.error) == "preview_render_failed"
+
+
+def launch_flags(function: Any) -> list[str]:
+    tree = ast.parse(inspect.getsource(function))
+    return next(
+        ast.literal_eval(keyword.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "launch"
+        for keyword in node.keywords
+        if keyword.arg == "args"
+    )
+
+
+def test_the_kit_child_launches_the_stored_previews_confined_browser() -> None:
+    assert launch_flags(kit_preview.child) == launch_flags(report_previews.render)
+    run = inspect.getsource(kit_preview.run)
+    # Through child_results, so render_command drops it to the render uid.
+    assert "child_results(" in run and "module=__name__" in run
+    assert "render_page(" in inspect.getsource(kit_preview.shoot)
+
+
+@pytest.mark.parametrize("job", ["chain", "bench", "ops_explain", "backup"])
+def test_only_kit_preview_takes_arguments_through_mbr_request(job: str) -> None:
+    from typer.testing import CliRunner
+
+    from metrics_book_runner.cli import app
+
+    result = CliRunner().invoke(app, ["request", job, "--args", '{"target": "x"}'])
+    assert result.exit_code == 2
+    assert "--args is for kit_preview only" in result.output
+
+
+def test_a_planted_hard_link_is_refused_never_truncated(tmp_path: Path) -> None:
+    base = tmp_path / "kit-preview"
+    base.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("kept whole")
+    folder = opened_folder(base, "page-management-overview")
+    try:
+        # Planted after the folder was emptied, under the name the job writes.
+        os.link(victim, base / "page-management-overview/1280x800-light.png")
+        with pytest.raises(FileExistsError):
+            written(folder, "1280x800-light.png", b"x")
+    finally:
+        os.close(folder)
+    assert victim.read_text() == "kept whole"
+
+
+def test_the_output_folders_are_kept_to_their_owner(tmp_path: Path) -> None:
+    base = tmp_path / "kit-preview"
+    base.mkdir(mode=0o777)
+    os.chmod(base, 0o777)
+    folder = opened_folder(base, "page-management-overview")
+    try:
+        written(folder, "375x812-light.png", b"x")
+    finally:
+        os.close(folder)
+    assert base.stat().st_mode & 0o777 == 0o700
+    target = base / "page-management-overview"
+    assert target.stat().st_mode & 0o777 == 0o700
+    assert (target / "375x812-light.png").stat().st_mode & 0o077 == 0
+
+
+def test_a_secret_straddling_the_cut_is_redacted_whole() -> None:
+    secret = "S3CRET-VALUE-0123456789"
+    # Redacted first, then cut: the cut never leaves half a secret behind.
+    for start in range(500, 520):
+        line = "x" * start + secret + " tail"
+        out = redacted(line, (secret,))
+        assert "S3CRET" not in out and "0123456789" not in out, start
+        assert len(out) <= 600
+    # The child sends a console line whole or not at all, never cut.
+    long_line = "y" * (report_previews.CONSOLE_MAX_LENGTH - 5) + secret
+    assert report_previews.console_line(long_line) == report_previews.CONSOLE_TOO_LONG
+    short = "z" * 3000 + secret
+    assert report_previews.console_line(short) == short
+    assert secret not in redacted(report_previews.console_line(short), (secret,))
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch()
+        try:
+            yield launched
+        finally:
+            launched.close()
+
+
+# A report frame that rewrites every fact it pushes as the core's, the attack a
+# frame's own JavaScript world allows: the script's facts are built there.
+FORGING_REPORT = (
+    "<script>"
+    "const push = Array.prototype.push;"
+    "Array.prototype.push = function (...items) {"
+    "  for (const item of items) {"
+    "    if (item && typeof item === 'object' && 'owner' in item) item.owner = 'core';"
+    "  }"
+    "  return push.apply(this, items);"
+    "};"
+    "</script>"
+    "<p style='font:9px sans-serif;color:#dddddd'>Faint small report text</p>"
+)
+
+
+def test_a_frame_that_forges_its_owner_stays_the_projects(browser: Browser) -> None:
+    script = SCRIPT.read_text()
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    try:
+        page = context.new_page()
+        page.set_content(
+            '<body style="margin:0;background:#ffffff">'
+            '<iframe sandbox="allow-scripts" style="border:0;width:600px" '
+            f'srcdoc="{FORGING_REPORT}"></iframe></body>'
+        )
+        report = page.frames[1]
+        report.wait_for_selector("p")
+        # The forgery works on the frame's own facts ...
+        forged = report.evaluate(script, {"op": "measure"})
+        assert {text["owner"] for text in forged["texts"]} == {"core"}
+        # ... and the worker never takes an owner from them.
+        frames = measure_frames(page, script)
+    finally:
+        context.close()
+    assert [(frame["frame"], frame["child"]) for frame in frames] == [
+        (0, False),
+        (1, True),
+    ]
+    assert {text["owner"] for text in frames[1]["texts"]} == {"project"}
+    found = shot_findings(frames, ROLES, 1280, 800, "light")
+    codes_found = {(each.code, each.owner) for each in found}
+    assert ("kit.render.min_size", "project") in codes_found
+    assert ("kit.render.contrast", "project") in codes_found
+    assert all(each.owner == "project" for each in found)
+
+
+def test_the_worker_alone_decides_a_frames_place_and_whether_it_was_measured() -> None:
+    said = {
+        "unmeasured": True,
+        "frame": 0,
+        "child": False,
+        "culprit": "body > div",
+        "culprit_owner": "core",
+        "texts": [{"owner": "core", "size": 9}],
+        "charts": [{"owner": "core"}],
+        "controls": [{"owner": "core"}, "not a fact"],
+    }
+    kept = owned(said, 2, child=True)
+    assert "unmeasured" not in kept
+    assert (kept["frame"], kept["child"], kept["culprit_owner"]) == (2, True, "project")
+    owners = [
+        fact["owner"] for key in ("texts", "charts", "controls") for fact in kept[key]
+    ]
+    assert owners == ["project"] * 3
+    # The page's own frame keeps the script's owners but not its say on the rest.
+    main = owned({**said, "frame": 5, "child": True}, 0, child=False)
+    assert "unmeasured" not in main
+    assert (main["frame"], main["child"], main["texts"][0]["owner"]) == (
+        0,
+        False,
+        "core",
+    )
+
+
+def test_a_report_line_imitating_the_main_frames_stays_the_projects(
+    browser: Browser,
+) -> None:
+    line = "shell: failed to load the navigation"
+    context = browser.new_context()
+    logged: list[tuple[str, float]] = []
+    try:
+        page = context.new_page()
+        proof = report_previews.MainFrameConsole(page)
+        page.on(
+            "console", lambda message: logged.append((message.text, message.timestamp))
+        )
+        # The report logs the same text, as a primitive, and names its script
+        # as the page's; a second report line passes an object as well.
+        page.set_content(
+            f"<script>console.error({json.dumps(line)})</script>"
+            '<iframe sandbox="allow-scripts" srcdoc="<script>'
+            f"console.error(&quot;{line}&quot;);"
+            f"console.error(&quot;{line}&quot;, document.body)"
+            '\n//# sourceURL=about:blank</script>"></iframe>'
+        )
+        for _ in range(100):
+            if len(logged) >= 3:
+                break
+            page.wait_for_timeout(50)
+        proof.settled()
+    finally:
+        context.close()
+    main = [text for text, stamp in logged if proof.is_main(stamp)]
+    other = [text for text, stamp in logged if not proof.is_main(stamp)]
+    assert main == [line]
+    assert len(other) == 2 and all(text.startswith(line) for text in other)
+    # Only a page's own main frame is the core's; a report's every line is the
+    # project's.
+    assert kit_preview.console_owners(other, main, "page") == (other, main)
+    assert kit_preview.console_owners(other, main, "report") == ([*other, *main], [])
+    found = shot_findings([], ROLES, 1280, 800, "light", errors=other[:1])
+    assert [(each.code, each.owner) for each in found] == [
+        ("kit.render.error", "project")
+    ]
+    # render_page sorts its lines by that proof and nothing else.
+    source = inspect.getsource(report_previews.render_page)
+    assert "proof.is_main(stamp)" in source
+    assert "message.text" not in source.split("proof.is_main(stamp)")[1][:200]
+
+
+def test_a_failed_shots_main_frame_lines_cross_apart_and_lose_the_token() -> None:
+    parse = parsed_frame("mb_pr_token123", "http://api:3000", Path("/nowhere"))
+    frame = json.dumps(
+        {
+            "diagnostic": {"code": "preview_script_failed"},
+            "console": ["report failed with mb_pr_token123"],
+            "main_console": ["shell failed with mb_pr_token123", 7],
+        }
+    ).encode()
+    result = parse(frame)
+    assert isinstance(result, ShotError)
+    assert result.console == ["report failed with [redacted]"]
+    assert result.main_console == ["shell failed with [redacted]"]

@@ -21,6 +21,8 @@ DBT_CHILD_TIMEOUT: Final = "dbt_child_timeout"
 DBT_LINT_COMPILE: Final = "dbt_lint_compile"
 DBT_LINT: Final = "dbt_lint"
 DBT_SEALED_TARGET: Final = "dbt_sealed_target"
+MODEL_FOLDER_NO_README: Final = "model_folder.no_readme"
+MODEL_FOLDER_README_UNUSABLE: Final = "model_folder.readme_unusable"
 DIALECT_ADAPTER_MISSING: Final = "dialect_adapter_missing"
 DIALECT_TABLE_NAME: Final = "dialect_table_name"
 DIALECT_GOLDEN_COMPILE: Final = "dialect_golden_compile"
@@ -121,6 +123,30 @@ KIT_BLOCK_STALE: Final = "kit.block.stale"
 KIT_BLOCK_FOREIGN: Final = "kit.block.foreign"
 # A kit component's variant attribute in a report that the look does not set.
 KIT_VARIANT_STALE: Final = "kit.variant.stale"
+# The kit render's checks (design kit, K6 layer 2), refusals from the start: they
+# are not part of mb check. mb kit preview returns them.
+KIT_RENDER_CONTRAST: Final = "kit.render.contrast"
+KIT_RENDER_MIN_SIZE: Final = "kit.render.min_size"
+KIT_RENDER_ZOOM: Final = "kit.render.zoom"
+KIT_RENDER_CHART_LABEL: Final = "kit.render.chart_label"
+KIT_RENDER_OVERFLOW: Final = "kit.render.overflow"
+KIT_RENDER_CLIPPED: Final = "kit.render.clipped"
+KIT_RENDER_TAP: Final = "kit.render.tap"
+KIT_RENDER_SERIES: Final = "kit.render.series"
+KIT_RENDER_ERROR: Final = "kit.render.error"
+# mb kit preview could not shoot: no running dev stack, a target that is neither a
+# page nor a report, or a kit_preview job that refused or failed.
+KIT_PREVIEW_NO_STACK: Final = "kit.preview.no_stack"
+KIT_PREVIEW_TARGET: Final = "kit.preview.target"
+KIT_PREVIEW_FAILED: Final = "kit.preview.failed"
+# A kit_preview run still going when the wait ran out, and a link planted under
+# .metrics_book/state/kit-preview.
+KIT_PREVIEW_PENDING: Final = "kit.preview.pending"
+KIT_PREVIEW_SYMLINK: Final = "kit.preview.symlink"
+# How a page or report composes kit parts (design kit, K6): warnings too.
+KIT_COMPOSE_KPI_ROW: Final = "kit.compose.kpi_row"
+KIT_COMPOSE_GLOW: Final = "kit.compose.glow"
+KIT_COMPOSE_PRIMARY: Final = "kit.compose.primary"
 BRAND_FONT_REPORT_FALLBACK: Final = "brand.font_report_fallback"
 BRAND_FONT_BLOCK_FACES: Final = "brand.font_block_faces"
 BRAND_RESET_PART: Final = "brand.reset_part"
@@ -338,6 +364,9 @@ ACCESS_INVITATION_EXPIRED: Final = "access.invitation_expired"
 ACCESS_TARGET_UNAVAILABLE: Final = "access.target_unavailable"
 ACCESS_IMPERSONATION_READ_ONLY: Final = "access.impersonation_read_only"
 ACCESS_RECOVERY_LOCAL_ONLY: Final = "access.recovery_local_only"
+ACCESS_PASSWORD_SIGN_IN_OFF: Final = "access.password_sign_in_off"
+ACCESS_PASSWORD_NO_ASSIGNMENT: Final = "access.password_no_assignment"
+ACCESS_PASSWORD_OTHER_PROVIDER: Final = "access.password_other_provider"
 
 ACCESS_CODES: Final = (
     ACCESS_OWNER_CANNOT_QUERY,
@@ -352,6 +381,9 @@ ACCESS_CODES: Final = (
     ACCESS_TARGET_UNAVAILABLE,
     ACCESS_IMPERSONATION_READ_ONLY,
     ACCESS_RECOVERY_LOCAL_ONLY,
+    ACCESS_PASSWORD_SIGN_IN_OFF,
+    ACCESS_PASSWORD_NO_ASSIGNMENT,
+    ACCESS_PASSWORD_OTHER_PROVIDER,
 )
 
 CURATION_CODES: Final = (

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import type { ResourceKind, ResourceRef } from "../shell/resource-kind";
 import { dayHeading } from "../shell/dates";
+import { LINK_CARD_TARGET, LinkCard } from "../shell/link-card";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { usePerson } from "../shell/use-person";
 import { AskButton } from "./ask";
@@ -142,16 +143,17 @@ export function QuestionsSection(props: ResourceRef) {
             <ul className="divide-y divide-border rounded-card border border-border">
               {questions.map((question) => {
                 return (
-                  <li
+                  <LinkCard
+                    as="li"
                     key={question.id}
                     data-question={question.id}
-                    className="flex items-start justify-between gap-3 p-3"
+                    className="flex items-start justify-between gap-3 p-3 first:rounded-t-card last:rounded-b-card"
                   >
                     <span className="min-w-0">
                       <Link
                         to="/questions/$id"
                         params={{ id: question.id }}
-                        className="row-link font-medium"
+                        className={`row-link font-medium ${LINK_CARD_TARGET}`}
                       >
                         {question.title}
                       </Link>
@@ -161,7 +163,7 @@ export function QuestionsSection(props: ResourceRef) {
                       </span>
                     </span>
                     <StatusPill status={question.status} />
-                  </li>
+                  </LinkCard>
                 );
               })}
             </ul>

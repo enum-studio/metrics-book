@@ -84,10 +84,22 @@ const folderSummary = z.object({
   layer: z.string().nullable(),
   /** True for a dbt package's folder (dbt_packages/ or packages/ at the root). */
   package: z.boolean(),
+  /**
+   * The first paragraph of the folder's README.md as plain text, at most 300
+   * characters; null when the folder has no README.
+   */
+  description: z.string().nullable(),
 });
 
 export const modelFolderAnswer = z.object({
   path: z.string(),
+  /**
+   * The README.md of the folder at `path`, as Markdown: what the project
+   * writes to describe the folder. Null for the project's root, for a folder
+   * without one, for a folder that holds no model the caller sees, and on a
+   * page of models after the first.
+   */
+  readme: z.string().nullable(),
   model_count: z.number().int().nonnegative(),
   folder_count: folderCount,
   ...health,
@@ -151,6 +163,9 @@ function page<T>(items: readonly T[], offset: number, limit: number) {
   };
 }
 
+/** A stored README: the whole text only where the caller asked for that folder. */
+export type FolderReadme = { readme: string | null; summary: string | null };
+
 /** A model as the wire carries it, without the text kept for search. */
 const bare = (model: PlacedModel): CatalogModel => catalogModel.parse(model);
 
@@ -166,7 +181,11 @@ const byName = (left: CatalogModel, right: CatalogModel) =>
           : 0;
 
 /** A folder's counts from the models at or below it. */
-function summary(path: string, held: readonly CatalogModel[]) {
+function summary(
+  path: string,
+  held: readonly CatalogModel[],
+  readmes: ReadonlyMap<string, FolderReadme>,
+) {
   const layers = new Set(held.map((model) => model.layer));
   const name = path.split("/").at(-1) ?? path;
   return {
@@ -177,6 +196,7 @@ function summary(path: string, held: readonly CatalogModel[]) {
     ...healthOf(held),
     layer: layers.size === 1 ? ([...layers][0] ?? null) : null,
     package: !path.includes("/") && PACKAGE_ROOTS.has(name),
+    description: readmes.get(path)?.summary ?? null,
   };
 }
 
@@ -186,7 +206,11 @@ function summary(path: string, held: readonly CatalogModel[]) {
  * the list is bounded by the models the caller may see times their path
  * depth, and the route already reads those models in full.
  */
-function descendantsOf(inside: readonly CatalogModel[], path: string) {
+function descendantsOf(
+  inside: readonly CatalogModel[],
+  path: string,
+  readmes: ReadonlyMap<string, FolderReadme>,
+) {
   const held = new Map<string, CatalogModel[]>();
   const start = path === "" ? 0 : path.split("/").length;
   for (const model of inside) {
@@ -201,7 +225,7 @@ function descendantsOf(inside: readonly CatalogModel[], path: string) {
   }
   return [...held]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([folder, models]) => summary(folder, models));
+    .map(([folder, models]) => summary(folder, models, readmes));
 }
 
 /** One folder: its counts, its child folders and a page of its own models. */
@@ -214,10 +238,13 @@ export function modelFolder(
     unplaced: number;
     lastRunAt: string | null;
     descendants?: boolean;
+    /** Each model folder's README by its path; a folder shows its own only when it holds a model the caller sees. */
+    readmes: ReadonlyMap<string, FolderReadme>;
   },
   catalog: CatalogStamp,
 ): ModelFolderAnswer {
   const { path } = input;
+  const { readmes } = input;
   const inside = models.filter((model) => below(model.folder, path));
   const children = Map.groupBy(
     inside.filter((model) => model.folder !== path),
@@ -234,16 +261,20 @@ export function modelFolder(
   }
   return modelFolderAnswer.parse({
     path,
+    readme:
+      path !== "" && inside.length > 0
+        ? (readmes.get(path)?.readme ?? null)
+        : null,
     model_count: inside.length,
     folder_count: childFolders(inside, path).size,
     ...healthOf(inside),
     folders: [...children]
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([name, held]) =>
-        summary(path === "" ? name : `${path}/${name}`, held),
+        summary(path === "" ? name : `${path}/${name}`, held, readmes),
       ),
     ...(input.descendants === true && {
-      descendants: descendantsOf(inside, path),
+      descendants: descendantsOf(inside, path, readmes),
     }),
     models: shown.items.map(bare),
     next_offset: shown.next_offset,

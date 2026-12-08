@@ -556,6 +556,9 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0110_home_recents_health",
     "0111_access_person_prefilter",
     "0112_catalog_sync_latest_idx",
+    "0113_password_sign_in",
+    "0114_catalog_model_folders",
+    "0115_kit_preview_args",
   ]);
   await upgrade(
     async (db) => {

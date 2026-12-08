@@ -441,6 +441,28 @@ package `tpl_ecommerce`, yields no `dbt_model` nodes.
 Stops being right: if a project keeps models in a local dbt package of its own.
 Then `read_dbt` needs the package names from `packages.yml`.
 
+### A model folder describes itself in a README.md
+
+dbt keeps no description of a folder: folder-level `+meta` in
+`dbt_project.yml` is copied onto each model and never stored on the folder. So
+a project describes a model folder with a `README.md` in the folder, the file
+GitHub and an agent already read. The catalog job reads one from each folder
+that holds a root-project model at any depth, by the model paths in the
+manifest, and stores it with its first paragraph as plain text in
+`catalog_model_folder`, replaced with the graph. A README that is a link, not
+UTF-8 or over 32 KiB is left out and counted as a catalog warning. The models
+screen shows the paragraph on the folder's card and the whole README at the
+top of the folder's page; `mb check` warns about a model folder without one.
+The reader is one module, `metrics_book.project.model_folders`, which both
+use.
+
+The api shows a folder's README only where it shows the folder: to a caller
+who may see the file of a model in it. A folder holding only models the caller
+may not place has no README, as it has no counts.
+
+Stops being right: if dbt gains a description of a folder of its own. Then the
+catalog reads that, and the README stays a file for GitHub.
+
 ### Every sync says how many columns it could not trace
 
 `replace_graph` takes `unresolved_columns`, with no default, and records it in

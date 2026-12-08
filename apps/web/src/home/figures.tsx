@@ -239,6 +239,9 @@ function Trend({
       format={format}
       brand={brand}
       label={`${label} over the period`}
+      dateGrain={answer.grain}
+      // Inside the row's link: no second tab stop within it.
+      steppable={false}
     />
   );
 }

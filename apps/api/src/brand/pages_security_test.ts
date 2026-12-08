@@ -83,11 +83,11 @@ describe("the sign-in page with a brand", () => {
   it("sends the page's policy after the api's, which lets in images from this site's /brand/, the three stylesheets by their exact names and the brand's fonts", async () => {
     const response = await app.request("/sign-in");
     expect(response.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; base-uri 'none'; frame-ancestors 'none'`,
     );
     // The origin as PUBLIC_BASE_URL gives it, port included, and no 'self'.
     expect(pageContentSecurityPolicy(new URL("http://localhost:3000"))).toBe(
-      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; font-src http://localhost:3000/brand/fonts/; img-src http://localhost:3000/brand/; frame-ancestors 'none'",
+      "default-src 'none'; style-src http://localhost:3000/brand/access.css http://localhost:3000/brand/palette.css http://localhost:3000/brand/look.css; font-src http://localhost:3000/brand/fonts/; img-src http://localhost:3000/brand/; base-uri 'none'; frame-ancestors 'none'",
     );
     expect(response.headers.get("x-frame-options")).toBe("DENY");
   });
@@ -486,7 +486,7 @@ describe("the sign-in panel's photo and video", () => {
     expect(page).toContain("Pause the background video");
     expect(page).not.toContain("<script");
     expect(response.headers.get("content-security-policy")).toBe(
-      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; frame-ancestors 'none'`,
+      `${CONTENT_SECURITY_POLICY}, default-src 'none'; style-src https://metrics.acme.example/brand/access.css https://metrics.acme.example/brand/palette.css https://metrics.acme.example/brand/look.css; font-src https://metrics.acme.example/brand/fonts/; img-src https://metrics.acme.example/brand/; media-src https://metrics.acme.example/brand/; base-uri 'none'; frame-ancestors 'none'`,
     );
   });
 

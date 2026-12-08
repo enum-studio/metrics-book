@@ -16,6 +16,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from metrics_book.project.labels import Label
+from metrics_book.project.model_folders import FolderReadme
 from metrics_book_runner.catalog.dbt import DbtTest
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.model_authority import TrustedTest
@@ -83,6 +84,7 @@ def replace_graph(
     model_test_scopes: Mapping[str, Sequence[str]] | None = None,
     dbt_test_scopes: Mapping[str, TrustedTest] | None = None,
     labels: Sequence[Label] = (),
+    folder_readmes: Mapping[str, FolderReadme] | None = None,
 ) -> SyncResult:
     """Replaces every node and edge, or skips when the last passed sync had the
     same input hash and git sha.
@@ -115,6 +117,7 @@ def replace_graph(
             model_test_scopes=model_test_scopes,
             dbt_test_scopes=dbt_test_scopes,
             labels=labels,
+            folder_readmes=folder_readmes,
         )
     except Exception as error:
         failure = {
@@ -154,6 +157,7 @@ def _replace_checked(
     model_test_scopes: Mapping[str, Sequence[str]] | None = None,
     dbt_test_scopes: Mapping[str, TrustedTest] | None = None,
     labels: Sequence[Label] = (),
+    folder_readmes: Mapping[str, FolderReadme] | None = None,
 ) -> SyncResult:
     for id in embeddings:
         if id not in graph.nodes:
@@ -176,6 +180,7 @@ def _replace_checked(
                 model_test_scopes=model_test_scopes,
                 dbt_test_scopes=dbt_test_scopes,
                 labels=labels,
+                folder_readmes=folder_readmes,
             )
     except psycopg.errors.IntegrityError as error:
         diag = error.diag
@@ -202,6 +207,7 @@ def _replace(
     model_test_scopes: Mapping[str, Sequence[str]] | None = None,
     dbt_test_scopes: Mapping[str, TrustedTest] | None = None,
     labels: Sequence[Label] = (),
+    folder_readmes: Mapping[str, FolderReadme] | None = None,
 ) -> SyncResult:
     row = connection.execute(
         "insert into catalog_sync (run_id, git_sha, status, input_hash) "
@@ -293,6 +299,18 @@ def _replace(
                     each.template,
                 )
                 for each in labels
+            ],
+        )
+        # Each model folder's README.md (metrics_book.project.model_folders),
+        # replaced with the graph. The api shows one only where it shows the
+        # folder.
+        cursor.execute("delete from catalog_model_folder")
+        cursor.executemany(
+            "insert into catalog_model_folder (path, readme, summary) "
+            "values (%s, %s, %s)",
+            [
+                (path, folder.readme, folder.summary)
+                for path, folder in sorted((folder_readmes or {}).items())
             ],
         )
         # Who may see a test's failure count, message and arguments: every

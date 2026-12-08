@@ -8,6 +8,9 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   test: {
     environment: "jsdom",
+    // Vitest empties CSS it does not process, a ?raw import too; the custom
+    // block frame writes kit.css's text, so its tests read the real one.
+    css: { include: [/packages\/kit\/kit\.css/] },
     projects: [
       {
         extends: true,

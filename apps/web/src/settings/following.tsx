@@ -4,6 +4,7 @@ import { Page, Refused, Result } from "../admin/ui";
 import { metricParams } from "../catalog/metric/identity";
 import { followsQuery, useFollow } from "../catalog/metric/ownership";
 import { DataRow, DataTable } from "../shell/data-table";
+import { LINK_CARD_TARGET } from "../shell/link-card";
 import { EmptyState } from "../shell/states";
 import { sentence } from "../shell/text";
 
@@ -33,13 +34,14 @@ export function FollowingList({
         return (
           <DataRow
             key={name}
+            linked
             cells={[
               <Link
                 key="metric"
                 to="/catalog/metrics/$dataset/$metric"
                 params={params}
                 title={name}
-                className="link"
+                className={`link ${LINK_CARD_TARGET}`}
               >
                 {metric}
               </Link>,

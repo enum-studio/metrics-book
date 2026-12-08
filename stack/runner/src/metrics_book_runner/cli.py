@@ -453,6 +453,13 @@ def request(
         ),
     ] = "manual",
     by: Annotated[str, typer.Option(help="Who asks, in words of your own.")] = "manual",
+    arguments: Annotated[
+        str | None,
+        typer.Option(
+            "--args",
+            help="kit_preview's arguments, one JSON object: target and sizes.",
+        ),
+    ] = None,
     unless_passed_or_running: Annotated[
         bool,
         typer.Option(
@@ -478,6 +485,10 @@ def request(
             "read it with mb ops rollback --json",
             code=1,
         )
+    # Only the kit render takes arguments here; the job checks them again.
+    if arguments is not None and job != "kit_preview":
+        fail("--args is for kit_preview only; mb kit preview passes them")
+    requested_arguments = job_arguments(arguments) if arguments is not None else {}
     triggered = trigger_named(trigger)
     if triggered == "schedule" and "MB_RUNNER_REQUEST_SOCKET" in os.environ:
         try:
@@ -514,7 +525,9 @@ def request(
                 requested = records.request_job(
                     connection,
                     job,
-                    {"expected_run_id": str(expect)} if job == "rollback" else {},
+                    {"expected_run_id": str(expect)}
+                    if job == "rollback"
+                    else requested_arguments,
                     by=by,
                     trigger=triggered,
                 )

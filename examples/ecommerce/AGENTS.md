@@ -300,6 +300,20 @@ For models:
   `transform/macros/generate_schema_name.sql`. Its materialization is set in
   the layer's yml, as `.metrics_book/standards/sql.md` (Layers) shows: an
   `anchors:` block at the top and `config: *layer` on each model.
+- Each folder that holds a model, at any depth, describes itself in a
+  `README.md` in the folder: a `# <folder>` heading, then one paragraph,
+  under 300 characters, on what the folder holds and what reads it. dbt has
+  no folder description, and folder `+meta` is copied onto each model. The
+  models screen shows that paragraph on the folder's card and the whole
+  README, as Markdown without HTML or images, at the top of the folder's
+  page. `mb check` warns about a model folder without one
+  (`model_folder.no_readme`) and one it cannot use: a link, not UTF-8 or
+  over 32 KiB, or in a folder whose name holds a character other than
+  letters, digits, `_`, `-` and `.` (`model_folder.readme_unusable`).
+  A folder's README is readable by anyone who sees a model at or below it,
+  including an anonymous demo visitor where model paths are shown: it holds
+  no secret, not even in an HTML comment, which the screen hides but the API
+  serves, and does not describe folders some readers may not see.
 - A project with syncs must keep the shipped schema macro unchanged and use
   its shipped macro path, without schema naming overrides.
 - A template's dbt files are copied into the same folders, below
@@ -479,12 +493,17 @@ read both PNGs.
 ### Sign-in options
 
 `sign_in.providers` in `stack.yml` lists the options the sign-in page shows, in
-order: `google`, `microsoft` and `oidc`; `sign_in.oidc_label` names the OIDC
-button. The api shows exactly that list: it refuses to start when a declared
-option lacks its client id or secret, or a client is set for an option not
-declared. Add or remove an option by pull request; a person sets its client
-with `mb secrets set`. The development sign-in is never declared: it opens in
-development alone. In full: `mb help sign_in`.
+order: `google`, `microsoft`, `oidc` and `password`; `sign_in.oidc_label` names
+the OIDC button. The api shows exactly that list: it refuses to start when a
+declared option lacks its client id or secret, or a client is set for an option
+not declared. Add or remove an option by pull request; a person sets its client
+with `mb secrets set`. `password` needs no client and is off unless declared.
+Nobody signs up: an admin invites the address with `--provider password`, then
+`mb access password-link ADDRESS --url <origin> --json` prints a one-time link,
+valid 24 hours, that sets or resets the password and ends the person's
+sessions. The link is a credential: hand it to the person, never paste it into
+a log, a pull request or the room. The development sign-in is never declared:
+it opens in development alone. In full: `mb help sign_in`.
 
 ### Check what people see
 
@@ -599,7 +618,9 @@ Writes require that person's explicit one-hour `access:write` device grant:
 access. Preview a change with `--dry-run`; it checks no authorization and
 makes no request. Never retry an uncertain write automatically. Inspect the
 target and audit first. Bootstrap and recover-admin are local VM operator
-commands; agents do not run them on production.
+commands; agents do not run them on production. `mb access password-link` is
+an access change too: an agent runs it only when a person tells them to, and
+gives the link to that person alone.
 
 Read team homes with `mb curation home --json` or `mb curation teams view ROLE`.
 Agents do not run curation-changing commands unless a person tells them to.

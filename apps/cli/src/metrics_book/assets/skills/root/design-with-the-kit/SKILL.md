@@ -9,7 +9,9 @@ Read `mb help kit` first: the tokens, what each colour may colour and the
 layouts. Then `mb help components`: the twelve components every report is
 built from, each with its markup. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
-for a report's filters and drill-downs.
+for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the
+same `--mb-` tokens and kit block as reports, with `.dark` on the frame's
+root in dark mode, so their HTML uses the same components.
 
 1. Pick the layout before any markup. A report opens with the question as its
    title, then its filters, then the answer as one figure or table, then what
@@ -36,11 +38,26 @@ for a report's filters and drill-downs.
    wrong, change it with `mb brand` and show the person (`mb help brand`).
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
-7. Run `mb kit check --json` and fix every warning: each names the file,
-   the line, the selector and the token to use instead. Then run
-   `mb check` and fix every finding, warnings included.
-8. Render it and read the images at 375, 768, 1280 and 1920 pixels, in light and
-   in dark, before you call it done. Show the person the PNGs.
+7. Prove it in three layers, in this order, and say which ran:
+   - **Files.** Run `mb kit check --json` and fix every warning: each names
+     the file, the line, the selector and the token to use instead, or the
+     composition rule (at most eight KPI tiles a row, one `mb-glow`, one
+     `mb-button primary`). Then run `mb check` and fix every finding,
+     warnings included.
+   - **The render.** With the dev stack up (`mb dev up --json`), run
+     `mb kit preview <page or report> --json`. It shoots 1920, 1280, 768 and
+     375 pixels wide in each mode and refuses what it measures: contrast,
+     text under 11 px, text that cannot grow to 200%, a chart with no label,
+     a page that scrolls sideways, cut text, a target under 44 px at 375,
+     more than eight series and console errors. Each finding has an
+     `owner`: fix every `project` finding with its suggestion and run it
+     again until it exits 0. `core` findings (severity info) are the app
+     shell's to fix and never change the exit code; report them to the
+     person instead.
+   - **Eyes.** Read every PNG it lists before you call it done, and show
+     them to the person: one primary action, the KPI row first, nothing
+     scrolling sideways, numbers aligned, dark as readable as light.
+   If you could not run a layer, such as the render without Docker, say so.
 
 ## A report built from the kit
 
@@ -101,11 +118,11 @@ applied to the change's sign, never the direction itself. A trend's labels go in
 loading block is `mb-loading`, an empty one `mb-empty` with one sentence and one
 action, a failed one `mb-error` with the engine's error.
 
-A custom block (`blocks/*.js`) gets the tokens, with `.dark` on its frame's root
-in dark mode, but not the kit block yet: draw it in `--mb-` tokens to the same
-rules. Draw focus and hover only on their state, never at rest, and a tooltip on
-`var(--mb-tooltip-ground)` with `var(--mb-tooltip-ink)`, which the look's
-`components.tooltip.style` sets.
+A custom block (`blocks/*.js`) gets the tokens and the kit block: its own
+HTML uses the kit's classes, such as `mb-kpi-row` or `mb-table`, and draws
+what the kit lacks in `--mb-` tokens to the same rules. Draw focus and hover only on
+their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
+`var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
 
 Never draw glass in a report or a custom block: `material: glass` frosts only
 the app's floating layer, and its `--mb-material-*` tokens reach no report or

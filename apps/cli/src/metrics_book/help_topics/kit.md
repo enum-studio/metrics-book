@@ -7,9 +7,9 @@ sit in two blocks `mb fmt` writes into each report: the palette block
 (colours) and the look block (the rest). After them `mb fmt` writes the kit
 block, the core's `kit.css`: the components, drawn only in those tokens.
 Change the brand to change a value, never a block (`mb help brand`).
-Custom blocks (`blocks/*.js`) get the same tokens, but not the components
-yet: the host writes the tokens into the block's frame, with `.dark` on its
-root in dark mode. A face from the project's own font files is drawn in the
+Custom blocks (`blocks/*.js`) get the same tokens and the kit block: the
+host writes both into the block's frame, with `.dark` on its root in dark
+mode, so a block's own HTML may use the kit's classes. A face from the project's own font files is drawn in the
 `font` pin there too.
 
 ```bash
@@ -20,6 +20,7 @@ mb fmt                     # writes the palette, font, look and kit blocks
 mb kit check --json        # every literal and misused colour, with the token to use
 mb check                   # runs the same checks; a stale look or kit block is a warning
 mb brand preview --png .metrics_book/state/brand --json
+mb kit preview <page or report> --json   # the render: shots and measurements
 ```
 
 Read the PNGs before you call a look done.
@@ -33,6 +34,61 @@ doubled or stale kit block is a warning (`kit.block.missing`,
 a check. Only the core's exact block counts as one: anything else between
 kit markers is the report's own CSS and is checked as such. The template
 lock leaves all three blocks out.
+
+## Prove it in three layers
+
+Say which layers you ran when you report the work.
+
+1. **Files**: `mb kit check` and `mb check`, no Docker. Literals and
+   misused colours, as warnings (below).
+2. **The render**: `mb kit preview <page or report> --json`, on the local
+   dev stack. It starts nothing: without a running stack it refuses
+   `kit.preview.no_stack`; run `mb dev up --json` first. It runs the build
+   chain as `mb dev run chain --wait` does, then shoots the page or report
+   at 1920x1080, 1280x800, 768x1024 and 375x812 in each mode `brand.modes`
+   offers, as the stored previews do (`--size` picks fewer). It writes the
+   PNGs and `measurements.json` under
+   `.metrics_book/state/kit-preview/<kind>-<target>/`, and lists each PNG
+   with its size and mode. Each finding names the size, mode and CSS
+   selector in `field`, and its `owner`:
+
+   - `project`: what the project's files draw. A report, a custom block's
+     frame, the text a page's YAML fills into a page block, and a prose
+     block's links. These
+     refuse (exit 1); fix each with its suggestion.
+   - `core`: the app shell's own controls, links, tables and charts, such
+     as a table's sort buttons or CSV link, a segmented control or a trend
+     chart. They come
+     with `severity: info`, leave the exit code alone, and are the core's to
+     fix: report them, do not work around them.
+
+   A run still going when the wait ends refuses `kit.preview.pending`; its
+   suggestion waits for that same run with `--request <id>`. `--timeout`
+   defaults to the job's 900 s, its 60 s wait for the api and a minute.
+
+   | Code | Refuses | Suggestion |
+   |---|---|---|
+   | `kit.render.contrast` | text under 4.5:1 on what is behind it, 3:1 for large text (24 px, or 18.67 px at 700); a disabled control is skipped; the colours are named by role, never by hex | the text role that passes on that ground |
+   | `kit.render.min_size` | visible text under 11 px, paragraph text under 12 px | `var(--mb-type-meta)` |
+   | `kit.render.zoom` | overflow or cut text at 1280 with every px `--mb-type-*` and `--mb-leading-*` token doubled | the fixed `height`, `width` or `white-space: nowrap` that kept it from wrapping |
+   | `kit.render.chart_label` | a chart (`data-mb-chart`, or an SVG or canvas of at least 120 by 80 outside a button and not `aria-hidden`) with no accessible name, or no visible summary or table; an SVG or canvas inside a `data-mb-chart` or `role="img"` element is that element's chart | `data-mb-chart` or `role="img"` with an `aria-label` on the element that holds the chart, and the one-line summary under its title |
+   | `kit.render.overflow` | a page or frame wider than its window | the block that caused it |
+   | `kit.render.clipped` | text cut off without an ellipsis | the component's truncation, or a wider block |
+   | `kit.render.tap` | a control under 44 px at 375 | the kit component for it |
+   | `kit.render.series` | a chart with more than eight line colours, or a `data-mb-series` over eight | the top seven and "Other", or `data-mb-series` |
+   | `kit.render.error` | a console error or a refused request, redacted, or a frame the script could not measure | read the redacted line and the PNG, then fix the failing query or block; a frame not measured never passes: run it again |
+
+   A chart's summary is a visible `figcaption`, an element with
+   `data-mb-summary` in its figure or card, or visible text its
+   `aria-describedby` names; an SVG `<desc>` does not count. A visible table
+   of its values counts too. A link to a CSV does not. Series are the
+   distinct colours of its lines; fills are never counted, so bars coloured
+   one by one and a heatmap are not series. A chart that declares
+   `data-mb-series` on its `data-mb-chart` element is not counted: the
+   number it declares is checked instead.
+3. **Eyes**: read every PNG yourself and show them to the person. Look for
+   one primary action, the KPI row first, nothing scrolling sideways,
+   numbers aligned in their column, and dark as readable as light.
 
 ## The tokens
 
@@ -160,6 +216,9 @@ now; the next major version makes them refusals. Fix them anyway.
 | `kit.literal.motion` | a duration that is not a motion token, or an easing written out, outside a scroll-driven animation | `var(--mb-duration-short)` and `var(--mb-ease)` |
 | `kit.role.property` | a colour outside its row above, such as `color: var(--mb-cat-3)` | the role for that property, such as `var(--mb-ink)`, or where the role belongs, such as `use cat-1 in fill or stroke` |
 | `kit.file.encoding` | a report or block that is not UTF-8, so nothing in it was checked | save the file as UTF-8 |
+| `kit.compose.kpi_row` | more than eight KPI tiles in one row of a dashboard page (`pages/**/*.yml`): the adjacent full-width `kpi_tiles` blocks of one section with no `draw` share a row, as the app merges them. Alerts and records blocks are left out, as the app hides them from others. Names the block that brings the ninth; `value` is the row's tile count | move the blocks from the ninth tile on into a new section (a title is optional), since a row ends at a section boundary |
+| `kit.compose.glow` | more than one `mb-glow` in a report, a custom block, or a page (the glows of each block it draws, counted each time it is drawn; the class in markup or in a script string, never a selector or `classList.contains`; a regex literal or a `${}` in a template string is not read); `value` is the count | keep the first glow |
+| `kit.compose.primary` | more than one `mb-button primary` (both classes, any order) in one report or one block; `value` is the count | keep the first, drop `primary` from the rest |
 
 These pass: `0`, `auto`, `none`, `inherit`, `initial`, `unset`, a
 percentage, a token, and a negative token such as

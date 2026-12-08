@@ -253,6 +253,12 @@ def command(
     or special file before any manifest is read. Move the blocking input aside
     and create a regular project file at the affected path.
 
+    Each dbt model folder the change touches needs a README.md that describes
+    it: model_folder.no_readme warns when one is missing, and
+    model_folder.readme_unusable when it is a link, not UTF-8, over 32 KiB or
+    in a folder whose name the catalog cannot show.
+    Both are warnings and never fail the check.
+
     A sync's unmask (syncs.yml) names only declared policy tags that one of
     its columns carries; a column whose tag is deny or unfit for it needs that
     tag under unmask. Refusals: sync.unmask_undeclared, sync.unmask_unused and
@@ -309,6 +315,8 @@ def command(
     A check that starts containers, such as an e2e group, carries
     container_cpus: the CPU limits of the services its compose files keep up,
     plus worker_container_cpus for each worker when each worker starts its own.
+    An e2e group counts the lower of that and 3 CPUs, the busiest stack's
+    measured average doubled (STACK_BUSY_CPUS in stack/e2e/e2e_selection.py).
     Running checks' container_cpus stay within container_budget, twice the
     CPUs, or MB_CHECK_CONTAINER_CPUS; a check that does not fit waits while
     checks without containers keep starting. Such a suite gets no more workers

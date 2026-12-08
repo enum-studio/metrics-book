@@ -3,12 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act } from "react";
 import { treeQuery } from "../api/catalog";
 import { close, openAt } from "../pages/test-open";
-import {
-  definitionQuery,
-  reportQuery,
-  reportsQuery,
-  type Report,
-} from "../reports/data";
+import { definitionQuery, reportQuery, type Report } from "../reports/data";
 import { datasetQuery, type Dataset } from "./dataset/queries";
 
 afterEach(() => {
@@ -51,19 +46,6 @@ it("lists the datasets with their model and metric counts, each linking to its p
   expect(covers?.getAttribute("title")).toContain("the day it was placed.");
   expect(row?.querySelector("a")?.getAttribute("href")).toBe(
     "/catalog/datasets/shop",
-  );
-});
-
-it("lists the reports, each linking to its definition page", async () => {
-  await openAt("/catalog/reports", (client) => {
-    client.setQueryData(reportsQuery.queryKey, [
-      report("products/margin.html", "Margin"),
-    ]);
-  });
-  const link = document.querySelector("main [data-report] a");
-  expect(link?.textContent).toBe("Margin");
-  expect(link?.getAttribute("href")).toBe(
-    "/catalog/reports/products/margin.html",
   );
 });
 
@@ -149,7 +131,6 @@ it("groups the sidebar's resources, folds them away and marks the current one", 
 it.each([
   ["/catalog/lineage/dbt_model:orders", "/catalog/models"],
   ["/catalog/lineage/raw_table:raw.orders", "/catalog/data-sources"],
-  ["/reports/products/margin", "/catalog/reports"],
 ])("marks the resource that holds %s", async (path, list) => {
   // The reports host folds the rail to icons, so the link is read by address.
   await openAt(path);

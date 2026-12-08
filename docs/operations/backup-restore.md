@@ -445,6 +445,23 @@ DO $$ BEGIN
     RESET ROLE;
   END IF;
 END $$;
+DO $$ BEGIN
+  -- The password sign-in migration creates the link and credential tables and their access_owner functions together.
+  IF pg_catalog.to_regclass('public.password_credential') IS NOT NULL THEN
+    -- Like migration 0036's tables: pg_dump locks them, never reads a hash or link digest.
+    REVOKE SELECT ON public.password_link, public.password_credential FROM backup_reader;
+    GRANT MAINTAIN ON public.password_link, public.password_credential TO backup_reader;
+    SET LOCAL ROLE access_owner;
+    REVOKE ALL ON FUNCTION public.password_link_issue(text,text,text,text,uuid,text,bytea),
+      public.password_link_issue_local(text,text,bytea), public.password_link_email(bytea),
+      public.password_link_redeem(bytea,text,text,uuid), public.password_hash_of(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.password_link_issue(text,text,text,text,uuid,text,bytea),
+      public.password_link_email(bytea), public.password_link_redeem(bytea,text,text,uuid),
+      public.password_hash_of(text) TO api_rw;
+    GRANT EXECUTE ON FUNCTION public.password_link_issue_local(text,text,bytea) TO migrator;
+    RESET ROLE;
+  END IF;
+END $$;
 SET ROLE sync_owner;
 REVOKE ALL ON FUNCTION public.sync_verify(boolean,text,text,text,text,text,integer),
   public.sync_admit(text,uuid,uuid,text,integer,text,integer,integer,integer,integer,uuid),
@@ -713,7 +730,17 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
    for sign-in. Reassess user access against the current project rules. Everyone
    signs in again; token-free `account` subjects still find the original user.
 
-   Sign in as an administrator on that isolated URL. List connections with
+   Sign in as an administrator on that isolated URL. A deployment that signs
+   in with passwords has none after a restore: `password_credential` and
+   `password_link` are never in an archive. There, the operator runs
+   `mb access recover-admin --email ADDRESS --provider password --reason TEXT
+   --json` locally through the recovery migrator environment, with
+   `PUBLIC_BASE_URL` set to the isolated URL, and opens the printed
+   `set_password_link` (or `set_password_path` on that URL) to set the admin's
+   password and sign in. Once signed in, the admin issues
+   `mb access password-link ADDRESS --url "$RECOVERY_URL" --json` for every
+   other password person and hands each link over: every password person needs
+   a new link after a restore. List connections with
    `mb connections list --url "$RECOVERY_URL" --json`, then revoke each old
    connection/consent using `mb connections revoke "$CONNECTION_ID" --url
 "$RECOVERY_URL" --json`. For every declared service account, revoke each old
@@ -736,8 +763,8 @@ An isolated `restore_sandbox` uses `restore_owner` and additionally passes
 
 The dump excludes `query_execution`, all three `query_result*` tables,
 `report_preview`, `session`, `verification`, `oauth_access_token`,
-`oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation` and
-`sync_caller` data.
+`oauth_refresh_token`, `device_code`, `jwks`, `access_impersonation`,
+`sync_caller`, `password_credential` and `password_link` data.
 `access_assignment` and `access_state` data remain for operator review.
 The sandbox skips archived access function bodies and triggers. It installs
 the five access CHECK helpers from trusted core literals before table restore.
