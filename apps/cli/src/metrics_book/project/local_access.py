@@ -166,6 +166,15 @@ def local_claim(
             ).fetchall()
     except psycopg.Error as error:
         constraint = error.diag.constraint_name
+        if constraint == "password_link_other_provider":
+            raise refuse(
+                codes.ACCESS_PASSWORD_OTHER_PROVIDER,
+                "The address already signs in with another provider.",
+                field="email",
+                suggestion=(
+                    "Use the provider this address signs in with, or another address."
+                ),
+            ) from None
         raise refuse(
             codes.ACCESS_LAST_ADMIN
             if constraint == "access_last_admin_check"
