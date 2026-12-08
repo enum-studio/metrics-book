@@ -386,6 +386,29 @@ def test_a_list_item_cell_or_paragraph_that_is_only_links_is_measured(
         f"<p>{link} {link.replace('Net sales', 'Orders')}</p>",
         # A sentence in a nested list is not the outer item's own text.
         f"<ul><li>{link}<ul><li>Orders are not final yet.</li></ul></li></ul>",
+        # Words a reader does not see are not a sentence.
+        f'<ul><li>{link}<span style="position:absolute;width:1px;height:1px;'
+        f'overflow:hidden;clip:rect(0 0 0 0)">current page</span></li></ul>',
+        f'<ul><li>{link}<svg width="40" height="20"><text y="15">Net</text>'
+        "</svg></li></ul>",
+        # A nav is never a sentence, whatever words sit beside its links.
+        f"<nav><ul><li>Menu {link} {link}</li></ul></nav>",
+    ):
+        assert "kit.render.tap" in codes_of(measured(browser, holder, 375, 812)), holder
+
+
+def test_a_button_or_a_link_acting_as_one_is_measured_inside_a_sentence(
+    browser: Browser,
+) -> None:
+    """The inline exception is for links: a control in a sentence is still a
+    target, and so is a link that says it is a button."""
+    small = "font-size:12px;padding:0;border:0"
+    for holder in (
+        f'<p>Press <button style="{small}">go</button> to start.</p>',
+        f'<table><tr><td>See <a href="#d" role="button" style="{small}">more</a>'
+        " for the total.</td></tr></table>",
+        f'<ul><li>Pick <span role="button" tabindex="0" style="{small}">one</span>'
+        " of them.</li></ul>",
     ):
         assert "kit.render.tap" in codes_of(measured(browser, holder, 375, 812)), holder
 
