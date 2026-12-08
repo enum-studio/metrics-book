@@ -61,7 +61,13 @@ function AlertItem({
         to="/catalog/metrics/$dataset/$metric"
         params={{ dataset: metric.dataset, metric: metric.metric }}
         title={metric.metric}
-        className="underline"
+        // The card's title stands alone, so a phone gives it a 44 px row; a
+        // compact line's link sits in its sentence.
+        className={
+          compact
+            ? "underline"
+            : "underline pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
+        }
       >
         {readable(metric.metric)}
       </Link>

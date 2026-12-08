@@ -40,6 +40,10 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
           onChange: event => setTeam(event.currentTarget.value),
         }, options)
       ),
+      h("div", { className: "w-40" },
+        h(Select, { className: "w-full", "aria-label": "Sort rows", defaultValue: "long" },
+          h("option", { value: "long" }, "Average order value excl VAT"))
+      ),
       h("button", { type: "submit", className: "mt-40" }, "Apply"),
       h("output")
     );
@@ -62,6 +66,59 @@ async function expectActiveOption(option: Locator) {
   });
   expect(paint.actual).toEqual(paint.expected);
 }
+
+it("ends a long chosen label in an ellipsis 8 px before the chevron", async () => {
+  const vite = await startTestVite({
+    name: "select-picker-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url !== path) {
+          next();
+          return;
+        }
+        response.setHeader("content-type", "text/html");
+        void server.transformIndexHtml(path, html).then((html) => {
+          response.end(html);
+        }, next);
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 680 },
+    });
+    await page.goto(`${vite.origin}${path}`);
+    const select = page.getByRole("combobox", { name: "Sort rows" });
+    await select.waitFor();
+    const drawn = await select.evaluate((node) => {
+      const value = node.querySelector("selectedcontent");
+      const box = node.querySelector(".select-value");
+      const chevron = node.parentElement?.querySelector(".select-chevron");
+      if (!value || !(box instanceof HTMLElement) || !chevron) return null;
+      const text = document.createRange();
+      text.selectNodeContents(value);
+      return {
+        shown: value.textContent,
+        cut: box.scrollWidth > box.clientWidth,
+        ellipsis: getComputedStyle(box).textOverflow,
+        gap:
+          chevron.getBoundingClientRect().left -
+          box.getBoundingClientRect().right,
+      };
+    });
+    expect(drawn).toMatchObject({
+      shown: "Average order value excl VAT",
+      cut: true,
+      ellipsis: "ellipsis",
+    });
+    expect(drawn?.gap).toBeGreaterThanOrEqual(8);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 30000);
 
 it("keeps the styled select usable outside an overflowed rail and in a form", async () => {
   const vite = await startTestVite({
@@ -136,7 +193,7 @@ it("keeps the styled select usable outside an overflowed rail and in a form", as
         };
       }),
     ).toEqual({ trailing: "1", visible: true });
-    const clippedParent = page.locator("form > div");
+    const clippedParent = page.locator("form > div.overflow-hidden");
     const optionBounds = await marketing.boundingBox();
     const parentBounds = await clippedParent.boundingBox();
     expect(optionBounds?.y ?? 0).toBeGreaterThan(parentBounds?.height ?? 0);

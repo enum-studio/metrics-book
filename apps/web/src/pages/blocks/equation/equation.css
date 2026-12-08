@@ -1,0 +1,26 @@
+/* Where the equation's cards stack, below 768, each card is its metric
+   link's tap target: the link's ::after covers the card (a tappable card),
+   the label hugs its text, and keyboard focus rings the card. Side by side
+   the cards keep the link alone. */
+@media (max-width: 767px) {
+  [data-equation-card] > .equation-link::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+  }
+
+  [data-equation-card] > .equation-link:focus-visible {
+    outline: none;
+  }
+
+  [data-equation-card]:has(> .equation-link:focus-visible) {
+    outline: var(--mb-focus-width) solid var(--mb-accent);
+    outline-offset: var(--mb-focus-offset);
+  }
+
+  /* Another control in the card stays on top of the stretched link. */
+  [data-equation-card] :is(a, button):not(.equation-link) {
+    position: relative;
+  }
+}

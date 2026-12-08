@@ -360,8 +360,10 @@
     @apply w-full cursor-pointer appearance-none truncate disabled:cursor-default;
   }
 
+  /* The text stops the chevron's width and an 8 px gap before the
+     chevron, which sits 8 px in from the end. */
   .select-input:not(.select-input-icon) {
-    padding-inline-end: var(--space-7);
+    padding-inline-end: calc(var(--space-2) * 2 + 14px);
   }
 
   .select-chevron {
@@ -394,6 +396,16 @@
 
     .select-input::picker-icon {
       display: none;
+    }
+
+    .select-input > .select-value {
+      all: unset;
+      display: block;
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     /* An icon trigger stays fully transparent: its picker sits in the top
@@ -573,6 +585,13 @@
     display: none;
   }
 
+  /* A heading's controls, such as a sort button, work only on the table:
+     cards name the column by its label alone, so the hidden header holds no
+     control to tab onto, and a card list sorts by its own select. */
+  .data-table .data-heading-text {
+    display: none;
+  }
+
   /* The card rules draw over the kit's table: its frame and rule lines on
      a wide screen, its divided list below 1024. */
   @variant cards {
@@ -588,6 +607,14 @@
 
     .data-table .table > thead {
       @apply sr-only;
+    }
+
+    .data-table thead .data-heading {
+      display: none;
+    }
+
+    .data-table thead .data-heading-text {
+      display: inline;
     }
 
     .data-table .table tbody > tr {
@@ -1329,4 +1356,89 @@
 :root[data-section-number-colour="previous"]
   :is(.section-title, .mb-section-title)::before {
   color: var(--mb-previous);
+}
+
+/* A row of chips or tabs too wide for a phone scrolls sideways in a strip
+   of its own, so the page never does: the strip reaches the screen's
+   edges, the sheet's padding moves inside it so the first item lines up
+   with the title, and a short fade marks each side that has more, as
+   Material's scrollable tabs do. The fade follows the scroll; a strip with
+   nothing hidden has no scroll timeline, so it draws no fade. */
+@property --edge-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --edge-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes edge-fade {
+  0% {
+    --edge-start: 0px;
+    --edge-end: var(--space-6);
+  }
+
+  10% {
+    --edge-start: var(--space-6);
+  }
+
+  90% {
+    --edge-end: var(--space-6);
+  }
+
+  100% {
+    --edge-start: var(--space-6);
+    --edge-end: 0px;
+  }
+}
+
+@media (width < 640px) {
+  .edge-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline: calc(var(--sheet-pad-x, 0px) * -1);
+    padding-inline: var(--sheet-pad-x, 0px);
+    /* Room for a focus ring, which the scroll box would clip. */
+    padding-block: var(--space-1);
+    margin-block: calc(var(--space-1) * -1);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--sheet-pad-x, 0px);
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge-start),
+      #000 calc(100% - var(--edge-end)),
+      transparent
+    );
+    animation: edge-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+
+  .edge-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .edge-strip > * {
+    flex: none;
+  }
+
+  /* What scrolled or wrapped on its own now rides the strip's scroll. */
+  .edge-strip > :is(.mb-segmented, fieldset, .views-bar),
+  .edge-strip .views {
+    flex-wrap: nowrap;
+    max-width: none;
+    overflow: visible;
+  }
+
+  .edge-strip > .views-bar {
+    margin-block-end: 0;
+  }
 }

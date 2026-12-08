@@ -30,7 +30,10 @@
   margin-block-start: var(--space-1);
 }
 
-[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters {
+[data-dashboard-heading]
+  ~ .page-controls
+  > [data-filter-sentinel]
+  + .page-filters {
   border-block-end: 0;
   margin-block-end: var(--density-gap);
   padding-block: 0 var(--space-2);
@@ -243,8 +246,35 @@
   box-shadow: var(--shadow);
 }
 
-[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters[data-stuck] {
+[data-dashboard-heading]
+  ~ .page-controls
+  > [data-filter-sentinel]
+  + .page-filters[data-stuck] {
   border-block-end: 1px solid var(--mb-border);
+}
+
+/* The saved views and the filter bar sit in one sideways strip on a
+   phone (.edge-strip); wider, the wrapper steps aside so the bar sticks to
+   the page, not to it. */
+@media (min-width: 640px) {
+  .page-controls {
+    display: contents;
+  }
+}
+
+@media (max-width: 639px) {
+  .page-controls {
+    margin-block-end: calc(var(--density-gap) - var(--space-1));
+  }
+
+  .page-controls > .page-filters,
+  [data-dashboard-heading]
+    ~ .page-controls
+    > [data-filter-sentinel]
+    + .page-filters {
+    margin-block: 0;
+    padding-block: 0;
+  }
 }
 
 /* One pixel the bar's observer watches; once it scrolls under the bar, the bar is stuck. */

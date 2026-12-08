@@ -97,9 +97,17 @@ export function DataTable({
                     }
                     className={classOf(column)}
                   >
-                    {typeof column === "object" && column.heading !== undefined
-                      ? column.heading
-                      : labelOf(column)}
+                    {typeof column === "object" &&
+                    column.heading !== undefined ? (
+                      <>
+                        <span className="data-heading">{column.heading}</span>
+                        <span className="data-heading-text">
+                          {column.label}
+                        </span>
+                      </>
+                    ) : (
+                      labelOf(column)
+                    )}
                   </th>
                 ))}
               </tr>

@@ -570,6 +570,12 @@ describe("four KPI tiles in the app", () => {
   }, 60_000);
 });
 
+// A sortable column's heading: a button on the table, its label alone in a card.
+const sortableTable = dataTable.replace(
+  '<th role="columnheader" scope="col" class="mb-table-num">Net sales</th>',
+  '<th role="columnheader" scope="col" class="mb-table-num"><span class="data-heading"><button>Net sales</button></span><span class="data-heading-text">Net sales</span></th>',
+);
+
 describe("a DataTable in the app", () => {
   // The kit draws the table where it has room; below 1024, and in a column
   // narrower than 56rem, the app's card per row draws over the kit's
@@ -586,7 +592,7 @@ describe("a DataTable in the app", () => {
     for (const [viewport, width, cards] of cases) {
       const tab = await open(
         "app",
-        `<div style="width:${String(width)}px">${dataTable}</div>`,
+        `<div style="width:${String(width)}px">${sortableTable}</div>`,
         viewport,
       );
       try {
@@ -602,6 +608,13 @@ describe("a DataTable in the app", () => {
             frame: getComputedStyle(frame).borderTopWidth,
             head: document.querySelector("thead")?.getBoundingClientRect()
               .height,
+            // In card mode no control hides in the header to tab onto.
+            sort: getComputedStyle(
+              document.querySelector(".data-heading") ?? document.body,
+            ).display,
+            label: getComputedStyle(
+              document.querySelector(".data-heading-text") ?? document.body,
+            ).display,
           };
         });
         const what = `${String(width)} at ${String(viewport)}`;
@@ -609,12 +622,17 @@ describe("a DataTable in the app", () => {
           expect(measured.rows, what).toEqual(rows.map(() => "grid 1px round"));
           expect(measured.frame, what).toBe("0px");
           expect(measured.head, what).toBeLessThanOrEqual(1);
+          expect([measured.sort, measured.label], what).toEqual([
+            "none",
+            "inline",
+          ]);
         } else {
           expect(measured.rows, what).toEqual(
             rows.map(() => "table-row 0px square"),
           );
           expect(measured.frame, what).toBe("1px");
           expect(measured.head, what).toBeGreaterThan(20);
+          expect(measured.label, what).toBe("none");
         }
       } finally {
         await tab.close();
