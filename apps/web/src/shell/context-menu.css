@@ -65,7 +65,7 @@
   outline: var(--mb-focus-width) solid var(--mb-accent);
   outline-offset: calc(var(--mb-focus-width) * -1);
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .context-menu [role="menuitem"] {
     min-block-size: var(--tap);
   }

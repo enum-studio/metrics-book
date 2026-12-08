@@ -234,14 +234,22 @@ function draw() {
       ),
     );
   }
-  const step = Math.max(
-    1,
-    Math.ceil((current.length - 1) / (width < 480 ? 2 : 5)),
-  );
+  // Thin the dates by the room each label needs, so no two ever touch at any
+  // width: a label's width at 11 px with a gap, measured on the drawn
+  // spacing (a longer comparison period squeezes the current one), and the
+  // last date, drawn from its right end, keeps a label and a half clear.
+  const dates = current.map((point) => shortDate.format(point.date));
+  const slot = Math.max(...dates.map((date) => date.length)) * 6.5 + 12;
+  const end = x(current.at(-1).offset);
+  const spacing =
+    current.length > 1
+      ? (end - x(current[0].offset)) / (current.length - 1)
+      : 0;
+  const step = spacing > 0 ? Math.max(1, Math.ceil(slot / spacing)) : 1;
   current.forEach((point, index) => {
     if (
       index !== current.length - 1 &&
-      (index % step !== 0 || current.length - 1 - index < step / 2)
+      (index % step !== 0 || end - x(point.offset) < slot * 1.5)
     )
       return;
     labels.append(

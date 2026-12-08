@@ -72,7 +72,7 @@
 }
 
 /* On touch the section's name is a 44px target to fold it. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .report-section-toggle {
     min-block-size: var(--tap);
   }
@@ -193,6 +193,17 @@
 .dashboard-section [data-block="prose"] {
   line-height: 1.5;
   color: var(--mb-ink-secondary);
+}
+
+/* A list item that is only a link is a 44 px row to tap on a phone, on a
+   dashboard and in a guide alike. */
+@media (pointer: coarse), (width < 640px) {
+  [data-block="prose"] li > a:only-child,
+  [data-block="prose"] li > p:only-child > a:only-child {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--tap);
+  }
 }
 
 @media (min-width: 1024px) {

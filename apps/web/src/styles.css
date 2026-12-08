@@ -18,6 +18,13 @@
  */
 @source not inline("table");
 @custom-variant dark (&:where(.dark, .dark *));
+/* A phone takes the 44 px touch target too, as kit.render.tap measures at
+   375 whatever the pointer. */
+@custom-variant pointer-coarse {
+  @media (pointer: coarse), (width < 640px) {
+    @slot;
+  }
+}
 
 /* Type, space, radius and shadows come from the tokens; every colour comes from
    the project's palette, which the api serves as /brand/palette.css (index.html).
@@ -260,7 +267,7 @@
   }
 
   /* On touch each link in a list is a full 44 px row to tap. */
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (width < 640px) {
     .row-link {
       display: inline-flex;
       align-items: center;
@@ -440,7 +447,7 @@
       color: currentColor;
     }
 
-    @media (pointer: coarse) {
+    @media (pointer: coarse), (width < 640px) {
       .select-input option {
         min-block-size: var(--tap);
       }
@@ -850,6 +857,13 @@
     block-size: calc(var(--space-8) + 2px);
     border-color: color-mix(in srgb, var(--mb-input) 26%, var(--mb-border));
     border-radius: var(--radius-chip);
+  }
+
+  /* A phone's chip is 44 px tall with 16 px each side, as a button is. */
+  @media (pointer: coarse), (width < 640px) {
+    .chip:not(.dim-chip) {
+      padding-inline: var(--space-4);
+    }
   }
 
   .chip:hover {

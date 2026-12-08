@@ -171,6 +171,7 @@ export const hasReads = (report: UsageReport) =>
 export function UsageReportView({ report }: { report: UsageReport }) {
   const { numbers } = report;
   const last = report.doors_weekly.at(-1);
+  const agentsSummary = `Agents read ${number(report.doors_weekly[0]?.mcp ?? 0)} in the first week and ${number(last?.mcp ?? 0)} in the last.`;
   const tools = report.agent_tools.tools;
   const busiest = Math.max(1, ...tools.map((tool) => tool.calls));
   const [filterName = "via", filterValue = "mcp"] =
@@ -229,13 +230,17 @@ export function UsageReportView({ report }: { report: UsageReport }) {
         </div>
       </dl>
       <Card title="Reads by door" aside="Weekly, last 13 weeks">
+        {/* The chart's one visible line under its title, as the kit asks. */}
+        <p data-mb-summary className="mb-1 text-meta text-ink-secondary">
+          {agentsSummary}
+        </p>
         <StackedBars
           categories={report.doors_weekly.map((row) => week(row.week_start))}
           stacks={DOORS.map(({ key, label }) => ({
             name: label,
             values: report.doors_weekly.map((row) => row[key]),
           }))}
-          label={`Reads per week by door, last ${String(report.doors_weekly.length)} weeks. Agents read ${number(report.doors_weekly[0]?.mcp ?? 0)} in the first week and ${number(last?.mcp ?? 0)} in the last.`}
+          label={`Reads per week by door, last ${String(report.doors_weekly.length)} weeks. ${agentsSummary}`}
         />
         <ul
           data-legend

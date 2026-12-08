@@ -150,6 +150,9 @@ it("shows the four numbers and every section the api returns", async () => {
   expect(tiles).toContain("Searches that found nothing632 different words");
   expect(tiles).toContain("Open questions5answered in 1.4 days, median");
   expect(document.querySelector("[data-stacked-bars]")).not.toBeNull();
+  expect(document.querySelector("[data-mb-summary]")?.textContent).toMatch(
+    /^Agents read .+ in the first week and .+ in the last\.$/u,
+  );
   expect(document.querySelector("[data-legend] li")?.textContent).toContain(
     "In the app 200",
   );

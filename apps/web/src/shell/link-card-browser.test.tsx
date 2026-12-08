@@ -311,6 +311,8 @@ describe("a list whose rows open as a whole", () => {
       try {
         const card = '[data-source="orders"]';
         expect(await tab.locator(card).getByRole("link").count()).toBe(2);
+        // A phone's 44 px rows put the card further down: bring it into view.
+        await tab.locator(card).scrollIntoViewIfNeeded();
         const feeds = await centreOf(tab, `${card} [data-feeds]`);
         expect(await hit(tab, feeds)).toEqual({ tag: "a", text: "Orders" });
         const text = await centreOf(tab, `${card} p.text-ink-secondary`);

@@ -64,6 +64,16 @@
   border-color: var(--mb-border);
 }
 
+/* A phone's tab is a 44 px target with the button's proportion. */
+@media (pointer: coarse), (width < 640px) {
+  .view-tab {
+    justify-content: center;
+    min-inline-size: 4.125rem;
+    block-size: var(--tap);
+    padding-inline: var(--space-4);
+  }
+}
+
 /* The remove control is its own button beside the tab, never on it. Small to
    look at; on touch its target grows to 44px by padding. */
 .view-del {
@@ -90,7 +100,7 @@
 }
 
 /* Touch has no hover, so the remove control stays visible there. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .view-del {
     box-sizing: border-box;
     inline-size: 2.75rem;
@@ -187,7 +197,7 @@
 }
 
 /* On touch the chip is as tall as the filter chips beside it: a 44px target. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .fresh {
     block-size: var(--tap);
   }
@@ -282,7 +292,7 @@
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .view-link {
     min-block-size: 2.75rem;
     min-inline-size: 2.75rem;
