@@ -110,20 +110,24 @@ def font_face(face: Face, indent: str = "") -> list[str]:
 
 
 def block(
-    fonts: str | Sequence[str], indent: str = "    ", own: Sequence[Face] = ()
+    fonts: str | Sequence[str],
+    indent: str = "    ",
+    own: Sequence[Face] = (),
+    font: str | None = None,
 ) -> list[str]:
     """The lines of the font block: a stylesheet for each pinned typeface the look
     names, the flat `font` first, an @font-face for each of the project's own font
-    files, and the one CSS property, `--mb-font`, a report sets its text in, which is
-    that first pinned face. The look block names every face by role."""
+    files, and the one CSS property, `--mb-font`, a report sets its text in. font is
+    its value: the text role's family, own or pinned (brand.tokens.family); left
+    out, the first pinned face's. The look block names every face by role."""
     faces = [fonts] if isinstance(fonts, str) else list(fonts)
     lines = [
         START,
-        *(line for font in faces for line in _link(font)),
+        *(line for pin in faces for line in _link(pin)),
         "<style>",
         *(line for face in own for line in font_face(face, "  ")),
         "  :root {",
-        f"    --mb-font: {text_family(faces[0])};",
+        f"    --mb-font: {font or text_family(faces[0])};",
         "  }",
         "</style>",
         END,
@@ -132,11 +136,14 @@ def block(
 
 
 def stamp(
-    text: str, fonts: str | Sequence[str], own: Sequence[Face] = ()
+    text: str,
+    fonts: str | Sequence[str],
+    own: Sequence[Face] = (),
+    font: str | None = None,
 ) -> str | None:
-    """text with its font block replaced by the one for fonts and own files, or None
-    when the report has no markers: a report takes the block where it marks the
-    place."""
+    """text with its font block replaced by the one for fonts, own files and the
+    text family font, or None when the report has no markers: a report takes the
+    block where it marks the place."""
     lines = text.splitlines()
     starts = [n for n, line in enumerate(lines) if line.strip() == START]
     ends = [n for n, line in enumerate(lines) if line.strip() == END]
@@ -144,5 +151,5 @@ def stamp(
         return None
     opening = lines[starts[0]]
     indent = opening[: len(opening) - len(opening.lstrip())]
-    lines[starts[0] : ends[0] + 1] = block(fonts, indent, own)
+    lines[starts[0] : ends[0] + 1] = block(fonts, indent, own, font)
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")

@@ -206,11 +206,13 @@ def test_a_report_draws_the_projects_own_font_files_from_brand_fonts() -> None:
         ("/brand/fonts/acme-sans-700-italic.woff2", "700", "italic"),
         ("/brand/fonts/acme-sans-regular.woff2", "400", "normal"),
     ]
-    lines = "\n".join(font_block(kit.pinned_faces(settings), "", faces))
+    text = kit.family(kit.text_font(settings))
+    lines = "\n".join(font_block(kit.pinned_faces(settings), "", faces, text))
     assert lines.count("@font-face {") == 2
     assert '  font-family: "Acme Sans";' in lines
     assert '  src: url("/brand/fonts/acme-sans-regular.woff2");' in lines
-    assert '--mb-font: "IBM Plex Sans Variable", system-ui, sans-serif;' in lines
+    # --mb-font is the text role's face, here the project's own, not the `font` pin.
+    assert '--mb-font: "Acme Sans", system-ui, sans-serif;' in lines
 
 
 def test_the_font_block_loads_every_pinned_face_the_look_names() -> None:
@@ -400,9 +402,31 @@ def test_a_font_block_without_the_own_files_is_a_warning_until_mb_fmt(
     )
     assert "the own files of Acme Sans" in warning["what"]
     assert stamp_fonts(["--write", str(report)]) == 0
-    assert 'url("/brand/fonts/acme-sans-regular.woff2")' in report.read_text()
+    written = report.read_text()
+    assert 'url("/brand/fonts/acme-sans-regular.woff2")' in written
+    assert '--mb-font: "Acme Sans", system-ui, sans-serif;' in written
     assert stamp_fonts([str(report)]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_any_changed_font_block_is_a_warning_never_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_project(tmp_path / "acme", stack=STACK)
+    report = root / "semantic/apps/flash.html"
+    report.parent.mkdir(parents=True)
+    current = font_stamp(FONT_REPORT, "inter") or ""
+    report.write_text(current.replace("system-ui, sans-serif", "serif"))
+
+    assert stamp_fonts([str(report)]) == 0
+    [warning] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (warning["code"], warning["severity"], warning["suggestion"]) == (
+        "brand.font_block_faces",
+        "warning",
+        "mb fmt",
+    )
+    assert stamp_fonts(["--write", str(report)]) == 0
+    assert report.read_text() == current
 
 
 PRETTY_REPORT = """\
