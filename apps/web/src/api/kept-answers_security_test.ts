@@ -357,3 +357,23 @@ it("asks every answer again once the version changes, but not the session", asyn
   ).toBe(false);
   stop();
 });
+
+it("asks again an answer that keeps a window of its own, even under the same version", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  client.setQueryData(cacheQuery.queryKey, { version: "v1", fresh_seconds: 0 });
+  await client.query({
+    queryKey: ["shell"],
+    queryFn: () => ({ groups: [] }),
+    staleTime: Infinity,
+  });
+  client.setQueryData(["values", "net_sales"], { rows: [[1, 2]] });
+  leave(client);
+  const reloaded = reloadedAs(ada, "v1", 0);
+  await restoreKept(reloaded);
+  const state = (key: string[]) =>
+    reloaded.getQueryCache().find({ queryKey: key })?.state;
+  expect(state(["shell"])?.data).toEqual({ groups: [] });
+  expect(state(["shell"])?.isInvalidated).toBe(true);
+  expect(state(["values", "net_sales"])?.isInvalidated).toBe(false);
+});

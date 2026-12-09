@@ -1,4 +1,6 @@
-import { expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, expect, it } from "vitest";
+import { roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import { answerVersion } from "./answer-version.js";
 import type { Queryable } from "./freshness.js";
@@ -83,4 +85,33 @@ it("answers unavailable when the database cannot say", async () => {
 it("still answers while a rollback names no run", async () => {
   const version = await answerVersion(database(null, "abc1234"), reader);
   expect(version).toMatch(/^[0-9a-f]{32}$/);
+});
+
+const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
+afterAll(() => migrator.end());
+
+it("changes on real rows: a publish, then a passed catalog sync", async () => {
+  const db = await migrator.connect();
+  try {
+    await db.query("begin");
+    const before = await answerVersion(db, reader);
+    const run = (
+      await db.query<{ id: string }>(
+        "insert into run (job, trigger, git_sha, started_at, status) values ('publish', 'manual', 'abc1234', '2100-01-01', 'passed') returning id",
+      )
+    ).rows[0]?.id;
+    await db.query(
+      "insert into run_step (run_id, name, kind, started_at, wall_ms, status) values ($1, 'publish', 'publish', '2100-01-01T00:10:00Z', 10, 'passed')",
+      [run],
+    );
+    const published = await answerVersion(db, reader);
+    expect(published).not.toBe(before);
+    await db.query(
+      "insert into catalog_sync (git_sha, status, finished_at) values ('def5678', 'passed', '2100-01-01T00:20:00Z')",
+    );
+    expect(await answerVersion(db, reader)).not.toBe(published);
+  } finally {
+    await db.query("rollback");
+    db.release();
+  }
 });

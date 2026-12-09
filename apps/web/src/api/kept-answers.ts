@@ -54,6 +54,11 @@ type Kept = {
   build: string;
   /** The version the answers were read under; null when it was not known. */
   version: string | null;
+  /**
+   * Answers whose query sets a window of its own: put back, they are asked
+   * again, since the project's window is the only one a restore honours.
+   */
+  own_window: string[];
   saved_at: number;
   state: DehydratedState;
 };
@@ -179,6 +184,8 @@ function read(storage: Storage, now: number): Kept | null {
     typeof kept?.owner === "string" &&
     kept.build === BUILD &&
     (typeof kept.version === "string" || kept.version === null) &&
+    Array.isArray(kept.own_window) &&
+    kept.own_window.every((hash) => typeof hash === "string") &&
     typeof kept.saved_at === "number" &&
     now - kept.saved_at <= KEPT_FOR_MS &&
     Array.isArray(kept.state?.queries)
@@ -245,11 +252,14 @@ export async function restoreKept(
   });
   hydrate(client, { mutations: [], queries: restored });
   const unasked = new Set(restored.map((query) => query.queryHash));
-  if (version === null || version !== kept.version)
-    await client.invalidateQueries({
-      predicate: (query) => unasked.has(query.queryHash),
-      refetchType: "none",
-    });
+  const sameVersion = version !== null && version === kept.version;
+  const ownWindow = new Set(kept.own_window);
+  await client.invalidateQueries({
+    predicate: (query) =>
+      unasked.has(query.queryHash) &&
+      (!sameVersion || ownWindow.has(query.queryHash)),
+    refetchType: "none",
+  });
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || !unasked.has(event.query.queryHash)) return;
     if (event.action.type === "success") unasked.delete(event.query.queryHash);
@@ -280,11 +290,15 @@ function write(client: QueryClient, storage: Storage, now: number) {
     return;
   }
   const stored = new Map<string, unknown>();
+  const window: unknown = client.getDefaultOptions().queries?.staleTime;
+  const ownWindow: string[] = [];
   const queries = dehydrate(client, {
     shouldDehydrateQuery: (query) => {
       const form = storedForm(query);
       if (form === undefined) return false;
       stored.set(query.queryHash, form);
+      if (Reflect.get(query.options, "staleTime") !== window)
+        ownWindow.push(query.queryHash);
       return true;
     },
     shouldDehydrateMutation: () => false,
@@ -301,6 +315,7 @@ function write(client: QueryClient, storage: Storage, now: number) {
       owner: ownerOf(me),
       build: BUILD,
       version,
+      own_window: ownWindow,
       saved_at: now,
       state: { mutations: [], queries },
     };

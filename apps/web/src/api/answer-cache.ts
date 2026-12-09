@@ -4,6 +4,7 @@ import {
   type Query,
   type QueryClient,
 } from "@tanstack/react-query";
+import { meQuery } from "./account";
 import { api, read } from "./client";
 
 /**
@@ -69,7 +70,12 @@ export function invalidateAnswers(client: QueryClient) {
  */
 export function watchVersion(client: QueryClient, known?: string | null) {
   let version = known ?? null;
-  const observer = new QueryObserver(client, cacheQuery);
+  // The anonymous demo has no credential to ask with: it keeps the default
+  // window, and its answers are asked again after a reload.
+  const observer = new QueryObserver(client, {
+    ...cacheQuery,
+    enabled: () => client.getQueryData(meQuery.queryKey)?.kind !== "anonymous",
+  });
   const seen = (result: ReturnType<typeof observer.getCurrentResult>) => {
     if (result.data === undefined) return;
     applyFreshWindow(client, result.data.fresh_seconds);

@@ -37,8 +37,10 @@ asked again, inside the window or not. An answer read more than an hour ago
 is never put back. Sign-out, the end of a session and the start or end of a
 view as someone else clear what the tab kept.
 
-Lower the window for numbers people watch move during the day. The inbox,
-usage counts and the Metrics Book keep shorter windows of their own.
+Lower the window for numbers people watch move during the day. Some screens
+keep windows of their own, such as the inbox and the home's tiles; their
+answers are asked again after every reload. The public demo, which has no
+sign-in, keeps the default window and does not check the version.
 
 ## Limit the resources DuckDB uses for profiling
 

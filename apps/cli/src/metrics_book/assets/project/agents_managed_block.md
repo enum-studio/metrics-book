@@ -921,10 +921,11 @@ Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:
 300}` in `shell.yml`, 0 to 3600, default 300. Each answer is kept per page,
 filter values and reader, in that browser tab only. A publish, a catalog
-sync, a deploy or a change to the reader's own access ends the window at
-once: the tab checks `GET /api/v1/cache` every minute and on returning to
-it. Lower it for numbers people watch move; 0 asks every time. `mb check`
-refuses a value outside the range.
+sync, a deploy or a change to the reader's own access ends the window
+within a minute: the tab checks `GET /api/v1/cache` every minute and on
+returning to it. A screen with a window of its own asks again after every
+reload. Lower it for numbers people watch move; 0 asks every time.
+`mb check` refuses a value outside the range.
 `query_together` on a `kpi_tiles` block is kept for compatibility: an
 existing page with it stays valid, and a new page leaves it out. The page read
 (`POST /api/v1/pages/{path}/read`) merges the numbers one query can answer on

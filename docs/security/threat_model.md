@@ -459,8 +459,18 @@ file and grants no read or write operation.
   browser shares the session cookie: when that tab signs in as someone else or starts a view, this tab
   can read the new account's answers into memory before its own `/me` is
   asked again, and keep them under the old account's name. That mix existed
-  in memory before; kept answers carry it across a reload, where the fresh
-  answers then replace it. A badge or
+  in memory before. Kept answers carry it across a reload, and when the
+  first account signs in again within the window before this tab's next
+  version check, the version matches and the mixed answers show as fresh
+  until the window ends. This tab's next check, on focus or within a
+  minute, sees the other account's version and asks every answer again.
+  An answer whose screen sets a window of its own (the shell, home tiles,
+  filter options) is asked again after every reload, so `fresh_seconds`
+  bounds what a reload shows without asking. The version assumes one api
+  process: several would each salt it differently and ask every answer
+  again each minute, which fails safe. The anonymous demo does not check
+  the version; its answers keep the default window in memory and are asked
+  again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
   section it empties. The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
