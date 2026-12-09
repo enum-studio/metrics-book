@@ -96,9 +96,15 @@ A dbt build on DuckDB takes the smaller of 60% of the limit and the limit less 1
 Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
-`LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `LOAD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space a load always leaves on the disk.
-A load past either stops that pipeline with `load.scratch_ceiling` or `load.disk_floor` and fails the run before anything is published. Raise the ceiling for a source whose first load is large, or give the VM more disk.
+`LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
+A load past the ceiling stops that pipeline with `load.scratch_ceiling`. A step past the floor stops with `build.disk_floor`. Either fails the run before anything is published. Raise the ceiling for a source whose first load is large, or give the VM more disk.
 Neither reserves anything: between loads the folder is empty.
+`BUILD_DISK_FLOOR_BYTES` was `LOAD_DISK_FLOOR_BYTES` before DuckLake marts; rename it in the host file when you upgrade.
+
+On the `duckdb` warehouse, marts are DuckLake tables in a folder on the build volume, `LAKE_URI` (default `file:///data/build/lake`). Publish copies each new file of the lake into a sealed generation on the marts volume and links the files an older generation already holds.
+Size the disks for the lake's marts once, plus their sealed copies once, plus the files each of the three kept generations changed. A large project can give the lake a disk of its own by pointing `LAKE_URI` at it, so a load's working files never compete with marts; the runner refuses a location inside or around the marts, config, build artifacts, load scratch or backups folders (`lake.location_refused`). The floor is then checked on both disks.
+`LAKE_CATALOG_MAX_BYTES` (default 1 GiB, between 1 MiB and 16 GiB) is the largest lake catalog publish reads. A value outside those bounds stops the runner with `lake.setting_out_of_range`.
+The lake is not backed up. If it is lost, the next build restores it from the served generation, which holds its catalog and every file it serves.
 
 Raw records rest on that disk while a pipeline loads, as the DuckDB build file and the backups do. The stack encrypts none of them at rest. Use the provider's encrypted disks, or LUKS on a disk you manage. Columns a project must never store are dropped or pseudonymized before the load instead (the pipelines standard, Before the load).
 

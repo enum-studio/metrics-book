@@ -1,9 +1,9 @@
 # DuckLake marts on the duckdb warehouse, 9 December 2026
 
-Status: draft. Martin asked for it on 9 December 2026 ("let's start on the
-ducklake spec then"). The choices D1 to D17 are the spec writer's
-recommendations, which he takes unless he overturns one. Evidence:
-`docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
+Status: approved by Martin on 9 December 2026, and built by tasks A, B and C
+of the Plan below. Martin asked for it the same day ("let's start on the
+ducklake spec then"). D1 to D17 are the spec writer's recommendations, which
+he took. Evidence: `docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
 
 ## The goal
 
