@@ -1,5 +1,15 @@
-import pytest
+import io
+import json
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any
 
+import pytest
+import testkit
+import yaml
+
+from metrics_book_runner import notification_child
 from metrics_book_runner.notify_lane import message
 
 
@@ -193,12 +203,39 @@ def test_an_off_section_links_to_the_declared_template() -> None:
         "https://metrics.example",
         ui=OFF,
     )
+    # A project's own frontend is not Metrics Book, so the line is neutral.
     assert text == (
-        "open Metrics Book to see it\n"
+        f"{NEUTRAL[:-1]}; open the link to see them.\n"
         "https://bi.example.com/m/shop/sales?from=mb\n\n"
-        "open Metrics Book to see it\n"
+        f"{NEUTRAL[:-1]}; open the link to see them.\n"
         f"https://ask.example.com/q/{QUESTION_ID}"
     )
+
+
+def test_a_template_link_is_escaped_for_slack() -> None:
+    declared = ui(
+        ["catalog"], {"metric": "https://bi.example.com/m?d={dataset}&n={name}"}
+    )
+    text, _ = message(
+        [alert("/catalog/metrics/shop/sales", withheld=False)],
+        "https://metrics.example",
+        slack=True,
+        ui=declared,
+    )
+    assert text.endswith("\nhttps://bi.example.com/m?d=shop&amp;n=sales")
+    # A template mb check refuses is never sent, even if a catalog carries it.
+    for refused in (
+        "https://bi.example.com/m/{dataset}/{name} <https://evil.example|Reset>",
+        "https://{dataset}.example.com/{name}",
+        "https://bi.example.com/{dataset:>3}/{name}",
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")],
+            "https://metrics.example",
+            slack=True,
+            ui=ui(["catalog"], {"metric": refused}),
+        )
+        assert text == NEUTRAL, refused
 
 
 def test_no_template_means_no_link_and_a_neutral_line() -> None:
@@ -285,3 +322,56 @@ def test_a_malformed_relative_link_still_refuses_the_batch() -> None:
     for link in ("/catalog/metrics/shop/sa-les", "/admin", "//evil.example/x"):
         with pytest.raises(ValueError, match="notification_link"):
             message([alert(link)], "https://metrics.example", ui=OFF)
+
+
+@pytest.mark.parametrize(
+    ("ui_block", "link"),
+    [
+        (
+            {
+                "sections": {"off": ["catalog"]},
+                "links": {"metric": "https://bi.example.com/m/{dataset}/{name}"},
+            },
+            "https://bi.example.com/m/shop/sales",
+        ),
+        (None, "https://metrics.example/catalog/metrics/shop/sales"),
+    ],
+)
+def test_the_child_reads_the_ui_block_from_the_projects_shell(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ui_block: dict[str, object] | None,
+    link: str,
+) -> None:
+    """notification_child reads shell.yml from the reviewed project root, so
+    a project with catalog off sends its template and one with catalog on our
+    screen. Only the database and the providers are replaced."""
+    root = testkit.project(tmp_path / "project")
+    if ui_block is not None:
+        shell = yaml.safe_load((root / "shell.yml").read_text()) or {}
+        (root / "shell.yml").write_text(yaml.safe_dump({**shell, "ui": ui_block}))
+    sent: list[str] = []
+
+    def deliver(connection: object, **arguments: Any) -> bool:
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales", withheld=False)],
+            arguments["public_base_url"],
+            ui=arguments["ui"],
+        )
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(notification_child, "deliver_next", deliver)
+    monkeypatch.setattr(
+        notification_child.psycopg, "connect", lambda *_, **__: nullcontext(None)
+    )
+    monkeypatch.setenv("SYNC_GRANT_DATABASE_URL", "postgresql://grant@db.invalid/x")
+    request = {"root": str(root), "public_base_url": "https://metrics.example"}
+    monkeypatch.setattr(
+        sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))
+    )
+
+    notification_child.main()
+
+    (text,) = sent
+    assert text.endswith("\n" + link)

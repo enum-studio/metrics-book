@@ -1,0 +1,197 @@
+{
+  "about": "Link templates for shell.yml ui.links, each with the refusal mb check gives it. apps/cli/tests/pages/test_shell_ui.py and apps/api/src/services/ui-core.test.ts both read this file, so the Python and TypeScript definitions of a valid template stay one definition. problem is null for a valid template.",
+  "cases": [
+    {
+      "kind": "metric",
+      "template": "https://portal.example.com/metrics/{dataset}/{name}",
+      "problem": null
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}?d={dataset}",
+      "problem": null
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com:8443/m/{dataset}/{name}",
+      "problem": null
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m?dataset={dataset}&name={name}",
+      "problem": null
+    },
+    {
+      "kind": "page",
+      "template": "https://portal.example.com/p/{path}",
+      "problem": null
+    },
+    {
+      "kind": "report",
+      "template": "https://portal.example.com/r/{path}.html",
+      "problem": null
+    },
+    {
+      "kind": "question",
+      "template": "https://[2001:db8::1]/q/{id}",
+      "problem": null
+    },
+    {
+      "kind": "term",
+      "template": "https://wiki.example.com/t/{name}?from=mb",
+      "problem": null
+    },
+
+    {
+      "kind": "dataset",
+      "template": "http://portal.example.com/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "dataset",
+      "template": "portal.example.com/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "dataset",
+      "template": "HTTPS://portal.example.com/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https:///m/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://{dataset}.example.com/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com:{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://{dataset}@bi.example.com/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com:port/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}#top",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name} <https://evil.example|Reset>",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}\nhttps://evil.example",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}\u0000",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name} ",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}|{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/\"{dataset}\"/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}^",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}`",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m\\{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+
+    {
+      "kind": "metric",
+      "template": "https://portal.example.com/{dataset}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://portal.example.com/{dataset}/{name}/{id}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://portal.example.com/metrics",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset:>3}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset}/{name!r}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset[0]}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset.x}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{}/{dataset}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{{dataset}}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset}}/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/{dataset/{name}",
+      "problem": "link_placeholder"
+    },
+    {
+      "kind": "page",
+      "template": "https://bi.example.com/{ path }",
+      "problem": "link_placeholder"
+    }
+  ]
+}

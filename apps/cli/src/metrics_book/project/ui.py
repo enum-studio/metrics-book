@@ -1,9 +1,14 @@
 """The `ui` block of shell.yml: which sections the web app serves, and where
-links go when our screen for a resource is off."""
+links go when our screen for a resource is off.
 
-from collections.abc import Mapping, Sequence
+A section that is off hides screens only. Shell groups, `{"app": ...}`,
+`book: true` and `home.metrics` stay navigation data a custom frontend reads
+from /api/v1/shell, and the resolver never links into an off section: it
+links to the kind's template, or not at all."""
+
+import re
+from collections.abc import Mapping
 from difflib import get_close_matches
-from string import Formatter
 from typing import Any, Final, NamedTuple
 
 from metrics_book.output import codes
@@ -36,19 +41,26 @@ LINK_KINDS: Final[Mapping[str, tuple[tuple[str, ...], str]]] = {
     "question": (("id",), "questions"),
 }
 
-# The kinds the core links to from alerts, notifications, pins, curation and
-# answers, so a project that turns their section off must say where they go.
-EMITTED_KINDS: Final = ("metric", "question")
-
 
 UI_CODES: Final = (
     codes.SHELL_SECTION_UNKNOWN,
-    codes.SHELL_SECTION_OFF,
     codes.SHELL_SECTIONS_WITHOUT_UI,
     codes.SHELL_LINK_KIND_UNKNOWN,
     codes.SHELL_LINK_PLACEHOLDER,
     codes.SHELL_LINK_NOT_HTTPS,
-    codes.SHELL_LINK_MISSING,
+)
+
+# The one definition of a valid template. apps/api/src/services/ui-core.ts
+# holds the same patterns, and apps/cli/tests/pages/link_templates.json the
+# templates both must judge alike.
+PLACEHOLDER: Final = re.compile(r"\{([^{}]*)\}")
+_BARE: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SPACE_OR_CONTROL: Final = re.compile(
+    r"[\x00-\x20\x7f-\x9f\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
+)
+_NOT_IN_URL: Final = re.compile(r"[<>|\"\\`^#]")
+_AUTHORITY: Final = re.compile(
+    r"(?:[^@/?\[\]]*@)?(?:\[[0-9A-Fa-f:.]+\]|[^@:/?\[\]]+)(?::[0-9]{1,5})?"
 )
 
 
@@ -56,6 +68,12 @@ class UiProblem(NamedTuple):
     where: tuple[str | int, ...]
     code: str
     value: object
+    rule: str
+    suggestion: str
+
+
+class TemplateProblem(NamedTuple):
+    code: str
     rule: str
     suggestion: str
 
@@ -70,23 +88,74 @@ def default_ui(ui: Mapping[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def _placeholders(template: str) -> list[str] | None:
-    try:
-        return [
-            name for _, name, _, _ in Formatter().parse(template) if name is not None
-        ]
-    except ValueError:
-        return None
+def template_problem(kind: str, template: str) -> TemplateProblem | None:
+    """Why a template of a kind cannot work, or None. A valid template is an
+    absolute https URL with a literal host, no placeholder in its scheme,
+    userinfo, host or port, no whitespace or control character, none of
+    `< > | " \\ ` ^ { }` outside a placeholder, no fragment, and exactly the
+    kind's placeholders, each bare."""
+    needed = LINK_KINDS[kind][0]
+    if not template.startswith("https://"):
+        return TemplateProblem(
+            codes.SHELL_LINK_NOT_HTTPS,
+            "A link template is an absolute https URL",
+            "https://" + template.split("://", 1)[-1].lstrip("/"),
+        )
+    names = PLACEHOLDER.findall(template)
+    literal = PLACEHOLDER.sub("", template)
+    if (
+        not all(_BARE.fullmatch(name) for name in names)
+        or "{" in literal
+        or "}" in literal
+        or set(names) != set(needed)
+    ):
+        return TemplateProblem(
+            codes.SHELL_LINK_PLACEHOLDER,
+            f"A {kind} link uses exactly "
+            + ", ".join("{" + n + "}" for n in needed)
+            + ", each bare: no format, conversion or index, and no other brace",
+            "Use " + ", ".join("{" + n + "}" for n in needed),
+        )
+    if _SPACE_OR_CONTROL.search(literal) or _NOT_IN_URL.search(literal):
+        return TemplateProblem(
+            codes.SHELL_LINK_NOT_HTTPS,
+            "A link template is one URL: no whitespace, control character, "
+            'fragment or any of < > | " \\ ` ^',
+            "Percent-encode the character, or drop it and any #fragment",
+        )
+    authority = re.match(r"[^/?]*", template[len("https://") :])
+    if (
+        authority is None
+        or "{" in authority.group()
+        or not _AUTHORITY.fullmatch(authority.group())
+    ):
+        return TemplateProblem(
+            codes.SHELL_LINK_NOT_HTTPS,
+            "A link template names a literal host: no placeholder in its "
+            "userinfo, host or port, and a numeric port",
+            "https://portal.example.com/" + "/".join("{" + n + "}" for n in needed),
+        )
+    return None
+
+
+def template_parts(template: str) -> list[tuple[str, str | None]]:
+    """A valid template as its literal text and the placeholder after each."""
+    parts: list[tuple[str, str | None]] = []
+    at = 0
+    for match in PLACEHOLDER.finditer(template):
+        parts.append((template[at : match.start()], match.group(1)))
+        at = match.end()
+    if at < len(template):
+        parts.append((template[at:], None))
+    return parts
 
 
 def ui_problems(shell: Mapping[str, Any]) -> list[UiProblem]:
-    """Every way the `ui` block, with the groups and home beside it, cannot
-    work. Names the schema already closed are not checked again."""
+    """Every way the `ui` block cannot work. Names the schema already closed
+    are not checked again."""
     ui = default_ui(shell.get("ui"))
-    enabled = ui["enabled"]
-    off = {s for s in SECTIONS if not enabled or s in ui["sections"]["off"]}
     found: list[UiProblem] = []
-    if not enabled and ui["sections"]["off"]:
+    if not ui["enabled"] and ui["sections"]["off"]:
         found.append(
             UiProblem(
                 ("ui", "sections"),
@@ -96,30 +165,6 @@ def ui_problems(shell: Mapping[str, Any]) -> list[UiProblem]:
                 "Drop sections; nothing is served",
             )
         )
-
-    def section_off(where: Sequence[str | int], section: str, what: str) -> None:
-        found.append(
-            UiProblem(
-                tuple(where),
-                codes.SHELL_SECTION_OFF,
-                section,
-                f"{what} needs the {section} section, which is off",
-                f"Remove the entry, or turn {section} back on",
-            )
-        )
-
-    for i, group in enumerate(shell.get("groups", [])):
-        if group.get("book") and "book" in off:
-            section_off(("groups", i, "book"), "book", "The Metrics Book group")
-        for j, entry in enumerate(group.get("pages", [])):
-            where = ("groups", i, "pages", j)
-            if isinstance(entry, dict) and "app" in entry:
-                if entry["app"] in off:
-                    section_off(where, entry["app"], f"The {entry['app']} entry")
-            elif "pages" in off:
-                section_off(where, "pages", "A page in a group")
-    if shell.get("home", {}).get("metrics") and "home" in off:
-        section_off(("home", "metrics"), "home", "The home's key numbers")
 
     for kind, template in ui["links"].items():
         if kind not in LINK_KINDS:
@@ -136,45 +181,15 @@ def ui_problems(shell: Mapping[str, Any]) -> list[UiProblem]:
             continue
         if template is None:
             continue
-        at = ("ui", "links", kind)
-        needed = LINK_KINDS[kind][0]
-        if not template.startswith("https://") or len(template) <= len("https://"):
-            fixed = "https://" + template.split("://", 1)[-1].lstrip("/")
+        problem = template_problem(kind, template)
+        if problem is not None:
             found.append(
                 UiProblem(
-                    at,
-                    codes.SHELL_LINK_NOT_HTTPS,
+                    ("ui", "links", kind),
+                    problem.code,
                     template,
-                    "A link template is an absolute https URL",
-                    fixed,
-                )
-            )
-        used = _placeholders(template)
-        if used is None or set(used) != set(needed):
-            found.append(
-                UiProblem(
-                    at,
-                    codes.SHELL_LINK_PLACEHOLDER,
-                    template,
-                    f"A {kind} link uses exactly "
-                    + ", ".join("{" + n + "}" for n in needed),
-                    "Use " + ", ".join("{" + n + "}" for n in needed),
-                )
-            )
-
-    for kind in EMITTED_KINDS:
-        owner = LINK_KINDS[kind][1]
-        if owner in off and kind not in ui["links"]:
-            found.append(
-                UiProblem(
-                    ("ui", "links"),
-                    codes.SHELL_LINK_MISSING,
-                    kind,
-                    f"Alerts, notifications and answers link to a {kind} while "
-                    f"the {owner} section is off",
-                    f"Add links.{kind}: <https template using "
-                    + ", ".join("{" + n + "}" for n in LINK_KINDS[kind][0])
-                    + f">, or accept no link with links: {{{kind}: null}}",
+                    problem.rule,
+                    problem.suggestion,
                 )
             )
     return found

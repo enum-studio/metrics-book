@@ -6,14 +6,18 @@ import json
 import re
 import time
 from collections.abc import Mapping, Sequence
-from string import Formatter
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 import psycopg
 
 from metrics_book.project.notification_operations import NOTIFICATION_OPERATIONS
-from metrics_book.project.ui import LINK_KINDS, default_ui
+from metrics_book.project.ui import (
+    LINK_KINDS,
+    default_ui,
+    template_parts,
+    template_problem,
+)
 from metrics_book_runner.sync_sender import SyncSender
 
 # The strict pattern of every key the lane links to, by kind and placeholder.
@@ -52,24 +56,12 @@ def _served(ui: Mapping[str, Any], section: str) -> bool:
 
 def _template(ui: Mapping[str, Any], kind: str) -> list[tuple[str, str | None]]:
     """The declared template of a kind as literal and placeholder parts, or
-    none when it is null, absent or not what mb check admits: an absolute
-    https URL using exactly the kind's placeholders and no other braces."""
+    none when it is null, absent or not what mb check admits (one definition,
+    `template_problem` in metrics_book.project.ui)."""
     template = ui["links"].get(kind)
-    if not isinstance(template, str) or not re.match(r"https://[^/{}]", template):
+    if not isinstance(template, str) or template_problem(kind, template):
         return []
-    try:
-        parts = [(literal, name) for literal, name, _, _ in Formatter().parse(template)]
-    except ValueError:
-        return []
-    names = {name for _, name in parts if name is not None}
-    if names != set(LINK_KINDS[kind][0]) or any(
-        "{" in literal or "}" in literal for literal, _ in parts
-    ):
-        return []
-    rebuilt = "".join(
-        literal + ("" if name is None else "{" + name + "}") for literal, name in parts
-    )
-    return parts if rebuilt == template else []
+    return template_parts(template)
 
 
 def _declared(ui: Mapping[str, Any], link: str, kinds: Sequence[str]) -> Target | None:
@@ -156,8 +148,13 @@ def message(
         target = _target(served, str(item["link"]), question)
         link = None if target is None else resolve_link(served, target, base_url)
         if item["withheld"] is True:
+            # Our own screen is named; a project's own frontend is not.
+            ours = link is not None and link.startswith(base_url.rstrip("/") + "/")
             lines = [
                 "open Metrics Book to see it"
+                if ours
+                else "The details are not included in this message; open the "
+                "link to see them."
                 if link
                 else "The details are not included in this message."
             ]
@@ -179,7 +176,8 @@ def message(
                 f"Group: {cell(json.dumps(item['group'], ensure_ascii=False))}",
             ]
         if link:
-            lines.append(link)
+            # A declared template is one URL (mb check); escaped all the same.
+            lines.append(cell(link))
         part = "\n".join(lines)
         # Bound provider payloads even when a reviewed item has a long value.
         if len("\n\n".join([*parts, part]).encode()) > 2000:

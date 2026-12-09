@@ -100,17 +100,14 @@ def test_ui_on_for_a_default_project_changes_nothing(project: Path) -> None:
     assert (project / "shell.yml").read_text() == PLAIN
 
 
-def test_ui_off_is_refused_while_groups_list_pages_or_links_are_missing(
-    project: Path,
-) -> None:
+def test_ui_off_keeps_groups_and_needs_no_link(project: Path) -> None:
+    """Groups are navigation data the API still serves, and with no template
+    a link into an off section is simply absent."""
     code, out = run("ui", "off")
 
-    assert code == 1
-    assert {each["code"] for each in out["refusals"]} == {
-        "shell.section_off",
-        "shell.link_missing",
-    }
-    assert (project / "shell.yml").read_text() == PLAIN
+    assert code == 0
+    assert out["after"] == {"enabled": False}
+    assert (project / "shell.yml").read_text() == PLAIN + "ui:\n  enabled: false\n"
 
 
 def test_ui_off_with_sections_listed_off_is_refused(project: Path) -> None:
@@ -164,29 +161,38 @@ def test_an_unknown_section_is_refused_with_the_nearest(project: Path) -> None:
     assert (project / "shell.yml").read_text() == PLAIN
 
 
-def test_a_section_a_group_needs_cannot_be_turned_off(project: Path) -> None:
+def test_a_section_a_group_names_can_be_turned_off(project: Path) -> None:
     (project / "shell.yml").write_text(PLAIN.replace("sales/overview", "{app: goals}"))
-    before = (project / "shell.yml").read_bytes()
 
-    code, out = run("sections", "off", "goals")
-
-    assert code == 1
-    refusal = out["refusals"][0]
-    assert refusal["code"] == "shell.section_off"
-    assert refusal["field"] == "groups.0.pages.0"
-    assert (project / "shell.yml").read_bytes() == before
-
-
-def test_turning_catalog_off_needs_the_metric_link_first(project: Path) -> None:
-    code, out = run("sections", "off", "catalog")
-    assert code == 1
-    assert out["refusals"][0]["code"] == "shell.link_missing"
-    assert ui_of(project) is None
-
-    assert run("links", "set", "metric", METRIC)[0] == 0
-    assert run("links", "set", "question", "--none")[0] == 0
+    assert run("sections", "off", "goals")[0] == 0
     assert run("sections", "off", "catalog")[0] == 0
-    assert ui_of(project)["sections"] == {"off": ["catalog"]}
+    assert ui_of(project)["sections"] == {"off": ["catalog", "goals"]}
+
+
+def test_a_comment_at_column_zero_inside_the_block_stays_valid(
+    project: Path,
+) -> None:
+    """A comment between the block's keys does not end the block, so the
+    old keys are replaced, not left below the new block."""
+    text = (
+        PLAIN
+        + "ui:\n  enabled: false\n# why\n  links:\n    metric: null\n"
+        + "# about the next key\ncsv: true\n"
+    )
+    (project / "shell.yml").write_text(text)
+
+    code, out = run("links", "set", "question", "--none")
+
+    assert code == 0, out
+    new = (project / "shell.yml").read_text()
+    assert parse_yaml("shell.yml", new)["ui"] == {
+        "enabled": False,
+        "links": {"metric": None, "question": None},
+    }
+    assert parse_yaml("shell.yml", new)["csv"] is True
+    assert new.count("metric: null") == 1
+    assert "ui:\n# why\n  enabled: false\n" in new
+    assert new.endswith("# about the next key\ncsv: true\n")
 
 
 def test_links_set_writes_a_quoted_template_and_none_writes_null(

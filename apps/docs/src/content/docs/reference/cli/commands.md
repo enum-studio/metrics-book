@@ -5011,7 +5011,7 @@ mb secrets start --container serve_init --dry-run --json
 
 #### `mb shell links set`
 
-Set where a link of one kind points while our screen for it is off, an absolute https URL. Each kind uses exactly its placeholders: metric uses {dataset}, {name}; dataset uses {name}; term uses {name}; model uses {name}; report uses {path}; page uses {path}; question uses {id}. With --none the link is null: alerts and answers carry no link for that kind, on purpose, which also satisfies shell.link_missing. Example: mb shell links set metric 'https://bi.example.com/m/{dataset}/{name}'. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+Set where a link of one kind points while our screen for it is off, an absolute https URL. Each kind uses exactly its placeholders: metric uses {dataset}, {name}; dataset uses {name}; term uses {name}; model uses {name}; report uses {path}; page uses {path}; question uses {id}. With --none the link is null: alerts and answers carry no link for that kind, as when the kind is left out. Example: mb shell links set metric 'https://bi.example.com/m/{dataset}/{name}'. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
 
 **Usage**
 
@@ -5033,7 +5033,7 @@ mb shell links set metric 'https://bi.example.com/m/{dataset}/{name}'. Exit code
 
 **Refusal codes**
 
-`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+`shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 #### `mb shell links unset`
 
@@ -5058,13 +5058,13 @@ mb shell links unset metric
 
 **Refusal codes**
 
-`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+`shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### shell sections
 
 #### `mb shell sections off`
 
-Stop serving sections of the web app. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Refused while a group, the home or the links need the section (shell.section_off, shell.link_missing); the refusal says what to remove or set. Example: mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+Stop serving sections of the web app. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Groups and the home stay as written: the API still serves them to a custom frontend. A link into a section that is off goes to the kind's template (mb shell links set), or there is none. Example: mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
 
 **Usage**
 
@@ -5085,7 +5085,7 @@ mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused o
 
 **Refusal codes**
 
-`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+`shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 #### `mb shell sections on`
 
@@ -5110,7 +5110,7 @@ mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2
 
 **Refusal codes**
 
-`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+`shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### `mb shell ui`
 
@@ -5135,7 +5135,7 @@ mb shell ui off --dry-run --json
 
 **Refusal codes**
 
-`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+`shell.section_unknown`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ## skills
 
