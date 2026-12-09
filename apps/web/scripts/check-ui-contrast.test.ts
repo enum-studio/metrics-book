@@ -1,20 +1,27 @@
 // @vitest-environment node
-import { chromium } from "@playwright/test";
-import { expect, it, vi } from "vitest";
+import { type Browser, chromium } from "@playwright/test";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { lowContrast } from "./check-ui-contrast.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
 
 const faint = "color:#ccc;background:#fff";
 
+let browser: Browser;
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
 async function failures(body: string): Promise<string[]> {
-  const browser = await chromium.launch();
+  const page = await browser.newPage();
   try {
-    const page = await browser.newPage();
     await page.setContent(`<body>${body}</body>`);
     return await page.evaluate(lowContrast);
   } finally {
-    await browser.close();
+    await page.close();
   }
 }
 
@@ -29,7 +36,7 @@ it("passes faint text on a disabled control, a disabled fieldset or aria-disable
   ).toEqual([]);
   expect(
     await failures(
-      `<fieldset disabled><label style="${faint}">Name</label></fieldset>`,
+      `<fieldset disabled><label style="${faint}">Name <input style="${faint}"></label><button style="${faint}">Go</button></fieldset>`,
     ),
   ).toEqual([]);
   expect(
@@ -37,4 +44,11 @@ it("passes faint text on a disabled control, a disabled fieldset or aria-disable
       `<div aria-disabled="true"><span style="${faint}">Soon</span></div>`,
     ),
   ).toEqual([]);
+});
+
+it("flags faint text in a disabled fieldset that is not a control", async () => {
+  const found = await failures(
+    `<fieldset disabled><p style="${faint}">Secondary text</p><button style="${faint}">Go</button></fieldset>`,
+  );
+  expect(found).toHaveLength(1);
 });

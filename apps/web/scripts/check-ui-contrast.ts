@@ -109,7 +109,14 @@ export function lowContrast(): string[] {
       element.getClientRects().length === 0 ||
       style.visibility === "hidden" ||
       faded(element) ||
-      element.closest(':disabled, [aria-disabled="true"]') !== null ||
+      // Only an inactive component is exempt (WCAG 1.4.3): the control, its
+      // text and its label, not a paragraph inside a disabled fieldset.
+      element.matches(":disabled") ||
+      element.closest(
+        'button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"]',
+      ) !== null ||
+      (element instanceof HTMLLabelElement &&
+        element.control?.matches(":disabled") === true) ||
       // SVG text with no fill paints nothing, and a gradient has no one colour.
       paint === "none" ||
       paint.startsWith("url(")

@@ -93,13 +93,10 @@ export function queryLimitWaitMs(
 }
 
 /**
- * The page declaration is `GET /api/v1/pages/<path>`. Its sub-routes, the
- * streamed `POST .../read` answer and `.../export`, are not JSON declarations.
+ * The page declaration is `GET /api/v1/pages/<path>`, where the path arrives
+ * as one segment with its `/` encoded as `%2F`. A deeper route, such as the
+ * `.../preview` image, is not a JSON declaration.
  */
 export function isPageDeclaration(method: string, path: string): boolean {
-  return (
-    method === "GET" &&
-    path.startsWith("/api/v1/pages/") &&
-    !/\/(?:read|export)$/.test(path)
-  );
+  return method === "GET" && /^\/api\/v1\/pages\/[^/]+$/.test(path);
 }

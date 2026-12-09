@@ -64,14 +64,12 @@ it("waits out a query limit using Retry-After or the one-minute window", () => {
   );
 });
 
-it("takes only the GET page declaration, not the streamed read or an export", () => {
-  const base = "/api/v1/pages/operations/orders";
+it("takes only the GET page declaration, not a POST, a preview or another route", () => {
+  const base = "/api/v1/pages/operations%2Forders";
   expect(isPageDeclaration("GET", base)).toBe(true);
-  expect(isPageDeclaration("GET", "/api/v1/pages/guides/reading-a-name")).toBe(
-    true,
-  );
+  expect(isPageDeclaration("GET", "/api/v1/pages/read")).toBe(true);
+  expect(isPageDeclaration("GET", "/api/v1/pages/export")).toBe(true);
   expect(isPageDeclaration("POST", `${base}/read`)).toBe(false);
-  expect(isPageDeclaration("GET", `${base}/read`)).toBe(false);
-  expect(isPageDeclaration("GET", `${base}/export`)).toBe(false);
+  expect(isPageDeclaration("GET", `${base}/preview`)).toBe(false);
   expect(isPageDeclaration("GET", "/api/v1/shell")).toBe(false);
 });
