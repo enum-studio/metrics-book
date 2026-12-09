@@ -70,11 +70,14 @@ export const brandDocumentSchema = z.looseObject(
   {
     name: text().describe("The project's name."),
     modes: z
-      .tuple([mode], mode, { error: MODES_RULE })
-      .refine(
-        (modes) => modes.length <= 2 && new Set(modes).size === modes.length,
-        MODES_RULE,
-      )
+      .array(mode, { error: MODES_RULE })
+      .min(1, MODES_RULE)
+      .max(2, MODES_RULE)
+      .refine((modes) => new Set(modes).size === modes.length, MODES_RULE)
+      .transform((modes): readonly [Mode, ...Mode[]] => {
+        const [first = "light", ...rest] = modes;
+        return [first, ...rest];
+      })
       .describe("The colour modes the brand offers, each at most once."),
     default_mode: z.enum(["system", "light", "dark"], {
       error: "must be system, light or dark",

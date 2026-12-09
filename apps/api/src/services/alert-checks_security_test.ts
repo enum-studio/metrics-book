@@ -172,12 +172,7 @@ it("notifies each active and authorized named person once across overlapping rec
   };
   const { service } = fixture.withAuthorizer(authorizer, [targeted]);
   const checking = createAlertChecks({
-    // The catalog is off: a tested notice links where the inbox would.
-    ui: {
-      ...DEFAULT_UI,
-      sections: { off: ["catalog"] },
-      links: { metric: "https://bi.example.com/m/{dataset}/{name}" },
-    },
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -953,7 +948,12 @@ it("withholds alert preview details when catalog changes during the caller decis
     },
   };
   const checking = createAlertChecks({
-    ui: DEFAULT_UI,
+    // The catalog is off: a tested notice links where the inbox would.
+    ui: {
+      ...DEFAULT_UI,
+      sections: { off: ["catalog"] },
+      links: { metric: "https://bi.example.com/m/{dataset}/{name}" },
+    },
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
