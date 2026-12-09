@@ -3,6 +3,7 @@ import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { readRecordKeys } from "../services/record-keys.js";
+import { recordAnswer } from "../services/record-shapes.js";
 import type { RecordService } from "../services/records.js";
 import {
   describe,
@@ -11,21 +12,6 @@ import {
   validate,
 } from "./validation.js";
 
-const recordAnswer = z.object({
-  id: z.string(),
-  key: z.string().nullable(),
-  fields: z.record(z.string(), z.json()),
-  author: z.string(),
-  version: z.number(),
-  hidden: z.boolean(),
-  metric: z.string().nullable(),
-  from: z.string().nullable(),
-  to: z.string().nullable(),
-  attach_grain: z.string().nullable(),
-  narrow: z.record(z.string(), z.string()),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
 const recordsAnswer = z.object({ records: z.array(recordAnswer) });
 
 const text = (max: number) =>
@@ -46,7 +32,7 @@ const date = z
   }, "Use a date that exists.");
 const typeInput = z.object({ type: text(128) });
 const historyInput = z.object({ type: text(128), id: text(64) });
-const NAMED = ["keys", "keys_json", "metric", "from", "to"];
+const NAMED = ["keys", "keys_json", "metric", "from", "to", "include_narrower"];
 /** keys, or metric with from and to, and narrow.<dimension> values; a key is at most 1024 characters. */
 const readQuery = z
   .object({
@@ -55,6 +41,12 @@ const readQuery = z
     metric: text(256).optional(),
     from: date.optional(),
     to: date.optional(),
+    include_narrower: z
+      .enum(["true", "false"])
+      .optional()
+      .describe(
+        "true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart.",
+      ),
   })
   .catchall(text(1024))
   .refine(
@@ -62,7 +54,7 @@ const readQuery = z
       Object.keys(value).every(
         (name) => NAMED.includes(name) || name.startsWith("narrow."),
       ),
-    "Use keys, or metric, from, to and narrow.<dimension>.",
+    "Use keys, or metric, from, to, include_narrower and narrow.<dimension>.",
   );
 const emptyHistoryQuery = z.strictObject({});
 
@@ -104,7 +96,7 @@ export function recordRoutes(
     (c) =>
       answer(c, async () => {
         const { type } = c.req.valid("param");
-        const { keys, keys_json, metric, from, to, ...rest } =
+        const { keys, keys_json, metric, from, to, include_narrower, ...rest } =
           c.req.valid("query");
         const principal = c.get("principal");
         const requestId = c.get("requestId");
@@ -146,7 +138,13 @@ export function recordRoutes(
           await records.listByAttachment(
             principal,
             type,
-            { metric: metric ?? "", from: from ?? "", to: to ?? "", narrow },
+            {
+              metric: metric ?? "",
+              from: from ?? "",
+              to: to ?? "",
+              narrow,
+              narrower: include_narrower === "true",
+            },
             requestId,
           ),
         );

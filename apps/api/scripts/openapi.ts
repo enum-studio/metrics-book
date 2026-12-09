@@ -195,6 +195,7 @@ export const openApiApp = createApp({
   recordService: {
     listByKeys: notCalled,
     listByAttachment: notCalled,
+    metricNotes: notCalled,
     history: notCalled,
   },
   pagePreviews: { get: notCalled, recordRefusal: notCalled },
@@ -394,6 +395,7 @@ export const contractDependencies = {
   recordService: {
     listByKeys: invalidInput,
     listByAttachment: invalidInput,
+    metricNotes: invalidInput,
     history: invalidInput,
   },
   pagePreviews: {

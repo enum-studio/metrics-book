@@ -607,6 +607,8 @@ const hostile = {
   metric: "sales.net",
   through: "2026-10-20",
   period: "28d",
+  from: "2026-09-23",
+  to: "2026-10-20",
   grain: "day" as const,
   compare: "none" as const,
   headline: { value: "1", comparison: null, change: null, verdict: null },

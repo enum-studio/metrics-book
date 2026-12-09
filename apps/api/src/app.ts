@@ -660,6 +660,7 @@ export function createApp(
             personalAlerts: deps.personalAlerts,
             questions: deps.questions,
             syncRequests: deps.syncRequests,
+            recordService: deps.recordService,
             logger: deps.logger,
             info: serverInfo(brand, deps.auth.baseUrl),
           }
@@ -912,6 +913,7 @@ export function createApp(
         catalog,
         search,
         deps.syncRequests,
+        deps.recordService,
       ),
     );
   if (deps.myMetrics !== undefined)
@@ -947,6 +949,7 @@ export function createApp(
           catalog,
           queries: deps.queries,
           publicBaseUrl: new URL(deps.auth.baseUrl),
+          notes: deps.recordService,
         }),
         rolesFromPalette(palette && Buffer.from(palette.body).toString()),
         brand,

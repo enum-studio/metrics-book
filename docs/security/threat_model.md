@@ -9699,6 +9699,17 @@ Tests: `apps/api/src/rest/questions_security_test.ts`.
   questions out because it decides no pages. They carry the answerer's and
   verifier's display names, not emails. Anonymous visitors and export
   renderers get none.
+- **Annotations in `get_metric` and the values answer.** Both carry a
+  metric's notes in `annotations`, read through the same audited
+  `listByAttachment` as `GET /api/v1/records/annotation`: Cerbos decides the
+  type and the metric's datasets, row rules decide each note, and every read
+  writes `record_read` to `audit_event`. A reader who may not read the type
+  gets an empty list, never an error. Note text is what people with the type's
+  write role wrote; the tool and field descriptions say it is data and not
+  instructions. Anonymous visitors and export renderers get none, as with
+  verified answers. `include_narrower=true` on the records route also answers
+  notes narrowed on a dimension the query leaves unfiltered; it only adds to
+  the narrowing match, and the row-rule clause still applies to every record.
 - **Docs gaps closed by a build.** `question_docs_close_by_commit(ids uuid[],
   commit text)` is SECURITY DEFINER with `search_path` fixed, EXECUTE revoked
   from PUBLIC and granted to `jobs_rw` only. It moves at most 1000 named
@@ -9760,11 +9771,12 @@ aggregate audit failures still refuse their reads.
 The notification service reads one page of at most 50 unread entries, scoped to
 selected metric keys. `alerts_truncated` marks another unread page. Withheld
 notifications do not appear. Records use the records read service's record-type
-and dataset decisions. Annotation creation time is filtered to the last 30 days
-in SQL, independently of the annotated date. Open follow-ups and annotations
-are each limited to ten per metric, with exact omitted counts. The store filters
-status and creation time and bounds returned rows before record fields reach
-the API. Free text remains inside each record's labelled `fields` object.
+and dataset decisions. Annotations are the `annotation` records whose dates
+overlap the answered values window, newest first, read as `get_metric` and the
+values answer read them; open follow-ups are read whatever their dates. Each is
+limited to ten per metric, with exact omitted counts. The store filters status,
+dates and narrowing and bounds returned rows before record fields reach the
+API. Free text remains inside each record's labelled `fields` object.
 Page links use one batched page visibility read per request, without full page
 reads or repeated catalog trees. Catalog documentation retains hidden-reference
 redaction. Notification, page and record audit rows share the check-in's request ID.

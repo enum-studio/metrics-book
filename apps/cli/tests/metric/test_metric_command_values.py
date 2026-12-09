@@ -11,12 +11,15 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.commands.metric import _values_text
 from metrics_book.output import codes
 
 ANSWER = {
     "metric": "ecommerce_sales.average_order_value_excl_vat",
     "through": "2026-10-24",
     "period": "28d",
+    "from": "2026-09-27",
+    "to": "2026-10-24",
     "grain": "week",
     "compare": "last_year",
     "headline": {
@@ -369,3 +372,35 @@ def test_mine_can_read_the_next_bounded_page(monkeypatch: pytest.MonkeyPatch) ->
         )
     assert result.exit_code == 0, result.stdout
     assert parse_qs(urlsplit(asked[0]).query) == {"limit": ["1"], "cursor": ["25"]}
+
+
+NOTE = {
+    "id": "6f1c2d3e-0000-4000-8000-000000000000",
+    "metric": "average_order_value_excl_vat",
+    "from": "2026-10-20",
+    "to": "2026-10-22",
+    "narrow": {"channel": "web"},
+    "fields": {"text": "Launch week"},
+}
+
+
+def test_values_text_shows_notes_and_how_many_more_exist() -> None:
+    text = _values_text(
+        {
+            **ANSWER,
+            "from": "2026-10-01",
+            "to": "2026-10-24",
+            "annotations": [NOTE],
+            "annotations_truncated": 3,
+        }
+    )
+    assert "Notes:" in text
+    assert "2026-10-20 to 2026-10-22 [channel=web]: Launch week" in text
+    assert (
+        "3 more notes. Read them with: mb records list annotation "
+        "--metric average_order_value_excl_vat --from 2026-10-01 --to 2026-10-24"
+    ) in text
+    assert "Notes" not in _values_text(ANSWER)
+    assert "more notes" not in _values_text(
+        {**ANSWER, "annotations": [NOTE], "annotations_truncated": 0}
+    )

@@ -18,6 +18,7 @@ import {
   modelFolderAnswer,
   modelListAnswer,
 } from "../services/catalog-models.js";
+import { metricNotesOf, type RecordService } from "../services/records.js";
 import type { SyncRequests } from "../services/sync-requests.js";
 import type { createSearchService } from "../services/search.js";
 import { searchAnswer } from "../services/search-shapes.js";
@@ -42,6 +43,7 @@ export function catalogRoutes(
   catalog: CatalogService,
   search: ReturnType<typeof createSearchService>,
   syncRequests?: SyncRequests,
+  notes?: Pick<RecordService, "metricNotes">,
 ) {
   const routes = new Hono<RestEnv>();
   /** The running syncs the caller may read, as the syncs route reads them. */
@@ -146,13 +148,23 @@ export function catalogRoutes(
     validate("param", nameInput),
     validate("query", emptyQuery),
     (c) =>
-      answer(c, async () =>
-        c.json(
-          await catalog.getMetric(c.get("principal"), c.req.valid("param"), {
-            include: ["trust"],
-          }),
-        ),
-      ),
+      answer(c, async () => {
+        const principal = c.get("principal");
+        const metric = await catalog.getMetric(
+          principal,
+          c.req.valid("param"),
+          { include: ["trust"] },
+        );
+        return c.json({
+          ...metric,
+          ...(await metricNotesOf(
+            notes,
+            principal,
+            metric,
+            c.get("requestId"),
+          )),
+        });
+      }),
   );
   routes.get(
     "/datasets/:name",

@@ -17,6 +17,7 @@ export type ToolServices = Required<
     | "personalAlerts"
     | "questions"
     | "syncRequests"
+    | "recordService"
   >;
 export type ToolContext = {
   services: ToolServices;

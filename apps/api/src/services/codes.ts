@@ -193,6 +193,7 @@ export const SERVICE_CODES = [
   "page.too_many_queries",
   ...RECORD_CODES,
   "records.too_many_keys",
+  "records.metric_qualified",
   "records.split_binding_conflict",
   "actions.batch_size",
   "actions.batch_duplicate",
