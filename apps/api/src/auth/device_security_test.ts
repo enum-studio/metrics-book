@@ -261,7 +261,8 @@ describe("the CLI's device sign-in", () => {
     const lapsingTokens = await poll(lapsing.deviceCode);
     const live = await refresh(lapsingTokens.refresh_token);
     expect(live.refresh_token).toEqual(expect.any(String));
-    const lapsingSession = (await row(lapsing.userCode))?.session_id;
+    const lapsingSession = decodeJwt(String(lapsingTokens.access_token)).sid;
+    expect(lapsingSession).toEqual(expect.any(String));
     await migrator.query(
       "update session set expires_at = now() - interval '1 minute' where id = $1",
       [lapsingSession],
