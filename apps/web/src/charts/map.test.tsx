@@ -245,6 +245,26 @@ describe("the map's arithmetic", () => {
     expect(europe?.min).toBeCloseTo(23 / 360, 5);
     expect(zoomLimit(0, 312)).toBeNull();
   });
+
+  it("zooms out no further than the world fills the box, whatever its shape", () => {
+    // Zoom 1 fits Europe, 23 degrees across, so a degree takes the same px each way.
+    for (const [width, height] of [
+      [312, 300],
+      [312, 600],
+      [1200, 300],
+      [1200, 700],
+    ] as const) {
+      const perDegree = width / 23;
+      const limit = zoomLimit(perDegree, width, { perDegree, height });
+      const zoom = limit?.min ?? 1;
+      const lon = width / (perDegree * zoom);
+      const lat = height / (perDegree * zoom);
+      // The view stays inside the world, and fills it on one side.
+      expect(lon).toBeLessThanOrEqual(360 + 1e-6);
+      expect(lat).toBeLessThanOrEqual(170 + 1e-6);
+      expect(Math.max(lon / 360, lat / 170)).toBeCloseTo(1, 6);
+    }
+  });
 });
 
 describe("the map's option", () => {

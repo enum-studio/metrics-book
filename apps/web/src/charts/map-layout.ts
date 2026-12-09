@@ -345,19 +345,35 @@ export const BASEMAP_STEP = 360 / 100_000;
  */
 export const MOST_PX_PER_DEGREE = 2 / BASEMAP_STEP;
 
+/** The latitudes the basemap covers, north to south, in degrees. */
+export const WORLD_LATITUDE = 170;
+
 /**
  * How far the reader may zoom from the fitted view: in until the basemap has
- * no more detail, and out until the map is the world's width. `perDegree` is
- * the px a degree of longitude takes at zoom 1, and `width` the map's width.
+ * no more detail, and out until the map fills the box with the world, never
+ * showing past its edge in either direction. `perDegree` is the px a degree of
+ * longitude takes at zoom 1, and `width` the map's width. With `latitude`,
+ * the px a degree of latitude takes at zoom 1 and the map's height, the
+ * zoom-out also stops where the world's 170 degrees of latitude fill the
+ * height.
  */
 export function zoomLimit(
   perDegree: number,
   width: number,
+  latitude?: { perDegree: number; height: number },
 ): { min: number; max: number } | null {
   if (!(perDegree > 0) || !(width > 0) || !Number.isFinite(perDegree))
     return null;
+  const across = width / (360 * perDegree);
+  const down =
+    latitude !== undefined &&
+    latitude.perDegree > 0 &&
+    latitude.height > 0 &&
+    Number.isFinite(latitude.perDegree)
+      ? latitude.height / (WORLD_LATITUDE * latitude.perDegree)
+      : 0;
   return {
-    min: Math.min(1, width / (360 * perDegree)),
+    min: Math.min(1, Math.max(across, down)),
     max: Math.max(1, MOST_PX_PER_DEGREE / perDegree),
   };
 }

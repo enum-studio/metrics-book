@@ -473,6 +473,16 @@ export default function MapChart(props: MapChartProps) {
       const east = toPixel(1, 0);
       return west === null || east === null ? 0 : Math.abs(east[0] - west[0]);
     };
+    // The px a degree of latitude takes, against one of longitude. The two
+    // do not change as the reader zooms.
+    const latitudeRatio = () => {
+      const south = toPixel(0, 0);
+      const north = toPixel(0, 1);
+      const across = degreeWidth();
+      return south === null || north === null || across === 0
+        ? 0
+        : Math.abs(north[1] - south[1]) / across;
+    };
     const option = (layout: ScreenLayout, place?: MapPlace) =>
       mapOption(
         { points, view, colour, scale, fit, categories, metric, format },
@@ -531,7 +541,10 @@ export default function MapChart(props: MapChartProps) {
     };
     const limit = () => {
       if (chart === null) return;
-      const scaleLimit = zoomLimit(perDegree, chart.getWidth());
+      const scaleLimit = zoomLimit(perDegree, chart.getWidth(), {
+        perDegree: perDegree * latitudeRatio(),
+        height: chart.getHeight(),
+      });
       if (scaleLimit !== null) chart.setOption({ geo: { scaleLimit } });
     };
     const moved = () => {
