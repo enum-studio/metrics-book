@@ -202,8 +202,8 @@
         }
       }
       /* look end */
-      /* kit 0.3.0: written by mb fmt from the core's kit; change the brand, not this block */
-      /* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
+      /* kit 0.4.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
          data attribute named as the look setting says how the project draws it
@@ -444,18 +444,30 @@
         white-space: nowrap;
       }
 
-      .mb-change[data-outcome="better"] {
+      /* Status: a value its format section names a status for, such as
+         Watch, in that status (docs/specs/2026-12-09-conditional-formats.md).
+         It shares the change's outcome colours and the pill's shape. */
+      .mb-change[data-outcome="better"],
+      .mb-status[data-status="better"] {
         --_soft: var(--mb-better-soft);
         color: var(--mb-better);
       }
 
-      .mb-change[data-outcome="worse"] {
+      .mb-change[data-outcome="worse"],
+      .mb-status[data-status="worse"] {
         --_soft: var(--mb-worse-soft);
         color: var(--mb-worse);
       }
 
-      /* Pill: the change on its outcome's soft ground, as large as its text. */
-      .mb-change.pill {
+      .mb-status[data-status="warning"] {
+        --_soft: var(--mb-warning-soft);
+        color: var(--mb-warning);
+      }
+
+      /* Pill: the change on its outcome's soft ground, as large as its text;
+         a status chip the same. */
+      .mb-change.pill,
+      .mb-status {
         padding: calc(var(--mb-space-1) / 2) var(--mb-space-2);
         border-radius: var(--mb-radius-chip);
         background: var(--_soft, var(--mb-sunken));
