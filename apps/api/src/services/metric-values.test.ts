@@ -535,17 +535,20 @@ describe("the breakdown", () => {
     ],
   };
 
-  it("reads the notes of a picked member, narrowed on its field", async () => {
+  it("reads the notes of a picked member, with its breakdown and field", async () => {
     const asked: unknown[] = [];
     const { read } = serviceWith(page, {}, undefined, "monday", undefined, {
       metricNotes: (_principal, _metric, window) => {
-        asked.push(window.narrow);
+        asked.push(window.member);
         return Promise.resolve({ annotations: [], annotations_truncated: 0 });
       },
     });
     await read({ breakdown: "channel", member: "web", grain: "week" });
     await read({ breakdown: "channel", grain: "week" });
-    expect(asked).toEqual([{ "orders.channel": "web" }, undefined]);
+    expect(asked).toEqual([
+      { breakdown: "channel", field: "orders.channel", value: "web" },
+      undefined,
+    ]);
   });
 
   it("gives each member its value, share, comparison and change, in a fixed order", async () => {

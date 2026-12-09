@@ -76,7 +76,15 @@ import { createPageRead } from "../services/page-read.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
 import { createAlertService } from "../services/alerts.js";
-import { createRecordService } from "../services/records.js";
+import {
+  createRecordService,
+  type RecordService,
+} from "../services/records.js";
+import type { DatasetCatalog } from "../services/query.js";
+import type { CatalogRecordType } from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { deployRecordTypes } from "../db/migrate.js";
+import { addRecordWriter } from "../../test/records.js";
 import { createRecordStore } from "../services/record-store.js";
 import { createReportService } from "../services/reports.js";
 import { createPreferences } from "../services/preferences.js";
@@ -188,7 +196,11 @@ function goalsPages(hidden: string) {
     ],
   };
 }
-function start(flag?: string, trustedProxies: string[] = []) {
+function start(
+  flag?: string,
+  trustedProxies: string[] = [],
+  extra: { recordService?: RecordService; datasets?: DatasetCatalog } = {},
+) {
   if (fixture === undefined || anfra === undefined)
     throw new Error("Anonymous test fixtures did not start");
   const config = loadConfig({
@@ -228,7 +240,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
     pool: fixture.pool,
     authorizer,
     audit,
-    catalog: fixture.datasetCatalog,
+    catalog: extra.datasets ?? fixture.datasetCatalog,
   };
   const queries = createQueryService({
     pool,
@@ -304,6 +316,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
       logger,
       gitSha,
       apiKeys: apiKeyRuntime(pool),
+      ...(extra.recordService && { recordService: extra.recordService }),
       spa: {
         index: new TextEncoder().encode(
           "<!doctype html><html><title>Demo</title>",
@@ -1032,6 +1045,122 @@ it("shows the demo's goals the anonymous viewer may read, without owners or hidd
       [`metric:${GOAL_SALES}`, `metric:${GOAL_MARKETING}`],
     ]);
     sampleDatasets(false);
+  }
+});
+it("gives a visitor no annotations on a metric, its values or MCP get_metric", async () => {
+  file(true);
+  const metric = "total_net_sales_excl_vat";
+  const key = `ecommerce_sales.${metric}`;
+  const node = `metric:${key}`;
+  const types: CatalogRecordType[] = [
+    {
+      name: "annotation",
+      attach: { metrics: "any", date: "range", narrow_by: [] },
+      fields: [{ name: "text", type: "text", max: 280 }],
+      edit: "role",
+    },
+  ];
+  await deployRecordTypes(roleUrl("migrator"), types);
+  const datasets = loadDatasetCatalog(root);
+  const store = createRecordStore(pool, authorizer, {
+    actions: [],
+    record_types: types,
+  });
+  const recordService = createRecordService({
+    store,
+    authorizer,
+    catalog: datasets,
+    recordTypes: types,
+    pool,
+    audit,
+  });
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, dataset, datasets)
+      values ($1, 'metric', 'semantic', $2, $3::jsonb, 'ecommerce_sales', array['ecommerce_sales'])`,
+    [
+      node,
+      metric,
+      JSON.stringify({
+        tags: ["rollup:sum", "direction:higher_is_better"],
+        values: {
+          date: "dim_ecommerce_high_level__dates.calendar_date",
+          freshness_date: "fct_orders_base__orders.order_created_date",
+          periods: ["28d", "12m"],
+          period: "12m",
+          compare: "none",
+          grain: "auto",
+          breakdowns: {},
+          breakdown: "none",
+        },
+      }),
+    ],
+  );
+  const writer = await addRecordWriter(migrator);
+  const person = (roles: string[]): Principal => ({
+    kind: "person",
+    id: writer.id,
+    roles,
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  });
+  let id: string | undefined;
+  try {
+    ({ id } = await store.createRecord(
+      person(["admin"]),
+      randomUUID(),
+      "annotation",
+      {
+        attach_metric: metric,
+        attach_from: "2000-01-01",
+        attach_to: "2099-12-31",
+      },
+      { text: "launch" },
+    ));
+    // A signed-in viewer reads the note, so its absence below is the visitor's.
+    expect(
+      (
+        await recordService.metricNotes(person(["viewer"]), metric, {
+          from: "0001-01-01",
+          to: "9999-12-31",
+        })
+      ).annotations.map((record) => record.id),
+    ).toEqual([id]);
+    const { app } = start("1", [], { recordService, datasets });
+    const none = { annotations: [], annotations_truncated: 0 };
+    const described = await app.request(`/api/v1/metrics/${key}`);
+    expect(described.status).toBe(200);
+    expect(await described.json()).toMatchObject(none);
+    const values = await app.request(`/api/v1/metrics/${key}/values`);
+    expect(values.status).toBe(200);
+    expect(await values.json()).toMatchObject(none);
+    const rpc = await app.request("http://localhost:3000/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        host: "localhost:3000",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_metric", arguments: { name: key } },
+      }),
+    });
+    expect(rpc.status).toBe(200);
+    const answer = (await rpc.json()) as {
+      result?: { isError?: boolean; structuredContent?: unknown };
+    };
+    expect(answer.result?.isError).toBeFalsy();
+    expect(answer.result?.structuredContent).toMatchObject(none);
+    expect(JSON.stringify(answer)).not.toContain(id);
+  } finally {
+    await migrator.query("delete from catalog_node where id=$1", [node]);
+    // Records are insert-only: hide the note so later reads never meet it.
+    if (id !== undefined)
+      await store.hideRecord(person(["admin"]), randomUUID(), "annotation", id);
   }
 });
 it("never rescues a bad bearer, API key, empty Authorization or dead session", async () => {

@@ -7,7 +7,7 @@ import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { Authorizer } from "../access/authorize.js";
 import { createReportService } from "../services/reports.js";
 import { deployRecordTypes } from "../db/migrate.js";
-import { addRecordWriter } from "../../test/records.js";
+import { addRecordWriter, budgetType } from "../../test/records.js";
 import type { Principal } from "../access/principal.js";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import pg from "pg";
@@ -361,6 +361,70 @@ it("caps open records and keeps free text inside labelled fields", async () => {
   expect(metric?.follow_ups[0]).toMatchObject({
     fields: { text: "A labelled note", status: "open" },
   });
+});
+
+it("counts a followed metric's annotations in its notes and never its budget", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  await following(cookie, [fixture.ask.netSales]);
+  const metric = fixture.ask.netSales.split(".").at(-1) ?? "";
+  pages.record_types = [
+    {
+      name: "annotation",
+      attach: { metrics: "any", date: "range", narrow_by: [] },
+      fields: [{ name: "text", type: "text", max: 280 }],
+      edit: "role",
+    },
+    budgetType([{ metric, dataset: fixture.sales }]),
+  ];
+  await deployRecordTypes(roleUrl("migrator"), pages.record_types);
+  app = application();
+  const writer = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: writer.id,
+    roles: ["admin"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  };
+  // Eleven notes overlap the window, one more than an answer holds.
+  for (let day = 10; day <= 20; day++)
+    await store.createRecord(
+      principal,
+      randomUUID(),
+      "annotation",
+      {
+        attach_metric: metric,
+        attach_from: `2047-03-${String(day)}`,
+        attach_to: `2047-03-${String(day)}`,
+      },
+      { text: `note ${String(day)}` },
+    );
+  // Budgets on the same metric and months, in open periods, are period
+  // records of another type.
+  for (const month of ["02", "03", "04"])
+    await migrator.query(
+      `with inserted as (
+        insert into record(type,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind)
+        values ('budget',$1,$2::date,($2::date + interval '1 month' - interval '1 day')::date,'month','{}',$3,'person')
+        returning id
+      ) insert into record_version(record_id,version,fields,author)
+        select id,1,'{"value":10}'::jsonb,$3 from inserted`,
+      [metric, `2047-${month}-01`, writer.id],
+    );
+  const response = await from(app, "/api/v1/me/metrics", {
+    headers: { cookie },
+  });
+  expect(response.status).toBe(200);
+  const answer = myMetricsAnswer.parse(await response.json()).metrics[0];
+  const notes = (answer?.annotations ?? []) as { fields: unknown }[];
+  expect(notes.map((note) => note.fields)).toEqual(
+    Array.from({ length: 10 }, (_, index) => ({
+      text: `note ${String(20 - index)}`,
+    })),
+  );
+  expect(answer?.annotations_truncated).toBe(1);
 });
 
 it("refuses oversized notes with answer_too_large and audits the refusal", async () => {
