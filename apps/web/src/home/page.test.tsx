@@ -162,6 +162,7 @@ const SHELL: Shell = {
   filters: [],
   exports: [],
   csv: true,
+  ui: { enabled: true, sections: { off: [] }, links: {} },
 };
 
 const owner = (

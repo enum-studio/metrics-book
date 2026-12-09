@@ -20,6 +20,7 @@ import {
 import { pageMetricDescriptor } from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
+import { uiSchema } from "../services/ui.js";
 import {
   describe,
   emptyQuery,
@@ -70,6 +71,12 @@ const shellAnswer = z.object({
   home: z.object({ metrics: z.array(metric) }).optional(),
   exports: exportsAnswer,
   csv: z.boolean(),
+  /**
+   * What the stack serves, as shell.yml declares it, the same for every
+   * principal: the sections that are off, and for each link kind the https
+   * template a link points to when our screen is off, or null for no link.
+   */
+  ui: uiSchema,
 });
 const pageAnswer = z.object({
   reference_date: z.iso.date().optional(),

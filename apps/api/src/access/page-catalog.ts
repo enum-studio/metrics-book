@@ -4,6 +4,7 @@ import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
 import { z } from "zod";
 import { goalPlan } from "../services/goals-shapes.js";
+import { uiSchema } from "../services/ui.js";
 
 const name = z.string().min(1);
 /** A definition's labels: they organize and never decide access. */
@@ -60,6 +61,8 @@ const shell = z.strictObject({
   home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
   exports: exportsSchema,
   csv: z.boolean(),
+  /** What the stack serves; mb build always writes it, a catalog built before the block has none. */
+  ui: uiSchema.optional(),
 });
 const inputs = z
   .object({

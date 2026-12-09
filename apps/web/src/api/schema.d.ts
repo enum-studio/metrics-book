@@ -26515,6 +26515,28 @@ export interface operations {
                 metric: string;
               }[];
             };
+            ui: {
+              enabled: boolean;
+              links: {
+                [key: string]: string | null;
+              };
+              sections: {
+                off: (
+                  | "home"
+                  | "catalog"
+                  | "search"
+                  | "inbox"
+                  | "goals"
+                  | "saved"
+                  | "questions"
+                  | "reports"
+                  | "pages"
+                  | "book"
+                  | "settings"
+                  | "admin"
+                )[];
+              };
+            };
           };
         };
       };

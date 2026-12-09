@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { DEFAULT_UI } from "./ui.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
@@ -314,6 +315,7 @@ function service(
           filters: [],
           exports: [],
           csv: false,
+          ui: DEFAULT_UI,
         }),
     },
     catalog: {
@@ -636,6 +638,7 @@ it("gives a guide without an equation no headline", async () => {
           filters: [],
           exports: [],
           csv: false,
+          ui: DEFAULT_UI,
         }),
     },
     catalog: {
@@ -819,7 +822,13 @@ it("reads no value for a metric without a values date", async () => {
     audit: { record: () => Promise.resolve() },
     pageService: {
       getShell: () =>
-        Promise.resolve({ groups: [], filters: [], exports: [], csv: false }),
+        Promise.resolve({
+          groups: [],
+          filters: [],
+          exports: [],
+          csv: false,
+          ui: DEFAULT_UI,
+        }),
     },
     catalog: {
       catalogTree: () => Promise.resolve(datedTree(false, true, false)),

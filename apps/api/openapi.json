@@ -46317,9 +46317,64 @@
                       },
                       "required": ["metrics"],
                       "type": "object"
+                    },
+                    "ui": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "links": {
+                          "additionalProperties": {
+                            "type": ["string", "null"]
+                          },
+                          "propertyNames": {
+                            "enum": [
+                              "metric",
+                              "dataset",
+                              "term",
+                              "model",
+                              "report",
+                              "page",
+                              "question"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "sections": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "off": {
+                              "items": {
+                                "enum": [
+                                  "home",
+                                  "catalog",
+                                  "search",
+                                  "inbox",
+                                  "goals",
+                                  "saved",
+                                  "questions",
+                                  "reports",
+                                  "pages",
+                                  "book",
+                                  "settings",
+                                  "admin"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": ["off"],
+                          "type": "object"
+                        }
+                      },
+                      "required": ["enabled", "sections", "links"],
+                      "type": "object"
                     }
                   },
-                  "required": ["groups", "filters", "exports", "csv"],
+                  "required": ["groups", "filters", "exports", "csv", "ui"],
                   "type": "object"
                 }
               }
