@@ -4,6 +4,19 @@ The core pins anfra 0.25.0 and SDK 0.25.0 together. The image's multi-platform
 digest is `sha256:bec80c79a4f163551b0028ae7e1a7073cccd36248cb0810a858f3ad37c77f4df`.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## The pin waits on an upstream golang.org/x/net fix, 9 December 2026
+
+`trivy_image` fails the project anfra image on three fixable HIGH findings in
+Go modules anfra builds: `golang.org/x/net` v0.59.0 in `/usr/local/bin/anfra`
+(CVE-2026-78661, GO-2026-6860, fixed in 0.62.0; CVE-2026-78669, GO-2026-6611,
+fixed in 0.60.0) and v0.60.0 in the `anfra-canal` sidecar (CVE-2026-78661).
+anfra 0.25.1, the latest release, still builds with v0.59.0, so no anfra
+release fixes them. The core cannot patch a Go binary inside the upstream
+image, and the image scan policy allows no exception for a fixable HIGH. The
+pin moves to the first anfra release built with `golang.org/x/net` 0.62.0 or
+later. The base's Debian findings are fixed in the project image itself, from
+the signed snapshots in `stack/project/anfra.Dockerfile`.
+
 ## Serve the sidecars from the image
 
 Compose project images extract the pinned anfra sidecars at build time from an
