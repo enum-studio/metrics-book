@@ -191,7 +191,7 @@ def test_syncs_say_only_what_the_adapters_allow() -> None:
     pages = [text(OVERVIEW), words]
     assert all("CRM" not in page for page in pages)
     if NO_ADAPTER:
-        assert "The core ships no destination adapter yet" in words
+        assert "Metrics Book ships no destination adapter yet" in words
         assert "No adapter ships yet." in text(OVERVIEW)
         codes = ROOT / "apps/cli/src/metrics_book/output/codes.py"
         assert '"sync.adapter_unregistered"' in codes.read_text()
