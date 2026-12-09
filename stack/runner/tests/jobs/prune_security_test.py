@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -416,44 +416,6 @@ def full_template_snapshots() -> dict[tuple[str, str | None], Snapshot]:
     return {}
 
 
-def lake_stand_in(root: Path) -> Callable[[], None]:
-    """Makes a format 3 template project build its marts into the lake.
-
-    The format 4 project ships this itself (task B of
-    docs/specs/2026-12-09-ducklake-marts.md): marts are tables, and a mart's
-    database is the lake the runner attaches. Until it lands, the runner's tests
-    stand in for it with the same two changes."""
-    external = "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    originals: dict[Path, str] = {}
-    for marts_file in (root / "transform/models").rglob("marts.yml"):
-        text = marts_file.read_text()
-        if external in text:
-            originals[marts_file] = text
-            marts_file.write_text(text.replace(external, "table"))
-    macro = root / "transform/macros/generate_database_name.sql"
-    macro.write_text(
-        """{% macro generate_database_name(custom_database_name=none, node=none) -%}
-    {%- if (
-        target.type == "duckdb"
-        and node is not none
-        and node.resource_type == "model"
-        and "marts" in node.fqn[1:-1]
-    ) -%}
-        lake
-    {%- else -%} {{ target.database }}
-    {%- endif -%}
-{%- endmacro %}
-"""
-    )
-
-    def restore() -> None:
-        for path, text in originals.items():
-            path.write_text(text)
-        macro.unlink()
-
-    return restore
-
-
 def build_full_template_snapshot(
     cache_root: Path,
     job_project: Project,
@@ -500,7 +462,6 @@ def build_full_template_snapshot(
         monkeypatch.setenv("PROJECT_ROOT", str(root))
         template = find_template("ecommerce")
         install_template(job_project, template, installed_templates())
-        restore_template = lake_stand_in(root)
         project_file = root / "transform/dbt_project.yml"
         configuration = parse_yaml(project_file.name, project_file.read_text())
         configuration["models"][job_project.stack.name]["templates"] = {
@@ -529,8 +490,6 @@ def build_full_template_snapshot(
             monkeypatch.setenv("SOURCES__SAMPLE_ECOMMERCE__END_DATE", sample_end_date)
         built = execute(job_project, "chain", trigger="manual", arguments={})
         assert built.status == "passed", built.error
-        # Template removal compares each file with what was installed.
-        restore_template()
         template = (
             container_name()
             + "_full_"
