@@ -2,7 +2,12 @@ import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatResultCell, formatValue, isDecimal } from "@metrics-book/charts";
+import {
+  formatResultCell,
+  formatStatus,
+  formatValue,
+  isDecimal,
+} from "@metrics-book/charts";
 import {
   partNames,
   tableLabel,
@@ -12,6 +17,7 @@ import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
+import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
 import { accountQueryReference } from "../../../api/account-reference";
 import { pagesSearch } from "../../../url-state";
@@ -282,13 +288,11 @@ export default function Table(props: BlockProps) {
       column.kind === "metric" && value !== null && value !== undefined
         ? !numeric(value)
         : false;
+    const number = numeric(value) ? value : null;
+    const format = answer.data.formats[column.name] ?? null;
     const formatted =
       column.kind === "metric" && !asText
-        ? formatValue(
-            numeric(value) ? value : null,
-            answer.data.formats[column.name] ?? null,
-            brand.data,
-          )
+        ? formatValue(number, format, brand.data)
         : text(
             formatResultCell(value, {
               semantic_type: answer.data.types[column.name] ?? undefined,
@@ -324,7 +328,11 @@ export default function Table(props: BlockProps) {
               className="fill-(--mb-accent)"
             />
           </svg>
-          <span className="shrink-0 whitespace-nowrap">{formatted}</span>
+          <span className="shrink-0 whitespace-nowrap">
+            <StatusChip status={formatStatus(number, format)}>
+              {formatted}
+            </StatusChip>
+          </span>
         </div>
       );
     }
@@ -335,7 +343,11 @@ export default function Table(props: BlockProps) {
         <span className="badge">{readable(text(value))}</span>
       );
     return column.kind === "metric" && !asText ? (
-      <span className="block text-right tabular-nums">{formatted}</span>
+      <span className="block text-right tabular-nums">
+        <StatusChip status={formatStatus(number, format)}>
+          {formatted}
+        </StatusChip>
+      </span>
     ) : (
       formatted
     );

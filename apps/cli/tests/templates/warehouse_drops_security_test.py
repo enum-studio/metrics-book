@@ -9,7 +9,7 @@ from docker_test_support import record_resource
 from templates_support import run_templates, snapshot
 
 from metrics_book.checks.project_files import main
-from metrics_book.project import load_project
+from metrics_book.project import FORMAT, load_project
 
 
 @pytest.fixture(scope="module")
@@ -218,7 +218,7 @@ def test_hostile_drop_list_is_refused_by_project_check(
     tmp_path: Path, name: object, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = testkit.project(tmp_path / "legacy")
-    assert load_project(root).stack.format == 1
+    assert load_project(root).stack.format == FORMAT
     path = root / "warehouse_drops.yml"
     path.write_text(
         yaml.safe_dump(
@@ -261,7 +261,7 @@ def test_remove_writes_reviewed_list_and_reinstall_cancels_it(tmp_path: Path) ->
         for r in entry["relations"]
         if r["schema"] != "raw_records"
     )
-    assert load_project(root).stack.format == 1
+    assert load_project(root).stack.format == FORMAT
     assert run_templates("install", root).exit_code == 0
     assert not (root / "warehouse_drops.yml").exists()
 
@@ -388,7 +388,7 @@ def test_mb_check_reports_the_structured_drop_refusal(
     )
 
 
-def test_existing_format_one_project_without_a_drop_list_is_unchanged(
+def test_existing_project_without_a_drop_list_is_unchanged(
     tmp_path: Path,
 ) -> None:
     import shutil
@@ -399,7 +399,7 @@ def test_existing_format_one_project_without_a_drop_list_is_unchanged(
     legacy = tmp_path / "legacy"
     legacy.mkdir()
     shutil.copyfile(repository / "examples/ecommerce/stack.yml", legacy / "stack.yml")
-    assert load_project(legacy).stack.format == 1
+    assert load_project(legacy).stack.format == FORMAT
     assert load_drops(legacy) == ()
     assert not (legacy / "warehouse_drops.yml").exists()
 

@@ -1,7 +1,8 @@
 ---
-// The Dashboards page, on the product template: a page is a short file that
-// names its metrics and blocks, shared filters, rows that open the record
-// behind them, exports, and the commands that make and check a page. Every
+// The Dashboards page, for the people who read a dashboard and whoever picks
+// their BI tool: the same number on every page, then what a reader can do
+// (filters, the order behind a row, exports), then how an agent builds and
+// checks a page. A page is a short file that names its metrics and blocks. Every
 // screen is the live demo on sample data, beside the file in the sample
 // project (examples/ecommerce) that draws it, shortened. Every claim traces to
 // the code and the pages guide (test_product_pages.py holds files and wording).
@@ -21,9 +22,9 @@ import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
-const title = "Dashboards your agent writes in a file | Metrics Book";
+const title = "Dashboards that agree with each other | Metrics Book";
 const description =
-  "A dashboard is a short file that names its metrics and blocks. Your agent writes it, mb check tests it, and it goes live when you merge.";
+  "Dashboards where net sales is the same number on every page. Pick the period, open the order behind a row, take the page to the meeting. Your agent builds and tests each one.";
 
 const page = `page: Management overview
 filters: [period, compare]
@@ -74,6 +75,10 @@ const formats = ["Present mode", "Markdown", "PDF", "PowerPoint", "Table CSV"];
 
 const faq = [
   {
+    q: "Why would two pages never disagree?",
+    a: "No page holds SQL of its own. Each names the metrics it shows, and every metric is defined once in your project, so the same period and filters give the same number.",
+  },
+  {
     q: "Which blocks can a dashboard use?",
     a: "Headline tiles, trends by day, week or month, tables, alerts and notices. <code>mb blocks list --json</code> gives each block's inputs and an example.",
   },
@@ -82,8 +87,8 @@ const faq = [
     a: "A page's <code>audience</code> decides, and it defaults to everyone. Dataset and row permissions still apply to every number on it, and to every export.",
   },
   {
-    q: "Can my team change a dashboard in the browser?",
-    a: "Pages are files in your project. Your agent edits them, <code>mb check</code> tests them, and they go live when you merge. Admins can pin pages to a team's home in the app.",
+    q: "How do I get a new dashboard or change one?",
+    a: "Ask your agent. It edits the page's file in your project, <code>mb check</code> tests it, and it goes live when a person merges it. Admins can pin pages to a team's home in the app.",
   },
   {
     q: "Can I draw my own chart?",
@@ -95,10 +100,10 @@ const faq = [
 <Page title={title} description={description} path="/read/dashboards/">
   <ProductHero
     eyebrow="Dashboards"
-    title="Dashboards your agent builds and tests in a file"
+    title="Dashboards where every page shows the same number"
     link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
   >
-    A dashboard is a short file of metrics and blocks. mb check tests it, and it goes live when you merge.
+    Pick the period, compare it with last year and open the order behind any row. Net sales on this page is net sales on every other page.
     <Shot
       slot="show"
       shot="overview"
@@ -107,14 +112,10 @@ const faq = [
     />
   </ProductHero>
 
-  <Lead id="file" title="No SQL in a dashboard, only governed metrics">
-    A page names metrics and blocks, so every number on it means what the catalog says.
+  <Lead id="file" title="Stop reconciling two versions of one number">
+    A dashboard names the metrics it shows and holds no SQL of its own. So every number on it means what the catalog says, on this page and every other.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is a headline tile and a monthly step chart</Follow>
     <div class="pair" slot="show">
-      <div class="card file">
-        <p class="file-name">pages/management/overview.yml, shortened</p>
-        <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(page)} />
-      </div>
       <figure class="card chart">
         {
           SHOT_THEMES.map((theme) => (
@@ -133,47 +134,54 @@ const faq = [
             </picture>
           ))
         }
-        <figcaption>Drawn by <code>blocks/step_chart.js</code></figcaption>
+        <figcaption>Monthly net sales against the year before, drawn by <code>blocks/step_chart.js</code></figcaption>
       </figure>
+      <div>
+        <div class="card file">
+          <p class="file-name">pages/management/overview.yml, shortened</p>
+          <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(page)} />
+        </div>
+        <p class="cap">The whole page is a few lines that name metrics. There is no query in it to drift.</p>
+      </div>
     </div>
   </Lead>
 
-  <CardGrid id="features" title="Every part of a page is a few lines you review" columns={2}>
-    <Fragment slot="intro">Each part below is in your project, and mb check tests it before it ships.</Fragment>
-    <FeatureCard id="filters" title="Set filters once for every page">
-      Period, comparison and channel are declared once in shell.yml. Each page picks the ones it shows.
+  <CardGrid id="features" title="Answer the next question from the same page" columns={2}>
+    <Fragment slot="intro">Each part is a few lines in your project. Your agent writes them, and mb check tests them before they ship.</Fragment>
+    <FeatureCard id="filters" title="Pick the period once, for every page">
+      In the sample shop a page opens on year to date against last year. Change the period, the comparison or the channel, and every page offers the same choices, set once in shell.yml.
       <div class="card file" slot="show">
         <p class="file-name">shell.yml, shortened</p>
         <pre tabindex="0" aria-label="shell.yml, shortened" set:html={hangingLines(shell)} />
       </div>
     </FeatureCard>
-    <FeatureCard id="rows" title="Open the order behind a row">
-      A row opens the order's own page, shows its latest note and offers the actions the reader's role allows.
+    <FeatureCard id="rows" title="Open the order behind a number">
+      Click a row to open that order's own page. It shows the latest note on the order and the actions your role allows.
       <div class="card file" slot="show">
         <p class="file-name">pages/operations/orders.yml, shortened</p>
         <pre tabindex="0" aria-label="pages/operations/orders.yml, shortened" set:html={hangingLines(orders)} />
       </div>
     </FeatureCard>
-    <FeatureCard id="check" title="Build and check from a terminal">
-      Your agent adds a page with a dry run, then reads it back as a PNG, or as Markdown with get_page.
-      <div class="term" slot="show">
-        <pre tabindex="0" aria-label="Adding, checking and previewing a page with mb" set:html={commands} />
-        <p>Every command takes --json and never prompts.</p>
-      </div>
-    </FeatureCard>
-    <FeatureCard id="exports" title="Export any page in five formats">
-      Every page exports by default, with the reader's permissions applied. mb page export gives an agent the files.
+    <FeatureCard id="exports" title="Take any page to the meeting">
+      Present it on screen, or download it as Markdown, PDF, PowerPoint or a table's CSV. Each file holds only what you may see.
       <div class="card formats" slot="show">
         <p class="file-name">Export, on every page</p>
         <ul>{formats.map((format) => <li>{format}</li>)}</ul>
       </div>
     </FeatureCard>
+    <FeatureCard id="check" title="Get a new page by asking for it">
+      Your agent adds the page and tests it before a person merges it. Once it is live, the agent reads it back as a PNG, or as Markdown with get_page.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Adding, checking and previewing a page with mb" set:html={commands} />
+        <p>Every command takes --json and never prompts.</p>
+      </div>
+    </FeatureCard>
   </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="team" title="Group pages by team">Sidebar groups show each team the pages meant for it.</SmallFeature>
-    <SmallFeature icon="home" title="Pin pages to team homes">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
-    <SmallFeature icon="code" title="Draw your own charts">A block can hand its data to a script you write.</SmallFeature>
+    <SmallFeature icon="team" title="Find your team's pages">Sidebar groups show each team the pages meant for it.</SmallFeature>
+    <SmallFeature icon="home" title="Start on what you watch">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
+    <SmallFeature icon="code" title="Draw a chart your way">A block can hand its data to a script you write.</SmallFeature>
     <SmallFeature icon="phone" title="Read every page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
   </CardGrid>
 

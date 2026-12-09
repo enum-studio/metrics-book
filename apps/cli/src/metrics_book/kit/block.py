@@ -34,6 +34,10 @@ EARLIER: frozenset[str] = frozenset(
     {
         # 0.1.0, shipped in core 0.1.2.
         "e984056b1475aabc1831b59b6e9263ff79e9798d0642923c1ccd5e611d192418",
+        # 0.2.0, shipped in core 0.3.0.
+        "d1ce4d4d94d7991de5121eac2a4138221ad68e1a6a100dd7ce134a55c8df42fb",
+        # 0.3.0, shipped in core 0.3.2 only; core 0.3.0 and 0.3.1 carry kit 0.2.0.
+        "2388d233646b36a1f6e51033ddc6c6d0591b1dba586a02e49c346f72097fe1cb",
     }
 )
 # Copies of packages/kit, kept equal to it by apps/cli/scripts/sync_assets.py.

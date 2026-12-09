@@ -211,6 +211,10 @@ tracking), as KPI group labels do. With the default labels nothing changes.
 A project with upper-case headings sets `case: upper` and a `tracking` such
 as `0.1`; the headings are drawn in `ink-muted`.
 
+`fonts.labels` also takes an optional `kpi_case`, the case of KPI labels
+and glow labels alone. It emits `--mb-label-case-kpi`; unset, those labels
+follow `case`. This is kit 0.3.0.
+
 ### 3. Strip
 
 `components.strip.style`: `none` (default) or `gradient`. `gradient` draws a

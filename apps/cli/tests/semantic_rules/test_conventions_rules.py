@@ -193,6 +193,8 @@ def test_required_tags_count_each_key_once(
         ("sales_net_more", "quantity"),
         ("sales_net_euro", "money"),
         ("sales_net_eur_more", "money"),
+        ("sales_net_local_more", "money"),
+        ("sales_local", "money"),
     ],
 )
 def test_money_ending_only_at_the_end(tmp_path: Path, name: str, unit: str) -> None:
@@ -410,3 +412,27 @@ def test_semantic_folder_symlinks_refuse_because_anfra_staging_follows_them(
     assert (tmp_path / "staged/linked/hidden.aml").is_file()
     with pytest.raises(AmlReadError, match="symlinked folder"):
         read_repo(root)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "total_net_sales_excl_vat",
+        "total_net_sales_excl_vat_eur",
+        "total_net_sales_excl_vat_local",
+        # Any three letters still read as a currency code, as before.
+        "total_net_sales_excl_vat_lcy",
+    ],
+)
+def test_money_ending_takes_a_currency_code_or_local(tmp_path: Path, name: str) -> None:
+    found = check(tmp_path / "semantic", metric(name, "money"), Conventions())
+    assert "metrics.money_endings" not in [p.rule_id for p in found]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["total_net_sales_excl_vat_localx", "total_net_sales_excl_vat_local_eur"],
+)
+def test_money_ending_refuses_more_after_local(tmp_path: Path, name: str) -> None:
+    found = check(tmp_path / "semantic", metric(name, "money"), Conventions())
+    assert [p.rule_id for p in found] == ["metrics.money_endings"]

@@ -1,4 +1,4 @@
-import { formatValue } from "@metrics-book/charts";
+import { formatDifference, formatValue } from "@metrics-book/charts";
 import {
   useQuery,
   useQueryClient,
@@ -391,7 +391,7 @@ export function BudgetView({
         ? { kind: "text", text: "" }
         : {
             kind: "text",
-            text: `${format(entry.amount)}${
+            text: `${formatDifference(entry.amount, metric.format, brand)}${
               entry.percent === null
                 ? ""
                 : ` (${formatValue(entry.percent, "0.0%", brand)})`

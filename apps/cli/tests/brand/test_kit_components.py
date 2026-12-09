@@ -40,9 +40,9 @@ def test_the_script_refuses_a_topic_that_differs(
     assert stale.read_text() == topic()
 
 
-def test_twelve_components_each_with_markup_kit_css_draws() -> None:
+def test_thirteen_components_each_with_markup_kit_css_draws() -> None:
     found = components()
-    assert len(found) == 12
+    assert len(found) == 13
     for each in found:
         assert f".{each['class']}" in css()
         assert f'class="{each["class"]}' in each["markup"]
@@ -64,7 +64,7 @@ def test_kit_components_gives_the_projects_chosen_variants(
     assert code == 0 and result["ok"]
     assert result["kit"] == version()
     by_name = {each["name"]: each for each in result["components"]}
-    assert len(by_name) == 12
+    assert len(by_name) == 13
     kpi = by_name["kpi"]
     assert kpi["variants"][0]["chosen"] == "joined"
     assert 'data-layout="joined"' in kpi["markup"]

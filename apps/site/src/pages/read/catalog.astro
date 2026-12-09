@@ -1,7 +1,8 @@
 ---
-// The Metric catalog page, on the product template: what a metric's entry
-// holds, who owns it, the glossary, the dbt models' tests and lineage, and the
-// same catalog for agents. Every capture is the live demo on sample data,
+// The Metric catalog page, for anyone who must trust a number before using
+// it and whoever picks their BI tool: what a metric means, then who to ask,
+// what a word means, whether the data passed its tests and the same answers
+// for agents. Each entry is written in the metric's own definition. Every capture is the live demo on sample data,
 // beside the file in the sample project (examples/ecommerce) that writes it,
 // shortened. Every claim traces to the code (test_product_pages.py holds the
 // page's files and wording).
@@ -24,7 +25,7 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 
 const title = "A metric catalog people and agents read | Metrics Book";
 const description =
-  "Every metric's entry says what it measures, when to use it and how it is computed. People read it in the catalog, and agents get the same text over MCP.";
+  "Know what a number means before you use it. Every metric's entry says what it measures, when to use it, how it is computed and who owns it, and agents read the same words.";
 
 const metric = `metric total_net_sales_excl_vat {
   label: 'Total net sales excl VAT'
@@ -76,11 +77,11 @@ const ask = `<span class="p">$</span> mb search "net sales" --kinds metric --jso
 const faq = [
   {
     q: "Who writes the catalog?",
-    a: "Your agent, in the metric's own definition in git, in sections such as Definition, When to use and Formula. <code>mb check</code> warns when a critical metric leaves out a section it needs.",
+    a: "Your agent, in the metric's own definition in your project, in sections such as Definition, When to use and Formula. A person reviews it. <code>mb check</code> warns when a critical metric leaves out a section it needs.",
   },
   {
     q: "Who owns a metric?",
-    a: "Two layers. The owning team is a tag reviewed in git. The business owner, one person, is assigned in the app or with <code>mb owners set</code> by someone allowed to.",
+    a: "A team and a person. The owning team is a tag on the metric, reviewed like any change. The business owner, one person to ask, is assigned in the app or with <code>mb owners set</code> by someone allowed to.",
   },
   {
     q: "Does everyone see every metric?",
@@ -96,10 +97,10 @@ const faq = [
 <Page title={title} description={description} path="/read/catalog/">
   <ProductHero
     eyebrow="Metric catalog"
-    title="The metric catalog people and agents both read"
+    title="Know what a number means before you use it"
     link={{ label: "Read the catalog guide", href: LINKS.catalogGuide }}
   >
-    Each entry says what a metric measures, when to use it and how it is computed. Agents read the same text.
+    Ask three people what net sales means and you can get three answers. Each metric's entry says what it measures, when to use it and how it is computed, and your agents read the same words.
     <Shot
       slot="show"
       shot="catalog"
@@ -108,41 +109,42 @@ const faq = [
     />
   </ProductHero>
 
-  <Lead id="entry" title="Write the definition once, in git">
-    The entry lives in the metric's definition, so the catalog, your agent and the reviewer read one version.
+  <Lead id="entry" title="Get one answer to what a metric means">
+    The words in the catalog are written into the metric's own definition. So the catalog, your agent and the person who reviews a change all read one version.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> says when to use it and what it is not the same as</Follow>
     <div class="card file" slot="show">
       <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
       <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
     </div>
+    <p class="cap" slot="show">The catalog entry's words, where they are written. A change to them is reviewed like a change to the formula.</p>
   </Lead>
 
   <CardGrid id="features" title="Everything you check before you trust a number" columns={2}>
-    <Fragment slot="intro">Owners, terms, tests and lineage sit beside each definition.</Fragment>
-    <FeatureCard id="owners" title="Name an owner for every metric">
-      A tag names the owning team, and a business owner is the one person to ask.
+    <Fragment slot="intro">Who owns it, what its words mean and whether its data passed its tests sit beside each definition.</Fragment>
+    <FeatureCard id="owners" title="Know who to ask about a number">
+      Every metric names the team that owns it, and a business owner: the one person to ask.
       <div class="card file" slot="show">
         <p class="file-name">The same metric's tags, shortened</p>
         <pre tabindex="0" aria-label="The tags on total_net_sales_excl_vat, shortened" set:html={hangingLines(tags)} />
       </div>
     </FeatureCard>
-    <FeatureCard id="terms" title="Define terms beside the metrics">
-      A term is a short file with its aliases and related metrics, so any of its names finds it.
+    <FeatureCard id="terms" title="Look up a word your business uses">
+      The glossary explains words like attribution and links the metrics they cover. Search finds a term by any of its names.
       <div class="card file" slot="show">
         <p class="file-name long" set:html={wrapPath("terms/templates/ecommerce/attribution.md, shortened")} />
         <pre tabindex="0" aria-label="terms/templates/ecommerce/attribution.md, shortened" set:html={hangingLines(term)} />
       </div>
     </FeatureCard>
-    <FeatureCard id="tests" title="See the tests behind each model">
-      Each dbt model shows its tests, passing or failing, in the latest build and the served one.
+    <FeatureCard id="tests" title="See whether the data passed its checks">
+      Each table a metric reads is a dbt model, and each shows its tests, passing or failing, in the latest build and the one being served.
       <Shot
         slot="show"
         shot="tests"
         alt="The order lines model's Tests tab in the live demo: each test, its column and whether it passed."
       />
     </FeatureCard>
-    <FeatureCard id="agents" title="Ask the catalog from your agent">
-      The get_metric, search, get_term and trace_lineage MCP tools answer from it, and so does mb.
+    <FeatureCard id="agents" title="Give your agent the same definitions">
+      An agent that reads the catalog uses net sales the way your team does. The get_metric, search, get_term and trace_lineage MCP tools answer from it, and so does mb.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Searching, reading a metric, tracing its lineage and reading a model's tests with mb" set:html={ask} />
         <p>Every answer is limited to what the signed-in person may see.</p>
@@ -151,10 +153,10 @@ const faq = [
   </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="check" title="See which sections are written">Each entry shows which of its sections are written.</SmallFeature>
-    <SmallFeature icon="branch" title="Trace lineage to the column">Follow a metric back to the columns it reads.</SmallFeature>
+    <SmallFeature icon="check" title="Spot what is not written yet">Each entry shows which of its sections are written.</SmallFeature>
+    <SmallFeature icon="branch" title="Trace a number to its source">Follow a metric back to the columns it reads.</SmallFeature>
     <SmallFeature icon="user" title="Follow the metrics you watch">Your followed and owned metrics gather on your home.</SmallFeature>
-    <SmallFeature icon="layers" title="Score your documentation">Settings scores documentation, owners, freshness and tests.</SmallFeature>
+    <SmallFeature icon="layers" title="Score your catalog's health">Settings scores documentation, owners, freshness and tests.</SmallFeature>
   </CardGrid>
 
   <WorksWith

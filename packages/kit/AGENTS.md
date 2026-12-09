@@ -13,7 +13,7 @@ the look (docs/specs/2026-12-07-design-kit.md, K2 and K3).
 - `components.yml`: the manifest. `mb help components` is written from it
   (`apps/cli/scripts/sync_components_topic.py`), and `mb kit components`
   reads it.
-- `kit.test.ts`: the 12 KB minified budget, no `url()` or `@import`, and a
+- `kit.test.ts`: the 12.5 KB minified budget, no `url()` or `@import`, and a
   manifest that matches the stylesheet. Tokens where a token belongs are
   the kit's own checker's to judge: `apps/cli/tests/kit/test_kit_checks.py`
   runs it over `kit.css`, so a literal has one definition.

@@ -595,6 +595,15 @@ describe("relativeChange and changeText", () => {
     expect(changeText(-0.2, DEFAULT_NUMBER_BRAND)).toBe("-20.0%");
   });
 
+  it("signs a change in the locale's own way and shows none on zero", () => {
+    const brand = { locale: "he-IL", currency: "ILS" };
+    expect(changeText(0.2, brand)).toBe("\u200e+20.0%");
+    expect(changeText(-0.2, brand)).toBe("\u200e-20.0%");
+    expect(changeText(0.0004, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
+    expect(changeText(-0.0004, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
+    expect(changeText(0, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
+  });
+
   it("has no change without both values or against zero", () => {
     expect(relativeChange(null, 1000)).toBeNull();
     expect(relativeChange(1000, null)).toBeNull();

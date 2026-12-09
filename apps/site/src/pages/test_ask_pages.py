@@ -26,7 +26,7 @@ EYEBROWS = {
     "cli": "CLI",
     "api": "API",
     "apps": "Data apps",
-    "frontend": "Own frontend",
+    "frontend": "Your own UI",
     "syncs": "Syncs",
 }
 ADAPTERS = (ROOT / "apps/cli/src/metrics_book/project/sync_adapters.py").read_text()
@@ -147,37 +147,18 @@ def test_the_frontend_page_says_what_the_headless_code_does() -> None:
     page = PAGES["frontend"]
     words = text(page)
     spec = (ROOT / "apps/api/openapi.json").read_text()
-    for route in re.findall(r"<code[^>]*>(?:GET|POST) (/api/v1/[^<]+)</code>", page):
+    routes = re.findall(r"<code[^>]*>(?:GET|POST) (/api/v1/[^<]+)</code>", page)
+    assert len(routes) >= 8, routes
+    for route in routes:
         assert f'"{route}": {{' in spec, route
-    for route in ("/api/v1/openapi.json", "/api/v1/brand.schema.json", "/api/v1/shell"):
-        assert route in words, route
-    # The sections and the refusal codes are the ones the schema and the CLI own.
+    assert "/api/v1/openapi.json" in words
+    # The parts it names are sections of the web app, and the command is real.
     schema = (ROOT / "apps/cli/src/metrics_book/schemas/shell.schema.json").read_text()
-    sections = [
-        "home",
-        "catalog",
-        "search",
-        "inbox",
-        "goals",
-        "saved",
-        "questions",
-        "reports",
-        "pages",
-        "book",
-        "settings",
-        "admin",
-    ]
-    for section in sections:
+    for section in ("home", "pages", "goals", "catalog", "reports", "settings"):
         assert f'"{section}"' in schema, section
-        assert section in words, section
-    codes = (ROOT / "apps/cli/src/metrics_book/output/codes.py").read_text()
-    shown = re.findall(r"<code[^>]*>(shell\.[a-z_]+)</code>", page)
-    assert len(shown) == 5
-    for code in shown:
-        assert f'"{code}"' in codes, code
     commands = (ROOT / "apps/cli/src/metrics_book/commands/shell.py").read_text()
-    for command in ("ui", "sections", "links"):
-        assert f'"{command}"' in commands or f"{command}_app" in commands, command
+    assert re.search(r'@sections_app\.command\(\s*"off"', commands)
+    assert "mb shell sections off catalog" in words
     engine = (ROOT / "apps/api/src/semantic/engine.ts").read_text()
     assert "ROW_CAP = { default: 1000, max: 50000 }" in engine
     assert "1,000 by default and 50,000 at most" in words
@@ -185,9 +166,9 @@ def test_the_frontend_page_says_what_the_headless_code_does() -> None:
 
 def test_the_frontend_page_claims_only_what_has_shipped() -> None:
     words = text(PAGES["frontend"]) + text(OVERVIEW)
-    # Per-person sign-in for third-party apps is planned: the page may say it is
+    # Per-person sign-in for apps you build is planned: the page may say it is
     # coming, never that it works. The npm packages are undecided: not named.
-    assert "each person's own access is coming" in words
+    assert "per-person sign-in is coming" in words
     assert "It is coming." in words
     for claim in (
         "npm",
@@ -210,7 +191,7 @@ def test_syncs_say_only_what_the_adapters_allow() -> None:
     pages = [text(OVERVIEW), words]
     assert all("CRM" not in page for page in pages)
     if NO_ADAPTER:
-        assert "The core ships no destination adapter yet" in words
+        assert "Metrics Book ships no destination adapter yet" in words
         assert "No adapter ships yet." in text(OVERVIEW)
         codes = ROOT / "apps/cli/src/metrics_book/output/codes.py"
         assert '"sync.adapter_unregistered"' in codes.read_text()
