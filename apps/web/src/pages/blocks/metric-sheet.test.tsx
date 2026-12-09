@@ -638,3 +638,37 @@ it("ignores cancel and close events that come from a dialog inside it", async ()
   });
   expect(sheet()).not.toBeNull();
 });
+
+it.each([
+  [10004.9, false, "flat"],
+  [9995.1, false, "flat"],
+  [10005.1, true, "better"],
+  [9994.9, true, "worse"],
+])(
+  "gives the sheet a value of %s against 10,000 an arrow only when its change does not round to zero",
+  async (value, arrow, said) => {
+    await open("/guide?metric=shop.sales", (client) => {
+      client.setQueryData(
+        [
+          ...tileQuery(
+            { dataset: "shop", metric: "sales" },
+            FILTERS,
+            null,
+            false,
+          ).queryKey,
+        ],
+        {
+          label: "sales",
+          format: "#,##0",
+          direction: "higher",
+          value,
+          comparison: 10000,
+          spark: [],
+        },
+      );
+    });
+    const change = sheet()?.querySelector("[data-sheet-value] [data-verdict]");
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+    expect(/[↑↓]/.test(change?.textContent ?? "")).toBe(arrow);
+  },
+);

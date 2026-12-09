@@ -472,17 +472,17 @@ export const changeText = (change: number, brand: NumberBrand) =>
   formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
 
 /**
- * Whether a relative change shows as zero at the precision its format shows:
- * 0.049% in "0.0%" is "0.0%", 0.4% in "0%" is "0%". Such a change is neutral:
+ * Whether a relative change shows as zero at the one decimal `changeText`
+ * writes: 0.049% is "0.0%". Such a change is neutral:
  * no arrow and no better or worse, whatever the amount beside it. The rounding
  * is Intl's, so it agrees with the text `changeText` writes.
  */
-export const roundsToZero = (change: number, format = "0.0%") =>
+export const roundsToZero = (change: number) =>
   !/[1-9]/.test(
     new Intl.NumberFormat("en", {
       style: "percent",
       minimumFractionDigits: 0,
-      maximumFractionDigits: format.match(/\.([0#]*)/)?.[1]?.length ?? 0,
+      maximumFractionDigits: 1,
     }).format(Math.abs(change)),
   );
 

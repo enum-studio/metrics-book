@@ -650,17 +650,13 @@ describe("formatIsTextOnly", () => {
 
 describe("roundsToZero", () => {
   it.each([
-    [0.00049, "0.0%", true],
-    [-0.00049, "0.0%", true],
-    [0.00051, "0.0%", false],
-    [-0.00051, "0.0%", false],
-    [0, "0.0%", true],
-    [0.004, "0%", true],
-    [-0.004, "0%", true],
-    [0.006, "0%", false],
-    [-0.006, "0%", false],
-  ])("%s at %s is neutral: %s", (change, format, neutral) => {
-    expect(roundsToZero(change, format)).toBe(neutral);
+    [0.00049, true],
+    [-0.00049, true],
+    [0.00051, false],
+    [-0.00051, false],
+    [0, true],
+  ])("%s is neutral: %s", (change, neutral) => {
+    expect(roundsToZero(change)).toBe(neutral);
   });
 
   it("agrees with the text changeText writes", () => {

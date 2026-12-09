@@ -4,6 +4,7 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
+import { changeArrow } from "../charts/change";
 import { useMemo, useSyncExternalStore } from "react";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
@@ -55,7 +56,6 @@ function Change({
   brand: NumberBrand;
 }) {
   if (change === null) return null;
-  // A change that rounds to zero is neutral: no arrow, no better or worse.
   const neutral = roundsToZero(change);
   const said = neutral ? "flat" : verdict;
   return (
@@ -65,7 +65,7 @@ function Change({
       className={`text-meta whitespace-nowrap tabular-nums ${VERDICT_CLASS[said ?? "none"]}`}
       title="Change on last year"
     >
-      {neutral ? "" : change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
+      {changeArrow(change, said)}
       {formatValue(Math.abs(change), "0.0%", {
         ...brand,
         signDisplay: "never",
