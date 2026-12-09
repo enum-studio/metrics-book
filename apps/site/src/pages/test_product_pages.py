@@ -123,7 +123,7 @@ def test_the_header_reaches_every_product_page(name: str) -> None:
     for item in ("dashboards", "goals", "catalog", "guides"):
         assert f"/read/{item}/" in hrefs
     # Each Ask item has a page of its own (test_ask_pages.py holds them).
-    for item in ("mcp", "cli", "api", "apps", "syncs"):
+    for item in ("mcp", "cli", "api", "apps", "frontend", "syncs"):
         assert f"/ask/{item}/" in hrefs
     for href in ("/plan/budgets/", "/plan/notes/"):
         assert href in hrefs
