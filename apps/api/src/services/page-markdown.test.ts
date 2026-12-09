@@ -517,6 +517,58 @@ it("writes a map as its top points by its first metric through the map's own que
   expect(text).toMatch(/- orders \(`sales.orders`\)/);
 });
 
+it.each([
+  ["links the map's CSV", {}, {}, true, {}],
+  [
+    "leaves the link out when the page has no CSV",
+    { csv: false },
+    {},
+    false,
+    {},
+  ],
+  [
+    "leaves the link out when the block turns CSV off",
+    {},
+    { csv: false },
+    false,
+    {},
+  ],
+  [
+    "leaves the link out for an anonymous reader",
+    {},
+    {},
+    false,
+    { kind: "anonymous", id: "anonymous" },
+  ],
+] as const)("%s", async (_name, pageChange, blockChange, linked, as) => {
+  const { markdown } = reader();
+  const text = await markdown(
+    { ...principal, ...as },
+    {
+      ...page,
+      ...pageChange,
+      sections: [
+        {
+          blocks: [
+            {
+              map: {
+                points: "stores.location_id",
+                latitude: "stores.latitude",
+                longitude: "stores.longitude",
+                metrics: [{ dataset: "sales", metric: "net_sales" }],
+                ...blockChange,
+              },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  expect(text).toContain("points by net_sales.");
+  if (linked) expect(text).toContain(" CSV: /api/v1/query-results/result.csv");
+  else expect(text).not.toContain("CSV:");
+});
+
 it("tells a capped map's total as a lower bound", async () => {
   const { markdown, dependencies } = reader();
   const queryDataset = dependencies.queries.queryDataset;

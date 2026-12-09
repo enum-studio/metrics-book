@@ -24,7 +24,11 @@ export type Bounds = {
 export const numeric = (value: MapPoint["value"]): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-/** The points inside the bounds; all of them before the map knows its view. */
+/**
+ * The points inside the bounds; all of them before the map knows its view.
+ * ECharts never wraps the view across the antimeridian, so west is never past
+ * east: points either side of 180 degrees do not cluster together.
+ */
 export function pointsInView(
   points: readonly MapPoint[],
   bounds: Bounds | null,
@@ -34,10 +38,8 @@ export function pointsInView(
     (point) =>
       point.latitude >= bounds.south &&
       point.latitude <= bounds.north &&
-      (bounds.west <= bounds.east
-        ? point.longitude >= bounds.west && point.longitude <= bounds.east
-        : // A view across the antimeridian wraps from east back to west.
-          point.longitude >= bounds.west || point.longitude <= bounds.east),
+      point.longitude >= bounds.west &&
+      point.longitude <= bounds.east,
   );
 }
 
@@ -350,11 +352,11 @@ export const WORLD_LATITUDE = 170;
 
 /**
  * How far the reader may zoom from the fitted view: in until the basemap has
- * no more detail, and out until the map fills the box with the world, never
- * showing past its edge in either direction. `perDegree` is the px a degree of
+ * no more detail, and out until the whole world fits the box, so the reader
+ * can always see all of it, with room beside it on the longer side. `perDegree` is the px a degree of
  * longitude takes at zoom 1, and `width` the map's width. With `latitude`,
  * the px a degree of latitude takes at zoom 1 and the map's height, the
- * zoom-out also stops where the world's 170 degrees of latitude fill the
+ * zoom-out also stops where the world's 170 degrees of latitude fit the
  * height.
  */
 export function zoomLimit(
@@ -371,9 +373,9 @@ export function zoomLimit(
     latitude.height > 0 &&
     Number.isFinite(latitude.perDegree)
       ? latitude.height / (WORLD_LATITUDE * latitude.perDegree)
-      : 0;
+      : Infinity;
   return {
-    min: Math.min(1, Math.max(across, down)),
+    min: Math.min(1, across, down),
     max: Math.max(1, MOST_PX_PER_DEGREE / perDegree),
   };
 }

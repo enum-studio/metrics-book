@@ -939,7 +939,8 @@ the points; `mb check` refuses a map no one dataset answers
 (`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
 demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
 app, so a map never fetches tiles and has no street-level detail. Markdown and
-`get_page` give the map's top 50 points by its first metric as a table.
+`get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
+every point read when the page allows CSV.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

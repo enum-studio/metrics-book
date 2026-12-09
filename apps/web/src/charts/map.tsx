@@ -562,7 +562,18 @@ export default function MapChart(props: MapChartProps) {
       moved();
       drawn.on("georoam", () => {
         const now = here();
-        if (now !== null) callbacks.current.onRoam?.(now);
+        if (now !== null) {
+          // The world cannot be dragged off screen: the middle stays on it.
+          // setOption does not raise georoam, so this cannot loop.
+          const [lon, lat] = now.center;
+          const center = [
+            Math.min(180, Math.max(-180, lon)),
+            Math.min(85, Math.max(-85, lat)),
+          ] as const;
+          if (center[0] !== lon || center[1] !== lat)
+            drawn.setOption({ geo: { center: [...center] } });
+          callbacks.current.onRoam?.({ center, zoom: now.zoom });
+        }
         moved();
       });
       drawn.on("click", (clicked: unknown) => {

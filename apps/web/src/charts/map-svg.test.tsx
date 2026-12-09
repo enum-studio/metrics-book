@@ -139,3 +139,37 @@ it.each(SHAPES)(
     expect(container.innerHTML).not.toMatch(/data:/iu);
   },
 );
+
+it("draws a point's label as text, never as markup, in its tooltip", () => {
+  const hostile = "<img src=x onerror=alert(1)>";
+  const named: MapPoint[] = [
+    { ...(points[0] as MapPoint), label: hostile, category: hostile },
+  ];
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      <MapChart
+        points={named}
+        view="points"
+        colour="category"
+        scale={{ min: 10, max: 283 }}
+        fit={fitBounds(named)}
+        categories={[hostile]}
+        label={hostile}
+        metric={hostile}
+        format={String}
+      />,
+    );
+  });
+  const element = container.querySelector<HTMLElement>("[role=img]");
+  if (element === null) throw new Error("no map box");
+  const chart = echarts.getInstanceByDom(element);
+  if (chart === undefined) throw new Error("the map drew no chart");
+  act(() => {
+    chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: 0 });
+    chart.getZr().flush();
+  });
+  expect(container.querySelector("img")).toBeNull();
+  expect(document.body.querySelector("img")).toBeNull();
+});

@@ -118,6 +118,17 @@ function cutRing(ring: Ring): Ring[] {
   return pieces;
 }
 
+/** Whether a point lies inside a ring (even-odd rule). */
+function within(ring: Ring, [x, y]: [number, number]): boolean {
+  let inside = false;
+  ring.forEach(([x1, y1], index) => {
+    const [x0, y0] = ring[(index + ring.length - 1) % ring.length] ?? [x1, y1];
+    if (y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1)
+      inside = !inside;
+  });
+  return inside;
+}
+
 /**
  * Every polygon of a geometry with its rings cut at the antimeridian. A ring
  * that does not reach it comes back as it was.
@@ -130,9 +141,15 @@ export function cutAtAntimeridian(geometry: Geometry): Geometry {
     if (outer === undefined) continue;
     const parts = cutRing(outer);
     const rest = holes.flatMap(cutRing);
-    parts.forEach((part, index) =>
-      cut.push(index === 0 ? [part, ...rest] : [part]),
-    );
+    // A hole belongs to the piece that holds it, not to the first piece.
+    const owned: Ring[][] = parts.map((part) => [part]);
+    for (const hole of rest) {
+      const owner = parts.findIndex((part) =>
+        hole.some((vertex) => within(part, vertex)),
+      );
+      (owned[Math.max(owner, 0)] ?? []).push(hole);
+    }
+    cut.push(...owned);
   }
   return { type: "MultiPolygon", coordinates: cut };
 }

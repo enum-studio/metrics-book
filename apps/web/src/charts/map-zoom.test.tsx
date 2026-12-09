@@ -325,6 +325,37 @@ it("moves the other half on a wheel roam, which carries a zoom and no pan, out t
   same();
 });
 
+it("stops a pan at the edge of the world, and the other half stops with it", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" halves={2} />);
+  });
+  const [left, right] = charts();
+  if (left === undefined || right === undefined)
+    throw new Error("the map drew no halves");
+  const pan = (dx: number, dy: number) => {
+    act(() => {
+      left.dispatchAction({
+        type: "geoRoam",
+        componentType: "geo",
+        geoIndex: 0,
+        dx,
+        dy,
+      });
+    });
+  };
+  pan(-1e6, 1e6);
+  const [lon, lat] = geoOf(left)?.center ?? [];
+  expect(Math.abs(lon ?? 0)).toBeCloseTo(180, 5);
+  expect(Math.abs(lat ?? 0)).toBeCloseTo(85, 5);
+  const [otherLon, otherLat] = geoOf(right)?.center ?? [];
+  expect(otherLon).toBeCloseTo(lon ?? 0, 5);
+  expect(otherLat).toBeCloseTo(lat ?? 0, 5);
+});
+
 it("draws once its box has a size, and survives the box losing it", () => {
   const resized = observe();
   const size = { width: 0, height: 320 };

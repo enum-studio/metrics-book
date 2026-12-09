@@ -422,7 +422,7 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.`;
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
     }
     async function renderBlock(
       kind: string,

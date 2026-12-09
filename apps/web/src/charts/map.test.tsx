@@ -149,15 +149,6 @@ describe("the map's arithmetic", () => {
     expect(
       pointsInView(points, { west: 15, east: 25, south: 55, north: 65 }),
     ).toEqual([points[1]]);
-    // A view across the antimeridian wraps.
-    expect(
-      pointsInView([point("c", 179, 0, 1), point("d", -179, 0, 1)], {
-        west: 170,
-        east: -170,
-        south: -10,
-        north: 10,
-      }),
-    ).toHaveLength(2);
   });
 
   it("lists the highest values first and text values after, by name", () => {
@@ -246,7 +237,7 @@ describe("the map's arithmetic", () => {
     expect(zoomLimit(0, 312)).toBeNull();
   });
 
-  it("zooms out no further than the world fills the box, whatever its shape", () => {
+  it("zooms out until the whole world fits the box, whatever its shape", () => {
     // Zoom 1 fits Europe, 23 degrees across, so a degree takes the same px each way.
     for (const [width, height] of [
       [312, 300],
@@ -259,10 +250,10 @@ describe("the map's arithmetic", () => {
       const zoom = limit?.min ?? 1;
       const lon = width / (perDegree * zoom);
       const lat = height / (perDegree * zoom);
-      // The view stays inside the world, and fills it on one side.
-      expect(lon).toBeLessThanOrEqual(360 + 1e-6);
-      expect(lat).toBeLessThanOrEqual(170 + 1e-6);
-      expect(Math.max(lon / 360, lat / 170)).toBeCloseTo(1, 6);
+      // The whole world fits, and it fills the box on one side.
+      expect(lon).toBeGreaterThanOrEqual(360 - 1e-6);
+      expect(lat).toBeGreaterThanOrEqual(170 - 1e-6);
+      expect(Math.min(lon / 360, lat / 170)).toBeCloseTo(1, 6);
     }
   });
 });

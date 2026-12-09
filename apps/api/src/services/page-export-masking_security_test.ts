@@ -32,6 +32,7 @@ import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createRecordService } from "./records.js";
 import { createRecordStore } from "./record-store.js";
+import type { RowJoin, RowRule } from "./row-scope.js";
 
 // Spec decision 5, page exports, on real Postgres, Cerbos and anfra: one page
 // exported by a person who may not unmask `pii` shows keyed hashes, and by a
@@ -45,6 +46,31 @@ const orders = "fct_orders_base__orders";
 const customer = `${orders}.customer_id`;
 const TAGGED = `dbt_column:${customer}`;
 const DIMENSION = `dimension:${customer}`;
+// A map reads a numeric dimension of the orders table as its latitude and
+// another as its longitude: the fixture has no coordinates, and masking and
+// row rules decide on the field, whatever it holds.
+const LATITUDE = `${orders}.order_total_incl_vat_eur`;
+const LONGITUDE = `${orders}.shipping_price_excl_vat_eur`;
+const PLACE = `${orders}.shipping_country_code`;
+// One sum over order lines joined to the orders that carry the country rule,
+// so the row-plan proof accepts a map's plain select over it.
+const GROSS = "total_gross_sales_excl_vat";
+const TAGGED_LATITUDE = `dbt_column:${LATITUDE}`;
+const DIMENSION_LATITUDE = `dimension:${LATITUDE}`;
+const COUNTRY: RowRule = {
+  field: PLACE,
+  attribute: "markets",
+  table: "marts.fct_orders_base__orders",
+  column: "shipping_country_code",
+};
+const JOINS: RowJoin[] = [
+  {
+    from_table: "marts.fct_orders_base__order_lines",
+    from_column: "order_id",
+    to_table: "marts.fct_orders_base__orders",
+    to_column: "order_id",
+  },
+];
 const key = maskingKey("2d".repeat(32));
 const sha256 = tagPolicy(
   "pii",
@@ -96,6 +122,35 @@ const pages: PageCatalog = {
       exports: ["pdf"],
       csv: true,
       sections: [{ blocks: [{ alerts: { rules: [alertRule.name] } }] }],
+    },
+    {
+      path: "sales/places",
+      title: "Places",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Places",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["markdown"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            {
+              map: {
+                points: PLACE,
+                latitude: LATITUDE,
+                longitude: LONGITUDE,
+                metrics: [{ dataset, metric: GROSS }],
+              },
+            },
+          ],
+        },
+      ],
     },
   ],
   actions: [],
@@ -167,6 +222,7 @@ function exports(
   crossing?: () => Promise<unknown>,
   // The engine the queries call, as a test wraps it (switchDuringQuery).
   inner: SemanticEngine = engine,
+  rules: readonly RowRule[] = [],
 ) {
   const queries = createQueryService({
     ui: DEFAULT_UI,
@@ -175,8 +231,8 @@ function exports(
     catalog: {
       ...fixture.datasets,
       semanticSourceDigest: fixtureSemanticDigest(),
-      rowRules: () => [],
-      rowJoins: () => [],
+      rowRules: (name) => (name === dataset ? rules : []),
+      rowJoins: () => JOINS,
     },
     authorizer,
     audit: fixture.audit,
@@ -243,7 +299,7 @@ function exports(
     pages: pageService,
     catalog: fixture.catalog,
     queries,
-    datasets: { rowRules: () => [] },
+    datasets: { rowRules: (name) => (name === dataset ? rules : []) },
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
   });
@@ -684,6 +740,125 @@ describe("a page export", () => {
       await migrator.query(
         "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
         [METRIC],
+      );
+    }
+  });
+});
+
+describe("a map on a page", () => {
+  beforeAll(async () => {
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'order_total_incl_vat_eur', '{"policy_tags":["fin"]}'::jsonb, array[$2]),
+              ($3, 'dimension', 'semantic', $4, '{}'::jsonb, array[$2])`,
+      [TAGGED_LATITUDE, dataset, DIMENSION_LATITUDE, LATITUDE],
+    );
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) select $1,'metric','semantic',$2,dataset,datasets,jsonb_set(attrs,'{values,date}',to_jsonb($3::text)) from catalog_node where id=$4 on conflict (id) do nothing",
+      [
+        `metric:${dataset}.${GROSS}`,
+        GROSS,
+        `${orders}.order_created_date`,
+        `metric:${dataset}.total_net_sales_excl_vat`,
+      ],
+    );
+  });
+  afterAll(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[TAGGED_LATITUDE, DIMENSION_LATITUDE, `metric:${dataset}.${GROSS}`]],
+    );
+  });
+
+  const read = async (principal: Principal, rules: readonly RowRule[] = []) => {
+    const { pageRead } = exports(undefined, engine, rules);
+    const started = await pageRead.start(
+      principal,
+      "sales/places",
+      {},
+      randomUUID(),
+    );
+    const lines: PageReadLine[] = [];
+    await started.run((line) => {
+      lines.push(line);
+    });
+    return lines.filter((line) => "block" in line);
+  };
+  const placesOf = (lines: Awaited<ReturnType<typeof read>>) =>
+    lines.flatMap((line) =>
+      "answer" in line
+        ? line.answer.result.records.flatMap((row) =>
+            typeof row[0] === "string" ? [row[0]] : [],
+          )
+        : [],
+    );
+
+  it("refuses the map's part when its latitude is masked for the reader, and plots nothing", async () => {
+    // The longitude column carries pii in the template, so the reader may
+    // unmask that and fin alone is what masks the latitude.
+    const viewer = person(`map-viewer-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+    ]);
+    const refused = await read(viewer);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const line of refused) {
+      expect(line).toMatchObject({
+        error: {
+          status: 403,
+          code: "masked_field_filter",
+          field: LATITUDE,
+          value: "fin",
+        },
+      });
+      expect("answer" in line).toBe(false);
+    }
+    // The same page for a reader who may unmask fin plots its places.
+    const reader = person(`map-reader-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+      "fin_reader",
+    ]);
+    expect(placesOf(await read(reader)).length).toBeGreaterThan(0);
+  });
+
+  it("leaves out of the page read and the Markdown the place a row rule hides", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+      [`dataset:${dataset}`],
+    );
+    try {
+      const reader = (markets: string[]) => ({
+        ...person(`map-rows-${randomUUID()}`, [
+          "viewer",
+          "pii_reader",
+          "fin_reader",
+        ]),
+        attributes: { markets },
+      });
+      const all = placesOf(
+        await read(reader(["DK", "SE", "NO", "DE"]), [COUNTRY]),
+      );
+      const hidden = [...new Set(all)].filter((place) => place !== "DK");
+      // The fixture sells to more than one market, so a rule has one to hide.
+      expect(all).toContain("DK");
+      expect(hidden.length).toBeGreaterThan(0);
+      const denmark = reader(["DK"]);
+      expect([...new Set(placesOf(await read(denmark, [COUNTRY])))]).toEqual([
+        "DK",
+      ]);
+      const { pageExports } = exports(undefined, engine, [COUNTRY]);
+      const answer = await pageExports.export(denmark, "sales/places", {
+        format: "markdown",
+      });
+      if (!("markdown" in answer)) throw new Error("Expected Markdown");
+      expect(answer.markdown).toContain("| DK |");
+      for (const place of hidden)
+        expect(answer.markdown).not.toContain(`| ${place} |`);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+        [`dataset:${dataset}`],
       );
     }
   });
