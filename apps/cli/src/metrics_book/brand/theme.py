@@ -146,25 +146,6 @@ def at_tone(tone: float, chroma: float, hue: float) -> str:
     return to_hex(high, _fit(high, chroma, hue), hue)
 
 
-# The amber of every core palette's warning (Harbor, Fjord, Graphite and Iris
-# sit between 65 and 78 degrees), in degrees of OKLCH hue.
-WARNING_HUE = 70.0
-
-
-def status_warning(better: str, better_soft: str, worse: str) -> tuple[str, str]:
-    """A palette's warning and warning-soft, from its better, better-soft and worse.
-
-    The warning sits between better and worse: the tone and the chroma halfway
-    between the two, at the amber hue. Its soft ground takes better-soft's tone
-    and chroma at that hue, so the three status colours weigh the same.
-    """
-    tone = (tone_of(better) + tone_of(worse)) / 2
-    chroma = (oklch(better)[1] + oklch(worse)[1]) / 2
-    hue = math.radians(WARNING_HUE)
-    soft = oklch(better_soft)
-    return at_tone(tone, chroma, hue), at_tone(tone_of(better_soft), soft[1], hue)
-
-
 def derive(
     primary: str, neutral: str | None, dark: str | None
 ) -> tuple[dict[str, dict[str, str]], dict[str, Any]]:

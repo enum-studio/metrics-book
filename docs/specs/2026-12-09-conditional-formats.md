@@ -141,11 +141,12 @@ Status chip raised the kit to 0.4.0 and its minified budget from 12 KB to
 12.5 KB: 0.3.0 had 36 bytes left, and the chip needs about 160.
 
 Bottle's `warning` was a grey (`#444d54` on `#f1f3f4`), so a Watch chip in
-the default palette barely differed from a neutral value. It is now an amber
-derived from Bottle's own better and worse (`#6c4300` on `#f3ece4` in light,
-`#cda372` on `#392e20` in dark; `docs/design/palettes.md`). `packages/tokens`
-has an amber, `--load-warning`, but only for a skipped load and outside the
-`--mb-` roles the kit may name.
+the default palette barely differed from a neutral value. It now uses the
+shared amber, `--load-warning` in `packages/tokens` (`#905f00` in light,
+`#f2be55` in dark), on soft grounds chosen for contrast (`#f3ece4` and
+`#392e20`; `docs/design/palettes.md`). The app has one amber. The token stays
+outside the `--mb-` roles the kit may name; the chip reads the palette's
+`warning` role, which Bottle sets to the same value.
 
 ## anfra
 

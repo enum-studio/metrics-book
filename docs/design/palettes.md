@@ -284,13 +284,14 @@ for the current period, grey for the comparison and eight hues for breakdowns.
 | `better-soft` | `#e5efe9` | `#21332b` |
 | `worse` | `#9a2f22` | `#d98a80` |
 | `worse-soft` | `#f4e4e1` | `#d98a801f` |
-| `warning` | `#6c4300` | `#cda372` |
+| `warning` | `#905f00` | `#f2be55` |
 | `warning-soft` | `#f3ece4` | `#392e20` |
 
 Supporting roles use the tokens' surface, lines, control edge and secondary ink.
-Warning is derived from better and worse: the tone and chroma halfway between
-them at the amber hue 70, on better-soft's tone and chroma (`status_warning` in
-`brand/theme.py`). The dark worse wash uses the tokens' red at 12% opacity. Dark sequential colours reverse the light ramp.
+Warning is the tokens' own amber, `--load-warning`, so the app has one amber.
+Its soft ground is chosen for contrast: `#f3ece4` in light and `#392e20` in
+dark hold the amber at 4.69:1 and 7.74:1. The dark worse wash uses the tokens'
+red at 12% opacity. Dark sequential colours reverse the light ramp.
 Dark `previous` uses the tokens' control grey.
 Two supplied values needed the smallest passing 0.005 OKLCH lightness steps:
 light `previous` moves from `#c4c5bf` (1.73:1 on white) to `#94958f` (3.01:1),
