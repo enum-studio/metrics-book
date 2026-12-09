@@ -47,7 +47,7 @@ const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   return (typeof value === "string" ? value : JSON.stringify(value))
     .replaceAll("|", "\\|")
-    .replaceAll(/\r?\n/g, " ");
+    .replaceAll(/[\r\n]+/g, " ");
 };
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
@@ -622,6 +622,7 @@ export function createPageMarkdown(deps: Deps) {
                 date ?? null,
                 applied.range,
                 part,
+                { anonymous },
               ),
               input,
             });

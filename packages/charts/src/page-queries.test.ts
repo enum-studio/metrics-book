@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANONYMOUS_PIVOT_CELLS,
+  PIVOT_MAX_CELLS,
+  type PivotPart,
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
@@ -261,6 +264,24 @@ describe("pivot queries", () => {
     expect(pivotAliases({ rows: "a.name", columns: "b.name" }, "name")).toEqual(
       { r: "name", c: "name_2", v: "name_3" },
     );
+  });
+
+  it("asks an anonymous reader for the demo's cells and one more, and never past it", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    const limit = (part: PivotPart, anonymous: boolean) =>
+      pivotQuery(pivot, "total_visits", null, RANGE, part, { anonymous }).limit;
+    for (const part of ["cells", "rows", "columns"] as const) {
+      expect(limit(part, true)).toBe(ANONYMOUS_PIVOT_CELLS + 1);
+      expect(limit(part, false)).toBe(PIVOT_MAX_CELLS);
+    }
+    expect(limit("grand", true)).toBe(1);
+    // The query itself is the same text for every reader.
+    expect(
+      pivotQuery(pivot, "total_visits", DATE, RANGE, "cells", {
+        anonymous: true,
+      }).aql,
+    ).toBe(pivotQuery(pivot, "total_visits", DATE, RANGE, "cells").aql);
   });
 
   it("asks for cells alone without totals and plans only the first metric", () => {

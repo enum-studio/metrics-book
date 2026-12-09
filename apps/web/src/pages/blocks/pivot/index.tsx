@@ -6,6 +6,7 @@ import {
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
+  ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
   type Pivot,
 } from "@metrics-book/charts/page-queries";
@@ -102,6 +103,7 @@ export default function PivotBlock(props: BlockProps) {
           cells={cells.cells}
           partial={cells.partial}
           truncated={cells.truncated}
+          capped={cells.capped}
           totals={
             pivot.totals
               ? {
@@ -195,6 +197,7 @@ export function PivotGrid({
   cells,
   partial,
   truncated,
+  capped = false,
   totals,
   format,
 }: {
@@ -205,6 +208,8 @@ export function PivotGrid({
   partial: boolean;
   /** The answer stopped at its cell limit, so its CSV did too. */
   truncated: boolean;
+  /** The public demo's cap on cells cut the answer. */
+  capped?: boolean;
   totals: {
     rows: readonly PivotCell[];
     columns: readonly PivotCell[];
@@ -229,6 +234,13 @@ export function PivotGrid({
   const caption = `${readable(metric)} by ${label(pivot.rows).toLowerCase()} and ${label(pivot.columns).toLowerCase()}`;
   return (
     <div className="space-y-2">
+      {capped && (
+        <p className="text-meta text-ink-secondary" data-pivot-capped>
+          The public demo shows the first{" "}
+          {ANONYMOUS_PIVOT_CELLS.toLocaleString("en-US")} cells of this pivot.
+          Narrow the period or a filter to see the rest.
+        </p>
+      )}
       {(cutRows || cutColumns) && (
         <p className="text-meta text-ink-secondary" data-pivot-cut>
           {`The grid shows ${[

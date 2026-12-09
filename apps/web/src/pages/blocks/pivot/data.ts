@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
+  ANONYMOUS_PIVOT_CELLS,
   partNames,
   PIVOT_MAX_COLUMNS,
   PIVOT_MAX_ROWS,
@@ -63,6 +64,7 @@ export const pivotPartQuery = (
     ),
     retry: false,
     queryFn: async ({ client, signal }) => {
+      const anonymous = viewer === "anonymous";
       const pivot = pivotOf(inputs);
       const dataset = pivot === null ? null : pivotDataset(pivot);
       const ref = pivot?.metrics[index];
@@ -85,6 +87,7 @@ export const pivotPartQuery = (
         definition.values?.date ?? null,
         filters.range,
         part,
+        { anonymous },
       );
       const alias = pivotAliases(pivot, ref.metric);
       /**
@@ -158,12 +161,26 @@ export const pivotPartQuery = (
                 ? collect(first)
                 : pageRead(client, signal, () => collect(first)),
             );
+      // The demo's cap: the answer is sorted by row, so a row the cap cut
+      // through is dropped, unless it is the only row there is.
+      const capped =
+        anonymous && part === "cells" && cells.length > ANONYMOUS_PIVOT_CELLS;
+      if (capped) {
+        const last = pivotLabel(cells[ANONYMOUS_PIVOT_CELLS - 1]?.r);
+        const cut = pivotLabel(cells[ANONYMOUS_PIVOT_CELLS]?.r) === last;
+        cells.length = ANONYMOUS_PIVOT_CELLS;
+        const whole = cut
+          ? cells.filter((cell) => pivotLabel(cell.r) !== last)
+          : cells;
+        if (whole.length > 0) cells.splice(0, cells.length, ...whole);
+      }
       return {
         cells,
         // The grid reads fewer rows than the answer holds.
         partial,
+        capped,
         // The answer itself stopped at its limit, and so does its CSV.
-        truncated: answer.total_rows >= built.limit,
+        truncated: !anonymous && answer.total_rows >= built.limit,
         format: definition.format ?? null,
         csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
       };

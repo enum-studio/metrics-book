@@ -457,6 +457,54 @@ it("shows no badge or section that names a dataset the person may not describe",
   ).toContain('"dataset":"margins"');
 });
 
+it("drops a pivot whose dataset only its dataset key names, for a person who may not describe it", async () => {
+  const built = build([]);
+  // The pivot's metric is a visible one; only `dataset` names the hidden one.
+  const pivoted = page("pivoted", "Pivoted", "everyone");
+  const pivot = {
+    rows: "orders.market",
+    columns: "orders.channel",
+    metrics: [metric],
+    totals: true,
+  };
+  pivoted.sections = [
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        { pivot: { ...pivot, dataset: "orders" } },
+        { pivot: { ...pivot, dataset: "margins" } },
+      ],
+    },
+    {
+      title: "Only the hidden pivot",
+      blocks: [{ pivot: { ...pivot, dataset: "margins" } }],
+    },
+  ];
+  const app = application(built.auth, real, {
+    ...sibling,
+    shell: {
+      ...sibling.shell,
+      groups: [{ name: "Sales", pages: ["pivoted"] }],
+    },
+    pages: [pivoted],
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/pivoted", viewer));
+  expect(JSON.stringify(answer)).not.toContain("margins");
+  expect(answer.sections).toEqual([
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        { pivot: { ...pivot, dataset: "orders" } },
+      ],
+    },
+  ]);
+  const admin = await signIn(built, ["admin"]);
+  expect(
+    JSON.stringify(await body(await get(app, "/pages/pivoted", admin))),
+  ).toContain('"dataset":"margins"');
+});
+
 it("answers a hidden exact page like any other value of its entity page", async () => {
   const built = build([]);
   const app = application(built.auth, real, sibling);

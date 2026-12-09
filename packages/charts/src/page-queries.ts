@@ -465,6 +465,13 @@ export const pivotLabel = (value: unknown) =>
 export const PIVOT_MAX_CELLS = 50_000;
 
 /**
+ * The public demo refuses any answer over 1 MiB, so an anonymous viewer reads
+ * this many cells of a pivot and is told it is cut, as a table's rows are
+ * (`ANONYMOUS_TABLE_ROWS`).
+ */
+export const ANONYMOUS_PIVOT_CELLS = 2_000;
+
+/**
  * One part of a pivot's metric: the cells by rows and columns, or a total by
  * one of them or by neither, over the metric's values date when it has one.
  * Output names come from `pivotAliases`.
@@ -475,6 +482,7 @@ export function pivotQuery(
   date: string | null,
   range: Range,
   part: PivotPart,
+  options: { anonymous?: boolean } = {},
 ): { aql: string; limit: number; page_size: number } {
   const alias = pivotAliases(pivot, metric);
   const dimensions = {
@@ -496,7 +504,13 @@ export function pivotQuery(
   // bound as a table; the browser pages through only what the grid shows.
   return {
     aql,
-    limit: part === "grand" ? 1 : PIVOT_MAX_CELLS,
+    // One cell past the cap tells a cut pivot from one that fits.
+    limit:
+      part === "grand"
+        ? 1
+        : options.anonymous
+          ? ANONYMOUS_PIVOT_CELLS + 1
+          : PIVOT_MAX_CELLS,
     page_size: 1000,
   };
 }

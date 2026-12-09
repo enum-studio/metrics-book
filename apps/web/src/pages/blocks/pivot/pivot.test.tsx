@@ -4,7 +4,10 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { pivotQuery } from "@metrics-book/charts/page-queries";
+import {
+  ANONYMOUS_PIVOT_CELLS,
+  pivotQuery,
+} from "@metrics-book/charts/page-queries";
 import { pageFilters } from "../../filters";
 import { pageBlocks } from "../registry";
 import Prose from "../prose";
@@ -245,7 +248,7 @@ it("reads a picked metric on its own with the builder's query under the page fil
   const client = new QueryClient();
   try {
     const answer = await client.query(
-      pivotPartQuery(inputs, 1, "cells", filters, null, "anonymous", {
+      pivotPartQuery(inputs, 1, "cells", filters, null, "person:p-1", {
         "partners_agreements.total_visits": {
           format: "#,##0",
           values: { date: "visits.visit_date" },
@@ -315,7 +318,7 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
   const client = new QueryClient();
   try {
     const answer = await client.query(
-      pivotPartQuery(inputs, 0, "cells", filters, null, "anonymous", {
+      pivotPartQuery(inputs, 0, "cells", filters, null, "person:p-1", {
         "partners_agreements.total_visits": { format: null, values: null },
       } as never),
     );
@@ -324,6 +327,90 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
     expect(answer.cells).toHaveLength(200);
     expect(answer.partial).toBe(true);
     expect(answer.truncated).toBe(true);
+  } finally {
+    client.clear();
+  }
+});
+
+it("asks an anonymous reader for the demo's cells and cuts the answer there, whole rows only", async () => {
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-25", weekStarts: "monday" },
+  );
+  const fields = ["market", "partner_category", "total_visits"];
+  // Eleven cells a row, 182 rows in all: the cap falls inside row 181, which is dropped whole.
+  const records = Array.from({ length: ANONYMOUS_PIVOT_CELLS + 1 }, (_, at) => [
+    `Row ${String(Math.floor(at / 11)).padStart(4, "0")}`,
+    `Column ${String(at % 11)}`,
+    at,
+  ]);
+  const requests: { limit: number }[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    requests.push((await request.json()) as { limit: number });
+    return Response.json({
+      result_id: "r1",
+      next_cursor: null,
+      total_rows: records.length,
+      columns: [],
+      result: { fields, records },
+    });
+  });
+  const inputs = {
+    rows: pivot.rows,
+    columns: pivot.columns,
+    metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+  };
+  const descriptors = {
+    "partners_agreements.total_visits": { format: null, values: null },
+  } as never;
+  const client = new QueryClient();
+  try {
+    const answer = await client.query(
+      pivotPartQuery(
+        inputs,
+        0,
+        "cells",
+        filters,
+        null,
+        "anonymous",
+        descriptors,
+      ),
+    );
+    expect(requests.map((each) => each.limit)).toEqual([
+      ANONYMOUS_PIVOT_CELLS + 1,
+    ]);
+    expect(answer.capped).toBe(true);
+    expect(answer.truncated).toBe(false);
+    expect(answer.cells).toHaveLength(181 * 11);
+    const html = renderToStaticMarkup(
+      <PivotGrid
+        pivot={pivot}
+        metric="total_visits"
+        cells={answer.cells}
+        partial={answer.partial}
+        truncated={answer.truncated}
+        capped={answer.capped}
+        totals={null}
+        format={plain}
+      />,
+    );
+    expect(html).toContain("data-pivot-capped");
+    expect(html).toContain("The public demo shows the first 2,000 cells");
+    // A signed-in reader's pivot says nothing of the demo.
+    expect(
+      renderToStaticMarkup(
+        <PivotGrid
+          pivot={pivot}
+          metric="total_visits"
+          cells={cells}
+          partial={false}
+          truncated={false}
+          totals={null}
+          format={plain}
+        />,
+      ),
+    ).not.toContain("data-pivot-capped");
   } finally {
     client.clear();
   }

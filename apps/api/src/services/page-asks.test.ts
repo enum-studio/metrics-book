@@ -650,6 +650,23 @@ describe("a pivot", () => {
     expect(asks[0]?.part).toBe("pivot:0:cells");
   });
 
+  it("asks an anonymous reader for the demo's cells and one more, so the public demo cuts", async () => {
+    const { asks } = await pageAsks(
+      context([{ pivot: { ...pivot, dataset: "sales", totals: true } }], {
+        anonymous: true,
+      }),
+      lookups,
+    );
+    expect(
+      asks.map((ask) => [ask.part, ask.kind === "own" ? ask.limit : null]),
+    ).toEqual([
+      ["pivot:0:cells", 2_001],
+      ["pivot:0:rows", 2_001],
+      ["pivot:0:columns", 2_001],
+      ["pivot:0:grand", 1],
+    ]);
+  });
+
   it("asks each total as a query of its own, never a sum of cells", async () => {
     const { asks } = await pageAsks(
       context([{ pivot: { ...pivot, totals: true } }]),

@@ -1,6 +1,17 @@
 import { expect, it } from "vitest";
 import { markdownTable, renderPageMarkdown } from "./page-markdown.js";
 
+it("ends a table cell at a bare carriage return, so a label cannot start a heading", () => {
+  const table = markdownTable(
+    ["Name"],
+    [["Retail\r### Injected"], ["A\r\nB"], ["C\n\rD"]],
+  );
+  expect(table).toBe(
+    "| Name |\n| --- |\n| Retail ### Injected |\n| A B |\n| C D |",
+  );
+  expect(table).not.toMatch(/[\r\n]### /u);
+});
+
 it("writes headings, every block answer and each metric definition once", () => {
   const markdown = renderPageMarkdown(
     { title: "Sales", subtitle: "Daily view" },

@@ -463,7 +463,9 @@ export async function pageAsks(
       part: partNames.pivot(0, part),
       ask: {
         dataset,
-        ...pivotQuery(pivot, first.metric, date, context.filters.range, part),
+        ...pivotQuery(pivot, first.metric, date, context.filters.range, part, {
+          anonymous: context.anonymous,
+        }),
       },
     }));
   }
