@@ -26,6 +26,7 @@ from metrics_book.project.pages import (
     block_catalog,
     entity_parameter,
     load_shell,
+    page_parameter,
     parent_page,
 )
 from metrics_book.project.ui import ui_problems
@@ -157,12 +158,35 @@ def check_pages(
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
-        listed in its subpages, one level deep."""
+        listed in its subpages, one level deep. A sub page of an entity page is
+        read for its parent's entity and has no parameter of its own."""
         name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
         relative = document.path.relative_to(home).as_posix()
         parent = parent_page(name, pages)
         listed = document.value.get("subpages", [])
-        if entity_parameter(name) is not None and (listed or parent is not None):
+        folder_path = name.rpartition("/")[0]
+        segments = folder_path.split("/")
+        entities = [i for i, s in enumerate(segments) if entity_parameter(s)]
+        if parent is None and entities:
+            entity = "/".join(segments[: entities[-1] + 1])
+            if entity in pages:
+                fix = f"Move {relative} to pages/{entity}/{Path(name).name}.yml"
+            else:
+                fix = (
+                    f"Restore pages/{entity}.yml, or move {relative} out of "
+                    f"pages/{folder_path}/"
+                )
+            refuse_at(
+                document,
+                (),
+                codes.PAGES_SUBPAGE_ORPHAN,
+                name,
+                "A page in an entity page's folder is read for that entity, so "
+                "the entity page must exist",
+                fix,
+            )
+            return
+        if entity_parameter(name) is not None and parent is not None:
             # A folder outside every family: a page there would be refused again.
             above = name.rpartition("/")[0]
             while above in pages:
@@ -170,14 +194,12 @@ def check_pages(
             outside = "/".join(["pages", *filter(None, [above]), Path(name).name])
             refuse_at(
                 document,
-                ("subpages",) if listed else (),
+                (),
                 codes.PAGES_SUBPAGE_ENTITY,
                 name,
-                "An entity page stands alone: it has no sub pages and is no sub page",
-                f"Remove subpages from {relative} and move its sub pages out "
-                f"of pages/{name}/"
-                if listed
-                else f"Move {relative} to {outside}.yml",
+                "A sub page has no entity parameter of its own: a sub page of an "
+                "entity page is read for its parent's entity",
+                f"Move {relative} to {outside}.yml",
             )
             return
         if parent is not None and (listed or parent_page(parent, pages) is not None):
@@ -436,14 +458,16 @@ def check_pages(
     for document in documents:
         if document is shell:
             continue
-        parameter = entity_parameter(document.path.stem)
-        if parameter and sum(f.name == parameter for f in dimensions) != 1:
-            matches = sorted(
-                f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
-            )
-            nearest = get_close_matches(
-                parameter, sorted(dimension_names), n=1, cutoff=0
-            )
+        own = entity_parameter(document.path.stem)
+        # A sub page of an entity page is read for its parent's parameter,
+        # which the parent's own check names.
+        parameter = page_parameter(
+            document.path.relative_to(home / "pages").with_suffix("").as_posix(),
+            pages,
+        )
+        if own and sum(f.name == own for f in dimensions) != 1:
+            matches = sorted(f"{f.owner}.{f.name}" for f in dimensions if f.name == own)
+            nearest = get_close_matches(own, sorted(dimension_names), n=1, cutoff=0)
             suggestion = (
                 "Rename one of "
                 + ", ".join(matches)
@@ -457,7 +481,7 @@ def check_pages(
                 document,
                 (),
                 codes.PAGES_ENTITY_PARAMETER,
-                parameter,
+                own,
                 "An entity parameter must match exactly one semantic dimension",
                 suggestion,
             )
@@ -758,12 +782,12 @@ def check_pages(
                         pages,
                         codes.PAGES_UNKNOWN_PAGE,
                     )
-                    parameter = entity_parameter(link)
-                    if link in pages and parameter and rows.split(".")[-1] != parameter:
+                    linked = page_parameter(link, pages)
+                    if link in pages and linked and rows.split(".")[-1] != linked:
                         nearest = sorted(
                             f"{f.owner}.{f.name}"
                             for f in dimensions
-                            if f.name == parameter
+                            if f.name == linked
                         )
                         refuse_at(
                             document,

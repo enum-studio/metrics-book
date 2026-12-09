@@ -3677,7 +3677,7 @@ mb page add partners/overview --title "Partners overview" --dry-run --json
 
 **Refusal codes**
 
-`project.unusable`, `pages.exists`, `pages.subpage_entity`, `pages.subpage_nested`, `pages.subpage_unlisted`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `brand.symlink`, `brand.outside_project`, `usage`.
+`project.unusable`, `pages.exists`, `pages.subpage_entity`, `pages.subpage_nested`, `pages.subpage_orphan`, `pages.subpage_unlisted`, `transaction.busy`, `transaction.rollback_failed`, `filesystem.error`, `brand.symlink`, `brand.outside_project`, `usage`.
 
 ### `mb page export`
 

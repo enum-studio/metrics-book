@@ -51,6 +51,7 @@ PAGE_CODES = (
     codes.PAGES_EXISTS,
     codes.PAGES_SUBPAGE_ENTITY,
     codes.PAGES_SUBPAGE_NESTED,
+    codes.PAGES_SUBPAGE_ORPHAN,
     codes.PAGES_SUBPAGE_UNLISTED,
     codes.TRANSACTION_BUSY,
     codes.TRANSACTION_ROLLBACK_FAILED,
@@ -82,8 +83,9 @@ def add_page(
     A path in the folder named after an existing page adds a sub page:
     management/profit/margin-bridge also appends margin-bridge to subpages in
     pages/management/profit.yml, both files or neither, and --dry-run shows
-    both in the diff. A sub page has no sub pages, and an entity page is never
-    part of a family.
+    both in the diff. A sub page has no sub pages and no entity parameter of
+    its own. A sub page of an entity page, such as partners/[partner]/usage,
+    is a tab read for the same entity: /pages/partners/P-1/usage.
 
     Example: mb page add partners/overview --title "Partners overview" --dry-run --json
     """
@@ -163,6 +165,30 @@ def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:
     parent already lists it or there is no parent page."""
     parent, _, stem = path.rpartition("/")
     relative = f"pages/{parent}.yml"
+    segments = parent.split("/")
+    if parent and not (root / relative).is_file():
+        entity = [i for i, s in enumerate(segments) if entity_parameter(s)]
+        if entity:
+            entity_page = "/".join(segments[: entity[-1] + 1])
+            if (root / f"pages/{entity_page}.yml").is_file():
+                # The entity page is there; the tab belongs directly under it.
+                raise refuse(
+                    codes.PAGES_SUBPAGE_ORPHAN,
+                    "A page in an entity page's folder is read for that "
+                    "entity, so it sits directly under the entity page",
+                    field="path",
+                    value=path,
+                    suggestion=f"mb page add {entity_page}/{stem}",
+                )
+            raise refuse(
+                codes.PAGES_SUBPAGE_ORPHAN,
+                "A page in an entity page's folder is read for that entity, so "
+                "the entity page must exist",
+                field="path",
+                value=path,
+                suggestion=f"Create pages/{entity_page}.yml first: "
+                f"mb page add {entity_page}",
+            )
     if not parent or not (root / relative).is_file():
         return None
     above = parent.rpartition("/")[0]
@@ -170,16 +196,14 @@ def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:
     outside = parent
     while outside and (root / f"pages/{outside}.yml").is_file():
         outside = outside.rpartition("/")[0]
-    if entity_parameter(parent) or entity_parameter(stem):
+    if entity_parameter(stem):
         raise refuse(
             codes.PAGES_SUBPAGE_ENTITY,
-            "An entity page stands alone: it has no sub pages and is no sub page",
+            "A sub page has no entity parameter of its own: a sub page of an "
+            "entity page is read for its parent's entity",
             field="path",
             value=path,
-            suggestion=f"Use {'/'.join(filter(None, [outside, stem]))}"
-            if entity_parameter(stem)
-            else f"Add the page beside {relative}, such as "
-            f"{'/'.join(filter(None, [outside, stem]))}",
+            suggestion=f"Use {'/'.join(filter(None, [outside, stem]))}",
         )
     if above and (root / f"pages/{above}.yml").is_file():
         raise refuse(
