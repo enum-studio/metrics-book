@@ -3,7 +3,11 @@ list the rows of ad spend, orders, targets, order lines or a dimension: the case
 docs/specs/2026-12-09-unique-over-shared-dimension.md, read by the check without
 Docker and compiled by the pinned anfra."""
 
+import re
+from collections.abc import Iterable
 from typing import NamedTuple
+
+from metrics_book.semantic_rules.rules import Problem
 
 DATES = "dim_ecommerce_high_level__dates"
 MONTHS = "dim_ecommerce_high_level__months"
@@ -14,6 +18,10 @@ LINES = "fct_orders_base__order_lines"
 TARGETS = "fct_planning_base__daily_targets"
 FISCAL = "dim_ecommerce_high_level__fiscal_dates"
 PERIODS = "dim_ecommerce_high_level__fiscal_periods"
+MARKETS = "dim_ecommerce_high_level__markets"
+# A dimension whose rows map many to one onto the dates: each promotion starts on
+# one day for one channel.
+PROMOTIONS = "dim_ecommerce_high_level__promotions"
 
 SPEND_CHANNEL = f"{SPEND}.channel > {CHANNELS}.channel"
 SPEND_DATE = f"{SPEND}.ad_spend_date > {DATES}.calendar_date"
@@ -32,6 +40,10 @@ FISCAL_PERIOD = f"{FISCAL}.period > {PERIODS}.period"
 DATES_MONTH = f"{DATES}.month_start > {MONTHS}.month_start"
 SPEND_MONTH = f"{SPEND}.ad_spend_date > {MONTHS}.month_start"
 LINES_ORDER = f"{LINES}.order_id > {ORDERS}.order_id"
+SPEND_MARKET = f"{SPEND}.market > {MARKETS}.market"
+ORDERS_MARKET = f"{ORDERS}.market > {MARKETS}.market"
+PROMOTIONS_CHANNEL = f"{PROMOTIONS}.channel > {CHANNELS}.channel"
+PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
 
 LISTED = (
     f"unique({DATES}.calendar_date) | select(x: coalesce(sum("
@@ -54,11 +66,15 @@ CHAIN = (
     f"unique({DATES}.calendar_date, {MONTHS}.month_start) | select(x: "
     f"coalesce(sum({SPEND}.marketing_spend_excl_vat_eur), 0)) | avg(x)"
 )
+# The same average over months, which a breakdown can list from the dates.
+MONTHLY = AVERAGE.replace(f"{DATES}.calendar_date", f"{MONTHS}.month_start")
 # A filter on the other fact's column: does it make anfra list that fact's rows?
 FILTERED = (
     f"unique({DATES}.calendar_date) | where({ORDERS}.channel != 'direct') | "
     f"select(x: coalesce(sum({SPEND}.marketing_spend_excl_vat_eur), 0)) | avg(x)"
 )
+# The group form of a warning's suggestion: "Start it with <own> | group(<listed>)".
+GROUP_FORM = re.compile(r"Start it with (?P<own>\S+) \| group\((?P<listed>[^)]*)\)")
 GROUPED = (
     f"{SPEND} | group({DATES}.calendar_date) | select(x: sum("
     f"{SPEND}.marketing_spend_excl_vat_eur)) | avg(x)"
@@ -87,16 +103,24 @@ COLUMNS = {
     CHANNELS: (("channel", "text"),),
     FISCAL: (("calendar_date", "date"), ("period", "text")),
     PERIODS: (("period", "text"),),
+    MARKETS: (("market", "text"),),
+    PROMOTIONS: (
+        ("promotion_id", "text"),
+        ("start_date", "date"),
+        ("channel", "text"),
+    ),
     SPEND: (
         ("ad_spend_sk", "text"),
         ("ad_spend_date", "date"),
         ("channel", "text"),
         ("marketing_spend_excl_vat_eur", "number"),
+        ("market", "text"),
     ),
     ORDERS: (
         ("order_id", "text"),
         ("order_created_date", "date"),
         ("channel", "text"),
+        ("market", "text"),
     ),
     LINES: (("order_line_id", "text"), ("order_id", "text")),
     TARGETS: (
@@ -240,16 +264,60 @@ CASES = {
         {"average_daily_spend": AVERAGE},
     ),
     # The dates compete too: listed before the facts, they reach the channels
-    # through the targets in as few joins and list every calendar day.
+    # through the targets in as few joins. anfra reads FROM the dates and joins
+    # the targets on the way, so each channel's days are the targets' days.
     "dates_listed_before_targets_one": Case(
         [CHANNELS, DATES, TARGETS, SPEND],
         [join(TARGETS_CHANNEL), *SPEND_JOINS, join(DATES_TARGETS_ONE)],
         DATES,
         {"average_daily_spend": AVERAGE},
     ),
+    # The orders shape with the dates one_to_one with the targets: the dates
+    # come first in models: and reach the channels through the targets.
+    "orders_listed_first_dates_targets_one": Case(
+        [CHANNELS, DATES, ORDERS, TARGETS, SPEND],
+        [
+            *ORDER_JOINS,
+            join(TARGETS_CHANNEL),
+            join(DATES_TARGETS_ONE),
+            *SPEND_JOINS,
+        ],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+    ),
+    # A dimension whose rows are not the dates' one to one: each channel's
+    # promotion start days.
+    "promotions_listed_first": Case(
+        [CHANNELS, DATES, PROMOTIONS, SPEND],
+        [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE), *SPEND_JOINS],
+        PROMOTIONS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    # unique() of months by fiscal period: the dates, many to one onto the
+    # months, come first, and ad spend reaches both only through their joins.
+    "months_by_fiscal_period": Case(
+        [DATES, MONTHS, FISCAL, PERIODS, SPEND],
+        [
+            join(DATES_MONTH),
+            join(DATES_FISCAL_ONE),
+            join(FISCAL_PERIOD),
+            join(SPEND_DATE),
+        ],
+        DATES,
+        {"average_daily_spend": MONTHLY},
+        PERIODS,
+    ),
+    # Two breakdowns the orders list first: one finding names both.
+    "by_channel_and_market": Case(
+        [CHANNELS, MARKETS, DATES, ORDERS, SPEND],
+        [*ORDER_JOINS, join(ORDERS_MARKET), *SPEND_JOINS, join(SPEND_MARKET)],
+        ORDERS,
+        {"average_daily_spend": AVERAGE},
+    ),
     # Fiscal dates join the dates one_to_one and roll up to fiscal periods. By
     # period the dates list their own rows, whichever side the join is written
-    # from, and the fiscal dates do when listed first.
+    # from. Listed first, the fiscal dates do: one to one with the dates, they
+    # are the same days.
     "fiscal_dates_one_fiscal_written_first": Case(
         [DATES, FISCAL, PERIODS, SPEND],
         [join(FISCAL_DATES_ONE), join(FISCAL_PERIOD), join(SPEND_DATE)],
@@ -294,6 +362,29 @@ CASES = {
         {"average_daily_spend": CHAIN},
     ),
 }
+
+
+def applied(cases: dict[str, Case], warnings: Iterable[Problem]) -> dict[str, Case]:
+    """Each warned metric with its warning's suggestion applied, both ways it
+    offers: `pinned_<metric>` adds its with_relationships, `grouped_<metric>`
+    starts from the fact it names. One case per warned dataset, holding only
+    these metrics."""
+    found: dict[str, dict[str, str]] = {}
+    for problem in warnings:
+        assert isinstance(problem.value, dict), problem
+        name = str(problem.value["dataset"])
+        metric = str(problem.name).split(".")[-1]
+        definition = cases[name].metrics[metric]
+        start, _, pin = problem.suggestion.partition(" or add | ")
+        group = GROUP_FORM.search(start)
+        assert group is not None, problem.suggestion
+        metrics = found.setdefault(name, {})
+        metrics[f"grouped_{metric}"] = definition.replace(
+            f"unique({group['listed']})", f"{group['own']} | group({group['listed']})"
+        )
+        if pin:
+            metrics[f"pinned_{metric}"] = f"{definition} | {pin}"
+    return {name: cases[name]._replace(metrics=m) for name, m in found.items()}
 
 
 def files(cases: dict[str, Case] = CASES) -> dict[str, str]:

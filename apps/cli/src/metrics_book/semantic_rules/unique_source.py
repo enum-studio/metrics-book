@@ -5,19 +5,21 @@ one-side model through the model of the dataset that reaches both: the fewest
 joins, then the first in the dataset's `models:`. A one_to_one join counts both
 ways, whichever side it is written from, and the two models themselves compete.
 The fact the metric aggregates plays no part, so the metric can average over
-another fact's days without a sign
+another fact's days without a sign. A model that reaches the breakdown through a
+fact lists only the rows that join that fact, so the check tells facts from
+dimensions by the project's fact-mart prefix
 (docs/specs/2026-12-09-unique-over-shared-dimension.md). The prediction is
 proved against the pinned image in test_unique_source_against_anfra.py.
 """
 
 import re
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from metrics_book.conventions.exceptions import Exceptions
-from metrics_book.conventions.model import DEFAULTS, Conventions
+from metrics_book.conventions.model import DEFAULTS, Conventions, fact_prefixes
 from metrics_book.output import codes
 from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import Problem
@@ -35,8 +37,10 @@ WORD = re.compile(r"[A-Za-z_][\w.]*")
 NOT_READ = ("with_relationships", "of_all", "of_all_except", "where")
 RULE = (
     "Broken down by a dimension several facts share, unique() lists the rows of "
-    "the fact anfra reaches first: fewest joins, then first in the dataset's "
-    "models. A metric must read that fact or switch the others off"
+    "the model anfra reaches first: fewest joins, then first in the dataset's "
+    "models, and only those that join each fact on its way to the breakdown. A "
+    "metric must list the rows of a fact it reads, of the unique() model or of a "
+    "dimension one to one with it, or switch the other models off"
 )
 
 
@@ -54,6 +58,12 @@ class UniqueReading:
     reads: tuple[str, ...]  # the ranked models the metric reads, in rank
     # order, the wanted ones left out
     pin: tuple[str, ...]  # relationship(..., false) entries that make it read its own
+    # The models anfra's first CTE joins: its pick, then those on the pick's
+    # shortest paths to the wanted models, in models: order.
+    joined: tuple[str, ...]
+    # Whose rows unique() lists in place of the metric's own: the pick, or a fact
+    # the metric does not read that the pick joins on its way. None when silent.
+    lists: str | None
 
 
 def unique_source_warnings(
@@ -67,30 +77,31 @@ def unique_source_warnings(
 ) -> Iterator[Problem]:
     """A metric or measure whose unique() lists another fact's rows under some
     breakdown. A warning: `mb check` shows it and still passes."""
-    # One finding per metric or measure, dataset, unique() fields and listed
-    # model: it names every breakdown under which anfra lists that model. Its
+    # One finding per metric or measure, dataset, unique() fields, listed model
+    # and pick: it names every breakdown under which anfra lists that model. Its
     # `own` and `candidates` are those of the first breakdown it names.
-    groups: dict[tuple[int, str, tuple[str, ...], str], list[UniqueReading]] = {}
-    for reading in unique_readings(blocks):
-        pick = reading.ranked[0]
-        if not reading.reads or pick in reading.reads or pick in reading.wanted:
+    groups: dict[tuple[int, str, tuple[str, ...], str, str], list[UniqueReading]]
+    groups = {}
+    for reading in unique_readings(blocks, conventions=conventions):
+        if not reading.reads or reading.lists is None:
             continue
         key = (
             id(reading.field),
             reading.dataset.name,
             reading.unique,
+            reading.lists,
             reading.ranked[0],
         )
         groups.setdefault(key, []).append(reading)
     for readings in groups.values():
         first = readings[0]
-        field, source, own = first.field, first.ranked[0], first.reads[0]
+        field, pick, own = first.field, first.ranked[0], first.reads[0]
+        source = first.lists or pick
+        rows = source if source == pick else f"{pick} joined to {source}"
         breakdowns = [reading.breakdown for reading in readings]
         listed = ", ".join(first.unique)
-        # The group form first: it is short and always lists the fact's own rows.
-        suggestion = (
-            f"Start it with {own} | group({listed}) to list the fact's own rows"
-        )
+        # The group form first: it is short and always lists the metric's own rows.
+        suggestion = f"Start it with {own} | group({listed}) to list its own rows"
         pin = list(dict.fromkeys(entry for r in readings for entry in r.pin))
         if pin:
             suggestion += f", or add | with_relationships({', '.join(pin)})"
@@ -98,7 +109,7 @@ def unique_source_warnings(
             field.path,
             field.start_line,
             f"{field.kind} {field.name}: by {', '.join(breakdowns)}, "
-            f"unique({listed}) lists the rows of {source}, not {own}",
+            f"unique({listed}) lists the rows of {rows}, not {own}",
             codes.SEMANTIC_UNIQUE_SOURCE_OTHER_FACT,
             "definition",
             {
@@ -116,9 +127,12 @@ def unique_source_warnings(
         )
 
 
-def unique_readings(blocks: Sequence[AmlBlock]) -> Iterator[UniqueReading]:
+def unique_readings(
+    blocks: Sequence[AmlBlock], *, conventions: Conventions = DEFAULTS
+) -> Iterator[UniqueReading]:
     """Each metric or measure calling unique(), in each dataset that serves it,
     by each one-side model it does not list."""
+    is_fact = _fact_test(conventions)
     model_fields = {
         f"{block.name}.{field.name}": field
         for block in blocks
@@ -147,7 +161,19 @@ def unique_readings(blocks: Sequence[AmlBlock]) -> Iterator[UniqueReading]:
                 if not targets:
                     continue
                 reads = _reads(field, dataset, metrics, model_fields)
-                yield from _by_breakdown(field, dataset, source, unique, targets, reads)
+                yield from _by_breakdown(
+                    field, dataset, source, unique, targets, reads, is_fact
+                )
+
+
+def _fact_test(conventions: Conventions) -> Callable[[str], bool]:
+    """Whether a model is a fact: its name starts with the project's fact-mart
+    prefix, models.date_ordered_prefixes, or else the one told apart among the
+    marts prefixes. Where none can be told apart, every model counts as one."""
+    prefixes = conventions.date_ordered_prefixes or fact_prefixes(
+        conventions.mart_prefixes
+    )
+    return lambda model: not prefixes or model.startswith(prefixes)
 
 
 def _by_breakdown(
@@ -157,6 +183,7 @@ def _by_breakdown(
     unique: tuple[str, ...],
     targets: set[str],
     reads: set[str],
+    is_fact: Callable[[str], bool],
 ) -> Iterator[UniqueReading]:
     off, on = _pins(dataset, source)
     active = {
@@ -175,6 +202,8 @@ def _by_breakdown(
         # The metric's own facts: unique() names its own dimensions too.
         facts = reads - wanted
         own = tuple(model for model in ranked if model in facts)
+        pick = ranked[0]
+        on_way = _models(dataset, _paths(arrows, pick, wanted) or set()) - {pick}
         yield UniqueReading(
             field,
             dataset,
@@ -183,8 +212,55 @@ def _by_breakdown(
             tuple(model for model in dataset.models if model in wanted),
             ranked,
             own,
-            _pin(dataset, active, targets, wanted, facts) if own else (),
+            _pin(dataset, active, targets, wanted, reads, is_fact) if own else (),
+            (pick, *(model for model in dataset.models if model in on_way)),
+            _lists(dataset, arrows, pick, targets, wanted, reads, is_fact),
         )
+
+
+def _lists(
+    dataset: AmlBlock,
+    arrows: dict[str, list[tuple[str, int]]],
+    pick: str,
+    targets: set[str],
+    wanted: set[str],
+    reads: set[str],
+    is_fact: Callable[[str], bool],
+) -> str | None:
+    """Whose rows unique() lists in place of the metric's own, or None. A fact
+    the metric reads lists its own rows. Any other pick lists only the rows that
+    join each fact on its shortest paths to the wanted models, so the first such
+    fact the metric does not read is named. Without one, a wanted model lists its
+    own rows, and so does a dimension joined one to one with the unique() models:
+    each of its rows is one of theirs. Another fact, or a dimension whose rows
+    map many to one onto theirs, lists its own rows instead of the metric's."""
+    if pick in reads - wanted:
+        return None
+    on_way = _models(dataset, _paths(arrows, pick, wanted) or set())
+    other = [
+        model
+        for model in dataset.models
+        if model in on_way - wanted - reads - {pick} and is_fact(model)
+    ]
+    if other:
+        return other[0]
+    if pick in wanted:
+        return None
+    if is_fact(pick):
+        return pick
+    to_unique = _paths(arrows, pick, targets) or set()
+    if all(dataset.relationships[index][6] in ONE_TO_ONE for index in to_unique):
+        return None
+    return pick
+
+
+def _models(dataset: AmlBlock, joins: set[int]) -> set[str]:
+    """The models the joins connect."""
+    return {
+        model
+        for index in joins
+        for model in (dataset.relationships[index][0], dataset.relationships[index][2])
+    }
 
 
 def _ranked(
@@ -206,39 +282,46 @@ def _pin(
     targets: set[str],
     wanted: set[str],
     reads: set[str],
+    is_fact: Callable[[str], bool],
 ) -> tuple[str, ...]:
-    """The relationship(..., false) entries that leave a fact the metric reads
-    first, or a wanted model, which the check accepts. Each model ranked before
-    it loses the joins its own fact does not use on its way to the unique()
-    models, which takes it out under every breakdown, else on its way to the
-    breakdown. Empty when a model ranked first shares every join with it."""
+    """The relationship(..., false) entries that leave a pick the check accepts:
+    a fact the metric reads, or one _lists finds silent. Each model listed in
+    its place loses the joins the metric's own fact does not use on its way to
+    the unique() models, which takes it out under every breakdown, else on its
+    way to the breakdown. Empty when such a model shares every join with it."""
     switched: list[int] = []
     while True:
         arrows = _arrows(dataset, active - set(switched))
         ranked = _ranked(dataset, arrows, wanted)
-        own = next((model for model in ranked if model in reads), None)
+        own = next((model for model in ranked if model in reads - wanted), None)
         if own is None:
             return ()
-        if ranked[0] == own or ranked[0] in wanted:
+        listed = _lists(dataset, arrows, ranked[0], targets, wanted, reads, is_fact)
+        if listed is None:
             return tuple(_entry(dataset, index) for index in sorted(switched))
         kept = _paths(arrows, own, wanted) or set()
-        first = (_paths(arrows, ranked[0], targets) or set()) - kept
+        first = (_paths(arrows, listed, targets) or set()) - kept
         if not first:
-            first = (_paths(arrows, ranked[0], wanted) or set()) - kept
+            first = (_paths(arrows, listed, wanted) or set()) - kept
         if not first:
             return ()
         switched.extend(first)
 
 
 def _entry(dataset: AmlBlock, index: int) -> str:
+    """A relationship(..., false) entry for one dataset join. Inside
+    with_relationships anfra takes only > and -: a comparison join is written
+    with -, the one_to_one anfra shows it as (test_unique_source_against_anfra.py
+    applies it)."""
     named = {detail.index: detail.name for detail in dataset.join_details}
     if index in named:
         return f"relationship({named[index]}, false)"
     source, source_field, target, target_field, *_, operator = dataset.relationships[
         index
     ]
+    written = ">" if operator == ">" else "-"
     return (
-        f"relationship({source}.{source_field} {operator} "
+        f"relationship({source}.{source_field} {written} "
         f"{target}.{target_field}, false)"
     )
 

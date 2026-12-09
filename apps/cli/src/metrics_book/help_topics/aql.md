@@ -77,12 +77,16 @@ day of the dates model. Broken down by a second dimension that several facts
 share, anfra 0.25 lists the (dimension, day) pairs of one model: the one with
 the fewest joins, then the first in the dataset's `models:`, whichever fact
 the metric sums. A one_to_one join counts both ways, whichever side it is
-written from, and the dimensions compete too: one that reaches the breakdown
-itself lists its own rows. A filter does not switch it; a breakdown does.
-`mb check` warns with `semantic.unique_source_other_fact` when that model is
-neither the metric's own fact nor one `unique()` or the breakdown names: one
-finding per metric, dataset, `unique()` fields and listed model, with every
-breakdown that lists it, and the `own` and `candidates` of the first.
+written from, and the dimensions compete too. A model lists only its rows
+that join each model on its way to the breakdown, so a dimension that
+reaches it through a fact lists that fact's days. A filter does not switch
+it; a breakdown does. `mb check` warns with `semantic.unique_source_other_fact`
+unless the model is the metric's own fact, or reaches the breakdown through
+no other fact (a `fct_` model, or the project's fact-mart prefix) and is the
+`unique()` model, the breakdown or a dimension one_to_one with the `unique()`
+model. One finding per metric, dataset, `unique()` fields and listed model,
+with every breakdown that lists it, and the `own` and `candidates` of the
+first.
 anfra tracks the rule at https://github.com/holistics/anfra/issues/210.
 Fix the definition in git: start from the metric's fact, such as
 `fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) | select(x: sum(fct_marketing_base__ad_spend.marketing_spend_excl_vat_eur)) | avg(x)`,
