@@ -50,6 +50,7 @@ const shellAnswer = z.object({
           /** Computed by mb build for a guide; left out when the catalog has none. */
           reading_minutes: z.number().optional(),
           badge: metric.nullable(),
+          icon: z.string().nullable(),
         }),
       ),
     }),
