@@ -231,7 +231,7 @@ and look tokens to the `--mb-` set the palette already uses:
 |---|---|---|
 | Colour | the 42 palette roles: `--mb-page`, `--mb-surface`, `--mb-ink`, `--mb-accent`, `--mb-better`, `--mb-cat-1`, and so on | yes, by `mb brand theme`, `accent` or `palette` |
 | Type size | `--mb-type-title` 28, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (one hero figure, capped) | no |
-| Type face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
+| Type face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-case-kpi`, `--mb-label-tracking` | yes, by the look's `fonts` |
 | Space | `--mb-space-1` to `--mb-space-8`, 4 to 32 px on the 4 px grid | no |
 | Density | `--mb-density-row`, `-pad`, `-gap` | yes, `compact` or `comfortable` |
 | Shape | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-pane`, `-pill`, `-circle` (a circle) | yes, by the look's `radius`, except pane, pill and circle |

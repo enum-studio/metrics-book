@@ -454,6 +454,10 @@
               "properties": {
                 "font": { "type": "string" },
                 "case": { "type": "string" },
+                "kpi_case": {
+                  "description": "The case of KPI tile and metric card labels alone: none or upper. Left out, they take case.",
+                  "type": "string"
+                },
                 "tracking": { "type": "number" }
               }
             }

@@ -178,6 +178,11 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.fonts.display.files",
         ),
         ("fonts: {labels: {case: shout}}", "brand.labels", "brand.fonts.labels.case"),
+        (
+            "fonts: {labels: {kpi_case: shout}}",
+            "brand.labels",
+            "brand.fonts.labels.kpi_case",
+        ),
         ("fonts: {labels: {font: mono}}", "brand.labels", "brand.fonts.labels.font"),
         (
             "fonts: {labels: {tracking: 0.5}}",

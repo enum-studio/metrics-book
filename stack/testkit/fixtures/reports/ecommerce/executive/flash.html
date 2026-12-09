@@ -202,7 +202,7 @@
         }
       }
       /* look end */
-      /* kit 0.2.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.3.0: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's twelve components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -419,7 +419,7 @@
         font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
           var(--mb-font-labels);
         letter-spacing: var(--mb-label-tracking);
-        text-transform: var(--mb-label-case);
+        text-transform: var(--mb-label-case-kpi, var(--mb-label-case));
       }
 
       .mb-kpi-value {
