@@ -1,7 +1,7 @@
 # DuckLake marts on the duckdb warehouse, 9 December 2026
 
 Status: draft. Martin asked for it on 9 December 2026 ("let's start on the
-ducklake spec then"). The choices D1 to D13 are the spec writer's
+ducklake spec then"). The choices D1 to D16 are the spec writer's
 recommendations, which he takes unless he overturns one. Evidence:
 `docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
 
@@ -52,8 +52,28 @@ marts into DuckLake), object storage, and the `postgres`, `bigquery` and
 ### D1. Only marts move to DuckLake
 
 Raw, staging and intermediate stay in `build.duckdb`. A model in a `marts/`
-folder is built in an attached DuckLake whose schema is `marts`. dlt is
-unchanged. A mart that reads another mart reads it in the lake.
+folder is built in an attached DuckLake whose schema is `marts`. A mart that
+reads another mart reads it in the lake, with DuckLake's file pruning.
+
+dlt does not change. Its destination, its `jsonl` files, its one load worker
+and its working folder stay as `docs/decisions/runner.md`, "dlt in
+production", decided on 8 December 2026:
+- `DLT_DATA_DIR` and `TMPDIR` go in one folder per package under
+  `LOAD_SCRATCH_URI`, on the build volume's disk, never the `/tmp` tmpfs;
+- the folder is deleted when the package ends;
+- `LOAD_SCRATCH_CEILING_BYTES` (8 GiB) and `LOAD_DISK_FLOOR_BYTES` (2 GiB)
+  stop a load that outgrows them.
+
+That decision ends "when the build moves to DuckLake". Only the marts move, so
+it still holds, and task C rewrites that sentence. What does change for a
+large load is the disk it shares (D14).
+
+Raw in DuckLake is not in scope. dlt's `duckdb` destination writes a DuckLake
+when given a `ducklake:` connection, which the probe proved. But raw in
+`build.duckdb` is not what makes a large project's run too slow. Raw moves
+with the hybrid spec, whose dlt writes the lake anyway, or earlier if a raw
+table's size or load time is the measured cost: one file that never shrinks
+after deletes, one writer, no file pruning.
 
 ### D2. The catalog is a DuckDB file on the build volume
 
@@ -284,6 +304,86 @@ A check that the break is complete: after the change, `git grep` finds
 the format-3 migration that rewrites them. Task B adds that as a test in the
 fast suite.
 
+### D14. Disk: the lake gets its own location and a floor
+
+The build volume's disk now holds `build.duckdb`, DuckDB's spill file beside
+it, dlt's working folders and the lake's marts. The marts volume holds the
+sealed copies. For a large project, the lake's marts are most of the build
+volume. So:
+
+- `LAKE_URI` names the lake's folder: the catalog and its data path. It
+  defaults to `file:///data/build/lake`, on the build volume. An operator can
+  give the lake a disk of its own, so a load's scratch never competes with
+  marts (rule 10: every location is a URI from config).
+- The floor that guards a load today also guards the `dbt build` step,
+  `lake_maintain` and `lake_prepare`, as `BUILD_DISK_FLOOR_BYTES`.
+  `LOAD_DISK_FLOOR_BYTES` is renamed in the same change. The floor is checked
+  before each step and while it runs, on every disk the step writes: the
+  build volume and `LAKE_URI`'s.
+- `lake_maintain` checks, before it starts, that the free space covers the
+  files it will rewrite. A rewrite holds the old and new file until the next
+  `lake_prepare` cleans up.
+- Disk in all: the lake's marts once, plus the sealed copies once, plus what
+  each kept generation changed. Today it is up to three full generations.
+  `docs/deploy/vm.md` gives the sizing rule.
+
+### D15. A lost lake is rebuilt from the served generation
+
+The lake is not backed up. Neither is `build.duckdb` today, but a full rebuild
+recovers that, and an incremental mart's history may not be rebuildable,
+because sources purge rows. The served generation holds everything the lake's
+served snapshot needs: the catalog copy and a sealed copy of every file it
+names. If `lake_prepare` finds the lake or any file its catalog names missing,
+it copies the missing files back from the served generation, then the catalog.
+The step gets these bytes over the same pipe as the catalog (D3). The cost is
+a copy of what is missing, not a rebuild. Backups of the marts volume are an
+operator's choice, named in `docs/operations/serving-state.md`.
+
+### D16. Write and read settings
+
+The warehouse module sets the lake's options once, when `lake_prepare` makes
+the lake. Projects set none of them.
+
+| Option | Value | Why |
+|---|---|---|
+| `parquet_compression` | `zstd` | DuckLake's default is `snappy`. With `zstd`, the probe's marts were the same size as today's Parquet (52.5 MB against 52.8 MB). |
+| `data_inlining_row_limit` | `0` | Small inserts write a file, which `lake_maintain` merges. Nothing waits in the catalog, and a flush is never needed. |
+| `rewrite_delete_threshold` | `0` | D4: no served file has deletes. |
+| `target_file_size` | DuckLake's default, 512 MiB | Few large files are what views read fastest. |
+| `parquet_row_group_size` | DuckLake's default, 122,880 rows | Row groups are what a sorted file skips by. |
+| `hive_file_pattern` | `true`, the default | The views' explicit schema ignores the folder names. |
+
+Reading: a view reads every file's footer before it can skip the file, about
+30 µs a file (probe, `views.py files`). DuckLake skips files from its catalog
+instead. At 24 files the views were faster than DuckLake; at 1,051 they were
+three to four times slower over short windows. DuckDB's Parquet metadata cache
+cannot be turned on through anfra's path. So the number of files a mart has is
+its read cost, and the rules keep it low:
+
+- **Partition by the coarsest grain whose partition still reaches
+  `target_file_size`.** A fact whose day is under 512 MiB is partitioned by
+  month, or not at all. Day partitions are for a fact that writes a large
+  file each day, where a day is also the unit a `delete+insert` look-back
+  replaces whole. A delete that empties a whole file costs no rewrite.
+- **`sorted_by` the column readers filter on**, usually the date, so row
+  groups skip inside a file. Sorting doubled the first write of a large table
+  (13.3 s against 6.9 s). Later increments sort only their own rows.
+- **Full marts stay `table`.** A small mart rebuilt each run is one or a few
+  files.
+- **`mb marts layout`** reports each mart's file count and median file size
+  beside its row groups. A perf rule (`apps/cli/src/metrics_book/checks/`)
+  flags a mart over 200 files, or with a median file under 64 MiB once it has
+  more than 16 files. `lake_maintain`'s merge targets small files only.
+- If a mart cannot stay under 200 files, because its look-back and its size
+  both need day partitions over years, serving it through a frozen catalog
+  (`docs/decisions/ducklake.md`) is the fallback. It is not built now.
+
+Writing from dbt keeps today's settings: `threads` and `memory_limit` from
+`dbt_profile.py`, DuckDB's spill beside `build.duckdb`. A large incremental
+fact uses `delete+insert` on its date with a look-back. dbt-duckdb's
+`microbatch`, one batch a day, matches day partitions, and the e2e test
+proves one mart with it. dlt writes nothing to the lake in this spec (D1).
+
 ## Other reads of marts
 
 The native sessions that open `build.duckdb` attach the lake read-only:
@@ -309,7 +409,9 @@ image. The review covers:
 - **The catalog is step-written input** to a supervisor child: the refusals
   in D4 step 3.2, and SQL built only from checked identifiers and bound
   literals.
-- **The pipe in D3**, and the step never reading the sealed folder.
+- **The pipe in D3 and D15**, and the step never reading the sealed folder.
+- **`stack/compose.yml`**: `LAKE_URI` and the renamed floor, with the compose
+  security tests.
 - **B8.** The baked extension binary, pinned and verified at image build.
 - **Rule 10.** The `anfra_config` exception stays a file of views.
 - `docs/security/threat_model.md`, B5 and B8, is updated in the same change.
@@ -347,7 +449,15 @@ No security test is loosened. Each one that names `<mart>.parquet`,
   rebuilds every mart.
 - The D13 grep test passes: nothing outside the migration names the old path.
 - anfra's image and `stack/project/anfra.Dockerfile` are unchanged.
-- The VM repeats `bench.py`, `scale.py` and `views.py scale` before release.
+- A load, a `dbt build` and `lake_maintain` each stop with
+  `build.disk_floor` when free space falls under `BUILD_DISK_FLOOR_BYTES`, on
+  the build volume and on `LAKE_URI`'s disk.
+- With the lake's folder deleted, `lake_prepare` rebuilds it from the served
+  generation, and the next build increments as if nothing was lost.
+- `mb marts layout` reports files per mart, and the perf rule flags a mart
+  over 200 files.
+- The VM repeats `bench.py`, `scale.py`, `views.py scale` and `views.py files`
+  before release.
 
 ## Plan
 
@@ -356,8 +466,8 @@ files are the warehouse module. No other task touches them.
 
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
-| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
-| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
+| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
+| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
 | C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
 Then the end-to-end test on `duckdb` and `postgres` on the merged branch, one

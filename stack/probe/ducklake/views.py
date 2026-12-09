@@ -1,4 +1,4 @@
-# ruff: noqa: E501  (probe SQL reads better on one line)
+# ruff: noqa: E501, B023  (probe SQL reads better on one line; timed closures run at once)
 """Publish DuckLake marts as today's serving file of views, so anfra needs no extension.
 
 The route: at publish, flush inlined rows to Parquet and rewrite every data file
@@ -12,6 +12,7 @@ column and a column added after older files were written read right.
 
   uv run python stack/probe/ducklake/views.py correctness --scratch DIR --pg-port PORT
   uv run python stack/probe/ducklake/views.py scale --scratch DIR --pg-port PORT --rows-per-day N --out FILE
+  uv run python stack/probe/ducklake/views.py files --scratch DIR --pg-port PORT --rows-per-day N --out FILE
 """
 
 import argparse
@@ -28,7 +29,7 @@ import duckdb
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from lake import connect, conninfo, reset_catalog  # noqa: E402
-from scale import DAYS, START, day_rows, load, query_times  # noqa: E402
+from scale import DAYS, START, WINDOWS, day_rows, load, query_times  # noqa: E402
 
 
 def attach(
@@ -338,7 +339,7 @@ def correctness(options: argparse.Namespace) -> None:
 
 def scale(options: argparse.Namespace) -> None:
     data = options.scratch / "scale-data"
-    config_dir = options.scratch / "scale-config_dir"
+    config_dir = options.scratch / "scale-config"
     for d in (data, config_dir):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
@@ -414,9 +415,114 @@ def scale(options: argparse.Namespace) -> None:
     print(json.dumps(report, indent=1))
 
 
+def timed(run, repeats: int = 5) -> float:
+    run()
+    times = []
+    for _ in range(repeats):
+        started = time.perf_counter()
+        run()
+        times.append((time.perf_counter() - started) * 1000)
+    return round(statistics.median(times), 1)
+
+
+def files(options: argparse.Namespace) -> None:
+    """What the number of files costs a read: views over files against DuckLake's pruning.
+
+    Views skip a file only after reading its footer; DuckLake skips it from the
+    min and max values in its catalog. One fact, partitioned by month (24 files)
+    and by day (730 files), read warm (one connection) and cold (a new
+    connection per query, which is what a reader that does not keep its
+    connection pays), with DuckDB's Parquet metadata cache off and on.
+    """
+    report: dict = {"rows": options.rows_per_day * DAYS, "load_start": load()}
+    grains = {
+        "month": "year(stock_snapshot_date), month(stock_snapshot_date)",
+        "day": "year(stock_snapshot_date), month(stock_snapshot_date), day(stock_snapshot_date)",
+    }
+    for grain, partition in grains.items():
+        data = options.scratch / f"files-{grain}-data"
+        config_dir = options.scratch / f"files-{grain}-config"
+        for d in (data, config_dir):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+        reset_catalog(options.pg_port, options.db)
+        con = connect()
+        con.execute("set threads = 4; set memory_limit = '4GB'")
+        attach(con, options.pg_port, options.db, data)
+        con.execute("call lake.set_option('parquet_compression', 'zstd')")
+        con.execute("create schema lake.marts")
+        con.execute(
+            "create table lake.marts.snapshots (stock_snapshot_date date, variant_id varchar, warehouse_id varchar, units_on_hand bigint, unit_cost_excl_vat_eur decimal(18,4))"
+        )
+        con.execute(
+            f"alter table lake.marts.snapshots set partitioned by ({partition})"
+        )
+        con.execute(
+            "alter table lake.marts.snapshots set sorted by (stock_snapshot_date)"
+        )
+        started = time.monotonic()
+        con.execute(
+            f"insert into lake.marts.snapshots {day_rows(options.rows_per_day, START, DAYS)}"
+        )
+        write_s = round(time.monotonic() - started, 1)
+        served = publish(con, options.pg_port, options.db, config_dir / "serve.duckdb")
+        con.close()
+        serve_file = config_dir / "serve.duckdb"
+        pinned = f"ducklake:postgres:{conninfo(options.pg_port, options.db)}"
+        result: dict = {
+            "write_s": write_s,
+            "files": served["files_served"],
+            "bytes": sum(p.stat().st_size for p in data.rglob("*.parquet")),
+        }
+        for label, (a, b) in WINDOWS.items():
+            sql = (
+                "select sum(units_on_hand), sum(unit_cost_excl_vat_eur) from {} "
+                f"where stock_snapshot_date between date '{a}' and date '{b}'"
+            )
+            row: dict = {}
+            for cache in (False, True):
+                warm = duckdb.connect(config={"parquet_metadata_cache": cache})
+                warm.execute(f"attach '{serve_file}' as sv (read_only)")
+                row[f"views_warm_cache_{'on' if cache else 'off'}"] = timed(
+                    lambda: warm.execute(sql.format("sv.marts.snapshots")).fetchall()
+                )
+                warm.close()
+
+            def views_cold() -> None:
+                cold = duckdb.connect()
+                cold.execute(f"attach '{serve_file}' as sv (read_only)")
+                cold.execute(sql.format("sv.marts.snapshots")).fetchall()
+                cold.close()
+
+            row["views_cold"] = timed(views_cold)
+            lake = connect()
+            lake.execute(
+                f"attach '{pinned}' as pl (data_path '{data}/', read_only, snapshot_version {served['snapshot']})"
+            )
+            row["lake_warm"] = timed(
+                lambda: lake.execute(sql.format("pl.marts.snapshots")).fetchall()
+            )
+            lake.close()
+
+            def lake_cold() -> None:
+                cold = connect()
+                cold.execute(
+                    f"attach '{pinned}' as pl (data_path '{data}/', read_only, snapshot_version {served['snapshot']})"
+                )
+                cold.execute(sql.format("pl.marts.snapshots")).fetchall()
+                cold.close()
+
+            row["lake_cold"] = timed(lake_cold)
+            result[label] = row
+        report[grain] = result
+    report["load_end"] = load()
+    options.out.write_text(json.dumps(report, indent=1))
+    print(json.dumps(report, indent=1))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["correctness", "scale"])
+    parser.add_argument("mode", choices=["correctness", "scale", "files"])
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--pg-port", type=int, required=True)
     parser.add_argument("--db", default="lake")
@@ -424,7 +530,7 @@ def main() -> None:
     parser.add_argument("--increments", type=int, default=10)
     parser.add_argument("--out", type=Path)
     options = parser.parse_args()
-    correctness(options) if options.mode == "correctness" else scale(options)
+    {"correctness": correctness, "scale": scale, "files": files}[options.mode](options)
 
 
 if __name__ == "__main__":

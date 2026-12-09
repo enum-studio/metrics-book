@@ -1,0 +1,57 @@
+{
+  "rows": 73000000,
+  "load_start": "12.8/13.3/20.3",
+  "month": {
+    "write_s": 12.4,
+    "files": 24,
+    "bytes": 127872749,
+    "19 days": {
+      "views_warm_cache_off": 6.1,
+      "views_warm_cache_on": 5.5,
+      "views_cold": 13.4,
+      "lake_warm": 11.0,
+      "lake_cold": 104.4
+    },
+    "quarter": {
+      "views_warm_cache_off": 8.2,
+      "views_warm_cache_on": 7.6,
+      "views_cold": 13.6,
+      "lake_warm": 16.5,
+      "lake_cold": 106.7
+    },
+    "year": {
+      "views_warm_cache_off": 16.8,
+      "views_warm_cache_on": 19.3,
+      "views_cold": 26.6,
+      "lake_warm": 28.0,
+      "lake_cold": 119.5
+    }
+  },
+  "day": {
+    "write_s": 14.0,
+    "files": 1051,
+    "bytes": 176460952,
+    "19 days": {
+      "views_warm_cache_off": 32.2,
+      "views_warm_cache_on": 27.6,
+      "views_cold": 44.3,
+      "lake_warm": 7.7,
+      "lake_cold": 62.2
+    },
+    "quarter": {
+      "views_warm_cache_off": 34.6,
+      "views_warm_cache_on": 28.0,
+      "views_cold": 41.9,
+      "lake_warm": 11.5,
+      "lake_cold": 69.7
+    },
+    "year": {
+      "views_warm_cache_off": 40.3,
+      "views_warm_cache_on": 38.3,
+      "views_cold": 68.0,
+      "lake_warm": 38.4,
+      "lake_cold": 133.8
+    }
+  },
+  "load_end": "12.1/13.1/20.0"
+}

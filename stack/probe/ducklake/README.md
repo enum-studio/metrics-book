@@ -17,7 +17,7 @@ extension that DuckDB 1.5.6 installs, dbt-duckdb 1.11.0, dlt 1.31.0, anfra
 | `scale.py` | Check 2 at a larger size: one 73-million-row daily snapshot fact |
 | `views.py` | The route that leaves anfra unchanged: publish rewrites partial deletes and writes today's views file over the snapshot's Parquet files |
 | `anfra_query.py` | Sends SQL or AQL to anfra's core API from a helper container |
-| `bench_results.json`, `scale_results.json`, `views_scale_results.json` | The raw numbers below |
+| `bench_results.json`, `scale_results.json`, `views_scale_results.json`, `views_files_results.json` | The raw numbers below |
 
 ## Check 1: anfra reads DuckLake's marts, unchanged
 
@@ -64,6 +64,26 @@ runs.
 | 19 days / quarter / year through the views | 8.9 / 19.6 / 53.0 ms |
 | The same through DuckLake on the Postgres catalog | 31.2 / 34.6 / 70.7 ms |
 | Totals equal | Yes |
+
+What the number of files costs a read (`views.py files`). The same 73-million-row
+fact, partitioned by month (24 files) and by day (1,051 files). A view skips a
+file only after reading its footer, while DuckLake skips it from the per-file
+statistics in its catalog. Milliseconds, median of five, at load 12 to 13.
+"Warm" keeps one connection, which is what anfra does: a temporary table made in
+one `core.query` call was still there in the next. "Cold" opens a new
+connection per query. In 1.5.6, `enable_object_cache` is a legacy setting that
+does nothing. `parquet_metadata_cache` cannot be set through anfra's path:
+canal-query applies it before the Parquet extension loads, and refuses to open.
+
+| 19 days / quarter / year | Views, warm | Views, warm, metadata cache | Views, cold | DuckLake, warm | DuckLake, cold |
+|---|---|---|---|---|---|
+| Month, 24 files, 128 MB | 6.1 / 8.2 / 16.8 | 5.5 / 7.6 / 19.3 | 13.4 / 13.6 / 26.6 | 11.0 / 16.5 / 28.0 | 104 / 107 / 120 |
+| Day, 1,051 files, 176 MB | 32.2 / 34.6 / 40.3 | 27.6 / 28.0 / 38.3 | 44.3 / 41.9 / 68.0 | 7.7 / 11.5 / 38.4 | 62 / 70 / 134 |
+
+At about 30 µs a file, views pay for every file a mart has, whatever the
+filter. With few large files they beat DuckLake, which reads its catalog first.
+Day partitions of 100,000 rows also made files 38% larger in total, because
+small files compress worse.
 
 ### Also proved: a frozen catalog with the extension in our image
 
