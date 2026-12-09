@@ -75,11 +75,15 @@ export function fitBounds(points: readonly MapPoint[]): Bounds | null {
   // A margin of a tenth each side, and at least half a degree, so one point
   // or a city's worth of points still shows the land around them.
   const pad = (span: number) => Math.max(span * 0.1, 0.5);
+  // Points reach the poles, so the box does too; clamping after padding keeps
+  // south at or below north for a single point at 88.5 or 90.
+  const clampLatitude = (latitude: number) =>
+    Math.min(90, Math.max(-90, latitude));
   return {
     west: Math.max(-180, west - pad(east - west)),
     east: Math.min(180, east + pad(east - west)),
-    south: Math.max(-85, south - pad(north - south)),
-    north: Math.min(85, north + pad(north - south)),
+    south: clampLatitude(south - pad(north - south)),
+    north: clampLatitude(north + pad(north - south)),
   };
 }
 

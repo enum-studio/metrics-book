@@ -350,7 +350,7 @@ it("stops a pan at the edge of the world, and the other half stops with it", () 
   pan(-1e6, 1e6);
   const [lon, lat] = geoOf(left)?.center ?? [];
   expect(Math.abs(lon ?? 0)).toBeCloseTo(180, 5);
-  expect(Math.abs(lat ?? 0)).toBeCloseTo(85, 5);
+  expect(Math.abs(lat ?? 0)).toBeCloseTo(90, 5);
   const [otherLon, otherLat] = geoOf(right)?.center ?? [];
   expect(otherLon).toBeCloseTo(lon ?? 0, 5);
   expect(otherLat).toBeCloseTo(lat ?? 0, 5);

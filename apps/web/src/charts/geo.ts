@@ -119,7 +119,7 @@ function cutRing(ring: Ring): Ring[] {
 }
 
 /** Whether a point lies inside a ring (even-odd rule). */
-function within(ring: Ring, [x, y]: [number, number]): boolean {
+export function within(ring: Ring, [x, y]: [number, number]): boolean {
   let inside = false;
   ring.forEach(([x1, y1], index) => {
     const [x0, y0] = ring[(index + ring.length - 1) % ring.length] ?? [x1, y1];
@@ -141,13 +141,15 @@ export function cutAtAntimeridian(geometry: Geometry): Geometry {
     if (outer === undefined) continue;
     const parts = cutRing(outer);
     const rest = holes.flatMap(cutRing);
-    // A hole belongs to the piece that holds it, not to the first piece.
+    // A hole belongs to the piece that holds it.
     const owned: Ring[][] = parts.map((part) => [part]);
     for (const hole of rest) {
       const owner = parts.findIndex((part) =>
         hole.some((vertex) => within(part, vertex)),
       );
-      (owned[Math.max(owner, 0)] ?? []).push(hole);
+      if (owner < 0)
+        throw new Error("A hole is held by no piece of its polygon");
+      owned[owner]?.push(hole);
     }
     cut.push(...owned);
   }

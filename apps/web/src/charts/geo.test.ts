@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASEMAP, echarts } from "./geo";
+import { BASEMAP, echarts, within } from "./geo";
 
 type Ring = [number, number][];
 type Feature = {
@@ -25,23 +25,11 @@ const named = (name: string): Feature => {
 
 describe("the registered basemap", () => {
   it("keeps every hole inside the piece it was cut into", () => {
-    const inside = (ring: Ring, [x, y]: [number, number]) => {
-      let within = false;
-      ring.forEach(([x1, y1], index) => {
-        const [x0, y0] = ring[(index + ring.length - 1) % ring.length] ?? [
-          x1,
-          y1,
-        ];
-        if (y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1)
-          within = !within;
-      });
-      return within;
-    };
     for (const feature of countries()) {
       for (const [outer, ...holes] of feature.geometry.coordinates) {
         for (const hole of holes) {
           expect(
-            outer !== undefined && hole.some((vertex) => inside(outer, vertex)),
+            outer !== undefined && hole.some((vertex) => within(outer, vertex)),
             feature.properties.name,
           ).toBe(true);
         }

@@ -55,8 +55,6 @@ const PLACE = `${orders}.shipping_country_code`;
 // One sum over order lines joined to the orders that carry the country rule,
 // so the row-plan proof accepts a map's plain select over it.
 const GROSS = "total_gross_sales_excl_vat";
-const TAGGED_LATITUDE = `dbt_column:${LATITUDE}`;
-const DIMENSION_LATITUDE = `dimension:${LATITUDE}`;
 const COUNTRY: RowRule = {
   field: PLACE,
   attribute: "markets",
@@ -748,12 +746,6 @@ describe("a page export", () => {
 describe("a map on a page", () => {
   beforeAll(async () => {
     await migrator.query(
-      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-       values ($1, 'dbt_column', 'mart', 'order_total_incl_vat_eur', '{"policy_tags":["fin"]}'::jsonb, array[$2]),
-              ($3, 'dimension', 'semantic', $4, '{}'::jsonb, array[$2])`,
-      [TAGGED_LATITUDE, dataset, DIMENSION_LATITUDE, LATITUDE],
-    );
-    await migrator.query(
       "insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) select $1,'metric','semantic',$2,dataset,datasets,jsonb_set(attrs,'{values,date}',to_jsonb($3::text)) from catalog_node where id=$4 on conflict (id) do nothing",
       [
         `metric:${dataset}.${GROSS}`,
@@ -766,7 +758,7 @@ describe("a map on a page", () => {
   afterAll(async () => {
     await migrator.query(
       "delete from catalog_node where id = any($1::text[])",
-      [[TAGGED_LATITUDE, DIMENSION_LATITUDE, `metric:${dataset}.${GROSS}`]],
+      [[`metric:${dataset}.${GROSS}`]],
     );
   });
 
@@ -793,34 +785,55 @@ describe("a map on a page", () => {
         : [],
     );
 
-  it("refuses the map's part when its latitude is masked for the reader, and plots nothing", async () => {
-    // The longitude column carries pii in the template, so the reader may
-    // unmask that and fin alone is what masks the latitude.
-    const viewer = person(`map-viewer-${randomUUID()}`, [
-      "viewer",
-      "pii_reader",
-    ]);
-    const refused = await read(viewer);
-    expect(refused.length).toBeGreaterThan(0);
-    for (const line of refused) {
-      expect(line).toMatchObject({
-        error: {
-          status: 403,
-          code: "masked_field_filter",
-          field: LATITUDE,
-          value: "fin",
-        },
-      });
-      expect("answer" in line).toBe(false);
-    }
-    // The same page for a reader who may unmask fin plots its places.
-    const reader = person(`map-reader-${randomUUID()}`, [
-      "viewer",
-      "pii_reader",
-      "fin_reader",
-    ]);
-    expect(placesOf(await read(reader)).length).toBeGreaterThan(0);
-  });
+  it.each([
+    ["latitude", LATITUDE, "order_total_incl_vat_eur"],
+    ["longitude", LONGITUDE, "shipping_price_excl_vat_eur"],
+  ])(
+    "refuses the map's part when its %s is masked for the reader, and plots nothing",
+    async (_axis, column, name) => {
+      // Only the axis under test carries fin, so fin alone masks it.
+      const tagged = `dbt_column:${column}`;
+      const dimension = `dimension:${column}`;
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+         values ($1, 'dbt_column', 'mart', $3, '{"policy_tags":["fin"]}'::jsonb, array[$2]),
+                ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array[$2])
+         on conflict (id) do update set attrs = excluded.attrs`,
+        [tagged, dataset, name, dimension, column],
+      );
+      try {
+        const viewer = person(`map-viewer-${randomUUID()}`, [
+          "viewer",
+          "pii_reader",
+        ]);
+        const refused = await read(viewer);
+        expect(refused.length).toBeGreaterThan(0);
+        for (const line of refused) {
+          expect(line).toMatchObject({
+            error: {
+              status: 403,
+              code: "masked_field_filter",
+              field: column,
+              value: "fin",
+            },
+          });
+          expect("answer" in line).toBe(false);
+        }
+        // The same page for a reader who may unmask fin plots its places.
+        const reader = person(`map-reader-${randomUUID()}`, [
+          "viewer",
+          "pii_reader",
+          "fin_reader",
+        ]);
+        expect(placesOf(await read(reader)).length).toBeGreaterThan(0);
+      } finally {
+        await migrator.query(
+          "delete from catalog_node where id = any($1::text[])",
+          [[tagged, dimension]],
+        );
+      }
+    },
+  );
 
   it("leaves out of the page read and the Markdown the place a row rule hides", async () => {
     await migrator.query(

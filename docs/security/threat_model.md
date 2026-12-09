@@ -3481,7 +3481,7 @@ the route in `apps/api/src/rest/pages.ts`.
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
   accepts as before. The planner never emits a filtered measure there.
-- **A map is bounded and refuses a masked place.** A map reads at most 5,000
+- **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
   plotting it. Tests: `page-export-masking_security_test.ts`.

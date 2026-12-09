@@ -146,6 +146,19 @@ describe("the map's arithmetic", () => {
       north: 61,
     });
     expect(fitBounds([])).toBeNull();
+    // A lone point near a pole keeps south below north, and a pole itself fits.
+    expect(fitBounds([point("a", 10, 88.5, 1)])).toEqual({
+      west: 9.5,
+      east: 10.5,
+      south: 88,
+      north: 89,
+    });
+    expect(fitBounds([point("a", 10, 90, 1)])).toEqual({
+      west: 9.5,
+      east: 10.5,
+      south: 89.5,
+      north: 90,
+    });
     expect(
       pointsInView(points, { west: 15, east: 25, south: 55, north: 65 }),
     ).toEqual([points[1]]);
@@ -654,4 +667,48 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
   });
   handler("click")?.({ data: { point: points[0] } });
   expect(onSelect).toHaveBeenCalledWith(points[0]);
+});
+
+it("lets the reader pan to a polar point without pulling the view back", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  const onRoam = vi.fn();
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <MapChart
+        {...base}
+        view="clusters"
+        points={[point("a", 10, 89, 1)]}
+        label="Number of store visits by place"
+        onRoam={onRoam}
+      />,
+    );
+  });
+  const handler = chart.on.mock.calls.find(
+    ([event]) => event === "georoam",
+  )?.[1];
+  const calls = chart.setOption.mock.calls.length;
+  chart.convertFromPixel.mockImplementation((_finder, at) => [
+    (at[0] ?? 0) / 10,
+    89 - (at[1] ?? 0) / 100,
+  ]);
+  try {
+    handler?.({});
+  } finally {
+    chart.convertFromPixel.mockImplementation((_finder, at) => [
+      (at[0] ?? 0) / 10,
+      60 - (at[1] ?? 0) / 10,
+    ]);
+  }
+  // Only the series redraws: the centre was not moved back from 88.5.
+  expect(chart.setOption.mock.calls.length).toBe(calls + 1);
+  expect(onRoam).toHaveBeenCalledWith({ center: [10, 88.5], zoom: 1 });
 });

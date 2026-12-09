@@ -568,7 +568,7 @@ export default function MapChart(props: MapChartProps) {
           const [lon, lat] = now.center;
           const center = [
             Math.min(180, Math.max(-180, lon)),
-            Math.min(85, Math.max(-85, lat)),
+            Math.min(90, Math.max(-90, lat)),
           ] as const;
           if (center[0] !== lon || center[1] !== lat)
             drawn.setOption({ geo: { center: [...center] } });
