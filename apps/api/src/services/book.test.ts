@@ -323,6 +323,7 @@ function service(
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -663,6 +664,7 @@ it("gives a guide without an equation no headline", async () => {
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -852,6 +854,7 @@ it("reads no value for a metric without a values date", async () => {
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -1104,6 +1107,23 @@ it("answers get_page(guides) with the shell's tree as Markdown, audited, and lin
   expect(book.isBookPath("guides/access")).toBe(false);
   const answer = await book.markdown(person(["viewer"]), "guides");
   expect(answer.link).toBe("/guides");
+  // Guides is served under the pages section: with pages off, no link.
+  const noPages = createBookService({
+    pages: {
+      ...catalog,
+      shell: {
+        ...catalog.shell,
+        ui: { ...DEFAULT_UI, sections: { off: ["pages"] } },
+      },
+    } as never,
+    pageService: { getShell: () => Promise.resolve({ groups: [], guides }) },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  expect(
+    (await noPages.markdown(person(["viewer"]), "guides")).link,
+  ).toBeNull();
   expect(answer.markdown).toBe(
     [
       "# Guides",
@@ -1125,7 +1145,9 @@ it("answers get_page(guides) with the shell's tree as Markdown, audited, and lin
 it("answers get_page(guides) with a plain line when no guide is listed for the caller", async () => {
   const book = createBookService({
     pages: catalog,
-    pageService: { getShell: () => Promise.resolve({ groups: [] }) },
+    pageService: {
+      getShell: () => Promise.resolve({ groups: [], guides: [] }),
+    },
     catalog: {} as never,
     queries: {} as never,
     audit: { record: () => Promise.resolve() },

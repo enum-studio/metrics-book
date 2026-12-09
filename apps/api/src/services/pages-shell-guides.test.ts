@@ -42,6 +42,7 @@ const entry = (path: string, core: boolean, feature: string | null = null) => ({
 const catalogPages = [
   guide("guides/access", "Ask for access"),
   guide("guides/finance-only", "Month end", { audience: ["finance"] }),
+  guide("guides/team-book", "The finance book", { audience: ["finance"] }),
   guide("guides/our-goals", "How we read goals", {
     screens: ["/goals", "/goals/*"],
   }),
@@ -81,7 +82,11 @@ const tree = [
 
 async function shell(
   roles: string[],
-  options: { goals?: unknown[]; book?: boolean; guides?: unknown } = {},
+  options: {
+    goals?: unknown[];
+    book?: boolean | string;
+    guides?: unknown;
+  } = {},
 ) {
   const events: AuditEvent[] = [];
   const audit: AuditLog = {
@@ -118,7 +123,15 @@ async function shell(
           ? [{ name: "Overview", pages: ["guides/access"] }]
           : [
               { name: "Overview", pages: ["guides/access"] },
-              { name: "Metrics Book", book: true, pages: ["guides/our-goals"] },
+              {
+                name: "Metrics Book",
+                book: true,
+                pages: [
+                  typeof options.book === "string"
+                    ? options.book
+                    : "guides/our-goals",
+                ],
+              },
             ],
       guides: options.guides ?? tree,
       filters: [],
@@ -173,6 +186,7 @@ it("lists the sections in the build's order, the project's guides first", async 
 it("leaves the goals guide out when no plan is deployed, and its section when it empties", async () => {
   const { answer } = await shell(["viewer"], {
     goals: [],
+    book: false,
     guides: [
       {
         key: "plan",
@@ -197,11 +211,14 @@ it("keeps a replacement of the goals guide only while a plan is deployed", async
       pages: [entry("guides/our-goals", false, "goals")],
     },
   ];
-  expect(paths((await shell(["viewer"], { guides: replaced })).answer)).toEqual(
-    [["plan", ["guides/our-goals"]]],
-  );
   expect(
-    paths((await shell(["viewer"], { guides: replaced, goals: [] })).answer),
+    paths((await shell(["viewer"], { guides: replaced, book: false })).answer),
+  ).toEqual([["plan", ["guides/our-goals"]]]);
+  expect(
+    paths(
+      (await shell(["viewer"], { guides: replaced, goals: [], book: false }))
+        .answer,
+    ),
   ).toEqual([]);
 });
 
@@ -213,8 +230,37 @@ it("leaves the book's guide out when the shell has no book group", async () => {
   );
 });
 
+it("keeps the book section, with no guide, when the core guide is hidden and a book group shows", async () => {
+  const { answer } = await shell(["viewer"], {
+    guides: [
+      {
+        key: "read",
+        title: "Read the numbers",
+        pages: [entry("help/dashboards", true)],
+      },
+    ],
+  });
+  expect(paths(answer)).toEqual([
+    ["book", []],
+    ["read", ["help/dashboards"]],
+  ]);
+  expect(answer.guides[0]).toMatchObject({ title: "Metrics Book" });
+});
+
+it("gives a reader outside a team's book group no book section", async () => {
+  const outside = await shell(["viewer"], { book: "guides/team-book" });
+  expect(outside.answer.guides.map((section) => section.key)).not.toContain(
+    "book",
+  );
+  expect(outside.answer.groups.some((group) => group.book)).toBe(false);
+  const inside = await shell(["finance"], { book: "guides/team-book" });
+  expect(inside.answer.guides.map((section) => section.key)).toContain("book");
+});
+
 it("answers an empty tree when the build listed no guide", async () => {
-  expect((await shell(["viewer"], { guides: [] })).answer.guides).toEqual([]);
+  expect(
+    (await shell(["viewer"], { guides: [], book: false })).answer.guides,
+  ).toEqual([]);
 });
 
 it("drops a guide whose audience excludes the reader, and a section it empties", async () => {
@@ -224,6 +270,7 @@ it("drops a guide whose audience excludes the reader, and a section it empties",
   const admin = await shell(["admin"]);
   expect(JSON.stringify(admin.answer.guides)).toContain("guides/finance-only");
   const only = await shell(["viewer"], {
+    book: false,
     guides: [
       {
         key: "plan",

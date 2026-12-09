@@ -39,6 +39,9 @@ type ShellEntry = {
   app?: "goals";
 };
 
+const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
+const BOOK_TITLE = "Metrics Book";
+
 /** One section of the Guides tree as a reader sees it. */
 export type GuideSection = {
   key: "start" | "book" | "read" | "plan" | "follow";
@@ -283,13 +286,34 @@ export function createPageService({
    * is off, or one Cerbos refuses, is absent; a section left with no guide is
    * left out.
    */
-  function guidesOf(visible: ReadonlySet<CatalogPage>): GuideSection[] {
+  function guidesOf(
+    visible: ReadonlySet<CatalogPage>,
+    readerGroups: readonly { book?: boolean }[],
+  ): GuideSection[] {
+    // The Metrics Book is the shell's one book group, as this reader sees it:
+    // a team's book the reader is outside of is not theirs to have a section for.
+    const hasBook = readerGroups.some((group) => group.book === true);
     const features = {
       // The build catalog holds a plan only when one is deployed.
       goals: (pages.goals ?? []).length > 0,
-      // The Metrics Book is the shell's one book group.
-      book: pages.shell.groups.some((group) => group.book === true),
+      book: hasBook,
     };
+    const sections = guideSections(visible, features);
+    // One source for the Metrics Book section: it is there whenever the reader
+    // sees a book group, even with no app guide under it, and never otherwise.
+    if (!hasBook || sections.some((section) => section.key === "book"))
+      return sections;
+    const order: readonly string[] = GUIDE_SECTION_KEYS;
+    const book: GuideSection = { key: "book", title: BOOK_TITLE, pages: [] };
+    return [...sections, book].sort(
+      (one, other) => order.indexOf(one.key) - order.indexOf(other.key),
+    );
+  }
+
+  function guideSections(
+    visible: ReadonlySet<CatalogPage>,
+    features: { goals: boolean; book: boolean },
+  ): GuideSection[] {
     return (pages.shell.guides ?? []).flatMap((section) => {
       const listed = section.pages.flatMap((entry) => {
         const page = byPath.get(entry.path);
@@ -454,7 +478,7 @@ export function createPageService({
                       principal.roles.includes(team),
                     ))),
             );
-          const guides = guidesOf(visible);
+          const guides = guidesOf(visible, groups);
           const { filters, exports, csv } = pages.shell;
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:

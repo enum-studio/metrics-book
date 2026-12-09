@@ -124,16 +124,8 @@ export function createBookService(deps: {
     ) => Promise<
       Pick<
         Awaited<ReturnType<ReturnType<typeof createPageService>["getShell"]>>,
-        "groups"
-      > &
-        Partial<
-          Pick<
-            Awaited<
-              ReturnType<ReturnType<typeof createPageService>["getShell"]>
-            >,
-            "guides"
-          >
-        >
+        "groups" | "guides"
+      >
     >;
   };
   catalog: Pick<CatalogService, "catalogTree" | "getMetric">;
@@ -535,8 +527,7 @@ export function createBookService(deps: {
         async () => {
           const markdown = guides
             ? renderGuidesMarkdown(
-                (await deps.pageService.getShell(principal, requestId))
-                  .guides ?? [],
+                (await deps.pageService.getShell(principal, requestId)).guides,
               )
             : match?.[1] !== undefined
               ? renderAreaMarkdown(await area(principal, match[1], requestId))
@@ -550,7 +541,10 @@ export function createBookService(deps: {
             // The book has no link kind: ours while the section is served.
             answer: {
               markdown,
-              link: served(catalogUi(deps.pages), "book") ? `/${path}` : null,
+              // Guides is served under the pages section (spa.ts).
+              link: served(catalogUi(deps.pages), guides ? "pages" : "book")
+                ? `/${path}`
+                : null,
             },
             rows: 1,
           };
