@@ -38,6 +38,8 @@ from metrics_book.project.codeowners import git
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.inputs import PAGE_DIRECTORIES
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
+from metrics_book.project.pipelines import FILE as PIPELINE_FILE
+from metrics_book.project.pipelines import PipelineSettingsError, package_settings
 from metrics_book.project.schedules import maintenance_refusal
 from metrics_book.project.syncs import load_syncs
 from metrics_book.project.warehouse_drops import FILE as DROPS_FILE
@@ -70,7 +72,7 @@ def project_of(path: Path) -> Path | None:
             or (
                 inside.parts[0] == "pipelines"
                 and len(inside.parts) == 3
-                and inside.name == "__init__.py"
+                and inside.name in ("__init__.py", PIPELINE_FILE)
             )
             or (inside.name == META_FILE and inside.as_posix().startswith(f"{APPS}/"))
             or any(
@@ -111,6 +113,32 @@ def pipeline_findings(home: Path) -> list[dict[str, object]]:
             ),
         }
     ]
+
+
+def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
+    """A package's pipeline.yml as the load job reads it."""
+    try:
+        package_settings(home)
+    except PipelineSettingsError as error:
+        file = home / error.refusal.field.split(":")[0]
+        return [
+            {"file": str(file), "line": 0, "what": str(error), **asdict(error.refusal)}
+        ]
+    except ProjectError as error:  # the YAML itself does not parse
+        return [
+            {
+                "file": str(home / "pipelines"),
+                "line": 0,
+                "what": str(error),
+                "code": codes.PIPELINES_SETTINGS_INVALID,
+                "field": error.field or "pipelines",
+                "value": error.value,
+                "rule": str(error),
+                "suggestion": "Write pipeline.yml as a YAML mapping of settings "
+                "(docs/standards/pipelines.md).",
+            }
+        ]
+    return []
 
 
 def record_publish_findings(home: Path) -> list[dict[str, object]]:
@@ -206,7 +234,10 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = False
     for home in dict.fromkeys(home for path in paths if (home := project_of(path))):
-        for pipeline_finding in pipeline_findings(home):
+        for pipeline_finding in [
+            *pipeline_findings(home),
+            *pipeline_settings_findings(home),
+        ]:
             failed = True
             print(json.dumps(pipeline_finding))
         project = None

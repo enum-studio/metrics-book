@@ -134,6 +134,8 @@ def command(
             "No serve_init service is needed.",
             "jobs and postgres need RAILWAY_RUN_UID=0 for root-owned Railway volumes.",
             "jobs needs BUILD_ARTIFACTS_URI under /tmp, for example file:///tmp/build/artifacts.",
+            "jobs needs LOAD_SCRATCH_URI on a writable disk volume, not /tmp:"
+            " dlt's files there count against memory.",
         ]
     emit(
         "build",

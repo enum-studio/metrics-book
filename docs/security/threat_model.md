@@ -10014,3 +10014,91 @@ a database refusal produces a deny, not a preceding allow. Downgrade fails team
 deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
+
+## dlt's working files and columns left out before the load, 8 December 2026
+
+**dlt's working files moved from memory to the build volume's disk.** The load
+child kept them in the jobs container's `/tmp`, a 512 MiB tmpfs. Every byte
+there counted against the container's memory limit, and a source past 512 MiB
+failed. They now live under `LOAD_SCRATCH_URI`, `file:///data/build/scratch` on
+the build volume, which only jobs mounts. The worker (uid 1001) makes one
+folder per load and, inside it, one per package for the child (uid 1000), both
+group 1000. The scratch root is mode 2750, the load's folder 3770 with the
+sticky bit and the package's folder 2770, so a child adds nothing to the root,
+and in the load's folder it can add entries but not rename or delete the
+worker's. One package's code can therefore make a later package's step fail by
+taking its folder's name. It cannot forge that package's report: the package's
+own child writes it, and the worker follows no link when it reads it.
+
+The build volume's top folder belongs to uid 1000, so a child can still rename
+the scratch root and put another folder or a link in its place. The worker
+trusts no path there for that reason. It opens the root without following a
+link and refuses one it does not own, and before it sets the root's mode it
+refuses a private folder or one holding anything but loads' folders, such as
+another of the worker's moved into its place. It makes, measures and removes folders
+through the open descriptors, and before it uses a path it checks that the path
+still names the folder it holds, so a moved tree stops the load
+(`pipeline_scratch_security_test.py`). A moved tree is left for the operator to
+remove.
+
+When a package's step ends, however it ends, a core helper running as uid 1000
+and no project code removes the package's folder first, since a folder a source
+made with `tempfile` is mode 0700 and the worker cannot enter it; the worker
+then removes what is left. The helper goes by path, with no more than a child's
+own rights. A load removes the folders a killed load left the same way, while it
+holds the build lock. Removal does not follow links. A folder the worker cannot
+read is not counted against the ceiling; the floor, read from the whole volume,
+still counts it.
+
+The worker stops a package's child once its folder passes
+`LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
+`LOAD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
+`load.disk_floor`. Both are host settings with defaults, as restore's are.
+
+What changed for an attacker: raw records now rest on the VM's disk while a
+package loads, as the DuckDB build file already does. They were in memory,
+which a host with swap could also write to disk. Encryption at rest is the
+host's disk encryption (deploy/vm.md); the stack adds none.
+
+**A package can leave a column out or pseudonymize it before the load.** Its
+`pipeline.yml` names the columns, and the load child adds a map first in each
+named resource's pipe, so neither the clear value nor the dropped column
+reaches dlt's files, the warehouse or the backups. Pseudonyms are a keyed
+HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
+HKDF with its own label, so they never equal a sync's masks.
+
+- The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
+  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+- Of the lane's children, the key reaches only that of a package whose
+  pipeline.yml pseudonymizes:
+  `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
+  the step's kind, and refuses any other (`pipeline_key_security_test.py`). The
+  child derives its key and takes the value out of its environment before it
+  imports the package. The value stays readable in the child's
+  `/proc/self/environ`, as its source's credentials do. The package's code runs in that process and could read the
+  derived key from memory. It already holds its source's credentials there, and
+  `pipelines/` is reviewed code under CODEOWNERS.
+- A pseudonym is still personal data. Anyone with the key can confirm a guessed
+  email or phone number. If the key leaks, rotate it and reload each source that
+  pseudonymizes. A pseudonymized column keeps its `pii` tag, and masking still
+  applies on the way out.
+- A column dropped or pseudonymized after earlier loads keeps its clear values
+  in the rows already loaded, until the source is reloaded in full and its raw
+  tables are listed in `warehouse_drops.yml`.
+- The load refuses a drop or pseudonym that would break the load or leak
+  through another path: a resource the source lacks, a dropped key, cursor or
+  hinted column, and a pseudonymized cursor or typed column. A cursor dlt
+  binds only when the generator starts is checked at the resource's first
+  item. A column name with dlt's nested `__` is refused in pipeline.yml: the
+  map sees only top-level fields, so it would match nothing and load the
+  clear value.
+- A file the source writes itself and hands to dlt as it is
+  (`dlt.mark.with_file_import`) never passes through the map. The source
+  leaves the dropped columns out where it writes the file, and the map reads
+  the file's Parquet schema and its hints and refuses the file if a dropped
+  column is still there. Any other format, and any pseudonym, is refused for
+  such a file.
+- The child's `TMPDIR` is a folder inside its package's scratch, so a
+  source's own temporary files sit on the build volume under the same ceiling
+  and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
+  standard tells a source's own DuckDB to put its `temp_directory` there.
