@@ -436,14 +436,15 @@ it("confirms sign-out everywhere, ends the session and returns to sign-in", asyn
   await check(
     page.getByText(`${stack.baseURL}/api/mcp`, { exact: true }),
   ).toBeVisible();
-  await check(
-    page.getByText(`mb login --url ${stack.baseURL}`, { exact: true }),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Copy MCP URL", exact: true }).click();
   await check(
     page
       .getByRole("status", { name: "", exact: true })
       .filter({ hasText: "Copied" }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Command line", exact: true }).click();
+  await check(
+    page.getByText(`mb login --url ${stack.baseURL} --web`, { exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Sign out everywhere", exact: true })
