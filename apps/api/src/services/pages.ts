@@ -14,6 +14,7 @@ import type { CatalogService } from "./catalog.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
+import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { recordDatasets } from "./records.js";
@@ -303,6 +304,14 @@ export function createPageService({
         },
         requestId,
       ),
+    /**
+     * How long the reader's browser may show an answer again without asking,
+     * and the version that ends it early. Reads no data: not audited.
+     */
+    getCache: async (principal: Principal) => ({
+      version: await answerVersion(pool, principal),
+      fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
+    }),
     getShell: (principal: Principal, requestId?: string) =>
       auditedRead(
         audit,

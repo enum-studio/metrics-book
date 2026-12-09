@@ -8,6 +8,8 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
+import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
+import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
 import { startTheme } from "./shell/theme";
@@ -23,7 +25,8 @@ const queryClient = new QueryClient({
   mutationCache: new MutationCache({ onError: sessionEnded }),
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      // Until /api/v1/cache answers with the project's own fresh window.
+      staleTime: DEFAULT_FRESH_MS,
       retry: queryRetry,
       retryDelay: queryRetryDelay,
     },
@@ -36,10 +39,20 @@ const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element");
 
 startTheme();
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+// A reload shows the tab's last answers at once: inside the project's fresh
+// window and under the same version without asking, otherwise asking again
+// behind them.
+void restoreKept(queryClient)
+  // Whatever goes wrong putting answers back, the page still renders.
+  .catch(() => null)
+  .then((version) => {
+    watchVersion(queryClient, version);
+    keepAnswers(queryClient);
+    createRoot(root).render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+  });
