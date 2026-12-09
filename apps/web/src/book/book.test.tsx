@@ -192,20 +192,16 @@ const rail = () => {
 const hrefs = () =>
   [...rail().querySelectorAll("a")].map((link) => link.getAttribute("href"));
 
-it("puts Guides in Resources after Catalog, and the Metrics Book in Guides' column only while in Guides", async () => {
+it("puts Guides in Resources after Catalog, and swaps the column for Guides' own while in Guides", async () => {
   chooseTeam("finance");
   await openAt("/book/areas/sales", seedBook);
-  const resources = rail().querySelector("nav[aria-label=Main]");
-  const links = [...(resources?.querySelectorAll("a") ?? [])].map((link) =>
-    link.getAttribute("href"),
-  );
-  // One entry, no sub links under it.
-  expect(links.slice(0, 3)).toEqual([
-    "/catalog",
-    "/guides",
-    "/catalog/datasets",
-  ]);
-  // Guides' column: Overview, the start guide, the team's areas, the other guides.
+  // In Guides the column is the docs' sidebar: back, the overview, the tree.
+  expect(rail().querySelector("nav[aria-label=Main]")).toBeNull();
+  expect(
+    [...rail().querySelectorAll("a[href='/']")].map((link) => link.textContent),
+  ).toContain("Back to workspace");
+  expect(rail().querySelector("a[href='/guides']")).not.toBeNull();
+  // The Metrics Book: Overview, the start guide, the team's areas, the other guides.
   const guides = rail().querySelector("nav[aria-label=Guides]");
   expect(
     [...(guides?.querySelectorAll("a") ?? [])].map((link) =>
@@ -219,10 +215,6 @@ it("puts Guides in Resources after Catalog, and the Metrics Book in Guides' colu
     "/pages/book/names",
   ]);
   expect(guides?.querySelector("section h2")?.textContent).toBe("Metrics Book");
-  // The entry is the parent, the column's row the current page.
-  expect(
-    resources?.querySelector("a[href='/guides']")?.getAttribute("aria-current"),
-  ).toBe("true");
   expect(
     guides
       ?.querySelector("a[href='/book/areas/sales']")
@@ -235,9 +227,6 @@ it("puts Guides in Resources after Catalog, and the Metrics Book in Guides' colu
       .querySelector("nav[aria-label=Guides] a[href='/book']")
       ?.getAttribute("aria-current"),
   ).toBe("page");
-  expect(
-    rail().querySelector("a[href='/guides']")?.getAttribute("aria-current"),
-  ).toBe("true");
   close();
   // Outside Guides only the entry shows.
   await openAt("/pages/sales/overview", seedBook);

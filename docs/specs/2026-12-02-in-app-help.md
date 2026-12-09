@@ -35,15 +35,20 @@ one of its sections.
 - **The left column.** Under Resources, the "Metrics Book" entry becomes
   "Guides", at `/guides`. It shows in every project, because the core's
   guides always exist.
-- **Inside Guides**, the section column shows a tree in the docs sidebar's
-  look: a heading per section, its guides as links under it. It is current
-  on `/guides`, on `/book` and its area pages, and on every guide listed in
-  it, business or app.
-- **The sections, in this order**, each with a stable key:
+- **Inside Guides**, the left column becomes the docs' sidebar, as Settings
+  swaps the column for its own menu: "Back to workspace", the Guides
+  overview, then a heading per section with its guides as links under it.
+  It shows on `/guides`, on `/book` and its area pages, and on every guide
+  listed in it, business or app. The collapsed rail keeps the workspace's
+  icons.
+- **The sections, in this order**, each with a stable key. The core ships
+  thirteen guides, written for the people who sign in to a setup, connect
+  Claude or ChatGPT, read its pages and set alerts, never for whoever builds
+  the setup with the CLI (Martin, 9 December 2026):
 
   | Key | Title | Core guides, in `order:` |
   |---|---|---|
-  | `start` | Get started | find-your-way, your-agent |
+  | `start` | Get started | find-your-way, your-agent, ask-your-agent |
   | `book` | Metrics Book | metrics-book |
   | `read` | Read the numbers | dashboards, metrics, notes, hidden-values |
   | `plan` | Plan ahead | goals, budgets |

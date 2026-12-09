@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { MarkdownContent } from "../catalog/markdown/markdown-content";
 import { inboxCountQuery, inboxQuery } from "../inbox/data";
-import { pageQuery, shellQuery, type Shell } from "../pages/data";
+import { pageQuery, shellQuery } from "../pages/data";
 import { close, openAt, PAGE, SHELL } from "../pages/test-open";
 import { ALL_SECTIONS } from "../shell/section";
 import { guideForScreen, screenMatches, shownSections } from "./place";
@@ -48,8 +48,10 @@ const TREE: GuideSection[] = [
   },
 ];
 
-const withTree = (tree: GuideSection[] = TREE) =>
-  ({ ...structuredClone(SHELL), guides: tree }) as Shell;
+const withTree = (tree: GuideSection[] = TREE) => ({
+  ...structuredClone(SHELL),
+  guides: tree,
+});
 
 const rail = () => {
   const found = document.querySelector("aside[aria-label=Navigation]");
@@ -179,9 +181,16 @@ describe("the Guides column", () => {
         ?.querySelector("a[href='/pages/help/alerts']")
         ?.getAttribute("aria-current"),
     ).toBeNull();
+    // The column is Guides' own: back to the workspace, then the overview.
+    expect(rail().querySelector("nav[aria-label=Main]")).toBeNull();
+    expect(
+      [...rail().querySelectorAll("a[href='/']")].map(
+        (link) => link.textContent,
+      ),
+    ).toContain("Back to workspace");
     expect(
       rail().querySelector("a[href='/guides']")?.getAttribute("aria-current"),
-    ).toBe("true");
+    ).toBeNull();
   });
 
   it("names the guide's section above its title", async () => {

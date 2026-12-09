@@ -448,9 +448,7 @@ function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
   const { node, source } = useParams({ strict: false });
   const ui = useUi();
-  const guides = useGuidesPlace();
   if (!pathOn(ui, path)) return null;
-  if (guides.inGuides) return <GuidesNav />;
   switch (resourceSection(path, node)?.to) {
     case "/catalog":
     case "/catalog/datasets":
@@ -541,6 +539,51 @@ function SettingsRail({ compact }: { compact: boolean }) {
       </NavItem>
       <div className="mt-2 border-t border-border pt-2">
         <SettingsLinks {...navigation} compact={compact} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Inside Guides the column is the docs' sidebar: back to the workspace, the
+ * Guides overview, then every section with its guides, as Settings swaps the
+ * column for its own menu. The collapsed rail keeps the workspace's icons.
+ */
+function GuidesRail({ compact }: { compact: boolean }) {
+  const guides = useGuidesPlace();
+  return (
+    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <NavItem
+        icon={ArrowLeft}
+        label="Back to workspace"
+        compact={compact}
+        current={false}
+      >
+        {({ content, ...props }) => (
+          <Link to="/" {...props}>
+            {content}
+          </Link>
+        )}
+      </NavItem>
+      <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
+        <NavItem
+          icon={Book}
+          label={GUIDES_TITLE}
+          compact={compact}
+          current={guides.path === "/guides"}
+        >
+          {({ content, ...props }) => (
+            <Link
+              to="/guides"
+              activeOptions={{ exact: true, includeSearch: false }}
+              activeProps={{}}
+              {...props}
+            >
+              {content}
+            </Link>
+          )}
+        </NavItem>
+        <GuidesNav />
       </div>
     </div>
   );
@@ -718,6 +761,8 @@ function NavContent({
     select: (location) => location.pathname.split("/")[1],
   });
   const ui = useUi();
+  const inGuides =
+    useGuidesPlace().inGuides && !compact && pathOn(ui, "/guides");
   return (
     <div
       className={`flex h-full min-h-0 flex-col ${compact ? "items-center" : ""}`}
@@ -739,6 +784,8 @@ function NavContent({
       </div>
       {desktop && inSettings ? (
         <SettingsRail compact={compact} />
+      ) : inGuides ? (
+        <GuidesRail compact={compact} />
       ) : (
         <>
           {sectionOn(ui, "search") && (
