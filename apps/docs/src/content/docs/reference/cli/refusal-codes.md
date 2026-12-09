@@ -105,7 +105,7 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.pseudonymize_key` | current |
 | `pipelines.pseudonymize_value` | current |
 | `load.scratch_ceiling` | current |
-| `load.disk_floor` | current |
+| `build.disk_floor` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
 | `records.field_too_long` | current |
@@ -159,6 +159,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_record_type` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |
+| `load.disk_floor` | renamed to `build.disk_floor` |
 | `alerts.follow_up_attach` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_status` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_policy` | current |
@@ -916,6 +917,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `load.disk_floor` renamed to `build.disk_floor`. The floor
+  now guards every build step, not only a load, as `BUILD_DISK_FLOOR_BYTES`.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

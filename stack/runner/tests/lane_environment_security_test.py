@@ -25,6 +25,7 @@ from sync_adapter_test_support import write_adapter_registry
 
 from metrics_book.project import load_project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
+from metrics_book_runner import disk_floor
 from metrics_book_runner.cli import supervise
 from metrics_book_runner.jobs import load
 from metrics_book_runner.lane_environment import lane_environment
@@ -1075,9 +1076,15 @@ def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
     settings = {
         name
         for name in compose["services"]["jobs"]["environment"]
-        if name.startswith("LOAD_")
+        if name.startswith(("LOAD_", "BUILD_DISK_", "LAKE_"))
     }
-    assert {load.SCRATCH_URI, load.DISK_FLOOR, load.SCRATCH_CEILING} <= settings
+    assert {
+        load.SCRATCH_URI,
+        disk_floor.BUILD_DISK_FLOOR,
+        load.SCRATCH_CEILING,
+        "LAKE_URI",
+        "LAKE_CATALOG_MAX_BYTES",
+    } <= settings
     names = settings | {PSEUDONYMIZE_KEY}
     project = load_project(lane_project(tmp_path / "project"))
     source = dict.fromkeys(names, "synthetic")

@@ -258,7 +258,7 @@ RUN groupadd --gid 1000 jobs \
     --shell /usr/sbin/nologin sync_worker \
   && mkdir -p /data/build /data/marts /data/anfra_config /data/backups /project \
   && chown 1000:1000 /data/build && chown 1001:1000 /data/marts \
-  && chmod 2770 /data/build && chmod 3770 /data/marts \
+  && chmod 2770 /data/build && chmod 2750 /data/marts \
   && chown 1001:1000 /data/anfra_config && chmod 0750 /data/anfra_config \
   && chown 1001:1000 /data/backups && chmod 0700 /data/backups \
   && chmod o-w /var/tmp /run/lock

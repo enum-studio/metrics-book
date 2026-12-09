@@ -405,7 +405,7 @@ def test_image_stores_refuse_renderer_directory_reads(uid_image: str) -> None:
 import errno, os
 from pathlib import Path
 assert os.getuid() == 1002 and os.getgid() == 1002
-for path, mode in (('/data/marts', 0o3770), ('/data/build', 0o2770)):
+for path, mode in (('/data/marts', 0o2750), ('/data/build', 0o2770)):
     assert Path(path).stat().st_mode & 0o7777 == mode
     try:
         list(Path(path).iterdir())

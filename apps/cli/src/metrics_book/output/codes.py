@@ -13,7 +13,7 @@ PIPELINES_COLUMN_CONFLICT: Final = "pipelines.column_conflict"
 PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"
 PIPELINES_PSEUDONYMIZE_VALUE: Final = "pipelines.pseudonymize_value"
 LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
-LOAD_DISK_FLOOR: Final = "load.disk_floor"
+BUILD_DISK_FLOOR: Final = "build.disk_floor"
 TRANSACTION_ROLLBACK_FAILED: Final = "transaction.rollback_failed"
 
 PERF_RULES_STALE: Final = "perf_rules_stale"

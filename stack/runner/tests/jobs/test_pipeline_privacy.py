@@ -19,6 +19,7 @@ import pytest
 
 from metrics_book.output import codes
 from metrics_book.project.pipelines import PipelineSettings, ResourceColumns
+from metrics_book_runner import disk_floor
 from metrics_book_runner.jobs import load
 from metrics_book_runner.jobs.load import ResourceReport
 from metrics_book_runner.pipeline_privacy import (
@@ -292,9 +293,9 @@ def test_a_pseudonymized_primary_key_still_merges() -> None:
 
 def test_a_refusal_is_one_json_line() -> None:
     refusal = StepRefusal(
-        codes.LOAD_DISK_FLOOR, field="f", value=1, rule="r", suggestion="s"
+        codes.BUILD_DISK_FLOOR, field="f", value=1, rule="r", suggestion="s"
     )
-    assert json.loads(refusal.json())["code"] == codes.LOAD_DISK_FLOOR
+    assert json.loads(refusal.json())["code"] == codes.BUILD_DISK_FLOOR
 
 
 def test_the_child_prints_a_wrapped_refusal_as_its_one_line(
@@ -346,15 +347,15 @@ def test_the_watch_stops_a_package_past_its_ceiling(tmp_path: Path) -> None:
 def test_the_watch_stops_a_load_below_the_disk_floor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(load, "free_bytes", lambda _: 10)
+    monkeypatch.setattr(disk_floor, "free_bytes", lambda _: 10)
     with opened(tmp_path) as work:
         watch = load.ScratchWatch(work, work, floor=100, ceiling=2**40)
 
         with pytest.raises(StepRefusal) as raised:
             watch()
-        assert raised.value.code == codes.LOAD_DISK_FLOOR
+        assert raised.value.code == codes.BUILD_DISK_FLOOR
         with pytest.raises(StepRefusal):
-            load.refuse_below_floor(work, 100)
+            disk_floor.refuse_if_below(work, 100)
 
 
 def test_the_watch_measures_at_most_every_interval(tmp_path: Path) -> None:
@@ -371,6 +372,54 @@ def test_the_watch_measures_at_most_every_interval(tmp_path: Path) -> None:
         now[0] = load.WATCH_INTERVAL_SECONDS
         with pytest.raises(StepRefusal):
             watch()
+
+
+def test_the_floor_watch_checks_every_folder_and_names_the_failing_ones_free_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    low, high = tmp_path / "low", tmp_path / "high"
+    low.mkdir()
+    high.mkdir()
+    free = {str(low): 10, str(high): 10**12}
+    monkeypatch.setattr(disk_floor, "free_bytes", lambda path: free[str(path)])
+
+    with pytest.raises(StepRefusal) as raised:
+        disk_floor.FloorWatch([high, low], floor=100)()
+    assert raised.value.code == codes.BUILD_DISK_FLOOR
+    assert raised.value.refused.field == "BUILD_DISK_FLOOR_BYTES"
+    assert raised.value.refused.value == 10
+    disk_floor.FloorWatch([high, high], floor=100)()
+
+
+def test_the_floor_watch_measures_at_most_every_interval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [0.0]
+    free = [10**12]
+    monkeypatch.setattr(disk_floor, "free_bytes", lambda _: free[0])
+    watch = disk_floor.FloorWatch([tmp_path], floor=100, clock=lambda: now[0])
+    watch()
+    free[0] = 10
+    now[0] = disk_floor.WATCH_INTERVAL_SECONDS / 2
+    watch()  # not measured yet
+    now[0] = disk_floor.WATCH_INTERVAL_SECONDS
+    with pytest.raises(StepRefusal):
+        watch()
+
+
+def test_the_floor_comes_from_build_disk_floor_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(disk_floor.BUILD_DISK_FLOOR, raising=False)
+    assert disk_floor.build_floor_bytes() == 2 * 1024**3
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, str(2**62))
+    with pytest.raises(StepRefusal):
+        disk_floor.refuse_below_floor([tmp_path])
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "0")
+    disk_floor.refuse_below_floor([tmp_path, tmp_path])
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "2GiB")
+    with pytest.raises(disk_floor.ByteSettingError):
+        disk_floor.build_floor_bytes()
 
 
 def test_a_killed_loads_scratch_is_removed_by_the_next(tmp_path: Path) -> None:

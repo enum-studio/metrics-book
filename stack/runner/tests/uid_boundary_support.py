@@ -89,8 +89,8 @@ FAULTS = {
     "generation_unsealed": [
         ("warehouses/duckdb.py", "os.fchmod(parent, GENERATION_MODE)", "pass")
     ],
-    "marts_not_sticky": [
-        ("store_permissions.py", "MARTS_ROOT_MODE = 0o3770", "MARTS_ROOT_MODE = 0o2770")
+    "marts_group_writable": [
+        ("store_permissions.py", "MARTS_ROOT_MODE = 0o2750", "MARTS_ROOT_MODE = 0o2770")
     ],
     "live_builders_ignored": [
         (

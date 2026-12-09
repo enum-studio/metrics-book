@@ -371,8 +371,12 @@ services:
       # once one pipeline's files pass the ceiling or the disk's free space
       # falls below the floor (deploy/vm.md).
       LOAD_SCRATCH_URI: ${LOAD_SCRATCH_URI:-file:///data/build/scratch}
-      LOAD_DISK_FLOOR_BYTES: ${LOAD_DISK_FLOOR_BYTES:-2147483648}
+      BUILD_DISK_FLOOR_BYTES: ${BUILD_DISK_FLOOR_BYTES:-2147483648}
       LOAD_SCRATCH_CEILING_BYTES: ${LOAD_SCRATCH_CEILING_BYTES:-8589934592}
+      # The lake's folder on the build volume, and the most bytes publish reads
+      # from its catalog (docs/specs/2026-12-09-ducklake-marts.md, D14).
+      LAKE_URI: ${LAKE_URI:-file:///data/build/lake}
+      LAKE_CATALOG_MAX_BYTES: ${LAKE_CATALOG_MAX_BYTES:-1073741824}
       BACKUP_URI: ${BACKUP_URI:-file:///data/backups}
       PUBLIC_BASE_URL:
       REPORT_PREVIEW_API_URL: http://api:3000

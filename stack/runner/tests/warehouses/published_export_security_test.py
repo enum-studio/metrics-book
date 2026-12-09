@@ -3078,9 +3078,9 @@ subprocess.run(prefix+['--reuid=1001','--regid=1000','--',python,'-c',
     check=True)
 os.environ['MARTS_URI'] = 'file:///tmp/sealed'
 secure_shared_stores()
-assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o3770
+assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o2750
 secure_shared_stores()
-assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o3770
+assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o2750
 worker("prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))")
 build = '''
 import sys

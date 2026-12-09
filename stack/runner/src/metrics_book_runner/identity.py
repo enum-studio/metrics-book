@@ -36,6 +36,7 @@ def worker_command(argv: Sequence[str]) -> list[str]:
 
 def secure_shared_stores() -> None:
     from metrics_book_runner.store_permissions import (
+        LEGACY_MARTS_ROOT_MODE,
         MARTS_ROOT_MODE,
         PATH_FLAGS,
         SHARED_STORE_MODE,
@@ -49,9 +50,11 @@ def secure_shared_stores() -> None:
             before = os.fstat(descriptor)
             if (before.st_uid, before.st_gid) not in ((1000, 1000), (1001, 1000)):
                 raise PermissionError("Marts root owner must be 1000:1000 or 1001:1000")
-            # A store from before the sticky root is upgraded without losing access.
+            # A store from before the sticky root, or before the root lost group
+            # write, is upgraded without losing access.
             trusted = before.st_uid == 1001 and stat.S_IMODE(before.st_mode) in (
                 SHARED_STORE_MODE,
+                LEGACY_MARTS_ROOT_MODE,
                 MARTS_ROOT_MODE,
             )
             os.chown(f"/proc/self/fd/{descriptor}", 1001, 1000)

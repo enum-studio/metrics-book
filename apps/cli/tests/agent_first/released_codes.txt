@@ -132,6 +132,7 @@ budgets.split_not_in_plan
 budgets.split_unlisted
 build.core_image_unavailable
 build.core_version_mismatch
+build.disk_floor
 build.target_requires_env
 build.target_requires_postgres
 chain_argument_unknown

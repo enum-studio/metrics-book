@@ -223,7 +223,7 @@ def main() -> None:
         assert (marts.st_uid, marts.st_gid, stat.S_IMODE(marts.st_mode)) == (
             1001,
             1000,
-            0o3770,
+            0o2750,
         ), (
             f"marts root: uid={marts.st_uid} gid={marts.st_gid} "
             f"mode={stat.S_IMODE(marts.st_mode):04o}"
@@ -736,7 +736,7 @@ def main() -> None:
             assert (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (
                 1001,
                 1000,
-                0o3770,
+                0o2750,
             ), (
                 f"marts ACL probe: uid={info.st_uid} gid={info.st_gid} "
                 f"mode={stat.S_IMODE(info.st_mode):04o}"

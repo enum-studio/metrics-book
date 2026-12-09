@@ -8,8 +8,13 @@ from pathlib import Path
 
 PATH_FLAGS = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
 SHARED_STORE_MODE = 0o2770
-# Sticky: a step keeps creating here but cannot rename a supervisor's run folder.
-MARTS_ROOT_MODE = 0o3770
+# The root's group reads and traverses and nothing more: no step creates,
+# renames, unlinks or links here, whatever fs.protected_hardlinks says. The
+# supervisor alone writes it (docs/specs/2026-12-09-ducklake-marts.md, D5).
+MARTS_ROOT_MODE = 0o2750
+# What the root was before a step lost write there. An existing volume in this
+# mode is upgraded, its ACL rewritten without group write.
+LEGACY_MARTS_ROOT_MODE = 0o3770
 
 
 def root_acl_bytes(permissions: int) -> bytes:
@@ -19,8 +24,8 @@ def root_acl_bytes(permissions: int) -> bytes:
         for entry in (
             (1, 7, undefined),
             (2, permissions, 1003),
-            (4, 7, undefined),
-            (16, 7, undefined),
+            (4, 5, undefined),
+            (16, 5, undefined),
             (32, 0, undefined),
         )
     )

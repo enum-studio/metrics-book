@@ -527,7 +527,7 @@ from pathlib import Path
 print(json.dumps([[s.st_mode & 0o7777, s.st_uid, s.st_gid]
                   for s in map(Path.stat, map(Path, ('/data/marts', '/data/build')))]))
 """
-    handed_off = [[0o3770, 1001, 1000], [0o2770, 1000, 1000]]
+    handed_off = [[0o2750, 1001, 1000], [0o2770, 1000, 1000]]
     deadline = time.monotonic() + 30
     while True:
         modes = stack.jobs_python(inspect)
