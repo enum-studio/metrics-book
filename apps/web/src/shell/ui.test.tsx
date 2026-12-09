@@ -64,11 +64,19 @@ it("shows the not-found screen for a route of an off section", async () => {
 });
 
 it("shows the not-found screen on navigation into an off section", async () => {
-  const { router } = await openAt("/", withUi(ui(["saved"])));
+  const { router, client } = await openAt("/", withUi(ui(["saved"])));
+  const added: string[] = [];
+  const stop = client.getQueryCache().subscribe((event) => {
+    if (event.type === "added")
+      added.push(JSON.stringify(event.query.queryKey));
+  });
   await act(async () => {
     await router.navigate({ to: "/saved" });
   });
+  stop();
   expect(document.body.textContent).toContain("Page not found");
+  // The off screen never drew, so it asked for nothing.
+  expect(added).not.toContain(JSON.stringify(["saved", "list"]));
 });
 
 it("leaves the not-found screen without drawing the off screen behind it", async () => {

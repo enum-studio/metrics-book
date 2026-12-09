@@ -92,13 +92,15 @@ function NotFound() {
  * A screen of a section the project turned off is not found. The api already
  * refuses a direct load; in the app the check runs as the screen draws, so
  * navigation never waits for the shell and the answer follows it when it
- * arrives or changes. It judges the location the outlet draws, not the one
- * still loading, so leaving the not-found screen never shows the off screen.
+ * arrives or changes. It judges the matches the outlet draws, neither the
+ * location still loading nor the last one resolved, so an off screen never
+ * draws on the way in or out.
  */
 function ShellScreen() {
   const ui = uiOf(useQuery(shellQuery).data);
   const pathname = useRouterState({
-    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
   });
   return pathOn(ui, pathname) ? (
     <Shell />
