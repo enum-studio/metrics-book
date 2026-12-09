@@ -170,6 +170,16 @@ def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:
         entity = [i for i, s in enumerate(segments) if entity_parameter(s)]
         if entity:
             entity_page = "/".join(segments[: entity[-1] + 1])
+            if (root / f"pages/{entity_page}.yml").is_file():
+                # The entity page is there; the tab belongs directly under it.
+                raise refuse(
+                    codes.PAGES_SUBPAGE_ORPHAN,
+                    "A page in an entity page's folder is read for that "
+                    "entity, so it sits directly under the entity page",
+                    field="path",
+                    value=path,
+                    suggestion=f"mb page add {entity_page}/{stem}",
+                )
             raise refuse(
                 codes.PAGES_SUBPAGE_ORPHAN,
                 "A page in an entity page's folder is read for that entity, so "

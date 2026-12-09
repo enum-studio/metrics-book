@@ -478,3 +478,29 @@ def test_page_add_refuses_an_entity_tab_with_no_entity_page(
     assert refusal["value"] == "partners/[partner]/usage"
     assert "pages/partners/[partner].yml" in refusal["suggestion"]
     assert not (page_project / "pages/partners/[partner]/usage.yml").exists()
+
+
+def test_a_deeper_orphan_is_told_a_move_that_passes(page_project: Path) -> None:
+    deeper = write(page_project, "partners/[partner]/usage/detail")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.subpage_orphan"
+    assert problem.suggestion == (
+        "Move pages/partners/[partner]/usage/detail.yml "
+        "to pages/partners/[partner]/detail.yml"
+    )
+    deeper.rename(page_project / "pages/partners/[partner]/detail.yml")
+    write(page_project, "partners/[partner]", subpages=["detail"])
+    assert findings(page_project) == []
+
+
+def test_page_add_of_a_deeper_orphan_suggests_a_passing_add(
+    page_project: Path,
+) -> None:
+    code, answer = add("partners/[partner]/usage/detail", "--title", "Detail")
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "pages.subpage_orphan"
+    assert refusal["suggestion"] == "mb page add partners/[partner]/detail"
+    code, answer = add("partners/[partner]/detail", "--title", "Detail")
+    assert code == 0, answer
+    assert findings(page_project) == []

@@ -169,6 +169,13 @@ def check_pages(
         entities = [i for i, s in enumerate(segments) if entity_parameter(s)]
         if parent is None and entities:
             entity = "/".join(segments[: entities[-1] + 1])
+            if entity in pages:
+                fix = f"Move {relative} to pages/{entity}/{Path(name).name}.yml"
+            else:
+                fix = (
+                    f"Restore pages/{entity}.yml, or move {relative} out of "
+                    f"pages/{folder_path}/"
+                )
             refuse_at(
                 document,
                 (),
@@ -176,8 +183,7 @@ def check_pages(
                 name,
                 "A page in an entity page's folder is read for that entity, so "
                 "the entity page must exist",
-                f"Restore pages/{entity}.yml, or move {relative} out of "
-                f"pages/{folder_path}/",
+                fix,
             )
             return
         if entity_parameter(name) is not None and parent is not None:

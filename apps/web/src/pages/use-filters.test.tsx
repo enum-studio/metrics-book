@@ -358,7 +358,19 @@ it("keeps an entity page's key and the filters on every tab", async () => {
     "page",
     null,
   ]);
-  // The back button returns to the tab left, with its key and filters.
+  // A filter changed on the parent, as the filter bar does: it replaces the entry.
+  await act(() =>
+    router.navigate({
+      to: "/pages/$",
+      params: { _splat: partner },
+      search: { period: "last_7_days" },
+      replace: true,
+    }),
+  );
+  await settle();
+  expect(router.state.location.search).toEqual({ period: "last_7_days" });
+  // The back button returns to the tab left, with its key and its own filters,
+  // not the parent's.
   await act(() => {
     router.history.back();
     return Promise.resolve();
