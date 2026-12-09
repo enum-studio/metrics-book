@@ -657,6 +657,7 @@ describe("each planned query", () => {
       expect(query.aql).toContain("DK");
     }
     const other = await readLines(finance, "markets/SE/gross");
+    expect(other.plan.queries.length).toBeGreaterThan(0);
     for (const query of other.plan.queries) {
       expect(query.aql).toContain("SE");
       expect(query.aql).not.toContain("DK");

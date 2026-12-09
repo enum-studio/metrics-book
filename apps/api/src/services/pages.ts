@@ -669,7 +669,8 @@ export function createPageService({
                     value,
                   },
           };
-          return { answer, rows: 1 };
+          // Audit the page served: when two paths collide, it may not be the first candidate.
+          return { answer, rows: 1, resourceId: `page:${page.path}` };
         },
         requestId,
       );

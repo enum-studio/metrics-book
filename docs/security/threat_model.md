@@ -412,7 +412,8 @@ file and grants no read or write operation.
   the same value (`customers/C-1042/notes` resolves to
   `customers/[customer]/notes`) and every block query carries the same entity
   filter as its parent's; its family tabs carry the value the page was read
-  for and grant nothing. The shell and the family list only the sub pages the
+  for and grant nothing. The entity value is the reader's choice, a scope and
+  not an access bound: Cerbos and row rules decide what each query returns. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
   shared between pages stay in the browser's `localStorage` with the id of
