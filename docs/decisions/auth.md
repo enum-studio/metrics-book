@@ -580,7 +580,8 @@ limits when the API has multiple processes, serves real data, changes
 warehouses, or changes its compose memory and CPU limits.
 
 The measured quiet-address query and preview share was 0.211 without the
-reservation at `69fdf45c` over 300 seconds: query 13 of 71 and preview 17 of 71. At `2b544c23` with the reservation, 300 seconds reached 0.583: query 33
+reservation at `69fdf45c` over 300 seconds: query 13 of 71 and preview 17 of
+71. At `2b544c23` with the reservation, 300 seconds reached 0.583: query 33
 of 60 and preview 37 of 60, with only `storage_plateau_30m` false.
 
 The completed 1800-second run at `2b544c23` reached 0.430: query 131 of 343
@@ -714,7 +715,8 @@ remain part of the restored access state.
 
 ## The database stops api bugs, not a compromised api
 
-**The admin checks in the impersonation and access functions (migration 0035) refuse a non-admin session, but `api_rw` can insert a session for any
+**The admin checks in the impersonation and access functions (migration
+0035) refuse a non-admin session, but `api_rw` can insert a session for any
 person, admin included.** So the checks catch an api bug that records
 impersonation or applies access for a non-admin. They do not stop someone
 holding `api_rw`. Martin accepted this on 10 November 2026, in the Phase 8
