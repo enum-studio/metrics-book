@@ -4,8 +4,8 @@ import { defineCollection } from "astro:content";
 import { z } from "astro/zod";
 
 // The "Using Metrics Book" pages (use/) also say which app screens they
-// explain, their place in the group, and the one feature whose absence hides
-// them. apps/cli/src/metrics_book/app_guides.py compiles them into the app's
+// explain, their place in the group, their section of the app's Guides, and
+// the one feature whose absence hides them. apps/cli/src/metrics_book/app_guides.py compiles them into the app's
 // guide pages and refuses a page whose keys are wrong.
 export const collections = {
   docs: defineCollection({
@@ -14,7 +14,8 @@ export const collections = {
       extend: z.object({
         screens: z.array(z.string().startsWith("/")).optional(),
         order: z.number().int().positive().optional(),
-        feature: z.enum(["goals"]).optional(),
+        section: z.enum(["start", "book", "read", "plan", "follow"]).optional(),
+        feature: z.enum(["goals", "book"]).optional(),
       }),
     }),
   }),

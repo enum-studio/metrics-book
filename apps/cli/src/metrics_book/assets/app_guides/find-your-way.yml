@@ -10,7 +10,7 @@ sections:
   blocks:
   - prose:
       text: |
-        From the top: Search, Home, the Team switcher, your team's pages in groups, then Resources. Resources holds the Catalog, the [Metrics Book](/pages/metrics-book/metrics-book), Datasets, Terms and the rest of what the numbers are built from.
+        From the top: Search, Home, the Team switcher, your team's pages in groups, then Resources. Resources holds the Catalog, [Guides](/guides) like this one, Datasets, Terms and the rest of what the numbers are built from. The [Metrics Book](/pages/help/metrics-book), your team's own guides to how the business works, is a section of Guides.
 
         - Fold a group or Resources by its heading. Your browser remembers it.
         - Drag the column's edge to make it wider. Double-click the edge to reset it.

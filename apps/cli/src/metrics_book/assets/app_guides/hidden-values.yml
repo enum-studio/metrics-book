@@ -29,4 +29,4 @@ sections:
   blocks:
   - prose:
       text: |
-        If you need a number you cannot see, ask your admin about access. Your agent sees exactly what you see, so it cannot read it for you. See [Connect Claude, ChatGPT or the CLI](/pages/metrics-book/your-agent).
+        If you need a number you cannot see, ask your admin about access. Your agent sees exactly what you see, so it cannot read it for you. See [Connect Claude or ChatGPT](/pages/help/your-agent).

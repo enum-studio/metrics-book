@@ -2,8 +2,8 @@
 
 Each Markdown page in apps/docs/src/content/docs/use/ is written once, for
 readers, and the docs site serves it. This module compiles it into a page of
-kind guide that mb build lists in every project under metrics-book/<slug>
-(docs/specs/2026-12-02-in-app-help.md, A1 and A2). apps/cli/scripts/sync_assets.py
+kind guide that mb build lists in every project under help/<slug>
+(docs/specs/2026-12-02-in-app-help.md, A1, A2 and R2). apps/cli/scripts/sync_assets.py
 writes the result into metrics_book/assets/app_guides/, and its check fails
 when a committed copy differs from its source.
 """
@@ -19,8 +19,16 @@ import yaml
 
 SOURCE = Path("apps/docs/src/content/docs/use")
 # A page's address in the app (apps/web/src/shell/sub-pages.tsx, pageAddress).
-PAGE_PREFIX = "metrics-book"
-FEATURES = frozenset({"goals"})
+PAGE_PREFIX = "help"
+# The Guides sections, in the app's order, with their titles (spec, R1).
+SECTIONS = {
+    "start": "Get started",
+    "book": "Metrics Book",
+    "read": "Read the numbers",
+    "plan": "Plan ahead",
+    "follow": "Keep track",
+}
+FEATURES = frozenset({"goals", "book"})
 SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 FRONTMATTER = re.compile(r"\A---\n(?P<head>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 LINK = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\((?P<href>[^)\s]+)\)")
@@ -47,7 +55,7 @@ def _frontmatter(name: str, text: str) -> tuple[dict[str, Any], str]:
     head = yaml.safe_load(match["head"])
     if not isinstance(head, dict):
         raise AppGuideError(f"{name}: the frontmatter is not a mapping")
-    allowed = {"title", "description", "screens", "order", "feature"}
+    allowed = {"title", "description", "screens", "order", "section", "feature"}
     if unknown := sorted(set(head) - allowed):
         raise AppGuideError(f"{name}: unknown frontmatter key {unknown[0]!r}")
     for key in ("title", "description"):
@@ -63,6 +71,11 @@ def _frontmatter(name: str, text: str) -> tuple[dict[str, Any], str]:
     order = head.get("order")
     if not isinstance(order, int) or isinstance(order, bool) or order < 1:
         raise AppGuideError(f"{name}: order must be a whole number from 1")
+    if head.get("section") not in SECTIONS:
+        raise AppGuideError(
+            f"{name}: section {head.get('section')!r} is not one of "
+            + ", ".join(SECTIONS)
+        )
     feature = head.get("feature")
     if feature is not None and feature not in FEATURES:
         raise AppGuideError(
@@ -181,6 +194,7 @@ def compile_guides(sources: Iterable[tuple[str, str]]) -> dict[str, str]:
                 "screens": head["screens"],
                 "feature": head.get("feature"),
                 "order": head["order"],
+                "section": head["section"],
                 # What a project's replacement records as reviewed: (decision 6).
                 "digest": hashlib.sha256(compiled.encode()).hexdigest()[:16],
             }

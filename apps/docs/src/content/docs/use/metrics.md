@@ -2,7 +2,8 @@
 title: Look up a metric
 description: The catalog, a metric's page, its values and where it comes from.
 screens: ["/catalog", "/catalog/*"]
-order: 4
+order: 5
+section: read
 ---
 
 ## Every metric has one entry in the catalog

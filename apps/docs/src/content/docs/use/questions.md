@@ -2,7 +2,8 @@
 title: Ask a question
 description: Ask the people who own a number, and find answers others already got.
 screens: ["/questions", "/questions/*"]
-order: 10
+order: 11
+section: follow
 ---
 
 ## Ask the owner of a number

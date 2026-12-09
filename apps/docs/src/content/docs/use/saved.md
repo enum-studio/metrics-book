@@ -2,7 +2,8 @@
 title: Save what you come back to
 description: Save metrics, pages and datasets, pin them to your home, and keep views of a dashboard.
 screens: ["/saved", "/saved/*"]
-order: 9
+order: 10
+section: follow
 ---
 
 ## Save a metric, a page or a dataset

@@ -33,6 +33,15 @@ GROUPS = [
     "Security and policies",
     "About",
 ]
+# "Using Metrics Book" holds the app's Guides sections as sub groups
+# (docs/specs/2026-12-02-in-app-help.md, R1), which the sidebar renders too.
+USE_SECTIONS = [
+    "Get started",
+    "Metrics Book",
+    "Read the numbers",
+    "Plan ahead",
+    "Keep track",
+]
 # The pages on main before the Secoda order: installed skills, DEPLOY.md and
 # the tests link them, so none may move.
 KEPT = {
@@ -114,7 +123,8 @@ def sidebar_ids() -> list[str]:
 
 
 def test_the_sidebar_follows_secodas_order() -> None:
-    assert built_groups() == GROUPS
+    use = GROUPS.index("Using Metrics Book") + 1
+    assert built_groups() == GROUPS[:use] + USE_SECTIONS + GROUPS[use:]
     assert [label for label, _ in llms_groups()] == GROUPS
     features = dict(llms_groups())["Features"]
     assert features == sorted(features)

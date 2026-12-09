@@ -2,7 +2,8 @@
 title: Follow your goals
 description: Where each goal stands against its target to date, and what must not break on the way.
 screens: ["/goals", "/goals/*"]
-order: 6
+order: 7
+section: plan
 feature: goals
 ---
 

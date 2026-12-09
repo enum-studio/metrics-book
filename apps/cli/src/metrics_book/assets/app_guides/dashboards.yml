@@ -29,12 +29,12 @@ sections:
   blocks:
   - prose:
       text: |
-        "Save view" keeps the period, the comparison and every filter under a name, as a tab beside Default. [Save a view](/pages/metrics-book/saved) says more.
+        "Save view" keeps the period, the comparison and every filter under a name, as a tab beside Default. [Save a view](/pages/help/saved) says more.
 - title: Open a number to see what it means
   blocks:
   - prose:
       text: |
-        Select a headline number to open its metric's full page: what it measures, how it is computed and who owns it. [Look up a metric](/pages/metrics-book/metrics) explains that page.
+        Select a headline number to open its metric's full page: what it measures, how it is computed and who owns it. [Look up a metric](/pages/help/metrics) explains that page.
 - title: Export the page, or download a table
   blocks:
   - prose:
@@ -42,4 +42,4 @@ sections:
         - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
         - **Download CSV** on a table gives you its rows, with the same filters and the same access as the page.
 
-        "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/pages/metrics-book/alerts).
+        "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/pages/help/alerts).

@@ -2,7 +2,8 @@
 title: Set a budget
 description: For a budget owner, setting a metric's budget by month, quarter or year.
 screens: []
-order: 7
+order: 8
+section: plan
 ---
 
 ## A budget owner sets it on the metric's page
