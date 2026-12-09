@@ -639,6 +639,23 @@ the model with `meta.publish_compiled_sql: true`. Compilations that cannot
 be matched to the source and its declared relations stay unavailable.
 The CLI equivalents are `mb model sql NAME` and `mb model sql NAME --compiled`.
 
+A singular test's SQL is published under the same settings, in the model's
+Tests tab: its dbt code with `publish_model_sql`, and its compiled SQL when
+the test's config also sets `meta: {publish_compiled_sql: true}`. Write what
+the test checks at the top of its file as a Jinja comment, which the
+catalog shows as its description when `publish_model_sql` is on (with it off,
+put the description in the test's yml):
+
+```sql
+{# Every column the model's yml declares exists in the model. #}
+select ...
+```
+
+A generic test's description is `description:` on the test in its yml. A
+description is shown to everyone who sees the test, so it holds no data
+values. A test that calls `config()` in its file publishes no SQL.
+`mb model tests NAME --sql` prints the published SQL.
+
 ### Row previews in the catalog
 
 A project can opt in to a preview in `stack.yml`. List the reviewed fields

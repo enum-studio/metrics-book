@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from runner_support import quoted_scope
 
+from metrics_book_runner.catalog import model_sql
 from metrics_book_runner.catalog.dbt import DbtTest
 from metrics_book_runner.catalog.graph import Edge, Graph, Kind, Node
 from metrics_book_runner.catalog.model_authority import (
@@ -1704,3 +1705,272 @@ def test_the_target_database_is_the_one_dbt_names(
     """The catalog passes the warehouse's own database, as dbt names it in
     each node's database field, to scopes_of_tests."""
     assert dbt_target_database(target) == database
+
+
+# test_sql_publication is reached through its module: pytest would collect a
+# test_ function or a Test class imported into this one.
+SINGULAR = "test.project.assert_orders_positive"
+SINGULAR_RAW = "select id from {{ ref('orders') }} where id < 0"
+SINGULAR_COMPILED = 'select id from "mart"."orders" where id < 0'
+GENERIC_RAW = "{{ test_not_null(**_dbt_generic_test_kwargs) }}"
+GENERIC_COMPILED = 'select id from "mart"."orders" where id is null'
+
+
+def sql_case() -> tuple[dict[str, Any], Graph]:
+    """orders over a visible raw table, both in sales, with a singular test
+    of orders."""
+    manifest = artifact()
+    manifest["nodes"][SINGULAR] = {
+        "resource_type": "test",
+        "package_name": "project",
+        "name": "assert_orders_positive",
+        "config": {"severity": "ERROR", "meta": {}},
+        "depends_on": {"nodes": [MODEL]},
+        "raw_code": SINGULAR_RAW,
+        "compiled_code": SINGULAR_COMPILED,
+    }
+    base = "raw_table:raw.orders"
+    graph = Graph(
+        [
+            Node(NODE, "dbt_model", "mart", "orders", datasets=("sales",)),
+            Node(base, "raw_table", "raw", "orders", datasets=("sales",)),
+        ],
+        [Edge(NODE, base, "table", "depends_on")],
+    )
+    return manifest, graph
+
+
+def singular_test() -> DbtTest:
+    return DbtTest(
+        id=SINGULAR,
+        model_id=NODE,
+        column_name=None,
+        test_name="assert_orders_positive",
+        namespace=None,
+        kind="singular",
+        severity="error",
+        arguments={},
+    )
+
+
+def published(
+    manifest: dict[str, Any],
+    graph: Graph,
+    tests: list[DbtTest],
+    *,
+    enabled: bool = True,
+    public_demo: bool = False,
+    private_compiled: bool = False,
+    redact: Any = str,
+    dialect: str = "postgres",
+) -> dict[str, Any]:
+    return model_sql.test_sql_publication(
+        manifest,
+        tests,
+        graph,
+        model_dataset_scope(manifest, graph),
+        physical_model_dataset_scope(manifest, graph, dialect) if enabled else {},
+        dialect,
+        redact,
+        enabled=enabled,
+        public_demo=public_demo,
+        private_compiled=private_compiled,
+    )
+
+
+def test_test_sql_is_published_only_when_enabled_or_in_the_demo() -> None:
+    manifest, graph = sql_case()
+    assert published(manifest, graph, [singular_test()], enabled=False) == {}
+
+
+def test_a_proved_singular_test_publishes_its_raw_sql_under_its_scope() -> None:
+    manifest, graph = sql_case()
+    found = published(manifest, graph, [singular_test()], private_compiled=True)
+    assert found == {
+        SINGULAR: model_sql.TestSql(SINGULAR_RAW, None, ("sales",), False, False)
+    }
+
+
+@pytest.mark.parametrize("dialect", ["duckdb", "postgres"])
+def test_a_singular_test_that_opens_with_its_description_is_published(
+    dialect: str,
+) -> None:
+    """The leading comment renders to nothing, so the proof reads the SQL
+    after it, and the published dbt code keeps it. Any other Jinja, such as
+    a config() call, still fails the proof."""
+    manifest, graph = sql_case()
+    node = manifest["nodes"][SINGULAR]
+    commented = "{# No order is negative. #}\n" + SINGULAR_RAW
+    node["raw_code"] = commented
+    node["compiled_code"] = "\n" + SINGULAR_COMPILED
+    found = published(manifest, graph, [singular_test()], dialect=dialect)
+    assert found[SINGULAR].raw_code == commented
+    node["raw_code"] = "{{ config(severity='warn') }}\n" + SINGULAR_RAW
+    assert published(manifest, graph, [singular_test()], dialect=dialect) == {}
+    node["raw_code"] = "{# a #}{# b #}\n" + SINGULAR_RAW
+    assert published(manifest, graph, [singular_test()], dialect=dialect) == {}
+
+
+def test_a_test_over_a_source_marked_pii_has_no_sql() -> None:
+    manifest, graph = sql_case()
+    manifest["nodes"][SINGULAR]["depends_on"]["nodes"] = [SOURCE]
+    assert published(manifest, graph, [singular_test()], public_demo=True)
+    marked = Graph(
+        [graph.nodes[NODE], replace_attrs(graph.nodes[BASE], pii=True)], graph.edges
+    )
+    assert published(manifest, marked, [singular_test()], public_demo=True) == {}
+
+
+@pytest.mark.parametrize("place", ["meta", "config"])
+def test_compiled_test_sql_needs_its_meta_and_the_project_opt_in(place: str) -> None:
+    manifest, graph = sql_case()
+    node = manifest["nodes"][SINGULAR]
+    if place == "meta":
+        node["meta"] = {"publish_compiled_sql": True}
+    else:
+        node["config"]["meta"] = {"publish_compiled_sql": True}
+    found = published(manifest, graph, [singular_test()], private_compiled=True)
+    assert found[SINGULAR].compiled_code == SINGULAR_COMPILED
+    assert found[SINGULAR].compiled_reviewed
+    # Without the project's opt-in the meta alone publishes no compiled SQL.
+    found = published(manifest, graph, [singular_test()])
+    assert found[SINGULAR].compiled_code is None
+    assert not found[SINGULAR].compiled_reviewed
+    # A meta value other than true is no review.
+    node["config"]["meta"] = {"publish_compiled_sql": "true"}
+    node.pop("meta", None)
+    found = published(manifest, graph, [singular_test()], private_compiled=True)
+    assert found[SINGULAR].compiled_code is None
+
+
+def test_a_test_sql_the_proof_cannot_bind_is_not_published() -> None:
+    """A generic test's raw SQL is a macro call, and a singular test whose
+    compiled SQL is not its raw SQL with ref() bound reads what the proof
+    cannot see: neither is published outside the demo."""
+    manifest, graph = sql_case()
+    generic = generic_test(manifest, "not_null", "not_null", [MODEL])
+    manifest["nodes"][generic.id] |= {
+        "package_name": "project",
+        "raw_code": GENERIC_RAW,
+        "compiled_code": GENERIC_COMPILED,
+    }
+    manifest["nodes"][SINGULAR]["compiled_code"] = "select id from other where 1=1"
+    assert published(manifest, graph, [singular_test(), generic]) == {}
+
+
+def test_a_test_sql_needs_a_scope_for_every_node_it_reads() -> None:
+    manifest, graph = sql_case()
+    customers = "model.project.customers"
+    manifest["nodes"][customers] = manifest["nodes"][MODEL] | {"name": "customers"}
+    node = manifest["nodes"][SINGULAR]
+    node["depends_on"]["nodes"].append(customers)
+    node["raw_code"] += " union all select id from {{ ref('customers') }}"
+    node["compiled_code"] += ' union all select id from "mart"."orders"'
+    # customers is in no dataset, so it has no scope.
+    assert published(manifest, graph, [singular_test()]) == {}
+    # Nor does an unknown node, or another package's model.
+    manifest["nodes"]["model.other.customers"] = manifest["nodes"][customers] | {
+        "package_name": "other"
+    }
+    del manifest["nodes"][customers]
+    for missing in ("model.project.gone", "model.other.customers"):
+        node["depends_on"]["nodes"][-1] = missing
+        assert published(manifest, graph, [singular_test()], public_demo=True) == {}
+    # The tested model needs a scope of its own, beside a visible source.
+    node["depends_on"]["nodes"] = [SOURCE]
+    hidden = Graph(
+        [replace_attrs(graph.nodes[NODE], hidden=True), graph.nodes[BASE]],
+        graph.edges,
+    )
+    assert published(manifest, hidden, [singular_test()], public_demo=True) == {}
+
+
+BASE = "raw_table:raw.orders"
+
+
+def replace_attrs(node: Node, **attrs: object) -> Node:
+    return Node(
+        node.id, node.kind, node.layer, node.name, attrs=attrs, datasets=node.datasets
+    )
+
+
+def test_a_test_scope_is_the_union_of_its_model_and_dependencies() -> None:
+    """In the demo a relationships test to a source takes the source's
+    datasets beside its model's; a hidden source, or one in no dataset,
+    leaves it unpublished."""
+    manifest, graph = sql_case()
+    people_key = "source.project.raw.people"
+    manifest["sources"][people_key] = manifest["sources"][SOURCE] | {
+        "identifier": "people",
+        "name": "people",
+    }
+    relationships = generic_test(
+        manifest,
+        "to_people",
+        "relationships",
+        [MODEL, people_key],
+        kwargs={"to": "source('raw', 'people')", "field": "id"},
+    )
+    manifest["nodes"][relationships.id] |= {
+        "package_name": "project",
+        "raw_code": GENERIC_RAW,
+        "compiled_code": GENERIC_COMPILED,
+    }
+
+    def with_people(attrs: dict[str, object], datasets: tuple[str, ...]) -> Graph:
+        people = Node(
+            "raw_table:raw.people",
+            "raw_table",
+            "raw",
+            "people",
+            attrs=attrs,
+            datasets=datasets,
+        )
+        return Graph([*graph.nodes.values(), people], graph.edges)
+
+    found = published(
+        manifest, with_people({}, ("hr",)), [relationships], public_demo=True
+    )
+    assert found == {
+        relationships.id: model_sql.TestSql(
+            GENERIC_RAW, GENERIC_COMPILED, ("hr", "sales"), True, False
+        )
+    }
+    hidden = with_people({"hidden": True}, ("hr",))
+    assert published(manifest, hidden, [relationships], public_demo=True) == {}
+    assert (
+        published(manifest, with_people({}, ()), [relationships], public_demo=True)
+        == {}
+    )
+    # A scope past the datasets columns' size bound publishes nothing.
+    wide = tuple(f"d{index:03}" for index in range(128))
+    assert (
+        published(manifest, with_people({}, wide), [relationships], public_demo=True)
+        == {}
+    )
+
+
+def test_the_demo_publishes_a_generic_test_without_the_proof() -> None:
+    manifest, graph = sql_case()
+    generic = generic_test(manifest, "not_null", "not_null", [MODEL])
+    manifest["nodes"][generic.id] |= {
+        "package_name": "project",
+        "raw_code": GENERIC_RAW,
+        "compiled_code": GENERIC_COMPILED,
+    }
+    found = published(manifest, graph, [generic], enabled=False, public_demo=True)
+    assert found == {
+        generic.id: model_sql.TestSql(
+            GENERIC_RAW, GENERIC_COMPILED, ("sales",), True, False
+        )
+    }
+    # Text redaction would change is refused, as for a model.
+    redacting = published(
+        manifest,
+        graph,
+        [generic],
+        enabled=False,
+        public_demo=True,
+        redact=lambda text: text.replace("is null", "[redacted]"),
+    )
+    assert redacting[generic.id].compiled_code is None

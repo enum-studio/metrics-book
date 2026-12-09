@@ -891,3 +891,49 @@ export async function seedReadSetTests(fixture: Fixture, seed: ModelTestsSeed) {
   );
   return { test };
 }
+
+/**
+ * A test's SQL as the catalog sync publishes it in catalog_dbt_test_sql
+ * (model_sql.py test_sql_publication): bound to the fixture's commit, with
+ * the datasets it requires, and compiled code only where public_demo or
+ * compiled_reviewed allows it.
+ */
+export async function publishTestSql(
+  fixture: Fixture,
+  testId: string,
+  options: {
+    raw?: string | null;
+    compiled?: string | null;
+    datasets: string[];
+    publicDemo?: boolean;
+    reviewed?: boolean;
+    gitSha?: string;
+  },
+) {
+  await fixture.db.query(
+    `insert into catalog_dbt_test_sql
+       (test_id, git_sha, required_datasets, public_demo, compiled_reviewed, raw_code, compiled_code)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      testId,
+      options.gitSha ?? fixture.gitSha,
+      options.datasets,
+      options.publicDemo ?? false,
+      options.reviewed ?? false,
+      options.raw === undefined ? `select 1 -- raw ${testId}` : options.raw,
+      options.compiled ?? null,
+    ],
+  );
+}
+
+/** Each test's description, as the catalog sync writes it from its yml. */
+export async function describeTests(
+  fixture: Fixture,
+  descriptions: Record<string, string>,
+) {
+  for (const [id, description] of Object.entries(descriptions))
+    await fixture.db.query(
+      "update catalog_dbt_test set description = $2 where id = $1",
+      [id, description],
+    );
+}

@@ -21,7 +21,7 @@ from metrics_book_runner.catalog.dbt import DbtTest
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.model_authority import TrustedTest
 from metrics_book_runner.catalog.model_preview import DemoProfileBinding, ModelPreview
-from metrics_book_runner.catalog.model_sql import ModelSql
+from metrics_book_runner.catalog.model_sql import ModelSql, TestSql
 from metrics_book_runner.records import Connection
 
 
@@ -78,6 +78,7 @@ def replace_graph(
     redact: Callable[[str], str],
     warnings: Mapping[str, int],
     model_sql: Mapping[str, ModelSql] | None = None,
+    test_sql: Mapping[str, TestSql] | None = None,
     model_previews: Mapping[str, ModelPreview] | None = None,
     demo_profile_bindings: Mapping[str, DemoProfileBinding] | None = None,
     dbt_tests: Sequence[DbtTest] = (),
@@ -111,6 +112,8 @@ def replace_graph(
             unresolved_columns=unresolved_columns,
             warnings=warnings,
             model_sql=model_sql,
+            test_sql=test_sql,
+            redact=redact,
             model_previews=model_previews,
             demo_profile_bindings=demo_profile_bindings,
             dbt_tests=dbt_tests,
@@ -150,7 +153,9 @@ def _replace_checked(
     embeddings: Mapping[str, NodeSearch],
     unresolved_columns: Mapping[str, int],
     warnings: Mapping[str, int],
+    redact: Callable[[str], str],
     model_sql: Mapping[str, ModelSql] | None = None,
+    test_sql: Mapping[str, TestSql] | None = None,
     model_previews: Mapping[str, ModelPreview] | None = None,
     demo_profile_bindings: Mapping[str, DemoProfileBinding] | None = None,
     dbt_tests: Sequence[DbtTest] = (),
@@ -174,6 +179,8 @@ def _replace_checked(
                 unresolved_columns=unresolved_columns,
                 warnings=warnings,
                 model_sql=model_sql,
+                test_sql=test_sql,
+                redact=redact,
                 model_previews=model_previews,
                 demo_profile_bindings=demo_profile_bindings,
                 dbt_tests=dbt_tests,
@@ -200,7 +207,9 @@ def _replace(
     embeddings: Mapping[str, NodeSearch],
     unresolved_columns: Mapping[str, int],
     warnings: Mapping[str, int],
+    redact: Callable[[str], str],
     model_sql: Mapping[str, ModelSql] | None = None,
+    test_sql: Mapping[str, TestSql] | None = None,
     model_previews: Mapping[str, ModelPreview] | None = None,
     demo_profile_bindings: Mapping[str, DemoProfileBinding] | None = None,
     dbt_tests: Sequence[DbtTest] = (),
@@ -260,8 +269,8 @@ def _replace(
         cursor.executemany(
             "insert into catalog_dbt_test (id, model_id, column_name, test_name, "
             "namespace, kind, severity, arguments, datasets, effective_column, "
-            "scope_rule, target_model, target_column) "
-            "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "scope_rule, target_model, target_column, description) "
+            "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [
                 (
                     test.id,
@@ -279,6 +288,7 @@ def _replace(
                     ),
                     test.target_model,
                     test.target_column,
+                    _stored_description(test.description, redact),
                 )
                 for test in dbt_tests
             ],
@@ -392,6 +402,35 @@ def _replace(
                 raise StoreError(
                     "The database refused model source publication"
                 ) from None
+        # A test's SQL, as catalog_model_sql holds a model's; the row leaves
+        # with its test.
+        tested = {test.id for test in dbt_tests}
+        if test_sql:
+            try:
+                cursor.executemany(
+                    "insert into catalog_dbt_test_sql "
+                    "(test_id, git_sha, required_datasets, public_demo, "
+                    "compiled_reviewed, raw_code, compiled_code) "
+                    "values (%s, %s, %s, %s, %s, %s, %s)",
+                    [
+                        (
+                            test_id,
+                            git_sha,
+                            list(item.datasets),
+                            item.public_demo,
+                            item.compiled_reviewed,
+                            item.raw_code,
+                            item.compiled_code,
+                        )
+                        for test_id, item in test_sql.items()
+                        if test_id in tested
+                    ],
+                )
+            except psycopg.Error:
+                # A rejected SQL row may be included in driver diagnostics.
+                raise StoreError(
+                    "The database refused test source publication"
+                ) from None
     counts: dict[str, Mapping[str, int]] = {
         "nodes": dict(Counter(node.kind for node in graph.nodes.values())),
         "edges": dict(Counter(edge.edge_type for edge in graph.edges)),
@@ -405,6 +444,20 @@ def _replace(
         (Jsonb(counts), sync_id),
     )
     return SyncResult(sync_id, "passed", counts)
+
+
+# catalog_dbt_test_description_check's limit, in characters.
+DESCRIPTION_LIMIT = 2000
+
+
+def _stored_description(
+    description: str | None, redact: Callable[[str], str]
+) -> str | None:
+    """The description redacted, then cut to the column's limit: a cut before
+    redaction could leave the start of a secret that no longer matches."""
+    if description is None:
+        return None
+    return redact(description)[:DESCRIPTION_LIMIT].rstrip() or None
 
 
 def _node_row(node: Node, search: NodeSearch | None) -> tuple[object, ...]:
