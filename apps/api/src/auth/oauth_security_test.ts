@@ -129,7 +129,7 @@ const auth = createAuth({
   devSignIn: true,
   trustedProxies: ["127.0.0.1"],
   logger,
-  access: { assignments, serviceAccounts: new Map() },
+  access: { assignments, serviceAccounts: new Map(), apps: new Map() },
   providers: {},
   fetchClientMetadataResource: clientMetadataFetch(
     createGuardedFetch({
@@ -1386,7 +1386,7 @@ describe("a client sent to sign in first", () => {
     devSignIn: false,
     trustedProxies: ["127.0.0.1"],
     logger,
-    access: { assignments, serviceAccounts: new Map() },
+    access: { assignments, serviceAccounts: new Map(), apps: new Map() },
     providers: {
       oidc: {
         id: "acme",

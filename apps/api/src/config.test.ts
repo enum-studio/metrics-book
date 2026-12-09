@@ -338,7 +338,7 @@ describe("loadConfig", () => {
     };
     declare("https://portal.example.com/callback");
     expect(
-      loadConfig({ ...VALID, PROJECT_ROOT: project }).access.apps?.get("portal")
+      loadConfig({ ...VALID, PROJECT_ROOT: project }).access.apps.get("portal")
         ?.redirect_uris,
     ).toEqual(["https://portal.example.com/callback"]);
     declare("https://metrics.example.com/callback");
@@ -355,6 +355,36 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...VALID, PROJECT_ROOT: project })).toThrow(
       /\(apps\.name_repeated\)/u,
     );
+  });
+
+  it("refuses to start with an app on plain http loopback when PUBLIC_BASE_URL is https, and starts when it is http", () => {
+    const project = projectWith(RULE);
+    for (const [key, value] of [
+      ["redirect_uris", "http://localhost:5173/auth/callback"],
+      ["redirect_uris", "http://127.0.0.1:8080/callback"],
+      ["origins", "http://localhost:5173"],
+    ] as const) {
+      writeFileSync(
+        join(project, "access/apps.yml"),
+        "apps:\n  - name: portal\n" +
+          (key === "origins"
+            ? `    redirect_uris: [https://portal.example.com/cb]\n    origins: [${value}]\n`
+            : `    redirect_uris: [${value}]\n`) +
+          "    scopes: [metrics:read]\n",
+      );
+      expect(
+        () => loadConfig({ ...VALID, PROJECT_ROOT: project }),
+        value,
+      ).toThrow(/PUBLIC_BASE_URL is https.*\(apps\.not_https\)/u);
+      expect(
+        loadConfig({
+          ...VALID,
+          PUBLIC_BASE_URL: "http://127.0.0.1",
+          PROJECT_ROOT: project,
+        }).access.apps.has("portal"),
+        value,
+      ).toBe(true);
+    }
   });
 
   it("takes a secret of 32 bytes as hex or as base64url", () => {

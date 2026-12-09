@@ -72,8 +72,9 @@ export function loadConfig(
   const trustedProxies = readTrustedProxies(environment);
   const access = readAccess(required(environment, "PROJECT_ROOT"));
   refuseSourceRangesWithoutProxy(access, trustedProxies);
-  // Only the deployment knows its own origin: an app may not share it.
-  checkApps([...(access.apps?.values() ?? [])], publicBaseUrl.origin);
+  // Only the deployment knows its own origin, which an app may not share,
+  // and whether it is served over https, when an app may not use plain http.
+  checkApps([...access.apps.values()], publicBaseUrl);
   const anonymous = loadAnonymous(
     required(environment, "PROJECT_ROOT"),
     environment.ALLOW_ANONYMOUS_ACCESS,
@@ -102,7 +103,7 @@ export function loadConfig(
     access: {
       assignments: [],
       serviceAccounts: access.serviceAccounts,
-      apps: access.apps ?? new Map(),
+      apps: access.apps,
     },
     signInProviders: readSignInProviders(
       environment,

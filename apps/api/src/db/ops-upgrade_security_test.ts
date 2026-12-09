@@ -109,7 +109,11 @@ async function upgrade(
             devSignIn: true,
             trustedProxies: [],
             logger,
-            access: { assignments: [], serviceAccounts: new Map() },
+            access: {
+              assignments: [],
+              serviceAccounts: new Map(),
+              apps: new Map(),
+            },
             providers: {},
           }),
         }).request("/health")

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "access/apps.yml, project format 2",
+  "title": "access/apps.yml, project format 3",
   "description": "The project's own frontends that act as the person signed in. Each is a public OAuth client app:<name>: authorization code with PKCE (S256), tokens for /api/v1 only and read scopes only. mb check refuses an unsafe redirect URI, origin or scope with a code of its own. An app removed from this file stops working at its next request after deploy.",
   "type": "object",
   "required": ["apps"],

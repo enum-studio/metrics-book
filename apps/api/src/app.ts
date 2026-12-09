@@ -140,7 +140,6 @@ import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { declaredAppCors } from "./http/cors.js";
-import { appOrigins } from "./auth/declared-apps.js";
 import { isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
@@ -420,11 +419,11 @@ export function createApp(
     ),
   );
   // CORS for the origins of the project's declared apps (access/apps.yml),
-  // on /api/v1 and the token endpoint only, after the log so a preflight is
-  // logged, and before every limit and check, so a refusal carries it too and
-  // the app can read why.
-  const declaredOrigins = () => appOrigins(deps.auth.access);
-  app.use(declaredAppCors(declaredOrigins, sessionCookieName(deps.auth)));
+  // on /api/v1 and the token endpoint only, for an app's own token, after
+  // the log so a preflight is logged, and before every limit and check, so a
+  // refusal carries it too and the app can read why.
+  const declaredApps = () => deps.auth.access.apps;
+  app.use(declaredAppCors(declaredApps, sessionCookieName(deps.auth)));
   // Capture refusals made before the route, including the credential gate.
   const previews = deps.reportPreviews;
   for (const [previews, pattern] of [
@@ -489,7 +488,7 @@ export function createApp(
     originCheck(
       deps.auth.baseUrl.origin,
       sessionCookieName(deps.auth),
-      declaredOrigins,
+      declaredApps,
     ),
   );
   const body = bodyLimit(MAX_BODY_BYTES);

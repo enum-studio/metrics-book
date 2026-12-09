@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
-import { CORS_TOKEN_PATH } from "./cors.js";
+import { type DeclaredApps, declaredAppRequest } from "./cors.js";
 
 /** The methods that change nothing. Every other one is checked, a method no route knows included. */
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -28,10 +28,12 @@ const EXEMPT = new Set(ORIGIN_EXEMPT_PATHS);
  * - An Origin that is not `publicOrigin` is refused, whatever else the request
  *   carries. It is compared as a parsed origin (scheme, host, port); one with
  *   a path or credentials, or the value "null", is no origin of ours.
- * - Except an origin a declared app names (access/apps.yml, http/cors.ts),
- *   and only on a request without the session cookie: to the token endpoint,
- *   or to /api/v1 with a bearer credential. Such a request answers to the
- *   app's own token, which the route checks; with the cookie it is refused.
+ * - Except a declared app's own request from an origin it names
+ *   (access/apps.yml, declaredAppRequest in http/cors.ts), and only without
+ *   the session cookie: to the token endpoint, or to /api/v1 with a bearer
+ *   token of that app. Such a request answers to the app's own token, which
+ *   the route checks. Any other credential from that origin (an API key, the
+ *   CLI's token, another app's) is refused, and so is the cookie.
  * - No Origin is refused when the request carries the session cookie. A
  *   request with only a bearer token or an API key may have none, since a
  *   machine sends none, and neither may one to the token and device endpoints
@@ -43,7 +45,7 @@ const EXEMPT = new Set(ORIGIN_EXEMPT_PATHS);
 export function originCheck(
   publicOrigin: string,
   sessionCookieName: string,
-  appOrigins: () => ReadonlySet<string> = () => new Set(),
+  apps: DeclaredApps = () => new Map(),
 ): MiddlewareHandler {
   return async (c, next) => {
     if (SAFE.has(c.req.method)) return next();
@@ -61,14 +63,7 @@ export function originCheck(
       );
     }
     if (parsedOrigin(sent) === publicOrigin) return next();
-    if (
-      !withCookie &&
-      appOrigins().has(sent) &&
-      (path === CORS_TOKEN_PATH ||
-        (path.startsWith("/api/v1/") &&
-          /^bearer /iu.test(c.req.header("authorization") ?? "")))
-    )
-      return next();
+    if (!withCookie && declaredAppRequest(c, sent, apps())) return next();
     return refused(c, "This request comes from another origin.");
   };
 }

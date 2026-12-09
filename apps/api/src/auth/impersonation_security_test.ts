@@ -100,7 +100,7 @@ function buildAuth(overrides: Partial<AuthDeps> = {}) {
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
     authorizer,
     ...overrides,
   });
@@ -923,7 +923,7 @@ resourcePolicy:
       devSignIn: true,
       trustedProxies: [],
       providers: {},
-      access: { assignments: [], serviceAccounts: new Map() },
+      access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
       authorizer: cerbos,
       adminActions: () => loadAdminActions(directory),
     });

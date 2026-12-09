@@ -29,7 +29,7 @@ SAFE = {
 def declare(home: Path, *apps: dict[str, object]) -> Path:
     (home / "access").mkdir(parents=True, exist_ok=True)
     if not (home / "stack.yml").exists():
-        (home / "stack.yml").write_text("format: 2\n")
+        (home / "stack.yml").write_text("format: 3\n")
     (home / "access/apps.yml").write_text(yaml.safe_dump({"apps": list(apps)}))
     return home
 
@@ -135,6 +135,63 @@ def test_a_safe_declaration_passes_the_check_and_the_loader(tmp_path: Path) -> N
             "apps[0].redirect_uris[0]",
             "https://portal.example.com/auth/callback",
         ),
+        # Taken exactly as written: a value a browser reads as another URL is
+        # refused, as the api refuses it (apps/api/src/access/
+        # declared-apps.test.ts holds the same cases).
+        (
+            with_(redirect_uris=["https://evil.example\\@portal.example.com/cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/auth/callback",
+        ),
+        (
+            with_(redirect_uris=["https:portal.example.com/cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/auth/callback",
+        ),
+        (
+            with_(redirect_uris=["https://Portal.example.com:443/cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/cb",
+        ),
+        (
+            with_(redirect_uris=["https://portal.example.com"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/",
+        ),
+        (
+            with_(redirect_uris=["https://portal.example.com/a/../cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/auth/callback",
+        ),
+        (
+            with_(redirect_uris=["https://bücher.example/cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://xn--bcher-kva.example/cb",
+        ),
+        (
+            with_(origins=["https://evil.example\\@portal.example.com"]),
+            codes.APPS_ORIGIN_NOT_BARE,
+            "apps[0].origins[0]",
+            "https://portal.example.com",
+        ),
+        (
+            with_(origins=["https:portal.example.com"]),
+            codes.APPS_ORIGIN_NOT_BARE,
+            "apps[0].origins[0]",
+            "https://portal.example.com",
+        ),
+        (
+            with_(origins=["https://bücher.example"]),
+            codes.APPS_ORIGIN_NOT_BARE,
+            "apps[0].origins[0]",
+            "https://xn--bcher-kva.example",
+        ),
         (
             with_(scopes=["metrics:read", "access:write"]),
             codes.APPS_SCOPE_NOT_ALLOWED,
@@ -165,6 +222,26 @@ def test_each_unsafe_declaration_is_refused_with_its_code(
     assert finding["suggestion"] == suggestion
     assert finding["rule"]
     assert finding["value"] is not None
+
+
+def test_an_international_host_passes_in_punycode_and_loopback_passes(
+    tmp_path: Path,
+) -> None:
+    # mb check cannot know where the stack runs, so it passes plain http on
+    # loopback; the api refuses it when PUBLIC_BASE_URL is https.
+    app = with_(
+        redirect_uris=[
+            "https://xn--bcher-kva.example/cb",
+            "https://portal.example.com:8443/cb?next=1",
+            "http://localhost:5173/auth/callback",
+        ],
+        origins=["https://xn--bcher-kva.example", "http://127.0.0.1:8080"],
+    )
+    assert apps_findings(declare(tmp_path, app)) == []
+    [refused] = apps_findings(
+        declare(tmp_path, with_(redirect_uris=["http://portal.example.com/cb"]))
+    )
+    assert "PUBLIC_BASE_URL is https" in str(refused["rule"])
 
 
 def test_a_repeated_name_is_refused(tmp_path: Path) -> None:

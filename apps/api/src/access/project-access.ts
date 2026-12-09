@@ -38,8 +38,8 @@ export type ProjectAccess = {
   peopleSource?: "database";
   assignments: readonly AssignmentRule[];
   serviceAccounts: ReadonlyMap<string, ServiceAccountDeclaration>;
-  /** access/apps.yml, by name; absent or empty when the project declares no app. */
-  apps?: ReadonlyMap<string, AppDeclaration>;
+  /** access/apps.yml, by name; empty when the project declares no app. */
+  apps: ReadonlyMap<string, AppDeclaration>;
 };
 
 export type { AppDeclaration } from "./declared-apps.js";

@@ -849,6 +849,7 @@ export async function startCliStack(
     const access = {
       assignments,
       serviceAccounts: new Map(declarations.map((each) => [each.name, each])),
+      apps: new Map(),
     };
     const authorizer = createAuthorizer(options.cerbosUrl ?? cerbosUrl());
     const audit = createAuditLog(auditPool, api);

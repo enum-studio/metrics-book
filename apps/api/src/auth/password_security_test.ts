@@ -121,7 +121,7 @@ function appWith(providers: SignInProviders, base = BASE) {
     devSignIn: false,
     trustedProxies: ["127.0.0.1"],
     logger,
-    access: { assignments, serviceAccounts: new Map() },
+    access: { assignments, serviceAccounts: new Map(), apps: new Map() },
     providers,
     fetchClientMetadataResource: clientMetadataFetch(
       createGuardedFetch({

@@ -428,20 +428,41 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   `profile`, refused beyond that at authorize, at the token endpoint and on
   every request, where a write route is refused too. Personal writes wait
   for their own decision.
+- **No audit log and no operations.** An app reads what the person may read,
+  minus the audit log and the stack's operations, which an app token is
+  refused like a connector's, whatever the person's roles. Those reads stay
+  with a browser session and `mb`: a script on an app's origin, or a
+  compromised app server holding refresh tokens, must not get an admin's
+  view of every principal or an operator's view of the stack.
 - **It outlives the Metrics Book session, as a connector does (#224).** A
   portal must not sign people out when their Metrics Book session ends. The
   grant still ends at 30 days from the sign-in, when the person or an admin
   ends it, when no rule names the person, and when the app is no longer
   declared, at the next request after the deploy.
-- **CORS for the declared origins only, without credentials.** On `/api/v1/*`
-  and the token endpoint only. A browser never sends or reads with our session
-  cookie cross-origin, and a request from a declared origin that carries the
-  cookie is refused by the origin check, so an app calls only with its own
+- **CORS for an app's own token from its declared origins, without
+  credentials.** On `/api/v1/*` and the token endpoint only. On `/api/v1`
+  the answer is readable cross-origin only when the bearer is a token of an
+  app that declares the request's origin. The api reads the token's `azp`
+  without trusting it, which is enough: CORS decides only readability, and the
+  route still verifies the token, so a forged `azp` buys a readable refusal.
+  An API key, the CLI's token or another app's token from a declared origin
+  gets no CORS, and the origin check refuses its writes, so a browser-held
+  service-account key does not work there. A preflight carries no
+  credential, so it is answered for every declared origin. A browser never
+  sends or reads with our session cookie cross-origin: a request from a
+  declared origin that carries the cookie gets no CORS headers, and a write
+  with it is refused by the origin check, so an app calls only with its own
   token. Revocation is not served cross-origin: no browser app needs it yet,
   and a person ends a connection under Settings.
-- **The stack's own origin is refused at start.** The project files do not
-  name `PUBLIC_BASE_URL`, so `mb check` cannot refuse an app on it; the api
-  does, since an app served there would run as our own pages do.
+- **Taken exactly as written.** A redirect URI or origin that a browser
+  parses to another string (a backslash, a missing `//`, a Unicode host) is
+  refused by `mb check` and at start, so it goes where a reviewer reads it
+  going.
+- **What only the deployment knows is refused at start.** The project files
+  do not name `PUBLIC_BASE_URL`, so `mb check` cannot refuse an app on the
+  stack's own origin, which would run as our own pages do, nor plain-http
+  loopback (`http://localhost`, `http://127.0.0.1`) on a stack served over
+  https, where any local program could take the code. The api refuses both.
 
 Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on, or when an app

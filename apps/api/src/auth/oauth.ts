@@ -191,6 +191,12 @@ export function oauthPlugins(deps: OAuthDeps) {
         // resource to every registered client and this one to none, so a
         // connector cannot get a token for the REST API.
         resources: [resources.api],
+        // Said, not left to the default: a client gets a token only for a
+        // resource it is linked to (oauth_client_resource). That link is what
+        // keeps a connector off /api/v1 and a declared app off /api/mcp at
+        // the token endpoint, beside the audience check in authenticate.ts,
+        // so a change of Better Auth's default must not undo it.
+        enforcePerClientResources: true,
         loginPage: LOGIN_PATH,
         // A person's Allow is remembered per client. Until better-auth#11317 and
         // #11318 are fixed upstream, deleting a consent leaves its tokens and
@@ -835,6 +841,17 @@ function oauthGuards(
         {
           matcher: (context) => context.path === "/oauth2/authorize",
           handler: createAuthMiddleware(async (context) => {
+            // These guards and the provider must read the same client.
+            if (
+              Array.isArray(field(context.query, "client_id")) ||
+              (context.request !== undefined &&
+                new URL(context.request.url).searchParams.getAll("client_id")
+                  .length > 1)
+            )
+              throw refusal(
+                "invalid_request",
+                "client_id must not be repeated.",
+              );
             // The provider's registration scopes describe what a client can
             // ask for. With no scope parameter, its default would request
             // every one of those, including optional personal-alert writes.
@@ -971,6 +988,17 @@ function oauthGuards(
               );
             if ((await formValues(context, "scope")).length > 1)
               throw refusal("invalid_request", "scope must not be repeated.");
+            // The app guard below and the provider must read the same client:
+            // the parsed form keeps the last value, the provider the first
+            // that is not empty.
+            if (
+              Array.isArray(field(context.body, "client_id")) ||
+              (await formValues(context, "client_id")).length > 1
+            )
+              throw refusal(
+                "invalid_request",
+                "client_id must not be repeated.",
+              );
             if (!resourcesAllowed(await resourcesNamed(context), audiences))
               throw wrongResource;
             refuseApp(

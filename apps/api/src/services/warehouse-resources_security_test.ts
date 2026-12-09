@@ -318,7 +318,7 @@ it("requires a real browser credential and same-origin writes on the mounted RES
     devSignIn: true,
     trustedProxies: [],
     logger,
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
     providers: {},
   });
   const app = createApp({

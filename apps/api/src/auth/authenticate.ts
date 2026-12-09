@@ -370,7 +370,7 @@ export function createAuthenticate(
     // no connector is linked to the /api/v1 resource.)
     const app = appOfClient(azp);
     if (app !== null) {
-      const declared = auth.access.apps?.get(app);
+      const declared = auth.access.apps.get(app);
       if (
         declared === undefined ||
         resource.via !== "api" ||

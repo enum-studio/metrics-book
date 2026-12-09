@@ -10,7 +10,7 @@ function rolesOf(
   person: Partial<Person> = {},
 ) {
   return rolesForPerson(
-    { assignments: rules, serviceAccounts: new Map() },
+    { assignments: rules, serviceAccounts: new Map(), apps: new Map() },
     {
       email,
       emailVerified: true,

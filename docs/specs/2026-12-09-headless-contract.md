@@ -263,12 +263,16 @@ apps:
 - `origins` is the CORS allowlist for that app's browser calls, on `/api/v1/*`
   and the token endpoint only, with `Authorization` and `Content-Type` only
   and no credentials mode, so the session cookie is never sent cross-origin;
-  a request from a declared origin that carries it anyway is refused. An app
-  without `origins` is server-side only.
+  a request from a declared origin that carries it anyway gets no CORS
+  headers, and a write with it is refused. On `/api/v1/*` CORS answers only
+  a token of the app that declares the origin. An app without `origins` is
+  server-side only. An app's token reads neither the audit log nor ops.
 - `mb check` refuses a non-https redirect URI or origin (except `localhost`
-  and `127.0.0.1`), a wildcard, an origin with a path, a repeated name and a
-  scope beyond the ceiling. The project files do not name the stack's own
-  origin, so the api refuses an origin or redirect URI on it at start.
+  and `127.0.0.1`), a wildcard, an origin with a path, a value that parses
+  to another string, a repeated name and a scope beyond the ceiling. The
+  project files do not name the stack's own origin or whether it is served
+  over https, so the api refuses an origin or redirect URI on it, and
+  plain-http loopback on an https stack, at start.
 
 This moves trust boundary B1 and the CORS line in `origin-check.ts`. It needs a
 security review, an update to `docs/security/threat_model.md`, a new section

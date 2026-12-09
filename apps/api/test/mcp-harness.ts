@@ -18,6 +18,8 @@ import { createAuthorizer } from "../src/access/authorize.js";
 import { createApp, type AppEnv } from "../src/app.js";
 import { createAuditLog } from "../src/audit/audit-log.js";
 import { createAdminActions } from "../src/services/admin-action.js";
+import { createOpsAction } from "../src/services/ops-action.js";
+import { createRateLimiter } from "../src/services/rate-limit.js";
 import { createAuditRead } from "../src/services/audit-read.js";
 import { createConnections } from "../src/services/connections.js";
 import { createAuth } from "../src/auth/auth.js";
@@ -67,6 +69,12 @@ export const act = createAdminActions({
   baseUrl: new URL(BASE),
   authorizer: createAuthorizer(cerbosUrl()),
   audit: createAuditLog(auditPool, pool),
+});
+/** The stack's operations as services/ops-runtime.ts guards them, for a route that stands in for /api/v1/ops. */
+export const opsAct = createOpsAction({
+  authorizer: createAuthorizer(cerbosUrl()),
+  audit: createAuditLog(auditPool, pool),
+  limiter: createRateLimiter(pool),
 });
 export const app: Hono<AppEnv> = createApp({
   pool,

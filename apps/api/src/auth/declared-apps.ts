@@ -6,22 +6,13 @@ import type {
 } from "../access/project-access.js";
 import { APP_SCOPE_CEILING, appClientIdOf, appOfClient } from "./client-ids.js";
 
-export { appClientIdOf, appOfClient } from "./client-ids.js";
-
 /** The declaration of the app a client id names, or undefined: not an app, or no longer declared. */
-export function declaredApp(
+function declaredApp(
   access: ProjectAccess,
   clientId: string,
 ): AppDeclaration | undefined {
   const name = appOfClient(clientId);
-  return name === null ? undefined : access.apps?.get(name);
-}
-
-/** Every origin a declared app's browser code calls from, for CORS and the origin check. */
-export function appOrigins(access: ProjectAccess): ReadonlySet<string> {
-  return new Set(
-    [...(access.apps?.values() ?? [])].flatMap((app) => app.origins ?? []),
-  );
+  return name === null ? undefined : access.apps.get(name);
 }
 
 /** Why an app's request breaks the declaration, as an OAuth error, or null when it keeps to it. */
@@ -136,7 +127,7 @@ export async function syncDeclaredApps(
   apiResource: string,
   scope: readonly string[] | null = null,
 ): Promise<void> {
-  const apps = [...(access.apps?.values() ?? [])];
+  const apps = [...access.apps.values()];
   const kept = apps.map((app) => appClientIdOf(app.name));
   const client = await pool.connect();
   try {

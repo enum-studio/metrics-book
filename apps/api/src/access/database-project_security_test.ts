@@ -91,6 +91,7 @@ it("never enables file admission for unmarked access on an uninitialized databas
       await databaseAccessEnabled(pool, {
         assignments: [{ email: "canary@example.com", roles: ["admin"] }],
         serviceAccounts: new Map(),
+        apps: new Map(),
       }),
     ).toBe(true);
   } finally {

@@ -39,6 +39,7 @@ const auth = createAuth({
       },
     ],
     serviceAccounts: new Map(),
+    apps: new Map(),
   },
   providers: {},
 });

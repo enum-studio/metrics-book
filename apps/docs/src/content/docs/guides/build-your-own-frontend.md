@@ -69,7 +69,9 @@ apps:
 
 The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only and reads only. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh. `origins` are the browser origins allowed to call `/api/v1` and the token endpoint across origins. Leave it out for an app whose calls come from its own server.
 
-`mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except `http://localhost` and `http://127.0.0.1` on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. The API refuses the same at start, and also an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), which the project files do not name. Deploy, and the API makes, changes or removes the client to match the file.
+`mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except `http://localhost` and `http://127.0.0.1` on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. Each redirect URI and origin is taken exactly as written, so one a browser would read as another address is refused: a backslash, a missing `//`, a capital letter or a default port in the host, a missing path, a `.` or `..` segment. Write an international host in its punycode form, such as `xn--bcher-kva.example`.
+
+The API refuses the same at start, and also what only the deployment knows: an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), and `http://localhost` or `http://127.0.0.1` while `PUBLIC_BASE_URL` is `https`. `mb check` cannot know where the stack runs, so it allows those two for development; a stack served over `https` needs an `https` app. Deploy, and the API makes, changes or removes the client to match the file.
 
 1. **Send the person to sign in.** Make a random `code_verifier` and its SHA-256 `code_challenge`, keep the verifier, and redirect the browser:
 
@@ -99,11 +101,13 @@ The app becomes the OAuth client `app:portal`: a public client with no secret, t
 
    The answer holds an `access_token` for an hour and, with `offline_access`, a `refresh_token`.
 
-3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`.
+3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the audit log and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
 
 4. **Refresh.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token; the old one stops working. The grant lasts 30 days from the sign-in. It ends earlier when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
 
-From a browser, both the token endpoint and `/api/v1` answer the declared origins with `Access-Control-Allow-Origin` set to that origin, never `*`, and never allow credentials. The allowed request headers are `Authorization` and `Content-Type`. A request from a declared origin that carries the Metrics Book session cookie is refused, so an app always calls with its own token.
+From a browser, the token endpoint and `/api/v1` answer a declared origin with `Access-Control-Allow-Origin` set to that origin, never `*`, and never allow credentials. The allowed request headers are `Authorization` and `Content-Type`. On `/api/v1` the answer is readable only when the request carries a token of an app that declares that origin: an API key, the CLI's token or another app's token gets no CORS headers, and a write with one of them from that origin is refused. A request from a declared origin that carries the Metrics Book session cookie gets no CORS headers either, and a write with the cookie is refused, so an app always calls with its own token.
+
+Keep the refresh token out of reach of script on the page. Hold it on the app's own server, which then calls the token endpoint itself, or keep it in memory only, never in `localStorage` or `sessionStorage`; a refresh token there is readable by any script the page runs for up to 30 days. When the person signs out of the app, drop both tokens. To end the grant itself, the person or an admin ends the connection under Settings.
 
 ## Sign in as a service account
 

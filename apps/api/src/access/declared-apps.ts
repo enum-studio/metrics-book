@@ -11,17 +11,6 @@ export type AppDeclaration = {
 export const APPS = "access/apps.yml";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
-/**
- * The origin as a browser sends it in an Origin header, or null when the value
- * is no origin: URL's own serialization, which lowercases the host and drops
- * the scheme's default port.
- */
-export function bareOrigin(value: string): string | null {
-  const url = URL.parse(value);
-  if (url === null || !["http:", "https:"].includes(url.protocol)) return null;
-  return url.origin;
-}
-
 function secure(url: URL): boolean {
   return (
     url.protocol === "https:" ||
@@ -33,13 +22,18 @@ function secure(url: URL): boolean {
  * Refuses what mb check refuses (apps/cli/src/metrics_book/project/apps.py),
  * so a project that skipped it does not start with an unsafe app, and what
  * only the deployment knows: an origin or redirect URI on the api's own
- * origin, which would let the app's code run as our own pages do. Each
- * problem names the file and the key, never more of the value than mb check
- * shows.
+ * origin, which would let the app's code run as our own pages do, and plain
+ * http on a loopback host while the stack itself is served over https, where
+ * any program on a person's machine could take the code or call with CORS.
+ *
+ * A redirect URI or origin is taken exactly as written: one that parses to
+ * anything else (a backslash, a missing //, a host in Unicode or in capitals)
+ * is refused, so it goes where a reviewer reads it going. Each problem names
+ * the file and the key, never more of the value than mb check shows.
  */
 export function checkApps(
   declarations: readonly AppDeclaration[],
-  ownOrigin?: string,
+  publicBaseUrl?: URL,
 ): void {
   for (const [index, app] of declarations.entries()) {
     const at = `${APPS}: apps[${String(index)}]`;
@@ -68,7 +62,13 @@ export function checkApps(
         throw new Error(
           `${where}: https, or http://localhost and http://127.0.0.1 (apps.not_https)`,
         );
-      if (origin && (bareOrigin(value) !== value || url.username !== ""))
+      if (url.protocol === "http:" && publicBaseUrl?.protocol === "https:")
+        throw new Error(
+          `${where}: https, since PUBLIC_BASE_URL is https; http://localhost and http://127.0.0.1 are for a stack served over http (apps.not_https)`,
+        );
+      // URL's own serialization lowercases the host, encodes it as punycode
+      // and drops the scheme's default port: an origin is exactly that.
+      if (origin && (url.origin !== value || url.username !== ""))
         throw new Error(
           `${where}: scheme, host and port only, as a browser sends it (apps.origin_not_bare)`,
         );
@@ -82,7 +82,11 @@ export function checkApps(
         throw new Error(
           `${where}: an absolute URL with a host, no user info or #fragment (apps.redirect_invalid)`,
         );
-      if (ownOrigin !== undefined && url.origin === ownOrigin)
+      if (!origin && url.href !== value)
+        throw new Error(
+          `${where}: written exactly as it parses, with a lowercase ASCII host and a path (apps.redirect_invalid)`,
+        );
+      if (publicBaseUrl !== undefined && url.origin === publicBaseUrl.origin)
         throw new Error(
           `${where}: is this stack's own origin, PUBLIC_BASE_URL; an app is served from an origin of its own (apps.own_origin)`,
         );
