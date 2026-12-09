@@ -220,12 +220,21 @@ def test_a_warm_brand_derives_its_own_status_trio_as_one_family(
     assert check({mode: {**base[mode], **roles[mode]} for mode in roles}) == []
 
 
-def test_a_theme_writes_the_status_trio_into_the_palette_file(project: Path) -> None:
-    assert run("brand", "theme", "#c0583a", "--neutral", "#f3e9d8")[0] == 0
+def test_a_theme_leaves_the_status_roles_to_the_resolver(project: Path) -> None:
+    code, result = document("brand", "theme", "#c0583a", "--neutral", "#f3e9d8")
+    assert code == 0
 
-    palette = yaml.safe_load((project / "palettes/acme.yml").read_text())
+    written = yaml.safe_load((project / "palettes/acme.yml").read_text())
+    resolved = resolve("acme", project)
     for mode in ("light", "dark"):
-        surface = palette[mode]["surface"]
-        assert {role: palette[mode][role] for role in trio(mode, surface)} == trio(
+        assert not set(written[mode]) & {
+            *STATUS,
+            *(f"{role}-soft" for role in STATUS),
+        }
+        surface = resolved[mode]["surface"]
+        assert {role: resolved[mode][role] for role in trio(mode, surface)} == trio(
             mode, surface
         )
+        reported = result["theme"]["contrast"][mode]
+        for role in STATUS:
+            assert reported[f"{role} on surface"] >= 4.5

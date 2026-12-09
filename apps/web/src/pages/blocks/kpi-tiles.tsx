@@ -32,6 +32,7 @@ import {
   HEADLINE_STATUS,
   StatusChip,
   showsFigure,
+  StatusChangeLine,
   statusChange,
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
@@ -250,19 +251,7 @@ function TileView({
   const quietChange =
     status === null
       ? null
-      : statusChange(
-          value,
-          comparison,
-          format,
-          filters.compare,
-          delta === null
-            ? null
-            : `${delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}${formatDifference(
-                delta,
-                format,
-                { ...brand, signDisplay: "never" },
-              )}`,
-        );
+      : statusChange(value, comparison, format, filters.compare, brand);
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   const hint =
@@ -339,7 +328,7 @@ function TileView({
         {status !== null ? (
           quietChange !== null && (
             <p data-kpi-change data-kpi-status-change className="mb-change">
-              {quietChange}
+              <StatusChangeLine change={quietChange} />
             </p>
           )
         ) : delta !== null &&

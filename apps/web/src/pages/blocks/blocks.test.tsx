@@ -266,6 +266,12 @@ it("keeps a numeric status's figure and adds the words, muted", async () => {
   expect(change?.textContent).toBe(
     `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
   );
+  // Two whole parts, so the line wraps between them and never inside one.
+  expect(
+    [...(change?.querySelectorAll(":scope > span") ?? [])].map(
+      (part) => part.textContent,
+    ),
+  ).toEqual(["↓ 5.0%", `2 levels worse than ${againstWords(FILTERS.compare)}`]);
   expect(change?.hasAttribute("data-kpi-status-change")).toBe(true);
   expect(change?.hasAttribute("data-outcome")).toBe(false);
   expect(change?.hasAttribute("data-verdict")).toBe(false);

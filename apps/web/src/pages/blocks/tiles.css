@@ -128,3 +128,13 @@
 .kpi-link:focus-visible [data-kpi-hint] {
   display: block;
 }
+
+/* A status change line wraps between its figure and its words: each part
+   stays whole, so the line never spills past a tile. */
+[data-kpi-status-change] {
+  white-space: normal;
+}
+
+[data-kpi-status-change] > span {
+  white-space: nowrap;
+}

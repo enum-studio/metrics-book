@@ -122,8 +122,9 @@ OKLCH:
   colour is moved to a tone by its OKLCH lightness at its own hue, and brought
   into sRGB by lowering chroma only, so the hue never shifts.
 - The theme also sets the nav highlight, the current, previous and plan
-  series and the sequential ramp, and derives the status trio (below) on the
-  theme's own surface. The breakdown colours stay the base palette's, already
+  series and the sequential ramp. It checks the status trio (below) on the
+  theme's own surface and reports its contrast, but writes none of the six
+  roles: the resolver derives them when the palette is read. The breakdown colours stay the base palette's, already
   checked for colour-blind separation.
 
 The result is written as `palettes/<project>.yml` extending the base palette,
@@ -228,6 +229,13 @@ is picked by hand: `apps/cli/tests/palettes/test_palette_rules.py` compares each
 resolved core palette with the function, so a hand edit fails. When a status
 text fails a rule, the suggestion is the trio's colour on that surface, so the
 fix keeps the family.
+
+Upgrade note: the status colours changed in every core palette and in every
+palette that extends one. After upgrading, run `mb fmt` to refresh each
+report's palette block (`palette.report.stale` names the reports that need
+it). A project palette written by an earlier `mb brand theme` holds its own
+six status roles; run `mb brand theme` again to drop them and take the derived
+ones.
 
 - The anchor is the shared amber, `--load-warning` in `packages/tokens`:
   `#905f00` in light and `#f2be55` in dark.

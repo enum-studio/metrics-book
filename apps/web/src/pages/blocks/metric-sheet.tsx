@@ -36,6 +36,7 @@ import {
   HEADLINE_STATUS,
   StatusChip,
   showsFigure,
+  StatusChangeLine,
   statusChange,
 } from "../../shell/status-chip";
 import { sentence } from "../../shell/text";
@@ -197,19 +198,7 @@ function SheetValue({
   const quietChange =
     status === null
       ? null
-      : statusChange(
-          value,
-          comparison,
-          format,
-          filters.compare,
-          delta === null
-            ? null
-            : `${delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}${formatDifference(
-                delta,
-                format,
-                { ...brand.data, signDisplay: "never" },
-              )}`,
-        );
+      : statusChange(value, comparison, format, filters.compare, brand.data);
   return (
     <div className="grid gap-1">
       <div
@@ -232,7 +221,7 @@ function SheetValue({
                 data-sheet-status-change
                 className="text-meta text-ink-secondary"
               >
-                {quietChange}
+                <StatusChangeLine change={quietChange} />
               </span>
             )
           : delta !== null && (

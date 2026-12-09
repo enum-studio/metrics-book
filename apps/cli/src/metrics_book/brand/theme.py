@@ -12,10 +12,11 @@ shifts (docs/design/palettes.md, A theme from brand colours).
 
 The theme sets the grounds, the text greys, the accent and its text, the nav
 highlight, the current, previous and plan series and the sequential ramp, and
-derives the status colours on the theme's own surface by the core's one rule
-(metrics_book.palettes.status). The breakdown (categorical) colours stay the base
-palette's, already checked for colour-blind separation; the result is checked by the
-palette rules like every other.
+checks the status colours the resolver derives on the theme's own surface by the
+core's one rule (metrics_book.palettes.status) and reports their contrast, but
+does not write them: the project file leaves them to the resolver. The breakdown
+(categorical) colours stay the base palette's, already checked for colour-blind
+separation; the result is checked by the palette rules like every other.
 """
 
 import math
@@ -99,6 +100,10 @@ SEQUENTIAL = {
     "light": (92, 82, 70, 58, 46, 35, 25),
     "dark": (22, 32, 44, 56, 68, 80, 90),
 }
+# The roles the resolver derives on the surface; the theme checks, never writes, them.
+STATUS_ROLES = frozenset(
+    role for name in ("better", "warning", "worse") for role in (name, f"{name}-soft")
+)
 # The pairs the result reports in each mode: what is read on what.
 REPORTED = (
     ("ink", "page"),
@@ -109,6 +114,9 @@ REPORTED = (
     ("accent-ink", "accent"),
     ("accent", "surface"),
     ("ink", "nav-highlight"),
+    ("better", "surface"),
+    ("warning", "surface"),
+    ("worse", "surface"),
 )
 
 
@@ -342,7 +350,9 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
             return _given_refusals(refusals, colours, derived, fields)
         document: dict[str, Any] = {"extends": base}
         for mode in offered:
-            document[mode] = {**roles[mode], **gradient.get(mode, {})}
+            # The status roles are the resolver's: derived on this surface at read.
+            written = {r: c for r, c in roles[mode].items() if r not in STATUS_ROLES}
+            document[mode] = {**written, **gradient.get(mode, {})}
         file = f"{brand.project}.yml"
         return replace(
             brand,

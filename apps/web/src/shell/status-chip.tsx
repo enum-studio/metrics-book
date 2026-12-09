@@ -1,8 +1,10 @@
 import {
+  formatDifference,
   formatIsTextOnly,
   formatStatus,
   statusChangeText,
   type FormatStatus,
+  type NumberBrand,
 } from "@metrics-book/charts";
 import type { Compare } from "@metrics-book/charts/page-filters";
 import type { ReactNode } from "react";
@@ -47,33 +49,59 @@ export const againstWords = (compare: Compare) =>
   compare === "prior_year" ? "last year" : "the prior period";
 
 /**
- * The change line under a status: how many levels the value's status moved
- * from the comparison's, in words. Null when either value has no status, so a
- * value with one shows no coloured line beside it at all and the line
- * disappears when there is nothing to compare. A section that shows a figure
- * keeps its change figure first, muted, as "↓ 5.1% · 1 level worse than last
- * year"; a text-only section such as "At risk" shows the words alone.
+ * The change line under a status, in two parts: how many levels the value's
+ * status moved from the comparison's, in words, and, when the section shows
+ * a figure, the change figure ahead of it, built here once as "↓ 5.1%". Null
+ * when either value has no status, so a value with one shows no coloured line
+ * beside it at all and the line disappears when there is nothing to compare.
+ * A text-only section such as "At risk" shows the words alone.
  */
 export const statusChange = (
   value: number | null,
   comparison: number | null,
   format: string | null,
   compare: Compare,
-  figure: string | null = null,
-) => {
-  const words =
-    value === null || comparison === null
-      ? null
-      : statusChangeText(
-          formatStatus(value, format),
-          formatStatus(comparison, format),
-          againstWords(compare),
-        );
+  brand: NumberBrand,
+): { figure: string | null; words: string } | null => {
+  if (value === null || comparison === null) return null;
+  const words = statusChangeText(
+    formatStatus(value, format),
+    formatStatus(comparison, format),
+    againstWords(compare),
+  );
   if (words === null) return null;
-  return figure === null || formatIsTextOnly(value, format)
-    ? words
-    : `${figure} · ${words}`;
+  const delta = value - comparison;
+  const figure = formatIsTextOnly(value, format)
+    ? null
+    : `${delta > 0 ? "\u2191 " : delta < 0 ? "\u2193 " : ""}${formatDifference(
+        delta,
+        format,
+        { ...brand, signDisplay: "never" },
+      )}`;
+  return { figure, words };
 };
+
+/**
+ * The parts of a status change line. Each is kept whole (tiles.css), so the
+ * line wraps between the figure and the words, never inside one.
+ */
+export function StatusChangeLine({
+  change,
+}: {
+  change: { figure: string | null; words: string };
+}) {
+  return (
+    <>
+      {change.figure !== null && (
+        <>
+          <span>{change.figure}</span>
+          {" \u00b7 "}
+        </>
+      )}
+      <span>{change.words}</span>
+    </>
+  );
+}
 
 /** Whether a status's section shows a figure beside its word. */
 export const showsFigure = (value: number | null, format: string | null) =>
