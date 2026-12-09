@@ -423,6 +423,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_nested` | current |
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
+| `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
 | `pages.unknown_alert_rule` | current |

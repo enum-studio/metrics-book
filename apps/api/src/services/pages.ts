@@ -34,6 +34,8 @@ type ShellEntry = {
   subpages: { path: string; title: string; tab: string }[];
   reading_minutes?: number;
   badge: { metric: string; dataset: string } | null;
+  /** A lucide icon name `mb check` has allowed, or null for the web's guess. */
+  icon: string | null;
   app?: "goals";
 };
 
@@ -350,6 +352,7 @@ export function createPageService({
                           kind: "dashboard" as const,
                           subpages: [],
                           badge: null,
+                          icon: null,
                           app: entry.app,
                         },
                       ];
@@ -377,6 +380,8 @@ export function createPageService({
                       badge !== undefined && datasets.has(badge.dataset)
                         ? badge
                         : null,
+                    icon:
+                      typeof entry === "string" ? null : (entry.icon ?? null),
                   },
                 ];
               }),

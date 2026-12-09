@@ -27225,6 +27225,7 @@ export interface operations {
                   dataset: string;
                   metric: string;
                 } | null;
+                icon: string | null;
                 /** @enum {string} */
                 kind: "dashboard" | "guide";
                 path: string;

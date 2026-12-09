@@ -47,7 +47,11 @@ const shell = z.strictObject({
           z.union([
             name,
             z.strictObject({ app: z.literal("goals") }),
-            z.strictObject({ page: name, badge: metric.optional() }),
+            z.strictObject({
+              page: name,
+              badge: metric.optional(),
+              icon: name.optional(),
+            }),
           ]),
         ),
       }),

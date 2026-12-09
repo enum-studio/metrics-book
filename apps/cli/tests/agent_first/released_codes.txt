@@ -355,6 +355,7 @@ pages.unknown_area
 pages.unknown_block
 pages.unknown_dimension
 pages.unknown_filter
+pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type

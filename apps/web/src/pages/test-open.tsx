@@ -40,6 +40,7 @@ export const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: { metric: "orders", dataset: "shop" },
+          icon: null,
         },
         {
           path: "sales/[partner]",
@@ -47,6 +48,7 @@ export const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -59,6 +61,7 @@ export const SHELL: Shell = {
           kind: "guide",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },

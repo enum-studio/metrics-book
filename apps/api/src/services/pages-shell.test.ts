@@ -31,6 +31,7 @@ async function shell(
   goals: unknown[],
   home?: { metrics: { metric: string; dataset: string }[] },
   described: string[] = [],
+  entry: unknown = "overview",
   ui: unknown = { enabled: true, sections: { off: [] }, links: {} },
 ) {
   const events: AuditEvent[] = [];
@@ -55,7 +56,7 @@ async function shell(
   } as unknown as Authorizer;
   const pages = {
     shell: {
-      groups: [{ name: "Overview", pages: ["overview", { app: "goals" }] }],
+      groups: [{ name: "Overview", pages: [entry, { app: "goals" }] }],
       filters: [],
       ...(home && { home }),
       exports: [],
@@ -120,10 +121,25 @@ it("answers with the compiled ui block, the same for every principal", async () 
     sections: { off: ["goals"] },
     links: { metric: "https://portal.example.com/{dataset}/{name}" },
   };
-  expect((await shell([], undefined, [], ui)).answer.ui).toEqual(ui);
+  expect((await shell([], undefined, [], "overview", ui)).answer.ui).toEqual(
+    ui,
+  );
   expect((await shell([])).answer.ui).toEqual({
     enabled: true,
     sections: { off: [] },
     links: {},
   });
+});
+
+it("carries the icon a shell entry names, and null for an entry that names none", async () => {
+  const named = await shell([], undefined, [], {
+    page: "overview",
+    icon: "handshake",
+  });
+  expect(named.answer.groups[0]?.pages[0]).toMatchObject({
+    path: "overview",
+    icon: "handshake",
+  });
+  const plain = await shell([], undefined, [], "overview");
+  expect(plain.answer.groups[0]?.pages[0]).toMatchObject({ icon: null });
 });
