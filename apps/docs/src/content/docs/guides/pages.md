@@ -92,7 +92,7 @@ ui:
     question: null # no link at all
 ```
 
-Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), a group or home that names a section that is off (`shell.section_off`), `sections` with `enabled: false` (`shell.sections_without_ui`), a bad template (`shell.link_placeholder`, `shell.link_not_https`), and a `metric` or `question` link missing while its section is off (`shell.link_missing`). `GET /api/v1/shell` returns the compiled block as `ui`.
+Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), a group or home that names a section that is off (`shell.section_off`), `sections` with `enabled: false` (`shell.sections_without_ui`), a bad template (`shell.link_placeholder`, `shell.link_not_https`), and a `metric` or `question` link missing while its section is off (`shell.link_missing`). `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
 
 ## Curate a team's home
 
