@@ -15,16 +15,62 @@ extension that DuckDB 1.5.6 installs, dbt-duckdb 1.11.0, dlt 1.31.0, anfra
 | `lake.py` | Postgres catalog helpers and `freeze`, which writes the Postgres catalog as of one snapshot into a DuckLake file catalog |
 | `bench.py` | Check 2: the e-commerce example built three ways, five interleaved repeats |
 | `scale.py` | Check 2 at a larger size: one 73-million-row daily snapshot fact |
+| `views.py` | The route that leaves anfra unchanged: publish rewrites partial deletes and writes today's views file over the snapshot's Parquet files |
 | `anfra_query.py` | Sends SQL or AQL to anfra's core API from a helper container |
-| `bench_results.json`, `scale_results.json` | The raw numbers below |
+| `bench_results.json`, `scale_results.json`, `views_scale_results.json` | The raw numbers below |
 
-## Check 1: anfra reads DuckLake
+## Check 1: anfra reads DuckLake's marts, unchanged
 
-anfra's code does not change. It reads DuckDB as it does today. The changes
-are in Metrics Book's setup: our anfra image layer
+anfra does not change in either route below. Both are Metrics Book's own
+publish and image setup.
+
+### Recommended: today's views file over DuckLake's files
+
+`views.py correctness` builds a DuckLake on a Postgres catalog with four
+tables and publishes twice. At each publish it flushes inlined rows, rewrites
+every data file that has deletes (`rewrite_delete_threshold` 0) and writes
+`serve-<run>.duckdb`. That file has one view per table over exactly the
+snapshot's Parquet files, with columns mapped by field id through
+`read_parquet(..., schema = map {...})`. Run 2 does what incremental builds and
+model changes do:
+- delete and insert the last days of a partitioned fact;
+- update older rows;
+- insert two rows, which stay inlined below the limit of 10;
+- add a column with a default;
+- rename a column, widen a type, then delete a tenth of the rows;
+- delete every row of a table.
+
+| Question | Answer |
+|---|---|
+| Every view equals the lake at its snapshot | Yes, both runs, all four tables: no row only in the view, none only in the lake, same column names and types. Added rows took the column default (900 old rows read `channel = 'web'`). The emptied table is a typed view with no rows. |
+| After retention | Snapshots neither file serves expired by version, then `ducklake_cleanup_old_files(cleanup_all => true)`: both views files still equal the lake. |
+| Plain DuckDB, no extension | A DuckDB with extension autoload off reads the run 2 file. Loaded extensions: `core_functions`, `icu`, `json`, `parquet`. Totals equal DuckLake's at the same snapshot (24,388 rows, 13,138,178.50). |
+| anfra 0.25.0, image unchanged | Same hardening and internal network as below, no extension folder mounted, data source `type: duckdb`, `path: <config>/serve-run2.duckdb?access_mode=read_only`. AQL `total_net_sales_excl_vat` answered 13,138,178.50, and by country 3,281,257.50 / 3,286,288.75 / 3,283,414.75 / 3,287,217.50. `duckdb_extensions()` shows `ducklake` and `postgres_scanner` not installed, and `load ducklake` fails as before. |
+| Switch without a restart | Pointing the path at `serve-run1.duckdb` answered 13,038,038.75 on the next query, which DuckLake gives at run 1's snapshot. |
+| Publish cost | 0.22 s and 0.39 s on these small tables. Run 2 flushed 7 inlined rows and rewrote 5 files. |
+| Partition folders | DuckLake writes `year=2026/month=10/` folders. The explicit `schema` keeps DuckDB from adding `year` and `month` columns from them. |
+
+`views.py scale` measures it on the 73-million-row fact of `scale.py`,
+partitioned by month and sorted. It runs 10 daily refreshes of the last 3
+days, each followed by a publish. Load 16.1 to 21.4, higher than the other
+runs.
+
+| | |
+|---|---|
+| Refresh, median | 0.10 s |
+| Publish, median / max | 0.22 s / 0.36 s |
+| Files rewritten per publish | 0 or 1. A refresh that deletes a whole earlier refresh file leaves no delete file. |
+| Files the view names | 25 |
+| 19 days / quarter / year through the views | 8.9 / 19.6 / 53.0 ms |
+| The same through DuckLake on the Postgres catalog | 31.2 / 34.6 / 70.7 ms |
+| Totals equal | Yes |
+
+### Also proved: a frozen catalog with the extension in our image
+
+This route changes two things in Metrics Book's setup. Our anfra image layer
 (`stack/project/anfra.Dockerfile`) holds the extension file, and our publish
-writes a different file and path into `data_sources.yml`. The probe below
-tests whether the pinned anfra image can read that.
+writes a frozen DuckLake catalog and its path into `data_sources.yml`. The
+probe below tests whether the pinned anfra image can read that.
 
 anfra 0.25.0 ran as `stack/compose.yml` runs it: uid 1000, read-only root,
 `cap_drop: ALL`, tmpfs for `/tmp` and `~/.anfra`, on an internal Docker

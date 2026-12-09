@@ -2,7 +2,7 @@
 """Helpers for the DuckLake probes: a Postgres catalog, a frozen catalog file.
 
 Probe code, not part of the product. It records how the checks in
-docs/decisions/ducklake_checks.md were run.
+docs/decisions/ducklake.md were run.
 """
 
 import os
