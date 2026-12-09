@@ -254,17 +254,37 @@ describe("the CLI's device sign-in", () => {
     });
 
     // The approving session past its day ends the CLI's sign-in, though its
-    // row is still there (a connector's grant is not bound this way).
+    // row is still there (a connector's grant is not bound this way). A fresh
+    // sign-in, so a refresh that works first proves the expiry is the cause.
+    const lapsing = await start();
+    await approve(person.cookie, lapsing.userCode);
+    const lapsingTokens = await poll(lapsing.deviceCode);
+    const live = await refresh(lapsingTokens.refresh_token);
+    expect(live.refresh_token).toEqual(expect.any(String));
+    const lapsingSession = (await row(lapsing.userCode))?.session_id;
     await migrator.query(
       "update session set expires_at = now() - interval '1 minute' where id = $1",
-      [approved?.session_id],
+      [lapsingSession],
     );
-    expect(await refresh(rotated.refresh_token)).toMatchObject({
+    expect(await refresh(live.refresh_token)).toMatchObject({
       error: "invalid_grant",
+      error_description: "This grant has no live session.",
     });
+    expect(
+      (
+        await migrator.query(
+          "select 1 from oauth_refresh_token where token = $1 and revoked is null",
+          [
+            createHash("sha256")
+              .update(String(live.refresh_token))
+              .digest("base64url"),
+          ],
+        )
+      ).rowCount,
+    ).toBe(1);
     await migrator.query(
       "update session set expires_at = now() + interval '1 hour' where id = $1",
-      [approved?.session_id],
+      [lapsingSession],
     );
 
     // Signing out of the browser ends the CLI's sign-in too.
