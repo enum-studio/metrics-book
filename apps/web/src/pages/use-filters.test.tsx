@@ -358,6 +358,20 @@ it("keeps an entity page's key and the filters on every tab", async () => {
     "page",
     null,
   ]);
+  // The back button returns to the tab left, with its key and filters.
+  await act(() => {
+    router.history.back();
+    return Promise.resolve();
+  });
+  await settle();
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(
+    "/pages/partners/a@b.com/usage",
+  );
+  expect(router.state.location.search).toEqual({ period: "last_30_days" });
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([
+    null,
+    "page",
+  ]);
 });
 
 it("lists the sub pages under their parent, which reads as current", async () => {

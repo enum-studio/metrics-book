@@ -446,6 +446,14 @@ it.each([
     ],
   },
   {
+    case: "an entity tab whose entity page is missing",
+    pages: [familyPage(usage)],
+  },
+  {
+    case: "an entity tab whose entity page is missing, with a stray parent",
+    pages: [familyPage(usage), familyPage(profit, { subpages: [usage] })],
+  },
+  {
     case: "an entity page's sub page without its parameter",
     pages: [
       familyPage(customer, { parameter: "customer", subpages: [usage] }),

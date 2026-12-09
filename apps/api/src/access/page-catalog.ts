@@ -354,6 +354,13 @@ export function familyProblems(
       else if (sub.parent !== entry.path)
         problems.push(`${path} does not name ${entry.path} as its parent`);
     }
+    if (
+      entry.parameter === null &&
+      entry.path.split("/").some((segment) => /^\[[^[\]]+\]$/.test(segment))
+    )
+      problems.push(
+        `${entry.path} is in an entity folder without its entity page`,
+      );
     if (entry.parent === null) continue;
     const parent = byPath.get(entry.parent);
     if (!parent?.subpages.includes(entry.path))

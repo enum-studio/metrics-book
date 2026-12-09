@@ -476,6 +476,27 @@ it("answers a hidden exact page like any other value of its entity page", async 
   ).toMatchObject({ path: "customers/vip" });
 });
 
+it("audits the page a colliding path served, not its first candidate", async () => {
+  const built = build([]);
+  const app = application(built.auth, real, sibling);
+  const viewer = await signIn(built, ["viewer"]);
+  const response = await get(app, "/pages/customers/vip", viewer);
+  expect(response.status).toBe(200);
+  const requestId = response.headers.get("x-request-id");
+  expect(requestId).toBeTruthy();
+  const served = await body(response);
+  expect(served).toMatchObject({ path: "customers/[customer]" });
+  // The exact page customers/vip is the first candidate and the admin's; the
+  // entity page answered, so the allow names the entity page.
+  const audited = await migrator.query(
+    "select resource_id, decision from audit_event where resource_kind = 'page' and action = 'view' and request_id = $1",
+    [requestId],
+  );
+  expect(audited.rows).toEqual([
+    { resource_id: "page:customers/[customer]", decision: "allow" },
+  ]);
+});
+
 it("never returns a hidden page's script, and drops scripts with denied datasets", async () => {
   const built = build([]);
   const code = {

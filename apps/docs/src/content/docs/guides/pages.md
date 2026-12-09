@@ -56,7 +56,7 @@ A page's sub pages are the files in the folder named after it, shown as tabs und
 
 An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
 
-`mb check` refuses a listed sub page with no file (`pages.subpage_missing`), a file the parent does not list (`pages.subpage_unlisted`), a sub page with sub pages of its own (`pages.subpage_nested`), a sub page with an entity parameter of its own, such as `pages/partners/[partner]/[country].yml` (`pages.subpage_entity`), and a sub page listed in `shell.yml` (`pages.subpage_in_shell`). The shell lists the parent, and the sub pages show under it.
+`mb check` refuses a listed sub page with no file (`pages.subpage_missing`), a file the parent does not list (`pages.subpage_unlisted`), a sub page with sub pages of its own (`pages.subpage_nested`), a sub page with an entity parameter of its own, such as `pages/partners/[partner]/[country].yml` (`pages.subpage_entity`), and a sub page listed in `shell.yml` (`pages.subpage_in_shell`), and a page in a `[name]` folder whose entity page is missing (`pages.subpage_orphan`). The shell lists the parent, and the sub pages show under it.
 
 ## Add a sidebar group
 

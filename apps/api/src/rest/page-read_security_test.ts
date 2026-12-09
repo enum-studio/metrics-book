@@ -691,6 +691,31 @@ describe("each planned query", () => {
     ]);
   });
 
+  it("reads an entity value equal to a tab slug as the parent's entity, and the tab for that value as the tab", async () => {
+    const finance = person(["viewer", "finance_viewer"]);
+    // markets/gross is the market "gross" on the parent page, not the tab.
+    const parentId = randomUUID();
+    const parent = await readLines(finance, "markets/gross", parentId);
+    expect(parent.plan.queries.length).toBeGreaterThan(0);
+    expect(parent.sql).toHaveLength(parent.plan.queries.length);
+    for (const each of parent.sql) expect(each).toContain("'gross'");
+    // markets/gross/gross is the tab "gross" of the market "gross".
+    const tabId = randomUUID();
+    const tab = await readLines(finance, "markets/gross/gross", tabId);
+    expect(tab.sql).toHaveLength(tab.plan.queries.length);
+    expect([...tab.sql].sort()).toEqual([...parent.sql].sort());
+    for (const [requestId, resource] of [
+      [parentId, `page:${MARKET}`],
+      [tabId, `page:${MARKET_GROSS}`],
+    ] as const) {
+      const decided = await migrator.query(
+        "select resource_id from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+        [requestId],
+      );
+      expect(decided.rows).toEqual([{ resource_id: resource }]);
+    }
+  });
+
   it("stays a plain filtered select on a row-ruled dataset, which the row-plan proof accepts", async () => {
     await migrator.query(
       "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",

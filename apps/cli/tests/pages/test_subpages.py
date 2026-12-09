@@ -451,3 +451,30 @@ def test_page_add_refuses_when_the_parent_cannot_be_rewritten(
     )
     assert not (page_project / "pages/partners/overview/managers.yml").exists()
     assert snapshot(page_project) == before
+
+
+def test_refuses_an_entity_tab_whose_entity_page_is_missing(
+    page_project: Path,
+) -> None:
+    (page_project / "pages/partners/[partner].yml").unlink()
+    write(page_project, "partners/[partner]/usage")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.subpage_orphan"
+    assert problem.value == "partners/[partner]/usage"
+    assert "pages/partners/[partner].yml" in problem.suggestion
+    write(page_project, "partners/[partner]", subpages=["usage"])
+    assert findings(page_project) == []
+
+
+def test_page_add_refuses_an_entity_tab_with_no_entity_page(
+    page_project: Path,
+) -> None:
+    (page_project / "pages/partners/[partner].yml").unlink()
+    code, answer = add("partners/[partner]/usage", "--title", "Usage")
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "pages.subpage_orphan"
+    assert refusal["field"] == "path"
+    assert refusal["value"] == "partners/[partner]/usage"
+    assert "pages/partners/[partner].yml" in refusal["suggestion"]
+    assert not (page_project / "pages/partners/[partner]/usage.yml").exists()

@@ -421,6 +421,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_in_shell` | current |
 | `pages.subpage_missing` | current |
 | `pages.subpage_nested` | current |
+| `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
 | `pages.unknown_icon` | current |
@@ -921,6 +922,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.subpage_orphan` added. A page in a `[name]` folder whose
+  entity page is missing, such as `pages/partners/[partner]/usage.yml` with no
+  `pages/partners/[partner].yml`, is refused: it would be served with no entity
+  filter. `mb page add` refuses the same path.
 - 2026-12-09: `pages.subpage_entity` narrowed. An entity page may now list
   sub pages, read for its entity at `/pages/partners/P-1/usage`. The code
   refuses only a sub page with an entity parameter of its own, such as

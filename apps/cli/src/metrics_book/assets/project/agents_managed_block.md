@@ -896,7 +896,8 @@ its parent; pass `--parameter P-1` with its path to `mb page export`.
 `mb check` refuses a listed file that is missing
 (`pages.subpage_missing`), a file the parent does not list
 (`pages.subpage_unlisted`), a second level (`pages.subpage_nested`) and a sub
-page with an entity parameter of its own (`pages.subpage_entity`).
+page with an entity parameter of its own (`pages.subpage_entity`), and a page in
+a `[name]` folder whose entity page is missing (`pages.subpage_orphan`).
 `mb page list --json` gives each page's `parent` and `subpages`. In the browser,
 a filter value set on one page fills the same filter on the next page that
 declares it; agents pass filters on every call.

@@ -51,6 +51,7 @@ PAGE_CODES = (
     codes.PAGES_EXISTS,
     codes.PAGES_SUBPAGE_ENTITY,
     codes.PAGES_SUBPAGE_NESTED,
+    codes.PAGES_SUBPAGE_ORPHAN,
     codes.PAGES_SUBPAGE_UNLISTED,
     codes.TRANSACTION_BUSY,
     codes.TRANSACTION_ROLLBACK_FAILED,
@@ -164,6 +165,20 @@ def _parent_listing(root: Path, path: str) -> tuple[str, str] | None:
     parent already lists it or there is no parent page."""
     parent, _, stem = path.rpartition("/")
     relative = f"pages/{parent}.yml"
+    segments = parent.split("/")
+    if parent and not (root / relative).is_file():
+        entity = [i for i, s in enumerate(segments) if entity_parameter(s)]
+        if entity:
+            entity_page = "/".join(segments[: entity[-1] + 1])
+            raise refuse(
+                codes.PAGES_SUBPAGE_ORPHAN,
+                "A page in an entity page's folder is read for that entity, so "
+                "the entity page must exist",
+                field="path",
+                value=path,
+                suggestion=f"Create pages/{entity_page}.yml first: "
+                f"mb page add {entity_page}",
+            )
     if not parent or not (root / relative).is_file():
         return None
     above = parent.rpartition("/")[0]

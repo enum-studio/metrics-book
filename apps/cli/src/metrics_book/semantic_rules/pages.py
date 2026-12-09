@@ -164,6 +164,22 @@ def check_pages(
         relative = document.path.relative_to(home).as_posix()
         parent = parent_page(name, pages)
         listed = document.value.get("subpages", [])
+        folder_path = name.rpartition("/")[0]
+        segments = folder_path.split("/")
+        entities = [i for i, s in enumerate(segments) if entity_parameter(s)]
+        if parent is None and entities:
+            entity = "/".join(segments[: entities[-1] + 1])
+            refuse_at(
+                document,
+                (),
+                codes.PAGES_SUBPAGE_ORPHAN,
+                name,
+                "A page in an entity page's folder is read for that entity, so "
+                "the entity page must exist",
+                f"Restore pages/{entity}.yml, or move {relative} out of "
+                f"pages/{folder_path}/",
+            )
+            return
         if entity_parameter(name) is not None and parent is not None:
             # A folder outside every family: a page there would be refused again.
             above = name.rpartition("/")[0]
