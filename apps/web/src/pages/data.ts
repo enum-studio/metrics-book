@@ -157,7 +157,8 @@ export const metricDefinition = (
         : [...definition.queryKey, viewer],
     queryFn: ({ signal }) =>
       pageRead(client, signal, () => readMetric(name, signal)),
-    staleTime: "static",
+    // Read once per page, but a definition a reload put back is asked again.
+    staleTime: (query) => (query.state.isInvalidated ? 0 : "static"),
   });
 };
 

@@ -76,6 +76,11 @@ of the latest completed chain whose steps all passed. Dates are shown in UTC.
   The one exception is viewing as another person: Better Auth serves its
   start, context and stop under `/api/auth/impersonation/`, typed in the
   same OpenAPI file and called only from `src/shell/viewing.tsx`.
+- The tab keeps the api's answers across a reload (`src/api/kept-answers.ts`),
+  only for the account that read them. A query whose data is not plain JSON
+  (a `Map`, a `Date`) or read with `staleTime: "static"` is not kept. Code
+  that leaves the account (sign-out, a view's start or end) calls
+  `forgetKept()`.
 - No `dangerouslySetInnerHTML`, no inline script, no inline `style`
   attribute the CSP would refuse. Reports run in anfra's sandboxed frame.
 - Each screen has its empty, loading, error and refusal states

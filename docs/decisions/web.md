@@ -47,3 +47,21 @@ This stops being right when a required report capability cannot use this
 sandbox and bridge. That requires a security review and a separately isolated
 origin before any frame permission expands. A report dependency asking for same-origin access
 alone is not a reason to change the boundary.
+
+## Keep a tab's answers across a reload
+
+A reload used to start the SPA with an empty TanStack Query cache, so every
+screen waited on the api again. The SPA now keeps its answers in the tab's
+`sessionStorage` (`apps/web/src/api/kept-answers.ts`) and puts them back on a
+reload, marked stale, so the screen shows what it showed and asks again
+behind it. `sessionStorage` rather than `localStorage` or IndexedDB: it
+answers the reload and is never shared with another tab, though a browser
+restores it with a closed tab. Sign-out and the start or end of a view
+remove it. The answers come back only once a fresh `/api/v1/me` names the account
+that kept them, at most an hour later and from the same build. The api's own
+answer cache (`docs/standards/performance.md`, Caching) is unchanged; this
+saves the round trip, not the query.
+
+This stops being right when a new tab should open instantly too, or the
+answers a screen reads outgrow the tab's storage. A wider store must keep the
+same account check and add a clear on sign-out.

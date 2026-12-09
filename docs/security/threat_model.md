@@ -416,7 +416,32 @@ file and grants no read or write operation.
   person and only once they are known. A session that ends without sign
   out leaves its entry in the browser until the next person's first write
   replaces it, but that person's pages never read it. Sign-out and the start
-  or end of a view remove the entry. A badge or
+  or end of a view remove the entry. The SPA keeps the answers it read in
+  the tab's `sessionStorage` so a reload shows them at once
+  (`apps/web/src/api/kept-answers.ts`). They are the answers the api already
+  decided, audited and masked for that account, plain JSON only. Never kept:
+  whom the tab views as, the admin screens' people, access, service accounts,
+  recipients and audit, and a query read as `staleTime: "static"`, which
+  would not be asked again. A reload puts them back only after a fresh
+  `/api/v1/me` names the same account, before anything renders; a different
+  account, an ended session or a failed check drops them all. An answer read
+  more than an hour before is not put back, and a new release drops them.
+  Each one put back is stale, so a screen that shows it asks the api again;
+  if that ask fails, a 403 included, the answer put back is dropped rather
+  than shown beside the error. Sign-out, an ended session's redirect and the
+  start or end of a view remove the entry and keep nothing more on that page.
+  Accepted by Martin on 9 December 2026: the api marks these answers
+  `no-store`, but the kept copy sits unencrypted in the browser profile,
+  which browsers write to disk to restore a session or a closed tab. Until
+  sign-out it is readable by script on this origin (the CSP allows scripts
+  from self only) and by anyone who can open the profile. The hour limits
+  only what a reload puts back: the bytes stay in the profile until the tab
+  writes over them, signs out, or is closed and no longer restorable. A second tab of the same browser shares the session
+  cookie: when that tab signs in as someone else or starts a view, this tab
+  can read the new account's answers into memory before its own `/me` is
+  asked again, and keep them under the old account's name. That mix existed
+  in memory before; kept answers carry it across a reload, where the fresh
+  answers then replace it. A badge or
   block naming a dataset the person may not describe is left out, and a
   section it empties. The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell

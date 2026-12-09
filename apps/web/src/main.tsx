@@ -8,6 +8,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
+import { keepAnswers, restoreKept } from "./api/kept-answers";
 import { queryRetry, queryRetryDelay } from "./api/query-retry";
 import { onSessionEnd } from "./api/session-ended";
 import { startTheme } from "./shell/theme";
@@ -36,10 +37,14 @@ const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element");
 
 startTheme();
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+// A reload shows the tab's last answers at once and asks again behind them.
+void restoreKept(queryClient).finally(() => {
+  keepAnswers(queryClient);
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+});
