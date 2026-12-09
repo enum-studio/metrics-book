@@ -129,7 +129,9 @@ def test_records_list_reads_an_attach_type_by_metric_and_range(
         "narrow.channel": "web",
         "include_narrower": "true",
     }
-    assert "2026-11-01 to 2026-11-03 [channel=web]: Black week" in out
+    assert (
+        f"Id: {NOTE['id']}\n2026-11-01 to 2026-11-03 [channel=web]: Black week" in out
+    )
 
 
 def test_records_list_refuses_mixed_or_malformed_options(
