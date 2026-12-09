@@ -8,7 +8,7 @@
 //   answer's fields as in apps/api/openapi.json);
 // - mb: apps/cli (one JSON document, exit 0, 1 or 2);
 // - data apps: apps/cli help_topics/reports.md;
-// - own frontend: apps/docs guides/build-your-own-frontend.md;
+// - your own UI: apps/docs guides/build-your-own-frontend.md;
 // - syncs: apps/cli project/sync_adapters.py, whose ADAPTERS is empty.
 // test_product_pages.py and test_ask_pages.py hold the overview's links.
 import Closing from "../../components/Closing.astro";
@@ -57,8 +57,8 @@ const items = [
   },
   {
     icon: "home",
-    title: "Own frontend",
-    line: "Serve our web app whole, turn off sections, or build your own screens on the same API.",
+    title: "Your own UI",
+    line: "Build any interface you want, in your own design, on the APIs our web app uses.",
     href: LINKS.askFrontend,
   },
   {
@@ -119,7 +119,7 @@ const faq = [
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Connect your agent", href: LINKS.connectMcp }}
   >
-    The MCP connector, the CLI, the API, data apps and your own frontend ask one query service, so every tool gets the same number.
+    The MCP connector, the CLI, the API, data apps and your own interface ask one query service, so every tool gets the same number.
     <Fragment slot="show">
       <Code name="The calls an agent makes to answer net sales" html={calls} />
       <p class="cap">The connector's own tools and inputs, in the order its docs give.</p>
