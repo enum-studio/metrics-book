@@ -292,6 +292,8 @@ describe("the catalog tree", () => {
       Array.from(main.querySelectorAll("a"), (link) => link.textContent),
     ).toEqual([
       "Catalog",
+      // Guides holds the core's guides, so it shows in every project.
+      "Guides",
       "Datasets",
       "dbt models",
       "Data sources",

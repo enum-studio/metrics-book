@@ -23,6 +23,7 @@ import { Keys } from "./keys";
 import { NavigationSpace, PhoneBar, SideNav, useSearchShortcut } from "./nav";
 import { chooseTheme, demoTheme, meQuery } from "./theme";
 import { sectionOf } from "./section";
+import { useGuidesPlace } from "../guides/place";
 import { ViewingBanner } from "./viewing";
 
 /** The left navigation on every screen but the access pages, and the screen beside it. */
@@ -112,7 +113,10 @@ function Navigation() {
   const { data: brand } = useSuspenseQuery(brandQuery);
   const { node } = useParams({ strict: false });
   const path = useLocation({ select: (location) => location.pathname });
-  const section = sectionOf(path, node)?.label;
+  const guides = useGuidesPlace();
+  const section = sectionOf(path, node, guides.addresses)?.label;
+  // On a guide the bar says "Guides / <title>", so the title is what it says.
+  const named = guides.guide?.title ?? section;
   // Every screen names itself in its h1, so the tab follows that heading. A
   // section's own page, whose heading says what the top bar says, is marked
   // so the heading steps aside on narrow screens.
@@ -121,9 +125,9 @@ function Navigation() {
       const page = document.querySelector("h1")?.textContent;
       document.title = page ? `${page} · ${brand.name}` : brand.name;
       const own =
-        section !== undefined &&
+        named !== undefined &&
         document.querySelector("#main h1.page-title")?.textContent.trim() ===
-          section;
+          named;
       document.documentElement.toggleAttribute("data-section-page", own);
     };
     show();
@@ -137,7 +141,7 @@ function Navigation() {
       observer.disconnect();
       document.documentElement.removeAttribute("data-section-page");
     };
-  }, [brand.name, section]);
+  }, [brand.name, named]);
   useSearchShortcut();
   const [menu, setMenu] = useState(false);
   const openMenu = useCallback(() => {

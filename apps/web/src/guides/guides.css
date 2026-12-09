@@ -1,0 +1,100 @@
+/* Guides' front page in the docs index's look: a heading per section and
+   its guides as rows of title and one-line description on hairlines. Below
+   1024 each row is a card of its own. */
+.guides-overview {
+  max-width: var(--read-max);
+}
+
+.guides-section + .guides-section {
+  margin-top: calc(2 * var(--space-6));
+}
+
+.guides-heading {
+  margin-bottom: var(--space-3);
+  color: var(--mb-ink);
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.guides-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.guides-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-6);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--mb-border);
+}
+
+.guides-row:last-child {
+  border-bottom: 1px solid var(--mb-border);
+}
+
+.guides-row-mark {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: var(--space-1);
+  color: var(--mb-accent);
+  font-size: var(--type-meta);
+  font-weight: 600;
+}
+
+/* The title's link covers the row, so the whole row opens the guide. */
+.guides-row-link {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.guides-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.guides-row:hover .guides-row-link {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.guides-row-description {
+  color: var(--mb-ink-secondary);
+}
+
+.guides-row-meta {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .guides-rows {
+    gap: var(--space-2);
+  }
+
+  .guides-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-4);
+    border: 0;
+    border-radius: var(--radius-card);
+    background: var(--mb-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .guides-row:last-child {
+    border-bottom: 0;
+  }
+
+  .guides-row-link {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+}
