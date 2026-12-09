@@ -7,7 +7,34 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Project format 3: a model has one name, and `mb check` refuses a dbt
+`alias:`.
+
+### Before you upgrade
+
+This core refuses a format 2 project until `mb upgrade` moves it to format 3.
+The migration renames each of the project's own aliased models to its alias,
+so every relation in the warehouse keeps its name: it moves the SQL file,
+deletes the `alias:` line, and rewrites every `ref()`, unit test `model:`,
+staging adapter and `fill:` edit that named the old model. It lists what it
+leaves: an alias set in a model's SQL or `dbt_project.yml`, or one it cannot
+apply safely, and each template whose copies carry an alias. For each
+template it lists, run `mb templates install <id>`, which replaces every copy
+you have not edited. The ecommerce template renames eight models this way.
+
+### dbt models
+
+- **A model has one name.** An alias gave a model a second name: the
+  warehouse, AML `table_name` and every query used the alias, while the
+  catalog, lineage and `mb check` used the model's name. `mb check` refuses a
+  project model whose `alias:` differs from its name (`models.one_name`), with
+  the rename that passes. The SQL standard and the model skill say to choose
+  one short, precise name within 51 characters.
+- **The ecommerce template sets no alias.** Eight models take their former
+  alias as their name, such as
+  `stg_orders_base__sample_ecommerce_refund_lines` and
+  `int_ecommerce_high_level__find_line_unit_costs`. Their tables keep their
+  names.
 
 ## 0.2.2 (2026-12-09)
 

@@ -358,7 +358,7 @@ of an order that is not a test order: `refund_line_id`, `refund_id`,
 source states it; a refund with two lines gives two rows with the refund's
 reason and time.
 
-**`int_orders_base__calculate_order_line_refunds_and_returns`**: one row per
+**`int_orders_base__calculate_line_refunds_and_returns`**: one row per
 order line with a refund or a return. Refunds and returns are each summed per
 line before they are joined, so neither repeats the other.
 
@@ -683,7 +683,7 @@ rates give.
 
 ### Intermediate
 
-**`int_ecommerce_high_level__find_order_line_unit_costs`**: one row per order
+**`int_ecommerce_high_level__find_line_unit_costs`**: one row per order
 line of `fct_orders_base__order_lines`: `order_line_id`, the line's columns the
 profit mart reads (ids, `order_created_date`, `shipping_country_code`,
 `is_cancelled_order`, `is_sold_item`, `quantity`, `unsent_quantity`,
@@ -698,7 +698,7 @@ Unit tests: a Wednesday order takes its Monday's cost; an order before the
 first count takes the first; a gift card is 0; every line carries its
 variant's category.
 
-**`int_ecommerce_high_level__calculate_expected_return_rates`**: one row per
+**`int_ecommerce_high_level__calculate_return_rates`**: one row per
 product category, shipping country and month, from the first to the last month
 of order lines: `expected_return_rate_sk` (key), `product_category`,
 `shipping_country_code`, `month_start_date`, `expected_return_rate` (double):
@@ -709,7 +709,7 @@ its first 12 months instead.
 Unit tests: the window takes M-13 to M-2 and nothing nearer; a month with no
 past uses the first year; a category with sales and no returns gets 0.
 
-**`int_ecommerce_high_level__calculate_daily_variant_movements`**: one row per
+**`int_ecommerce_high_level__calculate_daily_movements`**: one row per
 variant, warehouse and day with a sale, a return or a receipt:
 `variant_day_sk` (key, from `variant_id`, `warehouse_id`, `calendar_date`),
 `variant_id`, `warehouse_id`, `calendar_date`, `units_sold` (the quantity of

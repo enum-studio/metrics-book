@@ -164,14 +164,26 @@ def test_a_mart_needs_an_enforced_contract_and_a_type_on_every_column(
     assert untyped == {"fct_acme__events.note", "dim_acme__customers.segment"}
 
 
-def test_a_relation_name_over_51_characters_fails_unless_an_alias_shortens_it(
+def test_a_relation_name_over_51_characters_fails_and_says_to_rename(
     broken: list[Failure],
 ) -> None:
     (failure,) = [f for f in broken if "relation name" in f.message]
 
     assert failure.subject == NAME_OF_52
     assert "52 characters" in failure.message
-    assert "alias:" in failure.message
+    assert "set no `alias:`" in failure.message
+
+
+def test_an_alias_is_refused_with_the_rename_that_would_pass(
+    broken: list[Failure],
+) -> None:
+    (failure,) = [f for f in broken if f.rule_id == "models.one_name"]
+
+    assert failure.subject == LONG_NAME_WITH_ALIAS
+    assert failure.file.endswith("models/acme/staging/staging.yml")
+    assert failure.message.startswith("config.alias is stg_acme__renamed,")
+    assert "its file to stg_acme__renamed.sql" in failure.message
+    assert "delete the `alias:`" in failure.message
 
 
 def test_models_of_other_packages_are_not_held_to_the_rules(tmp_path: Path) -> None:

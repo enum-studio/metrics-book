@@ -15,7 +15,7 @@ from metrics_book.templates.lock import read_lock
 def test_install_retry_after_sigkill_keeps_the_fill_but_cannot_claim_ownership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = make_signal_project(tmp_path, monkeypatch, installed=False)
+    root = make_signal_project(tmp_path, monkeypatch, installed=False, aliased=False)
     assert (
         interrupt(root, "kill", FILLS, "after", command="install").returncode
         == -signal.SIGKILL

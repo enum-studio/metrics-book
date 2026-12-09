@@ -261,7 +261,7 @@ def test_policy_edits_trigger_goals_checks_only_for_projects_with_goals(
     assert semantic_root_of(path) == goal_project / "semantic"
     other = tmp_path / "other"
     other.mkdir()
-    (other / "stack.yml").write_text("format: 2\n")
+    (other / "stack.yml").write_text("format: 3\n")
     assert not is_semantic_input(other / f"access/policies/team.{suffix}")
 
 

@@ -144,7 +144,7 @@ def test_capture_project_keeps_only_inventory(tmp_path: Path) -> None:
         assert {path.stem for path in models} == {
             "stg_inventory_base__inventory_snapshots",
             "stg_inventory_base__stock_receipts",
-            "stg_inventory_base__sample_ecommerce_inventory_snapshots",
+            "stg_inventory_base__sample_ecommerce_snapshots",
             "stg_inventory_base__sample_ecommerce_stock_receipts",
             "fct_inventory_base__stock_snapshots",
             "fct_inventory_base__stock_receipts",

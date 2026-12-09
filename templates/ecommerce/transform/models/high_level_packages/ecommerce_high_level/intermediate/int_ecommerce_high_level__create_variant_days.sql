@@ -1,8 +1,7 @@
 {%- set currency = amount_type() -%}
 with
     daily_movements as (
-        select *
-        from {{ ref("int_ecommerce_high_level__calculate_daily_variant_movements") }}
+        select * from {{ ref("int_ecommerce_high_level__calculate_daily_movements") }}
     ),
 
     stock_snapshots as (

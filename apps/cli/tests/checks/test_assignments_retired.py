@@ -13,7 +13,7 @@ from metrics_book.checks.runner import run_checks, subprocess_runner
 def test_retired_assignments_survive_check_report(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "stack.yml").write_text("format: 2\n")
+    (tmp_path / "stack.yml").write_text("format: 3\n")
     (tmp_path / "access").mkdir()
     (tmp_path / "access/assignments.yml").write_text("version: 1\n")
     argv = (sys.executable, "-m", "metrics_book.checks.access", "--database-project")

@@ -18,7 +18,7 @@ def test_json_is_the_only_output_and_names_the_project(tmp_path: Path) -> None:
         "root": str((tmp_path / "acme-shop").resolve()),
         "name": "acme_shop",
         "core": __version__,
-        "format": 2,
+        "format": 3,
         "first_commit": "made",
     }
 

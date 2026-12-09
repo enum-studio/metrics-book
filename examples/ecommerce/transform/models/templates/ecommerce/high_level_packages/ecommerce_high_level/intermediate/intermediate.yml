@@ -9,7 +9,7 @@ anchors:
     tags: ["template:ecommerce"]
 
 models:
-  - name: int_ecommerce_high_level__find_order_line_unit_costs
+  - name: int_ecommerce_high_level__find_line_unit_costs
     description: |
       ### Description
       One row per order line, with what one unit of the item cost to buy in at the time of the order, and the line's own columns the order line profit mart reads. Sits between the order line, variant and stock count marts and the order line profit mart.
@@ -28,8 +28,6 @@ models:
       - **Key stakeholders**: The order line profit mart, and through it cost of goods and contribution
     config:
       <<: *layer
-      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
-      alias: int_ecommerce_high_level__find_line_unit_costs
       meta:
         <<: *layer_meta
         labels: [profit]
@@ -73,7 +71,7 @@ models:
       - name: unit_cost_excl_vat_eur
         description: What one unit cost to buy in at the time of the order, excl VAT, in EUR. 0 for a gift card. Null when the variant was never counted.
 
-  - name: int_ecommerce_high_level__calculate_expected_return_rates
+  - name: int_ecommerce_high_level__calculate_return_rates
     description: |
       ### Description
       One row per product category, shipping country and month, with the share of sales that customers have sent back in the year before. Sits between the order line and variant marts and the order line profit mart.
@@ -92,7 +90,6 @@ models:
       - **Key stakeholders**: The order line profit mart, for expected returns and the cost of the goods expected to be kept
     config:
       <<: *layer
-      alias: int_ecommerce_high_level__calculate_return_rates
       meta:
         <<: *layer_meta
         labels: [returns]
@@ -110,7 +107,7 @@ models:
       - name: expected_return_rate
         description: The share of net sales that came back as returns over the past 12 months, such as 0.15 for 15%. Null when the past had no sales.
 
-  - name: int_ecommerce_high_level__calculate_daily_variant_movements
+  - name: int_ecommerce_high_level__calculate_daily_movements
     description: |
       ### Description
       One row per variant, warehouse and day with a sale, a return or a delivery, with the units of each. Sits between the order line and stock delivery marts and the daily stock grid.
@@ -129,7 +126,6 @@ models:
       - **Key stakeholders**: The daily stock grid, and through it sell-through and units sold per week
     config:
       <<: *layer
-      alias: int_ecommerce_high_level__calculate_daily_movements
       meta:
         <<: *layer_meta
         labels: [inventory]
@@ -163,7 +159,7 @@ models:
       ### Transformation purpose
       - **Pipeline layer**: Business rules
       - **Transformation objectives**: Make a day for every day a variant could sell from the first stock count on, so no sold unit drops out of the grid and stock can be read for any day in it
-      - **Pipeline position**: int_ecommerce_high_level__calculate_daily_variant_movements, fct_inventory_base__stock_snapshots and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
+      - **Pipeline position**: int_ecommerce_high_level__calculate_daily_movements, fct_inventory_base__stock_snapshots and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
 
       ### Key business logic
       - **Main transformations**: Every day of the dates mart from a variant's first day on, which is never before the first stock count of all, each given the latest stock count on or before it, then the day's movements
@@ -286,7 +282,7 @@ models:
 unit_tests:
   - name: an_order_takes_its_weeks_monday_cost_or_the_first_count
     description: A Wednesday order takes its Monday's cost, one warehouse or two; an order before the first count takes the first; a gift card costs nothing even when its variant was counted; every line carries its variant's category, its order's first-order flag and its own columns, customer type included, unchanged.
-    model: int_ecommerce_high_level__find_order_line_unit_costs
+    model: int_ecommerce_high_level__find_line_unit_costs
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -330,7 +326,7 @@ unit_tests:
 
   - name: the_window_is_months_13_to_2_back_with_a_first_year_start
     description: March 2026 looks at February 2025 to January 2026 and nothing nearer or older; the first two months use the first year; March 2025 has only January behind it.
-    model: int_ecommerce_high_level__calculate_expected_return_rates
+    model: int_ecommerce_high_level__calculate_return_rates
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -369,7 +365,7 @@ unit_tests:
 
   - name: a_category_with_sales_and_no_returns_expects_none
     description: Sales and no returns give a rate of 0, not null.
-    model: int_ecommerce_high_level__calculate_expected_return_rates
+    model: int_ecommerce_high_level__calculate_return_rates
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -393,7 +389,7 @@ unit_tests:
 
   - name: store_orders_sell_from_stores_and_unsold_items_sell_none
     description: A store order counts in the stores' warehouse; a cancelled order and a gift card give no row.
-    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    model: int_ecommerce_high_level__calculate_daily_movements
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -417,7 +413,7 @@ unit_tests:
 
   - name: a_sale_and_a_delivery_on_one_day_give_one_row
     description: A sale and a delivery of one variant in one warehouse on one day are one row; a delivery alone is a row with no sales.
-    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    model: int_ecommerce_high_level__calculate_daily_movements
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -440,7 +436,7 @@ unit_tests:
 
   - name: full_price_units_and_net_sales_count_sold_items_on_their_day
     description: Of three units sold one day, the two with no markdown are full price; net sales add up less refunds; a cancelled line adds neither; a delivery day alone has zeros.
-    model: int_ecommerce_high_level__calculate_daily_variant_movements
+    model: int_ecommerce_high_level__calculate_daily_movements
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('fct_orders_base__order_lines')
@@ -467,7 +463,7 @@ unit_tests:
     model: int_ecommerce_high_level__create_variant_days
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+      - input: ref('int_ecommerce_high_level__calculate_daily_movements')
         format: csv
         rows: |
           variant_id,warehouse_id,calendar_date,units_sold,full_price_units_sold,units_returned,net_sales_after_refunds_excl_vat_eur,units_received
@@ -502,7 +498,7 @@ unit_tests:
     model: int_ecommerce_high_level__create_variant_days
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+      - input: ref('int_ecommerce_high_level__calculate_daily_movements')
         format: csv
         rows: |
           variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
@@ -536,7 +532,7 @@ unit_tests:
     model: int_ecommerce_high_level__create_variant_days
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+      - input: ref('int_ecommerce_high_level__calculate_daily_movements')
         format: csv
         rows: |
           variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received
@@ -570,7 +566,7 @@ unit_tests:
     model: int_ecommerce_high_level__create_variant_days
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__calculate_daily_variant_movements')
+      - input: ref('int_ecommerce_high_level__calculate_daily_movements')
         format: csv
         rows: |
           variant_id,warehouse_id,calendar_date,units_sold,units_returned,units_received

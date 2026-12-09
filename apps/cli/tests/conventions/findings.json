@@ -33,6 +33,10 @@
       "json": "{\"file\": \"models/acme/marts/marts.yml\", \"subject\": \"fct_acme__events.shipped\", \"message\": \"shipped is a date, so its name ends with _date; rename it\"}"
     },
     {
+      "text": "models/acme/staging/staging.yml: stg_acme__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: config.alias is stg_acme__renamed, so the model has two names; rename the model to stg_acme__renamed: its file to stg_acme__renamed.sql, its yml entry and every ref() and `model:` key to match, then delete the `alias:` (docs/standards/sql.md, File names)",
+      "json": "{\"file\": \"models/acme/staging/staging.yml\", \"subject\": \"stg_acme__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"message\": \"config.alias is stg_acme__renamed, so the model has two names; rename the model to stg_acme__renamed: its file to stg_acme__renamed.sql, its yml entry and every ref() and `model:` key to match, then delete the `alias:` (docs/standards/sql.md, File names)\"}"
+    },
+    {
       "text": "models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql: stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; rename the model's file to 51 or fewer characters that keep the layer prefix and the package, in whole words, and set no `alias:` (docs/standards/sql.md, File names)",
       "json": "{\"file\": \"models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql\", \"subject\": \"stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"message\": \"relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; rename the model's file to 51 or fewer characters that keep the layer prefix and the package, in whole words, and set no `alias:` (docs/standards/sql.md, File names)\"}"
     },

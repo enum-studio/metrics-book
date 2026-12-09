@@ -151,7 +151,7 @@ models:
       - name: refund_excl_vat_eur
         description: What the customer was paid back for those units, excl VAT, in EUR.
 
-  - name: int_orders_base__calculate_order_line_refunds_and_returns
+  - name: int_orders_base__calculate_line_refunds_and_returns
     description: |
       ### Description
       One row per order line that has a refund or a return, with the units and money paid back and the units that came back. Sits between the refund lines, the returns and the order line mart.
@@ -170,8 +170,6 @@ models:
       - **Key stakeholders**: The order line mart, and through it the refund and return metrics
     config:
       <<: *layer
-      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
-      alias: int_orders_base__calculate_line_refunds_and_returns
       meta:
         <<: *layer_meta
         labels: [returns, shopify]
@@ -409,7 +407,7 @@ unit_tests:
 
   - name: refunds_and_returns_are_summed_per_line_before_they_are_joined
     description: A received return counts, one on its way or rejected does not; a goodwill refund counts in the money only; one refund line and two returns give one row with both totals.
-    model: int_orders_base__calculate_order_line_refunds_and_returns
+    model: int_orders_base__calculate_line_refunds_and_returns
     config: { tags: ["template:ecommerce"] }
     given:
       - input: ref('stg_orders_base__orders')

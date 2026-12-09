@@ -907,7 +907,7 @@ unit_tests:
           oli_1,ord_1,false,false,2,160.00
           oli_2,ord_1,false,true,1,40.00
           oli_3,ord_2,true,false,1,40.00
-      - input: ref('int_orders_base__calculate_order_line_refunds_and_returns')
+      - input: ref('int_orders_base__calculate_line_refunds_and_returns')
         format: csv
         rows: |
           order_line_id,refunded_quantity,unsent_quantity,refunds_excl_vat_eur,returned_quantity
@@ -937,7 +937,7 @@ unit_tests:
           oli_2,ord_1,false,false,1,0.00,5.00
           oli_3,ord_2,false,true,1,0.00,0.00
           oli_4,ord_3,true,false,1,0.00,0.00
-      - input: ref('int_orders_base__calculate_order_line_refunds_and_returns')
+      - input: ref('int_orders_base__calculate_line_refunds_and_returns')
         format: csv
         rows: |
           order_line_id

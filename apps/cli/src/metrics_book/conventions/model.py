@@ -488,6 +488,12 @@ FIXED_RULES = (
         "Postgres truncates longer names.",
     ),
     FixedRule(
+        "models.one_name",
+        "A model's relation is its name: no `alias:`",
+        "The catalog, lineage and `mb check` use the model's name; the "
+        "warehouse, AML `table_name` and every query use its relation.",
+    ),
+    FixedRule(
         "tags.families",
         "`unit`, `tier`, `direction`, `rollup`, one domain tag, tag spelling",
         "The catalog tree, the metric page, the values page and domain "
