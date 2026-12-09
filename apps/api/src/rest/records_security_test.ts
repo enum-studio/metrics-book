@@ -32,7 +32,7 @@ import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import type { Principal } from "../access/principal.js";
 import { createRecordStore } from "../services/record-store.js";
-import { createRecordService } from "../services/records.js";
+import { createRecordService, metricNotesOf } from "../services/records.js";
 import { createActionService } from "../services/actions.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import { rowScopeFingerprint } from "../services/row-scope.js";
@@ -871,6 +871,80 @@ it("reads overlapping and narrower notes, and refuses a qualified metric on its 
       suggestion: "Send metric net_sales.",
     });
   }
+});
+
+it("gives get_metric's notes to a reader of the type only, never a visitor, renderer or template", async () => {
+  const reader = await addRecordWriter(migrator);
+  const viewer: Principal = {
+    kind: "person",
+    id: reader.id,
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const serviceFor = (catalog: DatasetCatalog) =>
+    createRecordService({
+      store,
+      authorizer: real,
+      catalog,
+      recordTypes: RECORD_TYPES,
+      pool,
+      audit,
+    });
+  const window = { from: "2026-03-01", to: "2026-03-31" };
+  const read = await serviceFor(open).metricNotes(viewer, "net_sales", window);
+  expect(read.annotations.map((record) => record.id)).toContain(annotationId);
+  // A visitor and an export renderer get none, even where the type is readable.
+  for (const withheld of [
+    { ...viewer, kind: "anonymous" as const, id: "anonymous" },
+    {
+      ...viewer,
+      page_export: {
+        id: randomUUID(),
+        catalog_datasets: ["orders"],
+        query_datasets: [],
+        row_scopes: { orders: null },
+        alert_sources: {},
+        record_sources: {},
+        attachment_sources: { annotation: { net_sales: ["orders"] } },
+        alert_rules: [],
+        reference_date: window.from,
+        conditions: [],
+        format: "pdf" as const,
+        filters: [],
+      },
+    },
+  ])
+    expect(
+      await serviceFor(open).metricNotes(withheld, "net_sales", window),
+    ).toEqual({ annotations: [], annotations_truncated: 0 });
+  // A reader who may not query the metric's dataset gets none, no error, and a denied read.
+  const requestId = randomUUID();
+  expect(
+    await serviceFor({
+      names: () => ["partners", "orders"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:finance"])),
+    }).metricNotes(viewer, "net_sales", window, requestId),
+  ).toEqual({ annotations: [], annotations_truncated: 0 });
+  const { rows } = await migrator.query(
+    "select resource_id, decision, status from audit_event where request_id=$1",
+    [requestId],
+  );
+  expect(rows).toEqual([
+    {
+      resource_id: "record:annotation",
+      decision: "deny",
+      status: "record_type_not_found",
+    },
+  ]);
+  // A library template is not the semantic layer's metric: no notes are read.
+  expect(
+    await metricNotesOf(serviceFor(open), viewer, {
+      id: "template:net_sales",
+      name: "net_sales",
+    }),
+  ).toEqual({});
 });
 
 it("answers 401 on every route without a credential", async () => {

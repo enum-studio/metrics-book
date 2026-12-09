@@ -535,6 +535,19 @@ describe("the breakdown", () => {
     ],
   };
 
+  it("reads the notes of a picked member, narrowed on its field", async () => {
+    const asked: unknown[] = [];
+    const { read } = serviceWith(page, {}, undefined, "monday", undefined, {
+      metricNotes: (_principal, _metric, window) => {
+        asked.push(window.narrow);
+        return Promise.resolve({ annotations: [], annotations_truncated: 0 });
+      },
+    });
+    await read({ breakdown: "channel", member: "web", grain: "week" });
+    await read({ breakdown: "channel", grain: "week" });
+    expect(asked).toEqual([{ "orders.channel": "web" }, undefined]);
+  });
+
   it("gives each member its value, share, comparison and change, in a fixed order", async () => {
     const { read, asked } = serviceWith(page);
     const answer = await read({ breakdown: "channel", grain: "week" });

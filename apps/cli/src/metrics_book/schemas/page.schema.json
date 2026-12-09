@@ -254,7 +254,7 @@
       },
       "required": ["metrics"],
       "dependentRequired": { "window": ["grain"] },
-      "description": "Metric lines over time and their comparison. A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date, text and its narrowing.",
+      "description": "Metric lines over time and their comparison. A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
       "examples": [
         {
           "metrics": ["number_of_partners"],

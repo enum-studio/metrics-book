@@ -513,7 +513,14 @@ export function createMetricValuesService(deps: {
           : await notes.metricNotes(
               principal,
               metric.name,
-              { from: view.start, to: view.end },
+              {
+                from: view.start,
+                to: view.end,
+                ...(field !== null &&
+                  input.member !== undefined && {
+                    narrow: { [field]: input.member },
+                  }),
+              },
               requestId,
             );
       return {

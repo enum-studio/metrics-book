@@ -517,13 +517,11 @@ it("puts a note that began before the window and reaches into it on the first po
           narrow: { "partners.market": "AE" },
           text: "Ramadan",
         },
-        { id: "2", date: "2026-10-01", to: null, narrow: {}, text: "Open" },
+        // One day before the first point: not on the chart.
+        { id: "2", date: "2026-10-01", to: null, narrow: {}, text: "One day" },
       ],
     ),
-  ).toEqual([
-    { category: "2026-11-01", text: "Ramadan (market: AE)" },
-    { category: "2026-11-01", text: "Open" },
-  ]);
+  ).toEqual([{ category: "2026-11-01", text: "Ramadan (market: AE)" }]);
 });
 
 const fetched = (answer: (url: URL) => Response) => {

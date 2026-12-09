@@ -180,7 +180,7 @@ export function markersOn(
   return annotations.flatMap((annotation) => {
     const category =
       first !== undefined && annotation.date < first
-        ? annotation.to === null || annotation.to >= first
+        ? (annotation.to ?? annotation.date) >= first
           ? first
           : undefined
         : categories.findLast((each) => each <= annotation.date);
@@ -331,9 +331,7 @@ function TrendLine({
           format={trend.data.format}
           brand={brand}
           label={`${trend.data.label} over the period. Numbers are available through the metric's values.${
-            shownNotes.length === 0
-              ? ""
-              : ` Notes: ${shownNotes.map((note) => `${noteDate(note)}, ${noteText(note)}`).join("; ")}.`
+            shownNotes.length === 0 ? "" : " Its notes are listed below."
           }`}
           comparisonLabel={comparisonLabel}
           better={better}

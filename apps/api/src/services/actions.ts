@@ -300,19 +300,15 @@ export function createActionService({
     }
     const [dataset] = datasets;
     // A caller allowed to run the action learns its metric is written wrongly.
-    if (allowed[0] && datasets.length === 0 && attachMetric !== undefined)
-      try {
-        refuseQualifiedMetric(attachMetric, "attach_metric");
-      } catch (error) {
-        if (error instanceof ServiceError)
-          await record(principal, requestId, action.name, {
-            action: verb,
-            decision: "deny",
-            status: error.code,
-            reason: error.code,
-          });
-        throw error;
-      }
+    if (allowed[0] && datasets.length === 0 && attachMetric?.includes(".")) {
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "records.metric_qualified",
+        reason: "records.metric_qualified",
+      });
+      refuseQualifiedMetric(attachMetric, "attach_metric");
+    }
     if (
       allowed.length !== asked.length ||
       !allowed[0] ||

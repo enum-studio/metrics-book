@@ -255,55 +255,44 @@ export function createMyMetrics(deps: {
                 rule.follow_up ? [rule.follow_up.records] : [],
               ),
           );
-          const allFollowUpTypes = new Set(
-            deps.pages.alert_rules.flatMap((rule) =>
-              rule.follow_up ? [rule.follow_up.records] : [],
-            ),
-          );
+          // Open follow-ups whenever they began.
           for (const type of deps.pages.record_types) {
-            if (
-              type.attach === undefined ||
-              (allFollowUpTypes.has(type.name) && !followUpTypes.has(type.name))
-            )
+            if (type.attach === undefined || !followUpTypes.has(type.name))
               continue;
-            const followUp = followUpTypes.has(type.name);
             const answer = await visibleRead(() =>
               deps.records.listByAttachment(
                 principal,
                 type.name,
                 {
                   metric: metric.name,
-                  // Open follow-ups whenever they began; notes on the answered
-                  // window, or the newest when the values could not be read.
-                  from: followUp
-                    ? "0001-01-01"
-                    : (values?.from ?? "0001-01-01"),
-                  to: followUp ? "9999-12-31" : (values?.to ?? "9999-12-31"),
+                  from: "0001-01-01",
+                  to: "9999-12-31",
                   limit: 10,
-                  ...(followUp
-                    ? { status: "open" as const }
-                    : { newest: true }),
+                  status: "open",
                 },
                 requestId,
               ),
             );
             if (answer === null) continue;
-            if (followUp) {
-              followUpsTotal += answer.records.length + (answer.truncated ?? 0);
-              followUps.push(
-                ...answer.records.slice(0, Math.max(0, 10 - followUps.length)),
-              );
-            } else {
-              annotationsTotal +=
-                answer.records.length + (answer.truncated ?? 0);
-              annotations.push(
-                ...answer.records.slice(
-                  0,
-                  Math.max(0, 10 - annotations.length),
-                ),
-              );
-            }
+            followUpsTotal += answer.records.length + (answer.truncated ?? 0);
+            followUps.push(
+              ...answer.records.slice(0, Math.max(0, 10 - followUps.length)),
+            );
           }
+          // Notes as get_metric and the values answer read them: on the
+          // answered window, or the newest when the values could not be read.
+          const notes = await deps.records.metricNotes(
+            principal,
+            metric.name,
+            {
+              from: values?.from ?? "0001-01-01",
+              to: values?.to ?? "9999-12-31",
+            },
+            requestId,
+          );
+          annotations.push(...notes.annotations);
+          annotationsTotal +=
+            notes.annotations.length + notes.annotations_truncated;
           metrics.push({
             metric: row.metric,
             label: metric.label,

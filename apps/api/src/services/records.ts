@@ -437,32 +437,50 @@ export function createRecordService({
     /**
      * A metric's notes: the shown `annotation` records whose range overlaps
      * from..to, newest first and at most ANNOTATION_LIMIT, with how many more
-     * there are. A project without the type, or a reader who may not read it,
-     * gets none.
+     * there are. None for a visitor or an export renderer, as with verified
+     * answers; none when the project lacks the type, the reader may not read
+     * it, or its split binding conflicts. A failed audit still fails the read.
      */
     async metricNotes(
       principal: Principal,
       metric: string,
-      window: { from: string; to: string },
+      window: {
+        from: string;
+        to: string;
+        /** A picked member: notes narrowed to another value of it are left out. */
+        narrow?: Record<string, string>;
+      },
       requestId?: string,
     ): Promise<{ annotations: RecordAnswer[]; annotations_truncated: number }> {
-      if (!byName.get(ANNOTATION_TYPE)?.attach)
-        return { annotations: [], annotations_truncated: 0 };
+      const none = { annotations: [], annotations_truncated: 0 };
+      if (
+        principal.kind === "anonymous" ||
+        principal.page_export ||
+        !byName.get(ANNOTATION_TYPE)?.attach
+      )
+        return none;
       try {
         const { records, truncated } = await listByAttachment(
           principal,
           ANNOTATION_TYPE,
-          { metric, ...window, newest: true, limit: ANNOTATION_LIMIT },
+          {
+            metric,
+            ...window,
+            narrower: true,
+            newest: true,
+            limit: ANNOTATION_LIMIT,
+          },
           requestId,
         );
         return { annotations: records, annotations_truncated: truncated ?? 0 };
       } catch (error) {
         if (
           error instanceof ServiceError &&
-          error.status === 404 &&
-          error.code === "record_type_not_found"
+          ((error.status === 404 && error.code === "record_type_not_found") ||
+            (error.status === 409 &&
+              error.code === "records.split_binding_conflict"))
         )
-          return { annotations: [], annotations_truncated: 0 };
+          return none;
         throw error;
       }
     },

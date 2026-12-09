@@ -47,7 +47,8 @@ decides each one before it reaches anfra.
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in
-`Anfra.block.data[i].annotations`: each note's id, date, text and narrowing.
+`Anfra.block.data[i].annotations`: each note's id, date (its first day), to
+(its last, or null for one day), text and narrow.
 
 ## The build-data-app skill
 

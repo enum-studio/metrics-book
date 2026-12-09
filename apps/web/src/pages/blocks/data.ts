@@ -470,7 +470,7 @@ export const noticeQuery = (
     },
   });
 
-/** A note: `date` is where its range starts, `to` where it ends (null when open), `narrow` the dimensions it is limited to. */
+/** A note: `date` is where its range starts, `to` its last day (null for one day), `narrow` the dimensions it is limited to. */
 export type Annotation = {
   id: string;
   date: string;

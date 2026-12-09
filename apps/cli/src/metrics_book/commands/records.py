@@ -81,7 +81,8 @@ def note_text(row: dict[str, JsonValue]) -> str:
     )
     fields = row.get("fields")
     text = fields.get("text") if isinstance(fields, dict) else None
-    return f"{span}{narrowing}: {cell(text if text is not None else fields)}"
+    shown = cell(text if text is not None else fields)
+    return f"Id: {cell(row.get('id'))}\n{span}{narrowing}: {shown}"
 
 
 def records_text(data: JsonValue) -> str:

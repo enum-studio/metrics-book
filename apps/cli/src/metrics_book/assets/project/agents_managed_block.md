@@ -933,8 +933,8 @@ for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `Anfra.block.action(name, body)`
 crosses the host bridge for actions declared on that page. For a `trend`,
-`Anfra.block.data[i].annotations` holds that trend's notes: id, date, text and
-their narrowing.
+`Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
+day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
