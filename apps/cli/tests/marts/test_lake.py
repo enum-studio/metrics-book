@@ -46,6 +46,36 @@ def test_a_lake_is_made_with_the_runner_s_options_and_its_marts_schema(
     assert (lake.SCHEMA,) in schemas
 
 
+def test_a_cli_lake_records_the_data_path_the_runner_publishes(
+    tmp_path: Path,
+) -> None:
+    # The runner's publish refuses a catalog whose data_path is not exactly
+    # its LakeSettings.data_path: the data folder, absolute, with a slash.
+    made = tmp_path / "made" / "lake"
+    lake.prepare(made)
+    built = tmp_path / "built" / "build.duckdb"
+    target = lake.profile_target(built)
+    attach = target["attach"]
+    assert isinstance(attach, list)
+    options = attach[0]["options"]
+    assert options["data_path"] == f"{lake.data_of(lake.folder_of(built))}/"
+    lake.data_of(lake.folder_of(built)).mkdir(parents=True)
+    with duckdb.connect(config=lake.config()) as connection:
+        connection.execute(f"load {lake.EXTENSION}")
+        connection.execute(
+            f"attach '{attach[0]['path']}' as {lake.ALIAS} "
+            f"(data_path '{options['data_path']}')"
+        )
+    for folder in (made, lake.folder_of(built)):
+        with lake.connect(folder, read_only=True) as connection:
+            recorded = connection.execute(
+                f"select value from __ducklake_metadata_{lake.ALIAS}.ducklake_metadata "
+                "where key = 'data_path'"
+            ).fetchone()
+        assert recorded == (f"{lake.data_of(folder)}/",)
+        assert recorded[0] == lake.data_path(folder)
+
+
 def test_maintenance_merges_a_mart_s_small_files_into_one(tmp_path: Path) -> None:
     folder = tmp_path / "lake"
     lake.prepare(folder)

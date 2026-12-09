@@ -18,9 +18,15 @@ line the lake no longer needs, renames `partition_by` to `partitioned_by`, and
 replaces `transform/macros/generate_schema_name.sql` when it is still the
 shipped format 3 text. It rewrites template copies too, and a copy you had not
 edited still counts as unedited. It lists a mart whose materialization it does
-not recognise, and a schema macro you edited, rather than guess. The first run
-after the upgrade rebuilds every mart, and no rollback reaches a run published
+not recognise, a view or ephemeral mart on duckdb, which `mb check` now
+refuses, and a schema macro you edited, rather than guess. The first run after
+the upgrade rebuilds every mart, and no rollback reaches a run published
 before it.
+
+`LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
+now guards the lake's build steps as well as a load. A value you set under the
+old name is ignored and the 2 GiB default applies, so move it to the new name
+before you upgrade.
 
 ## 0.3.2 (2026-12-09)
 
