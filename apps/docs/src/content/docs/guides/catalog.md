@@ -93,7 +93,7 @@ Everyone who can see the model sees each test and whether it passed. Failure cou
 
 Select a test's name, or anywhere on its row, to fold it out. A test that failed or warned in the latest build starts open. The folded-out test shows:
 
-- its description, from `description:` on the test in its yml, or from a `{# comment #}` at the top of a singular test's SQL file;
+- its description, from `description:` on the test in its yml, or, with `publish_model_sql: true`, from a `{# comment #}` at the top of a singular test's SQL file (with it off the comment is not published, so use `description:` in yml);
 - what it checks in one sentence, the model and column it tests, its type and what its severity does;
 - the latest run: its status and time, and for a reader with the access above, how many rows failed and dbt's message;
 - its SQL, where the project publishes it.

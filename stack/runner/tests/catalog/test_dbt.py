@@ -14,7 +14,12 @@ from testkit.postgres import Database
 
 from metrics_book.project import Project
 from metrics_book_runner import records
-from metrics_book_runner.catalog.dbt import DbtTest, generate_artifacts, read_dbt
+from metrics_book_runner.catalog.dbt import (
+    DbtTest,
+    drop_unpublished_comments,
+    generate_artifacts,
+    read_dbt,
+)
 from metrics_book_runner.catalog.graph import Edge, Graph, Node
 from metrics_book_runner.catalog.sources import read_sources
 from metrics_book_runner.catalog.store import replace_graph
@@ -917,6 +922,42 @@ def test_a_test_description_is_its_yml_text_or_its_leading_comment() -> None:
     assert described(singular, description="a\ud800b") == "ab"
     # The reader keeps the whole text; the store redacts, then cuts it.
     assert described(singular, description="x" * 2500) == "x" * 2500
+
+
+def test_a_leading_comment_is_kept_only_where_sql_is_published() -> None:
+    """The comment is the test's SQL, so with SQL publication off the
+    comment-derived description is gone, as the SQL is; a yml description
+    stays, and with publication on nothing changes."""
+    singular = dbt_test_node(
+        "assert_fct_orders_positive", None, upstream=["model.proj.fct_orders"]
+    )
+    comment = "{# Totals never go below the secret floor of 7. #}\nselect 1"
+    found = read_shop_tests(
+        [
+            singular | {"raw_code": comment},
+            dbt_test_node(
+                "assert_fct_orders_yml", None, upstream=["model.proj.fct_orders"]
+            )
+            | {"description": "Totals are positive.", "raw_code": comment},
+            dbt_test_node(
+                "assert_fct_orders_plain", None, upstream=["model.proj.fct_orders"]
+            ),
+        ]
+    )
+    by_name = {t.id.rsplit(".", 1)[-1]: t for t in found}
+    from_comment = by_name["assert_fct_orders_positive"]
+    from_yml = by_name["assert_fct_orders_yml"]
+    plain = by_name["assert_fct_orders_plain"]
+    assert [t.description_from_comment for t in (from_comment, from_yml, plain)] == [
+        True,
+        False,
+        False,
+    ]
+    tests = [from_comment, from_yml, plain]
+    assert drop_unpublished_comments(tests, publishes_sql=True) == tests
+    dropped = drop_unpublished_comments(tests, publishes_sql=False)
+    assert [t.description for t in dropped] == [None, "Totals are positive.", None]
+    assert not any("secret floor" in str(t) for t in dropped)
 
 
 def test_only_a_relationships_test_has_a_target() -> None:

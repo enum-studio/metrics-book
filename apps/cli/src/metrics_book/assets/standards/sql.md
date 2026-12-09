@@ -643,7 +643,8 @@ A singular test's SQL is published under the same settings, in the model's
 Tests tab: its dbt code with `publish_model_sql`, and its compiled SQL when
 the test's config also sets `meta: {publish_compiled_sql: true}`. Write what
 the test checks at the top of its file as a Jinja comment, which the
-catalog shows as its description:
+catalog shows as its description when `publish_model_sql` is on (with it off,
+put the description in the test's yml):
 
 ```sql
 {# Every column the model's yml declares exists in the model. #}

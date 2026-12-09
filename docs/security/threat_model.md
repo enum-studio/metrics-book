@@ -2271,10 +2271,13 @@ Crossing: authorization questions, the api's reads and writes.
   could not name has no scope and stays at status, and so does a singular
   test: nothing proves the fields its SQL reads safe.
   Each test's description is documentation and is shown with the test at
-  every level, as a column's is. That includes a singular test's leading
-  Jinja comment, whatever `publish_model_sql` says, and backups keep it
-  with the catalog; secrets are redacted from it, and its author keeps data
-  values out of it. A test's SQL (`code`) follows the model SQL route below: the
+  every level, as a column's is. A yml `description` is stored whatever
+  `publish_model_sql` says, and backups keep it with the catalog. A singular
+  test's leading Jinja comment is part of its SQL, so the runner stores it as
+  the description only where SQL publication is on (`publish_model_sql` or
+  the public demo); with it off the API and the screen never hold it
+  (`drop_unpublished_comments`). Secrets are redacted from both, and the
+  author keeps data values out of them. A test's SQL (`code`) follows the model SQL route below: the
   project's opt-in, the proof of literal SQL with manifest-bound `ref()` and
   `source()` in a private project, compiled code only for a reviewed test, a
   signed-in person outside MCP, every required dataset (the tested model's

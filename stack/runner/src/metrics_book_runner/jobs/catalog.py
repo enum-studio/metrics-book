@@ -23,6 +23,7 @@ from metrics_book.templates.library import library_root
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.dbt import (
     Artifact,
+    drop_unpublished_comments,
     generate_artifacts,
     read_artifacts,
     read_dbt,
@@ -168,9 +169,11 @@ def hash_inputs(
         # filter reach needs rewritten.
         "uncatalogued_joins": b"1",
         # 3: each dbt test also stores its description and SQL.
+        # 4: a singular test's comment description is kept only with SQL
+        # publication.
         "model_sql_publication": encoded(
             [
-                3,
+                4,
                 context.project.stack.publish_model_sql,
                 context.project.stack.publish_compiled_model_sql,
                 public_demo,
@@ -447,7 +450,10 @@ def run(context: JobContext) -> None:
             test_sql=test_sql,
             model_previews=model_previews,
             demo_profile_bindings=demo_profile_bindings,
-            dbt_tests=transform.tests,
+            dbt_tests=drop_unpublished_comments(
+                transform.tests,
+                publishes_sql=context.project.stack.publish_model_sql or public_demo,
+            ),
             model_test_scopes=model_test_scopes,
             dbt_test_scopes=dbt_test_scopes,
             labels=tuple(declared_labels.values()),
