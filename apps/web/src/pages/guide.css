@@ -41,6 +41,14 @@
   font-weight: 500;
 }
 
+/* Below 1024 the top bar says "Guides / <title>", so the head starts with
+   the lede: the eyebrow goes with the large heading (navigation.css). */
+@media (max-width: 1023px) {
+  :root[data-section-page] .guide-eyebrow {
+    display: none;
+  }
+}
+
 .guide-reading .page-title {
   font-size: var(--type-title);
   font-weight: 600;
