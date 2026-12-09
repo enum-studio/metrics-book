@@ -7,6 +7,7 @@ import {
   formatValue,
   memberLabel,
   relativeChange,
+  statusChangeText,
   valuesOption,
   type ValuesAnswer,
 } from "./index.js";
@@ -608,5 +609,24 @@ describe("relativeChange and changeText", () => {
     expect(relativeChange(null, 1000)).toBeNull();
     expect(relativeChange(1000, null)).toBeNull();
     expect(relativeChange(1000, 0)).toBeNull();
+  });
+});
+
+describe("statusChangeText", () => {
+  it("words how many levels a status moved, with no arrow or sign", () => {
+    expect(statusChangeText("warning", "better", "last year")).toBe(
+      "1 level worse than last year",
+    );
+    expect(statusChangeText("better", "worse", "the prior period")).toBe(
+      "2 levels better than the prior period",
+    );
+    expect(statusChangeText("warning", "warning", "last year")).toBe(
+      "Same level as last year",
+    );
+  });
+
+  it("has no words when either value has no status", () => {
+    expect(statusChangeText(null, "better", "last year")).toBeNull();
+    expect(statusChangeText("worse", null, "last year")).toBeNull();
   });
 });

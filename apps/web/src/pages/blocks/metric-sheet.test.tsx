@@ -16,6 +16,7 @@ import { metricQuery, type Metric } from "../../catalog/metric/queries";
 import { brandQuery, parseBrand } from "../../shell/brand";
 import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
 import { pagesSearch } from "../../url-state";
+import { againstWords } from "../../shell/status-chip";
 import { pageFilters } from "../filters";
 import { tileQuery } from "./data";
 import { MetricCardContent } from "./metric-card/metric-card";
@@ -344,6 +345,39 @@ it("names the period under the value and formats it as a tile does", async () =>
   expect(body?.querySelector("[data-guide-period]")?.textContent).toMatch(
     /Nov 2026|against/,
   );
+});
+
+it("shows a status value as its tile does, with its change in muted words of its level", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format:
+          '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"',
+        direction: "higher",
+        value: 2,
+        comparison: 2,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value]");
+  const chip = value?.querySelector("strong [data-status]");
+  expect(chip?.getAttribute("data-status")).toBe("worse");
+  expect(chip?.textContent).toBe("At risk");
+  expect(value?.querySelector("strong")?.getAttribute("data-headline")).toBe(
+    "dot",
+  );
+  const change = value?.querySelector("[data-sheet-status-change]");
+  expect(change?.textContent).toBe(
+    `Same level as ${againstWords(FILTERS.compare)}`,
+  );
+  expect(change?.className).toBe("text-meta text-ink-secondary");
+  expect(value?.querySelector("[data-verdict]")).toBeNull();
 });
 
 it.each([403, 404])(

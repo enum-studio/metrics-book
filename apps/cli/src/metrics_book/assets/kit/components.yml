@@ -10,7 +10,7 @@
 # better or worse, on a change; data-status, better, warning or worse, on a
 # status; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.4.0
+version: 0.5.0
 components:
   - name: pane
     title: Pane
@@ -105,7 +105,7 @@ components:
     variants:
       - setting: radius.chip
         token: --mb-radius-chip
-    do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through
+    do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through; inside mb-kpi-value it draws as a dot and the word, and the tile's change line under it is muted words with no data-outcome
     dont: a status the format does not name; colour without the word
     markup: |
       <span class="mb-status" data-status="warning">Watch</span>

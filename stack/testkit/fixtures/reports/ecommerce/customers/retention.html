@@ -77,12 +77,12 @@
         --mb-seq-5: #277a55;
         --mb-seq-6: #1b5a3e;
         --mb-seq-7: #133f2b;
-        --mb-better: #1f4a3a;
-        --mb-better-soft: #e5efe9;
-        --mb-worse: #9a2f22;
-        --mb-worse-soft: #f4e4e1;
+        --mb-better: #327c47;
+        --mb-better-soft: #e9f6eb;
+        --mb-worse: #a14e46;
+        --mb-worse-soft: #ffedeb;
         --mb-warning: #905f00;
-        --mb-warning-soft: #f3ece4;
+        --mb-warning-soft: #faf0e4;
       }
       .dark {
         --mb-page: #111416;
@@ -121,12 +121,12 @@
         --mb-seq-5: #6fbe95;
         --mb-seq-6: #a3d9bb;
         --mb-seq-7: #cfeddc;
-        --mb-better: #8fc1a6;
-        --mb-better-soft: #21332b;
-        --mb-worse: #d98a80;
-        --mb-worse-soft: #d98a801f;
-        --mb-warning: #f2be55;
-        --mb-warning-soft: #392e20;
+        --mb-better: #9ad9a6;
+        --mb-better-soft: #203424;
+        --mb-worse: #ffafa6;
+        --mb-worse-soft: #402724;
+        --mb-warning: #e6c27e;
+        --mb-warning-soft: #382d17;
       }
       /* palette end */
       /* look bottle: written by mb fmt from the project's look; change the brand, not this block */
@@ -201,7 +201,7 @@
         }
       }
       /* look end */
-      /* kit 0.4.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.5.0: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -470,6 +470,25 @@
         padding: calc(var(--mb-space-1) / 2) var(--mb-space-2);
         border-radius: var(--mb-radius-chip);
         background: var(--_soft, var(--mb-sunken));
+      }
+
+      /* A tile's headline status: a dot and the word in its colour, one step
+         below the value. A chip that large reads as a button. */
+      .mb-kpi-value > .mb-status {
+        padding: 0;
+        background: none;
+        font-size: var(--mb-type-heading);
+      }
+
+      .mb-kpi-value > .mb-status::before {
+        display: inline-block;
+        inline-size: var(--mb-space-2);
+        block-size: var(--mb-space-2);
+        margin-inline-end: var(--mb-space-2);
+        border-radius: var(--mb-radius-pill);
+        background: currentColor;
+        vertical-align: middle;
+        content: "";
       }
 
       /* Trend: a metric over time. The plot stretches to the width at a fixed

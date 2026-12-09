@@ -11,10 +11,11 @@ placed in OKLCH and brought into sRGB by lowering chroma only, so a hue never
 shifts (docs/design/palettes.md, A theme from brand colours).
 
 The theme sets the grounds, the text greys, the accent and its text, the nav
-highlight, the current, previous and plan series and the sequential ramp. The
-breakdown (categorical) and change colours stay the base palette's, already checked
-for colour-blind separation; the result is checked by the palette rules like every
-other.
+highlight, the current, previous and plan series and the sequential ramp, and
+derives the status colours on the theme's own surface by the core's one rule
+(metrics_book.palettes.status). The breakdown (categorical) colours stay the base
+palette's, already checked for colour-blind separation; the result is checked by the
+palette rules like every other.
 """
 
 import math
@@ -31,7 +32,7 @@ from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import GRADIENT_ROLES, MODES, Palette
 from metrics_book.palettes.colour import (
     contrast,
-    linear_rgb,
+    fit,
     luminance,
     oklch,
     over,
@@ -39,6 +40,7 @@ from metrics_book.palettes.colour import (
 )
 from metrics_book.palettes.resolve import PaletteError, resolve
 from metrics_book.palettes.rules import TEXT_CONTRAST, check, warnings
+from metrics_book.palettes.status import trio
 from metrics_book.palettes.suggest import nearest
 from metrics_book.project import DEFAULT_PALETTE
 
@@ -116,22 +118,6 @@ def tone_of(colour: str) -> float:
     return 116 * (y ** (1 / 3) if y > 216 / 24389 else (24389 / 27 * y + 16) / 116) - 16
 
 
-def _in_gamut(lightness: float, chroma: float, hue: float) -> bool:
-    return all(-1e-6 <= v <= 1 + 1e-6 for v in linear_rgb(lightness, chroma, hue))
-
-
-def _fit(lightness: float, chroma: float, hue: float) -> float:
-    """The most chroma, up to chroma, at which the point is inside sRGB."""
-    if _in_gamut(lightness, chroma, hue):
-        return chroma
-    low, high = 0.0, chroma
-    for _ in range(24):
-        middle = (low + high) / 2
-        inside = _in_gamut(lightness, middle, hue)
-        low, high = (middle, high) if inside else (low, middle)
-    return low
-
-
 def at_tone(tone: float, chroma: float, hue: float) -> str:
     """The colour of a tone at a hue, with as much of chroma as sRGB holds there."""
     if tone >= 100:
@@ -141,9 +127,9 @@ def at_tone(tone: float, chroma: float, hue: float) -> str:
     low, high = 0.0, 1.0
     for _ in range(40):
         middle = (low + high) / 2
-        found = to_hex(middle, _fit(middle, chroma, hue), hue)
+        found = to_hex(middle, fit(middle, chroma, hue), hue)
         low, high = (middle, high) if tone_of(found) < tone else (low, middle)
-    return to_hex(high, _fit(high, chroma, hue), hue)
+    return to_hex(high, fit(high, chroma, hue), hue)
 
 
 def derive(
@@ -184,6 +170,7 @@ def derive(
         colours |= {"accent-soft": soft, "nav-highlight": soft}
         ramp = (at_tone(t, chroma, hue) for t in SEQUENTIAL[mode])
         colours |= {f"seq-{n}": colour for n, colour in enumerate(ramp, 1)}
+        colours |= trio(mode, colours["surface"])
         roles[mode] = colours
         accents[mode] = {
             "colour": accent,

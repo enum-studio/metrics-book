@@ -40,6 +40,19 @@
   display: none;
 }
 
+/* The second headline status look, behind HEADLINE_STATUS in
+   shell/status-chip.tsx: the kit's chip at body size in the value line,
+   in place of its dot, on a tile and on a metric sheet. */
+.mb-kpi-value[data-headline="chip"] > .mb-status {
+  padding: calc(var(--mb-space-1) / 2) var(--mb-space-2);
+  background: var(--_soft);
+  font-size: var(--mb-type-body);
+}
+
+.mb-kpi-value[data-headline="chip"] > .mb-status::before {
+  content: none;
+}
+
 /* A narrow tile, two to a phone row: the value steps down to K1's heading
    size on the title's line, so it fits rather than clipping and keeps
    its row's offsets beside a wider tile, and the change keeps its pill

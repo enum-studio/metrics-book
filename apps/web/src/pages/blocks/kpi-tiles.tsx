@@ -28,7 +28,11 @@ import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Loading } from "../../shell/states";
-import { StatusChip } from "../../shell/status-chip";
+import {
+  HEADLINE_STATUS,
+  StatusChip,
+  statusChange,
+} from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -238,6 +242,13 @@ function TileView({
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
+  // A value with a status shows it at the headline, and its change in muted
+  // words beneath: the status alone carries the colour.
+  const status = formatStatus(value, format);
+  const quietChange =
+    status === null
+      ? null
+      : statusChange(value, comparison, format, filters.compare);
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   const hint =
@@ -295,9 +306,10 @@ function TileView({
           data-kpi-value
           data-kpi-missing={value === null ? "" : undefined}
           title={compact === null ? undefined : full}
+          data-headline={status === null ? undefined : HEADLINE_STATUS}
           className="mb-kpi-value"
         >
-          <StatusChip status={formatStatus(value, format)}>
+          <StatusChip status={status}>
             {compact === null ? (
               full
             ) : (
@@ -310,7 +322,14 @@ function TileView({
             )}
           </StatusChip>
         </p>
-        {delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
+        {status !== null ? (
+          quietChange !== null && (
+            <p data-kpi-change data-kpi-status-change className="mb-change">
+              {quietChange}
+            </p>
+          )
+        ) : delta !== null &&
+          brand.components?.kpi_tiles.change === "inline" ? (
           // The brand's inline change: the arrow and the figure in the
           // verdict's colour, then what it is measured against.
           <p

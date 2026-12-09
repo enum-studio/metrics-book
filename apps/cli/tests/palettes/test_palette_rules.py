@@ -10,6 +10,7 @@ from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check, warnings, worst_adjacent
+from metrics_book.palettes.status import ANCHOR, STATUSES, trio
 from metrics_book.palettes.suggest import nearest_passing
 
 # The reference validator's own example: Harbor's categorical colours.
@@ -17,9 +18,11 @@ LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 LIGHT += ["#6250d6", "#e34948"]
 DARK = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
 DARK += ["#9085e9", "#e66767"]
+CORE = ["bottle", "harbor", "fjord", "graphite", "iris"]
+TRIO_ROLES = ("better", "better-soft", "warning", "warning-soft", "worse", "worse-soft")
 
 
-def changed(mode: str, **roles: str) -> Palette:
+def changed(mode: str, **roles: str) -> dict[str, dict[str, str]]:
     palette = {name: dict(colours) for name, colours in resolve("harbor").items()}
     palette[mode].update({role.replace("_", "-"): hex for role, hex in roles.items()})
     return palette
@@ -93,8 +96,6 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         "chart-text": "ink-3",
         "chart-grid": "line",
         "chart-axis": "line-strong",
-        "worse": "out",
-        "warning": "load-warning",
     }
     palette = resolve("bottle")
     for mode, block in (("light", light), ("dark", dark)):
@@ -102,6 +103,47 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         assert {role: palette[mode][role] for role in roles} == {
             role: tokens[token] for role, token in roles.items()
         }
+        # The status trio is derived from the shared amber, not tied role by role:
+        # light keeps it exactly; dark lowers its chroma to what the red holds
+        # (docs/design/palettes.md, The status trio).
+        assert ANCHOR[mode] == tokens["load-warning"]
+    assert palette["light"]["warning"] == ANCHOR["light"]
+
+
+@pytest.mark.parametrize("name", CORE)
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_every_core_palette_carries_the_derived_status_trio(
+    name: str, mode: str
+) -> None:
+    colours = resolve(name)[mode]
+
+    assert {role: colours[role] for role in TRIO_ROLES} == trio(
+        mode, colours["surface"]
+    )
+
+
+@pytest.mark.parametrize("name", CORE)
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_each_status_trio_is_one_family_that_reads(name: str, mode: str) -> None:
+    colours = resolve(name)[mode]
+    surface = colours["surface"]
+    for roles in (STATUSES, tuple(f"{role}-soft" for role in STATUSES)):
+        solid = [over(colours[role], surface) for role in roles]
+        lightness = [oklch(colour)[0] for colour in solid]
+        chroma = [oklch(colour)[1] for colour in solid]
+        assert max(lightness) - min(lightness) <= 0.02, (roles, lightness)
+        assert max(chroma) - min(chroma) <= 0.02, (roles, chroma)
+    for role in STATUSES:
+        text = colours[role]
+        assert contrast(text, over(colours[f"{role}-soft"], surface)) >= 4.5
+        assert contrast(text, surface) >= 4.5
+
+
+def test_a_hand_edited_status_colour_breaks_the_family() -> None:
+    colours = dict(resolve("bottle")["light"]) | {"worse": "#c4382f"}
+    chroma = [oklch(colours[role])[1] for role in STATUSES]
+
+    assert max(chroma) - min(chroma) > 0.02
 
 
 def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
@@ -138,7 +180,7 @@ def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
             changed("light", worse="#e0807a"),
             [
                 "light: worse is 2.78:1 on surface, below 4.5:1",
-                "light: worse is 2.42:1 on worse-soft, below 4.5:1",
+                "light: worse is 2.46:1 on worse-soft, below 4.5:1",
             ],
         ),
         (
@@ -168,7 +210,7 @@ def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
             changed("light", warning="#f0b44c"),
             [
                 "light: warning is 1.85:1 on surface, below 4.5:1",
-                "light: warning is 1.68:1 on warning-soft, below 4.5:1",
+                "light: warning is 1.64:1 on warning-soft, below 4.5:1",
             ],
         ),
         (

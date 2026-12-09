@@ -140,13 +140,26 @@ without a status renders as text, as today. There is no pivot on main. The
 Status chip raised the kit to 0.4.0 and its minified budget from 12 KB to
 12.5 KB: 0.3.0 had 36 bytes left, and the chip needs about 160.
 
-Bottle's `warning` was a grey (`#444d54` on `#f1f3f4`), so a Watch chip in
-the default palette barely differed from a neutral value. It now uses the
-shared amber, `--load-warning` in `packages/tokens` (`#905f00` in light,
-`#f2be55` in dark), on soft grounds chosen for contrast (`#f3ece4` and
-`#392e20`; `docs/design/palettes.md`). The app has one amber. The token stays
-outside the `--mb-` roles the kit may name; the chip reads the palette's
-`warning` role, which Bottle sets to the same value.
+A chip at a tile's value size read as a button, so kit 0.5.0 draws a status
+in a tile's value (`.mb-kpi-value > .mb-status`) as a dot and the word in
+the status colour, one type step below the value, with no ground. A table
+cell keeps the chip. The SPA keeps a second look behind one constant,
+`HEADLINE_STATUS` in `apps/web/src/shell/status-chip.tsx`: the chip at
+body size in the value line, under the label. It ships as the dot.
+
+Under a status, a tile's or a metric sheet's change line is muted text with
+no arrow and no outcome colour, so the status alone carries the colour. It
+compares the two values' statuses in words: "1 level worse than last year",
+"Same level as the prior period" (`statusChangeText` in `packages/charts`).
+A metric without a status format keeps the coloured change line.
+
+The three status colours are one family, derived from the shared amber
+(`--load-warning` in `packages/tokens`, `#905f00` and `#f2be55`): the same
+OKLCH lightness and chroma, only the hue changes, on grounds derived the same
+way (`docs/design/palettes.md`, The status trio). Every core palette carries
+the trio and `mb brand theme` derives it on a brand's own surface. The token
+stays outside the `--mb-` roles the kit may name; the chip reads the
+palette's roles.
 
 ## anfra
 

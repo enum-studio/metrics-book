@@ -1,5 +1,9 @@
 import { KindLink } from "../../shell/ui";
-import { formatDifference, formatValue } from "@metrics-book/charts";
+import {
+  formatDifference,
+  formatStatus,
+  formatValue,
+} from "@metrics-book/charts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, Copy } from "lucide-react";
@@ -28,6 +32,11 @@ import { ApiError } from "../../api/client";
 import { brandQuery } from "../../shell/brand";
 import { SideSheet } from "../../shell/side-sheet";
 import { ErrorState, Loading } from "../../shell/states";
+import {
+  HEADLINE_STATUS,
+  StatusChip,
+  statusChange,
+} from "../../shell/status-chip";
 import { sentence } from "../../shell/text";
 import type { PageFilters } from "../filters";
 import { tileQuery } from "./data";
@@ -182,31 +191,53 @@ function SheetValue({
   const delta =
     value !== null && comparison !== null ? value - comparison : null;
   const result = delta === null ? null : verdict(delta, direction);
+  // As on its tile: a status at the headline, its change in muted words.
+  const status = formatStatus(value, format);
+  const quietChange =
+    status === null
+      ? null
+      : statusChange(value, comparison, format, filters.compare);
   return (
     <div className="grid gap-1">
       <div
         data-sheet-value
         className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-card bg-sunken px-3 py-2"
       >
-        <strong className="text-title look-numbers tabular-nums">
-          {value === null ? "No value" : formatValue(value, format, brand.data)}
+        <strong
+          data-headline={status === null ? undefined : HEADLINE_STATUS}
+          className="mb-kpi-value text-title look-numbers tabular-nums"
+        >
+          <StatusChip status={status}>
+            {value === null
+              ? "No value"
+              : formatValue(value, format, brand.data)}
+          </StatusChip>
         </strong>
-        {delta !== null && (
-          <span
-            data-verdict={result ?? "none"}
-            className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
-          >
-            {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatDifference(delta, format, {
-              ...brand.data,
-              signDisplay: "never",
-            })}
-            {comparison !== null &&
-              comparison !== 0 &&
-              ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
-            {result !== null && result !== "flat" && ` ${result}`}
-          </span>
-        )}
+        {status !== null
+          ? quietChange !== null && (
+              <span
+                data-sheet-status-change
+                className="text-meta text-ink-secondary"
+              >
+                {quietChange}
+              </span>
+            )
+          : delta !== null && (
+              <span
+                data-verdict={result ?? "none"}
+                className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
+              >
+                {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+                {formatDifference(delta, format, {
+                  ...brand.data,
+                  signDisplay: "never",
+                })}
+                {comparison !== null &&
+                  comparison !== 0 &&
+                  ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
+                {result !== null && result !== "flat" && ` ${result}`}
+              </span>
+            )}
       </div>
       <PeriodCaption range={filters.range} comparison={filters.comparison} />
     </div>

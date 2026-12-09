@@ -20,6 +20,7 @@ import { publishHover } from "../../charts/hover-sync";
 import { markersOn, trendNotesQuery } from "./trend";
 import { verdict } from "../../charts/change";
 import { changeHint, compactValue } from "./kpi-tiles";
+import { againstWords } from "../../shell/status-chip";
 
 vi.mock("../../charts/line", () => ({
   LineView: (props: {
@@ -182,9 +183,25 @@ it("shows a conditional format's label as a chip in its section's kit status", a
   const chip = value?.querySelector("[data-status]");
   expect(chip?.getAttribute("data-status")).toBe("warning");
   expect(chip?.className).toBe("mb-status");
+  // The headline look the kit draws: a dot and the word, not a large chip.
+  expect(value?.getAttribute("data-headline")).toBe("dot");
 });
 
-it("writes a labelled tile's change as a number, never as a label", async () => {
+it("keeps the coloured change line of a tile without a status", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const tile = block("kpi_tiles");
+  expect(
+    tile.querySelector("[data-kpi-value]")?.hasAttribute("data-headline"),
+  ).toBe(false);
+  expect(tile.querySelector("[data-kpi-status-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-change]")?.getAttribute("data-outcome"),
+  ).toBe("better");
+});
+
+it("writes a labelled tile's change as muted words of its level, with no arrow or colour", async () => {
   const format =
     '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"';
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
@@ -199,9 +216,15 @@ it("writes a labelled tile's change as a number, never as a label", async () => 
   });
   const tile = block("kpi_tiles");
   expect(tile.querySelector("[data-kpi-value]")?.textContent).toBe("Watch");
-  expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
-    "↑ 1 better",
+  // Healthy to Watch: the value rose, which its direction calls better, but
+  // its status got worse. The line says the level, and the chip the colour.
+  const change = tile.querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `1 level worse than ${againstWords(FILTERS.compare)}`,
   );
+  expect(change?.hasAttribute("data-kpi-status-change")).toBe(true);
+  expect(change?.hasAttribute("data-outcome")).toBe(false);
+  expect(change?.className).toBe("mb-change");
   expect(
     changeHint({
       value: 3,

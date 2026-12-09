@@ -456,6 +456,31 @@ export const relativeChange = (value: number | null, base: number | null) =>
 export const changeText = (change: number, brand: NumberBrand) =>
   formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
 
+const STATUS_LEVEL: Record<FormatStatus, number> = {
+  better: 0,
+  warning: 1,
+  worse: 2,
+};
+
+/**
+ * The change under a status, in words only: how many levels the value's
+ * status moved from the comparison's, "1 level worse than last year" or
+ * "Same level as the prior period". No arrow and no sign, so it carries no
+ * colour of its own; the status does. Null when either value has no status.
+ */
+export const statusChangeText = (
+  now: FormatStatus | null,
+  before: FormatStatus | null,
+  against: string,
+) => {
+  if (now === null || before === null) return null;
+  const moved = STATUS_LEVEL[now] - STATUS_LEVEL[before];
+  if (moved === 0) return `Same level as ${against}`;
+  const levels = Math.abs(moved) === 1 ? "level" : "levels";
+  const way = moved > 0 ? "worse" : "better";
+  return `${Math.abs(moved)} ${levels} ${way} than ${against}`;
+};
+
 /** The one chart of a metric's values: the screen and the api's SVG and PNG draw this. */
 export function valuesOption(
   answer: ValuesAnswer,

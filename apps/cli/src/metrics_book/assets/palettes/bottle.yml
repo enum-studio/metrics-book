@@ -42,12 +42,12 @@ light:
       "#1b5a3e",
       "#133f2b",
     ]
-  better: "#1f4a3a"
-  better-soft: "#e5efe9"
-  worse: "#9a2f22"
-  worse-soft: "#f4e4e1"
+  better: "#327c47"
+  better-soft: "#e9f6eb"
+  worse: "#a14e46"
+  worse-soft: "#ffedeb"
   warning: "#905f00"
-  warning-soft: "#f3ece4"
+  warning-soft: "#faf0e4"
 dark:
   page: "#111416"
   surface: "#191e22"
@@ -91,9 +91,9 @@ dark:
       "#a3d9bb",
       "#cfeddc",
     ]
-  better: "#8fc1a6"
-  better-soft: "#21332b"
-  worse: "#d98a80"
-  worse-soft: "#d98a801f"
-  warning: "#f2be55"
-  warning-soft: "#392e20"
+  better: "#9ad9a6"
+  better-soft: "#203424"
+  worse: "#ffafa6"
+  worse-soft: "#402724"
+  warning: "#e6c27e"
+  warning-soft: "#382d17"
