@@ -5664,7 +5664,13 @@ The isolated notification worker sends only persisted recipient-specific
 `notification` rows. Resend receives the person's email address and plain text
 and escaped HTML. Slack receives an email lookup and then a direct message to
 the returned user id. Both carry the rule, severity, metric, period, permitted
-group and number, and the Metrics Book link. A withheld row omits the number,
+group and number, and a link. The link is our screen while its section is
+served. While a project turns that section off in `shell.yml`, it is the https
+template the project declared there, read by the child from the reviewed
+project root it already loads, or no link at all. The child sends a link only
+when it can rebuild it from a declared template and the item's strictly parsed
+kind and key; any other absolute link leaves without a link
+([links decision](../decisions/links.md)). A withheld row omits the number,
 change and group even if malformed input supplied them. HTML has no remote
 images or tracking pixels; Slack disables markup and link unfurls, and the
 runner escapes `&`, `<` and `>` in every item field, so a question title cannot
