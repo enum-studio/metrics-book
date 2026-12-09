@@ -303,6 +303,55 @@ it("preserves authorized stored detail only for the current catalog generation",
     ],
   });
 });
+it("links an item to the project's template, or nowhere, while its section is off", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  await migrator.query(
+    "insert into notification(recipient_user_id,rule,severity,metric,period,\"group\",withheld,link) values($1,'linked','warning','shop.sales','2026-11-16','{}',true,'/catalog/metrics/shop/sales')",
+    [session.user.id],
+  );
+  const listed = async (links: Record<string, string | null>) => {
+    const served = createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha: "test",
+      notifications: createNotifications(pool, {
+        gitSha,
+        authorizer,
+        datasets: { names: () => [], attributes: () => Promise.resolve(null) },
+        audit: createAuditLog(auditPool, pool),
+        ui: { enabled: true, sections: { off: ["catalog"] }, links },
+      }),
+    });
+    const response = await from(served, "/api/v1/me/notifications", {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    return inboxAnswer.parse(await response.json()).notifications;
+  };
+  const target = { kind: "metric", key: { dataset: "shop", name: "sales" } };
+  expect(
+    await listed({ metric: "https://bi.example.com/m/{dataset}/{name}" }),
+  ).toMatchObject([
+    { link: "https://bi.example.com/m/shop/sales", link_target: target },
+  ]);
+  expect(await listed({ metric: null })).toMatchObject([
+    { link: null, link_target: target },
+  ]);
+  expect(
+    await (
+      await from(app, "/api/v1/me/notifications", { headers: { cookie } })
+    ).json(),
+  ).toMatchObject({
+    notifications: [
+      { link: "/catalog/metrics/shop/sales", link_target: target },
+    ],
+  });
+});
 
 it("refuses mark-read during impersonation", async () => {
   const admin = await signIn(built, ["admin"]);

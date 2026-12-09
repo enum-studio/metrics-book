@@ -25236,7 +25236,36 @@
                                   "type": "string"
                                 },
                                 "link": {
-                                  "type": "string"
+                                  "type": ["string", "null"]
+                                },
+                                "link_target": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      },
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "type": "object"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "metric",
+                                        "dataset",
+                                        "term",
+                                        "model",
+                                        "report",
+                                        "page",
+                                        "question",
+                                        "inbox"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "key"],
+                                  "type": "object"
                                 },
                                 "metric": {
                                   "type": "string"
@@ -25277,6 +25306,7 @@
                                 "change",
                                 "withheld",
                                 "link",
+                                "link_target",
                                 "follow_up",
                                 "follow_up_type",
                                 "created_at",
@@ -26368,7 +26398,36 @@
                                 "type": "string"
                               },
                               "link": {
-                                "type": "string"
+                                "type": ["string", "null"]
+                              },
+                              "link_target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
                               },
                               "metric": {
                                 "type": "string"
@@ -26409,6 +26468,7 @@
                               "change",
                               "withheld",
                               "link",
+                              "link_target",
                               "follow_up",
                               "follow_up_type",
                               "created_at",
@@ -26436,7 +26496,36 @@
                                 "type": "string"
                               },
                               "link": {
-                                "type": "string"
+                                "type": ["string", "null"]
+                              },
+                              "link_target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
                               },
                               "question_id": {
                                 "format": "uuid",
@@ -26465,6 +26554,7 @@
                               "resource_label",
                               "withheld",
                               "link",
+                              "link_target",
                               "created_at",
                               "read_at"
                             ],

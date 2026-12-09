@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./services/ui.js";
 import { createTeamAlerts } from "./services/team-alerts.js";
 import { createAlertEditors } from "./services/alert-editors.js";
 import {
@@ -573,6 +574,7 @@ const notifications = createNotifications(limiterPool, {
   datasets: catalog,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  ui: pages.shell.ui ?? DEFAULT_UI,
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,

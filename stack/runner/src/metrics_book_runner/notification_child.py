@@ -9,6 +9,8 @@ import psycopg
 
 from metrics_book.project import load_project
 from metrics_book.project.notification_operations import NOTIFICATION_SECRET_NAMES
+from metrics_book.project.pages import load_shell
+from metrics_book.project.ui import default_ui
 from metrics_book_runner.notify_lane import deliver_next
 
 
@@ -33,6 +35,9 @@ def main() -> None:
         email_from = project.stack.notifications.get("email_from", "")
         if not isinstance(email_from, str):
             raise ValueError("notification_email_from")
+        # Links follow what the project's web app serves, read from the same
+        # reviewed project root as stack.yml (docs/decisions/links.md).
+        ui = default_ui(load_shell(project.root).get("ui"))
         with psycopg.connect(
             credentials["SYNC_GRANT_DATABASE_URL"],
             autocommit=True,
@@ -45,6 +50,7 @@ def main() -> None:
                 credentials=credentials,
                 email_from=email_from,
                 public_base_url=request["public_base_url"],
+                ui=ui,
             )
     except Exception:
         sys.stderr.write("notification_delivery_failed\n")
