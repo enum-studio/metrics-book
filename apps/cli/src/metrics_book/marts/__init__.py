@@ -39,6 +39,11 @@ class MartLayout:
     row_groups: int
     bytes: int
     dates: tuple[DateOrder, ...]
+    # The mart's files in the lake, after the build's maintenance merged small
+    # ones, and the median of their sizes: what a view reads footers of
+    # (docs/specs/2026-12-09-ducklake-marts.md, D16).
+    files: int = 1
+    median_file_bytes: int = 0
 
     @property
     def sorted_by(self) -> str | None:
@@ -54,6 +59,8 @@ class MartLayout:
             "rows": self.rows,
             "row_groups": self.row_groups,
             "bytes": self.bytes,
+            "files": self.files,
+            "median_file_bytes": self.median_file_bytes,
             "sorted_by": self.sorted_by,
             "dates": [
                 {
