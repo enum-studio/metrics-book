@@ -154,9 +154,10 @@ def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None
     assert "opacity" not in look
     # The sign-in, consent and device pages load it: root tokens and font faces
     # only, so it can change no selector's rule and fetch nothing but brand fonts.
-    assert set(re.findall(r"^(\S[^{]*)\{", look, re.MULTILINE)) <= {
-        ":root ",
-        "@font-face ",
+    # Every rule's selector: whatever stands before a brace, wherever on its line.
+    assert {found.strip() for found in re.findall(r"([^{};]+)\{", look)} <= {
+        ":root",
+        "@font-face",
     }
     assert all(
         source.startswith("/brand/fonts/")

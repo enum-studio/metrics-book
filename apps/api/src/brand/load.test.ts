@@ -38,6 +38,16 @@ test.each([
   ).toThrow("font_files");
 });
 
+test("names at most 24 font files: 16 of the project's and 8 pinned", () => {
+  const names = Array.from(
+    { length: 25 },
+    (_, index) => `acme-${String(index)}-400.woff2`,
+  );
+  expect(() =>
+    loadBrand(bakedProject({}, brandJson({ font_files: names }))),
+  ).toThrow("at most 24");
+});
+
 test("loads only declared fonts, refuses links and accepts the checked 2 MiB font limit", () => {
   const name = "acme-400.woff2";
   const root = bakedProject({}, brandJson({ font_files: [name] }));

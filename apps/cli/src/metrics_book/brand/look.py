@@ -343,6 +343,7 @@ def _fonts(settings: Settings, files: Mapping[str, bytes]) -> list[Check]:
         for role in ("text", "display"):
             if role in fonts:
                 checks += _font_entry(f"brand.fonts.{role}", fonts[role], files)
+        checks += _face_count(fonts, files)
         if (numbers := fonts.get("numbers")) is not None:
             choices = ("text", "display", *FONTS)
             checks.append(
@@ -354,6 +355,39 @@ def _fonts(settings: Settings, files: Mapping[str, bytes]) -> list[Check]:
         if name.startswith(f"{FONTS_FOLDER}/"):
             checks += _font_file(name.split("/", 1)[1], files[name])
     return checks
+
+
+# What a custom block's frame reads at most (apps/web .../custom/look.ts).
+MAX_FACES = 16
+
+
+def _face_count(fonts: Mapping[str, object], files: Mapping[str, bytes]) -> list[Check]:
+    """A file two families both match is a face of each, so faces can pass what the
+    limit on files allows."""
+    faces = set()
+    for role in ("text", "display"):
+        entry = fonts.get(role)
+        if not isinstance(entry, dict) or not isinstance(entry.get("files"), str):
+            continue
+        pattern = str(entry["files"]).removeprefix("brand/")
+        faces |= {
+            (str(entry.get("family")), name)
+            for name in files
+            if fnmatch.fnmatchcase(name, pattern)
+            and FILE_NAME.fullmatch(PurePosixPath(name).name)
+        }
+    if len(faces) <= MAX_FACES:
+        return []
+    return [
+        verdict(
+            codes.BRAND_FONT_TOO_MANY,
+            "brand.fonts",
+            f"{len(faces)} faces",
+            f"at most {MAX_FACES} faces, a font file counted once for each family",
+            False,
+            "name fewer weight files, or give each family its own files",
+        )
+    ]
 
 
 def _font_entry(field: str, entry: object, files: Mapping[str, bytes]) -> list[Check]:

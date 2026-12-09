@@ -21,12 +21,12 @@ from metrics_book.brand.assets import (
 )
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.edit import Brand, drawn, load
+from metrics_book.brand.fonts import vendored
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import SIGN_IN_TEXT, modes_of, with_defaults
-from metrics_book.brand.look_css import font_files
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
 from metrics_book.brand.media import SERVED, kind_of, media_names
-from metrics_book.brand.tokens import frame
+from metrics_book.brand.tokens import app_pins, font_files, frame
 from metrics_book.palettes import rules
 from metrics_book.palettes.render import stylesheet
 
@@ -66,7 +66,16 @@ def stage_brand(root: Path) -> Path:
     # the drawn dark roles.
     shown = effective(brand.files, colours)
     look = with_defaults(brand.settings)
-    fonts = font_files(brand.settings, brand.files)
+    # The project's own font files, and the vendored files of the pinned faces the
+    # look draws, which no project file of the same name can stand in for.
+    fonts = {
+        **font_files(brand.settings, brand.files),
+        **{
+            f"fonts/{shipped.name}": shipped.read()
+            for pin in app_pins(brand.settings)
+            for shipped in vendored(pin)
+        },
+    }
     # The sign-in photo and video, checked above, under the one name the api
     # serves for their kind, whatever the project named them.
     media = {
@@ -116,7 +125,7 @@ def stage_brand(root: Path) -> Path:
         "default_mode": default_mode,
         "font_files": [name.removeprefix("fonts/") for name in fonts],
         # The values and pinned faces the SPA writes into a custom block's frame.
-        "kit": frame(brand.settings, brand.colours),
+        "kit": frame(brand.settings, brand.colours, brand.files),
         "paths": paths,
         # paths.logo names the core's logo when the project has none; the api's
         # sign-in corner draws a logo only when it is the

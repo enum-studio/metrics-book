@@ -108,6 +108,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /goals",
   "GET /health",
   "GET /inbox",
+  "GET /kit-preview",
   "GET /page-preview",
   "GET /page-preview/assets/*",
   "GET /pages/*",

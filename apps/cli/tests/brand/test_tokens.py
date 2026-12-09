@@ -14,7 +14,7 @@ from metrics_book import help_topics
 from metrics_book.brand import LOOK
 from metrics_book.brand import tokens as kit
 from metrics_book.brand.__main__ import main as brand_main
-from metrics_book.brand.fonts import PINS
+from metrics_book.brand.fonts import PINS, Face
 from metrics_book.brand.fonts import block as font_block
 from metrics_book.brand.fonts import stamp as font_stamp
 from metrics_book.brand.look_css import stylesheet
@@ -178,27 +178,41 @@ def test_a_button_radius_and_a_serif_fallback_the_look_sets_reach_the_tokens() -
     assert resolved["font-display"] == '"Acme Serif", ui-serif, Georgia, serif'
 
 
-def test_every_card_shadow_the_look_offers_has_a_kit_and_a_preview_shadow() -> None:
-    from metrics_book.brand import look, preview
+def test_every_card_shadow_the_look_offers_has_a_kit_shadow() -> None:
+    from metrics_book.brand import look
 
     for mode in kit.MODES:
         assert tuple(kit.SHADOWS[mode]) == look.SHADOWS
-    assert tuple(preview.SHADOWS) == look.SHADOWS
     # The kit's tinted shadow holds no palette reference, so a report's look block
     # and a custom block's frame can carry it.
     assert "var(" not in kit.SHADOWS["light"]["tinted"]
 
 
-def test_a_report_draws_the_projects_own_font_files_in_the_font_pin() -> None:
+def test_a_report_draws_the_projects_own_font_files_from_brand_fonts() -> None:
     own = {"family": "Acme Sans", "files": "brand/fonts/acme-sans-*.woff2"}
     settings = {"font": "ibm-plex-sans", "fonts": {"text": own, "display": "text"}}
+    files = {
+        "fonts/acme-sans-regular.woff2": b"",
+        "fonts/acme-sans-700-italic.woff2": b"",
+        "fonts/other-400.woff2": b"",
+        "fonts/acme-sans-wide.woff2": b"",
+    }
 
-    assert kit.tokens(settings)["light"]["font-text"].startswith('"Acme Sans"')
-    in_report = kit.tokens(settings, report=True)["light"]
-    assert in_report["font-text"].startswith('"IBM Plex Sans Variable"')
-    assert in_report["font-display"].startswith('"IBM Plex Sans Variable"')
-    assert kit.own_faces(settings) == ["text", "display", "numbers", "labels"]
+    for role in ("text", "display", "numbers", "labels"):
+        assert kit.tokens(settings)["light"][f"font-{role}"].startswith('"Acme Sans"')
     assert kit.pinned_faces(settings) == ["ibm-plex-sans"]
+    faces = kit.own_fonts(settings, files)
+    assert [(face.src, face.weight, face.style) for face in faces] == [
+        ("/brand/fonts/acme-sans-700-italic.woff2", "700", "italic"),
+        ("/brand/fonts/acme-sans-regular.woff2", "400", "normal"),
+    ]
+    text = kit.family(kit.text_font(settings))
+    lines = "\n".join(font_block(kit.pinned_faces(settings), "", faces, text))
+    assert lines.count("@font-face {") == 2
+    assert '  font-family: "Acme Sans";' in lines
+    assert '  src: url("/brand/fonts/acme-sans-regular.woff2");' in lines
+    # --mb-font is the text role's face, here the project's own, not the `font` pin.
+    assert '--mb-font: "Acme Sans", system-ui, sans-serif;' in lines
 
 
 def test_the_font_block_loads_every_pinned_face_the_look_names() -> None:
@@ -265,7 +279,10 @@ def test_an_existing_look_only_gains_the_tooltip_and_glass_tokens() -> None:
     css = stylesheet(EXISTING_LOOK, {}, resolve("harbor"))
     block = kit.block("look", EXISTING_LOOK, ("light", "dark"))
 
-    now = f"{css}=====\n{block}\n".splitlines()
+    # The pinned faces' files follow the tokens (@font-face); only tokens compare.
+    tokens, _, faces = css.partition("@font-face {")
+    assert faces
+    now = f"{tokens}=====\n{block}\n".splitlines()
     diff = list(difflib.ndiff(BEFORE_K8.read_text().splitlines(), now))
     assert [line for line in diff if line.startswith("- ")] == []
     # The glass's tokens reach look.css alone (K10); the app draws them only under
@@ -297,7 +314,7 @@ def test_look_css_carries_the_kits_names_beside_the_apps() -> None:
     assert "  --mb-radius-control: 10px;" in css
     assert "  --mb-radius-card: 20px;" in css
     # One :root rule and font faces only: the sign-in page loads it.
-    assert css.count("{") == css.count(":root {") == 1
+    assert css.count("{") - css.count("@font-face {") == css.count(":root {") == 1
 
 
 def test_brand_show_returns_every_token_with_its_value_in_each_mode(
@@ -365,7 +382,7 @@ def test_an_old_single_face_font_block_is_a_warning_until_mb_fmt(
     assert capsys.readouterr().out == ""
 
 
-def test_own_font_files_warn_that_reports_draw_the_pin(
+def test_a_font_block_without_the_own_files_is_a_warning_until_mb_fmt(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     own = "fonts:\n    text: {family: Acme Sans, files: brand/fonts/acme-*.woff2}\n"
@@ -374,12 +391,45 @@ def test_own_font_files_warn_that_reports_draw_the_pin(
         {"fonts/acme-sans-regular.woff2": b"wOF2" + bytes(60)},
         stack=STACK + "brand:\n  " + own,
     )
+    report = root / "semantic/apps/flash.html"
+    report.parent.mkdir(parents=True)
+    report.write_text(font_stamp(FONT_REPORT, "inter") or "")
 
     assert brand_main([str(root / "stack.yml")]) == 0
+    assert capsys.readouterr().out == ""
+    assert stamp_fonts([str(report)]) == 0
     [warning] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert warning["code"] == "brand.font_report_fallback"
-    assert warning["value"] == "text, display, numbers, labels"
-    assert warning["severity"] == "warning"
+    assert (warning["code"], warning["severity"]) == (
+        "brand.font_block_faces",
+        "warning",
+    )
+    assert "the own files of Acme Sans" in warning["what"]
+    assert stamp_fonts(["--write", str(report)]) == 0
+    written = report.read_text()
+    assert 'url("/brand/fonts/acme-sans-regular.woff2")' in written
+    assert '--mb-font: "Acme Sans", system-ui, sans-serif;' in written
+    assert stamp_fonts([str(report)]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_any_changed_font_block_is_a_warning_never_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_project(tmp_path / "acme", stack=STACK)
+    report = root / "semantic/apps/flash.html"
+    report.parent.mkdir(parents=True)
+    current = font_stamp(FONT_REPORT, "inter") or ""
+    report.write_text(current.replace("system-ui, sans-serif", "serif"))
+
+    assert stamp_fonts([str(report)]) == 0
+    [warning] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (warning["code"], warning["severity"], warning["suggestion"]) == (
+        "brand.font_block_faces",
+        "warning",
+        "mb fmt",
+    )
+    assert stamp_fonts(["--write", str(report)]) == 0
+    assert report.read_text() == current
 
 
 PRETTY_REPORT = """\
@@ -421,6 +471,14 @@ def test_mb_fmt_writes_the_look_block_as_prettier_would(
             written.append(str(report))
     # The value that needs wrapping is wrapped.
     assert "--mb-shadow-pane:\n" in look
+    # A font block with the project's own files, laid out as prettier lays it out.
+    own = Face('"Acme Sans"', "/brand/fonts/acme-sans-regular.woff2", "400", "normal")
+    fonts = tmp_path / "fonts.html"
+    head = PRETTY_REPORT.replace(
+        "  <head>\n", "  <head>\n    <!-- font -->\n    <!-- font end -->\n"
+    )
+    fonts.write_text(font_stamp(head, ["inter", "public-sans"], [own, own]) or "")
+    written.append(str(fonts))
 
     checked = subprocess.run(
         [str(repo_root / "node_modules/.bin/prettier"), "--check", *written],

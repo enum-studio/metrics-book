@@ -22,7 +22,7 @@ from metrics_book.brand.assets import effective
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.document import from_document
 from metrics_book.brand.look import with_defaults
-from metrics_book.brand.preview import write_preview
+from metrics_book.brand.preview import swatches, write_preview
 from metrics_book.brand.reset import RESET_PARTS
 from metrics_book.brand.reset import reset as reset_change
 from metrics_book.brand.theme import set_theme
@@ -426,8 +426,19 @@ def preview(
     ] = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Write a page of every icon, the logo and mark, a report header and the
-    sign-in page, and open it. With --png, write screenshots an agent can read.
+    """Write a page of every icon at its sizes, the logo and mark in each mode,
+    the social image and a swatch sheet of every colour role in its group, and
+    open it. A ratio carries a pass or fail mark only where a palette rule
+    holds it: text at 4.5:1 on the grounds it sits on, the comparison marks at
+    3:1 on surface, and input at 3:1 on surface, a warning marked warn. Every
+    other pair, such as a category, a sequential step or the accent, is its
+    ratio alone. With --png, write screenshots an agent can read. --json lists
+    each role's group, colour and measured pairs under `swatches`; a pair a rule
+    holds adds `minimum` and `passed`, and `warning` when the rule only warns.
+
+    Components, such as buttons, tables and the sign-in page, are not drawn
+    here: run mb kit preview --specimen --json on the dev stack to see them in
+    this look.
 
     Example: mb brand preview --png .metrics_book/state/brand --json
     """
@@ -442,7 +453,7 @@ def preview(
     )
     emit(
         "brand preview",
-        Result(changed=paths),
+        Result(changed=paths, details={"swatches": swatches(brand.colours)}),
         json_output=json_output,
         text="\n".join(f"wrote {path}" for path in paths),
     )
