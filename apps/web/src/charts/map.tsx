@@ -1,13 +1,18 @@
+import { color } from "echarts/core";
 import { useEffect, useRef } from "react";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
   clusterPoints,
+  HEAT,
+  heatCells,
+  heatWeight,
   numeric,
   radiusOf,
   rampStep,
   zoomLimit,
   type Bounds,
   type Cluster,
+  type HeatCell,
   type MapPoint,
 } from "./map-layout";
 import { useChartTheme, type ChartTheme } from "./theme";
@@ -103,6 +108,39 @@ const clusterText = (
   ].join("\n");
 };
 
+/** A heat cell with its middle's place on the map, in degrees. */
+export type PlacedHeatCell = HeatCell & { at: readonly [number, number] };
+
+/**
+ * What a view lays out on screen as the map is zoomed now: the clusters, or
+ * the heatmap's cells.
+ */
+export type ScreenLayout = {
+  clusters: readonly Cluster[];
+  heat: readonly PlacedHeatCell[];
+};
+
+/** Nothing laid out yet, before the map knows its size. */
+export const NO_LAYOUT: ScreenLayout = { clusters: [], heat: [] };
+
+/**
+ * A heat cell's fill: its colour, even across the middle so a row of cells
+ * draws no dots, fading to none at its edge so neighbouring cells blend. A
+ * gradient is drawn as SVG, not as an image, so the app's content policy
+ * lets it show.
+ */
+const glow = (colour: string) => ({
+  type: "radial" as const,
+  x: 0.5,
+  y: 0.5,
+  r: 0.5,
+  colorStops: [
+    { offset: 0, color: colour },
+    { offset: 0.4, color: colour },
+    { offset: 1, color: color.modifyAlpha(colour, 0) },
+  ],
+});
+
 /** How the geo component opens: where the reader left it, and how far it may zoom. */
 export type MapPlace = {
   roam: MapRoam | null;
@@ -140,7 +178,7 @@ export function mapOption(
   >,
   theme: ChartTheme,
   ramp: readonly string[],
-  clusters: readonly Cluster[],
+  layout: ScreenLayout,
   place: MapPlace = { roam: null, limit: null },
 ): GeoOption {
   const { points, view, colour, scale, fit, categories, metric, format } =
@@ -210,35 +248,38 @@ export function mapOption(
     },
   };
   if (view === "heatmap") {
-    const weights = points.map((point) =>
-      numeric(point.value) ? point.value : 1,
-    );
     return {
       geo,
       tooltip,
-      // One scale for both halves of a split map, as their points share one.
-      visualMap: {
-        show: false,
-        min: 0,
-        max: scale !== null && scale.max > 0 ? scale.max : 1,
-        inRange: { color: [...ramp] },
-        seriesIndex: 0,
-      },
       series: [
         {
-          type: "heatmap",
+          // The density as soft circles on a grid laid out on screen, again
+          // on each zoom and pan. Their heat is on the scale both halves of a
+          // split map share. ECharts' own heatmap draws on a canvas, which
+          // the SVG renderer embeds as a data: image the content policy
+          // refuses.
+          type: "scatter",
           coordinateSystem: "geo",
-          pointSize: 12,
-          blurSize: 18,
-          data: points.map((point, index) => [
-            point.longitude,
-            point.latitude,
-            weights[index] ?? 1,
-          ]),
+          silent: true,
+          tooltip: { show: false },
+          symbolSize: 2.5 * HEAT.cell,
+          data: layout.heat.map((cell) => {
+            const step = rampStep(cell.heat, { min: 0, max: 1 }, ramp.length);
+            const fill =
+              step === null ? roles.current : (ramp[step] ?? roles.current);
+            return {
+              value: [...cell.at],
+              itemStyle: {
+                color: glow(fill),
+                // The basemap shows through even the hottest cell.
+                opacity: 0.3 + 0.5 * cell.heat,
+              },
+            };
+          }),
         },
         {
-          // The heatmap is one picture with nothing to hover, so each place
-          // has an unseen circle that carries its tooltip and its link.
+          // The density has nothing to hover, so each place has an unseen
+          // circle that carries its tooltip and its link.
           type: "scatter",
           coordinateSystem: "geo",
           ...tipped,
@@ -263,7 +304,7 @@ export function mapOption(
           type: "scatter",
           coordinateSystem: "geo",
           ...tipped,
-          data: clusters.map((cluster) => ({
+          data: layout.clusters.map((cluster) => ({
             value: [cluster.longitude, cluster.latitude, cluster.points.length],
             cluster,
             ...(cluster.points.length === 1 && cluster.points[0] !== undefined
@@ -408,16 +449,21 @@ export default function MapChart(props: MapChartProps) {
       const east = toPixel(1, 0);
       return west === null || east === null ? 0 : Math.abs(east[0] - west[0]);
     };
-    const option = (clusters: readonly Cluster[], place?: MapPlace) =>
+    const option = (layout: ScreenLayout, place?: MapPlace) =>
       mapOption(
         { points, view, colour, scale, fit, categories, metric, format },
         theme,
         ramp,
-        clusters,
+        layout,
         place,
       );
     const toPlace = (x: number, y: number) =>
       pair(chart?.convertFromPixel({ geoIndex: 0 }, [x, y]));
+    /** The heat cells on screen, each with its middle's place on the map. */
+    const placedHeat = (area: { width: number; height: number }) =>
+      heatCells(points, pixel, (point) => heatWeight(point.value, scale), area)
+        .map((cell) => ({ ...cell, at: toPlace(cell.x, cell.y) }))
+        .filter((cell): cell is PlacedHeatCell => cell.at !== null);
     const bounds = (): Bounds | null => {
       if (chart === null) return null;
       const topLeft = toPlace(0, 0);
@@ -438,11 +484,16 @@ export default function MapChart(props: MapChartProps) {
     // Only the series change: the geo component carries the fit and the
     // reader's zoom, and setting it again would snap them back.
     const regroup = () => {
-      if (chart === null || view !== "clusters") return;
+      if (chart === null || view === "points") return;
       const area = { width: chart.getWidth(), height: chart.getHeight() };
-      chart.setOption({
-        series: option(clusterPoints(points, pixel, CLUSTER_CELL, area)).series,
-      });
+      const layout =
+        view === "clusters"
+          ? {
+              ...NO_LAYOUT,
+              clusters: clusterPoints(points, pixel, CLUSTER_CELL, area),
+            }
+          : { ...NO_LAYOUT, heat: placedHeat(area) };
+      chart.setOption({ series: option(layout).series });
     };
     const limit = () => {
       if (chart === null) return;
@@ -457,10 +508,10 @@ export default function MapChart(props: MapChartProps) {
       const drawn = echarts.init(element, theme.echarts, { renderer: "svg" });
       chart = drawn;
       const place = { roam: opening.current, limit: null };
-      drawn.setOption(option([], place), { notMerge: true });
+      drawn.setOption(option(NO_LAYOUT, place), { notMerge: true });
       perDegree = degreeWidth() / (place.roam?.zoom ?? 1);
       limit();
-      // Clusters gather in screen space, so they need the map laid out first.
+      // Clusters and heat gather in screen space, so they need the map laid out first.
       moved();
       drawn.on("georoam", () => {
         const now = here();

@@ -320,3 +320,60 @@ it("draws once its box has a size, and survives the box losing it", () => {
   expect(chart.getWidth()).toBe(500);
   expect(geoOf(chart)?.zoom).toBeCloseTo(zoomed, 5);
 });
+
+it("lays the heatmap out again on each zoom, its places' tooltips kept", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="heatmap" />);
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  const layers = () =>
+    chart.getOption().series as {
+      silent?: boolean;
+      data: { value: number[] }[];
+    }[];
+  const [density, places] = layers();
+  // The density is laid out on screen as soon as the map has a size.
+  expect(density?.silent).toBe(true);
+  expect(density?.data.length).toBeGreaterThan(0);
+  expect(places?.data).toHaveLength(points.length);
+  const before = JSON.stringify(density?.data);
+  // Zoomed in about the point in the middle, so every point stays in view.
+  const [middleX, middleY] = chart.convertToPixel({ geoIndex: 0 }, [15, 15]);
+  act(() => {
+    chart.dispatchAction({
+      type: "geoRoam",
+      componentType: "geo",
+      geoIndex: 0,
+      zoom: 1.5,
+      originX: middleX,
+      originY: middleY,
+    });
+  });
+  const [zoomed, placesAfter] = layers();
+  // The grid is laid out again in px, so zoomed in 1.5 times a cell spans
+  // two thirds of the degrees it did.
+  expect(JSON.stringify(zoomed?.data)).not.toBe(before);
+  const cellDegrees = (data: { value: number[] }[] | undefined) => {
+    const longitudes = [
+      ...new Set(data?.map((datum) => (datum.value[0] ?? 0).toFixed(6))),
+    ]
+      .map(Number)
+      .sort((left, right) => left - right);
+    return Math.min(
+      ...longitudes.slice(1).map((longitude, index) => {
+        const previous = longitudes[index] ?? longitude;
+        return longitude - previous;
+      }),
+    );
+  };
+  expect(cellDegrees(zoomed?.data)).toBeCloseTo(
+    cellDegrees(density?.data) / 1.5,
+    4,
+  );
+  expect(placesAfter?.data).toHaveLength(points.length);
+});

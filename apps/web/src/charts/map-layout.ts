@@ -222,6 +222,115 @@ export function clusterPoints(
   }));
 }
 
+/** One cell of the heatmap's grid on screen, and how much weight heaps up there. */
+export type HeatCell = {
+  /** The cell's middle on screen, in px, as the map is zoomed now. */
+  x: number;
+  y: number;
+  /** How hot the cell is, from 0 towards 1, by the weight within reach of its middle. */
+  heat: number;
+};
+
+/**
+ * The heatmap's grid: cells of `cell` px, each point reaching `reach` px.
+ * `crowd` is the weight that heats a cell to 63% (1 - 1/e): the largest
+ * place alone heats its cell to 39%, five of them on one spot to 92%, so a
+ * crowd still reads hotter than a few places, where a sum capped at 1 would
+ * show both alike.
+ */
+export const HEAT = { cell: 16, reach: 32, crowd: 2 } as const;
+
+/** Below this heat a cell is not drawn: it would be all but transparent. */
+const COLDEST = 0.01;
+
+/**
+ * A point's weight on the heatmap: its value over the scale's largest, so a
+ * split map's two halves heat up alike. A point without a number weighs as
+ * one, as a text metric's points do.
+ */
+export function heatWeight(
+  value: MapPoint["value"],
+  scale: { min: number; max: number } | null,
+): number {
+  const largest = scale !== null && scale.max > 0 ? scale.max : 1;
+  const weight = numeric(value) ? Math.max(0, value) : 1;
+  return Math.min(1, weight / largest);
+}
+
+/**
+ * The heatmap as a grid of `HEAT.cell` px cells on screen. Each point spreads
+ * its weight over the cells within `HEAT.reach` px, most at its middle and
+ * none at the edge (a quartic kernel). A cell's heat is 1 - e^(-sum / crowd),
+ * so it rises with every place and nears 1 without a cap. With `area`, only
+ * the cells on screen are kept. Cells come coolest first, so the hottest are
+ * drawn on top.
+ */
+export function heatCells(
+  points: readonly MapPoint[],
+  pixel: (point: MapPoint) => readonly [number, number] | null,
+  weight: (point: MapPoint) => number,
+  area: { width: number; height: number } | null = null,
+): HeatCell[] {
+  const { cell, reach } = HEAT;
+  const heat = new Map<number, number>();
+  // A cell's key packs its column and row into one number, which keeps a
+  // view of thousands of points quick to grid.
+  const columns = 1 << 16;
+  const offset = columns / 2;
+  for (const point of points) {
+    const at = pixel(point);
+    if (at === null || !Number.isFinite(at[0]) || !Number.isFinite(at[1]))
+      continue;
+    const [x, y] = at;
+    if (
+      area !== null &&
+      (x < -reach ||
+        y < -reach ||
+        x > area.width + reach ||
+        y > area.height + reach)
+    )
+      continue;
+    const mass = weight(point);
+    if (mass <= 0) continue;
+    for (
+      let column = Math.floor((x - reach) / cell);
+      column <= Math.floor((x + reach) / cell);
+      column++
+    ) {
+      for (
+        let row = Math.floor((y - reach) / cell);
+        row <= Math.floor((y + reach) / cell);
+        row++
+      ) {
+        const near =
+          Math.hypot((column + 0.5) * cell - x, (row + 0.5) * cell - y) / reach;
+        if (near >= 1) continue;
+        const key = (column + offset) * columns + row + offset;
+        heat.set(key, (heat.get(key) ?? 0) + mass * (1 - near * near) ** 2);
+      }
+    }
+  }
+  const cells: HeatCell[] = [];
+  for (const [key, sum] of heat) {
+    const hot = 1 - Math.exp(-sum / HEAT.crowd);
+    if (hot < COLDEST) continue;
+    const column = Math.floor(key / columns) - offset;
+    const row = (key % columns) - offset;
+    const x = (column + 0.5) * cell;
+    const y = (row + 0.5) * cell;
+    if (
+      area !== null &&
+      (x < -cell ||
+        y < -cell ||
+        x > area.width + cell ||
+        y > area.height + cell)
+    )
+      continue;
+    cells.push({ x, y, heat: hot });
+  }
+  return cells.sort((left, right) => left.heat - right.heat);
+}
+
 /**
  * The basemap's grid step in degrees of longitude: world-atlas quantizes
  * Natural Earth's 1:50m countries to 100,000 steps around the globe, so no

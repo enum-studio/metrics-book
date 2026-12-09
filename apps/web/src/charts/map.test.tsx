@@ -1,12 +1,20 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { HeatmapSeriesOption, ScatterSeriesOption } from "echarts/charts";
+import type { ScatterSeriesOption } from "echarts/charts";
 import type { GeoOption } from "./geo";
-import MapChart, { basemapColours, categoryColours, mapOption } from "./map";
+import MapChart, {
+  basemapColours,
+  categoryColours,
+  mapOption,
+  NO_LAYOUT,
+} from "./map";
 import {
   clusterPoints,
   fitBounds,
+  HEAT,
+  heatCells,
+  heatWeight,
   MOST_PX_PER_DEGREE,
   pointsInView,
   radiusOf,
@@ -15,6 +23,7 @@ import {
   topPoints,
   valueRange,
   zoomLimit,
+  type HeatCell,
   type MapPoint,
 } from "./map-layout";
 import type { ChartTheme } from "./theme";
@@ -95,21 +104,11 @@ type Datum = {
   itemStyle: { color: string };
   point?: MapPoint;
 };
-/** The option's series of one type, narrowed by that type. */
-const ofType = <Type extends "heatmap" | "scatter">(
-  option: GeoOption,
-  type: Type,
-) =>
+/** The option's scatter series, the only type the map draws with. */
+const scatters = (option: GeoOption) =>
   [option.series ?? []]
     .flat()
-    .filter(
-      (
-        each,
-      ): each is Extract<
-        HeatmapSeriesOption | ScatterSeriesOption,
-        { type?: Type }
-      > => each.type === type,
-    );
+    .filter((each): each is ScatterSeriesOption => each.type === "scatter");
 const series = (option: GeoOption) =>
   (Array.isArray(option.series) ? option.series : [option.series]) as {
     type: string;
@@ -254,7 +253,7 @@ describe("the map's option", () => {
       { ...base, points: [point("a", 10, 50, 400), point("b", 12, 56, 100)] },
       theme,
       RAMP,
-      [],
+      NO_LAYOUT,
     );
     expect(option.geo).toMatchObject({
       map: "world",
@@ -301,7 +300,7 @@ describe("the map's option", () => {
       },
       theme,
       RAMP,
-      [],
+      NO_LAYOUT,
     );
     expect(
       series(option).map((each) => [
@@ -330,7 +329,7 @@ describe("the map's option", () => {
       },
       theme,
       RAMP,
-      [],
+      NO_LAYOUT,
     );
     expect(
       series(half).map((each) => [each.name, each.data[0]?.itemStyle.color]),
@@ -346,7 +345,7 @@ describe("the map's option", () => {
       },
       theme,
       RAMP,
-      [],
+      NO_LAYOUT,
     );
     const tooltip = option.tooltip as {
       renderMode: string;
@@ -361,7 +360,86 @@ describe("the map's option", () => {
     );
   });
 
-  it("weights a heatmap by the metric, and a text metric by one per point", () => {
+  it("weights a heatmap by the metric on the shared scale, and a text metric by one per point", () => {
+    const scale = { min: 0, max: 400 };
+    expect(heatWeight(400, scale)).toBe(1);
+    expect(heatWeight(100, scale)).toBe(0.25);
+    expect(heatWeight(800, scale)).toBe(1);
+    expect(heatWeight(-5, scale)).toBe(0);
+    expect(heatWeight("closed", null)).toBe(1);
+  });
+
+  it("heats the cells near a point most at its middle, and adds up points that crowd together", () => {
+    const at = (each: MapPoint) => [each.longitude, each.latitude] as const;
+    const hottest = (cells: HeatCell[]) => cells[cells.length - 1];
+    // A point in the middle of a grid cell, four cells from the corner.
+    const middle = 4.5 * HEAT.cell;
+    const placed = point("a", middle, middle, 1);
+    const one = heatCells([placed], at, () => 0.25);
+    expect(one.length).toBeGreaterThan(1);
+    // Every cell within reach of the point, none beyond it.
+    for (const cell of one)
+      expect(Math.hypot(cell.x - middle, cell.y - middle)).toBeLessThan(
+        HEAT.reach,
+      );
+    // Coolest first, so the hottest is drawn on top, and that is the middle.
+    expect(one.map((cell) => cell.heat)).toEqual(
+      [...one.map((cell) => cell.heat)].sort((left, right) => left - right),
+    );
+    const heatOf = (weight: number) => 1 - Math.exp(-weight / HEAT.crowd);
+    expect(hottest(one)).toEqual({ x: middle, y: middle, heat: heatOf(0.25) });
+    // Four such points on one spot weigh four times as much, and each place
+    // more heats it further without a cap: a crowd reads hotter than a few.
+    const crowd = (count: number) =>
+      hottest(
+        heatCells(
+          Array.from({ length: count }, (_, index) =>
+            point(String(index), middle, middle, 1),
+          ),
+          at,
+          () => 0.25,
+        ),
+      )?.heat ?? 0;
+    expect(crowd(4)).toBeCloseTo(heatOf(1), 9);
+    expect(crowd(8)).toBeGreaterThan(crowd(4));
+    expect(crowd(40)).toBeGreaterThan(crowd(20));
+    expect(crowd(40)).toBeLessThan(1);
+    // Only the cells on screen and one cell around it are kept.
+    const area = { width: 3 * HEAT.cell, height: 3 * HEAT.cell };
+    const clipped = heatCells([placed], at, () => 1, area);
+    expect(clipped.length).toBeGreaterThan(0);
+    expect(clipped.length).toBeLessThan(one.length);
+    for (const cell of clipped)
+      expect(cell.x).toBeLessThanOrEqual(area.width + HEAT.cell);
+  });
+
+  it("draws at most one heat cell per grid cell on screen, however many points", () => {
+    // 5,000 places scattered over a 1,280 by 400 px map.
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const many = Array.from({ length: 5000 }, (_, index) =>
+      point(String(index), random() * 1280, random() * 400, 1),
+    );
+    const area = { width: 1280, height: 400 };
+    const cells = heatCells(
+      many,
+      (each) => [each.longitude, each.latitude],
+      () => 0.1,
+      area,
+    );
+    const onScreen =
+      Math.ceil(area.width / HEAT.cell + 2) *
+      Math.ceil(area.height / HEAT.cell + 2);
+    expect(cells.length).toBeLessThanOrEqual(onScreen);
+    expect(
+      new Set(cells.map((cell) => `${String(cell.x)}:${String(cell.y)}`)).size,
+    ).toBe(cells.length);
+  });
+
+  it("draws the heat cells as soft circles on the ramp, hottest on top, and keeps an unseen circle on each place for its tooltip", () => {
     const option = mapOption(
       {
         ...base,
@@ -369,22 +447,50 @@ describe("the map's option", () => {
         points: [point("a", 10, 50, 40), point("b", 12, 56, "closed")],
       },
       theme,
-      RAMP,
-      [],
+      ["#ddeeff", "#8899aa", "#112233"],
+      {
+        ...NO_LAYOUT,
+        heat: [
+          { x: 0, y: 0, heat: 0.1, at: [10, 50] },
+          { x: 12, y: 0, heat: 1, at: [11, 50] },
+        ],
+      },
     );
-    const [heatmap] = ofType(option, "heatmap");
-    expect(heatmap?.type).toBe("heatmap");
-    expect(heatmap?.coordinateSystem).toBe("geo");
-    expect(heatmap?.data).toEqual([
-      [10, 50, 40],
-      [12, 56, 1],
+    // Nothing ECharts would draw on a canvas: no heatmap, no visual map.
+    expect(option).not.toHaveProperty("visualMap");
+    const [density, places] = series(option) as unknown as [
+      {
+        type: string;
+        silent: boolean;
+        data: {
+          value: number[];
+          itemStyle: {
+            opacity: number;
+            color: { type: string; colorStops: { color: string }[] };
+          };
+        }[];
+      },
+      { type: string; data: Datum[] },
+    ];
+    expect(density.type).toBe("scatter");
+    expect(density.silent).toBe(true);
+    expect(density.data.map((datum) => datum.value)).toEqual([
+      [10, 50],
+      [11, 50],
     ]);
-    // Both halves of a split map colour by the scale they share.
-    expect(option.visualMap).toMatchObject({ min: 0, max: 400 });
+    const [cool, hot] = density.data;
+    expect(cool?.itemStyle.color.type).toBe("radial");
+    // The coolest cell takes the ramp's first step, the hottest its last.
+    expect(cool?.itemStyle.color.colorStops[0]?.color).toBe("#ddeeff");
+    expect(hot?.itemStyle.color.colorStops[0]?.color).toBe("#112233");
+    // Fading to none at its edge, so neighbouring cells blend.
+    expect(hot?.itemStyle.color.colorStops[2]?.color).toBe("rgba(17,34,51,0)");
+    expect(hot?.itemStyle.opacity).toBeGreaterThan(
+      cool?.itemStyle.opacity ?? 1,
+    );
     // An unseen circle on each place carries its tooltip.
-    const [, places] = series(option);
-    expect(places?.type).toBe("scatter");
-    expect(places?.data.map((datum) => datum.point?.key)).toEqual(["a", "b"]);
+    expect(places.type).toBe("scatter");
+    expect(places.data.map((datum) => datum.point?.key)).toEqual(["a", "b"]);
   });
 
   it("turns each series' tooltip on, while the countries stay silent", () => {
@@ -399,10 +505,16 @@ describe("the map's option", () => {
         { ...base, ...shape, categories: ["Outlet"], points },
         theme,
         RAMP,
-        [{ longitude: 10, latitude: 50, points, x: 0, y: 0, radius: 6 }],
+        {
+          ...NO_LAYOUT,
+          clusters: [
+            { longitude: 10, latitude: 50, points, x: 0, y: 0, radius: 6 },
+          ],
+        },
       );
       expect(option.geo).toMatchObject({ tooltip: { show: false } });
-      const tipped = ofType(option, "scatter");
+      // The heatmap's density is silent: its places' circles carry the tips.
+      const tipped = scatters(option).filter((each) => each.silent !== true);
       expect(tipped.length).toBeGreaterThan(0);
       for (const each of tipped) expect(each.tooltip).toEqual({ show: true });
     }
@@ -413,7 +525,7 @@ describe("the map's option", () => {
       { ...base, points: [point("a", 10, 50, 1)] },
       theme,
       RAMP,
-      [],
+      NO_LAYOUT,
       { roam: { center: [12, 55], zoom: 6 }, limit: { min: 0.1, max: 40 } },
     );
     expect(option.geo).toMatchObject({
@@ -429,7 +541,12 @@ describe("the map's option", () => {
       { ...base, view: "clusters", points },
       theme,
       RAMP,
-      [{ longitude: 1, latitude: 1, points, x: 10, y: 10, radius: 15 }],
+      {
+        ...NO_LAYOUT,
+        clusters: [
+          { longitude: 1, latitude: 1, points, x: 10, y: 10, radius: 15 },
+        ],
+      },
     );
     const [scatter] = series(option);
     expect(scatter?.data[0]?.value).toEqual([1, 1, 2]);

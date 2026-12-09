@@ -1,11 +1,10 @@
-import { HeatmapChart, ScatterChart } from "echarts/charts";
-import type { HeatmapSeriesOption, ScatterSeriesOption } from "echarts/charts";
-import { GeoComponent, VisualMapComponent } from "echarts/components";
+import { ScatterChart } from "echarts/charts";
+import type { ScatterSeriesOption } from "echarts/charts";
+import { GeoComponent } from "echarts/components";
 import type {
   GeoComponentOption,
   LegendComponentOption,
   TooltipComponentOption,
-  VisualMapComponentOption,
 } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 import { feature } from "topojson-client";
@@ -17,11 +16,13 @@ import { echarts } from "./echarts";
 
 /**
  * The map block's part of ECharts: a geo component over one registered
- * basemap, points, a heatmap and the visual map the heatmap colours by. Only
- * a map block loads this module, through `import()`, so neither the basemap
- * nor these chart types weigh on any other screen.
+ * basemap, and points, which also draw the clusters and the heatmap. ECharts'
+ * own heatmap is left out: it draws on a canvas, and the SVG renderer embeds
+ * that as a data: image the app's content policy refuses. Only a map block
+ * loads this module, through `import()`, so neither the basemap nor these
+ * chart types weigh on any other screen.
  */
-echarts.use([GeoComponent, VisualMapComponent, ScatterChart, HeatmapChart]);
+echarts.use([GeoComponent, ScatterChart]);
 
 /** The registered basemap's name, which a geo component names in `map`. */
 export const BASEMAP = "world";
@@ -153,9 +154,7 @@ if (echarts.getMap(BASEMAP) == null) {
 /** An option built only from what the map registers, with the shared tooltip and legend. */
 export type GeoOption = ComposeOption<
   | GeoComponentOption
-  | VisualMapComponentOption
   | ScatterSeriesOption
-  | HeatmapSeriesOption
   | TooltipComponentOption
   | LegendComponentOption
 >;
