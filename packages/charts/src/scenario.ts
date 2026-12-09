@@ -509,6 +509,19 @@ export const SCENARIO_STEPS = {
   max: 20_000_000,
 } as const;
 
+/**
+ * The formula steps all of a page's scenario blocks may take together, set
+ * by `max_scenario_steps` in the page file (D8). Each block's own `max_steps`
+ * keeps one block short; this keeps twenty of them from blocking the one
+ * thread that exports the page. The default is three blocks at the block
+ * default, about 0.3 s of one core; the most is one block at its most.
+ */
+export const SCENARIO_PAGE_STEPS = {
+  default: 15_000_000,
+  min: 1,
+  max: 20_000_000,
+} as const;
+
 /** A formula's nodes: the steps a row formula takes on each series row. */
 export const formulaNodes = (node: Node): number => {
   if ("neg" in node) return 1 + formulaNodes(node.neg);
@@ -621,6 +634,31 @@ function tooManySteps(
         fits >= SCENARIO_ROWS.min
           ? `Set series.max_rows to ${String(fits)}, or take fewer scenarios or shorter row formulas.`
           : "Take fewer scenarios or shorter row formulas.",
+    },
+  );
+}
+
+/**
+ * The refusal of a page whose scenario blocks may take more steps together
+ * than `max_scenario_steps` allows, or null when they fit (D8). `total` is
+ * the sum of each block's declared steps.
+ */
+export function tooManyPageSteps(total: number, ceiling: number) {
+  if (total <= ceiling) return null;
+  return new ScenarioError(
+    "max_scenario_steps",
+    new FormulaError(
+      "too_many_steps",
+      `The page's scenario blocks may take ${count(total)} formula steps together, more than max_scenario_steps ${count(ceiling)}.`,
+      0,
+    ),
+    {
+      value: total,
+      rule: `A page's scenario blocks take at most max_scenario_steps formula steps together (default ${count(SCENARIO_PAGE_STEPS.default)}, at most ${count(SCENARIO_PAGE_STEPS.max)}): the sum of every block's series.max_rows × scenarios × steps a row.`,
+      suggestion:
+        total <= SCENARIO_PAGE_STEPS.max
+          ? `Set max_scenario_steps to ${count(total)} on the page.`
+          : `Lower series.max_rows or max_steps on the page's scenario blocks so they total at most ${count(SCENARIO_PAGE_STEPS.max)}.`,
     },
   );
 }

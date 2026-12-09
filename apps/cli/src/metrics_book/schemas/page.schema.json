@@ -47,6 +47,13 @@
       "type": "boolean",
       "default": true
     },
+    "max_scenario_steps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20000000,
+      "default": 15000000,
+      "description": "The most formula steps all of the page's scenario blocks may take together: the sum of each block's series.max_rows x scenarios x steps a row. mb check refuses a page over it with pages.scenario_page_steps; the export refuses the blocks past it."
+    },
     "tab": {
       "description": "This page's tab label in its family of sub pages. A sub page defaults to its page title; a parent defaults to Overview.",
       "type": "string",

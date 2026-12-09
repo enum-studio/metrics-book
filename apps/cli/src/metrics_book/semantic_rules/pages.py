@@ -30,7 +30,13 @@ from metrics_book.project.pages import (
     parent_page,
 )
 from metrics_book.project.ui import ui_problems
-from metrics_book.scenario_formula import DatasetParts, scenario_problems
+from metrics_book.scenario_formula import (
+    SCENARIO_PAGE_STEPS_DEFAULT,
+    DatasetParts,
+    declared_steps,
+    page_steps_problem,
+    scenario_problems,
+)
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.rules import (
@@ -204,6 +210,27 @@ def check_pages(
                 problem.rule,
                 problem.suggestion,
             )
+
+    def check_page_steps(document: Document) -> None:
+        """D8: the page's scenario blocks take at most max_scenario_steps
+        together. The block that first passes it carries the refusal."""
+        ceiling = int(
+            document.value.get("max_scenario_steps", SCENARIO_PAGE_STEPS_DEFAULT)
+        )
+        total = 0
+        first: tuple[str | int, ...] | None = None
+        for i, section in enumerate(document.value["sections"]):
+            for j, entry in enumerate(section["blocks"]):
+                name, inputs = next(iter(entry.items()))
+                steps = declared_steps(inputs) if name == "scenario" else None
+                if steps is None:
+                    continue
+                total += steps
+                if first is None and total > ceiling:
+                    first = ("sections", i, "blocks", j, name)
+        over = page_steps_problem(total, ceiling)
+        if over is not None and first is not None:
+            refuse_at(document, first, codes.PAGES_SCENARIO_PAGE_STEPS, total, *over)
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
@@ -512,6 +539,7 @@ def check_pages(
                 suggestion,
             )
         check_subpages(document)
+        check_page_steps(document)
         for i, name in enumerate(document.value.get("filters", [])):
             reference(
                 document, ("filters", i), name, filters, codes.PAGES_UNKNOWN_FILTER

@@ -1220,33 +1220,53 @@ it("caps an anonymous reader's scenario series at a table's anonymous rows", asy
   expect(output).toContain("Worked out over 3 rows.");
 });
 
-it("refuses a scenario that may take more steps than it allows, before any query", async () => {
+it("gives a scenario that may take more steps than it allows its own refusal line, before any query, and writes the rest", async () => {
   const { markdown, reads } = reader();
-  await expect(
-    markdown(principal, {
-      ...page,
-      sections: [
-        {
-          blocks: [
-            {
-              scenario: {
-                ...scenario,
-                series: { ...series, max_rows: 20_000 },
-                max_steps: 1_000,
-              },
+  const output = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          { prose: { text: "Shown prose" } },
+          {
+            scenario: {
+              ...scenario,
+              series: { ...series, max_rows: 20_000 },
+              max_steps: 1_000,
             },
-          ],
-        },
-      ],
-    }),
-  ).rejects.toMatchObject({
-    status: 400,
-    code: "invalid_query",
-    field: "max_steps",
-    value: 20_000 * 2 * 4,
-    suggestion: expect.stringContaining("series.max_rows to 125") as unknown,
+          },
+          { prose: { text: "Prose after it" } },
+        ],
+      },
+    ],
   });
+  expect(output).toContain("Not worked out: max_steps:");
+  expect(output).toContain("series.max_rows to 125");
+  expect(output).toContain("Shown prose");
+  expect(output).toContain("Prose after it");
+  expect(output).not.toContain("Modelled:");
   expect(reads.some((read) => read.input.aql.includes("scenario_by"))).toBe(
     false,
   );
+});
+
+it("refuses the scenario blocks past the page's step ceiling and writes the ones before it", async () => {
+  const { markdown } = reader();
+  // Each block may take 5,000 rows x 2 scenarios x 4 steps a row: 40,000.
+  const blocks = [0, 1, 2].map(() => ({ scenario }));
+  const within = await markdown(principal, {
+    ...page,
+    max_scenario_steps: 120_000,
+    sections: [{ blocks }],
+  });
+  expect(within.match(/Modelled:/g)).toHaveLength(3);
+  const output = await markdown(principal, {
+    ...page,
+    max_scenario_steps: 80_000,
+    sections: [{ blocks }],
+  });
+  expect(output.match(/Modelled:/g)).toHaveLength(2);
+  expect(output).toContain("Not worked out: max_scenario_steps:");
+  expect(output).toContain("120,000 formula steps together");
+  expect(output).toContain("Set max_scenario_steps to 120,000 on the page.");
 });

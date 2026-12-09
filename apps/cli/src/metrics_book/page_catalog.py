@@ -15,6 +15,7 @@ from metrics_book.project.metric_values import expected_range, read_metric_value
 from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
+from metrics_book.scenario_formula import SCENARIO_PAGE_STEPS_DEFAULT
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages, read_block_script
 from metrics_book.semantic_rules.rules import metric_links
@@ -42,6 +43,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_SCENARIO_FORMULA,
             codes.PAGES_SCENARIO_DATASET,
             codes.PAGES_SCENARIO_STEPS,
+            codes.PAGES_SCENARIO_PAGE_STEPS,
             codes.SHELL_HOME_METRIC_UNKNOWN,
             codes.SHELL_HOME_METRIC_REPEATED,
             codes.SHELL_HOME_METRICS_TOO_MANY,
@@ -277,6 +279,9 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
                 "exports": exports,
                 "csv": csv,
+                "max_scenario_steps": document.get(
+                    "max_scenario_steps", SCENARIO_PAGE_STEPS_DEFAULT
+                ),
                 "audience": document.get("audience", "everyone"),
                 "labels": document.get("labels", []),
                 "sections": sections,

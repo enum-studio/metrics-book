@@ -3793,8 +3793,18 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   characters and 32 levels deep, and a block's work is capped by `max_steps`
   (default 5,000,000 formula steps, at most 20,000,000, about half a second):
   `mb check` refuses a block over it, and the model and evaluator refuse it
-  before any query or row. An anonymous reader's series stops at the table
-  cap, `ANONYMOUS_TABLE_ROWS` (2,000). A reader's inputs live only in the page
+  before any query or row. The step cap applies to each block, so a page has
+  a ceiling on the sum, `max_scenario_steps` in the page file (default
+  15,000,000, at most 20,000,000): `mb check` refuses a page over it with
+  `pages.scenario_page_steps`, and the Markdown export keeps a running total
+  and refuses the blocks past it, so twenty blocks that each pass `max_steps`
+  cannot hold the api's one thread for seconds. A scenario block the export
+  refuses, by a formula, a step cap or the page ceiling, is its own refusal
+  line; the page's other blocks still render. A series sorts on its `by`
+  field, so a scenario whose `by` is masked for the reader is refused with
+  `masked_field_use`, as any query that sorts on a masked field is (a year
+  key is the one exception the masking rules name). An anonymous reader's
+  series stops at the table cap, `ANONYMOUS_TABLE_ROWS` (2,000). A reader's inputs live only in the page
   address, brought within each input's bounds, and nothing is written.
 - **Alerts and notifications (phase 3b).** An alert is evaluated per
   principal through `queryDataset`. A metric masked for that principal, or a

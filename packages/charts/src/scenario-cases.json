@@ -412,8 +412,28 @@
       "per_row": 12
     }
   ],
+  "page_steps": [
+    { "blocks": [5000000, 5000000, 5000000], "ceiling": 15000000 },
+    { "blocks": [], "ceiling": 15000000 },
+    {
+      "blocks": [7000000, 7000000, 2000000],
+      "ceiling": 15000000,
+      "suggestion": "Set max_scenario_steps to 16,000,000 on the page."
+    },
+    {
+      "blocks": [20000000, 20000000],
+      "ceiling": 20000000,
+      "suggestion": "Lower series.max_rows or max_steps on the page's scenario blocks so they total at most 20,000,000."
+    },
+    {
+      "blocks": [1000, 1],
+      "ceiling": 1000,
+      "suggestion": "Set max_scenario_steps to 1,001 on the page."
+    }
+  ],
   "limits": {
     "max_rows": { "default": 5000, "min": 1, "max": 20000 },
-    "max_steps": { "default": 5000000, "min": 1, "max": 20000000 }
+    "max_steps": { "default": 5000000, "min": 1, "max": 20000000 },
+    "max_scenario_steps": { "default": 15000000, "min": 1, "max": 20000000 }
   }
 }

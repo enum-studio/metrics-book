@@ -71,7 +71,9 @@ A `scenario` block keeps a what-if on the page instead of in a spreadsheet. It r
 - `max_steps` bounds the block's work: `series.max_rows` × scenarios × the steps of one row, which are the nodes of every row formula plus one for each aggregate an output works over the rows. It defaults to 5,000,000 and accepts 1 to 20,000,000. The browser and the API refuse a block over it instead of working it out.
 - The Markdown export and the MCP tool `get_page` show the inputs, the formulas and every output for each scenario at the defaults, each value in its declared format.
 
-`mb check` refuses a formula that does not parse or reads an undeclared name with `pages.scenario_formula`, naming the nearest declared name or a formula that parses. It refuses a series that no single dataset answers with `pages.scenario_dataset`, and a block that may take more steps than `max_steps` with `pages.scenario_steps`, naming the `series.max_rows` that fits.
+- `max_scenario_steps` sits at the top of the page file and bounds all of the page's scenario blocks together: the sum of each block's `series.max_rows` × scenarios × steps a row. It defaults to 15,000,000 and accepts 1 to 20,000,000, so twenty blocks that each pass their own `max_steps` cannot hold up an export. The Markdown export and `get_page` refuse the blocks past it and show the rest.
+
+`mb check` refuses a formula that does not parse or reads an undeclared name with `pages.scenario_formula`, naming the nearest declared name or a formula that parses. It refuses a series that no single dataset answers with `pages.scenario_dataset`, and a block that may take more steps than `max_steps` with `pages.scenario_steps`, naming the `series.max_rows` that fits, and a page whose scenario blocks together may take more than `max_scenario_steps` with `pages.scenario_page_steps`, naming the setting that fits.
 
 ## Arrange sections, filters and exports
 

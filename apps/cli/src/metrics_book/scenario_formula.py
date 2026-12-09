@@ -21,6 +21,10 @@ SCENARIO_ROWS_DEFAULT = 5_000
 # set (D8): SCENARIO_STEPS in scenario.ts, and the page schema's bounds.
 SCENARIO_STEPS_DEFAULT = 5_000_000
 SCENARIO_STEPS_MAX = 20_000_000
+# The steps all of a page's scenario blocks may take together, set by
+# `max_scenario_steps` in the page file (D8): SCENARIO_PAGE_STEPS in scenario.ts.
+SCENARIO_PAGE_STEPS_DEFAULT = 15_000_000
+SCENARIO_PAGE_STEPS_MAX = 20_000_000
 
 # Each function with the fewest and most arguments it takes.
 FUNCTIONS: dict[str, tuple[int, float]] = {
@@ -369,11 +373,45 @@ def _simplest(place: Place, scope: Scope) -> str:
     if place == "row":
         names = sorted(scope.series) + sorted(scope.inputs) + sorted(scope.rows)
         return " * ".join(names[:2]) if names else "1"
-    columns = sorted(scope.rows) + sorted(scope.series)
+    # The last row declared, else the first series metric.
+    columns = sorted(scope.rows)[-1:] or sorted(scope.series)[:1]
     if columns:
-        return f"sum({columns[-1] if scope.rows else columns[0]})"
+        return f"sum({columns[0]})"
     names = sorted(scope.inputs) + sorted(scope.outputs)
     return names[0] if names else "count()"
+
+
+def declared_steps(inputs: Mapping[str, Any]) -> int | None:
+    """The most steps one scenario block can take (D8), or None when a formula
+    does not parse, which `pages.scenario_formula` refuses on its own."""
+    try:
+        rows = [parse(formula) for formula in inputs.get("rows", {}).values()]
+        outputs = [parse(entry["formula"]) for entry in inputs.get("outputs", [])]
+    except FormulaError:
+        return None
+    max_rows = int(inputs["series"].get("max_rows", SCENARIO_ROWS_DEFAULT))
+    scenarios = max(1, len(inputs.get("scenarios", [])))
+    return max_rows * scenarios * steps_per_row(rows, outputs)
+
+
+def page_steps_problem(total: int, ceiling: int) -> tuple[str, str] | None:
+    """The rule and a fix for a page whose scenario blocks may take `total`
+    steps together, more than `ceiling`; None when they fit (D8)."""
+    if total <= ceiling:
+        return None
+    rule = (
+        "A page's scenario blocks take at most max_scenario_steps formula "
+        f"steps together (default {SCENARIO_PAGE_STEPS_DEFAULT:,}, at most "
+        f"{SCENARIO_PAGE_STEPS_MAX:,}): the sum of every block's "
+        "series.max_rows x scenarios x steps a row"
+    )
+    if total <= SCENARIO_PAGE_STEPS_MAX:
+        return rule, f"Set max_scenario_steps to {total:,} on the page."
+    return (
+        rule,
+        "Lower series.max_rows or max_steps on the page's scenario blocks so "
+        f"they total at most {SCENARIO_PAGE_STEPS_MAX:,}.",
+    )
 
 
 @dataclass(frozen=True)

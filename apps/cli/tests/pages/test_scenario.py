@@ -1,4 +1,5 @@
 import copy
+import importlib.resources as resources
 import json
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,14 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.pages import block_catalog
 from metrics_book.scenario_formula import (
+    SCENARIO_PAGE_STEPS_DEFAULT,
+    SCENARIO_PAGE_STEPS_MAX,
     SCENARIO_STEPS_DEFAULT,
     SCENARIO_STEPS_MAX,
     FormulaError,
     Scope,
     formula_problem,
+    page_steps_problem,
     parse,
     steps_per_row,
 )
@@ -335,3 +339,86 @@ def test_a_block_over_its_steps_is_refused_with_rows_that_fit(
         write_scenario(page_project, heavy)
         page_catalog_json(page_project)
     assert refused.value.refusals[0].code == codes.PAGES_SCENARIO_STEPS
+
+
+def test_the_page_ceiling_is_a_bounded_setting() -> None:
+    schema = json.loads(
+        (resources.files("metrics_book") / "schemas/page.schema.json").read_text()
+    )["properties"]["max_scenario_steps"]
+    assert schema | {"description": ""} == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": SCENARIO_PAGE_STEPS_MAX,
+        "default": SCENARIO_PAGE_STEPS_DEFAULT,
+        "description": "",
+    }
+    # The TypeScript model clamps to the same bounds (scenario.ts SCENARIO_PAGE_STEPS).
+    assert CASES["limits"]["max_scenario_steps"] == {
+        "default": SCENARIO_PAGE_STEPS_DEFAULT,
+        "min": 1,
+        "max": SCENARIO_PAGE_STEPS_MAX,
+    }
+
+
+@pytest.mark.parametrize(
+    "entry",
+    CASES["page_steps"],
+    ids=[str(len(entry["blocks"])) for entry in CASES["page_steps"]],
+)
+def test_the_python_page_ceiling_agrees_with_the_typescript_one(
+    entry: dict[str, Any],
+) -> None:
+    found = page_steps_problem(sum(entry["blocks"]), entry["ceiling"])
+    assert (None if found is None else found[1]) == entry.get("suggestion")
+
+
+def write_page(root: Path, blocks: int, **page: Any) -> None:
+    document = {
+        "page": "Partners overview",
+        "filters": ["period"],
+        **page,
+        "sections": [{"blocks": [{"scenario": changed()} for _ in range(blocks)]}],
+    }
+    path = root / "pages/partners/overview.yml"
+    path.write_text(yaml.safe_dump(document, sort_keys=False))
+
+
+def test_a_page_over_its_scenario_steps_is_refused_with_a_setting_that_fits(
+    page_project: Path,
+) -> None:
+    one = 5000 * len(EXAMPLE["scenarios"]) * 10
+    write_page(page_project, 3, max_scenario_steps=2 * one)
+    [problem] = scenario_findings(page_project)
+    assert problem.code == codes.PAGES_SCENARIO_PAGE_STEPS
+    # The block that first passes the ceiling carries it, with the page's total.
+    assert problem.field.endswith("sections.0.blocks.2.scenario")
+    assert problem.value == 3 * one
+    assert "max_scenario_steps" in problem.rule
+    assert problem.suggestion == f"Set max_scenario_steps to {3 * one:,} on the page."
+    write_page(page_project, 3, max_scenario_steps=3 * one)
+    assert scenario_findings(page_project) == []
+    write_page(page_project, 3, max_scenario_steps=2 * one)
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(page_project)
+    assert refused.value.refusals[0].code == codes.PAGES_SCENARIO_PAGE_STEPS
+
+
+def test_a_page_past_the_most_it_may_set_is_told_to_lower_its_blocks(
+    page_project: Path,
+) -> None:
+    heavy = 5000 * len(EXAMPLE["scenarios"]) * 10
+    write_page(
+        page_project,
+        SCENARIO_PAGE_STEPS_MAX // heavy + 1,
+        max_scenario_steps=SCENARIO_PAGE_STEPS_MAX,
+    )
+    [problem] = scenario_findings(page_project)
+    assert problem.code == codes.PAGES_SCENARIO_PAGE_STEPS
+    assert problem.suggestion.startswith("Lower series.max_rows or max_steps")
+
+
+def test_the_page_catalog_carries_the_ceiling(page_project: Path) -> None:
+    write_page(page_project, 1)
+    catalog = json.loads(page_catalog_json(page_project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    assert page["max_scenario_steps"] == SCENARIO_PAGE_STEPS_DEFAULT

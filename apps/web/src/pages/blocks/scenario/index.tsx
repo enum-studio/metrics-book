@@ -15,7 +15,7 @@ import { DataRow, DataTable } from "../../../shell/data-table";
 import { Loading } from "../../../shell/states";
 import { pagesSearch } from "../../../url-state";
 import { useBlockRead } from "../../page-read";
-import { usePageViewer } from "../../viewer";
+import { usePageViewer, usePageViewerFailure } from "../../viewer";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ScenarioChart } from "./chart";
@@ -289,17 +289,20 @@ const lineOf = (result: ScenarioResult, name: string) =>
 export default function Scenario(props: BlockProps) {
   const read = useBlockRead();
   const viewer = usePageViewer(true);
+  const viewerFailure = usePageViewerFailure();
   const query = scenarioDataQuery(
     props,
     read ?? undefined,
     viewer === "anonymous",
   );
   const answer = useQuery(
-    read === null || viewer === undefined
-      ? { ...query, enabled: false }
-      : query,
+    read === null || viewer == null ? { ...query, enabled: false } : query,
   );
   const brand = useQuery(brandQuery);
+  // A profile that cannot load is not a signed-in reader: say so, as the
+  // trend and tiles do, rather than work out rows under the signed-in cap.
+  if (viewer === null && viewerFailure !== null)
+    return <BlockFailure error={viewerFailure} />;
   if (answer.error !== null) return <BlockFailure error={answer.error} />;
   if (brand.error !== null) return <BlockFailure error={brand.error} />;
   if (answer.data === undefined || brand.data === undefined)

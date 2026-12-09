@@ -138,6 +138,8 @@ const page = z
     filters: z.array(name),
     exports: exportsSchema,
     csv: z.boolean(),
+    /** The steps all the page's scenario blocks may take together (D8); a catalog built before it falls back to the default. */
+    max_scenario_steps: z.number().int().min(1).max(20_000_000).optional(),
     audience,
     labels: labels.optional(),
     reading_minutes: readingMinutes.optional(),

@@ -21,6 +21,7 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { ScenarioError, scenarioModel } from "@metrics-book/charts/scenario";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
+import { scenarioRefusal } from "./scenario-refusal.js";
 import { ServiceError } from "./service-error.js";
 
 // A page's blocks as the asks the planner merges
@@ -385,18 +386,7 @@ export async function pageAsks(
       model = scenarioModel(inputs);
     } catch (error) {
       if (!(error instanceof ScenarioError)) throw error;
-      throw new RefusedAsk(
-        partNames.scenario,
-        new ServiceError(400, "invalid_query", error.message, undefined, {
-          field: error.field,
-          ...(error.detail
-            ? error.detail
-            : {
-                rule: "A scenario formula reads only names declared above it.",
-                suggestion: "Run mb check to see the formula's fix.",
-              }),
-        }),
-      );
+      throw new RefusedAsk(partNames.scenario, scenarioRefusal(error));
     }
     const { series } = model;
     const first = series.metrics[0];

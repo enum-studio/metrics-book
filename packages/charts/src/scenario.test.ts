@@ -13,9 +13,11 @@ import {
   scenarioInputs,
   scenarioModel,
   ScenarioError,
+  SCENARIO_PAGE_STEPS,
   SCENARIO_ROWS,
   SCENARIO_STEPS,
   stepsPerRow,
+  tooManyPageSteps,
   type Value,
 } from "./scenario.js";
 
@@ -76,6 +78,20 @@ describe("the shared cases, which the Python twin reads too", () => {
     expect(cases.limits).toEqual({
       max_rows: SCENARIO_ROWS,
       max_steps: SCENARIO_STEPS,
+      max_scenario_steps: SCENARIO_PAGE_STEPS,
+    });
+  });
+
+  it.each(
+    cases.page_steps.map((entry) => [entry.blocks.length, entry] as const),
+  )("holds a page of %d scenario blocks to its ceiling", (_, entry) => {
+    const total = entry.blocks.reduce((sum, steps) => sum + steps, 0);
+    const refusal = tooManyPageSteps(total, entry.ceiling);
+    if (!("suggestion" in entry)) return expect(refusal).toBeNull();
+    expect(refusal).toMatchObject({
+      field: "max_scenario_steps",
+      cause: { kind: "too_many_steps" },
+      detail: { value: total, suggestion: entry.suggestion },
     });
   });
 

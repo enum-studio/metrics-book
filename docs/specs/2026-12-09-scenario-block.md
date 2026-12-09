@@ -142,6 +142,9 @@ format. An agent can read the model and its result without a browser.
 - A block that may take more steps than its `max_steps`:
   `pages.scenario_steps`, with the steps measured and the `series.max_rows`
   that fits (D8).
+- A page whose scenario blocks may take more steps together than its
+  `max_scenario_steps`: `pages.scenario_page_steps`, with the total measured
+  and the setting that fits (D8).
 
 ### D8. The work has a cap that is a setting
 
@@ -161,6 +164,26 @@ whatever a page sets. `mb check` refuses a block whose declared maximum
 passes it (D7). `scenarioModel` refuses the same block before any query, and
 `evaluateScenario` refuses a series too long for it before any step, so a page
 that skipped `mb check` fails with a refusal instead of blocking the api.
+
+The cap applies to each block, and the evaluator runs on the one thread that
+serves the api, so twenty blocks that each pass their own cap could hold it for
+seconds on one export. A page has a ceiling on the sum of its blocks' declared
+steps: `max_scenario_steps`, at the top of the page file as one flat integer
+beside `csv` and `exports` (the page schema has no nested settings, and the
+ceiling belongs to the page, not to a block). It defaults to 15,000,000, which
+is three blocks at the block default, about 0.3 seconds, and accepts 1 to
+20,000,000, the most one block may take. `mb check` refuses a page over it with
+`pages.scenario_page_steps` on the block that first passes it, with the
+measured total and the setting that fits, or, past the most it accepts, the
+blocks to lower. `pageMarkdown` keeps a running total and refuses each block
+once the page passes the ceiling. A scenario block that is refused, by a
+formula, `max_steps` or the page ceiling, is its own refusal line in the
+export, as the page read answers each part on its own; the other blocks
+render.
+
+A series sorts on its `by` field, so a scenario whose `by` is masked for the
+reader is refused with `masked_field_use`, as any query that sorts on a
+masked field is, except a year key.
 
 ## What it leaves out
 

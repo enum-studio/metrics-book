@@ -1,6 +1,9 @@
 import { scenarioModel, type Value } from "@metrics-book/charts/scenario";
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/client";
+import { meQuery } from "../../../shell/theme";
 import { pageQuery } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY, seedRead } from "../../test-open";
@@ -64,7 +67,11 @@ const data = (overCap = false, rowCap = 5000): ScenarioData => ({
   overCap,
 });
 
-const show = (search = "", answer = data()) =>
+const show = (
+  search = "",
+  answer = data(),
+  more: (client: QueryClient) => void = () => undefined,
+) =>
   openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -79,6 +86,7 @@ const show = (search = "", answer = data()) =>
       ).queryKey,
       answer,
     );
+    more(client);
   });
 
 const cells = (output: string) =>
@@ -140,6 +148,27 @@ it("says the public demo works out fewer rows when its cap is the anonymous one"
   expect(document.querySelector("[data-scenario]")?.textContent).toContain(
     "The page range holds more than 2,000 rows by shop.day, the most the public demo works out.",
   );
+});
+
+it("says the profile could not load rather than work rows out as a signed-in reader", async () => {
+  await show("", data(), (client) => {
+    client.removeQueries({ queryKey: meQuery.queryKey });
+    client.setQueryDefaults(meQuery.queryKey, { retry: false });
+    void client
+      .query({
+        queryKey: meQuery.queryKey,
+        queryFn: () =>
+          Promise.reject(
+            new ApiError(429, "demo_rate_limited", "The public demo is busy."),
+          ),
+        retry: false,
+      })
+      .catch(() => undefined);
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-block-unavailable]")).not.toBeNull();
+  });
+  expect(document.querySelector("[data-scenario]")).toBeNull();
 });
 
 /** Types into a field as a reader does, then lets the address settle. */

@@ -929,6 +929,9 @@ caps the rows. `max_steps` (default 5000000, at most 20000000) caps
 aggregate. `mb check` refuses a broken formula with `pages.scenario_formula`, a
 series no single dataset answers with `pages.scenario_dataset` and a block over
 `max_steps` with `pages.scenario_steps`, suggesting the `max_rows` that fits.
+A page's scenario blocks share `max_scenario_steps` (default 15000000, at most
+20000000), set at the top of the page file; a page over it is refused with
+`pages.scenario_page_steps`, and the Markdown export refuses the blocks past it.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

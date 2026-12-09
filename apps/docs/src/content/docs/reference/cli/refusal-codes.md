@@ -419,6 +419,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.reserved_path` | current |
 | `pages.scenario_dataset` | current |
 | `pages.scenario_formula` | current |
+| `pages.scenario_page_steps` | current |
 | `pages.scenario_steps` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
@@ -924,6 +925,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.scenario_page_steps` added for the scenario block: a page
+  whose scenario blocks may take more formula steps together than its
+  `max_scenario_steps` (default 15,000,000, at most 20,000,000). The refusal
+  carries the measured total and the setting that fits.
 - 2026-12-09: `pages.scenario_formula`, `pages.scenario_dataset` and
   `pages.scenario_steps` added for the scenario block: a formula that does not
   parse or reads a name not declared above it, a series no single dataset

@@ -6,6 +6,7 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
+import { scenarioRefusal } from "./scenario-refusal.js";
 import {
   ANONYMOUS_ANSWER_BYTES,
   ANONYMOUS_PAGE_DEADLINE_MS,
@@ -23,9 +24,12 @@ import {
   scenarioRows,
 } from "@metrics-book/charts/page-queries";
 import {
+  declaredSteps,
   evaluateScenario,
   numberOf,
   ScenarioError,
+  SCENARIO_PAGE_STEPS,
+  tooManyPageSteps,
   scenarioFormat,
   scenarioInputs,
   scenarioModel,
@@ -375,28 +379,23 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
-    /** A scenario's model or evaluation, its ScenarioError as a refusal with the field and fix. */
-    function scenarioWork<T>(work: () => T): T {
-      try {
-        return work();
-      } catch (error) {
-        if (!(error instanceof ScenarioError)) throw error;
-        throw new ServiceError(400, "invalid_query", error.message, undefined, {
-          field: error.field,
-          ...(error.detail ?? {
-            rule: "A scenario formula reads only names declared above it.",
-            suggestion: "Run mb check to see the formula's fix.",
-          }),
-        });
-      }
-    }
+    /** The steps the page's scenario blocks may take so far (D8). */
+    let pageSteps = 0;
     /**
      * A scenario block (docs/specs/2026-12-09-scenario-block.md, D6): its
      * inputs and defaults, its formulas, and each output for each scenario
      * at those defaults, worked out with the browser's own evaluator.
      */
     async function scenarioText(inputs: CatalogBlock[string]) {
-      const model = scenarioWork(() => scenarioModel(inputs));
+      const model = scenarioModel(inputs);
+      // The page ceiling counts a block's declared steps before any query, and
+      // refuses this block and every one after it once the total passes it.
+      pageSteps += declaredSteps(model);
+      const overPage = tooManyPageSteps(
+        pageSteps,
+        page.max_scenario_steps ?? SCENARIO_PAGE_STEPS.default,
+      );
+      if (overPage !== null) throw overPage;
       const { series } = model;
       const first = series.metrics[0];
       if (series.dataset === null || first === undefined) return null;
@@ -489,13 +488,8 @@ export function createPageMarkdown(deps: Deps) {
       }));
       const results = model.scenarios.map(
         (each) =>
-          scenarioWork(() =>
-            evaluateScenario(
-              model,
-              rows,
-              scenarioInputs(model, each, defaults),
-            ),
-          ).outputs,
+          evaluateScenario(model, rows, scenarioInputs(model, each, defaults))
+            .outputs,
       );
       lines.push(
         markdownTable(
@@ -772,7 +766,13 @@ export function createPageMarkdown(deps: Deps) {
           ])
           .join("\n");
       } else if (kind === "scenario") {
-        const scenario = await scenarioText(inputs);
+        // A refused scenario is its own line in the export; the page's other
+        // blocks still render, as the page read answers each part on its own.
+        const scenario = await scenarioText(inputs).catch((error: unknown) => {
+          if (!(error instanceof ScenarioError)) throw error;
+          const refusal = scenarioRefusal(error);
+          return `Not worked out: ${refusal.message} ${refusal.rule ?? ""} ${refusal.suggestion ?? ""}`.trimEnd();
+        });
         if (scenario === null) return null;
         checkPending(scenario);
         text = scenario;
