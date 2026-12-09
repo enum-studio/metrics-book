@@ -8,6 +8,8 @@ import {
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { shellQuery } from "../pages/data";
+import { SHELL } from "../pages/test-open";
 import { routeTree } from "../router";
 import {
   definitionQuery,
@@ -131,6 +133,7 @@ const REPORT: Report = {
   datasets: [],
   metrics: [],
   link: "/reports/executive/flash.html",
+  link_target: { kind: "report", key: { path: "executive/flash.html" } },
   answers: "How the shop is doing.",
 };
 
@@ -153,6 +156,8 @@ async function open(
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
+  // The router reads which sections are on before it opens a screen.
+  queryClient.setQueryData(shellQuery.queryKey, { ...SHELL, groups: [] });
   queryClient.setQueryData(treeQuery.queryKey, structuredClone(tree));
   queryClient.setQueryData(
     brandQuery.queryKey,

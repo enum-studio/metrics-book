@@ -1,3 +1,4 @@
+import { KindLink, SectionOnly } from "../../shell/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { BadgeCheck, Expand, Lock } from "lucide-react";
@@ -285,13 +286,15 @@ export default function ReportDefinition() {
         <p className="page-note">
           This report does not exist, or you do not have access to it.
         </p>
-        <Link
-          to="/reports/$"
-          params={{ _splat: "" }}
-          className="mb-button mt-4"
-        >
-          Open the reports
-        </Link>
+        <SectionOnly section="reports">
+          <Link
+            to="/reports/$"
+            params={{ _splat: "" }}
+            className="mb-button mt-4"
+          >
+            Open the reports
+          </Link>
+        </SectionOnly>
       </>
     );
   if (error)
@@ -324,14 +327,23 @@ export default function ReportDefinition() {
             <p className="page-note">{data.description}</p>
           )}
         </div>
-        <Link
-          to="/reports/$"
-          params={{ _splat: data.path }}
+        <KindLink
+          kind="report"
+          values={{ path: data.path }}
           className="mb-button primary shrink-0"
+          render={(content) => (
+            <Link
+              to="/reports/$"
+              params={{ _splat: data.path }}
+              className="mb-button primary shrink-0"
+            >
+              {content}
+            </Link>
+          )}
         >
           <Expand size={15} strokeWidth={1.75} aria-hidden="true" />
           Open full screen
-        </Link>
+        </KindLink>
       </div>
       <p className="report-facts" aria-label="About this report">
         {data.endorsed && <Endorsed />}

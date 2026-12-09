@@ -529,3 +529,13 @@ it("refuses two Metrics Book groups and negative reading minutes", () => {
     load({ ...empty, pages: [{ ...guide, reading_minutes: -1 }] }),
   ).toThrow("rebuild the api image");
 });
+
+it("accepts an icon on a shell entry and refuses an empty one", () => {
+  const pages = [familyPage(profit)];
+  expect(() =>
+    loadPages(pages, [{ page: profit, icon: "coins" }]),
+  ).not.toThrow();
+  expect(() => loadPages(pages, [{ page: profit, icon: "" }])).toThrow(
+    "rebuild the api image",
+  );
+});

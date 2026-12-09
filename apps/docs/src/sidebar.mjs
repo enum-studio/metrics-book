@@ -8,6 +8,7 @@
 /** The "Using Metrics Book" pages, in each page's `order`. */
 export const USE_PAGES = [
   "find-your-way",
+  "your-agent",
   "dashboards",
   "metrics",
   "metrics-book",
@@ -17,7 +18,6 @@ export const USE_PAGES = [
   "saved",
   "questions",
   "alerts",
-  "your-agent",
   "hidden-values",
 ];
 
@@ -96,6 +96,7 @@ export const SIDEBAR = [
     items: [
       { label: "Integrations by kind", slug: "integrations" },
       "guides/connecting-mcp",
+      "guides/build-your-own-frontend",
       "deploy/warehouses",
       "reference/warehouse-settings",
     ],

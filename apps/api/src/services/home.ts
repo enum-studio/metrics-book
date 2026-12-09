@@ -1,3 +1,4 @@
+import { linkTarget } from "./links.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Principal } from "../access/principal.js";
@@ -48,7 +49,8 @@ export const healthItem = z
   .object({
     metric: z.string(),
     label: z.string(),
-    href: z.string(),
+    href: z.string().nullable(),
+    link_target: linkTarget.nullable(),
     behind: z.boolean(),
     tests_failing: z.boolean(),
   })
@@ -138,12 +140,13 @@ export function createHome(deps: {
     );
     const items = wrong.flatMap((metric) => {
       const resolved = found.get(targetKey("metric", metric));
-      return resolved?.state === "ok" && resolved.href !== null
+      return resolved?.state === "ok"
         ? [
             healthItem.parse({
               metric,
               label: resolved.label,
               href: resolved.href,
+              link_target: resolved.link_target,
               behind: behind.includes(metric),
               tests_failing: failing.includes(metric),
             }),

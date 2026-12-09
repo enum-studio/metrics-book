@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
@@ -80,6 +81,7 @@ const pageSeenBy = (principal: { roles: readonly string[] }) =>
   !principal.roles.includes("qnnopage");
 const pageCalls = { link: [] as string[], view: [] as string[] };
 const questions = createQuestions({
+  ui: DEFAULT_UI,
   pool,
   audit,
   authorizer,
@@ -99,6 +101,7 @@ const questions = createQuestions({
   notificationChannels: ["inbox", "email"],
 });
 const notifications = createNotifications(pool, {
+  ui: DEFAULT_UI,
   authorizer,
   datasets: catalog,
   audit,

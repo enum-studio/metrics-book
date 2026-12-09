@@ -35,6 +35,7 @@ import { deadlinedPool } from "./deadlined-pool.js";
 import { createQueryService, ServiceError } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createReportService } from "./reports.js";
+import { DEFAULT_UI, type Ui } from "./ui.js";
 
 let fixture: Awaited<ReturnType<typeof warmAnfraFixture>>;
 beforeAll(async () => {
@@ -168,6 +169,7 @@ const person = (
 });
 function service(decider: Authorizer = authorizer) {
   return createReportService({
+    ui: DEFAULT_UI,
     pool: api,
     reports: loadReportCatalog(root),
     catalog: loadDatasetCatalog(root),
@@ -181,6 +183,7 @@ it("carries validated report conditions to anfra and distinguishes their audit h
   const principal = person(["viewer"]);
   try {
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       catalog: loadDatasetCatalog(root),
@@ -274,6 +277,7 @@ it("carries a report's explicit order to its authorized answer", async () => {
   if (!first) throw new Error("No sample report");
   reports.set(first.path, { ...first, order: 42 });
   const answer = await createReportService({
+    ui: DEFAULT_UI,
     pool: api,
     reports,
     catalog: loadDatasetCatalog(root),
@@ -282,6 +286,41 @@ it("carries a report's explicit order to its authorized answer", async () => {
     projectRoot: root,
   }).getReport(person(["viewer"]), first.path);
   expect(answer.order).toBe(42);
+});
+
+it("links a report to our screen, the project's template or nothing", async () => {
+  const first = loadReportCatalog(root).values().next().value;
+  if (!first) throw new Error("No sample report");
+  const answerWith = async (ui: Ui) =>
+    createReportService({
+      pool: api,
+      reports: loadReportCatalog(root),
+      catalog: loadDatasetCatalog(root),
+      authorizer,
+      audit,
+      projectRoot: root,
+      ui,
+    }).getReport(person(["viewer"]), first.path);
+  const target = { kind: "report", key: { path: first.path } };
+  expect(await answerWith(DEFAULT_UI)).toMatchObject({
+    link: `/reports/${first.path.split("/").map(encodeURIComponent).join("/")}`,
+    link_target: target,
+  });
+  const off = { ...DEFAULT_UI, sections: { off: ["reports" as const] } };
+  expect(
+    (
+      await answerWith({
+        ...off,
+        links: { report: "https://app.example.com/r/{path}" },
+      })
+    ).link,
+  ).toBe(
+    `https://app.example.com/r/${first.path.split("/").map(encodeURIComponent).join("/")}`,
+  );
+  expect(await answerWith(off)).toMatchObject({
+    link: null,
+    link_target: target,
+  });
 });
 
 function reportsWith(count: number): Map<string, Report> {
@@ -426,6 +465,7 @@ it.each([
     };
     const principal = person([...roles]);
     const listed = await createReportService({
+      ui: DEFAULT_UI,
       pool: api,
       reports: catalog,
       catalog: loadDatasetCatalog(root),
@@ -486,6 +526,7 @@ it("fails the whole list when a later report chunk fails and audits once", async
   const principal = person(["viewer"]);
   const failure = await refusal(
     createReportService({
+      ui: DEFAULT_UI,
       pool: api,
       reports: catalog,
       catalog: loadDatasetCatalog(root),
@@ -599,6 +640,7 @@ it("viewing a report grants no dataset rows and filters references", async () =>
       readFileSync(join(root, "semantic/apps", report.path), "utf8"),
     );
     const query = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       catalog: loadDatasetCatalog(root),

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import {
@@ -47,6 +48,7 @@ const tree = (roles: string[], authorizer = cerbos) => {
   const principal = person(roles, "catalog-tree-security-");
   principals.push(principal.id);
   const reports = createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     reports: new Map<string, Report>(),
     catalog: fixture.datasetCatalog,

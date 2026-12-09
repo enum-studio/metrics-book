@@ -3,6 +3,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { Check, Clock, FileText } from "lucide-react";
 import { useId, useState } from "react";
 import { Refused } from "../admin/ui";
+import { AnswerLink } from "../shell/ui";
 import { api, ApiError, read } from "../api/client";
 import { DetailColumns } from "../shell/page";
 import { dayHeading } from "../shell/dates";
@@ -518,13 +519,13 @@ export function QuestionView({ question }: { question: Question }) {
             <div>
               <dt>About</dt>
               <dd>
-                <a
+                <AnswerLink
                   href={question.resource.href}
                   className="link"
                   title={question.resource.key}
                 >
                   {question.resource.label}
-                </a>
+                </AnswerLink>
               </dd>
             </div>
             <div>

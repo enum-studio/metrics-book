@@ -15,6 +15,7 @@ import { isSearchShortcut } from "../shell/nav";
 import { EmptyState, ErrorState, Loading } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
+import { KindLink, type LinkKind } from "../shell/ui";
 import type { SearchState } from "../url-state";
 
 type Answer =
@@ -85,6 +86,25 @@ function destination(hit: Hit, term: boolean) {
   });
 }
 
+/** What a hit is, for the project's own link when the catalog or reports are off. An installed definition keeps its kind, even one from a template; a library item the project lacks ("template:<name>@<version>/<id>") and the lineage nodes fall back to a model. */
+function linkOf(
+  hit: Hit,
+  term: boolean,
+): { kind: LinkKind; values: Record<string, string> } {
+  if (hit.id.startsWith("template:"))
+    return { kind: "model", values: { name: hit.id } };
+  const own = hit.id;
+  const name = own.replace(/^[^:]+:/u, "");
+  if (hit.kind === "metric") {
+    const { dataset, metric } = splitMetricName(name);
+    return { kind: "metric", values: { dataset, name: metric } };
+  }
+  if (term) return { kind: "term", values: { name: own } };
+  if (hit.kind === "dataset") return { kind: "dataset", values: { name } };
+  if (hit.kind === "report") return { kind: "report", values: { path: name } };
+  return { kind: "model", values: { name: hit.id } };
+}
+
 const KIND_NAMES: Partial<Record<Hit["kind"], string>> = {
   dimension: "Field",
   dbt_column: "Column",
@@ -109,10 +129,18 @@ function Result({
     FIELD_KINDS.includes(hit.kind) ? readable(table) : undefined,
     hit.from_template ? "From template" : undefined,
   ].filter((part) => part !== undefined);
+  const className = "block rounded px-3 py-2.5 hover:bg-state-hover";
+  const { kind, values } = linkOf(hit, term);
   return (
-    <Link
-      {...destination(hit, term)}
-      className="block rounded px-3 py-2.5 hover:bg-state-hover"
+    <KindLink
+      kind={kind}
+      values={values}
+      className={className}
+      render={(content) => (
+        <Link {...destination(hit, term)} className={className}>
+          {content}
+        </Link>
+      )}
     >
       <span
         title={hit.name}
@@ -135,7 +163,7 @@ function Result({
           Also called {hit.aliases.join(", ")}
         </span>
       )}
-    </Link>
+    </KindLink>
   );
 }
 

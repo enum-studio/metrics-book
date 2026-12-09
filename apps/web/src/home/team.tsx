@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { KindLink, SectionOnly } from "../shell/ui";
 import {
   ChartLine,
   Compass,
@@ -43,53 +44,72 @@ function CardText({ title, meta }: { title: string; meta: string }) {
 function CuratedCard({ item }: { item: Curated }) {
   if (item.kind === "area")
     return (
-      <Link
-        to="/catalog"
-        search={{ area: item.target_name }}
-        className={CARD}
-        data-team-item="area"
-      >
-        <Icon icon={Compass} />
-        <CardText
-          title={item.label}
-          meta={
-            item.metric_count === undefined
-              ? "Area"
-              : `Area · ${counted(item.metric_count, "metric")}`
-          }
-        />
-      </Link>
+      <SectionOnly section="catalog">
+        <Link
+          to="/catalog"
+          search={{ area: item.target_name }}
+          className={CARD}
+          data-team-item="area"
+        >
+          <Icon icon={Compass} />
+          <CardText
+            title={item.label}
+            meta={
+              item.metric_count === undefined
+                ? "Area"
+                : `Area · ${counted(item.metric_count, "metric")}`
+            }
+          />
+        </Link>
+      </SectionOnly>
     );
   if (item.kind === "metric") {
     const dot = item.target_name.indexOf(".");
+    const dataset = item.target_name.slice(0, dot);
+    const metric = item.target_name.slice(dot + 1);
     return (
-      <Link
-        to="/catalog/metrics/$dataset/$metric"
-        params={{
-          dataset: item.target_name.slice(0, dot),
-          metric: item.target_name.slice(dot + 1),
-        }}
+      <KindLink
+        kind="metric"
+        values={{ dataset, name: metric }}
         className={CARD}
-        data-team-item="metric"
+        render={(content) => (
+          <Link
+            to="/catalog/metrics/$dataset/$metric"
+            params={{ dataset, metric }}
+            className={CARD}
+            data-team-item="metric"
+          >
+            {content}
+          </Link>
+        )}
       >
         <Icon icon={ChartLine} />
         <CardText title={item.label} meta="Metric" />
-      </Link>
+      </KindLink>
     );
   }
   return (
-    <Link
-      to={item.kind === "page" ? "/pages/$" : "/reports/$"}
-      params={{ _splat: item.target_name }}
+    <KindLink
+      kind={item.kind}
+      values={{ path: item.target_name }}
       className={CARD}
-      data-team-item={item.kind}
+      render={(content) => (
+        <Link
+          to={item.kind === "page" ? "/pages/$" : "/reports/$"}
+          params={{ _splat: item.target_name }}
+          className={CARD}
+          data-team-item={item.kind}
+        >
+          {content}
+        </Link>
+      )}
     >
       <Icon icon={item.kind === "page" ? LayoutDashboard : FileText} />
       <CardText
         title={item.label}
         meta={item.kind === "page" ? "Page" : "Report"}
       />
-    </Link>
+    </KindLink>
   );
 }
 
@@ -183,9 +203,11 @@ export function TeamSection() {
         <EmptyState
           title="No pages yet"
           action={
-            <Link to="/catalog" className="mb-button max-lg:min-h-(--tap)">
-              Browse the catalog
-            </Link>
+            <SectionOnly section="catalog">
+              <Link to="/catalog" className="mb-button max-lg:min-h-(--tap)">
+                Browse the catalog
+              </Link>
+            </SectionOnly>
           }
         >
           {team === undefined

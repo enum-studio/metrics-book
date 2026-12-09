@@ -1,3 +1,4 @@
+import type { Ui } from "./ui.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Authorizer } from "../access/authorize.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -169,7 +170,8 @@ export function createOpsRuntime(deps: {
     queryService: (
       results: QueryResultStore,
       publicBaseUrl: URL,
-      maskingKey?: Buffer,
+      maskingKey: Buffer | undefined,
+      ui: Ui,
     ) =>
       createQueryService({
         ...(maskingKey && { maskingKey }),
@@ -177,6 +179,7 @@ export function createOpsRuntime(deps: {
         logger: deps.logger,
         results,
         publicBaseUrl,
+        ui,
         authorizer: deps.authorizer,
         audit: deps.audit,
         limiter: deps.limiter,

@@ -20,6 +20,7 @@ export const SAVED: Saved = {
       created_at: "2026-11-29T10:00:00.000Z",
       label: "Sales",
       href: "/catalog/metrics/shop/sales",
+      link_target: { kind: "metric", key: { dataset: "shop", name: "sales" } },
       state: "ok",
     },
     {
@@ -29,6 +30,7 @@ export const SAVED: Saved = {
       created_at: "2026-11-28T10:00:00.000Z",
       label: "Sales overview",
       href: "/pages/sales/overview",
+      link_target: { kind: "page", key: { path: "sales/overview" } },
       state: "ok",
     },
     {
@@ -38,6 +40,7 @@ export const SAVED: Saved = {
       created_at: "2026-11-01T10:00:00.000Z",
       label: "gone.html",
       href: null,
+      link_target: null,
       state: "moved_or_removed",
     },
   ],

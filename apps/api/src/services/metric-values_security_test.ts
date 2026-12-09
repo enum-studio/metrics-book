@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { bakedProject, brandJson } from "../../test/brand.js";
 import { DEFAULT_BRAND, loadBrand, type Brand } from "../brand/load.js";
 import { createHash } from "node:crypto";
@@ -203,6 +204,7 @@ function governed({
     },
   };
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
     authorizer,
@@ -866,6 +868,8 @@ it("uses the runtime's Sunday buckets when the app has no brand", async () => {
   const queries = runtime.queryService(
     createQueryResultStore(api),
     new URL(BASE),
+    undefined,
+    DEFAULT_UI,
   );
   try {
     const app = createApp({

@@ -246,7 +246,7 @@ export type RunColumn = { tags: string[]; unfit: string[] };
  * dbt alias, the name a compiled plan reads: relation → the dbt models it
  * is, folded. A node id names the model, as the catalog does. Several models
  * mean the runs in force serve the relation as different models. A run
- * recorded before the record kept relations (migration 0117) lists none: it
+ * recorded before the record kept relations (migration 0119) lists none: it
  * serves each mart under the model's own name, as far as anyone can tell.
  */
 export type RunColumns = {
@@ -328,7 +328,7 @@ export async function servedRunLineage(
   const flags: RunFlag[] = [];
   let columns: RunColumns | null = null;
   // A declaring run that records dbt columns and no relation was recorded
-  // before 0117: it may serve any relation as the model of that name.
+  // before 0119: it may serve any relation as the model of that name.
   let unrelated = false;
   for (const run of runs) {
     flags.push(...(await requiredLineageFlags(db, run)));

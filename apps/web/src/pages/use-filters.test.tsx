@@ -56,6 +56,7 @@ function seedFamily(client: QueryClient) {
             title: "Profit",
             kind: "dashboard",
             badge: null,
+            icon: null,
             subpages: [
               {
                 path: "management/profit/by-market",

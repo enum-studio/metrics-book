@@ -911,6 +911,12 @@ the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
+Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
+`{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a
+lucide.dev icon name in kebab-case from the list in
+`metrics_book/assets/shell_icons.json`; a page without `icon` keeps the icon
+guessed from its path. `mb check` refuses another name with `pages.unknown_icon`
+and the nearest allowed names.
 List the home's key numbers under `home: {metrics: [...]}` in `shell.yml`,
 as `dataset.metric` names in the order they show, at most 8. The home shows
 each as a tile with its value, change on last year and trend, skipping one
@@ -919,6 +925,15 @@ metrics. `mb check` refuses an unknown or hidden metric
 (`shell.home_metric_unknown`, with the nearest name), a repeat
 (`shell.home_metric_repeated`) and more than 8
 (`shell.home_metrics_too_many`).
+`shell.yml`'s `ui` block says which web app sections are served. Edit it with
+`mb shell ui on|off`, `mb shell sections off|on <section>...` and
+`mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`
+shows the diff and `--json` the before and after. A section that is off
+hides screens only: groups and the home stay valid, and a link into it goes to
+the kind's template or nowhere. A refusal (`shell.link_placeholder`,
+`shell.link_not_https`) names what to change. `mb shell --help` lists the
+sections and link kinds.
+
 Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:
 300}` in `shell.yml`, 0 to 3600, default 300. Each answer is kept per page,

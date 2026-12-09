@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
@@ -237,6 +238,7 @@ afterAll(async () => {
 /** A query service as the read's, for a part's own per-block query. */
 const ownQueries = () =>
   createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {
@@ -285,6 +287,7 @@ function services(
   const sql: string[] = [];
   let calls = 0;
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: datasets,

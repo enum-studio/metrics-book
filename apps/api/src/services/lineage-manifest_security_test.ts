@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -40,6 +41,7 @@ async function manifestSeenBy(datasets: string[]) {
   const answer = await createCatalogService({
     commit: "0000000000000000000000000000000000000000",
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       reports: new Map(),
       catalog: fixture.datasetCatalog,

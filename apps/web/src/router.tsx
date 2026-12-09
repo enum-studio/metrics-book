@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   createRoute,
@@ -6,6 +6,7 @@ import {
   lazyRouteComponent,
   Link,
   Outlet,
+  useRouterState,
 } from "@tanstack/react-router";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
 import { goalsSearch } from "./goals/data";
@@ -24,6 +25,8 @@ import {
 import { meQuery } from "./api/account";
 import { treeQuery } from "./api/catalog";
 import { ErrorState, Loading } from "./shell/states";
+import { shellQuery } from "./pages/data";
+import { pathOn, uiOf } from "./shell/ui";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
 import {
   alertRulesSearch,
@@ -66,33 +69,68 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
   notFoundComponent: () => (
     <Shell>
-      <Sheet>
-        <h1 className="page-title">Page not found</h1>
-        <p className="page-note">
-          Check the address for a typo, or start again from your home.
-        </p>
-        <Link to="/" className="mb-button mt-4">
-          Go home
-        </Link>
-      </Sheet>
+      <NotFound />
     </Shell>
   ),
 });
 
+function NotFound() {
+  return (
+    <Sheet>
+      <h1 className="page-title">Page not found</h1>
+      <p className="page-note">
+        Check the address for a typo, or start again from your home.
+      </p>
+      <Link to="/" className="mb-button mt-4">
+        Go home
+      </Link>
+    </Sheet>
+  );
+}
+
+/**
+ * A screen of a section the project turned off is not found. The api already
+ * refuses a direct load; in the app the check runs as the screen draws, so
+ * navigation never waits for the shell and the answer follows it when it
+ * arrives or changes. It judges the matches the outlet draws, neither the
+ * location still loading nor the last one resolved, so an off screen never
+ * draws on the way in or out.
+ */
+function ShellScreen() {
+  const ui = uiOf(useQuery(shellQuery).data);
+  const pathname = useRouterState({
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
+  });
+  return pathOn(ui, pathname) ? (
+    <Shell />
+  ) : (
+    <Shell>
+      <NotFound />
+    </Shell>
+  );
+}
+
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
-  component: Shell,
+  component: ShellScreen,
 });
 
 /** The catalog's screens: the left navigation shows the catalog tree beside them. */
 const treeRoute = createRoute({
   getParentRoute: () => shellRoute,
   id: "tree",
-  loader: ({ context, preload }) => {
-    // Skip hover and leave any failure in the cache for the catalog to show.
-    if (!preload)
-      void context.queryClient.query(treeQuery).catch(() => undefined);
+  loader: ({ context, preload, location }) => {
+    // Skip hover, a catalog the project turned off, and leave any failure in
+    // the cache for the catalog to show.
+    const shell = context.queryClient.getQueryData(shellQuery.queryKey);
+    if (
+      preload ||
+      (shell !== undefined && !pathOn(uiOf(shell), location.pathname))
+    )
+      return;
+    void context.queryClient.query(treeQuery).catch(() => undefined);
   },
   component: PageLayout,
 });

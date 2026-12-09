@@ -18,6 +18,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as apiClient from "../api/client";
+import { connectionsQuery } from "../admin/data";
 import { ApiError } from "../api/client";
 import { treeQuery, type Tree } from "../api/catalog";
 import { ownHomeQuery, type TeamHome } from "../api/curation";
@@ -121,6 +122,7 @@ const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
         {
           path: "goals",
@@ -129,6 +131,7 @@ const SHELL: Shell = {
           app: "goals",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -142,6 +145,7 @@ const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -155,6 +159,7 @@ const SHELL: Shell = {
           kind: "guide",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -162,6 +167,7 @@ const SHELL: Shell = {
   filters: [],
   exports: [],
   csv: true,
+  ui: { enabled: true, sections: { off: [] }, links: {} },
 };
 
 const owner = (
@@ -190,6 +196,7 @@ const TEAM: TeamHome = {
       label: "Sales",
       target_name: "sales",
       link: "/catalog?area=sales",
+      link_target: null,
       metric_count: 4,
     },
     {
@@ -199,6 +206,7 @@ const TEAM: TeamHome = {
       label: "Profit",
       target_name: "finance/profit",
       link: "/pages/finance/profit",
+      link_target: { kind: "page", key: { path: "finance/profit" } },
     },
     {
       id: "00000000-0000-4000-8000-000000000003",
@@ -311,6 +319,11 @@ const asPerson =
       asked_by_me_open: 0,
     });
     client.setQueryData(inboxCountQuery().queryKey, { unread_count: unread });
+    client.setQueryData(connectionsQuery(true).queryKey, {
+      connections: [],
+      service_account_credentials: [],
+      truncated: false,
+    });
     client.setQueryData(ownHomeQuery.queryKey, {
       fallback: team === undefined,
       sections: team ?? [],
@@ -407,12 +420,73 @@ it("gives a new person their team's home and one line on pinning", async () => {
   expect(document.body.textContent).toContain("Area · 4 metrics");
 });
 
+it("points a person with no connected app to the steps", async () => {
+  await open(asPerson({ team: [TEAM] }));
+  const nudge = document.querySelector("[data-home-connect]");
+  expect(nudge?.textContent).toContain(
+    "Ask about your numbers from Claude or ChatGPT",
+  );
+  expect(nudge?.querySelector("a")?.getAttribute("href")).toBe(
+    "/settings/connections#connect",
+  );
+});
+
+it("says nothing about connecting while the settings section is off", async () => {
+  await open((cache) => {
+    asPerson({ team: [TEAM] })(cache);
+    cache.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      ui: { enabled: true, sections: { off: ["settings"] }, links: {} },
+    });
+  });
+  // The steps live in settings, so the nudge would only lead to not found.
+  expect(document.querySelector("[data-home-connect]")).toBeNull();
+});
+
+it("says nothing about connecting once a person has connected an app", async () => {
+  await open((client) => {
+    asPerson({ team: [TEAM] })(client);
+    client.setQueryData(connectionsQuery(true).queryKey, {
+      connections: [
+        {
+          client: { id: "claude", name: "Claude" },
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: null,
+          id: "c1",
+          kind: "oauth_client",
+          last_used_at: "2026-12-02T00:00:00Z",
+          person: { email: "viewer@example.test", id: "viewer" },
+          revoke: "/",
+          scopes: ["metrics:read", "offline_access"],
+        },
+      ],
+      service_account_credentials: [],
+      truncated: false,
+    });
+  });
+  expect(document.querySelector("[data-home-connect]")).toBeNull();
+});
+
 it("falls back to the project's pages when nobody curated a home", async () => {
   await open(asPerson());
   expect(sections()).toEqual(["team"]);
   expect(hrefs("[data-team-item]")).toEqual([
     "/pages/finance/profit",
     "/goals",
+    "/pages/marketing/acquisition",
+  ]);
+});
+
+it("leaves a Goals card off the home's pages while the goals section is off", async () => {
+  await open((cache) => {
+    asPerson()(cache);
+    cache.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      ui: { enabled: true, sections: { off: ["goals"] }, links: {} },
+    });
+  });
+  expect(hrefs("[data-team-item]")).toEqual([
+    "/pages/finance/profit",
     "/pages/marketing/acquisition",
   ]);
 });
@@ -434,6 +508,7 @@ it("shows each section in order, each thing once", async () => {
           position: 0,
           label: "Profit",
           href: "/pages/finance/profit",
+          link_target: { kind: "page", key: { path: "finance/profit" } },
           state: "ok",
         },
         {
@@ -442,6 +517,7 @@ it("shows each section in order, each thing once", async () => {
           position: 1,
           label: "Metric m0",
           href: "/catalog/metrics/shop/m0",
+          link_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
           state: "ok",
         },
         {
@@ -450,6 +526,7 @@ it("shows each section in order, each thing once", async () => {
           position: 2,
           label: "shop.gone",
           href: null,
+          link_target: null,
           state: "moved_or_removed",
         },
       ],
@@ -471,6 +548,10 @@ it("shows each section in order, each thing once", async () => {
             key: "shop.m1",
             label: "Metric m1",
             href: "/catalog/metrics/shop/m1",
+            link_target: {
+              kind: "metric",
+              key: { dataset: "shop", name: "m1" },
+            },
           },
           routed_to: { kind: "person", label: "Viewer" },
         },
@@ -683,6 +764,7 @@ const metricPin = (name: string, position: number): Pin => ({
   position,
   label: `Metric ${name}`,
   href: `/catalog/metrics/shop/${name}`,
+  link_target: { kind: "metric", key: { dataset: "shop", name } },
   state: "ok",
 });
 const tile = (name: string) =>
@@ -873,6 +955,10 @@ it("keeps the questions when the alert count fails, and says so on the alerts li
             key: "shop.m1",
             label: "Metric m1",
             href: "/catalog/metrics/shop/m1",
+            link_target: {
+              kind: "metric",
+              key: { dataset: "shop", name: "m1" },
+            },
           },
           routed_to: { kind: "person", label: "Viewer" },
         },
@@ -1456,6 +1542,7 @@ describe("Key numbers", () => {
             position: 0,
             label: "Profit",
             href: "/pages/finance/profit",
+            link_target: { kind: "page", key: { path: "finance/profit" } },
             state: "ok",
           },
         ],
@@ -1501,7 +1588,14 @@ const visited = (
   target: string,
   label: string,
   href: string,
-): RecentItem => ({ kind, target, label, href, at: "2026-12-01T10:00:00Z" });
+): RecentItem => ({
+  kind,
+  target,
+  label,
+  href,
+  link_target: null,
+  at: "2026-12-01T10:00:00Z",
+});
 const RECENT: RecentItem[] = [
   visited("metric", "shop.m0", "Metric m0", "/catalog/metrics/shop/m0"),
   visited("page", "finance/profit", "Profit", "/pages/finance/profit"),
@@ -1517,6 +1611,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m0",
     label: "Metric m0",
     href: "/catalog/metrics/shop/m0",
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
     behind: true,
     tests_failing: false,
   },
@@ -1524,6 +1619,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m1",
     label: "Metric m1",
     href: "/catalog/metrics/shop/m1",
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m1" } },
     behind: false,
     tests_failing: true,
   },
@@ -1531,6 +1627,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m2",
     label: "Metric m2",
     href: "/catalog/metrics/shop/m2",
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m2" } },
     behind: true,
     tests_failing: true,
   },

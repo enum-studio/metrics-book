@@ -138,8 +138,11 @@ it.each([
   expect(main?.textContent).toContain("Read-only demo");
   expect(main?.textContent).toContain(copy);
   expect(
-    Array.from(main?.querySelectorAll("button:not(:disabled)") ?? [])
-      // A copy button puts text for an agent on the clipboard; it changes nothing.
+    Array.from(
+      main?.querySelectorAll('button:not(:disabled):not([role="tab"])') ?? [],
+    )
+      // A copy button puts text for an agent on the clipboard, and a tab
+      // shows another part of the page; neither changes anything.
       .filter(
         (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
       )
@@ -225,6 +228,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
       group: {},
       id: crypto.randomUUID(),
       link: "/",
+      link_target: { kind: "inbox" as const, key: {} },
       metric: "m",
       period: "2026-11-24",
       read_at: null,
@@ -252,6 +256,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
           resource_label: "Net sales",
           withheld: false,
           link: "/questions/q1",
+          link_target: { kind: "question", key: { id: "q1" } },
           created_at: at(-10),
           read_at: null,
         },

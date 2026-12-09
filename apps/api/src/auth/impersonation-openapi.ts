@@ -77,7 +77,13 @@ export function impersonationRouteSchemas() {
       "stop",
       "POST",
       impersonationStopBody.unwrap(),
-      z.object({ return_to: z.enum(["/", "/sign-in"]) }),
+      z.object({
+        return_to: z
+          .string()
+          .describe(
+            "Where the browser goes: the landing a sign-in uses (the home, the first served section or /signed-in), or /sign-in.",
+          ),
+      }),
     ],
     ["context", "GET", undefined, context],
   ] as const) {

@@ -355,6 +355,7 @@ pages.unknown_area
 pages.unknown_block
 pages.unknown_dimension
 pages.unknown_filter
+pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
@@ -539,6 +540,11 @@ serving_retirement_unreadable
 shell.home_metric_repeated
 shell.home_metric_unknown
 shell.home_metrics_too_many
+shell.link_kind_unknown
+shell.link_not_https
+shell.link_placeholder
+shell.section_unknown
+shell.sections_without_ui
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

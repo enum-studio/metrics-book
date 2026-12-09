@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -124,6 +125,7 @@ const tagMetric = () =>
 // `inner` is the engine the queries call, as a test wraps it.
 function queryService(inner: SemanticEngine = engine) {
   return createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {
@@ -451,6 +453,7 @@ function checks(
   decider: Authorizer = authorizer,
 ) {
   return createAlertChecks({
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -525,6 +528,7 @@ describe("a notification", () => {
       attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
     };
     const checking = createAlertChecks({
+      ui: DEFAULT_UI,
       gitSha: "test",
       pool,
       listener: () => pool.connect(),
@@ -684,6 +688,7 @@ describe("a notification", () => {
     for (const notice of kept)
       expect(notice).toMatchObject({ withheld: false, unmasked_tags: ["fin"] });
     const inbox = createNotifications(pool, {
+      ui: DEFAULT_UI,
       authorizer,
       datasets,
       audit: fixture.audit,

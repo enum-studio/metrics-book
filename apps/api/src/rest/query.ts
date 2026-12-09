@@ -1,3 +1,4 @@
+import { linkTarget } from "../services/links.js";
 import type { Principal } from "../access/principal.js";
 import type { QueryResultLinks } from "../services/query-result-links.js";
 import { Hono } from "hono";
@@ -112,6 +113,7 @@ export const queryAnswer = z.object({
     end_ms: z.number(),
   }),
   link: z.string().nullable(),
+  link_target: linkTarget,
   warnings: z.array(
     z.union([
       z.object({

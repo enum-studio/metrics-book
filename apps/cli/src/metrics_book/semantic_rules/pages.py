@@ -1,5 +1,6 @@
 """References in the shell and built-in page blocks, using the shared AML read."""
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
@@ -27,6 +28,7 @@ from metrics_book.project.pages import (
     load_shell,
     parent_page,
 )
+from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.rules import (
@@ -40,6 +42,12 @@ from metrics_book.templates.library import MANIFEST
 
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
+
+
+def shell_icons() -> list[str]:
+    """The lucide icon names a shell page may name; the web draws the same."""
+    names: list[str] = json.loads((ASSETS / "shell_icons.json").read_text())
+    return names
 
 
 def area_names(root: Path, blocks: Sequence[AmlBlock]) -> set[str]:
@@ -312,6 +320,23 @@ def check_pages(
                         f"Remove {name} from shell.yml and list {parent} in a "
                         "group instead",
                     )
+                if isinstance(entry, dict) and isinstance(entry.get("icon"), str):
+                    icon = entry["icon"]
+                    icons = shell_icons()
+                    if icon not in icons:
+                        near = get_close_matches(icon, icons, n=3, cutoff=0.4)
+                        refuse_at(
+                            shell,
+                            (*where, "icon"),
+                            codes.PAGES_UNKNOWN_ICON,
+                            icon,
+                            "A page's icon is one of the lucide icon names the "
+                            "sidebar draws, in kebab-case as lucide.dev writes it",
+                            "Use "
+                            + (", ".join(near) if near else icons[0])
+                            + " or another name from "
+                            "metrics_book/assets/shell_icons.json",
+                        )
                 if isinstance(entry, dict) and "badge" in entry:
                     reference(
                         shell,
@@ -358,6 +383,16 @@ def check_pages(
                         codes.SHELL_UNKNOWN_DEFAULT,
                         "The default must be supported by this filter kind",
                     )
+
+        for problem in ui_problems(shell.value):
+            refuse_at(
+                shell,
+                problem.where,
+                problem.code,
+                problem.value,
+                problem.rule,
+                problem.suggestion,
+            )
 
         home_metrics = shell.value.get("home", {}).get("metrics", [])
         if len(home_metrics) > HOME_METRICS:

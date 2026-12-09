@@ -13,6 +13,8 @@ import { treeQuery, type Tree } from "../../api/catalog";
 import CatalogHome from "./page";
 import { meQuery } from "../../shell/theme";
 import { routeTree } from "../../router";
+import { shellQuery } from "../../pages/data";
+import { SHELL } from "../../pages/test-open";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const TREE: Tree = {
@@ -101,6 +103,25 @@ it("starts the governed tree read on catalog navigation without waiting for it",
     response.resolve(TREE);
     await navigation;
   }
+});
+
+it("reads no catalog tree when the project turned the catalog off", async () => {
+  const client = new QueryClient();
+  client.setQueryData(shellQuery.queryKey, {
+    ...SHELL,
+    ui: { enabled: true, sections: { off: ["catalog"] }, links: {} },
+  });
+  const started = vi
+    .spyOn(client, "query")
+    .mockReturnValue(Promise.withResolvers<Tree>().promise);
+  const router = createRouter({
+    routeTree,
+    context: { queryClient: client },
+    history: createMemoryHistory({ initialEntries: ["/settings/connections"] }),
+  });
+  await router.load();
+  await router.navigate({ to: "/catalog" });
+  expect(started).not.toHaveBeenCalledWith(treeQuery);
 });
 
 it("shows each area's key metrics first, with label fallbacks and the rarer tiers", async () => {

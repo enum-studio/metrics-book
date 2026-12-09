@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { Report } from "../access/report-catalog.js";
 import { createReportService } from "./reports.js";
@@ -30,6 +31,7 @@ const principals: string[] = [];
 
 function reportsFor(decider = createAuthorizer(cerbosUrl())) {
   return createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     reports: new Map<string, Report>(
       [fixture.id.salesReport, fixture.id.financeReport].map((id) => [

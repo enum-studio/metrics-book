@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import {
   grantAccess,
   resetAccessFixtures,
@@ -6,6 +7,8 @@ import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { endEverything } from "../services/connections.js";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -627,6 +630,68 @@ describe("a client registered dynamically", () => {
     });
   });
 
+  it("stays connected when it asks only for the advertised scopes: offline_access is shown, granted and refreshes", async () => {
+    // What an MCP SDK client does: register and authorize with the resource's
+    // scopes_supported, which a client may list without offline_access.
+    const registered = await register({
+      ...registration,
+      scope: "metrics:read alerts:write",
+    });
+    expect(registered.status).toBe(201);
+    const client = String((await json(registered)).client_id);
+    // A client stored before Better Auth allowed offline_access on every
+    // registration kept the list it asked for; migration 0117 widens it once
+    // and leaves the CLI's client alone.
+    await migrator.query(
+      "update oauth_client set scopes = $2 where client_id = $1",
+      [client, ["metrics:read", "alerts:write"]],
+    );
+    const cliBefore = await migrator.query<{ scopes: string[] | null }>(
+      "select scopes from oauth_client where client_id = 'mb-cli'",
+    );
+    await migrator.query(
+      await readFile(
+        new URL("../../drizzle/0117_mcp_offline_access.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    const widened = await migrator.query<{ scopes: string[] }>(
+      "select scopes from oauth_client where client_id = $1",
+      [client],
+    );
+    expect(widened.rows[0]?.scopes).toEqual([
+      "metrics:read",
+      "alerts:write",
+      "offline_access",
+    ]);
+    const cliAfter = await migrator.query<{ scopes: string[] | null }>(
+      "select scopes from oauth_client where client_id = 'mb-cli'",
+    );
+    expect(cliAfter.rows).toEqual(cliBefore.rows);
+    const { cookie } = await signIn();
+    const request = {
+      client,
+      redirect: WEB_REDIRECT,
+      scope: "metrics:read alerts:write",
+    };
+    const { verifier, consent } = await consentFor(request, cookie);
+    // The person sees what the client will hold.
+    expect((consent.searchParams.get("scope") ?? "").split(" ")).toContain(
+      "offline_access",
+    );
+    const allowed = await answer(consent, cookie, "allow");
+    expect(allowed.status).toBe(303);
+    const code = locationOf(allowed).searchParams.get("code") ?? "";
+    const exchanged = await exchange(request, { verifier, code });
+    expect(exchanged.status).toBe(200);
+    const tokens = await json(exchanged);
+    expect(String(tokens.scope).split(" ")).toContain("offline_access");
+    expect(typeof tokens.refresh_token).toBe("string");
+    const refreshed = await refresh(client, String(tokens.refresh_token));
+    expect(refreshed.status).toBe(200);
+    expect(typeof (await json(refreshed)).access_token).toBe("string");
+  });
+
   it("gets no code before a person presses Allow", async () => {
     const registered = await register(registration);
     expect(registered.status).toBe(201);
@@ -805,15 +870,40 @@ describe("a refresh token", () => {
       body: "{}",
     });
 
-  it("is refused once the person has signed out, the successor too, and the access token ends within its hour", async () => {
-    const { cookie } = await signIn();
+  it("outlives a browser sign-out and the session's day, and ends at Sign out everywhere, the successor too", async () => {
+    const { email, cookie } = await signIn();
     const first = await tokensFor(NATIVE_REQUEST, cookie);
-    const second = await json(
-      await refresh(NATIVE, String(first.refresh_token)),
-    );
-    expect(second.refresh_token).toBeDefined();
+    // One browser signing out, or its session passing its day, leaves the
+    // connector the person allowed connected.
     expect((await signOut(cookie)).status).toBe(200);
-    for (const token of [first.refresh_token, second.refresh_token]) {
+    const afterSignOut = await refresh(NATIVE, String(first.refresh_token));
+    expect(afterSignOut.status).toBe(200);
+    const second = await json(afterSignOut);
+    await migrator.query(
+      `update session set expires_at = now() - interval '1 hour'
+        where user_id = (select id from "user" where email = $1)`,
+      [email],
+    );
+    const lapsed = await refresh(NATIVE, String(second.refresh_token));
+    expect(lapsed.status).toBe(200);
+    const third = await json(lapsed);
+    // Sign out everywhere (and a password reset, which calls the same) ends
+    // every grant: the latest token and every earlier one are refused.
+    const db = await migrator.connect();
+    try {
+      const { rows } = await db.query<{ id: string }>(
+        `select id from "user" where email = $1`,
+        [email],
+      );
+      await endEverything(db, String(rows[0]?.id));
+    } finally {
+      db.release();
+    }
+    for (const token of [
+      first.refresh_token,
+      second.refresh_token,
+      third.refresh_token,
+    ]) {
       const refused = await refresh(NATIVE, String(token));
       expect(refused.status).toBe(400);
       expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
@@ -829,19 +919,6 @@ describe("a refresh token", () => {
     });
   });
 
-  it("is refused once the session it came from has expired", async () => {
-    const { email, cookie } = await signIn();
-    const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
-    await migrator.query(
-      `update session set expires_at = now() - interval '1 hour'
-        where user_id = (select id from "user" where email = $1)`,
-      [email],
-    );
-    const refused = await refresh(NATIVE, String(refresh_token));
-    expect(refused.status).toBe(400);
-    expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
-  });
-
   it("is refused without a resource, for an unlisted one and for the REST API's", async () => {
     const { cookie } = await signIn();
     const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
@@ -853,16 +930,50 @@ describe("a refresh token", () => {
     expect((await refresh(NATIVE, String(refresh_token))).status).toBe(200);
   });
 
-  it("is kept as a digest, and lasts a day from the last use", async () => {
+  it("is kept as a digest, and lasts 30 days from the last use", async () => {
     const { cookie } = await signIn();
     const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
-    const stored = await migrator.query<{ token: string; day: boolean }>(
-      `select token, expires_at - created_at <= interval '1 day' as day
+    const stored = await migrator.query<{ token: string; days: boolean }>(
+      `select token, expires_at - created_at between interval '29 days' and interval '30 days' as days
          from oauth_refresh_token where client_id = $1 order by created_at desc limit 1`,
       [NATIVE],
     );
     expect(stored.rows[0]?.token).not.toBe(String(refresh_token));
-    expect(stored.rows[0]?.day).toBe(true);
+    expect(stored.rows[0]?.days).toBe(true);
+  });
+
+  it("ends 30 days after the sign-in that connected it, however often it refreshed", async () => {
+    const { email, cookie } = await signIn();
+    const first = await tokensFor(NATIVE_REQUEST, cookie);
+    const mine = `client_id = $1 and revoked is null
+      and user_id = (select id from "user" where email = $2)`;
+    const age = (days: number | null) =>
+      migrator.query(
+        `update oauth_refresh_token set auth_time = now() - make_interval(days => $3)
+          where ${mine}`,
+        [NATIVE, email, days],
+      );
+    await age(29);
+    const kept = await refresh(NATIVE, String(first.refresh_token));
+    expect(kept.status).toBe(200);
+    const next = await json(kept);
+    // The rotated token carries the first sign-in's time, not the refresh's.
+    const carried = await migrator.query<{ old: boolean }>(
+      `select auth_time < now() - interval '28 days' as old from oauth_refresh_token
+        where ${mine}`,
+      [NATIVE, email],
+    );
+    expect(carried.rows.map((row) => row.old)).toEqual([true]);
+    await age(31);
+    const ended = await refresh(NATIVE, String(next.refresh_token));
+    expect(ended.status).toBe(400);
+    expect(await json(ended)).toMatchObject({ error: "invalid_grant" });
+    // Without a sign-in time the grant is refused, not kept forever.
+    const second = await tokensFor(NATIVE_REQUEST, cookie);
+    await age(null);
+    const unknown = await refresh(NATIVE, String(second.refresh_token));
+    expect(unknown.status).toBe(400);
+    expect(await json(unknown)).toMatchObject({ error: "invalid_grant" });
   });
 
   it("gets no new token once no rule names the person", async () => {
@@ -1413,8 +1524,10 @@ describe("a client sent to sign in first", () => {
       "/api/auth/oauth2/token",
       "",
     ])
-      expect(authorizeReturn(away), away).toBe("");
-    expect(authorizeReturn("/api/auth/oauth2/authorize?a=b")).not.toBe("");
+      expect(authorizeReturn(away, DEFAULT_UI), away).toBe("");
+    expect(
+      authorizeReturn("/api/auth/oauth2/authorize?a=b", DEFAULT_UI),
+    ).not.toBe("");
     for (const callbackURL of [
       "https://evil.example/cb",
       "//evil.example/cb",

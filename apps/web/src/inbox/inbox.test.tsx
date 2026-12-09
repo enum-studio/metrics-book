@@ -39,6 +39,10 @@ it("groups the inbox by local day before severity, links metrics and follow-ups 
           change: null,
           withheld: false,
           link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
           follow_up: "record",
           follow_up_type: "metric_follow_up",
           created_at: "2026-11-25T12:00:00Z",
@@ -57,6 +61,10 @@ it("groups the inbox by local day before severity, links metrics and follow-ups 
           change: null,
           withheld: true,
           link: "/catalog/metrics/shop/profit",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "profit" },
+          },
           follow_up: null,
           follow_up_type: null,
           created_at: "2026-11-24T12:00:00Z",
@@ -125,6 +133,10 @@ it("names each alert by its label, and never by a generated rule id", async () =
     change: null,
     withheld: true,
     link: "/catalog/metrics/shop/sales",
+    link_target: {
+      kind: "metric" as const,
+      key: { dataset: "shop", name: "sales" },
+    },
     follow_up: null,
     follow_up_type: null,
     created_at: "2026-11-25T12:00:00Z",
@@ -195,6 +207,10 @@ const openFollowUp = (
           change: null,
           withheld: false,
           link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
           follow_up: "record",
           follow_up_type: "metric_follow_up",
           follow_up_action: action,
@@ -343,6 +359,10 @@ it("keeps an unread metric distinct from a read metric and formats stored decima
           change: "-0.125",
           withheld: false,
           link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
           follow_up: null,
           follow_up_type: null,
           created_at: "2026-11-24T12:00:00Z",
@@ -361,6 +381,10 @@ it("keeps an unread metric distinct from a read metric and formats stored decima
           change: null,
           withheld: false,
           link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
           follow_up: null,
           follow_up_type: null,
           created_at: "2026-11-23T12:00:00Z",
@@ -410,6 +434,7 @@ it("lists question events with their own icon and wording, linking to the questi
     resource_label: "Net sales",
     withheld: false,
     link: `/questions/${question}`,
+    link_target: { kind: "question" as const, key: { id: question } },
     created_at: "2026-11-25T12:00:00Z",
     read_at: null,
   };
@@ -448,4 +473,52 @@ it("lists question events with their own icon and wording, linking to the questi
     row("asked")?.querySelector("[data-notification-action] button")
       ?.textContent,
   ).toBe("Mark read");
+});
+
+it("shows a link the api resolved to the project's template as an external link, and a null link as text", async () => {
+  const alert = (id: string, link: string | null) => ({
+    kind: "alert" as const,
+    id,
+    team: null,
+    rule: "sales",
+    severity: "warning" as const,
+    metric: `shop.metric_${id}`,
+    period: "2026-11-16",
+    group: {},
+    value: "10.25",
+    change: null,
+    withheld: false,
+    link,
+    link_target: {
+      kind: "metric" as const,
+      key: { dataset: "shop", name: `metric_${id}` },
+    },
+    follow_up: null,
+    follow_up_type: null,
+    created_at: "2026-11-25T12:00:00Z",
+    read_at: null,
+  });
+  await openAt("/inbox", (client) =>
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        alert("ours", "/catalog/metrics/shop/metric_ours"),
+        alert("theirs", "https://app.example.com/m/shop/metric_theirs"),
+        alert("none", null),
+      ],
+      unread_count: 3,
+      next_cursor: null,
+    }),
+  );
+  const row = (id: string) =>
+    document.querySelector(`[data-notification="${id}"]`);
+  expect(row("ours")?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/metric_ours",
+  );
+  const theirs = row("theirs")?.querySelector("a");
+  expect(theirs?.getAttribute("href")).toBe(
+    "https://app.example.com/m/shop/metric_theirs",
+  );
+  expect(theirs?.getAttribute("rel")).toBe("noreferrer");
+  expect(row("none")?.querySelector("a[title]")).toBeNull();
+  expect(row("none")?.textContent).toContain("Metric none");
 });

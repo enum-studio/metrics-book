@@ -208,14 +208,56 @@ one of them, and a client is linked only to `/api/mcp`.
   the guarded fetcher closes. Migration 0007 (a new file, because 0006 may
   have run) adds `CHECK (backchannel_logout_uri IS NULL)`, beside the check
   that refuses `skip_consent`.
-- **Connectors re-authorize once a day.** A refresh token is only as good as
-  the session it came from: the token endpoint refuses `invalid_grant` when
-  that session is signed out, deleted or past its 24 h. So sign-out cuts a
-  client off within the access token's hour, and the daily sign-in is when
-  the facts a sign-in proved (verified email, domain, groups) are read again;
-  they are never more than a day old. With a remembered consent the client
-  re-authorizes silently while the person has a live session. An admin ends
-  a grant at once with the revoke below.
+- **Every connector grant carries `offline_access`.** MCP clients ask for
+  exactly the resource's `scopes_supported` (SEP-835), and Better Auth issues
+  a refresh token only with `offline_access`, so a connector that asked for
+  what it was offered lost its connection with its first access token. The
+  resource metadata lists `offline_access` (Claude and ChatGPT ask for it
+  when it is listed), and the authorize hook adds it to any grant a person
+  gives a client for `/api/mcp`. The hook reads and writes nothing: Better
+  Auth 1.7.12 stores every dynamic and metadata-document client with the
+  full registration scope set, and migration 0117 widened the rows stored
+  before it once, so the provider's own scope check passes. Not the REST
+  API's resource, the CLI or a service account. The consent screen lists it,
+  and a remembered consent without it asks again. The paragraph below bounds
+  a refresh token's life.
+- **A connector stays connected for 30 days (Martin, 9 December 2026).** A
+  person adds Claude or ChatGPT once; asking again every day made connectors
+  feel broken. A connector lasts at most 30 days from the sign-in that
+  connected it (the refresh token's `auth_time`, carried across rotations;
+  none is refused), and no longer depends on the browser session that
+  approved it: signing out of one browser, or that session passing its day,
+  leaves the connector connected. Then it asks for one Reconnect. Its access token still names that session
+  while the row exists (`sid`), and Better Auth signs `sid` null once the row
+  is gone; a token with no `sid` claim at all is still refused. What ends a
+  connector: 30 days from its sign-in, the person disconnecting it, an admin revoking
+  it, Sign out everywhere or a password reset (both end every grant), a
+  disabled client, and an access rule that no longer names the person, each
+  at the next request (`credentialPrincipal`) or refresh (`requireLiveGrant`,
+  admit). The cost: the facts a sign-in proved (verified email, domain, IdP
+  groups) are read again only at a sign-in, so a person offboarded at the IdP
+  keeps a connector for up to 30 days. Removing them in People, or revoking
+  the connection, ends it at once. Better Auth's `revoke-sessions` and
+  `revoke-other-sessions` end browser sessions only; Sign out everywhere is
+  what ends connectors. Writes the database checks (`record_apply`,
+  `alert_follow_up_explain`, `team_alert_apply`, `team_alert_mute_apply`)
+  take a connector's live grant as the credential, named by its client, in
+  place of the session it no longer has (`connector_grant_live`, migration
+  0118): the person is not suspended, the client is enabled, the consent
+  stands, and an unrevoked, unexpired refresh token of that person and client
+  comes from a sign-in under 30 days old and not from an impersonation. A
+  revoke and Sign out everywhere delete the consent and the refresh tokens,
+  so they end it in the database too. Like the session check, it proves only
+  that such a grant exists now: the api checks the token's own issue time
+  against a revocation (`connectionEnded`), and the database is not passed
+  it, since `api_rw` chooses every argument and can read those rows anyway.
+  A grant writes over MCP only: a connector is linked to `/api/mcp` alone.
+  A connector with no refresh token writes nothing to these functions; every
+  MCP grant carries `offline_access`, so none lacks one today. The audit row
+  of a connector's write names its client and request, not the sign-in
+  behind it. The browser and the CLI still write only on their live session. It stops being right if 30 days of IdP
+  lag is too long for an organisation; then shorten `CONNECTOR_SECONDS` and, in a new migration, the interval in `connector_grant_live`. The CLI is unchanged: its refresh tokens end with the session
+  that approved them, a day at most.
 - **The metadata says only what runs.** No `openid` scope (MCP needs no ID
   token; with it Better Auth adds its userinfo URL as a second audience and
   advertises OIDC features this server lacks). The two well-known documents

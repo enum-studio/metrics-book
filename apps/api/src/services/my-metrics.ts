@@ -1,9 +1,10 @@
+import { linkTo } from "./links.js";
 import { randomUUID } from "node:crypto";
 import type { ValuesAnswer } from "@metrics-book/charts";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
-import type { PageCatalog } from "../access/page-catalog.js";
+import { catalogUi, type PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { notificationShape, type createNotifications } from "./alert-checks.js";
@@ -329,10 +330,12 @@ export function createMyMetrics(deps: {
                   deps.pages.alert_rules,
                 ),
               )
-              .map(
-                (page) =>
-                  `/pages/${page.path.split("/").map(encodeURIComponent).join("/")}`,
-              ),
+              .flatMap((page) => {
+                const link = linkTo(catalogUi(deps.pages), "page", {
+                  path: page.path,
+                });
+                return link === null ? [] : [link];
+              }),
           });
           const bytes = myMetricsBytes({
             metrics,

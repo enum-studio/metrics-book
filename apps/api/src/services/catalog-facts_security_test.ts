@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -200,6 +201,7 @@ function service(withTests = false, setup: Setup = {}) {
     catalog: documented(setup.built),
     audit,
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       reports: new Map<string, Report>(),
       catalog: fixture.datasetCatalog,

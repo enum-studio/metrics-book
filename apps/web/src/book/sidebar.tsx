@@ -1,3 +1,4 @@
+import { KindLink } from "../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useTeamChoice } from "../pages/rail";
@@ -49,17 +50,26 @@ export function BookSubLinks({ compact }: { compact: boolean }) {
   });
   const guide = (page: { path: string; title: string }) => (
     <li key={`page:${page.path}`}>
-      <Link
-        to="/pages/$"
-        params={{ _splat: page.path }}
-        activeOptions={{ exact: true }}
-        activeProps={{}}
-        title={page.title}
+      <KindLink
+        kind="page"
+        values={{ path: page.path }}
         className={NAV_ROW}
-        aria-current={pageAddress(page.path) === path ? "page" : undefined}
+        render={(content) => (
+          <Link
+            to="/pages/$"
+            params={{ _splat: page.path }}
+            activeOptions={{ exact: true }}
+            activeProps={{}}
+            title={page.title}
+            className={NAV_ROW}
+            aria-current={pageAddress(page.path) === path ? "page" : undefined}
+          >
+            {content}
+          </Link>
+        )}
       >
         <span className="min-w-0 flex-1 truncate">{page.title}</span>
-      </Link>
+      </KindLink>
     </li>
   );
   return (

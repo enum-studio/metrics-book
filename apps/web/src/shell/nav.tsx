@@ -59,6 +59,7 @@ import { SavedNav } from "../saved/sidebar";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
+import { pathOn, sectionOn, useSectionOn, useUi } from "./ui";
 import { isSettingsPath, settingsGroups } from "../settings/navigation";
 import { AlertsBell } from "./alerts-bell";
 import { TopBarActions } from "./page-actions";
@@ -229,12 +230,18 @@ function Logo({
   const mark = brandFile(brand, "mark", dark);
   const full = phone ? "max-[30rem]:hidden" : "";
   const small = phone ? "hidden max-[30rem]:inline" : "";
-  return (
-    <Link
-      to="/"
-      aria-label={`${brand.name} home`}
-      className={`flex h-8 min-w-0 shrink-0 items-center text-ink ${compact ? "rail-head justify-center" : ""} ${phone ? "topbar-logo" : ""}`}
-    >
+  const homeOn = useSectionOn("home");
+  const className = `flex h-8 min-w-0 shrink-0 items-center text-ink ${compact ? "rail-head justify-center" : ""} ${phone ? "topbar-logo" : ""}`;
+  const frame = (children: ReactNode) =>
+    homeOn ? (
+      <Link to="/" aria-label={`${brand.name} home`} className={className}>
+        {children}
+      </Link>
+    ) : (
+      <span className={className}>{children}</span>
+    );
+  return frame(
+    <>
       {logo === undefined || mark === undefined ? (
         compact ? (
           <span className="truncate font-semibold">{brand.name.charAt(0)}</span>
@@ -262,7 +269,7 @@ function Logo({
           {phone && <img src={mark} alt="" className={`size-6 ${small}`} />}
         </>
       )}
-    </Link>
+    </>,
   );
 }
 
@@ -345,9 +352,39 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
   const [openInColumn, setOpen] = useResourcesOpen();
   const list = useId();
   const book = useBookPlace();
+  const ui = useUi();
+  const catalogOn = sectionOn(ui, "catalog");
+  const bookOn = book.available && sectionOn(ui, "book");
   // As with page groups, the fold lives in the open column only: the rail
   // shows every resource under a line and keeps the fold for later.
   const open = compact || openInColumn;
+  if (!catalogOn && !bookOn) return null;
+  const bookItem = (
+    <li key="/book" className="flex flex-wrap items-center">
+      <NavItem
+        icon={Book}
+        label={BOOK_TITLE}
+        compact={compact}
+        current={book.path === "/book"}
+      >
+        {({ content, ...props }) => (
+          <Link
+            to="/book"
+            activeOptions={{ exact: true, includeSearch: false }}
+            activeProps={{}}
+            {...props}
+            aria-current={
+              props["aria-current"] ?? (book.inBook ? "true" : undefined)
+            }
+            className={`${props.className} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "aria-[current=true]:bg-sunken" : ""}`}
+          >
+            {content}
+          </Link>
+        )}
+      </NavItem>
+      <BookSubLinks compact={compact} />
+    </li>
+  );
   return (
     <nav
       aria-label="Main"
@@ -374,7 +411,7 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
       )}
       <ul id={list} hidden={!open} className="flex flex-col gap-0.5">
         {open &&
-          workspaceLinks.flatMap((item) => [
+          (catalogOn ? workspaceLinks : []).flatMap((item) => [
             <li key={item.to}>
               <NavItem
                 icon={item.icon}
@@ -395,34 +432,9 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
               </NavItem>
             </li>,
             // The Metrics Book is a sub section of Resources, right after Catalog.
-            item.to === "/catalog" && book.available && (
-              <li key="/book" className="flex flex-wrap items-center">
-                <NavItem
-                  icon={Book}
-                  label={BOOK_TITLE}
-                  compact={compact}
-                  current={book.path === "/book"}
-                >
-                  {({ content, ...props }) => (
-                    <Link
-                      to="/book"
-                      activeOptions={{ exact: true, includeSearch: false }}
-                      activeProps={{}}
-                      {...props}
-                      aria-current={
-                        props["aria-current"] ??
-                        (book.inBook ? "true" : undefined)
-                      }
-                      className={`${props.className} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "aria-[current=true]:bg-sunken" : ""}`}
-                    >
-                      {content}
-                    </Link>
-                  )}
-                </NavItem>
-                <BookSubLinks compact={compact} />
-              </li>
-            ),
+            item.to === "/catalog" && bookOn && bookItem,
           ])}
+        {open && !catalogOn && bookItem}
       </ul>
     </nav>
   );
@@ -432,6 +444,8 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
 function SectionNav() {
   const path = useLocation({ select: ({ pathname }) => pathname });
   const { node, source } = useParams({ strict: false });
+  const ui = useUi();
+  if (!pathOn(ui, path)) return null;
   switch (resourceSection(path, node)?.to) {
     case "/catalog":
     case "/catalog/datasets":
@@ -455,12 +469,18 @@ function useSettingsLinks() {
     select: (location) => location.pathname.replace(/\/$/u, ""),
   });
   const { data: me } = useQuery(meQuery);
+  const ui = useUi();
   return {
     pathname,
     groups: settingsGroups(
       me?.may_admin === true || me?.kind === "anonymous",
       me?.kind === "anonymous",
-    ),
+    )
+      .map((group) => ({
+        ...group,
+        pages: group.pages.filter(({ to }) => pathOn(ui, to)),
+      }))
+      .filter((group) => group.pages.length > 0),
   };
 }
 
@@ -597,6 +617,7 @@ function Account({
   inSettings: boolean;
 }) {
   const { me, loadError, save, choose } = useThemeChoice();
+  const settingsOn = useSectionOn("settings");
   const dark = useShownTheme() === "dark";
   const failure = save.error ?? loadError;
   const person = me !== undefined && me.kind !== "anonymous";
@@ -611,45 +632,47 @@ function Account({
       <div
         className={`flex items-center gap-1 ${compact ? "flex-col-reverse" : ""}`}
       >
-        <Link
-          to="/settings"
-          data-settings-link
-          title={person ? `Settings for ${me.email}` : "Settings"}
-          aria-label={compact ? "Settings" : undefined}
-          aria-current={inSettings ? "page" : undefined}
-          activeProps={{}}
-          className={`${ITEM} nav-account ${compact ? ICON_ONLY : "h-10 min-w-0 flex-1 pointer-coarse:h-(--tap)"}`}
-        >
-          {person ? (
-            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
-              {name.slice(0, 1).toLocaleUpperCase()}
-            </span>
-          ) : (
-            <UserRound
-              className="size-6 shrink-0 p-0.5 text-ink-muted"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          )}
-          {!compact && (
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="truncate font-medium text-ink">{name}</span>
-              {person && (
-                <span className="truncate text-meta text-ink-muted">
-                  Settings
-                </span>
-              )}
-            </span>
-          )}
-          {!compact && (
-            <Settings
-              size={15}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className="shrink-0 text-ink-muted"
-            />
-          )}
-        </Link>
+        {settingsOn && (
+          <Link
+            to="/settings"
+            data-settings-link
+            title={person ? `Settings for ${me.email}` : "Settings"}
+            aria-label={compact ? "Settings" : undefined}
+            aria-current={inSettings ? "page" : undefined}
+            activeProps={{}}
+            className={`${ITEM} nav-account ${compact ? ICON_ONLY : "h-10 min-w-0 flex-1 pointer-coarse:h-(--tap)"}`}
+          >
+            {person ? (
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-meta font-medium text-ink">
+                {name.slice(0, 1).toLocaleUpperCase()}
+              </span>
+            ) : (
+              <UserRound
+                className="size-6 shrink-0 p-0.5 text-ink-muted"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            )}
+            {!compact && (
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <span className="truncate font-medium text-ink">{name}</span>
+                {person && (
+                  <span className="truncate text-meta text-ink-muted">
+                    Settings
+                  </span>
+                )}
+              </span>
+            )}
+            {!compact && (
+              <Settings
+                size={15}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                className="shrink-0 text-ink-muted"
+              />
+            )}
+          </Link>
+        )}
         <ThemeChoiceControl
           modes={brand.modes}
           dark={dark}
@@ -689,6 +712,7 @@ function NavContent({
   const section = useLocation({
     select: (location) => location.pathname.split("/")[1],
   });
+  const ui = useUi();
   return (
     <div
       className={`flex h-full min-h-0 flex-col ${compact ? "items-center" : ""}`}
@@ -712,52 +736,58 @@ function NavContent({
         <SettingsRail compact={compact} />
       ) : (
         <>
-          <div className="shrink-0 px-2 pb-2">
-            <NavItem
-              icon={Search}
-              label="Search"
-              compact={compact}
-              current={section === "search"}
-              shortcut="/"
-            >
-              {({ content, ...props }) => (
-                <Link
-                  to="/search"
-                  onClick={focusCurrentSearch}
-                  activeProps={{}}
-                  {...props}
-                  className={`${props.className} nav-search rail-head ${compact ? "" : "border border-border bg-surface"} ${desktop ? "" : "drawer-search"}`}
-                >
-                  {content}
-                </Link>
-              )}
-            </NavItem>
-          </div>
+          {sectionOn(ui, "search") && (
+            <div className="shrink-0 px-2 pb-2">
+              <NavItem
+                icon={Search}
+                label="Search"
+                compact={compact}
+                current={section === "search"}
+                shortcut="/"
+              >
+                {({ content, ...props }) => (
+                  <Link
+                    to="/search"
+                    onClick={focusCurrentSearch}
+                    activeProps={{}}
+                    {...props}
+                    className={`${props.className} nav-search rail-head ${compact ? "" : "border border-border bg-surface"} ${desktop ? "" : "drawer-search"}`}
+                  >
+                    {content}
+                  </Link>
+                )}
+              </NavItem>
+            </div>
+          )}
           <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2">
             <ul className="flex flex-col pt-2">
-              <li>
-                <NavItem
-                  icon={House}
-                  label="Home"
-                  compact={compact}
-                  current={section === ""}
-                >
-                  {({ content, ...props }) => (
-                    <Link
-                      to="/"
-                      activeOptions={{ exact: true, includeSearch: false }}
-                      activeProps={{}}
-                      {...props}
-                    >
-                      {content}
-                    </Link>
-                  )}
-                </NavItem>
-              </li>
+              {sectionOn(ui, "home") && (
+                <li>
+                  <NavItem
+                    icon={House}
+                    label="Home"
+                    compact={compact}
+                    current={section === ""}
+                  >
+                    {({ content, ...props }) => (
+                      <Link
+                        to="/"
+                        activeOptions={{ exact: true, includeSearch: false }}
+                        activeProps={{}}
+                        {...props}
+                      >
+                        {content}
+                      </Link>
+                    )}
+                  </NavItem>
+                </li>
+              )}
             </ul>
-            <div className="flex flex-col gap-2 py-2">
-              <ShellPages compact={compact} />
-            </div>
+            {sectionOn(ui, "pages") && (
+              <div className="flex flex-col gap-2 py-2">
+                <ShellPages compact={compact} />
+              </div>
+            )}
             <PrimaryLinks compact={compact} />
             {!compact && (
               <div className="mt-2 border-t border-border pt-2 pb-3 empty:hidden">
@@ -910,11 +940,12 @@ function TopBarSection() {
   const { node } = useParams({ strict: false });
   const path = useLocation({ select: (location) => location.pathname });
   const book = useBookPlace();
+  const ui = useUi();
   // A book guide is a project page, so only the shell knows it is in the book.
   const section =
     sectionOf(path, node) ??
     (book.inBook ? { to: "/book" as const, label: BOOK_TITLE } : undefined);
-  if (section === undefined) return null;
+  if (section === undefined || !pathOn(ui, section.to)) return null;
   const here = path.replace(/(.)\/$/u, "$1") === section.to;
   return (
     <Link
@@ -938,6 +969,7 @@ export function PhoneBar({ brand }: { brand: Brand }) {
   const path = useLocation({ select: (location) => location.pathname });
   const search = useLocation({ select: (location) => location.searchStr });
   const hash = useLocation({ select: (location) => location.hash });
+  const searchOn = useSectionOn("search");
   useEffect(() => {
     setOpen(false);
   }, [path, search, hash]);
@@ -967,14 +999,16 @@ export function PhoneBar({ brand }: { brand: Brand }) {
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <TopBarActions className={`${ITEM} ${ICON_ONLY} cursor-pointer`} />
           <AlertsBell size={18} className={`${ITEM} ${ICON_ONLY}`} />
-          <Link
-            to="/search"
-            aria-label="Search"
-            onClick={focusCurrentSearch}
-            className={`${CONTROL} ${ICON_ONLY}`}
-          >
-            <Search size={18} strokeWidth={1.75} aria-hidden="true" />
-          </Link>
+          {searchOn && (
+            <Link
+              to="/search"
+              aria-label="Search"
+              onClick={focusCurrentSearch}
+              className={`${CONTROL} ${ICON_ONLY}`}
+            >
+              <Search size={18} strokeWidth={1.75} aria-hidden="true" />
+            </Link>
+          )}
         </div>
         <dialog
           ref={drawer}
@@ -1036,9 +1070,10 @@ export function isSearchShortcut(
 export function useSearchShortcut() {
   const navigate = useNavigate();
   const path = useLocation({ select: (location) => location.pathname });
+  const searchOn = useSectionOn("search");
   useEffect(() => {
     const open = (event: globalThis.KeyboardEvent) => {
-      if (!isSearchShortcut(event) || path === "/search") return;
+      if (!searchOn || !isSearchShortcut(event) || path === "/search") return;
       if (document.querySelector("dialog:modal") !== null) return;
       event.preventDefault();
       void navigate({ to: "/search", search: { q: "" } });
@@ -1047,5 +1082,5 @@ export function useSearchShortcut() {
     return () => {
       window.removeEventListener("keydown", open);
     };
-  }, [path, navigate]);
+  }, [path, navigate, searchOn]);
 }

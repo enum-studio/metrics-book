@@ -20,7 +20,7 @@ it("writes headings, every block answer and each metric definition once", () => 
           "- Note: Call partner",
           "Written **prose**.",
           "Net sales means sales after returns.",
-          "Custom block: partner_card. [Open page](/pages/sales)",
+          "Custom block: partner_card. [Open page](</pages/sales>)",
         ],
       },
     ],
@@ -47,6 +47,7 @@ it("escapes table cells without changing decimal strings", () => {
   );
 });
 
+import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { PageAnswer } from "./pages.js";
@@ -182,6 +183,7 @@ function edgesOf(name: string): MetricEdges {
 function reader(statementNames: string[] = ["Acme Ltd"]) {
   const reads: { principal: Principal; input: QueryInput }[] = [];
   const dependencies: Parameters<typeof createPageMarkdown>[0] = {
+    ui: DEFAULT_UI,
     now: () => new Date("2026-11-25T00:00:00Z"),
     queries: {
       weekStarts: "monday",
@@ -202,6 +204,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
           timings: { steps: [], end_ms: 0 },
           sql_hash: "hash",
           link: null,
+          link_target: { kind: "dataset", key: { name: "sales" } },
           warnings: [],
         };
         if (input.aql.includes("entity_name")) {
@@ -328,6 +331,54 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
   };
   return { reads, markdown: createPageMarkdown(dependencies), dependencies };
 }
+
+it.each([
+  [
+    DEFAULT_UI,
+    "Custom block: partner_card. [Open page](</pages/sales/overview>)",
+  ],
+  [
+    {
+      ...DEFAULT_UI,
+      sections: { off: ["pages" as const] },
+      links: { page: "https://app.example.com/p/{path}" },
+    },
+    "Custom block: partner_card. [Open page](<https://app.example.com/p/sales/overview>)",
+  ],
+  [
+    { ...DEFAULT_UI, sections: { off: ["pages" as const] } },
+    "Custom block: partner_card.",
+  ],
+])(
+  "links a custom block to the page the project serves (%#)",
+  async (ui, expected) => {
+    const { dependencies } = reader();
+    const text = await createPageMarkdown({ ...dependencies, ui })(
+      principal,
+      { ...page, sections: [{ blocks: [{ partner_card: {} }] }] },
+      { country: ["DK"] },
+    );
+    expect(text).toContain(expected);
+    if (expected.endsWith("partner_card."))
+      expect(text).not.toContain("Open page");
+  },
+);
+
+it("writes the page link as an angle-bracket destination a ) cannot close", async () => {
+  const { dependencies } = reader();
+  const text = await createPageMarkdown({ ...dependencies, ui: DEFAULT_UI })(
+    principal,
+    {
+      ...page,
+      path: "sales/a)[Reset](https://evil.example",
+      sections: [{ blocks: [{ partner_card: {} }] }],
+    },
+    { country: ["DK"] },
+  );
+  expect(text).toContain(
+    "[Open page](</pages/sales/a)%5BReset%5D(https%3A//evil.example>)",
+  );
+});
 
 it.each([
   ["kpi_tiles", { metrics: [ref] }, "| net_sales | 123.4500 | 0% |"],

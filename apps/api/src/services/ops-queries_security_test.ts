@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { cerbosUrl } from "../../test/database.js";
@@ -84,6 +85,7 @@ const requests: string[] = [];
 function metricQueryService(show: SemanticEngine["show"], logs: string[] = []) {
   if (!anfra) throw new Error("Missing real anfra fixture");
   return createQueryService({
+    ui: DEFAULT_UI,
     pool,
     authorizer,
     audit,
@@ -162,6 +164,7 @@ beforeAll(async () => {
   admin = await (await identity(["admin"])).context();
   anfra = await warmAnfraFixture();
   queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     authorizer,
     audit,

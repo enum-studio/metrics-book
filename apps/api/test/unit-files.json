@@ -21,6 +21,7 @@
   "src/services/delivery-configuration.test.ts",
   "src/services/goals-data.test.ts",
   "src/services/lineage-untagged.test.ts",
+  "src/services/links.test.ts",
   "src/services/masking.test.ts",
   "src/services/metric-explain.test.ts",
   "src/services/metric-recipients.test.ts",
@@ -39,5 +40,7 @@
   "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
   "src/services/slots.test.ts",
+  "src/services/ui-core.test.ts",
+  "src/services/ui.test.ts",
   "test/unit-project.test.ts"
 ]

@@ -1,0 +1,86 @@
+{
+  "rows_per_day": 100000,
+  "days": 730,
+  "parquet_write_s": 6.9,
+  "load": {
+    "parquet_write_s": "7.6/10.2/9.8",
+    "parquet_bytes": "7.6/10.2/9.8",
+    "parquet_query_ms": "7.6/10.2/9.8",
+    "parquet_full_rewrite_s": "7.3/10.1/9.8",
+    "lake_write_s": "9.9/10.5/10.0",
+    "lake_bytes": "9.9/10.5/10.0",
+    "lake_files": "9.9/10.5/10.0",
+    "lake_freeze_s": "9.9/10.5/10.0",
+    "lake_query_ms": "9.9/10.5/10.0",
+    "lake_incremental_3day_s_median": "11.2/10.7/10.0",
+    "lake_files_after_30_increments": "11.2/10.7/10.0",
+    "lake_query_ms_after_30_increments": "11.2/10.7/10.0",
+    "lake_rewrite_and_merge_s": "11.2/10.7/10.0",
+    "lake_live_files_after_merge": "11.2/10.7/10.0",
+    "lake_query_ms_after_merge": "11.2/10.7/10.0",
+    "lake_part_write_s": "16.4/11.9/10.5",
+    "lake_part_bytes": "16.4/11.9/10.5",
+    "lake_part_files": "16.4/11.9/10.5",
+    "lake_part_freeze_s": "16.4/11.9/10.5",
+    "lake_part_query_ms": "16.4/11.9/10.5",
+    "lake_part_incremental_3day_s_median": "16.6/12.0/10.5",
+    "lake_part_files_after_30_increments": "16.6/12.0/10.5",
+    "lake_part_query_ms_after_30_increments": "16.6/12.0/10.5",
+    "lake_part_rewrite_and_merge_s": "16.6/12.0/10.5",
+    "lake_part_live_files_after_merge": "16.6/12.0/10.5",
+    "lake_part_query_ms_after_merge": "16.6/12.0/10.5"
+  },
+  "parquet_bytes": 132121285,
+  "parquet_query_ms": {
+    "19 days": 7.1,
+    "quarter": 13.5,
+    "year": 42.3
+  },
+  "parquet_full_rewrite_s": 6.9,
+  "lake_write_s": 13.3,
+  "lake_bytes": 126050712,
+  "lake_files": 1,
+  "lake_freeze_s": 0.38,
+  "lake_query_ms": {
+    "19 days": 8.6,
+    "quarter": 18.7,
+    "year": 52.0
+  },
+  "lake_incremental_3day_s_median": 0.09,
+  "lake_files_after_30_increments": 32,
+  "lake_query_ms_after_30_increments": {
+    "19 days": 12.3,
+    "quarter": 36.8,
+    "year": 83.1
+  },
+  "lake_rewrite_and_merge_s": 0.0,
+  "lake_live_files_after_merge": 2,
+  "lake_query_ms_after_merge": {
+    "19 days": 12.8,
+    "quarter": 23.0,
+    "year": 63.0
+  },
+  "lake_part_write_s": 13.7,
+  "lake_part_bytes": 128594319,
+  "lake_part_files": 24,
+  "lake_part_freeze_s": 0.65,
+  "lake_part_query_ms": {
+    "19 days": 6.0,
+    "quarter": 15.6,
+    "year": 52.0
+  },
+  "lake_part_incremental_3day_s_median": 0.11,
+  "lake_part_files_after_30_increments": 55,
+  "lake_part_query_ms_after_30_increments": {
+    "19 days": 9.9,
+    "quarter": 19.3,
+    "year": 54.3
+  },
+  "lake_part_rewrite_and_merge_s": 0.1,
+  "lake_part_live_files_after_merge": 25,
+  "lake_part_query_ms_after_merge": {
+    "19 days": 8.8,
+    "quarter": 18.8,
+    "year": 53.4
+  }
+}

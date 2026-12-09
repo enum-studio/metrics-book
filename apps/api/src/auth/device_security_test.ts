@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
@@ -252,6 +253,41 @@ describe("the CLI's device sign-in", () => {
     expect(await refresh(tokens.refresh_token)).toMatchObject({
       error: "invalid_grant",
     });
+
+    // The approving session past its day ends the CLI's sign-in, though its
+    // row is still there (a connector's grant is not bound this way). A fresh
+    // sign-in, so a refresh that works first proves the expiry is the cause.
+    const lapsing = await start();
+    await approve(person.cookie, lapsing.userCode);
+    const lapsingTokens = await poll(lapsing.deviceCode);
+    const live = await refresh(lapsingTokens.refresh_token);
+    expect(live.refresh_token).toEqual(expect.any(String));
+    const lapsingSession = decodeJwt(String(lapsingTokens.access_token)).sid;
+    expect(lapsingSession).toEqual(expect.any(String));
+    await migrator.query(
+      "update session set expires_at = now() - interval '1 minute' where id = $1",
+      [lapsingSession],
+    );
+    expect(await refresh(live.refresh_token)).toMatchObject({
+      error: "invalid_grant",
+      error_description: "This grant has no live session.",
+    });
+    expect(
+      (
+        await migrator.query(
+          "select 1 from oauth_refresh_token where token = $1 and revoked is null",
+          [
+            createHash("sha256")
+              .update(String(live.refresh_token))
+              .digest("base64url"),
+          ],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await migrator.query(
+      "update session set expires_at = now() + interval '1 hour' where id = $1",
+      [lapsingSession],
+    );
 
     // Signing out of the browser ends the CLI's sign-in too.
     const again = await start();
@@ -617,8 +653,8 @@ describe("approving a code (GHSA-cq3f-vc6p-68fh, GHSA-q84f-53jg-9ppm)", () => {
         toSignIn,
       ]);
     // A sign-in returns to the bare page only, never to one carrying a code.
-    expect(authorizeReturn("/device")).toBe("/device");
-    expect(authorizeReturn("/device?user_code=BCDFGHJK")).toBe("");
+    expect(authorizeReturn("/device", DEFAULT_UI)).toBe("/device");
+    expect(authorizeReturn("/device?user_code=BCDFGHJK", DEFAULT_UI)).toBe("");
     const { cookie } = await signIn();
     const address = freshAddress();
     const statuses: number[] = [];

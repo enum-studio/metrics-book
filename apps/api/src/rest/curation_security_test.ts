@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { decodeJwt } from "jose";
@@ -28,6 +29,7 @@ const paths = [
 ];
 const anyString: unknown = expect.any(String);
 const service = createTeamCuration({
+  ui: DEFAULT_UI,
   pool,
   authorizer: createAuthorizer(cerbosUrl()),
   baseUrl: new URL(BASE),

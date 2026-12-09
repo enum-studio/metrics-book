@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { createTeamAlerts } from "../services/team-alerts.js";
 import { createAlertEditors } from "../services/alert-editors.js";
@@ -332,6 +333,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
     withReports: (reports) => observe(catalog.withReports(reports)),
   });
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
     authorizer,
@@ -347,6 +349,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
     pool: fixture.pool,
   });
   const reportService = createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     ...common,
     reports,

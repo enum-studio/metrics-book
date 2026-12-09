@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
@@ -289,6 +290,7 @@ function appWith(
   const reports = loadReportCatalog(root);
   const common = { authorizer, audit: log, catalog: fixture.datasetCatalog };
   const reportService = createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     ...common,
     authorizer: contentAuthorizer,
@@ -317,6 +319,7 @@ function appWith(
     }),
     reports: reportService,
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       evidence: createQueryEvidence(migrator, fixture.gitSha),
       results: createQueryResultStore(api),
@@ -386,12 +389,14 @@ function appWith(
     catalogService: services.catalog,
   });
   services.pageExports = createPageExports({
+    ui: DEFAULT_UI,
     gitSha: fixture.gitSha,
     pageService,
     datasets: fixture.datasetCatalog,
     authorizer,
     audit: log,
     pageMarkdown: createPageMarkdown({
+      ui: DEFAULT_UI,
       queries: services.queries,
       catalog: services.catalog,
       records: createRecordService({
@@ -477,6 +482,7 @@ function appWith(
       audit: log,
     }),
     notifications: createNotifications(api, {
+      ui: DEFAULT_UI,
       gitSha: fixture.gitSha,
       authorizer,
       datasets,
@@ -830,6 +836,7 @@ it.each(["sales_viewer", "admin"])(
       }
     }
     const markdown = await createPageMarkdown({
+      ui: DEFAULT_UI,
       queries: services.queries,
       catalog: services.catalog,
       records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -927,6 +934,7 @@ it.each([
       });
       const hidden = role === "sales_viewer";
       const markdown = await createPageMarkdown({
+        ui: DEFAULT_UI,
         queries: services.queries,
         catalog: services.catalog,
         records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -2517,10 +2525,17 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
   expect(read.structuredContent).toEqual({
     markdown: await exported.text(),
     link: `/pages/${path}`,
+    link_target: { kind: "page", key: { path } },
   });
   const listed = await call("viewer", "get_page");
   expect(listed.structuredContent.pages).toEqual([
-    { path, title: "sales", parent: null, link: `/pages/${path}` },
+    {
+      path,
+      title: "sales",
+      parent: null,
+      link: `/pages/${path}`,
+      link_target: { kind: "page", key: { path } },
+    },
   ]);
   const finance = `${fixture.prefix}/finance`;
   const sub = `${finance}/by-market`;
@@ -2535,12 +2550,14 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
       title: "finance",
       parent: null,
       link: `/pages/${finance}`,
+      link_target: { kind: "page", key: { path: finance } },
     },
     {
       path: sub,
       title: "finance/by-market",
       parent: finance,
       link: `/pages/${sub}`,
+      link_target: { kind: "page", key: { path: sub } },
     },
   ]);
   const subRead = await call("finance_viewer", "get_page", { path: sub });

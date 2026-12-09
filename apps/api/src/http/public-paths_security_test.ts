@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
@@ -225,6 +226,7 @@ const deps = {
     embedder: null,
   }),
   reports: createReportService({
+    ui: DEFAULT_UI,
     ...services,
     reports: new Map(),
     projectRoot: process.cwd(),
@@ -243,6 +245,7 @@ const deps = {
     },
   }),
   queries: createQueryService({
+    ui: DEFAULT_UI,
     results: createQueryResultStore(pool),
     ...services,
     engine: createSemanticEngine({
@@ -523,7 +526,7 @@ describe("the gate and a signed-out browser", () => {
           method,
           headers: { accept: BROWSER },
         });
-        const screen = method !== "POST" && isScreenPath(path);
+        const screen = method !== "POST" && isScreenPath(path, DEFAULT_UI);
         const expected = screen
           ? `302 /sign-in?return=${encodeURIComponent(path)}`
           : "401 null";
@@ -766,7 +769,7 @@ it("walks every REST endpoint and opens only the token download and render excha
       .filter((path) => path.startsWith("/api/v1/"))
       .sort(),
   );
-  expect(paths.size).toBe(133);
+  expect(paths.size).toBe(135);
   for (const path of [
     "/api/v1/alerts",
     "/api/v1/alerts/:rule/test",
@@ -876,6 +879,7 @@ it("walks every route group mounted by app.ts", () => {
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
     meRoutes: "/api/v1/me",
+    contractRoutes: "/api/v1/openapi.json",
     opsUsageRoutes: "/api/v1/ops/usage",
     metricsRoutes: "/api/v1/ops/metrics",
     opsReadRoutes: "/api/v1/ops/top",

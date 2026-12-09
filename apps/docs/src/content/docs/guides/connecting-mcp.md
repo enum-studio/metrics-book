@@ -9,21 +9,30 @@ You need a running deployment, a sign-in provider and a database assignment mana
 
 ## Connect your client
 
-| Client  | Connection to configure                                                                   |
-| ------- | ----------------------------------------------------------------------------------------- |
-| Claude  | Add a remote MCP connector with your deployment's connector URL and OAuth.                |
-| Codex   | Add an HTTP MCP server with that URL, then complete the client's OAuth sign-in.           |
-| Cursor  | Add a remote MCP server with that URL, then complete OAuth sign-in.                       |
-| ChatGPT | Where your workspace enables custom MCP apps, add the URL as a remote MCP app with OAuth. |
+People connect from the app: Settings, "My connected apps", "Connect an app" shows each client's steps with the URL to copy, and Home links there until a person has connected one. [Connect Claude, ChatGPT or the CLI](/docs/use/your-agent/) is the same guide.
 
-Client settings and availability depend on the client and workspace. The server URL and OAuth contract are the same for all four. A client must support Streamable HTTP, OAuth discovery, PKCE S256 and the resource parameter. Metrics Book supports Client ID Metadata Documents and dynamic registration as a fallback.
+| Client | Connection to configure |
+| --- | --- |
+| Claude | Customize, Connectors, +, Add custom connector. Paste the URL, Continue, keep the detected OAuth sign-in and press Add, then Connect. On Team and Enterprise an owner adds it in Organization settings, Connectors, Add, Custom, Web, and members press Connect. Claude's own steps: [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). |
+| ChatGPT | Business, Enterprise and Edu, on the web: Plugins, +, Add custom MCP server. Paste the URL as the Server URL, choose OAuth, tick the confirmation, Create as a plugin, then install it. An admin may need to allow plugin creation first. OpenAI's own steps: [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). |
+| Claude Code | `claude mcp add --transport http metrics-book <URL>`, then `/mcp`, metrics-book, Authenticate. |
+| Codex | `codex mcp add metrics-book --url <URL>`, then `codex mcp login metrics-book`. |
+| Cursor | Add `{"mcpServers": {"metrics-book": {"url": "<URL>"}}}` under Cursor Settings, MCP, then Connect. |
+
+Client menus change; the server URL and OAuth contract are the same for all of them. A client must support Streamable HTTP, OAuth discovery, PKCE S256 and the resource parameter. Metrics Book supports Client ID Metadata Documents and dynamic registration as a fallback. The command line, `mb login`, signs in with a device code instead.
 
 1. Open the connection in your client and follow its sign-in link.
 2. Sign in through your organisation's provider.
 3. Check the consent screen's person, client name, redirect host and scopes. Press Allow only for the connection you intended.
 4. Ask the agent to search for a business term, inspect its metric and dataset, then query it.
 
-Registration alone grants nothing. Access tokens last one hour and are bound to this connector. A REST API token cannot be reused here. Refresh tokens rotate when used.
+Registration alone grants nothing. Access tokens last one hour and are bound to this connector. A REST API token cannot be reused here.
+
+## Staying connected
+
+The resource metadata lists `offline_access`, and every grant a person gives a connector carries it, so the client gets a refresh token and renews its access token on its own. Refresh tokens rotate when used. A connector added before this needs nothing new: the next time it asks the person to reconnect, its grant carries `offline_access` too.
+
+A connector stays connected for up to 30 days from the sign-in that connected it, whether or not the person is still signed in to the browser. A refresh stops working after those 30 days, when the person disconnects it or presses Sign out everywhere, when an admin revokes the connection, or when no access rule names the person. The client then asks the person to reconnect. Its alert and question writes need no browser sign-in either: they keep working while the connector can refresh. The CLI is different: its sign-in ends with the browser session that approved it, a day at most.
 
 ## Ask for a number
 

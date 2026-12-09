@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { createReportService } from "./reports.js";
 import pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -383,6 +384,7 @@ it("fails closed when report Cerbos is unavailable despite visible datasets", as
   const path = fixture.id.salesReport.slice(7);
   const audit = createAuditLog(auditPool, api);
   const reports = createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     reports: new Map([
       [

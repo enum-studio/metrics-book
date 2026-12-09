@@ -23,4 +23,4 @@ You cannot filter on a masked field, because the filter itself would reveal the 
 
 ## Ask your admin for access
 
-If you need a number you cannot see, ask your admin about access. Your agent sees exactly what you see, so it cannot read it for you. See [Ask your agent](/docs/use/your-agent/).
+If you need a number you cannot see, ask your admin about access. Your agent sees exactly what you see, so it cannot read it for you. See [Connect Claude, ChatGPT or the CLI](/docs/use/your-agent/).

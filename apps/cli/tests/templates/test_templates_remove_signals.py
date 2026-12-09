@@ -65,8 +65,13 @@ def make_signal_project(
     monkeypatch: pytest.MonkeyPatch,
     *,
     installed: bool = True,
+    aliased: bool = True,
     hub_packages: tuple[tuple[str, str], ...] = (),
 ) -> Path:
+    """A project with the small template library. aliased gives one template
+    model a dbt alias, as a project from before format 3 may have, so a drop
+    list must record the relation the alias names; mb check refuses it
+    (models.one_name), so a test that runs mb check passes aliased=False."""
     library = small_library(
         tmp_path,
         monkeypatch,
@@ -78,23 +83,25 @@ def make_signal_project(
         json.dumps(checked_objects(load_template(library)))
     )
     root = testkit.project(tmp_path / "project")
-    config_path = root / "transform/dbt_project.yml"
-    config = yaml.safe_load(config_path.read_text())
-    config["models"]["acme"]["templates"] = {
-        "ecommerce": {
-            "orders_base": {
-                "staging": {
-                    "stg_orders_base__sample_ecommerce_orders": {
-                        "+alias": "actual_sample"
+    if aliased:
+        config_path = root / "transform/dbt_project.yml"
+        config = yaml.safe_load(config_path.read_text())
+        config["models"]["acme"]["templates"] = {
+            "ecommerce": {
+                "orders_base": {
+                    "staging": {
+                        "stg_orders_base__sample_ecommerce_orders": {
+                            "+alias": "actual_sample"
+                        }
                     }
                 }
             }
         }
-    }
-    config_path.write_text(yaml.safe_dump(config, sort_keys=False))
+        config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     if installed:
         assert install(root).exit_code == 0
-    Repository(root).commit("Prepare the project")
+    if aliased or installed:
+        Repository(root).commit("Prepare the project")
     return root
 
 

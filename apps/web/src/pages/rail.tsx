@@ -1,3 +1,4 @@
+import { entryOn, uiOf } from "../shell/ui";
 import {
   Activity,
   BookOpenText,
@@ -41,6 +42,7 @@ import {
   type ShellPage,
 } from "./data";
 import type { PageFilters } from "./filters";
+import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
 
 // Use familiar destination symbols when a project's route describes that subject.
@@ -60,8 +62,11 @@ const routeIcons = new Map([
 ]);
 
 /** A project page's icon, the same in the sidebar and on the home. */
-export function pageIcon({ path, kind }: ShellPage) {
+export function pageIcon({ path, kind, icon }: ShellPage) {
   if (kind === "guide") return BookOpenText;
+  // A project's own choice in shell.yml wins over the guess from the route.
+  const named = icon === null ? undefined : shellIcons.get(icon);
+  if (named !== undefined) return named;
   const parts = path.split("/");
   return (
     routeIcons.get(parts.at(-1) ?? "") ??
@@ -291,10 +296,15 @@ export function useTeamChoice() {
   const viewer = me?.kind === "person" ? `person:${me.id}` : "anonymous";
   const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
   // Entity pages are reached from their table rows.
+  const ui = uiOf(shell.data);
   const groups = (shell.data?.groups ?? [])
     .map((group) => ({
       ...group,
-      pages: group.pages.filter((page) => !page.path.includes("[")),
+      pages: group.pages.filter(
+        (page) =>
+          !page.path.includes("[") &&
+          (group.book === true || entryOn(ui, page)),
+      ),
     }))
     .filter((group) => group.pages.length > 0);
   const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));

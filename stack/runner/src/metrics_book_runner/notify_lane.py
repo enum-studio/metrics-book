@@ -6,15 +6,34 @@ import json
 import re
 import time
 from collections.abc import Mapping, Sequence
-from urllib.parse import urlencode, urlsplit
+from typing import Any
+from urllib.parse import quote, urlencode, urlsplit
 
 import psycopg
 
 from metrics_book.project.notification_operations import NOTIFICATION_OPERATIONS
+from metrics_book.project.ui import (
+    LINK_KINDS,
+    default_ui,
+    template_parts,
+    template_problem,
+)
 from metrics_book_runner.sync_sender import SyncSender
 
-QUESTION_LINK = re.compile(
-    r"/questions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+# The strict pattern of every key the lane links to, by kind and placeholder.
+# The database stores only these forms (notification.link's check), and an
+# absolute link must render a declared template from keys of the same shape.
+KEYS: dict[str, dict[str, str]] = {
+    "metric": {"dataset": "[A-Za-z0-9_]+", "name": "[A-Za-z0-9_]+"},
+    "question": {"id": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"},
+}
+SCREENS = {
+    "metric": "/catalog/metrics/{dataset}/{name}",
+    "question": "/questions/{id}",
+}
+QUESTION_LINK = re.compile(r"/questions/(?P<id>" + KEYS["question"]["id"] + ")")
+METRIC_LINK = re.compile(
+    r"/catalog/metrics/(?P<dataset>[A-Za-z0-9_]+)/(?P<name>[A-Za-z0-9_]+)"
 )
 QUESTION_HEADLINES = {
     "asked": "Asked about {resource}: {title}",
@@ -28,12 +47,84 @@ def slack_escape(value: str) -> str:
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+Target = tuple[str, dict[str, str]]
+
+
+def _served(ui: Mapping[str, Any], section: str) -> bool:
+    return ui["enabled"] is True and section not in ui["sections"]["off"]
+
+
+def _template(ui: Mapping[str, Any], kind: str) -> list[tuple[str, str | None]]:
+    """The declared template of a kind as literal and placeholder parts, or
+    none when it is null, absent or not what mb check admits (one definition,
+    `template_problem` in metrics_book.project.ui)."""
+    template = ui["links"].get(kind)
+    if not isinstance(template, str) or template_problem(kind, template):
+        return []
+    return template_parts(template)
+
+
+def _declared(ui: Mapping[str, Any], link: str, kinds: Sequence[str]) -> Target | None:
+    """The kind and key whose declared template renders exactly this link."""
+    for kind in kinds:
+        parts = _template(ui, kind)
+        pattern, seen = "", set[str]()
+        for literal, name in parts:
+            pattern += re.escape(literal)
+            if name is not None:
+                pattern += (
+                    f"(?P={name})"
+                    if name in seen
+                    else f"(?P<{name}>{KEYS[kind][name]})"
+                )
+                seen.add(name)
+        if parts and (match := re.fullmatch(pattern, link)):
+            return kind, match.groupdict()
+    return None
+
+
+def _target(ui: Mapping[str, Any], link: str, question: bool) -> Target | None:
+    """The resource a link names. A relative link is one of the stored forms
+    or the item is refused; an absolute one must be a declared template's
+    rendering, or the item goes without a link."""
+    if link == "/inbox" and not question:
+        return "inbox", {}
+    for kind, pattern in (("question", QUESTION_LINK), ("metric", METRIC_LINK)):
+        if (match := pattern.fullmatch(link)) and (kind == "question" or not question):
+            return kind, match.groupdict()
+    if link.startswith("https://"):
+        return _declared(ui, link, ("question",) if question else tuple(KEYS))
+    raise ValueError("notification_link")
+
+
+def resolve_link(ui: Mapping[str, Any], target: Target, base_url: str) -> str | None:
+    """Our screen while its section is served, the declared template while
+    it is off, and no link otherwise. Every key is rechecked and encoded."""
+    kind, key = target
+    if kind == "inbox":
+        return base_url.rstrip("/") + "/inbox" if _served(ui, "inbox") else None
+    if set(key) != set(KEYS[kind]) or not all(
+        re.fullmatch(KEYS[kind][name], value) for name, value in key.items()
+    ):
+        raise ValueError("notification_link")
+    values = {name: quote(value, safe="") for name, value in key.items()}
+    if _served(ui, LINK_KINDS[kind][1]):
+        return base_url.rstrip("/") + SCREENS[kind].format(**values)
+    parts = _template(ui, kind)
+    if not parts:
+        return None
+    return "".join(
+        literal + ("" if name is None else values[name]) for literal, name in parts
+    )
+
+
 def message(
     items: Sequence[Mapping[str, object]],
     base_url: str,
     *,
     total: int | None = None,
     slack: bool = False,
+    ui: Mapping[str, Any] | None = None,
 ) -> tuple[str, str]:
     def cell(value: object) -> str:
         return slack_escape(str(value)) if slack else str(value)
@@ -48,22 +139,25 @@ def message(
         or origin.fragment
     ):
         raise ValueError("notification_base_url")
+    served = default_ui(ui)
     count = len(items) if total is None else total
     parts: list[str] = []
     for item in items:
-        link = str(item["link"])
         question = item.get("kind") == "question"
-        if question and not QUESTION_LINK.fullmatch(link):
-            raise ValueError("notification_link")
         # A withheld question event carries its link without its kind.
-        if not (
-            link == "/inbox"
-            or QUESTION_LINK.fullmatch(link)
-            or re.fullmatch(r"/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+", link)
-        ):
-            raise ValueError("notification_link")
+        target = _target(served, str(item["link"]), question)
+        link = None if target is None else resolve_link(served, target, base_url)
         if item["withheld"] is True:
-            lines = ["open Metrics Book to see it"]
+            # Our own screen is named; a project's own frontend is not.
+            ours = link is not None and link.startswith(base_url.rstrip("/") + "/")
+            lines = [
+                "open Metrics Book to see it"
+                if ours
+                else "The details are not included in this message; open the "
+                "link to see them."
+                if link
+                else "The details are not included in this message."
+            ]
         elif question:
             # The title, the resource's label and the route only: the body of a
             # question or an answer never leaves through a provider.
@@ -81,7 +175,9 @@ def message(
                 f"Change: {cell(item['change'])}",
                 f"Group: {cell(json.dumps(item['group'], ensure_ascii=False))}",
             ]
-        lines.append(base_url.rstrip("/") + link)
+        if link:
+            # A declared template is one URL (mb check); escaped all the same.
+            lines.append(cell(link))
         part = "\n".join(lines)
         # Bound provider payloads even when a reviewed item has a long value.
         if len("\n\n".join([*parts, part]).encode()) > 2000:
@@ -106,9 +202,10 @@ async def send_notification(
     public_base_url: str,
     key: str,
     total: int | None = None,
+    ui: Mapping[str, Any] | None = None,
 ) -> str:
     text, markup = message(
-        items, public_base_url, total=total, slack=channel == "slack"
+        items, public_base_url, total=total, slack=channel == "slack", ui=ui
     )
     email, lookup, post = NOTIFICATION_OPERATIONS
     descriptor = email if channel == "email" else lookup
@@ -191,6 +288,7 @@ def deliver_next(
     credentials: Mapping[str, str],
     email_from: str,
     public_base_url: str,
+    ui: Mapping[str, Any],
 ) -> bool:
     if not connection.autocommit:
         raise ValueError("notification_requires_autocommit")
@@ -245,6 +343,7 @@ def deliver_next(
                             public_base_url=public_base_url,
                             key=handle,
                             total=released_count,
+                            ui=ui,
                         )
                     )
                 except (ValueError, KeyError, TypeError):

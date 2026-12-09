@@ -24,6 +24,7 @@ import { askQuestion } from "../mcp/tools/ask-question.js";
 import type { ToolContext, ToolServices } from "../mcp/result.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { clientLabel, createQuestions } from "../services/questions.js";
 import { verifiedAnswersMatching } from "../services/question-visibility.js";
 import { createSearchService } from "../services/search.js";
@@ -44,7 +45,8 @@ const page = `q${tag}/overview`;
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
 const audit = createAuditLog(auditPool, pool);
-const questions = createQuestions({
+const questionDeps: Parameters<typeof createQuestions>[0] = {
+  ui: DEFAULT_UI,
   pool,
   audit,
   authorizer: createAuthorizer(cerbosUrl()),
@@ -61,7 +63,8 @@ const questions = createQuestions({
   limiter: createRateLimiter(pool),
   linkPages: () => Promise.resolve([{ path: page, title: "Sales overview" }]),
   mayViewPage: (_who, path) => Promise.resolve(path === page),
-});
+};
+const questions = createQuestions(questionDeps);
 const built = build([]);
 const app = createApp({
   pool,
@@ -707,6 +710,38 @@ it("refuses every write during impersonation and from a service account", async 
   ).toBe(false);
 });
 
+it("links a question's resource to our screen, the project's template or nothing", async () => {
+  const viewer = await person(["viewer"]);
+  const asked = await ask(viewer, "page", page);
+  const resourceWith = async (ui: Ui) =>
+    (
+      await createQuestions({ ...questionDeps, ui }).get(
+        viewer.principal,
+        randomUUID(),
+        { id: asked.id },
+      )
+    ).resource;
+  const target = { kind: "page", key: { path: page } };
+  expect(await resourceWith(DEFAULT_UI)).toMatchObject({
+    href: `/pages/${page}`,
+    link_target: target,
+  });
+  const off = { ...DEFAULT_UI, sections: { off: ["pages" as const] } };
+  expect(
+    await resourceWith({
+      ...off,
+      links: { page: "https://app.example.com/p/{path}" },
+    }),
+  ).toMatchObject({
+    href: `https://app.example.com/p/${page}`,
+    link_target: target,
+  });
+  expect(await resourceWith(off)).toMatchObject({
+    href: null,
+    link_target: target,
+  });
+});
+
 it("files an MCP question for the signed-in person, names the agent, and rate limits it", async () => {
   const asker = await person(["viewer"]);
   await migrator.query(
@@ -828,6 +863,56 @@ it("files an MCP question for the signed-in person, names the agent, and rate li
   expect(clientLabel("x".repeat(100))).toHaveLength(80);
 });
 
+it("files an MCP question for a connector whose browser session has ended", async () => {
+  const asker = await person(["viewer"]);
+  // Signed out everywhere in the browser: no session row is left.
+  await migrator.query("delete from session where user_id=$1", [
+    asker.principal.id,
+  ]);
+  const client = `q-connector-${tag}`;
+  await migrator.query(
+    `insert into oauth_client (id, client_id, name, redirect_uris, token_endpoint_auth_method, application_type,
+       grant_types, scopes, disabled, skip_consent, created_at, updated_at)
+     values ($1, $1, 'Claude', '{}', 'none', 'native', '{}', '{}', false, false, now(), now())`,
+    [client],
+  );
+  const context: ToolContext = {
+    services: { questions } as Pick<ToolServices, "questions"> as ToolServices,
+    tools: new Map(),
+    // As authenticate makes it from a refreshed token that names no session.
+    principal: {
+      ...asker.principal,
+      via: "mcp",
+      client_id: client,
+      scopes: ["metrics:read", "questions:write"],
+      connection: {
+        kind: "oauth",
+        id: client,
+        sessionId: null,
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + 3_600_000,
+      },
+    },
+    logger,
+    requestId: randomUUID(),
+  };
+  askQuestion(
+    new McpServer({ name: "questions-connector", version: "1" }),
+    context,
+  );
+  const asked = await context.tools.get("ask_question")?.({
+    resource_kind: "dataset",
+    resource_key: open,
+    title: "Asked after the browser signed out",
+  });
+  expect(
+    asked?.isError,
+    JSON.stringify(asked?.structuredContent),
+  ).toBeUndefined();
+  const filed = questionBody.parse(asked?.structuredContent);
+  expect(filed).toMatchObject({ asked_via: "mcp", asked_client: "Claude" });
+});
+
 it("audits each write with its change, and a refused write leaves a deny row and no change", async () => {
   const question = await ask(viewer, "dataset", open);
   expect(await auditRows(question.id)).toEqual([
@@ -858,6 +943,7 @@ it("audits each write with its change, and a refused write leaves a deny row and
   expect(rows).toEqual([{ decision: "deny", status: "invalid_body" }]);
   // A failing audit write keeps the change from landing.
   const broken = createQuestions({
+    ui: DEFAULT_UI,
     pool,
     audit: { record: () => Promise.reject(new Error("audit down")) },
     authorizer: createAuthorizer(cerbosUrl()),
