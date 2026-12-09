@@ -423,6 +423,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_nested` | current |
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
+| `pages.table_sort` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -921,6 +922,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.table_sort` added: a table's declared `sort` names none of
+  its columns. `mb check` also returns `page.too_many_queries` for a page whose
+  planned queries pass the page read's bound.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

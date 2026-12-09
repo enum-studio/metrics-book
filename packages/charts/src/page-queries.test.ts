@@ -11,6 +11,9 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableDataset,
+  tableHolds,
+  tableLabel,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
@@ -211,5 +214,71 @@ describe("table queries", () => {
       reference: "a.page_segment_x",
       declaration: "dimension a.page_segment_x = coalesce(a.b, '');",
     });
+  });
+});
+
+describe("a table's dataset and label", () => {
+  const partners = {
+    models: [
+      {
+        name: "partners",
+        fields: [
+          { name: "partner", primary_key: true },
+          { name: "partner_name" },
+          { name: "manager" },
+        ],
+      },
+    ],
+    dimensions: [],
+    metrics: [{ name: "total_cost" }],
+    truncated: false,
+  };
+  const table = {
+    rows: "partners.partner",
+    label: "partners.partner_name",
+    columns: ["manager", { metric: "total_cost" }],
+  };
+
+  it("names the declared dataset, else the build's dataset of its first metric", () => {
+    expect(tableDataset({ ...table, dataset: "costs" })).toBe("costs");
+    expect(
+      tableDataset({
+        rows: "partners.partner",
+        columns: [{ metric: "total_cost", dataset: "partner_costs" }],
+      }),
+    ).toBe("partner_costs");
+    expect(tableDataset(table)).toBeUndefined();
+  });
+
+  it("holds a table only when the dataset has its rows, label, columns and filtered fields", () => {
+    expect(tableHolds(table, partners)).toBe(true);
+    expect(tableHolds(table, partners, ["partners.manager"])).toBe(true);
+    expect(tableHolds(table, partners, ["partners.team"])).toBe(false);
+    expect(tableHolds(table, { ...partners, metrics: [] })).toBe(false);
+    // A cut metric list cannot prove a metric missing.
+    expect(
+      tableHolds(table, { ...partners, metrics: [], truncated: true }),
+    ).toBe(true);
+    expect(
+      tableHolds({ ...table, label: "partners.trading_name" }, partners),
+    ).toBe(false);
+  });
+
+  it("reads the label beside the key, and keeps a table without one as it was", () => {
+    expect(tableLabel(table)).toBe("partners.partner_name");
+    expect(tableLabel({ ...table, label: "name; drop" })).toBeUndefined();
+    const options = {
+      entity: false,
+      anonymous: false,
+      date: null,
+      range: RANGE,
+    };
+    expect(tableQuery(table, partners, options)?.aql).toBe(
+      "explore { dimensions { partner: partners.partner, manager: partners.manager, partner_name: partners.partner_name } measures { total_cost: total_cost }  }",
+    );
+    const { label: _label, ...plain } = table;
+    expect(tableQuery(plain, partners, options)?.aql).toBe(
+      "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
+    );
   });
 });

@@ -12,6 +12,8 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableDataset,
+  tableHolds,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
@@ -368,17 +370,38 @@ export async function pageAsks(
   }
 
   /**
-   * A table's own query, on the first dataset that holds its rows, as the
-   * browser finds it; null when the browser reads the table itself.
+   * A table's own query, on the dataset it names, else the first that holds
+   * all it reads, else the first that holds its rows, as the browser finds
+   * it; null when the browser reads the table itself.
    */
   async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
     const metrics = columnsOf(inputs).filter(
       (column) => column.kind === "metric",
     );
     const first = metrics.at(0);
-    const names = first?.dataset ? [first.dataset] : await lookups.datasets();
+    const named = tableDataset(inputs);
+    const all = named === undefined ? await lookups.datasets() : [named];
+    const filterFields = input.filters.map((filter) => filter.field);
+    const schemas = new Map<string, Promise<TableSchema>>();
+    const schemaOf = (dataset: string) => {
+      let schema = schemas.get(dataset);
+      if (schema === undefined) {
+        schema = lookups.schema(dataset);
+        schemas.set(dataset, schema);
+      }
+      return schema;
+    };
+    const holding: string[] = [];
+    if (named === undefined)
+      for (const dataset of all)
+        if (tableHolds(inputs, await schemaOf(dataset), filterFields))
+          holding.push(dataset);
+    const names = [
+      ...holding,
+      ...all.filter((name) => !holding.includes(name)),
+    ];
     for (const dataset of names) {
-      const schema = await lookups.schema(dataset);
+      const schema = await schemaOf(dataset);
       const options = {
         entity: context.parameter !== null,
         anonymous: context.anonymous,

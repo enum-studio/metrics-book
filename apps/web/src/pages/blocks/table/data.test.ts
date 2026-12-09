@@ -48,6 +48,7 @@ it.each([undefined, "orders.id"])(
       return Promise.resolve(
         Response.json({
           result_id: "stored",
+          columns: [],
           result: {
             fields: ["name", "id", "sales", "profit"],
             records: [["Name", nextPage ? "b" : "a", "20", "5"]],
@@ -134,6 +135,7 @@ it.each([false, true])(
       return Promise.resolve(
         Response.json({
           result_id: "orders",
+          columns: [],
           result: {
             fields: [
               "order_number",
@@ -225,6 +227,7 @@ it("groups a read-only report by its declared dimension without adding individua
     return Promise.resolve(
       Response.json({
         result_id: "grouped",
+        columns: [],
         result: {
           fields: ["channel", "orders_count"],
           records: [["Retail", 42]],
@@ -290,6 +293,7 @@ it.each([
       return Promise.resolve(
         Response.json({
           result_id: "orders",
+          columns: [],
           result: {
             fields: ["id"],
             records: Array.from({ length: count }, (_, index) => [index]),
@@ -342,6 +346,7 @@ it("breaks ties on every other dimension when an anonymous table is cut", async 
     return Promise.resolve(
       Response.json({
         result_id: "orders",
+        columns: [],
         result: { fields: ["channel", "id"], records: [] },
         next_cursor: null,
       }),
@@ -400,6 +405,7 @@ it("runs an unsigned table's query and its pages inside the Page read allowance"
     if (page) active--;
     return Response.json({
       result_id: "stored",
+      columns: [],
       result: { fields: ["d0", "m0"], records: [["Name", "1"]] },
       next_cursor: page ? null : "next",
     });

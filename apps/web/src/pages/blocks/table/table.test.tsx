@@ -52,6 +52,7 @@ const show = (csv = true, records = true) =>
       {
         rows: ROWS,
         key: "shop.id",
+        types: {},
         data: { columns: [], rows: [] },
         formats: { sales: "€#,##0.00" },
         csv: "/api/v1/query-results/result.csv",
@@ -123,6 +124,7 @@ it("keeps anonymous table rows and links without private notes, history or actio
     const data = {
       rows: ROWS,
       key: "shop.id",
+      types: {},
       data: { columns: [], rows: [] },
       formats: {},
       csv: "/api/v1/query-results/public-result.csv",
@@ -242,6 +244,7 @@ it("formats currency cells and aligns the metric header and values", async () =>
           { ...ROWS[1], sales: "0.0040" },
         ],
         key: "shop.id",
+        types: {},
         data: { columns: [], rows: [] },
         formats: { sales: "€#,##0.00" },
         csv: "/api/v1/query-results/result.csv",
@@ -290,6 +293,7 @@ it("scales fractional bars to the column maximum", async () => {
           { ...ROWS[1], sales: "0.0020" },
         ],
         key: "shop.id",
+        types: {},
         data: { columns: [], rows: [] },
         formats: { sales: "€#,##0.00" },
         csv: "/api/v1/query-results/result.csv",
@@ -319,6 +323,7 @@ it("breaks equal metric values by key and retains missing segment values only in
           { ...ROWS[0], sales: 40, "shop.status": "" },
         ],
         key: "shop.id",
+        types: {},
         data: { columns: [], rows: [] },
         formats: { sales: "€#,##0.00" },
         csv: "/api/v1/query-results/result.csv",
@@ -338,4 +343,132 @@ it("breaks equal metric values by key and retains missing segment values only in
   await click("All (3)");
   await click("Next");
   expect(titles()).toEqual(["Cedar"]);
+});
+
+/** Opens a page of the given table blocks, each answering `answer(inputs)`. */
+const showTables = (
+  tables: readonly Readonly<Record<string, unknown>>[],
+  answer: (
+    inputs: Readonly<Record<string, unknown>>,
+  ) => ReturnType<typeof answerOf>,
+) =>
+  openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: tables.map((table) => ({ table })) }],
+    });
+    for (const table of tables)
+      client.setQueryData(
+        tableQuery(table, FILTERS, null, undefined, "person:viewer").queryKey,
+        answer(table),
+      );
+  });
+const PLAIN = {
+  rows: "shop.name",
+  columns: [{ metric: "sales", dataset: "shop" }],
+};
+const answerOf = (rows: Record<string, unknown>[], types = {}) => ({
+  rows,
+  key: "shop.name",
+  types,
+  data: { columns: [], rows: [] },
+  formats: { sales: "#,##0" },
+  csv: "/api/v1/query-results/result.csv",
+  capped: false,
+});
+const cells = (row: number) =>
+  [
+    ...(document
+      .querySelectorAll(".data-row")
+      [row]?.querySelectorAll("th, td") ?? []),
+  ].map((each) => each.textContent);
+
+it("draws text and date metrics as text instead of failing the page", async () => {
+  const inputs = {
+    rows: "shop.name",
+    columns: [
+      { metric: "latest_status", dataset: "shop" },
+      { metric: "latest_renewal_date", dataset: "shop", bar: true },
+      { metric: "sales", dataset: "shop" },
+    ],
+  };
+  await showTables([inputs], () => ({
+    ...answerOf(
+      [
+        {
+          "shop.name": "Amber",
+          latest_status: "In contract",
+          latest_renewal_date: "2027-03-31T00:00:00.000Z",
+          sales: "1200",
+        },
+      ],
+      { latest_renewal_date: "date" },
+    ),
+    formats: { latest_status: "#,##0", sales: "#,##0" },
+  }));
+  expect(cells(0)).toEqual(["Amber", "In contract", "2027-03-31", "1,200"]);
+  expect(document.querySelector("[data-bar]")).toBeNull();
+});
+
+it("opens on the declared sort and direction, and keeps each table's sort its own", async () => {
+  const rows = [
+    { "shop.name": "Amber", sales: 20 },
+    { "shop.name": "Birch", sales: 40 },
+    { "shop.name": "Cedar", sales: 10 },
+  ];
+  const lowest = { ...PLAIN, sort: "sales", direction: "asc" };
+  const byName = { ...PLAIN, sort: "shop.name" };
+  const { router } = await showTables([PLAIN, lowest, byName], () =>
+    answerOf(rows),
+  );
+  const tables = () =>
+    [...document.querySelectorAll("[data-block=table]")].map((block) =>
+      [...block.querySelectorAll(".data-title")].map(
+        (each) => each.textContent,
+      ),
+    );
+  expect(tables()).toEqual([
+    ["Birch", "Amber", "Cedar"],
+    ["Cedar", "Amber", "Birch"],
+    ["Amber", "Birch", "Cedar"],
+  ]);
+  // Sorting the first table by name leaves the other two as they were.
+  await act(async () => {
+    document
+      .querySelector("[data-block=table] th button")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await new Promise<void>((resolve) => {
+      notifyManager.schedule(resolve);
+    });
+  });
+  expect(tables()).toEqual([
+    ["Amber", "Birch", "Cedar"],
+    ["Cedar", "Amber", "Birch"],
+    ["Amber", "Birch", "Cedar"],
+  ]);
+  expect(router.state.location.search).toMatchObject({
+    "table.0.0.sort": "shop.name",
+  });
+});
+
+it("shows the declared label in the first column while the key links the row", async () => {
+  const inputs = {
+    ...PLAIN,
+    rows: "shop.id",
+    label: "shop.trading_name",
+    link: "sales/[partner]",
+    search: true,
+  };
+  await showTables([inputs], () => ({
+    ...answerOf([
+      { "shop.id": "p-1", "shop.trading_name": "Zest Gym", sales: 5 },
+      { "shop.id": "p-2", "shop.trading_name": "", sales: 9 },
+    ]),
+    key: "shop.id",
+  }));
+  expect(titles()).toEqual(["p-2", "Zest Gym"]);
+  expect(
+    document.querySelector("a[href='/pages/sales/p-1']")?.textContent,
+  ).toBe("Zest Gym");
+  expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });

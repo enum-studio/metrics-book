@@ -174,7 +174,8 @@ const escaped = (text: string) =>
 
 export const DEFAULT_NUMBER_BRAND = { locale: "en-GB", currency: "EUR" };
 export type NumberBrand = typeof DEFAULT_NUMBER_BRAND;
-const isDecimal = (value: string): value is `${number}` =>
+/** Whether text is a decimal number, as the query service sends a metric's value. */
+export const isDecimal = (value: string): value is `${number}` =>
   /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value);
 
 const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));

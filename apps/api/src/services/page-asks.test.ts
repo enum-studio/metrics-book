@@ -330,6 +330,34 @@ describe("a page's blocks as asks", () => {
     ).toMatchObject([{ part: "table" }]);
   });
 
+  it("reads a table from the dataset that holds its columns and filtered fields, or the one it names", async () => {
+    const orders = {
+      name: "orders",
+      fields: [{ name: "id", primary_key: true }, { name: "channel" }],
+    };
+    // Both datasets hold the rows; only sales holds the page's filtered field.
+    const both: PageLookups = {
+      ...lookups,
+      schema: (dataset) =>
+        Promise.resolve({
+          models:
+            dataset === "sales"
+              ? [orders, { name: "sales", fields: [{ name: "country" }] }]
+              : [orders],
+          dimensions: [],
+        }),
+    };
+    const table = { rows: "orders.channel" };
+    const datasetOf = async (inputs: Record<string, unknown>) =>
+      (await pageAsks(context([{ table: inputs }]), both)).asks.map(
+        (ask) => ask.dataset,
+      );
+    expect(await datasetOf(table)).toEqual(["sales"]);
+    expect(await datasetOf({ ...table, dataset: "profit" })).toEqual([
+      "profit",
+    ]);
+  });
+
   it("refuses a table whose rows no dataset holds", async () => {
     const { refused } = await pageAsks(
       context([{ table: { rows: "nowhere.thing" } }]),

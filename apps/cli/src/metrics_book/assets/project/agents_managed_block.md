@@ -907,6 +907,19 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `table` reads every column from one dataset that holds its rows. Set
+`dataset: partner_costs` when several datasets hold them; otherwise the table
+reads from the first dataset holding its rows, label, columns and the page's
+active filter fields. `label: partners.partner_name` shows a display dimension
+of the rows' model in the first column while the stable key still links the
+row. `sort: total_cost` with `direction: asc` or `desc` sets the order the
+table opens in; leave `direction` out and a metric sorts highest first, a
+dimension A to Z. A text or date metric, such as a status or renewal date,
+shows as text. Each table keeps its own search, sort and page in the address,
+so two tables with the same rows never share them. `mb check` refuses a
+`dataset` that lacks a column and a table no one dataset can answer
+(`pages.table_dataset`), a label outside the rows' model
+(`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
@@ -950,6 +963,9 @@ blocks and parts it serves and its AQL. Add `--measure` to run the read and add
 each query's compile and run time. Repeat `--filter period=last_30_days` and
 use `--parameter P-1` as for export. A page over 40 queries is refused with
 `page.too_many_queries`, whose suggestion names the blocks to move to a sub page.
+`mb check` counts the same plan from the page file and refuses such a page before
+it is deployed; it counts only the queries it is sure of (guide figures and row
+rules can add more), so `mb pages plan` stays the exact answer.
 
 Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`

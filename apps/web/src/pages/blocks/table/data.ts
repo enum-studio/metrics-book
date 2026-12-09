@@ -11,7 +11,10 @@ import {
   columnsOf,
   partNames,
   readPlansTable,
+  tableDataset,
+  tableHolds,
   tableQuery as tableAql,
+  type TableSchema,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters } from "../../filters";
 import { scopedInput, type Parameter } from "../types";
@@ -55,19 +58,43 @@ export const tableQuery = (
     queryFn: async ({ client, signal }) => {
       const columns = columnsOf(inputs);
       const metrics = columns.filter((column) => column.kind === "metric");
-      const first = metrics[0];
-      const names = first?.dataset
-        ? [first.dataset]
-        : (await client.query(treeQuery)).datasets.map(
-            (dataset) => dataset.name,
+      const named = tableDataset(inputs);
+      const all =
+        named === undefined
+          ? (await client.query(treeQuery)).datasets.map(
+              (dataset) => dataset.name,
+            )
+          : [named];
+      const details = new Map<string, Promise<TableSchema>>();
+      const detailOf = (dataset: string) => {
+        let detail = details.get(dataset);
+        if (detail === undefined) {
+          detail = read(
+            api.GET("/api/v1/datasets/{name}", {
+              params: { path: { name: dataset } },
+              signal,
+            }),
           );
+          details.set(dataset, detail);
+        }
+        return detail;
+      };
+      // A table that names no dataset reads from the first one holding all it
+      // reads, its filtered fields too; failing that, the first holding its rows.
+      const filterFields = scopedInput(filters.input, parameter).filters.map(
+        (filter) => filter.field,
+      );
+      const holding: string[] = [];
+      if (named === undefined)
+        for (const dataset of all)
+          if (tableHolds(inputs, await detailOf(dataset), filterFields))
+            holding.push(dataset);
+      const names = [
+        ...holding,
+        ...all.filter((name) => !holding.includes(name)),
+      ];
       for (const dataset of names) {
-        const detail = await read(
-          api.GET("/api/v1/datasets/{name}", {
-            params: { path: { name: dataset } },
-            signal,
-          }),
-        );
+        const detail = await detailOf(dataset);
         const anonymous = viewer === "anonymous";
         const options = {
           entity: parameter !== null,
@@ -173,17 +200,27 @@ export const tableQuery = (
           rows.length = ANONYMOUS_TABLE_ROWS;
           rawRows.length = ANONYMOUS_TABLE_ROWS;
         }
+        const types = Object.fromEntries(
+          [...aliases, ...measures].map((field) => [
+            field.name,
+            answer.columns.find((column) => column.name === field.alias)
+              ?.semantic_type ?? null,
+          ]),
+        );
         return {
           rows,
           capped,
           data: { columns: answer.columns, rows: rawRows },
           key,
           formats,
+          types,
           csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
         };
       }
       throw new Error(
-        "The table's row dimension is not in an available dataset.",
+        named === undefined
+          ? "The table's row dimension is not in an available dataset."
+          : `The table's dataset ${named} does not hold its row dimension.`,
       );
     },
   });

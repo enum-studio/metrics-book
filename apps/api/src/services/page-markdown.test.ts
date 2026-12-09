@@ -1075,3 +1075,44 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
     text.indexOf("What must not break"),
   );
 });
+
+it("orders a table's rows by its declared sort and shows its label in the first column", async () => {
+  const { markdown, dependencies, reads, table } = recordTableReader();
+  const query = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (...args) => ({
+    ...(await query(...args)),
+    total_rows: 2,
+    result: {
+      fields: ["column_0", "column_2", "record_key", "row_label"],
+      records: [
+        ["p-2", "9.0100", "stable-2", ""],
+        ["p-1", "123.4500", "stable-1", "Zest Gym"],
+      ],
+    },
+  });
+  const [section] = table.sections;
+  const block = section?.blocks[0]?.table;
+  if (block === undefined) throw new Error("Missing table");
+  const text = await markdown(principal, {
+    ...table,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              ...block,
+              label: "partners.trading_name",
+              sort: "net_sales",
+              direction: "asc",
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads.at(-1)?.input.aql).toContain("row_label: partners.trading_name");
+  expect(reads.at(-1)?.input.aql).toContain("sorts { column_2 asc }");
+  expect(text).toContain("| partners.trading_name |");
+  expect(text).toContain("| p-2 |");
+  expect(text).toContain("| Zest Gym |");
+});
