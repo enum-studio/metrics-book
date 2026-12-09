@@ -13,7 +13,7 @@ from metrics_book.checks.builtin import every_file
 from metrics_book.checks.registry import Check, checks_for, register
 from metrics_book.cli import app
 from metrics_book.commands import check as check_command
-from metrics_book.project import ProjectError, load_project
+from metrics_book.project import FORMAT, ProjectError, load_project
 
 
 @pytest.fixture
@@ -154,9 +154,9 @@ def test_mb_check_prints_the_refusal_and_exits_2(project: Path) -> None:
 @pytest.mark.parametrize(
     ("stack_text", "named"),
     [
-        ("format: 1\nname: [\n", "stack.yml: line"),
-        ("format: 2\n", "format is 2"),
-        ("format: 1\nname: acme\n", "'core' is a required property"),
+        (f"format: {FORMAT}\nname: [\n", "stack.yml: line"),
+        (f"format: {FORMAT + 1}\n", f"format is {FORMAT + 1}"),
+        (f"format: {FORMAT}\nname: acme\n", "'core' is a required property"),
     ],
 )
 def test_a_stack_yml_that_does_not_read_is_reported_as_mb_secrets_does(

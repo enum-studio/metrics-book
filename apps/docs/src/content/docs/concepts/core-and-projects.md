@@ -75,7 +75,7 @@ For a larger edit, use the tool that owns the business data. For example, a Page
 
 ## The project format is a public interface
 
-Everything the core reads from a project is the project format: the folder layout, `stack.yml`, `secrets.yml`, `service_accounts.yml`, term frontmatter and the shape of a metric description. It has a version (`format: 1` in `stack.yml`) and a JSON Schema per file. `mb check` validates every file against its schema.
+Everything the core reads from a project is the project format: the folder layout, `stack.yml`, `secrets.yml`, `service_accounts.yml`, term frontmatter and the shape of a metric description. It has a version (`format: 2` in `stack.yml`) and a JSON Schema per file. `mb check` validates every file against its schema.
 
 Core versions follow semver. A change that an existing project would fail is a major version, or below 1.0 a minor one, such as 0.1 to 0.2.
 

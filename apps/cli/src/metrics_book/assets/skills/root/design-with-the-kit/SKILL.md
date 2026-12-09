@@ -39,11 +39,11 @@ root in dark mode, so their HTML uses the same components.
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
 7. Prove it in three layers, in this order, and say which ran:
-   - **Files.** Run `mb kit check --json` and fix every warning: each names
+   - **Files.** Run `mb kit check --json` and fix every refusal. Each names
      the file, the line, the selector and the token to use instead, or the
      composition rule (at most eight KPI tiles a row, one `mb-glow`, one
-     `mb-button primary`). Then run `mb check` and fix every finding,
-     warnings included.
+     `mb-button primary`); `kit.file.encoding` names a file to save as UTF-8.
+     Then run `mb check` and fix every finding.
    - **The render.** With the dev stack up (`mb dev up --json`), run
      `mb kit preview <page or report> --json`. It shoots 1920, 1280, 768 and
      375 pixels wide in each mode and refuses what it measures: contrast,

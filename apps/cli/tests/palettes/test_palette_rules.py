@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 import pytest
 
 from metrics_book.assets import ASSETS
-from metrics_book.palettes import Palette
+from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check, warnings, worst_adjacent
@@ -245,7 +245,7 @@ def test_every_suggestion_passes_the_rule_it_answers(palette: Palette) -> None:
 
 @pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
 def test_the_core_palettes_pass_the_kits_rules_too(name: str) -> None:
-    assert warnings(resolve(name)) == []
+    assert kit_findings(resolve(name)) == []
 
 
 @pytest.mark.parametrize(
@@ -300,29 +300,43 @@ def test_the_moved_input_is_the_nearest_grey_at_3_to_1(
         ),
     ],
 )
-def test_the_kits_rules_warn_and_never_refuse(
+def test_input_and_dark_grounds_refuse_and_ink_only_warns(
     mode: str, roles: dict[str, str], code: str, field: str, rule: str
 ) -> None:
     palette = changed(mode, **{role.replace("-", "_"): c for role, c in roles.items()})
+    warns = code == "palette.contrast.ink"
 
-    found = [f for f in warnings(palette) if f.refusal.code == code]
+    found = [f for f in [*check(palette), *warnings(palette)] if f.refusal.code == code]
 
     assert [(f.refusal.field, f.refusal.rule, f.warning) for f in found] == [
-        (field, rule, True)
+        (field, rule, warns)
     ]
-    assert found[0].to_json()["severity"] == "warning"
-    assert not any(f.refusal.code == code for f in check(palette))
+    assert (found[0].to_json().get("severity") == "warning") is warns
+    refused = any(f.refusal.code == code for f in check(palette))
+    assert refused is not warns
 
 
-def test_each_kit_warning_suggests_a_colour_that_passes() -> None:
-    palette = changed("light", input="#15171a33")
+def kit_findings(palette: Palette) -> list[Finding]:
+    kit = {"palette.contrast.input", "palette.contrast.ink", "palette.grounds.order"}
+    found = [*check(palette), *warnings(palette)]
+    return [f for f in found if f.refusal.code in kit]
+
+
+def test_each_kit_rule_suggests_a_colour_that_passes() -> None:
+    palette = changed("light", input="#15171a33", ink="#5c5c5c")
     palette["dark"]["surface-raised"] = "#121417"
 
-    for finding in warnings(palette):
+    found = kit_findings(palette)
+    assert {f.refusal.code for f in found} == {
+        "palette.contrast.input",
+        "palette.contrast.ink",
+        "palette.grounds.order",
+    }
+    for finding in found:
         mode, role = finding.refusal.field.split(".")
         fixed = {m: dict(colours) for m, colours in palette.items()}
         assert finding.refusal.suggestion is not None
         fixed[mode][role] = finding.refusal.suggestion
         assert not [
-            f for f in warnings(fixed) if f.refusal.field == finding.refusal.field
+            f for f in kit_findings(fixed) if f.refusal.field == finding.refusal.field
         ]

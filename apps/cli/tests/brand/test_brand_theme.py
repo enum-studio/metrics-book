@@ -120,23 +120,27 @@ def test_a_colour_that_is_not_hex_is_refused_with_the_format(project: Path) -> N
     assert result["refusals"][0]["field"] == "primary"
 
 
-def test_a_theme_carries_the_kits_palette_rules_as_warnings_and_is_written(
+def test_a_theme_whose_input_is_under_3_to_1_refuses_with_a_passing_colour(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A dark input this faint breaks the kit's 3:1, which warns and never refuses.
+    # A dark input this faint breaks the kit's 3:1 for a control's edge.
     monkeypatch.setitem(TONES["dark"], "input", ("variant", 22))
+    before = (project / "stack.yml").read_text()
 
     code, result = document("brand", "theme", "#0b2545")
 
-    assert code == 0
-    assert result["changed"] == ["stack.yml", "palettes/acme.yml"]
-    [warning] = result["warnings"]
-    assert (warning["code"], warning["field"], warning["severity"]) == (
+    assert code == 1
+    assert result["changed"] == []
+    [refusal] = result["refusals"]
+    assert (refusal["code"], refusal["field"], refusal["rule"]) == (
         "palette.contrast.input",
         "dark.input",
-        "warning",
+        ">= 3:1 on surface",
     )
-    assert warning["suggestion"].startswith("#")
+    assert refusal["value"] < 3
+    assert refusal["suggestion"].startswith("#")
+    assert (project / "stack.yml").read_text() == before
+    assert not (project / "palettes/acme.yml").exists()
 
 
 def test_a_theme_keeps_the_gradient_ends_the_project_named(project: Path) -> None:
@@ -172,12 +176,16 @@ def test_a_theme_under_light_only_with_a_dark_rail_derives_and_checks_dark_too(
         + "brand:\n  modes: [light]\n  components:\n    "
         + component
     )
+    tone = TONES["dark"]["input"]
     monkeypatch.setitem(TONES["dark"], "input", ("variant", 22))
 
     code, result = document("brand", "theme", "#0b2545", "--dry-run")
 
+    assert code == 1
+    assert "dark.input" in {r["field"] for r in result["refusals"]}
+    monkeypatch.setitem(TONES["dark"], "input", tone)
+    code, result = document("brand", "theme", "#0b2545", "--dry-run")
     assert code == 0
-    assert "dark.input" in {w["field"] for w in result["warnings"]}
     assert set(result["theme"]["contrast"]) >= {"light", "dark"}
     code, _ = document("brand", "theme", "#0b2545")
     assert code == 0

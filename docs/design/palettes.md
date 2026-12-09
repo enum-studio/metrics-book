@@ -199,15 +199,17 @@ values below as that method's reference validator.
 | Marks | `current`, `previous`, `plan` at least 3:1 on `surface` |
 | Categorical | `cat-1` to `cat-8`: OKLCH L within 0.43 to 0.77 (light) or 0.48 to 0.67 (dark); chroma at least 0.10; neighbouring slots at least 8 apart under protanopia and deuteranopia, and at least 15 apart in normal vision |
 | Sequential | `seq-1` to `seq-7` strictly ordered in OKLCH lightness, light to dark in light mode and dark to light in dark mode |
-| Inputs (warning) | `input` at least 3:1 on `surface` |
+| Inputs | `input` at least 3:1 on `surface` |
 | Body text (warning) | `ink` at least 7:1 on `surface` |
-| Dark grounds (warning) | in dark mode, `page`, `surface` and `surface-raised` each strictly lighter in OKLCH lightness than the one before |
+| Dark grounds | in dark mode, `page`, `surface` and `surface-raised` each strictly lighter in OKLCH lightness than the one before |
 
-The three rules marked warning come from the design kit
-(`docs/specs/2026-12-07-design-kit.md`, Compatibility). `mb check` and
-`mb brand theme` report them with `severity: warning` and still pass; the
-next major version makes the input and dark grounds rules refusals, and `ink`
-at 7:1 stays a warning.
+The inputs, body text and dark grounds rules come from the design kit
+(`docs/specs/2026-12-07-design-kit.md`, Compatibility). From project format
+2 the inputs and dark grounds rules refuse like the others. Body text at 7:1
+is an aim, so `mb check` and `mb brand theme` report it with
+`severity: warning` and still pass. `mb upgrade` to format 2 moves a project
+palette's `input` to the colour the refusal suggests and lists a dark
+ordering for the agent to fix.
 
 Categorical slots may sit below 3:1 on the surface: every chart that uses
 them carries a legend, and a table or tooltip gives each value.

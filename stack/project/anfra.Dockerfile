@@ -71,13 +71,14 @@ COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 USER 0
 RUN --mount=type=bind,from=jobs,source=/etc/ssl/certs/ca-certificates.crt,target=/tmp/ca-certificates.crt \
   rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt.conf.d/* /etc/apt/apt.conf \
-  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261204T051318Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261208T173612Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
   && APT_CONFIG=/dev/null apt-get -o Acquire::https::Verify-Peer=true -o Acquire::https::Verify-Host=true \
     -o Acquire::https::CaInfo=/tmp/ca-certificates.crt update \
   && APT_CONFIG=/dev/null apt-get -o Acquire::https::Verify-Peer=true -o Acquire::https::Verify-Host=true \
     -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \
     --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+    libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/*.bin \
   && mkdir /repo/.anfra \
   && printf 'aql:\n  compiler:\n    version: v2\n' > /repo/.anfra/config.yml \

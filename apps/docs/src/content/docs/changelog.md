@@ -9,6 +9,51 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.2.0 (2026-12-09)
+
+Project format 2: the design kit's warnings become refusals, so every page,
+report and custom block a project's agent writes is held to the kit, and
+text fields get an edge people can see. To upgrade: `mb upgrade 0.2.0`.
+
+### Before you upgrade
+
+This core refuses a format 1 project with "run mb upgrade". `mb upgrade 0.2.0`
+moves it to format 2 on a copy and applies all of it or none;
+`mb upgrade 0.2.0 --dry-run` shows the diff first. The migration:
+
+- moves the palette's `input` colour, the edge of text fields, selects and
+  checkboxes, to the nearest colour at its hue that reaches 3:1 on `surface`.
+  On the default palette that is 1.53:1 to 3.00:1 in light and 1.65:1 to
+  3.06:1 in dark;
+- rewrites a font size or space literal that is exactly a kit token to that
+  token, counting rem and em at 16 px;
+- writes the palette, look and kit blocks into every report;
+- lists what is left for the agent: every kit refusal it could not fix, an
+  input colour with no passing shade, dark grounds out of order, and every
+  file that is not UTF-8. It never guesses a colour.
+
+Run `mb check` after the upgrade and fix what the migration listed. A project
+with a symlinked report, block or palette is refused and left unchanged.
+([#202](https://github.com/enum-studio/metrics-book/pull/202))
+
+### Design kit
+
+- **Kit warnings are refusals at format 2.** `mb check` refuses a palette's
+  `input` below 3:1 on `surface` (`palette.contrast.input`), dark grounds
+  that do not grow lighter (`palette.grounds.order`), a literal where a kit
+  token belongs (`kit.literal.*`), a palette role used for the wrong property
+  (`kit.role.property`), the kit's composition rules (`kit.compose.*`), and a
+  report, block or page that is not UTF-8 (`kit.file.encoding`).
+- **Some stay warnings:** a foreign look or kit block, ink below 7:1, and a
+  stale kit variant.
+  ([#202](https://github.com/enum-studio/metrics-book/pull/202))
+
+### For contributors
+
+- **A project format change below 1.0 ships as a minor version**, such as
+  0.1.3 to 0.2.0. From 1.0 on it needs a major one; `release.py check-tag`
+  enforces both. ([#210](https://github.com/enum-studio/metrics-book/pull/210))
+
 ## 0.1.3 (2026-12-09)
 
 Password sign-in for organisations without a sign-in provider, pipelines

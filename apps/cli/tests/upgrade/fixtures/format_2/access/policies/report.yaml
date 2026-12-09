@@ -1,0 +1,20 @@
+# A report is seen by the roles its audience lists; one whose audience is
+# missing, empty or not a list is admin's alone.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: report
+  version: default
+  rules:
+    - actions: [view]
+      effect: EFFECT_ALLOW
+      roles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.audience)
+              - expr: type(R.attr.audience) == list
+              - expr: hasIntersection(R.attr.audience, P.roles)
+    - actions: [view]
+      effect: EFFECT_ALLOW
+      roles: [admin]

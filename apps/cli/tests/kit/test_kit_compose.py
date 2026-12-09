@@ -28,13 +28,13 @@ def codes_of(found: list) -> list[str]:
     return [f.refusal.code for f in found]
 
 
-def test_nine_tiles_in_one_row_warn_and_eight_do_not() -> None:
+def test_nine_tiles_in_one_row_refuse_and_eight_do_not() -> None:
     assert check_page(page(tiles(8)), "pages/a.yml") == []
     assert check_page(page(tiles(7), tiles(1)), "pages/a.yml") == []
 
     [finding] = check_page(page(tiles(8), tiles(1)), "pages/a.yml")
 
-    assert finding.warning
+    assert not finding.warning
     assert finding.refusal.code == "kit.compose.kpi_row"
     assert finding.refusal.value == 9
     assert finding.refusal.field == "pages/a.yml:14 sections[0].blocks[1] kpi_tiles"
@@ -99,7 +99,7 @@ def glow(count: int) -> str:
     )
 
 
-def test_two_glows_warn_and_one_does_not() -> None:
+def test_two_glows_refuse_and_one_does_not() -> None:
     assert check_script(glow(1), "r.html", report=True) == []
 
     [finding] = check_script(glow(2), "r.html", report=True)
@@ -108,7 +108,7 @@ def test_two_glows_warn_and_one_does_not() -> None:
     assert finding.refusal.value == 2
     assert finding.refusal.field == "r.html:3 mb-glow"
     assert "keep the first" in (finding.refusal.suggestion or "")
-    assert finding.warning
+    assert not finding.warning
 
 
 def test_a_glow_selector_in_style_or_a_comment_is_not_a_use() -> None:
@@ -135,7 +135,7 @@ def button(classes: str) -> str:
     return f'<button class="{classes}" type="button">Go</button>\n'
 
 
-def test_two_primary_buttons_warn_in_any_class_order_and_one_does_not() -> None:
+def test_two_primary_buttons_refuse_in_any_class_order_and_one_does_not() -> None:
     assert check_script(button("mb-button primary"), "r.html", report=True) == []
 
     [finding] = check_script(
@@ -149,7 +149,7 @@ def test_two_primary_buttons_warn_in_any_class_order_and_one_does_not() -> None:
     assert "keep the first" in (finding.refusal.suggestion or "")
 
 
-def test_a_block_with_two_primary_buttons_warns() -> None:
+def test_a_block_with_two_primary_buttons_refuses() -> None:
     script = 'a.className = "mb-button primary";\nb.className = "primary mb-button";\n'
 
     [finding] = check_script(script, "blocks/b.js", report=False)
@@ -158,7 +158,7 @@ def test_a_block_with_two_primary_buttons_warns() -> None:
 
 
 def project(root: Path, pages: dict[str, str], blocks: dict[str, str]) -> Path:
-    (root / "stack.yml").write_text("format: 1\n")
+    (root / "stack.yml").write_text("format: 2\n")
     for name, text in pages.items():
         (root / "pages" / name).parent.mkdir(parents=True, exist_ok=True)
         (root / "pages" / name).write_text(text)
@@ -196,20 +196,20 @@ def test_mb_kit_check_reports_the_compositions_with_their_count(
 
     result = CliRunner().invoke(app, ["kit", "check", "--json"])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     document = json.loads(result.stdout)
-    assert document["warnings_by_code"] == {
+    assert document["refusals_by_code"] == {
         "kit.compose.glow": 1,
         "kit.compose.kpi_row": 1,
     }
-    assert {w["code"]: w["value"] for w in document["warnings"]} == {
+    assert {r["code"]: r["value"] for r in document["refusals"]} == {
         "kit.compose.glow": 2,
         "kit.compose.kpi_row": 9,
     }
 
 
 @pytest.mark.parametrize("folder", ["examples/ecommerce", "templates/ecommerce"])
-def test_the_core_pages_blocks_and_reports_raise_no_composition_warning(
+def test_the_core_pages_blocks_and_reports_raise_no_composition_finding(
     folder: str,
 ) -> None:
     root = REPO / folder
@@ -223,7 +223,7 @@ def test_the_core_pages_blocks_and_reports_raise_no_composition_warning(
     assert found == []
 
 
-def test_the_core_report_fixtures_raise_no_composition_warning() -> None:
+def test_the_core_report_fixtures_raise_no_composition_finding() -> None:
     root = REPO / "stack/testkit/fixtures/reports/ecommerce"
     found = [
         f
@@ -279,12 +279,12 @@ BLOCKS = {
 }
 
 
-def test_two_blocks_with_one_glow_each_warn_on_the_page() -> None:
+def test_two_blocks_with_one_glow_each_refuse_on_the_page() -> None:
     assert check_page(page(draws("one", "none")), "pages/a.yml", BLOCKS.get) == []
 
     [finding] = check_page(page(draws("one", "none", "two")), "pages/a.yml", BLOCKS.get)
 
-    assert finding.warning
+    assert not finding.warning
     assert finding.refusal.code == "kit.compose.glow"
     assert finding.refusal.value == 2
     assert finding.refusal.field == "pages/a.yml:8 sections[0].blocks[2] two"
@@ -293,7 +293,7 @@ def test_two_blocks_with_one_glow_each_warn_on_the_page() -> None:
     )
 
 
-def test_one_block_drawn_twice_warns_on_its_second_drawing() -> None:
+def test_one_block_drawn_twice_refuses_on_its_second_drawing() -> None:
     [finding] = check_page(page(draws("one", "one")), "pages/a.yml", BLOCKS.get)
 
     assert finding.refusal.value == 2

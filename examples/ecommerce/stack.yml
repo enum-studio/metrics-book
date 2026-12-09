@@ -1,9 +1,9 @@
 # This project's stack: the core version it runs on, its warehouse, where its
 # secrets come from, when its jobs run, how search embeds, and the checks it
-# turns off. Project format 1; mb check validates it.
-format: 1
+# turns off. Project format 2; mb check validates it.
+format: 2
 name: ecommerce_example
-core: 0.1.3
+core: 0.2.0
 warehouse:
   type: duckdb
   settings: {}
