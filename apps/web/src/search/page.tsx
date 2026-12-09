@@ -86,22 +86,21 @@ function destination(hit: Hit, term: boolean) {
   });
 }
 
-/** What a hit is, for the project's own link when the catalog or reports are off. */
+/** What a hit is, for the project's own link when the catalog or reports are off. A template hit keeps its kind; only the lineage nodes fall back to a model. */
 function linkOf(
   hit: Hit,
   term: boolean,
 ): { kind: LinkKind; values: Record<string, string> } {
-  const name = hit.id.replace(/^[^:]+:/u, "");
-  if (!hit.from_template && hit.kind === "metric") {
+  // A template's definitions are named "template:<name>@<version>/<id>".
+  const own = hit.id.replace(/^template:[^/]+\//u, "");
+  const name = own.replace(/^[^:]+:/u, "");
+  if (hit.kind === "metric") {
     const { dataset, metric } = splitMetricName(name);
     return { kind: "metric", values: { dataset, name: metric } };
   }
-  if (!hit.from_template && term)
-    return { kind: "term", values: { name: hit.id } };
-  if (!hit.from_template && hit.kind === "dataset")
-    return { kind: "dataset", values: { name } };
-  if (!hit.from_template && hit.kind === "report")
-    return { kind: "report", values: { path: name } };
+  if (term) return { kind: "term", values: { name: own } };
+  if (hit.kind === "dataset") return { kind: "dataset", values: { name } };
+  if (hit.kind === "report") return { kind: "report", values: { path: name } };
   return { kind: "model", values: { name: hit.id } };
 }
 

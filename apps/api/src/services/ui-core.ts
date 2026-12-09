@@ -76,18 +76,18 @@ const PLACEHOLDER = /\{([^{}]*)\}/gu;
 const BARE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const SPACE_OR_CONTROL =
   /[\u0000-\u0020\u007f-\u009f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
-const NOT_IN_URL = /[<>|"\\`^#]/u;
-const AUTHORITY =
-  /^(?:[^@/?\[\]]*@)?(?:\[[0-9A-Fa-f:.]+\]|[^@:/?\[\]]+)(?::[0-9]{1,5})?$/u;
+const NOT_IN_URL = /[<>|"\\`^#()']/u;
+const AUTHORITY = /^(?:\[[0-9A-Fa-f:.]+\]|[^@:/?\[\]()']+)(?::[0-9]{1,5})?$/u;
 
 /** Why mb check refuses a template: `shell.<problem>`, or null when it is valid. */
 export type TemplateProblem = "link_not_https" | "link_placeholder";
 
 /**
  * The one definition of a valid template: an absolute https URL with a
- * literal host, no placeholder in its scheme, userinfo, host or port, no
- * whitespace or control character, none of `< > | " \ ` ^ { }` outside a
- * placeholder, no fragment, and exactly the kind's placeholders, each bare.
+ * literal host, no user name or password, no placeholder in its scheme, host
+ * or port, no whitespace or control character, none of
+ * `( ) [ ] < > " ' \ | ` ^ { }` outside a placeholder (brackets only around
+ * an IPv6 host), no fragment, and exactly the kind's placeholders, each bare.
  */
 export function templateProblem(
   kind: LinkKind,
@@ -107,10 +107,12 @@ export function templateProblem(
   if (SPACE_OR_CONTROL.test(literal) || NOT_IN_URL.test(literal))
     return "link_not_https";
   // The scheme, userinfo, host and port: literal, with a host.
-  const authority = /^[^/?]*/u.exec(template.slice("https://".length))?.[0];
+  const rest = template.slice("https://".length);
+  const authority = /^[^/?]*/u.exec(rest)?.[0];
   return authority !== undefined &&
     !authority.includes("{") &&
-    AUTHORITY.test(authority)
+    AUTHORITY.test(authority) &&
+    !/[[\]]/u.test(rest.slice(authority.length))
     ? null
     : "link_not_https";
 }

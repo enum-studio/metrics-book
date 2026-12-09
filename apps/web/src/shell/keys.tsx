@@ -6,7 +6,7 @@ import { isGuidePage, shellQuery, type ShellPage } from "../pages/data";
 import "./command-menu.css";
 import { useSideCollapsed } from "./nav";
 import { meQuery } from "./theme";
-import { sectionOn, useUi } from "./ui";
+import { entryOn, sectionOn, uiOf, useUi } from "./ui";
 
 /** What the command menu and `f`, `c` ask of a dashboard's filter bar, which listens for the event. */
 export type FilterAction = "open-period" | "add-filter" | "toggle-compare";
@@ -60,8 +60,12 @@ export function inPanel(target: EventTarget | null) {
 /** The project's pages as the rail lists them; entity pages are reached from their rows. */
 export function useShellPages(): ShellPage[] {
   const { data: shell } = useQuery(shellQuery);
+  const ui = uiOf(shell);
   return (shell?.groups ?? []).flatMap((group) =>
-    group.pages.filter((page) => !page.path.includes("[")),
+    group.pages.filter(
+      (page) =>
+        !page.path.includes("[") && (group.book === true || entryOn(ui, page)),
+    ),
   );
 }
 

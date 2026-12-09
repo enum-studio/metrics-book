@@ -851,7 +851,7 @@ export function createPageMarkdown(deps: Deps) {
         text =
           link === null
             ? `Custom block: ${kind}.`
-            : `Custom block: ${kind}. [Open page](${link})`;
+            : `Custom block: ${kind}. [Open page](<${link.replace(/[<>\s]/gu, (c) => encodeURIComponent(c))}>)`;
       }
       return text;
     }

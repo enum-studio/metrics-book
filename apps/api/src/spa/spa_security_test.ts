@@ -634,21 +634,23 @@ describe("a project that serves no screens", () => {
     expect(await refused.text()).not.toContain(rule.email);
   });
 
-  it("serves no report frame, with reports off or nothing served", async () => {
+  it("serves no report frame with reports and pages off, or nothing served", async () => {
     const unknown = await quiet.request("/no-such-screen", {
       headers: { cookie },
     });
-    for (const gated of [quiet, appWith(off("reports"))]) {
+    for (const gated of [quiet, appWith(off("reports", "pages"))]) {
       const frame = await gated.request("/report-frame", {
         headers: { cookie },
       });
       expect(frame.status).toBe(unknown.status);
       expect(await frame.text()).toBe(await unknown.clone().text());
     }
-    const served = await appWith(off("catalog")).request("/report-frame", {
-      headers: { cookie },
-    });
-    expect(served.status).toBe(200);
+    for (const ui of [off("catalog"), off("reports"), off("pages")]) {
+      const served = await appWith(ui).request("/report-frame", {
+        headers: { cookie },
+      });
+      expect(served.status).toBe(200);
+    }
   });
 });
 

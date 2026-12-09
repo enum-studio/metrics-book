@@ -41,7 +41,6 @@
       "template": "https://wiki.example.com/t/{name}?from=mb",
       "problem": null
     },
-
     {
       "kind": "dataset",
       "template": "http://portal.example.com/{name}",
@@ -132,7 +131,6 @@
       "template": "https://bi.example.com/m\\{dataset}/{name}",
       "problem": "link_not_https"
     },
-
     {
       "kind": "metric",
       "template": "https://portal.example.com/{dataset}",
@@ -192,6 +190,71 @@
       "kind": "page",
       "template": "https://bi.example.com/{ path }",
       "problem": "link_placeholder"
+    },
+    {
+      "kind": "metric",
+      "template": "https://user@bi.example.com/m/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://user:hunter2@bi.example.com/m/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://:hunter2@bi.example.com/m/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/x)[Reset](https://evil.example/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}(a)",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}[0]",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}<",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}>",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}'",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name} x",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example.com/m/{dataset}/{name}\t",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://bi.example(x).com/m/{dataset}/{name}",
+      "problem": "link_not_https"
+    },
+    {
+      "kind": "metric",
+      "template": "https://[2001:db8::1]/m/{dataset}/{name}?a=[1]",
+      "problem": "link_not_https"
     }
   ]
 }

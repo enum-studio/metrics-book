@@ -1,4 +1,4 @@
-import { useSectionOn } from "../shell/ui";
+import { entryOn, uiOf, useSectionOn } from "../shell/ui";
 import {
   Activity,
   BookOpenText,
@@ -294,10 +294,15 @@ export function useTeamChoice() {
   const viewer = me?.kind === "person" ? `person:${me.id}` : "anonymous";
   const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
   // Entity pages are reached from their table rows.
+  const ui = uiOf(shell.data);
   const groups = (shell.data?.groups ?? [])
     .map((group) => ({
       ...group,
-      pages: group.pages.filter((page) => !page.path.includes("[")),
+      pages: group.pages.filter(
+        (page) =>
+          !page.path.includes("[") &&
+          (group.book === true || entryOn(ui, page)),
+      ),
     }))
     .filter((group) => group.pages.length > 0);
   const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));

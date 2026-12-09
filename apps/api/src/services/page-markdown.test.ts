@@ -20,7 +20,7 @@ it("writes headings, every block answer and each metric definition once", () => 
           "- Note: Call partner",
           "Written **prose**.",
           "Net sales means sales after returns.",
-          "Custom block: partner_card. [Open page](/pages/sales)",
+          "Custom block: partner_card. [Open page](</pages/sales>)",
         ],
       },
     ],
@@ -335,7 +335,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
 it.each([
   [
     DEFAULT_UI,
-    "Custom block: partner_card. [Open page](/pages/sales/overview)",
+    "Custom block: partner_card. [Open page](</pages/sales/overview>)",
   ],
   [
     {
@@ -343,7 +343,7 @@ it.each([
       sections: { off: ["pages" as const] },
       links: { page: "https://app.example.com/p/{path}" },
     },
-    "Custom block: partner_card. [Open page](https://app.example.com/p/sales/overview)",
+    "Custom block: partner_card. [Open page](<https://app.example.com/p/sales/overview>)",
   ],
   [
     { ...DEFAULT_UI, sections: { off: ["pages" as const] } },
@@ -363,6 +363,22 @@ it.each([
       expect(text).not.toContain("Open page");
   },
 );
+
+it("writes the page link as an angle-bracket destination a ) cannot close", async () => {
+  const { dependencies } = reader();
+  const text = await createPageMarkdown({ ...dependencies, ui: DEFAULT_UI })(
+    principal,
+    {
+      ...page,
+      path: "sales/a)[Reset](https://evil.example",
+      sections: [{ blocks: [{ partner_card: {} }] }],
+    },
+    { country: ["DK"] },
+  );
+  expect(text).toContain(
+    "[Open page](</pages/sales/a)%5BReset%5D(https%3A//evil.example>)",
+  );
+});
 
 it.each([
   ["kpi_tiles", { metrics: [ref] }, "| net_sales | 123.4500 | 0% |"],

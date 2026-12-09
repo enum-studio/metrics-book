@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { paths } from "../api/schema";
-import { shellQuery } from "../pages/data";
+import { type Shell, shellQuery } from "../pages/data";
 import { SHELL } from "../pages/test-open";
 import { routeTree } from "../router";
 import { brandQuery, parseBrand } from "../shell/brand";
@@ -81,6 +81,7 @@ afterEach(() => {
 async function open(
   data: Answer | ApiError = answer,
   path = "/search?q=sales",
+  ui?: Shell["ui"],
 ) {
   vi.useFakeTimers();
   client = new QueryClient({
@@ -106,7 +107,10 @@ async function open(
     }),
   );
   // The router reads which sections are on before it opens a screen.
-  client.setQueryData(shellQuery.queryKey, SHELL);
+  client.setQueryData(
+    shellQuery.queryKey,
+    ui === undefined ? SHELL : { ...SHELL, ui },
+  );
   client.setQueryData(treeQuery.queryKey, {
     bridge: null,
     domains: [],
@@ -411,6 +415,29 @@ it("keeps term fields under Fields when the Fields type is selected", async () =
   });
   await tick();
   expect(groups()).toEqual(["Fields1"]);
+});
+
+it("links a template's metric to the project's own metric page when the catalog is off", async () => {
+  await open(answer, "/search?q=sales", {
+    enabled: true,
+    sections: { off: ["catalog"] },
+    links: { metric: "https://portal.example.com/m/{dataset}/{name}" },
+  });
+  await tick();
+  const external = (name: string) =>
+    [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) =>
+      link.textContent.includes(name),
+    );
+  // The own-catalog hit and the template's hit link alike.
+  expect(external("Sales 1")?.getAttribute("href")).toBe(
+    "https://portal.example.com/m/shop/sales_1",
+  );
+  act(() => {
+    button("Show all 6").click();
+  });
+  expect(external("Sales 6")?.getAttribute("href")).toBe(
+    "https://portal.example.com/m/shop/sales_6",
+  );
 });
 
 it.each([403, 503])("shows the api's refusal or error (%s)", async (status) => {

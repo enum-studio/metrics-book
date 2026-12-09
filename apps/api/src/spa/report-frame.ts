@@ -17,9 +17,9 @@ export function reportFramePolicy(origin: URL): string {
 
 export function reportFrameRoutes(auth: Auth, ui: Ui) {
   const routes = new Hono();
-  // The frame is part of the reports screen: with reports off it is not
-  // served, and answers as an unknown path does.
-  if (!served(ui, "reports")) return routes;
+  // Reports and every custom block of a page load this frame. It is served
+  // while either section is, and answers as an unknown path when neither is.
+  if (!served(ui, "reports") && !served(ui, "pages")) return routes;
   routes.get("/report-frame", async (c) => {
     c.header("Cache-Control", "no-store");
     const anonymous =

@@ -12,7 +12,7 @@ import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
  */
 const OPENAPI_PATH = new URL("../../openapi.json", import.meta.url);
 
-/** The brand document's JSON schema, generated from brand/document.ts. */
+/** The brand document's JSON schema, generated from brandDocumentSchema in brand/load.ts. */
 export function brandSchemaBytes(): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(
     JSON.stringify(z.toJSONSchema(brandDocumentSchema, { io: "input" })),

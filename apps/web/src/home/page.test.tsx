@@ -420,6 +420,20 @@ it("falls back to the project's pages when nobody curated a home", async () => {
   ]);
 });
 
+it("leaves a Goals card off the home's pages while the goals section is off", async () => {
+  await open((cache) => {
+    asPerson()(cache);
+    cache.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      ui: { enabled: true, sections: { off: ["goals"] }, links: {} },
+    });
+  });
+  expect(hrefs("[data-team-item]")).toEqual([
+    "/pages/finance/profit",
+    "/pages/marketing/acquisition",
+  ]);
+});
+
 it("shows each section in order, each thing once", async () => {
   const owners = [
     ...["m0", "m1", "m2", "m3", "m4", "m5", "m6"].map((name) =>

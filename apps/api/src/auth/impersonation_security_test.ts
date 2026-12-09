@@ -335,6 +335,15 @@ it("lets a view-as read the shell, refuses the home's writes and returns the adm
     ).json(),
   ).toEqual({ return_to: "/" });
 });
+/** An empty project catalog whose shell serves what `ui` says. */
+const catalogServing = (ui: Ui): PageCatalog => ({
+  shell: { groups: [], filters: [], exports: [], csv: false, ui },
+  pages: [],
+  actions: [],
+  record_types: [],
+  connections: [],
+  alert_rules: [],
+});
 it("ends impersonation on the landing a sign-in uses when home is off", async () => {
   const stop = async (ui: Ui) => {
     const cookie = await enter();
@@ -343,7 +352,7 @@ it("ends impersonation on the landing a sign-in uses when home is off", async ()
       auth,
       logger,
       gitSha: "test",
-      pages: { shell: { ui } } as unknown as PageCatalog,
+      pages: catalogServing(ui),
     });
     const response = await gated.request(
       `${origin}/api/auth/impersonation/stop`,

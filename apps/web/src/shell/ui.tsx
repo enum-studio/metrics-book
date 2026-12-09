@@ -34,6 +34,15 @@ export const sectionOn = served;
 
 export const useSectionOn = (section: Section) => sectionOn(useUi(), section);
 
+/**
+ * Whether a shell group's entry has a screen to open: Goals needs the goals
+ * section, every other page the pages section. Lists of shell entries keep
+ * only these, as the sidebar does.
+ */
+export function entryOn(ui: Ui, entry: { app?: string }) {
+  return sectionOn(ui, entry.app === "goals" ? "goals" : "pages");
+}
+
 /** The section a path belongs to: its first segment, and the home for "/". */
 export function sectionOfPath(path: string): Section | undefined {
   const first = path.split(/[?#]/u)[0]?.split("/")[1] ?? "";

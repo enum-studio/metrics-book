@@ -58,9 +58,9 @@ _BARE: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SPACE_OR_CONTROL: Final = re.compile(
     r"[\x00-\x20\x7f-\x9f\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
 )
-_NOT_IN_URL: Final = re.compile(r"[<>|\"\\`^#]")
+_NOT_IN_URL: Final = re.compile(r"[<>|\"\\`^#()']")
 _AUTHORITY: Final = re.compile(
-    r"(?:[^@/?\[\]]*@)?(?:\[[0-9A-Fa-f:.]+\]|[^@:/?\[\]]+)(?::[0-9]{1,5})?"
+    r"(?:\[[0-9A-Fa-f:.]+\]|[^@:/?\[\]()']+)(?::[0-9]{1,5})?"
 )
 
 
@@ -90,10 +90,11 @@ def default_ui(ui: Mapping[str, Any] | None = None) -> dict[str, Any]:
 
 def template_problem(kind: str, template: str) -> TemplateProblem | None:
     """Why a template of a kind cannot work, or None. A valid template is an
-    absolute https URL with a literal host, no placeholder in its scheme,
-    userinfo, host or port, no whitespace or control character, none of
-    `< > | " \\ ` ^ { }` outside a placeholder, no fragment, and exactly the
-    kind's placeholders, each bare."""
+    absolute https URL with a literal host, no user name or password, no
+    placeholder in its scheme, host or port, no whitespace or control
+    character, none of `( ) [ ] < > " ' \\ | ` ^ { }` outside a placeholder
+    (brackets only around an IPv6 host), no fragment, and exactly the kind's
+    placeholders, each bare."""
     needed = LINK_KINDS[kind][0]
     if not template.startswith("https://"):
         return TemplateProblem(
@@ -120,7 +121,7 @@ def template_problem(kind: str, template: str) -> TemplateProblem | None:
         return TemplateProblem(
             codes.SHELL_LINK_NOT_HTTPS,
             "A link template is one URL: no whitespace, control character, "
-            'fragment or any of < > | " \\ ` ^',
+            "fragment or any of ( ) [ ] < > \" ' \\ | ` ^",
             "Percent-encode the character, or drop it and any #fragment",
         )
     authority = re.match(r"[^/?]*", template[len("https://") :])
@@ -128,11 +129,13 @@ def template_problem(kind: str, template: str) -> TemplateProblem | None:
         authority is None
         or "{" in authority.group()
         or not _AUTHORITY.fullmatch(authority.group())
+        or re.search(r"[\[\]]", template[len("https://") + authority.end() :])
     ):
         return TemplateProblem(
             codes.SHELL_LINK_NOT_HTTPS,
-            "A link template names a literal host: no placeholder in its "
-            "userinfo, host or port, and a numeric port",
+            "A link template names a literal host: no user name or password, "
+            "no placeholder in its host or port, a numeric port, and brackets "
+            "only around an IPv6 host",
             "https://portal.example.com/" + "/".join("{" + n + "}" for n in needed),
         )
     return None
