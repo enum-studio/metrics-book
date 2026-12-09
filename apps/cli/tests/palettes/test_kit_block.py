@@ -90,7 +90,11 @@ def test_markers_around_own_css_beside_a_current_block_are_foreign_not_stale(
     assert finding.warning
     assert (finding.refusal.code, finding.refusal.value) == (code, 2)
     assert finding.line == style + 1
-    fix = f"remove the {kind} markers around the report's own CSS, then run mb fmt"
+    fix = (
+        f"remove the {kind} markers and keep the report's own CSS between them, then "
+        "run mb fmt; mb fmt leaves these markers, as replacing them would delete "
+        "that CSS"
+    )
     assert finding.refusal.suggestion == fix
     # Taking the markers away passes.
     bare = "\n".join([*lines[:style], own[1], own[1], *lines[style:]]) + "\n"

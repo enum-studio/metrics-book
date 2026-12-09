@@ -240,13 +240,17 @@ const REFUSED: Record<string, (page: string) => string> = {
 };
 type Styled = { ground: string; outline: string; column: string };
 
-// Each passes every palette rule and is what mb build would write for it
+// Each is what mb build would write for it
 // (apps/cli/tests/palettes/hostile_palette_security_test.py). blank-grounds
 // sets `ink` to `surface-raised` and `warning-soft`; blank-on-page also sets
-// `worse` and `accent` to `page`, and `ink` to `sunken`. With each, its `ink`.
+// `worse` and `accent` to `page`, and `ink` to `sunken`. They pass every rule of
+// project format 1; their -format-2 pair passes every rule of format 2, with
+// dark grounds that grow lighter, so its dark page is black. With each, its `ink`.
 const HOSTILE_PALETTES = [
   ["blank-grounds", { light: "#767676", dark: "#767676" }],
   ["blank-on-page", { light: "#000000", dark: "#ffffff" }],
+  ["blank-grounds-format-2", { light: "#767676", dark: "#767676" }],
+  ["blank-on-page-format-2", { light: "#000000", dark: "#ffffff" }],
 ] as const;
 const hostilePalette = (name: string) =>
   readFileSync(

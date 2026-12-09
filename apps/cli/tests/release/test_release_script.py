@@ -516,3 +516,14 @@ def test_streamed_proof_output_reaches_stderr_and_stdout_stays_json(
     assert json.loads(captured.out)["command"] == "verify"
     assert captured.err.count("pytest progress") == 2
     assert captured.err.count("diagnostic") == 2
+
+
+def test_the_current_format_has_a_migration_check_tag_can_find():
+    from metrics_book.project import FORMAT
+    from metrics_book.upgrade.migrations import MIGRATIONS
+
+    text = (Path(__file__).parents[4] / release.MIGRATIONS).read_text()
+    for migration in MIGRATIONS:
+        assert f"from_format={migration.from_format}" in text
+    if FORMAT > 1:
+        assert f"from_format={FORMAT - 1}" in text

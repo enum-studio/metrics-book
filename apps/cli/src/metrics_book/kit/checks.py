@@ -2,9 +2,9 @@
 literal a report or a custom block writes where a kit token belongs, and every
 palette role used outside the properties its row of K1 allows.
 
-Each finding is a warning until the next major version (Compatibility): mb check
-lifts it and still exits 0. Its field is the file, the line and the selector, and
-its suggestion names the nearest token.
+Each finding refuses, so mb check exits 1. A file that is not UTF-8 refuses too:
+the kit cannot read it, so none of its other checks reach it. Its field is the
+file, the line and the selector, and its suggestion names the nearest token.
 """
 
 import json
@@ -176,25 +176,10 @@ def check_file(
     """The kit's findings in one report or block; name is how the field names it.
     With the project's brand settings, a report's kit variants are held to its look
     too (kit.variant.stale). A file that is not UTF-8 cannot be read, so it is one
-    warning, not a crash."""
-    try:
-        text = path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError:
-        refusal = Refusal(
-            codes.KIT_FILE_ENCODING,
-            "encoding",
-            "invalid UTF-8",
-            "Reports and blocks are UTF-8, so the kit can read them",
-            "Save this file as UTF-8",
-        )
-        return [
-            Finding(
-                f"{name} is not UTF-8, so the kit did not check it",
-                refusal,
-                file=name,
-                warning=True,
-            )
-        ]
+    refusal, not a crash."""
+    text = read_utf8(path)
+    if text is None:
+        return [not_utf8(name)]
     if path.suffix == ".yml":
         return check_page(text, name, _block_reader(path))
     found = check_text(text, name)
@@ -202,6 +187,29 @@ def check_file(
     if settings is not None and path.suffix == ".html":
         found += check_variants(text, name, settings)
     return found
+
+
+def read_utf8(path: Path) -> str | None:
+    """The text of a report, block or page; None when it is not UTF-8."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def not_utf8(name: str) -> Finding:
+    """The refusal for a file the kit cannot read: none of its checks reach it, so
+    letting it pass would let every other finding in it pass too."""
+    refusal = Refusal(
+        codes.KIT_FILE_ENCODING,
+        name,
+        "invalid UTF-8",
+        "Reports, blocks and pages are UTF-8, so the kit can read and check them",
+        "Save this file as UTF-8",
+    )
+    return Finding(
+        f"{name} is not UTF-8, so the kit did not check it", refusal, file=name
+    )
 
 
 def _block_reader(page: Path) -> Callable[[str], str | None]:
@@ -278,9 +286,7 @@ class _Hit:
     def finding(self, name: str) -> Finding:
         where = f"{name}:{self.declaration.line} {self.declaration.selector}"
         refusal = Refusal(self.code, where, self.value, self.rule, self.suggestion)
-        return Finding(
-            self.what, refusal, file=name, line=self.declaration.line, warning=True
-        )
+        return Finding(self.what, refusal, file=name, line=self.declaration.line)
 
 
 def _unquoted(value: str) -> Iterator[tuple[int, str]]:

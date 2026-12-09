@@ -36,7 +36,7 @@ Standards: `docs/standards/python.md`. Names: `docs/standards/naming.md`.
   from a project (the folder layout, `stack.yml`, `secrets.yml`,
   `service_accounts.yml`, term frontmatter, our keys in
   `_meta.yaml`, the metric description shape) has a schema here and a
-  version (`format: 1`). A change an existing project would fail is a major
+  version (`format: 2`). A change an existing project would fail is a major
   version, with an `mb upgrade` migration from format N to N+1 and its
   test.
 - A project's `AGENTS.md` has one block between `<!-- metrics-book:begin -->`

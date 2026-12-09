@@ -186,15 +186,17 @@ RUN rm -rf /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13 \
   /usr/local/lib/python3.13/site-packages/pip \
   /usr/local/lib/python3.13/site-packages/pip-*.dist-info \
   /usr/local/lib/python3.13/ensurepip/_bundled/pip-*.whl
-# Signed immutable sources provide patched compression and TLS libraries.
+# Signed immutable sources provide patched C, compression and TLS libraries.
 RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
-  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261204T051318Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
+  && printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/20261119T000000Z/\nSuites: trixie\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: https://snapshot.debian.org/archive/debian-security/20261208T173612Z/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' > /etc/apt/sources.list.d/debian.sources \
   && apt-get update \
   && apt-get install -y --no-install-recommends \
     libssl3t64=3.5.10-1~deb13u1 \
     openssl=3.5.10-1~deb13u1 \
     openssl-provider-legacy=3.5.10-1~deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
+    libc6=2.41-12+deb13u6 \
+    libc-bin=2.41-12+deb13u6 \
     zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
   && rm -rf /var/lib/apt/lists/*
 

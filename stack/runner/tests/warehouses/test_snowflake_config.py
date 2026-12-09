@@ -329,7 +329,7 @@ def test_secrets_apply_only_to_this_warehouse(tmp_path: Path, kind: str) -> None
     stack = parse_stack(
         yaml.safe_dump(
             {
-                "format": 1,
+                "format": 2,
                 "name": "sample",
                 "core": "0.1.0",
                 "warehouse": {"type": "duckdb", "settings": {}},

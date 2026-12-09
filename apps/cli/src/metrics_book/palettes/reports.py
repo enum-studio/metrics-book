@@ -189,7 +189,11 @@ def _kit_problems(lines: list[str]) -> list[Finding]:
 def _foreign(lines: list[str], foreign: list[int], kind: str, code: str) -> Finding:
     """Markers of the kind (look or kit) around the report's own CSS, foreign the
     first line of each such span: one warning, measured in spans."""
-    fix = f"remove the {kind} markers around the report's own CSS, then run mb fmt"
+    fix = (
+        f"remove the {kind} markers and keep the report's own CSS between them, then "
+        "run mb fmt; mb fmt leaves these markers, as replacing them would delete "
+        "that CSS"
+    )
     refusal = Refusal(
         code,
         f"{kind}-block",

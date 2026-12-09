@@ -7,6 +7,7 @@ from project_support import STACK, write
 
 from metrics_book.checks.registry import checks_for
 from metrics_book.project import (
+    FORMAT,
     Project,
     ProjectError,
     Schedule,
@@ -28,17 +29,19 @@ def problem(root: Path, stack: str) -> str:
 def test_a_format_this_mb_does_not_read_names_stack_yml_and_format(
     tmp_path: Path,
 ) -> None:
-    found = problem(tmp_path, STACK.replace("format: 1", "format: 2"))
+    found = problem(
+        tmp_path, STACK.replace(f"format: {FORMAT}", f"format: {FORMAT + 1}")
+    )
 
-    assert found.startswith("stack.yml: format is 2")
-    assert "format 1" in found
+    assert found.startswith(f"stack.yml: format is {FORMAT + 1}")
+    assert f"format {FORMAT}" in found
 
 
 @pytest.mark.parametrize("format_", ["1.0", "1.5", "true", '"1"'])
 def test_a_format_that_is_not_a_whole_number_is_refused(
     tmp_path: Path, format_: str
 ) -> None:
-    found = problem(tmp_path, STACK.replace("format: 1", f"format: {format_}"))
+    found = problem(tmp_path, STACK.replace(f"format: {FORMAT}", f"format: {format_}"))
 
     assert found.startswith("stack.yml: format must be a whole number")
     assert format_.strip('"') not in found.split("like")[0]
@@ -66,7 +69,7 @@ def test_a_wait_in_whole_seconds_is_a_whole_number_in_the_file(
 
 
 def test_a_stack_without_a_format_is_told_it_needs_one(tmp_path: Path) -> None:
-    assert problem(tmp_path, STACK.replace("format: 1\n", "")) == (
+    assert problem(tmp_path, STACK.replace(f"format: {FORMAT}\n", "")) == (
         "stack.yml: 'format' is a required property"
     )
 
@@ -78,7 +81,7 @@ def test_stack_yml_reads_into_the_stack_config(tmp_path: Path) -> None:
         tmp_path.resolve(),
         StackConfig(
             name="acme",
-            format=1,
+            format=FORMAT,
             core="0.1.0",
             warehouse=WarehouseConfig("duckdb", {}),
             secrets_provider="sops",

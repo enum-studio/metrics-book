@@ -12,6 +12,9 @@ from metrics_book.upgrade import apply_upgrade, plan_upgrade
 from metrics_book.upgrade.changelog import entries_between
 from metrics_book.upgrade.migrations import Migration
 
+# A release above the running core, so planning to it is always an upgrade.
+NEXT = f"{int(CORE.split('.')[0]) + 1}.0.0"
+
 
 def test_failed_migration_leaves_real_project_untouched(tmp_path: Path) -> None:
     root = testkit.project(tmp_path / "project", "upgrade_test")
@@ -20,20 +23,20 @@ def test_failed_migration_leaves_real_project_untouched(tmp_path: Path) -> None:
         (copy / "AGENTS.md").write_text("partial migration")
         raise ValueError("cannot migrate")
 
-    migrations = (Migration(1, fail),)
+    migrations = (Migration(2, fail),)
     plan = plan_upgrade(
         root,
-        "0.2.0",
-        installed="0.2.0",
-        current_format=2,
+        NEXT,
+        installed=NEXT,
+        current_format=3,
         migrations=migrations,
-        changelog_text="## 0.2.0 (2026-11-03)\nNew\n",
+        changelog_text=f"## {NEXT} (2026-11-03)\nNew\n",
     )
     before = snapshot(root)
     with pytest.raises(RefusalError) as caught:
         preview(root, lambda copy: apply_upgrade(copy, plan, migrations=migrations))
     assert caught.value.refusals[0].code == "upgrade.migration_failed"
-    assert caught.value.refusals[0].value == 1
+    assert caught.value.refusals[0].value == 2
     assert caught.value.refusals[0].rule == "cannot migrate"
     assert snapshot(root) == before
 
@@ -44,24 +47,24 @@ def test_migrations_run_in_order_without_git_in_copy(
     root = testkit.project(tmp_path / "project", "upgrade_test")
     order = []
     migrations = tuple(
-        Migration(number, lambda copy, n=number: order.append(n)) for number in (1, 2)
+        Migration(number, lambda copy, n=number: order.append(n)) for number in (2, 3)
     )
     plan = plan_upgrade(
         root,
-        "0.2.0",
-        installed="0.2.0",
-        current_format=3,
+        NEXT,
+        installed=NEXT,
+        current_format=4,
         migrations=migrations,
-        changelog_text="## 0.2.0 (2026-11-03)\nNew\n",
+        changelog_text=f"## {NEXT} (2026-11-03)\nNew\n",
     )
-    monkeypatch.setattr("metrics_book.project.FORMAT", 3)
+    monkeypatch.setattr("metrics_book.project.FORMAT", 4)
     monkeypatch.setitem(
-        project_format._validator("stack").schema["properties"]["format"], "const", 3
+        project_format._validator("stack").schema["properties"]["format"], "const", 4
     )
     preview(root, lambda copy: apply_upgrade(copy, plan, migrations=migrations))
-    assert order == [1, 2]
+    assert order == [2, 3]
     apply_upgrade(root, plan, migrations=migrations)
-    assert yaml.safe_load((root / "stack.yml").read_text())["format"] == 3
+    assert yaml.safe_load((root / "stack.yml").read_text())["format"] == 4
 
 
 @pytest.mark.parametrize(
@@ -71,7 +74,7 @@ def test_migrations_run_in_order_without_git_in_copy(
         ("0.2.0", "0.1.0", "0.1.0", 1, "mb_version_mismatch", "0.1.0"),
         ("0.1.0", "0.1.0", "0.2.0", 1, "downgrade", "0.1.0"),
         ("0.1.0", "0.2.0", "0.2.0", 1, "downgrade", "0.1.0"),
-        ("0.2.0", "0.2.0", "0.1.0", 2, "format_ahead", 2),
+        ("0.2.0", "0.2.0", "0.1.0", 3, "format_ahead", 3),
         ("0.2.0", "0.2.0", "0.1.0", 1, "changelog_missing", "0.2.0"),
     ],
 )
@@ -89,7 +92,7 @@ def test_plan_refusals(
     path.write_text(
         path.read_text()
         .replace(f"core: {CORE}", f"core: {core}")
-        .replace("format: 1", f"format: {format_number}")
+        .replace("format: 2", f"format: {format_number}")
     )
     commit(root)
     with pytest.raises(RefusalError) as caught:
@@ -101,14 +104,14 @@ def test_plan_refusals(
 
 def test_gap_names_missing_format(tmp_path: Path) -> None:
     root = testkit.project(tmp_path / "project", "upgrade_test")
-    migrations = (Migration(1, lambda _: None), Migration(3, lambda _: None))
+    migrations = (Migration(2, lambda _: None), Migration(4, lambda _: None))
     with pytest.raises(RefusalError) as caught:
         plan_upgrade(
-            root, "0.2.0", installed="0.2.0", current_format=4, migrations=migrations
+            root, NEXT, installed=NEXT, current_format=5, migrations=migrations
         )
     assert caught.value.refusals[0].code == "upgrade.no_migration"
-    assert caught.value.refusals[0].value == 2
-    assert "2" in caught.value.refusals[0].suggestion
+    assert caught.value.refusals[0].value == 3
+    assert "3" in caught.value.refusals[0].suggestion
 
 
 def test_dirty_tree_precedes_version_mismatch(tmp_path: Path) -> None:
