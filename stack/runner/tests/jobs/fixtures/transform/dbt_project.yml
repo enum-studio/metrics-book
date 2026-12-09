@@ -15,4 +15,4 @@ models:
       +materialized: table
     marts:
       +schema: fixture_marts
-      +materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+      +materialized: table

@@ -618,6 +618,7 @@ def test_serving_catalog_loss_is_reported_and_clears_after_publish(
 
     from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
+    (tmp_path / "marts").mkdir()
     warehouse = DuckdbWarehouse(
         build_path=tmp_path / "build.duckdb",
         marts=tmp_path / "marts",
@@ -646,13 +647,13 @@ def test_serving_catalog_loss_is_reported_and_clears_after_publish(
 
     observe()
     first = str(uuid4())
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     served_path(warehouse).unlink()
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     observe()
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 11)
+    write_duckdb_run(warehouse, following, 11)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     observe()
     assert [

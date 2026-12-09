@@ -85,8 +85,12 @@ Restart anfra to use the refreshed catalog in its pooled connections.
 A leftover `.unpublished/` on an old volume is inert.
 The gateway directory is 0755 and worker-owned, so a step cannot replace the list.
 The optional warehouse_gateway reads only this subdirectory.
-Anfra mounts the volume read-only. Steps write Parquet under marts, so
-they can change data but cannot change the SQL anfra runs.
+Anfra mounts the volume read-only. On DuckDB the marts are tables of a DuckLake
+on the build volume, and publish seals a copy of each file under
+`MARTS_URI/<run>/<mart>/<n>.parquet`, beside the catalog's copy
+(`.lake.ducklake`) and the validated record (`.publication.json`). No step
+writes the marts volume, so none can change served bytes or the SQL anfra runs.
+A file no later build changed is a hardlink shared with the older generations.
 Project Python jobs still run in the worker with its privileges and reach
 production only through a reviewed pull request.
 
@@ -174,16 +178,35 @@ could not bind its Parquet. The rollback refuses before the switch. Start a new
 chain. If the target's saved catalog still exists, rollback can reuse it without
 reading Parquet; damaged data then causes queries on that mart to fail.
 
-**`PermissionError` on publish and on new runs.** A step ran `chmod 0` on the marts folder, which it owns, so the worker
-cannot undo it. Rollback answers `rollback_empty_target`, a model diagnostic and a
-query diagnostic report `diagnostics_failed`, and queries on the served run fail too.
-Treat it as an incident and restore the mode on the host. Use 3770, the mode the
-image seeds: a wider mode lets the report renderer, which runs outside group
-1000, read marts, and without the sticky bit a step can move published folders.
+**`PermissionError` on publish and on new runs.** Something other than the worker
+changed the marts folder's mode or owner, which a step cannot do: the root is the
+worker's and has no group write. Rollback answers `rollback_empty_target`, a model
+diagnostic and a query diagnostic report `diagnostics_failed`, and queries on the
+served run fail too. Treat it as an incident and restore the mode on the host. Use
+2750, the mode the image seeds: a wider mode lets the report renderer, which runs
+outside group 1000, read marts, and group write lets a step create or link there.
+A volume still at the old 3770 is set to 2750 when the jobs container starts.
 
 ```sh
-sudo chmod 3770 "$marts_mount"
+sudo chmod 2750 "$marts_mount"
 ```
+
+**`publish.lake_refused`.** The catalog a step wrote does not pass publish's
+allowlist: an unknown table, type, default or path, a delete file, an inlined row,
+a catalog over `LAKE_CATALOG_MAX_BYTES`, or a link or FIFO at the catalog's name.
+The refusal names the field, the value and the rule. What is served stays as it
+was. Fix the model that wrote it, or raise `LAKE_CATALOG_MAX_BYTES` (1 MiB to
+16 GiB) only for a lake that is truly that large, and rerun the chain.
+
+**`lake.location_refused` or `lake.setting_out_of_range`.** `LAKE_URI` is not a
+`file` URI, or names a folder equal to, inside or holding the marts, anfra config,
+build artifacts, load scratch or backups folder; or `LAKE_CATALOG_MAX_BYTES` is
+outside its bounds. Correct the setting in the host's environment
+(`docs/deploy/vm.md`) and restart jobs.
+
+**`rollback_before_upgrade`.** The run was published before the marts moved to the
+lake, so it holds no catalog copy and nothing serves its layout. Publish a new run
+and roll back to that. The old folders are removed by prune after the reader grace.
 
 **`build_file_unsafe`.** A step planted something DuckDB would open as the worker: a
 link or FIFO at `build.duckdb`, `.wal`, `.wal.checkpoint` or `.wal.recovery`, or
@@ -199,7 +222,13 @@ a link or a folder the worker cannot list anywhere under marts, such as the old
 ignores a folder whose name is not a run id, so a step's `marts/x` stays until you
 remove it.
 
-**The build volume.** A step can stop the runs after it here. A link or FIFO at
+**The build volume.** The lake lives here (`LAKE_URI`, `lake.ducklake` and its
+`lake/` folder), so a large project's marts are most of its disk. Every build
+starts by restoring the catalog from the served generation, so a catalog a step
+damaged costs nothing served; orphaned data files are deleted by that step. The
+dbt build, `lake_maintain` and `lake_prepare` stop with `build.disk_floor` when
+free space on any disk they write falls under `BUILD_DISK_FLOOR_BYTES`.
+A step can stop the runs after it here. A link or FIFO at
 `build.duckdb` or beside it fails the next load, dbt build or dbt docs step with
 `build_file_unsafe`, and so does anything at `.tmp` but folders the worker can list
 and regular files. A run whose earlier step planted it does not reach publish. A plant
@@ -220,6 +249,7 @@ sudo chmod 2770 "$build_mount"
 ```
 
 **Queries to one mart never answer.** A FIFO stands where a served run's Parquet
-was. The worker refuses to use it, but anfra waits on it, and that query never
+was. Only a generation an earlier runner published can hold one: a step cannot
+write a sealed generation. The worker refuses to use it, but anfra waits on it, and that query never
 returns. Publish a new run: new requests go to its catalog at once. Then restart
 anfra to release what is blocked.

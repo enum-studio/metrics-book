@@ -99,7 +99,15 @@ def test_supervisor_launches_only_the_lane_inputs(
         "LC_CTYPE": "C",
         "VICTORIAMETRICS_PASSWORD": "synthetic",
     }
-    build = {SOURCE: "synthetic", "BACKUP_DATABASE_URL": "synthetic"}
+    build = {
+        SOURCE: "synthetic",
+        "BACKUP_DATABASE_URL": "synthetic",
+        # The lake's location, its catalog bound and the build floor reach the
+        # jobs lane alone (D14 of docs/specs/2026-12-09-ducklake-marts.md).
+        "LAKE_URI": "file:///lake",
+        "LAKE_CATALOG_MAX_BYTES": "1073741824",
+        "BUILD_DISK_FLOOR_BYTES": "1073741824",
+    }
     serving = {"MARTS_URI": "file:///marts", "ANFRA_CONFIG_URI": "file:///serving"}
     reporting = {"GATUS_TOKEN": "synthetic"}
     sync = dict.fromkeys(

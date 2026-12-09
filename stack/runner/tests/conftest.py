@@ -273,6 +273,23 @@ def pytest_runtest_makereport(
         report.sections.append((f"docker logs {name}", logs.stdout + logs.stderr))
 
 
+@pytest.fixture(scope="session")
+def ducklake_extension_folder() -> str:
+    """The pinned DuckLake extension, fetched once per machine and checked against
+    the digest the jobs image pins (stack/testkit/src/testkit/ducklake.py)."""
+    from testkit import ducklake
+
+    return str(ducklake.extension_directory())
+
+
+@pytest.fixture(autouse=True)
+def ducklake_extension(
+    ducklake_extension_folder: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Points the runner at it, as the jobs image does with its baked folder."""
+    monkeypatch.setenv("MB_DUCKDB_EXTENSION_DIR", ducklake_extension_folder)
+
+
 @pytest.fixture(autouse=True)
 def build_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(

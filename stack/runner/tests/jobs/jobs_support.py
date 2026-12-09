@@ -93,7 +93,7 @@ def served_net_sales(warehouse: Warehouse) -> list[Decimal]:
     if isinstance(warehouse, DuckdbWarehouse):
         run = warehouse.current_run()
         assert run is not None
-        served = warehouse.marts / run / "fct_orders.parquet"
+        served = warehouse.marts / run / "fct_orders" / "*.parquet"
         with duckdb.connect() as connection:
             relation = connection.read_parquet(str(served)).order("order_id")
             net_sales = relation.select("net_sales_excl_vat_eur").fetchall()

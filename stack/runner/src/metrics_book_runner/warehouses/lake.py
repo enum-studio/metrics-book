@@ -17,7 +17,13 @@ from typing import Any
 
 import duckdb
 
-from metrics_book_runner.warehouses import WarehouseRefusal, ddl, local_file_uri
+from metrics_book.output.codes import PARTIAL_BUILD_MART_UNSERVED
+from metrics_book_runner.warehouses import (
+    ServingDirectoryError,
+    WarehouseRefusal,
+    ddl,
+    local_file_uri,
+)
 
 CATALOG_FILE = "lake.ducklake"
 DATA_FOLDER = "data"
@@ -133,6 +139,15 @@ class LakeSettings:
         return f"{self.data}/"
 
 
+EXTENSION_DIRECTORY = "MB_DUCKDB_EXTENSION_DIR"
+
+
+def extension_directory() -> str | None:
+    """The jobs image's read-only folder of the pinned extension, where it is baked."""
+    folder = os.environ.get(EXTENSION_DIRECTORY)
+    return folder or None
+
+
 def lake_refused(field: str, value: object, rule: str) -> WarehouseRefusal:
     return WarehouseRefusal(
         LAKE_REFUSED,
@@ -190,20 +205,29 @@ def lake_settings(build_path: Path) -> LakeSettings:
                 f"to {high}.",
             )
     if LOCATION_SETTING in os.environ:
-        folder = local_file_uri(LOCATION_SETTING)
+        try:
+            folder = local_file_uri(LOCATION_SETTING)
+        except ServingDirectoryError:
+            raise location_refused(
+                os.environ[LOCATION_SETTING],
+                f"{LOCATION_SETTING} is a file:// location with an absolute path, "
+                "no host, query or fragment, and no `..`.",
+            ) from None
     else:
         folder = build_path.parent / "lake"
-    resolved = folder.resolve()
+    # Compared as written, never resolved: a link a step plants where the lake
+    # sits must not change what the setting means. The supervisor reaches the
+    # folder through descriptors that refuse any link.
     for name in PROTECTED_LOCATIONS:
         if name not in os.environ:
             continue
-        other = local_file_uri(name).resolve()
-        if inside(resolved, other) or inside(other, resolved):
+        other = local_file_uri(name)
+        if inside(folder, other) or inside(other, folder):
             raise location_refused(
                 str(folder),
                 f"The lake's folder may not equal, contain or sit inside {name}.",
             )
-    return LakeSettings(resolved, cap)
+    return LakeSettings(folder, cap)
 
 
 def segment_ok(text: str) -> bool:
@@ -404,10 +428,12 @@ def validate(
             relative_path(field, path, relative),
         )
     if missing := sorted(wanted - {item[0] for item in tables.values()}):
-        raise lake_refused(
-            f"marts.{missing[0]}",
-            None,
-            "Every mart of the manifest is a table of the lake's marts schema.",
+        raise WarehouseRefusal(
+            PARTIAL_BUILD_MART_UNSERVED,
+            field="args.select",
+            value=missing,
+            rule="Every mart of the manifest is a table of the lake's marts schema.",
+            suggestion=f"Select {' '.join(missing)} too, or run without select.",
         )
     for table_id, _, live in rows(catalog, "inlined", 3):
         if table_id in tables and integer("inlined.rows", live) > 0:
@@ -640,12 +666,14 @@ def view_sql(
         raise lake_refused(f"marts.{mart.name}.files", len(files), "One file each.")
     if not mart.columns:
         raise lake_refused(f"marts.{mart.name}.columns", None, "A mart has columns.")
-    names = ", ".join(ddl.identifier(column.name) for column in mart.columns)
+    # A name is validated lowercase letters, digits and underscores; quoting keeps
+    # a column called `at` or `order` from reading as a keyword.
+    names = ", ".join(f'"{ddl.identifier(column.name)}"' for column in mart.columns)
     if not files:
         return (
             "select "
             + ", ".join(
-                f"cast(null as {column.type}) as {ddl.identifier(column.name)}"
+                f'cast(null as {column.type}) as "{ddl.identifier(column.name)}"'
                 for column in mart.columns
             )
             + " where false"
@@ -653,3 +681,136 @@ def view_sql(
     paths = ", ".join(ddl.string_literal(path) for path in files)
     schema = prove_schema(connection, mart.columns)
     return f"select {names} from read_parquet([{paths}], schema = {schema})"
+
+
+ALLOWED_TYPES = frozenset(SCALAR_TYPES.values())
+DECIMAL_TYPE = re.compile(r"DECIMAL\(([1-9][0-9]?),([0-9]{1,2})\)", re.ASCII)
+RECORD_COLUMN_KEYS = {"field_id", "name", "type", "default"}
+RECORD_FILE_KEYS = {"path", "file", "size", "sha256"}
+
+
+def record_type_ok(text: object) -> bool:
+    """A type string a publication record may hold: one this module's table made."""
+    if not isinstance(text, str):
+        return False
+    base = text.removesuffix("[]")
+    if base in ALLOWED_TYPES:
+        return True
+    match = DECIMAL_TYPE.fullmatch(base)
+    return match is not None and decimal_ok(match)
+
+
+def record_columns(
+    field: str, items: object, cast_default: "DefaultCaster"
+) -> tuple[LakeColumn, ...]:
+    if not isinstance(items, list) or not items:
+        raise lake_refused(field, None, "A record names a mart's columns.")
+    columns, ids, names = [], set(), set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != RECORD_COLUMN_KEYS:
+            raise lake_refused(field, None, "A record's column has its four keys.")
+        field_id = integer(
+            field + ".field_id", item["field_id"], low=1, high=MAX_FIELD_ID
+        )
+        name, kind, default = item["name"], item["type"], item["default"]
+        if (
+            not isinstance(name, str)
+            or not ddl.IDENTIFIER.fullmatch(name)
+            or name in names
+            or field_id in ids
+            or not record_type_ok(kind)
+        ):
+            raise lake_refused(
+                field, str(name)[:64], "A record's column is one the views can read."
+            )
+        if default is not None:
+            if (
+                not isinstance(default, str)
+                or len(default.encode()) > MAX_DEFAULT_BYTES
+            ):
+                raise lake_refused(field, str(default)[:64], "A default is short text.")
+            cast_default(f"{field}.{name}.default", default, str(kind))
+        ids.add(field_id)
+        names.add(name)
+        columns.append(LakeColumn(field_id, name, str(kind), default))
+    return tuple(columns)
+
+
+def record_files(field: str, items: object) -> tuple[LakeFile, ...]:
+    if not isinstance(items, list):
+        raise lake_refused(field, None, "A record names a mart's files.")
+    files = []
+    for index, item in enumerate(items):
+        if (
+            not isinstance(item, dict)
+            or set(item) != RECORD_FILE_KEYS
+            or item["file"] != f"{index}.parquet"
+            or not isinstance(item["path"], str)
+            or not all(segment_ok(part) for part in item["path"].split("/"))
+            or not isinstance(item["sha256"], str)
+        ):
+            raise lake_refused(field, index, "A record's file is one publish placed.")
+        files.append(
+            LakeFile(item["path"], integer(field + ".size", item["size"], high=2**62))
+        )
+    return tuple(files)
+
+
+def marts_from_record(
+    record: Mapping[str, Any], names: Collection[str]
+) -> dict[str, LakeMart]:
+    """A generation's marts as its sealed record states them, checked again.
+
+    Rollback, republish and `read_published` build views from this, never from
+    the catalog (spec D4): the record is the supervisor's own file, and what it
+    holds still has to be a type, name and default the views may carry."""
+    files, schema = record.get("files"), record.get("schema")
+    if not isinstance(files, dict) or not isinstance(schema, dict):
+        raise lake_refused("record", None, "A record names files and a schema.")
+    caster = DefaultCaster()
+    try:
+        result = {}
+        for name in names:
+            ddl.identifier(name)
+            if name not in files or name not in schema:
+                raise lake_refused(f"record.{name}", None, "A record names every mart.")
+            result[name] = LakeMart(
+                name,
+                record_columns(f"record.{name}.schema", schema[name], caster),
+                record_files(f"record.{name}.files", files[name]),
+            )
+        return result
+    finally:
+        caster.close()
+
+
+def record_of(
+    marts: Mapping[str, LakeMart], digests: Mapping[str, Sequence[str]]
+) -> dict[str, Any]:
+    """The schema and files parts of a generation's record."""
+    return {
+        "files": {
+            name: [
+                {
+                    "path": item.path,
+                    "file": f"{index}.parquet",
+                    "size": item.size,
+                    "sha256": digests[name][index],
+                }
+                for index, item in enumerate(mart.files)
+            ]
+            for name, mart in marts.items()
+        },
+        "schema": {
+            name: [
+                {
+                    "field_id": column.field_id,
+                    "name": column.name,
+                    "type": column.type,
+                    "default": column.default,
+                }
+                for column in mart.columns
+            ]
+            for name, mart in marts.items()
+        },
+    }

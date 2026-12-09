@@ -354,6 +354,7 @@ def test_measure_commits_success_only_after_verified_finalization(
                 "marts_bytes": 5,
                 "serving_bytes": 4,
                 "all_marts_bytes": 10,
+                "lake_bytes": 12,
                 "all_serving_bytes": 8,
                 "disk_free_bytes": 110,
                 "published_run": "published",

@@ -51,7 +51,9 @@ def test_successful_chain_prunes_after_catalog(
     assert [(step.name, step.kind) for step in steps(outcome.run_id)] == [
         ("fixture_orders", "dlt_pipeline"),
         ("fixture_orders.orders", "dlt_resource"),
+        ("lake_prepare", "dbt_build"),
         ("dbt build", "dbt_build"),
+        ("lake_maintain", "dbt_build"),
         (STG_ORDERS, "dbt_model"),
         (FCT_ORDERS, "dbt_model"),
         # No column declares a tag, so the lineage step runs no dbt.

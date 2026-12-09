@@ -2,7 +2,7 @@ models:
   - name: fact_salg__ordrer
     description: One row per order.
     config:
-      materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+      materialized: table
       contract:
         enforced: true
     columns:

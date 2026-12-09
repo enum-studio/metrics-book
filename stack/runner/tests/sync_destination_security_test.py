@@ -29,7 +29,7 @@ from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from runner_support import REPOSITORY, local_operator_endpoint
 from testkit.postgres import Database
-from warehouses.parquet_support import copy_to_parquet
+from warehouses.lake_support import built_lake
 from warehouses.warehouses_support import empty_warehouse, warehouse_url
 
 from metrics_book.dev.test_resources import CHECKOUT as CHECKOUT_LABEL
@@ -44,7 +44,7 @@ from metrics_book_runner.sync_preview import (
     MAX_DEPLOYMENT_STORAGE_BYTES,
     SyncRefusedError,
 )
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses import WarehouseError, ddl
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.export import PublishedInput
 from metrics_book_runner.warehouses.postgres import PostgresWarehouse, run_schema
@@ -782,14 +782,21 @@ def _create_orders(
     )
 
 
+def _orders_query(row_count: int, scenario: str | None) -> str:
+    """The orders mart as one query, keys inline, as a dbt model would build it."""
+    keys = ", ".join(
+        ddl.string_literal(key) for key in _order_keys(row_count, scenario)
+    )
+    return (
+        "select order_id, 1.2345::decimal(18,4) amount "
+        f"from unnest([{keys}]::text[]) with ordinality as keys(order_id, position) "
+        "order by position"
+    )
+
+
 def _copy_orders(target: Path, row_count: int, scenario: str | None) -> None:
     with duckdb.connect() as native:
-        copy_to_parquet(
-            native,
-            "select unnest($keys::text[]) order_id, 1.2345::decimal(18,4) amount",
-            target,
-            {"keys": _order_keys(row_count, scenario)},
-        )
+        native.sql(_orders_query(row_count, scenario)).write_parquet(str(target))
 
 
 @pytest.mark.parametrize(
@@ -875,7 +882,7 @@ def harness(
             "schema": "marts",
             "fqn": ["project", "marts", "fct_orders"],
             "config": {
-                "materialized": "external" if engine == "duckdb" else "table",
+                "materialized": "table",
                 "contract": {"enforced": True},
             },
             "columns": columns,
@@ -932,11 +939,18 @@ def harness(
         url = warehouse_url(database)
         if engine == "duckdb":
             marts = tmp_path / "marts"
-            (marts / run).mkdir(parents=True)
+            marts.mkdir()
             warehouse = DuckdbWarehouse(
-                build_path=tmp_path / "build.duckdb", marts=marts
+                build_path=tmp_path / "build" / "build.duckdb", marts=marts
             )
-            _copy_orders(marts / run / "fct_orders.parquet", row_count, scenario)
+            orders_query = _orders_query(row_count, scenario)
+            if replay:
+                orders_query = (
+                    "select 'o'||i::text order_id,1.2345::decimal(18,4) amount,"
+                    f"{ddl.string_literal(run)}::text published_id "
+                    "from range(1,5) t(i)"
+                )
+            built_lake(warehouse, {"fct_orders": orders_query})
         else:
             empty_warehouse(url)
             warehouse = PostgresWarehouse(url=url)
@@ -945,27 +959,15 @@ def harness(
             with psycopg.connect(url) as native:
                 native.execute(SQL("create schema {}").format(schema))
                 _create_orders(native, orders, row_count, scenario)
-        if replay:
-            if engine == "duckdb":
-                with duckdb.connect() as native:
-                    copy_to_parquet(
-                        native,
-                        "select 'o'||i::text order_id,1.2345::decimal(18,4) amount,"
-                        "$generation::text published_id from range(1,5) t(i)",
-                        marts / run / "fct_orders.parquet",
-                        {"generation": run},
-                    )
-            else:
-                with psycopg.connect(url) as native:
-                    native.execute(
-                        SQL("alter table {} add column published_id text").format(
-                            orders
-                        )
-                    )
-                    native.execute(
-                        SQL("update {} set published_id=%s").format(orders),
-                        (run,),
-                    )
+        if replay and engine == "postgres":
+            with psycopg.connect(url) as native:
+                native.execute(
+                    SQL("alter table {} add column published_id text").format(orders)
+                )
+                native.execute(
+                    SQL("update {} set published_id=%s").format(orders),
+                    (run,),
+                )
         monkeypatch.setenv(
             "WAREHOUSE_EXPORT_READER_DATABASE_URL",
             url.replace(

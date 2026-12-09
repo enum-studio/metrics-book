@@ -300,6 +300,9 @@ labels.misplaced
 labels.undeclared
 labels.unknown
 labels.unknown_resource
+lake.location_refused
+lake.option_refused
+lake.setting_out_of_range
 lane.arguments_invalid
 load.disk_floor
 load.scratch_ceiling
@@ -417,6 +420,7 @@ project.assignments_retired
 project.definition_file
 project.input_type
 project.unusable
+publish.lake_refused
 python_packages.architecture_differs
 python_packages.compile_failed
 python_packages.core_version
@@ -488,6 +492,7 @@ remote.unavailable
 remote.url
 report.preview.attributes
 repository.not_found
+rollback_before_upgrade
 saved.cycle
 saved.depth
 saved.folder_limit

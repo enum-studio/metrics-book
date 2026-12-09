@@ -33,7 +33,8 @@ from runner_support import REPOSITORY, local_operator_endpoint, write_project
 from testkit.host import ADD_HOST
 from testkit.postgres import Database, docker
 from uid_boundary_security_test import uid_image
-from warehouses.parquet_support import copy_to_parquet
+from warehouses.lake_container_support import LAKE_BUILD
+from warehouses.lake_support import built_lake, generation_files, lake_rows
 from warehouses_support import (
     empty_warehouse,
     orders_manifest,
@@ -45,7 +46,7 @@ __all__ = ["uid_image"]
 
 from metrics_book.project import WarehouseConfig, load_project
 from metrics_book.project.syncs import SyncDefinition, SyncDestination, SyncLimits
-from metrics_book_runner import records, sync_startup
+from metrics_book_runner import identity, records, sync_startup
 from metrics_book_runner.artifacts import MAX_BYTES, directory
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.lock import take_build_lock
@@ -54,6 +55,7 @@ from metrics_book_runner.warehouses import (
     WarehouseError,
     WarehouseRefusal,
     child_environment,
+    lake,
     publish_copy,
 )
 from metrics_book_runner.warehouses import duckdb as duckdb_module
@@ -72,6 +74,11 @@ from metrics_book_runner.warehouses.postgres import (
 )
 
 SHA = "a" * 40
+EVIDENCE_ROWS = (
+    "select 'o1' as order_id, 1.2345::decimal(18,4) as amount, "
+    "date '2026-11-10' as day, timestamptz '2026-11-10 12:13:14+00' as at, "
+    "time '12:13:14.123456' as local_time"
+)
 DIGEST = "b" * 64
 MODEL = "model.project.fct_orders"
 COLUMNS = ("order_id", "amount", "day", "at", "local_time")
@@ -1649,6 +1656,7 @@ def foreign_owner_container(uid_image: str) -> Iterator[str]:
     [
         "masked",
         "folder",
+        "mart_folder",
         "file",
         "legacy",
         "defaults",
@@ -1684,31 +1692,49 @@ os.environ['MARTS_URI'] = 'file:///tmp/foreign'
 os.environ['ANFRA_CONFIG_URI'] = 'file:///tmp/foreign-config'
 if FOREIGN != 'legacy':
     subprocess.run(worker_command([sys.executable,'-c',install]),check=True)
-as_uid(1004 if FOREIGN in ('folder','legacy') else 1001,
+# The marts root gives its group no write, so no other uid creates in a
+# generation: the worker lays it out the way publish seals it, and a foreign
+# owner is given its inodes with CAP_CHOWN alone.
+def give(uid, gid, *paths):
+    subprocess.run(['/usr/bin/setpriv','--no-new-privs','--inh-caps=-all,+chown','--',
+                    '/usr/bin/setpriv','--reuid=1001','--regid=1000','--clear-groups',
+                    '--bounding-set=-all','--ambient-caps=-all,+chown','--',
+                    sys.executable,'-c',
+                    'import os,sys; [os.chown(p,int(sys.argv[1]),int(sys.argv[2])) '
+                    'for p in sys.argv[3:]]',str(uid),str(gid),*paths],check=True)
+generation = '/tmp/foreign/generation'
+files = [generation+'/'+n for n in ('.marts.json','.publication.json','mart/0.parquet')]
+as_uid(1001,
        "from pathlib import Path; p=Path('/tmp/foreign/generation'); "
-       "p.mkdir(mode=0o775); p.chmod(0o775)")
-as_uid(1004 if FOREIGN in ('file','masked') else 1001,
-       "from pathlib import Path; "
-       "[(Path('/tmp/foreign/generation')/n).touch(mode=0o664) "
-       "for n in ('.marts.json','.publication.json','mart.parquet')]")
+       "p.mkdir(mode=0o775); p.chmod(0o775); m=p/'mart'; "
+       "m.mkdir(mode=0o2750); m.chmod(0o2750); "
+       "[(p/n).touch(mode=0o664) "
+       "for n in ('.marts.json','.publication.json','mart/0.parquet')]")
+if FOREIGN in ('folder','legacy'):
+    give(1004, 1000, generation)
+if FOREIGN == 'mart_folder':
+    give(1004, 1000, generation+'/mart')
+if FOREIGN in ('file','masked'):
+    give(1004, 1000, *files)
 if FOREIGN == 'masked':
     as_uid(1004, '''
 import os
-from pathlib import Path
 from metrics_book_runner.warehouses.duckdb import _input_acl
-for path in Path('/tmp/foreign/generation').iterdir():
+for path in FILES:
     os.chown(path,-1,2000)
     fd = os.open(path,os.O_RDONLY)
     _input_acl(fd,4)
     os.fchmod(fd,0o604)
     os.close(fd)
-''')
+'''.replace('FILES', repr(files)))
 action = install if FOREIGN == 'legacy' else (
     "from metrics_book_runner.warehouses.duckdb import "
     "grant_published_input_access, inode; from pathlib import Path; "
     "g=Path('/tmp/foreign/generation'); "
-    "seen={p.name:inode(p.stat()) for p in g.iterdir()}; "
-    + ("seen['mart.parquet']=(0,0); " if FOREIGN == 'swapped' else "")
+    "seen={str(p.relative_to(g)):inode(p.stat()) for p in g.rglob('*') "
+    "if p.is_file()}; assert set(seen) == "
+    "{'.marts.json','.publication.json','mart/0.parquet'}, seen; "
+    + ("seen['mart/0.parquet']=(0,0); " if FOREIGN == 'swapped' else "")
     + "grant_published_input_access(Path('/tmp/foreign'),'generation',('mart',),"
     "installed=seen)")
 if FOREIGN == 'unsupported':
@@ -1763,7 +1789,7 @@ if FOREIGN == 'legacy':
     import struct
     defaults = os.getxattr('/tmp/foreign','system.posix_acl_default')
     assert (2,0,1003) in struct.iter_unpack('<HHI',defaults[4:])
-if FOREIGN in ('file','masked'):
+if FOREIGN in ('file','masked','mart_folder'):
     as_uid(1003, '''
 import os
 try:
@@ -1878,21 +1904,11 @@ def published(
         # would prove nothing about leases: every run here is past it.
         monkeypatch.setattr(duckdb_module, "READER_GRACE_SECONDS", 0)
         root = tmp_path / "marts"
-        directory = root / run
-        directory.mkdir(parents=True)
-        warehouse = DuckdbWarehouse(build_path=tmp_path / "build.duckdb", marts=root)
-        manifest["nodes"][MODEL]["config"]["materialized"] = "external"
-        with duckdb.connect() as connection:
-            copy_to_parquet(
-                connection,
-                "select 'o1' as order_id, 1.2345::decimal(18,4) as amount, "
-                "date '2026-11-10' as day, timestamptz '2026-11-10 12:13:14+00' as at, "
-                "time '12:13:14.123456' as local_time",
-                directory / "fct_orders.parquet",
-            )
-        bundle_document = json.loads(bundle)
-        bundle_document["manifest"] = manifest
-        source = replace(source, evidence=json.dumps(bundle_document).encode())
+        root.mkdir()
+        warehouse = DuckdbWarehouse(
+            build_path=tmp_path / "build" / "build.duckdb", marts=root
+        )
+        built_lake(warehouse, {"fct_orders": EVIDENCE_ROWS})
     else:
         url = warehouse_url(database)
         empty_warehouse(url)
@@ -2179,25 +2195,7 @@ def rotate(
     for _ in range(3):
         run = str(uuid4())
         if isinstance(warehouse, DuckdbWarehouse):
-            target = warehouse.marts / run
-            target.mkdir()
-            (target / "fct_orders.parquet").write_bytes(
-                (warehouse.marts / source.run_id / "fct_orders.parquet").read_bytes()
-            )
-            if "published_id" in source.columns:
-                with duckdb.connect() as native:
-                    copy_to_parquet(
-                        native,
-                        "select * replace($generation::text as published_id) "
-                        "from read_parquet($source)",
-                        target / "fct_orders.parquet",
-                        {
-                            "generation": run,
-                            "source": str(
-                                warehouse.marts / source.run_id / "fct_orders.parquet"
-                            ),
-                        },
-                    )
+            built_lake(warehouse, {"fct_orders": EVIDENCE_ROWS})
         else:
             with psycopg.connect(warehouse.url) as owner:
                 owner.execute(
@@ -2306,7 +2304,16 @@ def test_publication_marker_inode_guards(tmp_path: Path, change: str) -> None:
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
 @pytest.mark.parametrize(
     "change",
-    ("ctime", "marker", "mode", "marker_mode", "reopened", "nlink", "nested"),
+    (
+        "ctime",
+        "marker",
+        "mode",
+        "marker_mode",
+        "reopened",
+        "mart_reopened",
+        "nlink",
+        "nested",
+    ),
 )
 def test_publication_handoff_and_republish_guards(
     published: PublishedFixture,
@@ -2316,9 +2323,10 @@ def test_publication_handoff_and_republish_guards(
 ) -> None:
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
-    path = warehouse.marts / source.run_id / "fct_orders.parquet"
+    path = sealed_file(warehouse, source.run_id)
+    generation = path.parent.parent
     if change == "marker":
-        (path.parent / ".publication.json").unlink()
+        (generation / ".publication.json").unlink()
         with pytest.raises(WarehouseError, match="export_changed"):
             warehouse.publish(
                 source.run_id,
@@ -2327,7 +2335,7 @@ def test_publication_handoff_and_republish_guards(
             )
     elif change == "nested":
         depth = 100000
-        (path.parent / ".marts.json").write_text("[" * depth + "]" * depth)
+        (generation / ".marts.json").write_text("[" * depth + "]" * depth)
         with (
             pytest.raises(WarehouseError, match="export_unavailable"),
             warehouse.read_published(source, lease(database, consumer, source)),
@@ -2348,6 +2356,8 @@ def test_publication_handoff_and_republish_guards(
             # A marker has this mode and must never pass as a Parquet copy.
             path.chmod(0o644)
         elif change == "reopened":
+            generation.chmod(0o2770)
+        elif change == "mart_reopened":
             path.parent.chmod(0o2770)
         else:
             os.link(path, path.with_suffix(".linked"))
@@ -2359,48 +2369,77 @@ def test_publication_handoff_and_republish_guards(
 
 
 def built_run(warehouse: DuckdbWarehouse, source: PublishedInput) -> str:
-    run = str(uuid4())
-    target = warehouse.marts / run
-    target.mkdir()
-    (target / "fct_orders.parquet").write_bytes(
-        (warehouse.marts / source.run_id / "fct_orders.parquet").read_bytes()
+    """A new build of the evidence rows into the lake; the run that will publish it."""
+    built_lake(warehouse, {"fct_orders": EVIDENCE_ROWS})
+    return str(uuid4())
+
+
+def sealed_file(warehouse: DuckdbWarehouse, run: str) -> Path:
+    """fct_orders' one sealed file in a generation: lake_maintain compacts it."""
+    (path,) = generation_files(warehouse, run, "fct_orders")
+    return path
+
+
+def lake_file(warehouse: DuckdbWarehouse) -> Path:
+    """fct_orders' one data file at the lake's latest snapshot, as the step left it."""
+    ((path,),) = lake_rows(
+        warehouse,
+        f"select data_file from ducklake_list_files('{lake.ALIAS}', 'fct_orders', "
+        "schema => 'marts')",
     )
-    return run
+    return Path(path)
 
 
 @pytest.mark.parametrize(
-    "limit,margin,size,code,field",
+    "limit,margin,code,field",
     [
-        (1, 0, 4, "export_bounds", "export_bytes"),
-        (512 * 1024**3, 0, 1024**4, "export_bounds", "export_bytes"),
-        (512 * 1024**3, 2**62, 4, "export_disk_space", "free_bytes"),
+        (1, 0, "export_bounds", "export_bytes"),
+        ("one_short", 0, "export_bounds", "export_bytes"),
+        (512 * 1024**3, 2**62, "export_disk_space", "free_bytes"),
     ],
 )
 def test_publication_copy_limits(
     duckdb_warehouse: DuckdbWarehouse,
     monkeypatch: pytest.MonkeyPatch,
-    limit: int,
+    limit: int | str,
     margin: int,
-    size: int,
     code: str,
     field: str,
 ) -> None:
-    path = duckdb_warehouse.marts / str(uuid4())
-    path.mkdir()
-    with (path / "fct_orders.parquet").open("wb") as stream:
-        stream.truncate(size)
-    duckdb_warehouse.export_max_bytes = limit
+    built_lake(duckdb_warehouse, {"fct_orders": EVIDENCE_ROWS})
+    size = lake_file(duckdb_warehouse).stat().st_size
+    duckdb_warehouse.export_max_bytes = size - 1 if limit == "one_short" else int(limit)
     monkeypatch.setattr(duckdb_module, "PUBLISH_FREE_MARGIN_BYTES", margin)
-    manifest = json.loads(evidence(path.name))["manifest"]
-    with (
-        pytest.raises(WarehouseError, match=code) as refused,
-        duckdb_warehouse._publication_files(path, ("fct_orders",), manifest, (MODEL,)),
-    ):
-        pytest.fail("unbounded copy accepted")
-    details = json.loads(str(refused.value))
-    assert details["code"] == code and details["field"] == field
-    assert isinstance(details["value"], int) and details["rule"]
-    assert details["suggestion"]
+    run = str(uuid4())
+    manifest = json.loads(evidence(run))["manifest"]
+    with pytest.raises(WarehouseError, match=code) as refused:
+        duckdb_warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    assert refused.value.field == field
+    assert isinstance(refused.value.value, int) and refused.value.suggestion
+    assert refused.value.value >= size if code == "export_bounds" else True
+    assert not (duckdb_warehouse.marts / run).exists()
+    assert duckdb_warehouse.current_run() is None
+
+
+def copy_request(parent: int) -> dict[str, object]:
+    """A copy of fct_orders' one file, as publish asks the copy child for it."""
+    return {
+        "mode": "copy",
+        "root": parent,
+        "staged": None,
+        "files": [
+            {
+                "mart": "fct_orders",
+                "file": "0.parquet",
+                "path": ["fct_orders", "0.parquet"],
+                "size": 0,
+                "hash": True,
+            }
+        ],
+        "owner": os.geteuid(),
+        "max_bytes": 1024,
+        "margin_bytes": 0,
+    }
 
 
 def copy_child(tmp_path: Path, body: str) -> Path:
@@ -2422,7 +2461,7 @@ def test_silent_copy_child_is_killed_at_the_stall_limit(
         directory(tmp_path) as parent,
         pytest.raises(WarehouseError, match="export_stalled") as refused,
     ):
-        duckdb_module.run_publish_copy(parent, None, {"names": ["fct_orders"]})
+        duckdb_module.run_publish_copy(copy_request(parent))
     assert refused.value.field == "copy_seconds" and refused.value.value == 1
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
@@ -2438,15 +2477,15 @@ def test_copy_that_keeps_moving_outlives_the_stall_limit(
         "for _ in range(4):\n"
         "    os.write(1, b'.')\n"
         "    time.sleep(3)\n"
-        'os.write(1, b\'\\n{"files": {"fct_orders": {"size": 0, '
+        'os.write(1, b\'\\n{"files": {"fct_orders/0.parquet": {"size": 0, '
         "\"sha256\": \"' + b'a' * 64 + b'\"}}}\\n')\n",
     )
     monkeypatch.setattr(duckdb_module, "COPY_SCRIPT", script)
     monkeypatch.setattr(duckdb_module, "PUBLISH_STALL_SECONDS", 10)
     with directory(tmp_path) as parent:
-        assert duckdb_module.run_publish_copy(
-            parent, None, {"names": ["fct_orders"]}
-        ) == {"fct_orders": {"size": 0, "sha256": "a" * 64}}
+        assert duckdb_module.run_publish_copy(copy_request(parent)) == {
+            "fct_orders/0.parquet": {"size": 0, "sha256": "a" * 64}
+        }
 
 
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
@@ -2459,39 +2498,38 @@ def test_publish_without_a_sync_seals_every_mart_and_fingerprints_none(
     assert isinstance(warehouse, DuckdbWarehouse)
     manifest = json.loads(source.evidence)["manifest"]
     run = built_run(warehouse, source)
-    parquet = warehouse.marts / run / "fct_orders.parquet"
-    parquet.chmod(0o664)
-    before = parquet.stat()
-    content = parquet.read_bytes()
+    built = lake_file(warehouse)
+    built.chmod(0o664)
+    before = built.stat()
+    content = built.read_bytes()
     limit = warehouse.export_max_bytes
-    folder_before = parquet.parent.stat()
-    # Without a sync, publish still captures every served mart.
+    # Without a sync, publish still captures every new file of a served mart,
+    # so the byte limit holds; the lake file is left exactly as it was.
     warehouse.export_max_bytes = 1
     with pytest.raises(WarehouseError, match="export_bounds") as bounded:
         warehouse.publish(run, manifest=manifest, export_models=())
     assert bounded.value.field == "export_bytes"
     assert isinstance(bounded.value.value, int)
     assert bounded.value.value >= before.st_size
-    assert (parquet.stat().st_ino, parquet.stat().st_mode) == (
+    assert (built.stat().st_ino, built.stat().st_mode) == (
         before.st_ino,
         before.st_mode,
     )
-    assert stat.S_IMODE(parquet.parent.stat().st_mode) & 0o777 != 0o750
-    folder_after = parquet.parent.stat()
-    assert (folder_after.st_mode, folder_after.st_uid) == (
-        folder_before.st_mode,
-        folder_before.st_uid,
-    )
+    assert not (warehouse.marts / run).exists()
     warehouse.export_max_bytes = limit
     warehouse.publish(run, manifest=manifest, export_models=())
+    parquet = sealed_file(warehouse, run)
     after = parquet.stat()
     assert after.st_ino != before.st_ino
     assert after.st_uid == os.geteuid() and after.st_nlink == 1
     assert stat.S_IMODE(after.st_mode) == 0o640
     assert parquet.read_bytes() == content
     assert stat.S_IMODE(parquet.parent.stat().st_mode) & 0o777 == 0o750
-    marker = json.loads((parquet.parent / ".publication.json").read_text())
-    assert marker["files"] == {}
+    assert stat.S_IMODE(parquet.parent.parent.stat().st_mode) & 0o777 == 0o750
+    marker = json.loads((parquet.parent.parent / ".publication.json").read_text())
+    # No mart is captured, so no file carries a digest: each is a link source.
+    assert marker["exports"] == []
+    assert [item["sha256"] for item in marker["files"]["fct_orders"]] == [""]
     assert warehouse.current_run() == run
     later = replace(source, run_id=run)
     document = json.loads(later.evidence)
@@ -2527,11 +2565,16 @@ def test_publish_captures_only_marts_a_sync_reads(
     run = built_run(warehouse, source)
     warehouse.publish(run, manifest=manifest, export_models=(MODEL,))
     marker = json.loads((warehouse.marts / run / ".publication.json").read_text())
-    assert set(marker["files"]) == {"fct_orders"}
+    assert marker["exports"] == ["fct_orders"]
+    (digest,) = [item["sha256"] for item in marker["files"]["fct_orders"]]
+    copy = sealed_file(warehouse, run)
+    assert digest == hashlib.sha256(copy.read_bytes()).hexdigest()
+    assert copy.stat().st_nlink == 1
     other = built_run(warehouse, source)
     warehouse.publish(other, manifest=manifest, export_models=("model.project.x",))
     marker = json.loads((warehouse.marts / other / ".publication.json").read_text())
-    assert marker["files"] == {}
+    assert marker["exports"] == []
+    assert [item["sha256"] for item in marker["files"]["fct_orders"]] == [""]
 
 
 @pytest.mark.parametrize("published", ("postgres",), indirect=True)
@@ -2777,23 +2820,34 @@ def test_model_diagnostics_survive_a_killed_publish(
 
 
 def test_publish_leaves_no_staging_and_holds_its_lock(
-    duckdb_warehouse: DuckdbWarehouse,
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    built_lake(duckdb_warehouse, {"fct_orders": EVIDENCE_ROWS})
     run = str(uuid4())
-    path = duckdb_warehouse.marts / run
-    path.mkdir()
-    (path / "fct_orders.parquet").write_bytes(b"parquet bytes")
     manifest = json.loads(evidence(run))["manifest"]
-    with duckdb_warehouse._publication_files(path, ("fct_orders",), manifest, (MODEL,)):
-        live = [
+    copy = duckdb_module.run_publish_copy
+    live: list[Path] = []
+
+    def during_the_copy(*args: Any, **kwargs: Any) -> Any:
+        result = copy(*args, **kwargs)
+        live.extend(
             entry
             for entry in duckdb_warehouse.marts.iterdir()
             if entry.name.startswith(".publish-")
-        ]
-        assert len(live) == 1 and (live[0] / "fct_orders.parquet").is_file()
+        )
+        assert len(live) == 1 and (live[0] / "fct_orders" / "0.parquet").is_file()
         assert duckdb_warehouse.remove_stale_staging() == 0
         assert live[0].exists()
-    assert not live[0].exists()
+        return result
+
+    monkeypatch.setattr(duckdb_module, "run_publish_copy", during_the_copy)
+    duckdb_warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    assert live and not live[0].exists()
+    assert not [
+        entry
+        for entry in duckdb_warehouse.marts.iterdir()
+        if entry.name.startswith(".publish-")
+    ]
 
 
 def test_full_disk_during_the_copy_has_its_own_refusal(
@@ -2801,9 +2855,9 @@ def test_full_disk_during_the_copy_has_its_own_refusal(
 ) -> None:
     source = tmp_path / "source"
     target = tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
-    (source / "fct_orders.parquet").write_bytes(b"parquet bytes")
+    (source / "fct_orders").mkdir(parents=True)
+    (target / "fct_orders").mkdir(parents=True)
+    (source / "fct_orders" / "0.parquet").write_bytes(b"parquet bytes")
 
     def full(descriptor: int, data: object) -> int:
         raise OSError(errno.ENOSPC, "No space left on device")
@@ -2811,9 +2865,19 @@ def test_full_disk_during_the_copy_has_its_own_refusal(
     with directory(source) as parent, directory(target) as staged:
         request = json.dumps(
             {
-                "names": ["fct_orders"],
-                "parent": parent,
+                "mode": "copy",
+                "root": parent,
                 "staged": staged,
+                "files": [
+                    {
+                        "mart": "fct_orders",
+                        "file": "0.parquet",
+                        "path": ["fct_orders", "0.parquet"],
+                        "size": len(b"parquet bytes"),
+                        "hash": True,
+                    }
+                ],
+                "owner": os.geteuid(),
                 "max_bytes": 1024,
                 "margin_bytes": 0,
             }
@@ -2831,7 +2895,7 @@ def test_full_disk_during_the_copy_has_its_own_refusal(
         directory(tmp_path) as parent,
         pytest.raises(WarehouseError) as refused,
     ):
-        duckdb_module.run_publish_copy(parent, None, {"names": ["fct_orders"]})
+        duckdb_module.run_publish_copy(copy_request(parent))
     details = json.loads(str(refused.value))
     assert details["code"] == "export_disk_full" and details["value"] == errno.ENOSPC
     assert "artifact directory" not in str(refused.value)
@@ -2852,13 +2916,17 @@ def test_staging_cleanup_failure_never_fails_a_served_publish(
             raise OSError(errno.EIO, "Input/output error")
         remove(path)
 
+    manifest = json.loads(source.evidence)["manifest"]
+    limit = warehouse.export_max_bytes
     with monkeypatch.context() as patch:
         patch.setattr(duckdb_module.shutil, "rmtree", refuse_staging)
-        warehouse.publish(
-            run,
-            export_models=(MODEL,),
-            manifest=json.loads(source.evidence)["manifest"],
-        )
+        # A refused publish leaves its staging behind and still reports its cause.
+        warehouse.export_max_bytes = 1
+        with pytest.raises(WarehouseError, match="export_bounds"):
+            warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+        warehouse.export_max_bytes = limit
+        # A served publish moves its staging into place, so nothing is left.
+        warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
     assert warehouse.current_run() == run
     assert [p.kind for p in warehouse.storage().parts].count("staging") == 1
     assert warehouse.remove_stale_staging() == 1
@@ -2886,9 +2954,8 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
     def interfere(*args: Any, **kwargs: Any) -> Any:
         result = copy(*args, **kwargs)
         if change == "folder":
-            path.rename(path.with_name("moved"))
-            path.mkdir()
-            (path / "fct_orders.parquet").write_bytes(b"replaced")
+            (path / "fct_orders").mkdir(parents=True)
+            (path / "fct_orders" / "0.parquet").write_bytes(b"replaced")
         else:
             (warehouse.anfra_config / f"publication-{run}.json").unlink()
         return result
@@ -2903,10 +2970,8 @@ def test_publish_rechecks_folder_and_receipt_after_the_copy(
 def test_staging_must_be_private_before_anything_is_copied(
     duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    built_lake(duckdb_warehouse, {"fct_orders": EVIDENCE_ROWS})
     run = str(uuid4())
-    path = duckdb_warehouse.marts / run
-    path.mkdir()
-    (path / "fct_orders.parquet").write_bytes(b"parquet bytes")
     manifest = json.loads(evidence(run))["manifest"]
     make = tempfile.mkdtemp
 
@@ -2920,11 +2985,10 @@ def test_staging_must_be_private_before_anything_is_copied(
 
     monkeypatch.setattr(duckdb_module.tempfile, "mkdtemp", shared)
     monkeypatch.setattr(duckdb_module, "run_publish_copy", unused)
-    with (
-        pytest.raises(WarehouseError, match="export_changed"),
-        duckdb_warehouse._publication_files(path, ("fct_orders",), manifest, (MODEL,)),
-    ):
-        pytest.fail("shared staging accepted")
+    with pytest.raises(WarehouseError, match="export_changed"):
+        duckdb_warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
+    assert not (duckdb_warehouse.marts / run).exists()
+    assert duckdb_warehouse.current_run() is None
 
 
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
@@ -2937,9 +3001,9 @@ def test_republish_checks_the_installed_files(
     path = warehouse.marts / source.run_id
     code = "export_changed"
     if change == "mode":
-        (path / "fct_orders.parquet").chmod(0o600)
+        sealed_file(warehouse, source.run_id).chmod(0o600)
     elif change == "nlink":
-        os.link(path / "fct_orders.parquet", path / "linked")
+        os.link(sealed_file(warehouse, source.run_id), path / "linked")
     else:
         code = "export_unavailable"
         marker = path / ".publication.json"
@@ -2954,27 +3018,32 @@ def test_republish_checks_the_installed_files(
         )
 
 
+@pytest.mark.parametrize("exports", ((MODEL,), ()), ids=("synced", "unsynced"))
 @pytest.mark.parametrize("kind", ("fifo", "directory", "hardlink"))
 def test_first_copy_refuses_anything_but_one_regular_file(
-    duckdb_warehouse: DuckdbWarehouse, kind: str
+    duckdb_warehouse: DuckdbWarehouse, kind: str, exports: tuple[str, ...]
 ) -> None:
-    run = str(uuid4())
-    path = duckdb_warehouse.marts / run
-    path.mkdir()
-    parquet = path / "fct_orders.parquet"
+    built_lake(duckdb_warehouse, {"fct_orders": EVIDENCE_ROWS})
+    parquet = lake_file(duckdb_warehouse)
+    size = parquet.stat().st_size
     if kind == "fifo":
+        parquet.unlink()
         os.mkfifo(parquet)
     elif kind == "directory":
+        parquet.unlink()
         parquet.mkdir()
     else:
-        parquet.write_bytes(b"parquet bytes")
-        os.link(parquet, path / "second_name")
+        os.link(parquet, parquet.with_name("second_name"))
+    run = str(uuid4())
     manifest = json.loads(evidence(run))["manifest"]
-    with (
-        pytest.raises(WarehouseError, match="export_changed"),
-        duckdb_warehouse._publication_files(path, ("fct_orders",), manifest, (MODEL,)),
-    ):
-        pytest.fail("unsafe source copied")
+    with pytest.raises(WarehouseRefusal) as refused:
+        duckdb_warehouse.publish(run, export_models=exports, manifest=manifest)
+    assert refused.value.code == "publish.lake_refused", str(refused.value)
+    assert refused.value.field and refused.value.suggestion
+    assert not (duckdb_warehouse.marts / run).exists()
+    assert duckdb_warehouse.current_run() is None
+    if kind == "hardlink":
+        assert parquet.stat().st_nlink == 2 and parquet.stat().st_size == size
 
 
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
@@ -3024,17 +3093,29 @@ def test_publish_seals_the_generation_and_republishes(
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
     run = warehouse.marts / source.run_id
-    assert run.stat().st_mode & 0o777 == 0o750
-    assert (run / "fct_orders.parquet").stat().st_mode & 0o7777 == 0o640
+    copy = sealed_file(warehouse, source.run_id)
+    assert run.stat().st_mode & 0o7777 == 0o2750
+    assert copy.parent.stat().st_mode & 0o7777 == 0o2750
+    assert copy.stat().st_mode & 0o7777 == 0o640
+    assert copy.stat().st_uid == os.geteuid() and copy.stat().st_nlink == 1
     assert (run / ".publication.json").stat().st_mode & 0o7777 == 0o644
-    inode = (run / "fct_orders.parquet").stat().st_ino
+    record = json.loads((run / ".publication.json").read_text())
+    assert record["files"]["fct_orders"] == [
+        {
+            "path": record["files"]["fct_orders"][0]["path"],
+            "file": "0.parquet",
+            "size": copy.stat().st_size,
+            "sha256": hashlib.sha256(copy.read_bytes()).hexdigest(),
+        }
+    ]
+    inode = copy.stat().st_ino
     warehouse.publish(
         source.run_id,
         export_models=(MODEL,),
         manifest=json.loads(source.evidence)["manifest"],
     )
-    assert (run / "fct_orders.parquet").stat().st_ino == inode
-    assert run.stat().st_mode & 0o777 == 0o750
+    assert sealed_file(warehouse, source.run_id).stat().st_ino == inode
+    assert run.stat().st_mode & 0o7777 == 0o2750
 
 
 def test_sealed_generation_refuses_step_changes(uid_image: str) -> None:
@@ -3043,7 +3124,7 @@ def test_sealed_generation_refuses_step_changes(uid_image: str) -> None:
 
     bundle = json.loads(evidence(str(uuid4())))
     manifest = bundle["manifest"]
-    manifest["nodes"][MODEL]["config"]["materialized"] = "external"
+    manifest["nodes"][MODEL]["config"]["materialized"] = "table"
     script = r"""
 import json, os, subprocess, sys
 from pathlib import Path
@@ -3067,10 +3148,11 @@ class Store(module.DuckdbWarehouse):
     def generation_prune(self, run_id):
         yield True
 root = Path('/tmp/sealed')
-store = Store(build_path=root/'build.duckdb', marts=root)
+# The lake has its own folder on the build volume, never inside the marts root.
+store = Store(build_path=Path('/data/build/build.duckdb'), marts=root)
 manifest = json.loads(MANIFEST)
 models = ('model.project.fct_orders',)
-'''
+''' + LAKE_BUILD
 def worker(code, *args):
     subprocess.run(worker_command([python,'-c',common+code,*args]),check=True)
 subprocess.run(prefix+['--reuid=1001','--regid=1000','--',python,'-c',
@@ -3082,20 +3164,18 @@ assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o2750
 secure_shared_stores()
 assert Path('/tmp/sealed').stat().st_mode & 0o7777 == 0o2750
 worker("prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))")
-build = '''
-import sys
-from pathlib import Path
-import duckdb
-run = Path(sys.argv[1])
-with duckdb.connect() as connection:
-    connection.sql("select 'o1' as order_id").write_parquet(
-        str(run/'fct_orders.parquet'))
-'''
 def built():
     run = str(uuid4())
     worker("store.dbt_environment(sys.argv[1])", run)
-    step(build, '/tmp/sealed/'+run)
+    worker("lake_build(store, {'fct_orders': \"select 'o1' as order_id\"})")
     return run
+def give(uid, *paths):
+    # The worker hands a path to another uid with CAP_CHOWN alone.
+    subprocess.run(['/usr/bin/setpriv','--no-new-privs','--inh-caps=-all,+chown','--',
+                    '/usr/bin/setpriv','--reuid=1001','--regid=1000','--clear-groups',
+                    '--bounding-set=-all','--ambient-caps=-all,+chown','--',
+                    python,'-c','import os,sys; [os.chown(p,int(sys.argv[1]),-1) '
+                    'for p in sys.argv[2:]]',str(uid),*paths],check=True)
 first = built()
 alive = subprocess.Popen(prefix+['--reuid=1000','--regid=1000','--',python,'-c',
                          'import sys; print(1,flush=True); sys.stdin.read()'],
@@ -3118,17 +3198,31 @@ step(r'''
 import os, sys
 from pathlib import Path
 run = Path(sys.argv[1]); root = run.parent
-parquet = run/'fct_orders.parquet'; marker = run/'.publication.json'
+mart = run/'fct_orders'
+(parquet,) = mart.iterdir()
+marker = run/'.publication.json'; catalog = run/'.lake.ducklake'
 assert parquet.read_bytes()[:4] == b'PAR1'
-(root/'forged').write_text('{}')
+forged = Path('/tmp/forged')
+forged.write_text('{}')
 for action in (lambda: parquet.rename(run/'moved'),
+               lambda: parquet.rename(mart/'moved'),
                lambda: parquet.unlink(),
                lambda: marker.unlink(),
+               lambda: catalog.unlink(),
                lambda: (run/'new').touch(),
-               lambda: os.replace(root/'forged', marker),
-               lambda: os.link(root/'forged', run/'linked'),
+               lambda: (mart/'new').touch(),
+               lambda: os.replace(forged, marker),
+               lambda: os.replace(forged, catalog),
+               lambda: os.replace(forged, parquet),
+               lambda: os.link(forged, run/'linked'),
+               lambda: os.link(forged, mart/'linked'),
                lambda: run.chmod(0o2770),
+               lambda: mart.chmod(0o2770),
                lambda: os.open(parquet, os.O_WRONLY),
+               lambda: os.open(marker, os.O_WRONLY),
+               lambda: os.open(catalog, os.O_RDONLY),
+               lambda: mart.rename(run/'moved'),
+               lambda: mart.rmdir(),
                lambda: run.rename(root/'moved'),
                lambda: run.rmdir()):
     try:
@@ -3136,54 +3230,75 @@ for action in (lambda: parquet.rename(run/'moved'),
     except PermissionError:
         continue
     raise AssertionError('step changed a sealed generation')
-(root/'forged').unlink()
-own = root/'step-owned'
-own.mkdir()
-(own/'file').write_text('sample')
-own.rename(root/'step-moved')
-(root/'step-moved/file').unlink()
-(root/'step-moved').rmdir()
-(root/'step-file').write_text('sample')
-(root/'step-file').rename(root/'step-renamed')
-(root/'step-renamed').unlink()
+# The marts root gives a step no write at all: it creates, renames and links
+# nothing beside the generations.
+for action in (lambda: (root/'step-owned').mkdir(),
+               lambda: (root/'step-file').write_text('sample'),
+               lambda: os.link(parquet, root/'step-link'),
+               lambda: os.rename(forged, root/'step-renamed')):
+    forged.write_text('{}')
+    try:
+        action()
+    except PermissionError:
+        continue
+    raise AssertionError('step wrote the marts root')
+forged.unlink()
 ''', '/tmp/sealed/'+first)
-def set_mode(run, mode):
-    worker("os.chmod(root/sys.argv[1], int(sys.argv[2]))", run, str(mode))
+def set_mode(run, mode, folder=''):
+    # A broken seal: the mode, and the group's entries of the folder's ACL with it.
+    worker('''
+import errno, struct
+path, mode = root/sys.argv[1]/sys.argv[3], int(sys.argv[2])
+os.chmod(path, mode)
+try:
+    raw = os.getxattr(path, 'system.posix_acl_access')
+except OSError as error:
+    assert error.errno == errno.ENODATA, error
+else:
+    group = (mode >> 3) & 7
+    entries = [(tag, group if tag in (4, 16) else bits, uid)
+               for tag, bits, uid in struct.iter_unpack('<HHI', raw[4:])]
+    os.setxattr(path, 'system.posix_acl_access', raw[:4] + b''.join(
+        struct.pack('<HHI', *entry) for entry in entries))
+assert path.stat().st_mode & 0o7777 == mode
+''', run, str(mode), folder)
 # With the seal gone a step can swap the file, and republish still refuses its inode.
-set_mode(first, 0o2770)
+set_mode(first, 0o2770, 'fct_orders')
 step('''
 import sys
 from pathlib import Path
-p = Path(sys.argv[1])/'fct_orders.parquet'
+(p,) = (Path(sys.argv[1])/'fct_orders').iterdir()
 saved = p.with_suffix('.saved')
 p.rename(saved)
 p.write_bytes(saved.read_bytes())
 p.chmod(0o640)
 ''', '/tmp/sealed/'+first)
-set_mode(first, 0o2750)
+set_mode(first, 0o2750, 'fct_orders')
 worker('''
 try:
     store.publish(sys.argv[1], manifest=manifest, export_models=models)
 except WarehouseError as error:
     assert json.loads(str(error))['code'] == 'export_changed', str(error)
     refusal = json.loads(str(error))
-    assert refusal['field'] == 'fct_orders.parquet.uid', refusal
+    assert refusal['field'] == FIELD, refusal
     assert refusal['value'] == 1000, refusal
     assert refusal['rule'] == (
         'A published file a sync reads must be owned by the worker.'), refusal
 else:
     raise AssertionError('republish accepted a step-owned file')
 ''', first)
-set_mode(first, 0o2770)
+set_mode(first, 0o2770, 'fct_orders')
 step('''
 import sys
 from pathlib import Path
-p = Path(sys.argv[1])/'fct_orders.parquet'
-p.with_suffix('.saved').replace(p)
+(p,) = (Path(sys.argv[1])/'fct_orders').glob('*.saved')
+p.replace(p.with_suffix('.parquet'))
 ''', '/tmp/sealed/'+first)
-set_mode(first, 0o2750)
-# A staging name a step planted is not the worker's to remove or to count.
-step("from pathlib import Path; Path('/tmp/sealed/.publish-step').mkdir()")
+set_mode(first, 0o2750, 'fct_orders')
+# A staging name another uid holds is not the worker's to remove or to count.
+# A step cannot plant one in the root any more, so the worker hands it over.
+worker("(root/'.publish-step').mkdir(mode=0o750)")
+give(1000, '/tmp/sealed/.publish-step')
 worker('''
 stale = root/'.publish-killed'
 stale.mkdir(mode=0o700)
@@ -3191,7 +3306,7 @@ assert store.remove_stale_staging() == 1 and not stale.exists()
 assert (root/'.publish-step').is_dir()
 assert not [p for p in store.storage().parts if p.kind == 'staging']
 ''')
-step("from pathlib import Path; Path('/tmp/sealed/.publish-step').rmdir()")
+worker("(root/'.publish-step').rmdir()")
 # A run published with no sync gives the sync lane nothing, and says what to do.
 unsynced = built()
 worker("store.publish(sys.argv[1], manifest=manifest, export_models=())", unsynced)
@@ -3210,7 +3325,7 @@ class Lease:
     def start(self, *args):
         pass
 root = Path('/tmp/sealed')
-store = DuckdbWarehouse(build_path=root/'build.duckdb', marts=root)
+store = DuckdbWarehouse(build_path=Path('/data/build/build.duckdb'), marts=root)
 try:
     with store.read_published(source, Lease()):
         raise AssertionError('uncaptured generation opened')
@@ -3223,7 +3338,10 @@ worker('''
 first, *newer = sys.argv[1:]
 run = root/first
 assert run.stat().st_mode & 0o7777 == 0o2750
-assert (run/'fct_orders.parquet').stat().st_mode & 0o7777 == 0o640
+assert (run/'fct_orders').stat().st_mode & 0o7777 == 0o2750
+(sealed,) = (run/'fct_orders').iterdir()
+assert sealed.suffix == '.parquet' and sealed.stat().st_mode & 0o7777 == 0o640
+assert (run/'.lake.ducklake').stat().st_mode & 0o7777 == 0o600
 assert (run/'.publication.json').stat().st_mode & 0o7777 == 0o644
 store.publish(first, manifest=manifest, export_models=models)
 store.publish(newer[0], manifest=manifest, export_models=models)
@@ -3248,10 +3366,13 @@ print('sealed-generation-pass')
             "-c",
             script.replace("MANIFEST", repr(json.dumps(manifest)))
             .replace("BUNDLE", repr(json.dumps(bundle)))
-            .replace("MODEL_ID", repr(MODEL)),
-            # The container runs a dozen publishes, rollbacks and prunes: 17 s
-            # on a quiet laptop, past the 60 s CLI deadline on a loaded VM.
-            timeout=300,
+            .replace("MODEL_ID", repr(MODEL))
+            .replace("LAKE_BUILD", repr(LAKE_BUILD))
+            .replace("FIELD", repr("fct_orders/0.parquet.uid")),
+            # The container runs six lake builds and a dozen publishes,
+            # rollbacks and prunes, well past the 60 s CLI deadline on a
+            # loaded machine.
+            timeout=600,
         )
         assert output == "sealed-generation-pass"
     finally:
@@ -3264,11 +3385,8 @@ def test_failed_first_publication_cannot_replace_its_marker(
 ) -> None:
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
-    run = str(uuid4())
+    run = built_run(warehouse, source)
     path = warehouse.marts / run
-    path.mkdir()
-    parquet = path / "fct_orders.parquet"
-    parquet.write_bytes((warehouse.marts / source.run_id / parquet.name).read_bytes())
     blocked = warehouse._serve_path(run)
     blocked.mkdir()
     manifest = json.loads(source.evidence)["manifest"]
@@ -3276,6 +3394,7 @@ def test_failed_first_publication_cannot_replace_its_marker(
         warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
     marker = path / ".publication.json"
     assert marker.exists()
+    parquet = sealed_file(warehouse, run)
     marker.unlink()
     blocked.rmdir()
     replacement = parquet.with_suffix(".replacement")
@@ -3284,6 +3403,7 @@ def test_failed_first_publication_cannot_replace_its_marker(
     with pytest.raises(WarehouseError, match="export_changed"):
         warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
     assert not marker.exists()
+    assert warehouse.current_run() == source.run_id
 
 
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
@@ -3296,7 +3416,7 @@ def test_changed_published_parquet_refuses_before_read(
 ) -> None:
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
-    path = warehouse.marts / source.run_id / "fct_orders.parquet"
+    path = sealed_file(warehouse, source.run_id)
     before = path.stat()
     with path.open("r+b") as stream:
         if change == "same_size":
@@ -3311,10 +3431,9 @@ def test_changed_published_parquet_refuses_before_read(
         ),
     ):
         pytest.fail("changed publication reached the native reader")
-    with pytest.raises(
-        WarehouseError,
-        match="export_bounds" if change == "sparse" else "export_changed",
-    ):
+    # The republish hashes the copy again; a changed size is refused before a
+    # byte is read, so a sparse terabyte is never hashed.
+    with pytest.raises(WarehouseError, match="export_changed"):
         warehouse.publish(
             source.run_id,
             export_models=(MODEL,),
@@ -3336,7 +3455,7 @@ def test_publish_keeps_a_leased_generation_past_its_reader_grace(
         rows = tuple(row for batch in reader.batches() for row in batch.rows)
         rotate(warehouse, source)
         assert source.run_id not in warehouse._served()
-        assert (warehouse.marts / source.run_id / "fct_orders.parquet").is_file()
+        assert sealed_file(warehouse, source.run_id).is_file()
         assert reader.handoff(rows) == rows
     assert source.run_id in warehouse.prune_published().removed
 
@@ -3446,7 +3565,7 @@ def test_missing_snapshot_has_no_current_fallback(
     warehouse, source = published
     grant = lease(database, consumer, source)
     if isinstance(warehouse, DuckdbWarehouse):
-        (warehouse.marts / source.run_id / "fct_orders.parquet").unlink()
+        sealed_file(warehouse, source.run_id).unlink()
     else:
         with psycopg.connect(publication_operator) as owner:
             owner.execute(
@@ -3471,7 +3590,7 @@ def test_privilege_errors_name_the_missing_grant(
     warehouse, source = published
     grant = lease(database, consumer, source)
     if isinstance(warehouse, DuckdbWarehouse):
-        file = warehouse.marts / source.run_id / "fct_orders.parquet"
+        file = sealed_file(warehouse, source.run_id)
         file.chmod(0)
         expected = "export_permissions"
     else:
@@ -3496,7 +3615,7 @@ def test_privilege_errors_name_the_missing_grant(
 
 
 @pytest.mark.parametrize("published", ("duckdb",), indirect=True)
-@pytest.mark.parametrize("attack", ("link", "hardlink", "directory"))
+@pytest.mark.parametrize("attack", ("link", "hardlink", "directory", "mart_directory"))
 def test_unsafe_duckdb_input_refused(
     published: PublishedFixture,
     database: Database,
@@ -3507,15 +3626,16 @@ def test_unsafe_duckdb_input_refused(
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
     grant = lease(database, consumer, source)
-    file = warehouse.marts / source.run_id / "fct_orders.parquet"
+    file = sealed_file(warehouse, source.run_id)
     target = warehouse.marts / "outside.parquet"
-    file.rename(target)
+    if attack in ("link", "hardlink"):
+        file.rename(target)
     if attack == "link":
         file.symlink_to(target)
     elif attack == "hardlink":
         file.hardlink_to(target)
     else:
-        directory = file.parent
+        directory = file.parent.parent if attack == "directory" else file.parent
         moved = warehouse.marts / "moved"
         directory.rename(moved)
         directory.symlink_to(moved, target_is_directory=True)
@@ -3568,7 +3688,7 @@ def test_typed_input_contract_requires_passing_key_tests() -> None:
         (["marts"], "project", "snapshot"),
     ],
 )
-@pytest.mark.parametrize("materialized", ("external", "table"))
+@pytest.mark.parametrize("materialized", ("table",))
 @pytest.mark.parametrize("operation", ("selected", "eligible", "marts"))
 def test_export_checks_the_selected_node_identity(
     folders: list[str], package: str, kind: str, materialized: str, operation: str
@@ -3626,7 +3746,7 @@ def test_sync_uid_reads_published_files_without_build_group(
             "unique_id": kind + "_table",
             "depends_on": {"nodes": ["model.project.tablemart"]},
         }
-    # Eligible, but a table mart lives in build.duckdb and has no Parquet file.
+    # Eligible like fct_orders: every mart is a lake table with sealed copies.
     document["manifest"]["nodes"]["model.project.tablemart"] = {
         **document["manifest"]["nodes"][MODEL],
         "alias": "tablemart",
@@ -3648,12 +3768,14 @@ python = sys.executable
 prefix = ['/usr/bin/setpriv', '--clear-groups', '--inh-caps=-all',
           '--ambient-caps=-all', '--bounding-set=-all']
 source = json.loads(SOURCE)
+def step(code, *args, uid=1000, gid=1000, **kwargs):
+    return subprocess.run(prefix+['--reuid='+str(uid),'--regid='+str(gid),'--',
+                                  python,'-c',code,*args],check=True,**kwargs)
+# A store from before the marts root lost group write: its builder (1000) owned
+# the root and left legacy folders, loose files and an exhausted ACL in it.
 setup = r"""
 import json, os, struct
 from pathlib import Path
-import duckdb
-from metrics_book_runner.warehouses.duckdb import (
-    DuckdbWarehouse, install_published_input_acl)
 root = Path('/tmp/published')
 root.mkdir(mode=0o2770)
 root.chmod(0o2770)
@@ -3696,17 +3818,19 @@ assert low and fill(low)
 
 """
 from metrics_book_runner.identity import worker_command
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',setup],check=True)
+step(setup)
 os.environ['MARTS_URI']='file:///tmp/published'
 from metrics_book_runner.identity import secure_shared_stores
 secure_shared_stores()
+assert Path('/tmp/published').stat().st_mode & 0o7777 == 0o2750
 creator = r"""
-import json, os
+import json, os, struct
 from pathlib import Path
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 root = Path('/tmp/published')
 source = json.loads(SOURCE)
-warehouse = DuckdbWarehouse(build_path=root/'build.duckdb', marts=root)
+# The lake has its own folder on the build volume, never inside the marts root.
+warehouse = DuckdbWarehouse(build_path=Path('/data/build/build.duckdb'), marts=root)
 legacy = root/'legacy_supervisor'
 legacy.mkdir(mode=0o775)
 legacy.chmod(0o775)
@@ -3733,71 +3857,77 @@ prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 assert timeouts[0] == timeouts[1] == 60+len(list(root.iterdir()))
 assert (root/'full_acl').stat().st_mode & 0o077 == 0
+# A build makes no per-run marts folder: only publish creates the generation.
 warehouse.dbt_environment(source['run_id'])
-run = root / source['run_id']
-assert (run.stat().st_uid, run.stat().st_gid) == (1001, 1000)
+assert not (root / source['run_id']).exists()
+# Whatever the worker creates in the root inherits a closed uid 1003 entry.
+os.umask(0o022)
+inherited = root/'default_acl_probe'
+os.close(os.open(inherited, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+assert inherited.stat().st_mode & 0o777 == 0o640
+raw = os.getxattr(inherited,'system.posix_acl_access')
+entries = set(struct.iter_unpack('<HHI', raw[4:]))
+assert (2,0,1003) in entries and (32,0,0xffffffff) in entries
 """
 created = subprocess.run(worker_command([python,'-c',creator]),capture_output=True)
 assert created.returncode == 0, created.stderr
 assert b'sync_inputs_closed count=1' in created.stderr
+owner = Path('/tmp/published').stat()
+assert (owner.st_uid, owner.st_gid) == (1001, 1000)
+# The marts are a real lake generation: lake_prepare, a uid 1000 write of each
+# mart into the lake, lake_maintain. Eligible fct_orders and tablemart, and an
+# ineligible mart with no key tests.
+lake = LAKE_BUILD
+tables = BUILT_TABLES
+built = lake + r"""
+from pathlib import Path
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+store = DuckdbWarehouse(build_path=Path('/data/build/build.duckdb'),
+                        marts=Path('/tmp/published'))
+lake_build(store, json.loads(sys.argv[1]))
+"""
+subprocess.run(worker_command([python,'-c','import json, sys\n'+built,tables]),
+               check=True)
+# A hostile build step: it may write the build volume and its own lake files,
+# but it cannot create, link or set anything in the marts root.
 writer = r"""
-import json, os, struct
+import errno, os, sys
 from pathlib import Path
 import duckdb
-from metrics_book_runner.warehouses.duckdb import install_published_input_acl
 root = Path('/tmp/published')
-source = json.loads(SOURCE)
-run = root / source['run_id']
-os.umask(0o022)
-inherited = root/'default_acl_probe'
-os.close(os.open(inherited, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
-assert inherited.stat().st_mode & 0o777 == 0o660
-inherited_acl = os.getxattr(inherited,'system.posix_acl_access')
-entries = set(struct.iter_unpack('<HHI', inherited_acl[4:]))
-assert (2,0,1003) in entries and (32,0,0xffffffff) in entries
-acl = os.getxattr(run, 'system.posix_acl_access')
-try:
-    os.setxattr(run, 'system.posix_acl_access', acl)
-except PermissionError:
-    pass
-else:
-    raise AssertionError('builder changed supervisor ACL')
-# The sticky root refuses user attributes from anyone but its owner.
-import errno
+for action in (lambda: (root/'unpublished').mkdir(),
+               lambda: (root/'unpublished.parquet').write_bytes(b'private'),
+               lambda: os.link('/tmp/hostile', root/'linked'),
+               lambda: os.rename('/tmp/hostile', root/'renamed')):
+    Path('/tmp/hostile').write_bytes(b'private')
+    try:
+        action()
+    except PermissionError:
+        continue
+    raise AssertionError('builder wrote the marts root')
+Path('/tmp/hostile').unlink()
+# The root has no group write, so a user attribute is refused for want of write.
 try:
     os.setxattr(root,'user.fill',b'x')
 except PermissionError as error:
-    assert error.errno == errno.EPERM
+    assert error.errno == errno.EACCES, error
 else:
     raise AssertionError('builder wrote a root attribute')
-sibling = root/'unpublished'
-sibling.mkdir(mode=0o775)
-(sibling/'private.parquet').write_bytes(b'private')
-(sibling/'private.parquet').chmod(0o664)
-with duckdb.connect() as c:
-    c.execute("create table sample as select 'o1' as order_id,"
-              "1.2345::decimal(18,4) amount,date '2026-11-10' as day,"
-              "timestamptz '2026-11-10 12:13:14+00' as at,"
-              "time '12:13:14.123456' local_time")
-    c.sql('select * from sample').write_parquet(
-        str(run / 'fct_orders.parquet'),compression='uncompressed')
-    c.sql('select * replace (1.2346::decimal(18,4) as amount) '
-          'from sample').write_parquet(
-        '/tmp/mapped-rows.parquet',compression='uncompressed')
-    c.sql('select * from sample').write_parquet(str(run / 'ineligible.parquet'))
-    c.execute("create table build_private as select 42")
-build = root/'build.duckdb'
-with duckdb.connect(str(build)) as c:
+with duckdb.connect('/data/build/build.duckdb') as c:
     c.execute('create table private as select 42')
-
-
+(lake_file,) = [p for p in Path('/data/build/lake/data').rglob('*.parquet')
+                if 'fct_orders' in p.parts]
+assert lake_file.stat().st_uid == 1000 and lake_file.read_bytes()[:4] == b'PAR1'
+# The step lets its build group write the file a mapping will change later.
+lake_file.chmod(0o664)
+print(lake_file, flush=True)
 """
-
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',writer],check=True)
+lake_file = step(writer, stdout=subprocess.PIPE, text=True).stdout.strip()
+assert lake_file.startswith('/data/build/lake/data/'), lake_file
 # Production publishes as the supervisor with the capabilities the jobs image
-# gives it, over files the builder (1000) owns.
-publisher = r"""
-import json, os, stat
+# gives it, copying files the builder (1000) owns out of the lake.
+publisher = lake + r"""
+import json, os, stat, struct
 from pathlib import Path
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 assert os.getuid() == 1001 and os.getgid() == 1000
@@ -3807,7 +3937,14 @@ run = root / source['run_id']
 manifest = json.loads(source['evidence'])['manifest']
 models = ('model.project.fct_orders', 'model.project.ineligible',
           'model.project.tablemart')
-warehouse = DuckdbWarehouse(build_path=root/'build.duckdb', marts=root)
+warehouse = DuckdbWarehouse(build_path=Path('/data/build/build.duckdb'), marts=root)
+def sync_entry(path):
+    try:
+        raw = os.getxattr(path,'system.posix_acl_access',follow_symlinks=False)
+    except OSError:
+        return None
+    return next((bits for tag,bits,uid in struct.iter_unpack('<HHI',raw[4:])
+                 if (tag,uid) == (2,1003)), None)
 # Exact ACL writes must still pass with the root's attribute space exhausted.
 for n in range(10000):
     try: os.setxattr(root,'user.fill'+str(n),b'x'*1024)
@@ -3816,11 +3953,25 @@ for n in range(10000):
         assert error.errno in (errno.ENOSPC,errno.E2BIG)
         break
 else: raise AssertionError('root xattrs did not fill')
-before = {p: p.stat().st_mode & 0o077
-          for p in (root,run,*run.iterdir(),warehouse.build_path)}
+before = {p: p.stat().st_mode & 0o077 for p in (root,warehouse.build_path)}
 warehouse.check_serving()
+assert not run.exists()
 from metrics_book_runner.warehouses import WarehouseError
-import struct
+# A failed first publish installs the generation but leaves the sync uid out.
+def refused_publish(target):
+    blocked = warehouse.anfra_config/target
+    blocked.mkdir()
+    try:
+        warehouse.publish(source['run_id'], manifest=manifest, export_models=models)
+    except (OSError, WarehouseError):
+        pass
+    else:
+        raise AssertionError('planted serving directory did not refuse publish')
+    entries = struct.iter_unpack('<HHI',os.getxattr(run,'system.posix_acl_access')[4:])
+    assert (2,0,1003) in entries
+    blocked.rmdir()
+refused_publish('serve-'+source['run_id']+'.duckdb')
+# A revoke that cannot be written is reported beside the refusal, never hidden.
 blocked = warehouse.anfra_config/('serve-'+source['run_id']+'.duckdb')
 blocked.mkdir()
 original_acl = os.getxattr(run,'system.posix_acl_access')
@@ -3848,26 +3999,16 @@ os.environ['MB_SYNC_ENABLED']='1'
 try:
     warehouse.publish(source['run_id'],manifest=manifest, export_models=models)
 except WarehouseError as error:
-    assert str(error).startswith('unsafe serving file:')
-    assert 'export_revoke_failed (WarehouseError)' in str(error)
+    assert str(error).startswith('unsafe serving file:'), str(error)
+    assert 'export_revoke_failed (WarehouseError)' in str(error), str(error)
 else:
     raise AssertionError('unsafe catalog accepted')
 finally:
     os.setxattr(run,'system.posix_acl_access',original_acl)
     os.environ.pop('MB_SYNC_ENABLED')
     blocked.rmdir()
-for target in ('serve-'+source['run_id']+'.duckdb','data_sources.yml'):
-    blocked = warehouse.anfra_config/target
-    blocked.mkdir()
-    try:
-        warehouse.publish(source['run_id'], manifest=manifest, export_models=models)
-    except (OSError, WarehouseError):
-        pass
-    else:
-        raise AssertionError('planted serving directory did not refuse publish')
-    entries = struct.iter_unpack('<HHI',os.getxattr(run,'system.posix_acl_access')[4:])
-    assert (2,0,1003) in entries
-    blocked.rmdir()
+assert sync_entry(run) == 0
+refused_publish('data_sources.yml')
 stale = warehouse.anfra_config/'serve-44444444-4444-4444-4444-444444444444.duckdb'
 stale.mkdir()
 retirement = warehouse.anfra_config/'retired.json'
@@ -3909,58 +4050,60 @@ assert (2,5,1003) in struct.iter_unpack(
 catalog.rmdir()
 saved.rename(catalog)
 from uuid import uuid4
-from metrics_book_runner.identity import child_command
-import subprocess, sys
 for _ in range(3):
     newer = str(uuid4())
-    warehouse.dbt_environment(newer)
-    copy = ("import shutil; from pathlib import Path; "
-            f"source=Path({str(run)!r}); target=Path({str(root/newer)!r}); "
-            "[shutil.copyfile(p,target/p.name) for p in source.glob('*.parquet')]")
-    subprocess.run(child_command([sys.executable,'-c',copy]),check=True)
+    lake_build(warehouse, json.loads(sys.argv[1]))
     warehouse.publish(newer, manifest=manifest, export_models=models)
 assert source['run_id'] not in warehouse._served()
-from metrics_book_runner.warehouses import prepare_sync_inputs
-from metrics_book.project import WarehouseConfig
-os.environ['MARTS_URI'] = root.as_uri()
 prepare_sync_inputs(WarehouseConfig(type='duckdb', settings={}))
 assert (2,5,1003) in struct.iter_unpack(
     '<HHI',os.getxattr(run,'system.posix_acl_access')[4:])
-assert sorted(p.name for p in run.glob('*.parquet')) == [
-    'fct_orders.parquet', 'ineligible.parquet']
-for path in run.glob('*.parquet'):
-    before[path] = 0o040
-    sealed = path.stat()
-    assert stat.S_IMODE(sealed.st_mode) == 0o640
-    assert sealed.st_uid == 1001 and sealed.st_nlink == 1
-before[run] = 0o050
+# The sealed layout: every inode the worker's, the sync uid named on exactly
+# the generation folder, its two records and the exported marts' folders and
+# copies; never the catalog copy or a mart no sync reads.
+assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+    '.publication.json', 'fct_orders', 'ineligible', 'tablemart']
+assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
+    'fct_orders', 'tablemart']
+expected = {run: (0o2750, 5), run/'.lake.ducklake': (0o600, None),
+            run/'.marts.json': (0o644, 4), run/'.publication.json': (0o644, 4)}
+for mart, granted in (('fct_orders',True),('ineligible',False),('tablemart',True)):
+    assert [p.name for p in (run/mart).iterdir()] == ['0.parquet']
+    expected[run/mart] = (0o2750, 5 if granted else None)
+    expected[run/mart/'0.parquet'] = (0o640, 4 if granted else None)
+for path, (mode, entry) in expected.items():
+    info = path.lstat()
+    assert stat.S_IMODE(info.st_mode) == mode, (path, oct(info.st_mode))
+    assert (info.st_uid, info.st_gid) == (1001, 1000), path
+    assert stat.S_ISDIR(info.st_mode) or info.st_nlink == 1, path
+    found = sync_entry(path)
+    assert found in ((entry,) if entry else (None, 0)), (path, found)
 assert all(p.stat().st_mode & 0o077 == mode for p,mode in before.items())
-assert root.stat().st_mode & 0o077 == 0o070
+assert root.stat().st_mode & 0o7777 == 0o2750
 """
 mapped = r"""
 import mmap, sys
 from pathlib import Path
-p=Path('/tmp/published')/json_run/'fct_orders.parquet'
+p=Path(sys.argv[1])
 with p.open('r+b') as f, mmap.mmap(f.fileno(),0) as shared:
     shared[0:4]=shared[0:4]
     print(p.stat().st_ino,flush=True)
     sys.stdin.read(1)
-    replacement=Path('/tmp/mapped-rows.parquet').read_bytes()
-    assert len(replacement)==len(shared)
-    shared[:]=replacement
+    shared[:]=bytes(len(shared))
     shared.flush()
     print('changed',flush=True)
 """
-# Another uid in the build group: publish refuses a live uid 1000 process.
+# Another uid in the build group holds a writable shared mapping of the lake
+# file publish copies; publish refuses only a live uid 1000 process.
 holder=subprocess.Popen(prefix+['--reuid=1004','--regid=1000','--',python,'-c',
-    mapped.replace('json_run',repr(source['run_id']))],stdin=subprocess.PIPE,
-    stdout=subprocess.PIPE,text=True)
+    mapped,lake_file],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 old_inode=int(holder.stdout.readline())
-publisher += "\npublished=run/'fct_orders.parquet'\n" + (
+publisher += "\npublished=run/'fct_orders'/'0.parquet'\n" + (
     "assert published.stat().st_uid==1001 and published.stat().st_nlink==1\n"
     "assert not published.stat().st_mode & 0o022\n"
     f"assert published.stat().st_ino!={old_inode}\n")
-subprocess.run(worker_command([python,'-c',publisher]),check=True)
+subprocess.run(worker_command([python,'-c','import json, sys\n'+publisher,tables]),
+               check=True)
 reader = r"""
 import hashlib, json, os, sys
 from pathlib import Path
@@ -3976,7 +4119,10 @@ source['columns'] = tuple(source['columns'])
 source['primary_key'] = tuple(source['primary_key'])
 source = PublishedInput(**source)
 root = Path('/tmp/published')
-path = root/source.run_id/'fct_orders.parquet'
+run = root/source.run_id
+path = run/'fct_orders'/'0.parquet'
+build = Path('/data/build')
+lake_file = Path(sys.argv[3])
 assert path.read_bytes()[:4]==b'PAR1'
 # Phase 10 keeps the serving catalogs and anfra's manifest in anfra_config.
 config = Path('/tmp/anfra_config')
@@ -3997,32 +4143,56 @@ with psycopg.connect(URL, autocommit=True) as app:
     app.execute('reset session authorization')
     app.execute('set session authorization sync_grant_consumer')
     grant = ReadLease.poll(app, request, source, fields)
-    warehouse = DuckdbWarehouse(build_path=root/'build.duckdb', marts=root)
+    warehouse = DuckdbWarehouse(build_path=build/'build.duckdb', marts=root)
     with warehouse.read_published(source, grant) as published:
         print('opened',flush=True)
         sys.stdin.read(1)
         rows = list(published.batches())
         assert rows[0].rows[0][1] == Decimal('1.2345')
         assert published.handoff(rows) == rows
+# Exactly what a sync reads: the generation folder, its records, and the
+# exported marts' folders and copies.
+assert sorted(os.listdir(run)) == ['.lake.ducklake', '.marts.json',
+    '.publication.json', 'fct_orders', 'ineligible', 'tablemart']
+assert json.loads((run/'.marts.json').read_bytes()) == [
+    'fct_orders', 'ineligible', 'tablemart']
+assert sorted(json.loads((run/'.publication.json').read_bytes())['exports']) == [
+    'fct_orders', 'tablemart']
+for mart in ('fct_orders', 'tablemart'):
+    assert os.listdir(run/mart) == ['0.parquet']
+    assert (run/mart/'0.parquet').read_bytes()[:4] == b'PAR1'
 for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
                lambda: (root/'default_acl_probe').read_bytes(),
                lambda: (root/'legacy_supervisor/private.parquet').read_bytes(),
-               lambda: (root/'unpublished/private.parquet').read_bytes(),
                lambda: os.listdir(root/'locked'),
                lambda: os.listdir(root/'full_acl'),
                lambda: (root/'loose.parquet').read_bytes(),
                lambda: os.listdir(root/'crashed'),
+               lambda: (root/'crashed/.publication.json').read_bytes(),
                lambda: os.listdir(root/'legacy_builder'),
                lambda: os.listdir(root/'legacy_supervisor'),
-               lambda: os.listdir(root/'unpublished'),
+               lambda: (root/'new').touch(),
+               # The lake and the build file are the builder's, never the sync's.
+               lambda: os.listdir(build),
+               lambda: lake_file.read_bytes(),
+               lambda: (build/'lake'/'lake.ducklake').read_bytes(),
+               lambda: (build/'build.duckdb').read_bytes(),
+               # The generation's catalog copy is the worker's alone.
+               lambda: (run/'.lake.ducklake').read_bytes(),
+               lambda: (run/'.publication.json').open('ab'),
+               lambda: (run/'.publication.json').unlink(),
+               lambda: (run/'.marts.json').open('ab'),
                lambda: path.open('ab'), lambda: path.unlink(),
                lambda: (path.parent/'new').touch(),
+               lambda: (run/'new').touch(),
+               lambda: path.parent.rename(run/'replaced'),
                lambda: path.parent.rename('/tmp/replaced'),
-               lambda: (path.parent/'ineligible.parquet').read_bytes(),
+               lambda: run.rename(root/'replaced'),
+               lambda: os.listdir(run/'ineligible'),
+               lambda: (run/'ineligible'/'0.parquet').read_bytes(),
                lambda: os.listdir(config),
                lambda: catalog.read_bytes(),
-               lambda: (config/'data_sources.yml').read_bytes(),
-               lambda: (root/'build.duckdb').read_bytes()):
+               lambda: (config/'data_sources.yml').read_bytes()):
     try:
         action()
     except PermissionError:
@@ -4031,7 +4201,7 @@ for action in (lambda: (root/'legacy_builder/private.parquet').read_bytes(),
 """
 
 reading=subprocess.Popen(prefix+['--reuid=1003','--regid=1003','--',python,'-c',
-    reader,'0','read'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    reader,'0','read',lake_file],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 assert reading.stdout.readline().strip()=='opened'
 holder.stdin.write('x'); holder.stdin.flush()
 assert holder.stdout.readline().strip()=='changed' and holder.wait(timeout=10)==0
@@ -4045,34 +4215,62 @@ anfra = ("from pathlib import Path; Path("+repr(catalog)+").read_bytes(); "
          "c=duckdb.connect("+repr(catalog)+",read_only=True); "
          "assert c.execute('select amount from marts.fct_orders').fetchone()"
          "==(Decimal('1.2345'),); c.close()")
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',anfra],check=True)
+step(anfra)
 
 generation = '/tmp/published/'+source['run_id']
-def set_generation_mode(mode):
-    subprocess.run(prefix+['--reuid=1001','--regid=1000','--',python,'-c',
-        "import os; os.chmod("+repr(generation)+","+str(mode)+")"],check=True)
-sealed = ("import os; from pathlib import Path; p=Path("+repr(generation)+
-          ")/'fct_orders.parquet'\n"
-          "for action in (lambda: os.open(p,os.O_RDWR),\n"
-          "               lambda: os.open(p,os.O_WRONLY),\n"
-          "               lambda: os.truncate(p,0),\n"
-          "               lambda: p.rename(p.with_suffix('.saved')),\n"
-          "               lambda: p.unlink()):\n"
-          " try: action()\n"
-          " except PermissionError: continue\n"
-          " raise AssertionError('builder changed a published inode')\n")
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',sealed],check=True)
+def set_mode(folder, mode):
+    # A broken seal: the mode, and the group's entries of the folder's ACL with it.
+    step("""
+import os, struct, sys
+path, mode = sys.argv[1], int(sys.argv[2])
+os.chmod(path, mode)
+raw = os.getxattr(path, 'system.posix_acl_access')
+group = (mode >> 3) & 7
+entries = [(tag, group if tag in (4, 16) else bits, uid)
+           for tag, bits, uid in struct.iter_unpack('<HHI', raw[4:])]
+os.setxattr(path, 'system.posix_acl_access', raw[:4] + b''.join(
+    struct.pack('<HHI', *entry) for entry in entries))
+assert os.stat(path).st_mode & 0o7777 == mode
+""", generation+folder, str(mode), uid=1001)
+sealed = r"""
+import errno, os, sys
+from pathlib import Path
+run = Path(sys.argv[1]); root = run.parent
+p = run/'fct_orders'/'0.parquet'
+for action in (lambda: os.open(p,os.O_RDWR),
+               lambda: os.open(p,os.O_WRONLY),
+               lambda: os.truncate(p,0),
+               lambda: p.rename(p.with_suffix('.saved')),
+               lambda: p.unlink(),
+               lambda: os.open(run/'.lake.ducklake',os.O_RDONLY),
+               lambda: (root/'unpublished').mkdir()):
+    try:
+        action()
+    except PermissionError:
+        continue
+    raise AssertionError('builder changed a published inode')
+# Only the owner sets an ACL: the builder cannot open a sealed inode to itself.
+for target in (run, run/'fct_orders', p, run/'.publication.json', root):
+    acl = os.getxattr(target, 'system.posix_acl_access')
+    try:
+        os.setxattr(target, 'system.posix_acl_access', acl)
+    except PermissionError as error:
+        assert error.errno == errno.EPERM, error
+    else:
+        raise AssertionError('builder changed supervisor ACL')
+"""
+step(sealed, generation)
 # The checks below hold even if the seal is gone, so open the folder to reach them.
-set_generation_mode(0o2770)
+set_mode('/fct_orders', 0o2770)
 attack = ("import os; from pathlib import Path; p=Path('/tmp/published')/"
-          +repr(source['run_id'])+"/'fct_orders.parquet'; stamp=p.stat(); "
+          +repr(source['run_id'])+"/'fct_orders'/'0.parquet'; stamp=p.stat(); "
           "p.rename(p.with_suffix('.saved')); "
           "p.write_bytes(p.with_suffix('.saved').read_bytes()); "
           "from metrics_book_runner.warehouses.duckdb import _input_acl; "
           "fd=os.open(p,os.O_RDONLY); _input_acl(fd,4); os.close(fd); p.chmod(0o640); "
           "os.utime(p,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))")
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',attack],check=True)
-set_generation_mode(0o2750)
+step(attack)
+set_mode('/fct_orders', 0o2750)
 refusal = reader[:reader.index('    with warehouse.read_published')] + r"""
     from metrics_book_runner.warehouses import WarehouseError
     try:
@@ -4081,24 +4279,26 @@ refusal = reader[:reader.index('    with warehouse.read_published')] + r"""
     except WarehouseError as error:
         assert str(error) == 'export_changed', str(error)
 """
-subprocess.run(prefix+['--reuid=1003','--regid=1003','--',python,'-c',refusal,'1','preview'],check=True)
+step(refusal,'1','preview',lake_file,uid=1003,gid=1003)
 
 # Put the supervisor's Parquet back first, so only the marker owner check can refuse.
-set_generation_mode(0o2770)
+set_mode('', 0o2770)
+set_mode('/fct_orders', 0o2770)
 forgery = ("import json,os; from pathlib import Path; "
            "from metrics_book_runner.warehouses.duckdb import _input_acl; "
            "p=Path('/tmp/published')/"+repr(source['run_id'])+"; "
-           "q=p/'fct_orders.parquet'; q.with_suffix('.saved').replace(q); "
+           "q=p/'fct_orders'/'0.parquet'; q.with_suffix('.saved').replace(q); "
            "assert q.stat().st_uid==1001; "
            "m=p/'.publication.json'; data=m.read_bytes(); "
            "m.unlink(); m.write_bytes(data); m.chmod(0o644); "
            "f=os.open(m,os.O_RDONLY); _input_acl(f,4); os.close(f)")
-subprocess.run(prefix+['--reuid=1000','--regid=1000','--',python,'-c',forgery],check=True)
-set_generation_mode(0o2750)
-subprocess.run(prefix+['--reuid=1003','--regid=1003','--',python,'-c',refusal,'2','preview'],check=True)
+step(forgery)
+set_mode('/fct_orders', 0o2750)
+set_mode('', 0o2750)
+step(refusal,'2','preview',lake_file,uid=1003,gid=1003)
 
 
-target = '/tmp/published/'+source['run_id']+'/fct_orders.parquet'
+target = '/tmp/published/'+source['run_id']+'/fct_orders/0.parquet'
 renderer = "from pathlib import Path; Path("+repr(target)+").read_bytes()"
 probe=subprocess.run(prefix+['--reuid=1002','--regid=1002','--',python,'-c',renderer],capture_output=True)
 assert probe.returncode!=0 and b'PermissionError' in probe.stderr
@@ -4126,6 +4326,17 @@ print('published-input-permissions-pass')
             ),
         )
         script = script.replace("INVOCATION", repr(str(invocation[0])))
+        script = script.replace(
+            "BUILT_TABLES",
+            repr(
+                json.dumps(
+                    dict.fromkeys(
+                        ("fct_orders", "ineligible", "tablemart"), EVIDENCE_ROWS
+                    )
+                )
+            ),
+        )
+        script = script.replace("LAKE_BUILD", repr(LAKE_BUILD))
         try:
             output = docker(
                 "run",
@@ -4136,6 +4347,9 @@ print('published-input-permissions-pass')
                 uid_image,
                 "-c",
                 script,
+                # Four lake builds and nine publishes, well past the 60 s CLI
+                # deadline on a loaded machine.
+                timeout=600,
             )
             assert output == "published-input-permissions-pass"
         finally:
@@ -4252,15 +4466,27 @@ def test_native_deadline_releases_input_while_context_is_open(
             reader.handoff("must not reach load")
 
 
-def record_fixture_fingerprint(
-    warehouse: DuckdbWarehouse, source: PublishedInput
+def replace_sealed_rows(
+    warehouse: DuckdbWarehouse,
+    source: PublishedInput,
+    query: str,
+    types: dict[str, str] | None = None,
 ) -> None:
+    """Swaps the sealed copy for a lake build of query and records its digest
+    and column types, so the publication's integrity checks still pass and only
+    the guard under test can refuse the rows."""
+    built_lake(warehouse, {"fct_orders": query})
+    content = lake_file(warehouse).read_bytes()
+    parquet = sealed_file(warehouse, source.run_id)
+    parquet.unlink()
+    parquet.write_bytes(content)
+    parquet.chmod(0o640)
     marker = warehouse.marts / source.run_id / ".publication.json"
     document = json.loads(marker.read_bytes())
-    parquet = marker.parent / "fct_orders.parquet"
-    parquet.chmod(0o640)
     with parquet.open("rb") as stream:
-        document["files"]["fct_orders"] = file_fingerprint(stream.fileno())
+        document["files"]["fct_orders"][0].update(file_fingerprint(stream.fileno()))
+    for column in document["schema"]["fct_orders"]:
+        column["type"] = (types or {}).get(column["name"], column["type"])
     marker.write_text(json.dumps(document))
 
 
@@ -4273,18 +4499,14 @@ def test_native_projection_refuses_oversized_values(
 ) -> None:
     warehouse, source = published
     if isinstance(warehouse, DuckdbWarehouse):
-        file = warehouse.marts / source.run_id / "fct_orders.parquet"
-        file.unlink()
-        with duckdb.connect() as native:
-            copy_to_parquet(
-                native,
-                "select repeat('o',300000) as order_id,1.2345::decimal(18,4) amount, "
-                "date '2026-11-10' as day,timestamptz '2026-11-10 12:13:14+00' as at, "
-                "time '12:13:14.123456' local_time",
-                file,
-            )
         # Keep publication integrity valid to exercise the native size guard.
-        record_fixture_fingerprint(warehouse, source)
+        replace_sealed_rows(
+            warehouse,
+            source,
+            "select repeat('o',300000) as order_id,1.2345::decimal(18,4) amount, "
+            "date '2026-11-10' as day,timestamptz '2026-11-10 12:13:14+00' as at, "
+            "time '12:13:14.123456' local_time",
+        )
     else:
         with psycopg.connect(publication_operator) as owner:
             owner.execute(
@@ -4436,7 +4658,7 @@ def test_confirm_errors_are_warehouse_errors(
     with warehouse.read_published(source, grant) as reader:
         list(reader.batches())
         if isinstance(warehouse, DuckdbWarehouse):
-            (warehouse.marts / source.run_id / "fct_orders.parquet").unlink()
+            sealed_file(warehouse, source.run_id).unlink()
         else:
             with psycopg.connect(publication_operator) as owner:
                 owner.execute(
@@ -4549,17 +4771,13 @@ def test_float_input_refused(
 ) -> None:
     warehouse, source = published
     if isinstance(warehouse, DuckdbWarehouse):
-        path = warehouse.marts / source.run_id / "fct_orders.parquet"
-        with duckdb.connect() as native:
-            native.execute(
-                "create table changed as select * replace "
-                "(amount::double as amount) from read_parquet(?)",
-                [str(path)],
-            )
-            path.unlink()
-            copy_to_parquet(native, "select * from changed", path)
         # Keep publication integrity valid to exercise scalar refusal.
-        record_fixture_fingerprint(warehouse, source)
+        replace_sealed_rows(
+            warehouse,
+            source,
+            f"select * replace (amount::double as amount) from ({EVIDENCE_ROWS})",
+            {"amount": "DOUBLE"},
+        )
     else:
         with psycopg.connect(publication_operator) as owner:
             owner.execute("drop view marts.fct_orders")
@@ -5403,15 +5621,15 @@ def test_metadata_write_failure_is_labelled_as_one(
     warehouse, source = published
     assert isinstance(warehouse, DuckdbWarehouse)
     run = built_run(warehouse, source)
-    replace = duckdb_module.replace_file
+    write = duckdb_module.lake_generation.write_file
 
-    def full(path: Path, text: str, *, mode: int | None = None) -> None:
-        if path.name == ".marts.json":
+    def full(parent: int, name: str, data: bytes, mode: int) -> None:
+        if name == ".marts.json":
             raise OSError(errno.ENOSPC, "No space left on device")
-        replace(path, text, mode=mode)
+        write(parent, name, data, mode)
 
     with monkeypatch.context() as patch:
-        patch.setattr(duckdb_module, "replace_file", full)
+        patch.setattr(duckdb_module.lake_generation, "write_file", full)
         with pytest.raises(WarehouseError) as refused:
             warehouse.publish(
                 run,
@@ -5420,7 +5638,9 @@ def test_metadata_write_failure_is_labelled_as_one(
             )
     details = json.loads(str(refused.value))
     assert details["code"] == "export_disk_full"
-    assert details["field"] == ".marts.json" and details["value"] == errno.ENOSPC
+    # The generation's files are written into staging and moved in one rename, so
+    # a failed write names the run it belongs to, not one of the files.
+    assert details["field"] == run and details["value"] == errno.ENOSPC
     assert "artifact directory" not in str(refused.value)
     assert (
         details["suggestion"] == duckdb_module.RESTART_SUGGESTIONS["export_disk_full"]
@@ -5452,15 +5672,15 @@ def test_metadata_write_failure_without_syncs_can_publish_again(
     assert isinstance(warehouse, DuckdbWarehouse)
     run = built_run(warehouse, source)
     manifest = json.loads(source.evidence)["manifest"]
-    replace = duckdb_module.replace_file
+    write = duckdb_module.lake_generation.write_file
 
-    def failing(path: Path, text: str, *, mode: int | None = None) -> None:
-        if path.name == ".marts.json":
+    def failing(parent: int, name: str, data: bytes, mode: int) -> None:
+        if name == ".marts.json":
             raise OSError(failure, "write failed")
-        replace(path, text, mode=mode)
+        write(parent, name, data, mode)
 
     with monkeypatch.context() as patch:
-        patch.setattr(duckdb_module, "replace_file", failing)
+        patch.setattr(duckdb_module.lake_generation, "write_file", failing)
         with pytest.raises(WarehouseError) as refused:
             warehouse.publish(run, manifest=manifest, export_models=())
     details = json.loads(str(refused.value))
@@ -5480,20 +5700,29 @@ def test_owner_refusal_leaves_the_publish_resumable(
     run = built_run(warehouse, source)
     attempt = warehouse.anfra_config / f"publication-{run}.json"
     manifest = json.loads(source.evidence)["manifest"]
-    original = DuckdbWarehouse._seal_generation
+    make = tempfile.mkdtemp
+    current_uid = identity.current_uid
+    made: list[str] = []
 
-    def foreign(parent: int, path: Path) -> None:
-        with monkeypatch.context() as other:
-            other.setattr(
-                duckdb_module.identity, "current_uid", lambda: os.geteuid() + 1
-            )
-            original(parent, path)
+    def staging(*args: Any, **kwargs: Any) -> str:
+        made.append(make(*args, **kwargs))
+        return made[-1]
+
+    def owner() -> int:
+        # The generation is built in staging: the first owner check after it is
+        # made sees a folder the worker does not own, before any file lands.
+        if len(made) == 1:
+            made.append("checked")
+            return os.geteuid() + 1
+        return int(current_uid())
 
     with monkeypatch.context() as patched:
-        patched.setattr(DuckdbWarehouse, "_seal_generation", staticmethod(foreign))
-        with pytest.raises(WarehouseError) as refused:
+        patched.setattr(tempfile, "mkdtemp", staging)
+        patched.setattr(identity, "current_uid", owner)
+        with pytest.raises(WarehouseError, match="export_changed"):
             warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
-    assert json.loads(str(refused.value))["code"] == "export_generation_owner"
+    assert not (warehouse.marts / run).exists()
+    assert not [p for p in warehouse.marts.iterdir() if p.name.startswith(".publish-")]
     assert duckdb_module.attempt_state(attempt) == duckdb_module.ATTEMPT_COPYING
     warehouse.publish(run, export_models=(MODEL,), manifest=manifest)
     assert warehouse.current_run() == run

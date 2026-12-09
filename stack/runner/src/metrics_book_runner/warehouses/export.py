@@ -340,7 +340,7 @@ def selected_model(source: PublishedInput) -> Mapping[str, Any]:
             or node["resource_type"] != "model"
             or node["alias"]
             not in manifest_marts({**manifest, "nodes": {source.model_id: node}})
-            or node["config"]["materialized"] not in ("table", "external")
+            or node["config"]["materialized"] != "table"
             or node["config"]["contract"].get("enforced") is not True
             or statuses.get(source.model_id) != "success"
             or not source.columns
@@ -396,10 +396,7 @@ def eligible_marts(
         ):
             continue
         config = node.get("config")
-        if not isinstance(config, Mapping) or config.get("materialized") not in (
-            "table",
-            "external",
-        ):
+        if not isinstance(config, Mapping) or config.get("materialized") != "table":
             continue
         contract = config.get("contract")
         if not isinstance(contract, Mapping) or contract.get("enforced") is not True:

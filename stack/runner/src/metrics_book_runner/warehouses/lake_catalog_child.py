@@ -53,12 +53,18 @@ QUERIES = {
     "from ducklake_delete_file where begin_snapshot <= $s "
     "and (end_snapshot is null or end_snapshot > $s)",
 }
+KEYS = (*QUERIES, "inlined", "inlined_deletes")
 INLINED_DATA_COUNT = (
     "select count(*) from query_table($name) where begin_snapshot <= $s "
     "and (end_snapshot is null or end_snapshot > $s)"
 )
+# A delete is live when it applies to a data file that is live at the snapshot.
+# Rows left for a file an earlier rewrite ended are stale and count for nothing.
 INLINED_DELETE_COUNT = (
-    "select count(*) from query_table($name) where begin_snapshot <= $s"
+    "select count(*) from query_table($name) as d where d.begin_snapshot <= $s "
+    "and d.file_id in (select data_file_id from ducklake_data_file "
+    "where table_id = $table and begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s))"
 )
 
 
@@ -128,7 +134,8 @@ def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
         if found is None:
             continue
         count = connection.execute(
-            INLINED_DELETE_COUNT, {"name": name, "s": snapshot}
+            INLINED_DELETE_COUNT,
+            {"name": name, "s": snapshot, "table": int(found[1])},
         ).fetchone()
         assert count is not None
         delete_rows.append([int(found[1]), count[0]])

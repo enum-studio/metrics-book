@@ -1,0 +1,494 @@
+"""Publish treats the lake's catalog as input a step wrote (D4 3.1 to 3.5, D11).
+
+Each hostile catalog here is a real lake, built and compacted by `lake_maintain`,
+then edited with plain DuckDB, no extension, the way a step could edit it.
+Publish must refuse it with `publish.lake_refused` before anything is served:
+no generation folder, no serving file, no switch.
+"""
+
+import copy
+import json
+import os
+import stat
+import uuid
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+from warehouses.lake_support import (
+    ORDERS,
+    attach,
+    built_lake,
+    generation_files,
+    lake_rows,
+    orders,
+    prepare,
+    served_rows,
+)
+from warehouses_support import PUBLISH_MANIFEST
+
+from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+
+SYNCED = ("model.acme.fct_orders",)
+DELETE_FILE = "ducklake-01a25b34-0000-7000-8000-000000000001.parquet"
+
+
+def catalog(warehouse: DuckdbWarehouse, statement: str, **values: object) -> None:
+    """Edits the closed catalog with plain DuckDB, as a step could."""
+    with duckdb.connect(str(warehouse.lake.catalog)) as connection:
+        connection.execute(statement, values or None)
+
+
+def latest(warehouse: DuckdbWarehouse) -> int:
+    with duckdb.connect(str(warehouse.lake.catalog), read_only=True) as connection:
+        value = connection.execute(
+            "select max(snapshot_id) from ducklake_snapshot"
+        ).fetchone()
+    assert value is not None
+    return int(value[0])
+
+
+def lake_files(warehouse: DuckdbWarehouse, mart: str = "fct_orders") -> list[Path]:
+    return sorted(Path(warehouse.lake.data_path).rglob(f"marts/{mart}/*.parquet"))
+
+
+def written(warehouse: DuckdbWarehouse) -> list[Path]:
+    """Every file a publish could have written or rendered SQL into."""
+    return [
+        path
+        for path in (
+            *warehouse.anfra_config.glob("*serve*"),
+            *warehouse.marts.rglob("*"),
+        )
+        if path.is_file() and path.name != ".serve.lock"
+    ]
+
+
+def refused(warehouse: DuckdbWarehouse, exports: tuple[str, ...] = ()) -> str:
+    """Publishes a new run and returns the refused field; nothing is served."""
+    before = written(warehouse)
+    run = str(uuid.uuid4())
+    with pytest.raises(WarehouseRefusal) as caught:
+        warehouse.publish(run, manifest=PUBLISH_MANIFEST, export_models=exports)
+    assert caught.value.code == "publish.lake_refused", str(caught.value)
+    assert caught.value.rule and caught.value.suggestion
+    assert warehouse.current_run() is None
+    assert not (warehouse.marts / run).exists()
+    assert not (warehouse.anfra_config / "served.json").exists()
+    assert written(warehouse) == before
+    return caught.value.field
+
+
+def export_manifest() -> dict[str, Any]:
+    """PUBLISH_MANIFEST with fct_orders eligible for a sync: an enforced contract
+    and unique, not null tests on its key."""
+    manifest = copy.deepcopy(PUBLISH_MANIFEST)
+    model = "model.acme.fct_orders"
+    manifest["nodes"][model]["config"]["contract"] = {"enforced": True}
+    for kind in ("unique", "not_null"):
+        manifest["nodes"][f"test.acme.{kind}"] = {
+            "resource_type": "test",
+            "test_metadata": {"name": kind, "kwargs": {"column_name": "order_id"}},
+            "depends_on": {"nodes": [model]},
+        }
+    return manifest
+
+
+def published(warehouse: DuckdbWarehouse, exports: tuple[str, ...] = ()) -> str:
+    run = str(uuid.uuid4())
+    manifest = export_manifest() if exports else PUBLISH_MANIFEST
+    warehouse.publish(run, manifest=manifest, export_models=exports)
+    assert warehouse.current_run() == run
+    if exports:
+        record = json.loads((warehouse.marts / run / ".publication.json").read_text())
+        assert record["exports"] == ["fct_orders"]
+    return run
+
+
+@pytest.fixture
+def lake(duckdb_warehouse: DuckdbWarehouse) -> DuckdbWarehouse:
+    """A lake as `lake_maintain` leaves it: fct_orders in one compacted file."""
+    built_lake(duckdb_warehouse, orders(7))
+    return duckdb_warehouse
+
+
+PATHS = {
+    "schema_absolute": (
+        "update ducklake_schema set path = '/etc/', path_is_relative = false "
+        "where schema_name = 'marts'",
+        "schemas.marts",
+    ),
+    "schema_not_relative": (
+        "update ducklake_schema set path_is_relative = false "
+        "where schema_name = 'marts'",
+        "schemas.marts",
+    ),
+    "schema_dotdot": (
+        "update ducklake_schema set path = '../' where schema_name = 'marts'",
+        "schemas.marts",
+    ),
+    "table_absolute": (
+        "update ducklake_table set path = '/etc/', path_is_relative = false",
+        "marts.fct_orders",
+    ),
+    "table_dotdot": ("update ducklake_table set path = '../../'", "marts.fct_orders"),
+    "file_absolute": (
+        "update ducklake_data_file set path = '/etc/' || path, "
+        "path_is_relative = false",
+        "marts.fct_orders",
+    ),
+    "file_dotdot": (
+        "update ducklake_data_file set path = '../' || path",
+        "marts.fct_orders",
+    ),
+    "file_name": (
+        "update ducklake_data_file set path = 'served.parquet'",
+        "marts.fct_orders",
+    ),
+    "file_nul": (
+        "update ducklake_data_file set path = path || chr(0)",
+        "marts.fct_orders",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(PATHS))
+def test_publish_refuses_an_absolute_or_dotted_lake_path(
+    lake: DuckdbWarehouse, case: str
+) -> None:
+    statement, field = PATHS[case]
+    catalog(lake, statement)
+    assert refused(lake).startswith(field)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update ducklake_data_file set mapping_id = 1",
+        "update ducklake_data_file set encryption_key = 'a2V5'",
+    ],
+    ids=["mapping_id", "encryption_key"],
+)
+def test_publish_refuses_a_file_by_name_or_an_encrypted_file(
+    lake: DuckdbWarehouse, statement: str
+) -> None:
+    catalog(lake, statement)
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update ducklake_metadata set value = '0.9' where key = 'version'",
+        "update ducklake_metadata set value = '/tmp/elsewhere/' "
+        "where key = 'data_path'",
+    ],
+    ids=["version", "data_path"],
+)
+def test_publish_refuses_another_version_or_data_path(
+    lake: DuckdbWarehouse, statement: str
+) -> None:
+    catalog(lake, statement)
+    refused(lake)
+
+
+def delete_file(begin: int, end: int | None, delete_format: str) -> str:
+    return (
+        "insert into ducklake_delete_file values (99, 2, "
+        f"{begin}, {'null' if end is None else end}, 0, '{DELETE_FILE}', true, "
+        f"'{delete_format}', 1, 10, 5, null, null)"
+    )
+
+
+@pytest.mark.parametrize("delete_format", ["parquet", "puffin"])
+def test_publish_refuses_a_live_delete_file_or_deletion_vector(
+    lake: DuckdbWarehouse, delete_format: str
+) -> None:
+    catalog(lake, delete_file(latest(lake), None, delete_format))
+    assert refused(lake) == "marts.fct_orders.delete_files"
+
+
+def test_publish_accepts_a_stale_delete_file(lake: DuckdbWarehouse) -> None:
+    now = latest(lake)
+    catalog(lake, delete_file(now - 1, now, "parquet"))
+    run = published(lake)
+    assert served_rows(lake, "select net_sales from marts.fct_orders") == [(7,)]
+    assert generation_files(lake, run, "fct_orders")
+
+
+def inlined_rows(lake: DuckdbWarehouse, begin: int, end: int | None) -> None:
+    catalog(
+        lake,
+        "create table ducklake_inlined_data_2_2 (row_id bigint, "
+        "begin_snapshot bigint, end_snapshot bigint, order_id varchar, "
+        "net_sales decimal(18, 4))",
+    )
+    catalog(
+        lake,
+        "insert into ducklake_inlined_data_2_2 values "
+        f"(5, {begin}, {'null' if end is None else end}, 'o9', 99)",
+    )
+    catalog(
+        lake,
+        "insert into ducklake_inlined_data_tables values "
+        "(2, 'ducklake_inlined_data_2_2', 2)",
+    )
+
+
+def test_publish_refuses_a_live_inlined_row(lake: DuckdbWarehouse) -> None:
+    inlined_rows(lake, latest(lake), None)
+    assert refused(lake) == "marts.fct_orders.inlined"
+
+
+def test_publish_accepts_a_stale_inlined_row(lake: DuckdbWarehouse) -> None:
+    now = latest(lake)
+    inlined_rows(lake, now - 1, now)
+    published(lake)
+    assert served_rows(lake, "select net_sales from marts.fct_orders") == [(7,)]
+
+
+def test_publish_refuses_a_live_inlined_delete(lake: DuckdbWarehouse) -> None:
+    catalog(
+        lake,
+        "create table ducklake_inlined_delete_2 (file_id bigint, row_id bigint, "
+        "begin_snapshot bigint)",
+    )
+    catalog(
+        lake,
+        "insert into ducklake_inlined_delete_2 "
+        f"select data_file_id, 0, {latest(lake)} from ducklake_data_file",
+    )
+    assert refused(lake) == "marts.fct_orders.inlined_deletes"
+
+
+def column(column_id: int, order: int, name: str, kind: str, parent: int) -> str:
+    return (
+        f"insert into ducklake_column values ({column_id}, 2, null, 2, {order}, "
+        f"'{name}', '{kind}', null, 'NULL', true, {parent}, 'literal', 'duckdb')"
+    )
+
+
+NESTED = {
+    "struct": ("struct", [column(3, 1, "a", "int32", 2)]),
+    "map": (
+        "map",
+        [column(3, 1, "key", "int32", 2), column(4, 2, "value", "int32", 2)],
+    ),
+    "list_of_lists": (
+        "list",
+        [column(3, 1, "element", "list", 2), column(4, 1, "element", "int32", 3)],
+    ),
+    "child_of_a_scalar": ("decimal(18,4)", [column(3, 1, "a", "int32", 2)]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(NESTED))
+def test_publish_refuses_a_nested_type(lake: DuckdbWarehouse, case: str) -> None:
+    kind, children = NESTED[case]
+    catalog(
+        lake,
+        "update ducklake_column set column_type = $kind "
+        "where column_name = 'net_sales'",
+        kind=kind,
+    )
+    for child in children:
+        catalog(lake, child)
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+@pytest.mark.parametrize(
+    "column_type",
+    [
+        "varchar) as x from read_text('/etc/passwd') --",
+        "decimal(18,4)); select 1; --",
+        "int32 default (select 1)",
+        "VARCHAR",
+        "decimal(18,4) ",
+        "geometry",
+        "unknown",
+    ],
+)
+def test_publish_refuses_a_type_outside_the_supervisor_table_before_rendering(
+    lake: DuckdbWarehouse, column_type: str
+) -> None:
+    catalog(
+        lake,
+        "update ducklake_column set column_type = $kind where column_name = 'order_id'",
+        kind=column_type,
+    )
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+@pytest.mark.parametrize(
+    "default",
+    [
+        "1); select 1; --",
+        "(select max(net_sales) from marts.fct_orders)",
+        "read_text('/etc/passwd')",
+    ],
+)
+def test_publish_refuses_a_default_its_type_cannot_cast(
+    lake: DuckdbWarehouse, default: str
+) -> None:
+    catalog(
+        lake,
+        "update ducklake_column set initial_default = $value "
+        "where column_name = 'net_sales'",
+        value=default,
+    )
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+def test_a_text_default_carrying_sql_is_served_as_its_literal(
+    lake: DuckdbWarehouse,
+) -> None:
+    """A column added after the file was written reads its default. The default is
+    bound as a value, so SQL in it stays text and never runs."""
+    text = "x' || (select count(*) from duckdb_tables()) || read_text('/etc/passwd"
+    with attach(lake) as connection:
+        connection.execute("alter table lake.marts.fct_orders add column note varchar")
+    catalog(
+        lake,
+        "update ducklake_column set initial_default = $value "
+        "where column_name = 'note'",
+        value=text,
+    )
+    published(lake)
+    assert served_rows(lake, "select note from marts.fct_orders") == [(text,)]
+
+
+def test_publish_refuses_a_mart_that_is_a_ducklake_view(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    prepare(duckdb_warehouse)
+    with attach(duckdb_warehouse) as connection:
+        connection.execute(
+            "create view lake.marts.fct_orders as " + ORDERS.format(net_sales=7)
+        )
+    assert refused(duckdb_warehouse).startswith("marts.fct_orders")
+
+
+@pytest.mark.parametrize("planted", ["lake_folder", "data_folder", "mart_folder"])
+def test_publish_refuses_a_symlink_in_the_lake_folders(
+    lake: DuckdbWarehouse, planted: str, tmp_path: Path
+) -> None:
+    if planted == "lake_folder":
+        link = Path(lake.lake.catalog).parent
+    elif planted == "data_folder":
+        link = Path(str(lake.lake.data_path).rstrip("/"))
+    else:
+        (file,) = lake_files(lake)
+        link = file.parent
+    os.rename(link, tmp_path / "elsewhere")
+    os.symlink(tmp_path / "elsewhere", link)
+    assert refused(lake)
+
+
+@pytest.mark.parametrize("planted", ["wal", "fifo_wal", "fifo", "second_link"])
+def test_publish_refuses_a_wal_fifo_or_linked_catalog(
+    lake: DuckdbWarehouse, planted: str, tmp_path: Path
+) -> None:
+    catalog_path = Path(lake.lake.catalog)
+    wal = catalog_path.with_name(catalog_path.name + ".wal")
+    if planted == "wal":
+        wal.write_bytes(b"planted write-ahead log")
+    elif planted == "fifo_wal":
+        os.mkfifo(wal)
+    elif planted == "fifo":
+        catalog_path.unlink()
+        os.mkfifo(catalog_path)
+    else:
+        os.link(catalog_path, tmp_path / "second")
+    assert refused(lake).startswith("catalog")
+
+
+def test_a_table_outside_the_manifest_gets_no_view_and_no_sealed_file(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    built_lake(
+        duckdb_warehouse,
+        {**orders(7), "operator_private": "select 'secret' as payload"},
+    )
+    run = published(duckdb_warehouse)
+    generation = duckdb_warehouse.marts / run
+    assert sorted(path.name for path in generation.iterdir()) == [
+        ".lake.ducklake",
+        ".marts.json",
+        ".publication.json",
+        "fct_orders",
+    ]
+    assert "operator_private" not in (generation / ".publication.json").read_text()
+    payloads = [path.read_bytes() for path in generation.rglob("*.parquet")]
+    assert payloads and not any(b"secret" in payload for payload in payloads)
+    with pytest.raises(duckdb.CatalogException):
+        served_rows(duckdb_warehouse, "select * from marts.operator_private")
+
+
+def test_a_step_rewriting_the_lake_after_publish_changes_no_served_byte(
+    lake: DuckdbWarehouse,
+) -> None:
+    run = published(lake)
+    served = {path: path.read_bytes() for path in lake.marts.rglob("*.parquet")}
+    (lake_file,) = lake_files(lake)
+    lake_file.write_bytes(b"rewritten by a step")
+    catalog(lake, "delete from ducklake_table")
+    after = {path: path.read_bytes() for path in lake.marts.rglob("*.parquet")}
+    assert after == served
+    assert served_rows(lake, "select net_sales from marts.fct_orders") == [(7,)]
+    # D3: the next build restores the served catalog, so the edit is gone too.
+    prepare(lake)
+    assert lake_rows(lake, "select count(*) from lake.marts.fct_orders") == [(1,)]
+    assert lake.current_run() == run
+
+
+def test_an_unchanged_file_is_linked_and_an_export_copy_never_is(
+    lake: DuckdbWarehouse,
+) -> None:
+    first, second = published(lake), published(lake)
+    (one,) = generation_files(lake, first, "fct_orders")
+    (two,) = generation_files(lake, second, "fct_orders")
+    # Same lake path and size and no digest: one sealed inode shared by both.
+    assert one.stat().st_ino == two.stat().st_ino and two.stat().st_nlink == 2
+    synced = published(lake, SYNCED)
+    (three,) = generation_files(lake, synced, "fct_orders")
+    assert three.stat().st_nlink == 1 and three.stat().st_ino != one.stat().st_ino
+    record = json.loads((lake.marts / synced / ".publication.json").read_text())
+    assert record["files"]["fct_orders"][0]["sha256"]
+    # The export copy is never a link source for a later generation.
+    later = published(lake)
+    (four,) = generation_files(lake, later, "fct_orders")
+    assert four.stat().st_ino != three.stat().st_ino
+    assert three.stat().st_nlink == 1
+    assert served_rows(lake, "select net_sales from marts.fct_orders") == [(7,)]
+
+
+def test_rollback_refuses_a_linked_file_with_more_links_than_generations(
+    lake: DuckdbWarehouse,
+) -> None:
+    first, second, third = published(lake), published(lake), published(lake)
+    (shared,) = generation_files(lake, first, "fct_orders")
+    assert shared.stat().st_nlink == 3
+    assert stat.S_IMODE(shared.stat().st_mode) == 0o640
+    # One link more than the generation folders that name the lake path.
+    os.link(shared, lake.marts / "planted.parquet")
+    history = (lake.anfra_config / "served.json").read_bytes()
+    with pytest.raises(WarehouseError, match="export_unsealed_generation"):
+        lake.rollback()
+    assert lake.current_run() == third
+    assert (lake.anfra_config / "served.json").read_bytes() == history
+    os.unlink(lake.marts / "planted.parquet")
+    assert lake.rollback() == second
+
+
+def test_rollback_refuses_an_export_copy_with_a_second_link(
+    lake: DuckdbWarehouse,
+) -> None:
+    first = published(lake, SYNCED)
+    second = published(lake)
+    (copy,) = generation_files(lake, first, "fct_orders")
+    os.link(copy, lake.marts / "planted.parquet")
+    with pytest.raises(WarehouseError, match="export_unsealed_generation"):
+        lake.rollback()
+    assert lake.current_run() == second

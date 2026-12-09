@@ -475,9 +475,13 @@ def test_only_jobs_mounts_the_lakes_storage(
     wrote in the lake is reachable from anfra's, the api's or serve_init's mounts
     (docs/specs/2026-12-09-ducklake-marts.md, D14)."""
     environment = services["jobs"]["environment"]
+    # The defaults of D14: the lake under the build volume, a 1 GiB catalog bound
+    # and a 2 GiB disk floor, each an operator setting.
+    assert environment["LAKE_URI"] == "file:///data/build/lake"
+    assert environment["LAKE_CATALOG_MAX_BYTES"] == "1073741824"
+    assert environment["BUILD_DISK_FLOOR_BYTES"] == "2147483648"
     lake = PurePosixPath(environment["LAKE_URI"].removeprefix("file://"))
     assert lake.is_absolute()
-    assert environment["LAKE_CATALOG_MAX_BYTES"] == "1073741824"
 
     holding = {
         PurePosixPath(m["target"]): m

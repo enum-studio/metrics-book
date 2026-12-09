@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import duckdb
 import psycopg
 import pytest
 import yaml
@@ -311,6 +312,26 @@ def capture_snapshot(
     return Snapshot(root, run_id, saved_runs, steps, template, catalog_rows, published)
 
 
+def rebase_lake_catalogs(source: Path, destination: Path) -> None:
+    """Points the copied lake's catalog, and each generation's sealed copy of it,
+    at the copy's own data folder, as a lake built there records it."""
+    old = f"{(source / 'build' / 'lake').resolve()}/"
+    new = f"{(destination / 'build' / 'lake').resolve()}/"
+    catalogs = [
+        destination / "build" / "lake" / "lake.ducklake",
+        *(destination / "marts").glob("*/.lake.ducklake"),
+    ]
+    for catalog in catalogs:
+        if not catalog.is_file():
+            continue
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute(
+                "update ducklake_metadata set value = replace(value, ?, ?) "
+                "where key = 'data_path'",
+                [old, new],
+            )
+
+
 def copy_snapshot(
     snapshot: Snapshot,
     project: Project,
@@ -322,6 +343,7 @@ def copy_snapshot(
         shutil.copytree(
             snapshot.root / directory, destination / directory, dirs_exist_ok=True
         )
+    rebase_lake_catalogs(snapshot.root, destination)
     history = snapshot.root / "anfra_config/served.json"
     if history.exists():
         destination_history = destination / "anfra_config/served.json"
@@ -343,7 +365,10 @@ def copy_snapshot(
             saved = json.loads(marker.read_text())
             assert saved == {
                 **publication(bundle.stem, original["manifest"]),
-                "files": saved["files"],
+                **{
+                    key: saved[key]
+                    for key in ("snapshot", "exports", "files", "schema")
+                },
             }
             manifest = json.loads(bundle.read_text())["manifest"]
             marker.write_text(

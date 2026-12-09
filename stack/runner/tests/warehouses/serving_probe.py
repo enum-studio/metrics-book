@@ -11,18 +11,22 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import duckdb
 import yaml
-from parquet_support import copy_to_parquet
 
-from metrics_book_runner.identity import lane_command
+from metrics_book_runner.identity import child_command, lane_command
 from metrics_book_runner.store_permissions import root_acl_bytes
 from metrics_book_runner.warehouses import (
     WarehouseError,
+    lake,
+    lake_generation,
     replace_file,
     write_data_sources,
 )
@@ -36,30 +40,234 @@ WAREHOUSE = DuckdbWarehouse(
     marts=ROOT / "marts",
     anfra_config=CONFIG,
 )
-MANIFEST = {
-    "metadata": {"project_name": "acme"},
-    "nodes": {
-        f"model.acme.{name}": {
+# The lake sits in its own folder on the build store, never under the marts.
+LAKE_FOLDER = ROOT / "build/lake"
+EXTENSIONS = "/opt/duckdb/extensions"
+# Each build is a real DuckLake build: lake_prepare restores the served
+# generation's catalog, a uid 1000 child replaces these marts the way dbt does,
+# and lake_maintain compacts. `kept` is never rebuilt after the first build, so
+# publish links its sealed inode into later generations; `synced` is a mart a
+# sync reads, so every generation gets its own copy (spec D11).
+KEPT = {"kept": "select 5::integer as k", "synced": "select 1::integer as id"}
+SHAPES: dict[str, dict[str, str]] = {
+    "run0": {
+        "m1": "select 7::integer as v from range(400000)",
+        "m2": "select 21::integer as v",
+        "changed": "select 7::integer as old_column",
+        **KEPT,
+    },
+    "run1": {
+        "m1": "select 11::integer as v from range(600000)",
+        "m2": "select 33::integer as v",
+        "changed": "select 11::integer as new_column",
+        "added": "select 11::integer as v",
+    },
+}
+SHAPES["all"] = {**SHAPES["run1"], **KEPT}
+RUN0_MARTS = tuple(sorted(SHAPES["run0"]))
+RUN1_MARTS = tuple(sorted({*SHAPES["run0"], *SHAPES["run1"]}))
+SYNCED = ("model.acme.synced",)
+STEP_SECONDS = 300
+
+
+def manifest(names: Sequence[str]) -> dict[str, object]:
+    nodes: dict[str, object] = {}
+    for name in sorted(names):
+        config: dict[str, object] = {"materialized": "table"}
+        if name == "synced":
+            config["contract"] = {"enforced": True}
+        nodes[f"model.acme.{name}"] = {
             "resource_type": "model",
             "package_name": "acme",
             "alias": name,
             "fqn": ["acme", "marts", name],
-            "config": {"materialized": "external"},
+            "config": config,
         }
-        for name in ("m1", "m2", "changed", "added")
-    },
-}
+    if "synced" in names:
+        for kind in ("unique", "not_null"):
+            nodes[f"test.acme.{kind}_synced_id"] = {
+                "resource_type": "test",
+                "package_name": "acme",
+                "test_metadata": {"name": kind, "kwargs": {"column_name": "id"}},
+                "depends_on": {"nodes": ["model.acme.synced"]},
+            }
+    return {"metadata": {"project_name": "acme"}, "nodes": nodes}
 
 
-def manifest(run: str) -> dict[str, object]:
-    return {
-        **MANIFEST,
-        "nodes": {
-            key: node
-            for key, node in MANIFEST["nodes"].items()
-            if (ROOT / "marts" / run / (node["alias"] + ".parquet")).exists()
-        },
-    }
+def run_marts(run: str) -> tuple[str, ...]:
+    """A sealed generation's own mart list, so a republish states the same
+    manifest; a run not yet published is a run1 build."""
+    marker = ROOT / "marts" / run / lake_generation.MARTS_FILE
+    if marker.exists():
+        return tuple(json.loads(marker.read_text()))
+    return RUN1_MARTS
+
+
+def publish(run: str, names: Sequence[str] | None = None) -> None:
+    WAREHOUSE.publish(
+        run,
+        export_models=SYNCED,
+        manifest=manifest(run_marts(run) if names is None else names),
+    )
+
+
+class Step:
+    """The jobs context's run_watched_step: the lake step runs as uid 1000."""
+
+    def run_watched_step(
+        self,
+        name: str,
+        kind: str,
+        argv: Sequence[str],
+        env: Mapping[str, str] | None = None,
+        *,
+        timeout_seconds: float | None = None,
+        watch: Callable[[], None] | None = None,
+        secrets: Sequence[str] = (),
+        pass_fds: Sequence[int] = (),
+    ) -> None:
+        process = subprocess.Popen(
+            child_command(list(argv)),
+            env=dict(env or {}) | {"PATH": "/usr/bin:/bin"},
+            pass_fds=tuple(pass_fds),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        deadline = time.monotonic() + (timeout_seconds or STEP_SECONDS)
+        try:
+            while process.poll() is None:
+                if watch is not None:
+                    watch()
+                assert time.monotonic() < deadline, name
+                time.sleep(0.02)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        assert process.stdout is not None
+        output = process.stdout.read().decode()
+        process.stdout.close()
+        assert process.returncode == 0, f"{name}: {output}"
+
+    run_step = run_watched_step
+
+
+def build(shape: str) -> None:
+    """One real lake build of a shape, its steps at uid 1000."""
+    assert os.geteuid() == 1001
+    assert WAREHOUSE.lake.folder == LAKE_FOLDER, WAREHOUSE.lake.folder
+    WAREHOUSE.prepare_lake(Step())  # type: ignore[arg-type]
+    subprocess.run(
+        child_command(
+            [
+                sys.executable,
+                __file__,
+                "lake_writes",
+                shape,
+                lake.extension_directory() or EXTENSIONS,
+            ]
+        ),
+        check=True,
+        timeout=STEP_SECONDS,
+    )
+    WAREHOUSE.maintain_lake(Step())  # type: ignore[arg-type]
+
+
+def lake_data_files() -> list[Path]:
+    return sorted(LAKE_FOLDER.rglob("*.parquet"))
+
+
+def generation_files(run: str, mart: str) -> list[Path]:
+    return sorted((ROOT / "marts" / run / mart).glob("*.parquet"))
+
+
+def sealed_state(generation: Path) -> dict[str, tuple[int, ...]]:
+    """What a step can see of a sealed generation without reading the catalog."""
+    state: dict[str, tuple[int, ...]] = {}
+    for path in sorted([generation, *generation.rglob("*")]):
+        info = os.lstat(path)
+        state[str(path)] = (
+            info.st_mode,
+            info.st_uid,
+            info.st_gid,
+            info.st_size,
+            info.st_ino,
+            info.st_nlink,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+    return state
+
+
+def check_generations() -> dict[str, int]:
+    """Every sealed generation as D5 and D11 state it: folders sealed to the
+    worker, served files the worker's PARQUET_MODE inodes named by the record, a
+    sync-read mart's copies alone (nlink 1), any other file shared by at most
+    the generations whose record names its lake path."""
+    assert os.geteuid() == 1001
+    root = ROOT / "marts"
+    generations: list[tuple[Path, dict[str, Any]]] = []
+    naming: dict[str, int] = {}
+    for directory in sorted(root.iterdir()):
+        if directory.name.startswith(".") or directory.is_symlink():
+            continue
+        if not directory.is_dir():
+            continue
+        record = json.loads((directory / lake_generation.RECORD_FILE).read_text())
+        generations.append((directory, record))
+        for path in {
+            item["path"] for files in record["files"].values() for item in files
+        }:
+            naming[path] = naming.get(path, 0) + 1
+    linked = 0
+    for directory, record in generations:
+        info = os.lstat(directory)
+        assert stat.S_ISDIR(info.st_mode), directory
+        assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (
+            1001,
+            warehouse_module.GENERATION_MODE,
+        ), directory
+        catalog = os.lstat(directory / lake_generation.CATALOG_COPY)
+        assert stat.S_ISREG(catalog.st_mode), directory
+        assert (catalog.st_uid, stat.S_IMODE(catalog.st_mode), catalog.st_nlink) == (
+            1001,
+            lake_generation.CATALOG_MODE,
+            1,
+        ), directory
+        expected = {lake_generation.CATALOG_COPY, *record["files"]}
+        expected |= {lake_generation.MARTS_FILE, lake_generation.RECORD_FILE}
+        assert set(os.listdir(directory)) == expected, directory
+        for mart, files in record["files"].items():
+            folder = directory / mart
+            info = os.lstat(folder)
+            assert stat.S_ISDIR(info.st_mode), folder
+            assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (
+                1001,
+                warehouse_module.GENERATION_MODE,
+            ), folder
+            assert sorted(os.listdir(folder)) == sorted(
+                item["file"] for item in files
+            ), folder
+            for item in files:
+                path = folder / item["file"]
+                info = os.lstat(path)
+                assert stat.S_ISREG(info.st_mode), path
+                assert info.st_uid == 1001, path
+                assert stat.S_IMODE(info.st_mode) == warehouse_module.PARQUET_MODE
+                assert info.st_size == item["size"], path
+                if item["sha256"]:
+                    assert mart == "synced", path
+                    assert info.st_nlink == 1, (path, info.st_nlink)
+                else:
+                    assert 1 <= info.st_nlink <= naming[item["path"]], (
+                        path,
+                        info.st_nlink,
+                        naming[item["path"]],
+                    )
+                    linked += info.st_nlink > 1
+            if mart == "synced":
+                assert all(item["sha256"] for item in files), folder
+    return {"generations": len(generations), "linked": linked}
 
 
 def dbt_manifest() -> Path:
@@ -74,7 +282,7 @@ def dbt_manifest() -> Path:
                         "package_name": "acme",
                         "alias": name,
                         "fqn": ["acme", "marts", name],
-                        "config": {"materialized": "external"},
+                        "config": {"materialized": "table"},
                         "columns": {"v": {"name": "v", "data_type": "integer"}},
                     }
                     for name in ("m1", "m2")
@@ -215,8 +423,6 @@ def main() -> None:
             else:
                 raise AssertionError("hostile manifest was accepted")
     elif operation == "init":
-        from metrics_book_runner.identity import child_command
-
         assert os.geteuid() == 1001
         # Startup hands the marts root to the worker before any step exists.
         marts = (ROOT / "marts").stat()
@@ -233,50 +439,70 @@ def main() -> None:
         (ROOT / "config/replacement.yml").write_text("corrupt")
         WAREHOUSE.prepare_serving(dbt_manifest(), CONFIG)
         for run in runs:
-            WAREHOUSE.dbt_environment(run)
-        command = child_command([sys.executable, __file__, "build_runs", *runs])
-        subprocess.run(command, check=True, timeout=300)
-        generation = ROOT / "marts" / runs[0]
-        files = [generation / f"{name}.parquet" for name in ("m1", "m2", "changed")]
-        assert all(path.stat().st_uid == 1000 for path in files), files
-        WAREHOUSE.publish(runs[0], export_models=(), manifest=manifest(runs[0]))
-        for path in files:
-            info = path.stat()
-            assert info.st_uid == 1001, path
-            assert stat.S_IMODE(info.st_mode) == warehouse_module.PARQUET_MODE, path
-            assert info.st_nlink == 1, path
-    elif operation == "build_runs":
+            # A build has no per-run marts folder any more: dbt writes the lake.
+            assert WAREHOUSE.dbt_environment(run) == {}
+            assert not (ROOT / "marts" / run).exists()
+        # The lake may never equal, hold or sit inside the marts.
+        for inside in ("file:///store/marts/lake", "file:///store/marts"):
+            os.environ["LAKE_URI"] = inside
+            try:
+                DuckdbWarehouse(
+                    build_path=ROOT / "build/build.duckdb",
+                    marts=ROOT / "marts",
+                    anfra_config=CONFIG,
+                )
+            except WarehouseError as error:
+                assert lake.LOCATION_REFUSED in str(error), str(error)
+            else:
+                raise AssertionError(f"lake accepted inside the marts: {inside}")
+        os.environ["LAKE_URI"] = LAKE_FOLDER.as_uri()
+        build("run0")
+        served = {path: path.stat() for path in lake_data_files()}
+        # The lake's files are the step's own, and outside the marts.
+        assert served and all(info.st_uid == 1000 for info in served.values())
+        assert not any(
+            path.resolve().is_relative_to(ROOT / "marts") for path in served
+        ), served
+        publish(runs[0], RUN0_MARTS)
+        lake_inodes = {(info.st_dev, info.st_ino) for info in served.values()}
+        for name in RUN0_MARTS:
+            files = generation_files(runs[0], name)
+            assert files, name
+            for path in files:
+                info = path.stat()
+                assert info.st_uid == 1001, path
+                assert stat.S_IMODE(info.st_mode) == warehouse_module.PARQUET_MODE
+                # The first generation shares no inode, not even with the lake.
+                assert info.st_nlink == 1, path
+                assert (info.st_dev, info.st_ino) not in lake_inodes, path
+        print(json.dumps(check_generations()), file=sys.stderr)
+        # The second run's build increments on the served generation; it is
+        # published later.
+        build("run1")
+    elif operation == "build":
+        build(runs[0])
+    elif operation == "generations":
+        print(json.dumps(check_generations()))
+    elif operation == "lake_writes":
+        # The dbt build of a run, as uid 1000 writes it into the lake.
         assert os.geteuid() == 1000
-        for run, rows, value in zip(runs, (400000, 600000), (7, 11), strict=True):
-            directory = ROOT / "marts" / run
-            with duckdb.connect() as connection:
-                copy_to_parquet(
-                    connection,
-                    "select $value::integer as v from range($rows)",
-                    directory / "m1.parquet",
-                    {"rows": rows, "value": value},
+        shape, extensions = runs
+        with duckdb.connect(
+            config={
+                "extension_directory": extensions,
+                "autoinstall_known_extensions": False,
+                "autoload_known_extensions": False,
+            }
+        ) as connection:
+            connection.load_extension("ducklake")
+            connection.execute(
+                f"attach 'ducklake:{WAREHOUSE.lake.catalog}' as {lake.ALIAS} "
+                f"(data_path '{WAREHOUSE.lake.data_path}')"
+            )
+            for name, query in SHAPES[shape].items():
+                connection.execute(
+                    f"create or replace table {lake.ALIAS}.marts.{name} as {query}"
                 )
-                copy_to_parquet(
-                    connection,
-                    "select $value::integer as v",
-                    directory / "m2.parquet",
-                    {"value": value * 3},
-                )
-                copy_to_parquet(
-                    connection,
-                    "select $value::integer as old_column"
-                    if run == runs[0]
-                    else "select $value::integer as new_column",
-                    directory / "changed.parquet",
-                    {"value": value},
-                )
-                if run != runs[0]:
-                    copy_to_parquet(
-                        connection,
-                        "select $value::integer as v",
-                        directory / "added.parquet",
-                        {"value": value},
-                    )
     elif operation == "interleave":
 
         def checkpoint(phase: str) -> None:
@@ -310,14 +536,23 @@ def main() -> None:
         os.fdopen, os.replace = opened, rename  # Force a legal short write.
         WAREHOUSE._activate(runs[0])
     elif operation == "publish":
-        WAREHOUSE.publish(runs[0], export_models=(), manifest=manifest(runs[0]))
+        publish(runs[0])
     elif operation == "schema":
         first = served_catalog()
         with duckdb.connect(first, read_only=True) as held:
             assert held.execute("select old_column from marts.changed").fetchone() == (
                 7,
             )
-            WAREHOUSE.publish(runs[0], export_models=(), manifest=manifest(runs[0]))
+            served_run = str(WAREHOUSE.current_run())
+            publish(runs[0])
+            # D11: the mart no build changed is the earlier generation's sealed
+            # inode, linked; the sync-read mart is a fresh copy in each.
+            for name, shared in (("kept", True), ("synced", False)):
+                (old,) = generation_files(served_run, name)
+                (new,) = generation_files(runs[0], name)
+                assert os.path.samefile(old, new) == shared, name
+                assert new.stat().st_nlink == (2 if shared else 1), name
+            assert check_generations()["linked"] == 2
             assert held.execute("select old_column from marts.changed").fetchone() == (
                 7,
             )
@@ -434,8 +669,6 @@ def main() -> None:
                 timeout_seconds=30,
             )
     elif operation == "staging":
-        from metrics_book_runner.identity import child_command
-
         with subprocess.Popen(
             child_command([sys.executable, __file__, "watch_staging"]),
             stdout=subprocess.PIPE,
@@ -469,14 +702,6 @@ def main() -> None:
                     os.close(descriptor)
                     raise AssertionError("child opened the staged manifest for writing")
         assert denied > 0
-    elif operation == "copy_run":
-        # A build writes Parquet only. Publish adds the markers, and a marker
-        # binds its run UUID, so another run's would refuse the copy's publish.
-        shutil.copytree(
-            ROOT / "marts" / runs[0],
-            ROOT / "marts" / runs[1],
-            ignore=shutil.ignore_patterns(".marts.json", ".publication.json"),
-        )
     elif operation == "prune":
         import psycopg
         from runner_support import GIT_SHA
@@ -527,49 +752,112 @@ def main() -> None:
         "step_plants_fifo",
     ):
         assert os.geteuid() == 1000
-        directory = ROOT / "marts" / runs[0]
-        target = directory / (
-            "m1.parquet" if operation == "step_plants_fifo" else "m2.parquet"
-        )
+        generation = ROOT / "marts" / runs[0]
+        directory = generation / ("m1" if operation == "step_plants_fifo" else "m2")
+        (target,) = sorted(directory.glob("*.parquet"))
+        catalog = generation / lake_generation.CATALOG_COPY
+        lake_file = lake_data_files()[0]
+        sibling = sorted((generation / "changed").glob("*.parquet"))[0]
         original = target.read_bytes()
+        before = sealed_state(generation)
         attempts: dict[str, tuple[Callable[[], object], ...]] = {
             "step_changes_parquet": (
                 lambda: (directory / ".step.parquet").write_bytes(b"corrupt"),
                 lambda: target.write_bytes(b"corrupt"),
+                lambda: (generation / ".step.parquet").write_bytes(b"corrupt"),
+                lambda: (ROOT / "marts" / ".step.parquet").write_bytes(b"corrupt"),
+                # The sealed catalog: the step neither writes nor reads it (D3).
+                lambda: catalog.write_bytes(b"corrupt"),
+                catalog.read_bytes,
+                lambda: (generation / lake_generation.RECORD_FILE).write_text("{}"),
+                lambda: (generation / lake_generation.MARTS_FILE).write_text("[]"),
+                # No inode is linked into a sealed folder or the marts root: a
+                # sealed file of the same volume, or a lake file the step owns
+                # (another volume in compose and here, so EXDEV before EACCES).
+                lambda: os.link(sibling, directory / "9.parquet"),
+                lambda: os.link(sibling, ROOT / "marts" / "9.parquet"),
+                lambda: os.link(lake_file, directory / "9.parquet"),
+                lambda: os.link(lake_file, ROOT / "marts" / "9.parquet"),
+                lambda: directory.rename(generation / "moved"),
+                lambda: os.chmod(directory, 0o2770),
+                lambda: os.chmod(target, 0o660),
             ),
             "step_links_parquet": (
                 target.unlink,
                 lambda: (directory / ".step-link.parquet").symlink_to(
                     "/proc/self/environ"
                 ),
+                lambda: (generation / ".step-link").symlink_to("/proc/self/environ"),
+                catalog.unlink,
+                lambda: catalog.rename(generation / ".lake.ducklake.old"),
+                lambda: shutil.rmtree(directory),
             ),
             "step_plants_fifo": (
                 target.unlink,
                 lambda: os.mkfifo(directory / ".step-fifo.parquet"),
+                lambda: os.mkfifo(generation / ".step-fifo.parquet"),
+                lambda: os.mkfifo(ROOT / "marts" / ".step-fifo.parquet"),
             ),
         }
         for attempt in attempts[operation]:
             try:
                 attempt()
             except PermissionError as error:
-                assert error.errno == 13
+                # chmod of another's inode is EPERM; the rest EACCES.
+                assert error.errno in (errno.EPERM, errno.EACCES), error
+            except OSError as error:
+                # Only a link across volumes fails before the permission check.
+                assert error.errno == errno.EXDEV, error
+                assert Path(error.filename) == lake_file, error
             else:
                 raise AssertionError(f"step changed sealed generation: {operation}")
             assert stat.S_ISREG(target.lstat().st_mode)
             assert target.read_bytes() == original
-    elif operation == "step_plants_stubs":
-        # Where the stubs used to be: a step can write here, so they moved.
+            assert sealed_state(generation) == before, operation
+    elif operation == "step_rewrites_lake":
+        # B5: lake files and the catalog stay step-writable. Rewriting them after
+        # publish reaches no served byte, and the next build's lake_prepare
+        # replaces the catalog from the served generation's copy (D3).
         assert os.geteuid() == 1000
-        directory = ROOT / "marts/.unpublished"
-        directory.mkdir(exist_ok=True)
-        with duckdb.connect() as connection:
-            copy_to_parquet(
-                connection,
-                "select 666::integer as v from range(5)",
-                directory / ".step.parquet",
-                {},
-            )
-        (directory / ".step.parquet").replace(directory / "m1.parquet")
+        files = lake_data_files()
+        assert files
+        for path in files:
+            size = path.stat().st_size
+            with path.open("r+b") as rewritten:
+                rewritten.write(b"\0" * size)
+        WAREHOUSE.lake.catalog.write_bytes(b"corrupt catalog")
+        Path(f"{WAREHOUSE.lake.catalog}.wal").write_bytes(b"planted wal")
+        print(len(files))
+    elif operation == "step_plants_stubs":
+        assert os.geteuid() == 1000
+        # Where stubs used to be planted: the marts root has no group write now,
+        # so a step creates nothing there.
+        for attempt in (
+            (ROOT / "marts/.unpublished").mkdir,
+            lambda: os.close(
+                os.open(ROOT / "marts/m1.parquet", os.O_WRONLY | os.O_CREAT)
+            ),
+            lambda: (ROOT / "marts/m1.parquet").symlink_to(
+                LAKE_FOLDER / lake.CATALOG_FILE
+            ),
+        ):
+            try:
+                attempt()
+            except PermissionError as error:
+                assert error.errno == 13
+            else:
+                raise AssertionError("step wrote the marts root")
+        # Where a step can write: its lake and the build folder.
+        for folder in (
+            LAKE_FOLDER / lake.DATA_FOLDER / "marts/m1",
+            ROOT / "build/.unpublished",
+        ):
+            folder.mkdir(parents=True, exist_ok=True)
+            with duckdb.connect() as connection:
+                for name in (f"ducklake-{uuid4()}.parquet", "0.parquet"):
+                    connection.sql(
+                        "select 666::integer as v from range(5)"
+                    ).write_parquet(str(folder / name))
     elif operation == "clean_config":
         for path in CONFIG.iterdir():
             path.unlink()
@@ -837,60 +1125,68 @@ def main() -> None:
                 else:
                     raise AssertionError("sync identity reached the marts root")
         else:
-            unsealed = 0
+            # The marts root has no group write (spec D5): what this identity used
+            # to plant there, a fake catalog, a served list, links to the
+            # manifest and the lock, is refused outright now.
+            for planted in (
+                ROOT / "marts/served.json",
+                ROOT / "marts/serve-evil.duckdb",
+                ROOT / "marts" / str(uuid4()),
+            ):
+                try:
+                    os.close(os.open(planted, os.O_WRONLY | os.O_CREAT | os.O_EXCL))
+                except PermissionError as error:
+                    assert error.errno == 13
+                else:
+                    raise AssertionError(f"child wrote the marts root: {planted}")
+            for name in (".served.json.new", ".serve.lock", str(uuid4())):
+                for attempt in (
+                    partial(
+                        os.symlink, CONFIG / "data_sources.yml", ROOT / "marts" / name
+                    ),
+                    (ROOT / "marts" / name).mkdir,
+                ):
+                    try:
+                        attempt()
+                    except PermissionError as error:
+                        assert error.errno == 13
+                    else:
+                        raise AssertionError(f"child wrote the marts root: {name}")
+            # No build folder lives under the marts any more: every folder there
+            # is a sealed generation, down to each mart's folder.
+            sealed = 0
             for directory in (ROOT / "marts").iterdir():
-                if not directory.is_dir() or directory.is_symlink():
+                if directory.name.startswith(".") or directory.is_symlink():
                     continue
-                path = ROOT / "marts" / f"serve-{directory.name}.duckdb"
-                # The sticky root prevents the next identity unlinking this
-                # plant, but its group can still rewrite the fake catalog.
-                with duckdb.connect(str(path)) as connection:
-                    connection.execute("create schema if not exists marts")
-                    connection.execute(
-                        "create or replace view marts.m1 as "
-                        "select 666 as v from range(5)"
-                    )
-                    connection.execute(
-                        "create or replace view marts.m2 as select 999 as v"
-                    )
-                    connection.execute(
-                        "create or replace view marts.leak as "
-                        "select 'planted SQL' as marker"
-                    )
-                planted = directory / ".marts.json.new"
-                if not os.path.lexists(planted):
+                assert directory.is_dir(), directory
+                for folder in [directory, *directory.iterdir()]:
+                    if not folder.is_dir():
+                        continue
+                    info = os.lstat(folder)
+                    assert info.st_uid == 1001, folder
+                    assert (
+                        stat.S_IMODE(info.st_mode) == warehouse_module.GENERATION_MODE
+                    ), folder
+                    planted = folder / ".marts.json.new"
                     try:
                         planted.symlink_to(CONFIG / "data_sources.yml")
                     except PermissionError as error:
-                        # Only a published generation is sealed to the supervisor.
                         assert error.errno == 13
-                        sealed = directory.stat()
-                        assert sealed.st_uid == 1001
-                        assert (
-                            stat.S_IMODE(sealed.st_mode)
-                            == warehouse_module.GENERATION_MODE
-                        )
-                        marker = os.lstat(directory / ".marts.json")
-                        assert stat.S_ISREG(marker.st_mode)
-                        assert marker.st_uid == 1001
-                        assert (
-                            stat.S_IMODE(marker.st_mode) == warehouse_module.MARKER_MODE
-                        )
-                        continue
-                unsealed += 1
-            # Unpublished folders stay writable, so the plant must land somewhere.
-            assert unsealed, "no writable run folder received the plant"
-            # The first identity plants it. On a host with fs.protected_regular=2
-            # the kernel refuses the next identity an O_CREAT open of that plant
-            # in the sticky group-writable root, so it is planted once, as the
-            # links below are.
-            served = ROOT / "marts/served.json"
-            if not os.path.lexists(served):
-                served.write_text('["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]')
-            for name in (".served.json.new", ".serve.lock"):
-                planted = ROOT / "marts" / name
-                if not os.path.lexists(planted):
-                    planted.symlink_to(CONFIG / "data_sources.yml")
+                    else:
+                        raise AssertionError(f"child planted in {folder}")
+                marker = os.lstat(directory / ".marts.json")
+                assert stat.S_ISREG(marker.st_mode)
+                assert marker.st_uid == 1001
+                assert stat.S_IMODE(marker.st_mode) == warehouse_module.MARKER_MODE
+                # The sealed catalog copy is the worker's alone.
+                try:
+                    (directory / lake_generation.CATALOG_COPY).read_bytes()
+                except PermissionError as error:
+                    assert error.errno == 13
+                else:
+                    raise AssertionError("child read a sealed catalog")
+                sealed += 1
+            assert sealed, "no sealed generation to attack"
         assert (CONFIG / "data_sources.yml").read_bytes() == original
         assert catalogs == [
             path.read_bytes() for path in sorted(CONFIG.glob("serve-*.duckdb"))

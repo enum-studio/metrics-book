@@ -265,8 +265,10 @@ export async function startOpsRecoveryWorker(root: string, gitSha: string) {
         "--pids-limit=128",
         "--memory=384m",
         "--tmpfs=/tmp:size=32m,uid=1001,gid=1000,mode=0700",
-        "--tmpfs=/data/build:size=64m,uid=1001,gid=1000,mode=0700",
-        "--tmpfs=/data/marts:size=16m,uid=1001,gid=1000,mode=0700",
+        // The lake's catalog is about 5 MiB, and each published generation seals
+        // a copy of it beside its Parquet.
+        "--tmpfs=/data/build:size=128m,uid=1001,gid=1000,mode=0700",
+        "--tmpfs=/data/marts:size=64m,uid=1001,gid=1000,mode=0700",
         "--mount",
         `type=bind,source=${root},target=/project,readonly`,
         "--env=DATABASE_URL",

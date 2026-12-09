@@ -46,6 +46,11 @@ from metrics_book_runner.artifacts import (
 )
 from metrics_book_runner.catalog.graph import dbt_model_id
 from metrics_book_runner.context import JobContext, StepFailed
+from metrics_book_runner.disk_floor import (
+    FloorWatch,
+    build_floor_bytes,
+    refuse_if_below,
+)
 from metrics_book_runner.identity import share_directory
 from metrics_book_runner.warehouses import WarehouseError, manifest_mart_nodes
 
@@ -227,8 +232,24 @@ def run(context: JobContext) -> None:
         built: dict[str, object] = {"project_digest": project_digest(context)}
         if chosen:
             built["selection"] = selected
+        # A warehouse that builds in a lake restores it from the served generation
+        # first, and compacts it once dbt has passed.
+        context.warehouse.prepare_lake(context)
         try:
-            context.run_step(BUILD_STEP, "dbt_build", argv, environment)
+            # The floor guards the disks dbt writes, before it starts and while
+            # it runs (D14).
+            disks = context.warehouse.build_disks()
+            floor = build_floor_bytes()
+            for disk in disks:
+                refuse_if_below(disk, floor)
+            context.run_watched_step(
+                BUILD_STEP,
+                "dbt_build",
+                argv,
+                environment,
+                watch=FloorWatch(disks, floor),
+            )
+            context.warehouse.maintain_lake(context)
         except StepFailed:
             record_build(context, built)
             # dbt writes no results when it stops before running a node, as
@@ -252,7 +273,7 @@ def run(context: JobContext) -> None:
         record_models(context, run_dir)
         record_tests(context, run_dir)
         if chosen:
-            carry_unbuilt_marts(context, run_dir)
+            refuse_skipped_synced_marts(context, run_dir)
         save_manifest(
             context, run_dir / "target" / "manifest.json", carried_from=carried_from
         )
@@ -270,8 +291,8 @@ def record_build(context: JobContext, detail: Mapping[str, object]) -> None:
     )
 
 
-def carry_unbuilt_marts(context: JobContext, run_dir: Path) -> None:
-    """Gives this run's generation every mart dbt skipped, as served now."""
+def refuse_skipped_synced_marts(context: JobContext, run_dir: Path) -> None:
+    """A mart dbt skipped stays in the lake as the last publish left it."""
     results = fields(
         read_json(run_dir / "target" / "run_results.json"), {"results": list}
     )
@@ -284,6 +305,7 @@ def carry_unbuilt_marts(context: JobContext, run_dir: Path) -> None:
     )
     manifest = read_json(run_dir / "target" / "manifest.json")
     validate_manifest(manifest)
+    context.warehouse.refuse_unbuilt_marts(manifest)
     # A sync reads its mart's own build results and key tests, so a mart a
     # sync reads is built in every run that publishes it.
     synced = sorted(
@@ -304,7 +326,6 @@ def carry_unbuilt_marts(context: JobContext, run_dir: Path) -> None:
             ],
             f"{PARTIAL_BUILD_SYNCED_MART_SKIPPED}: {', '.join(synced)}",
         )
-    context.warehouse.carry_marts(context.run_id, manifest, built)
 
 
 def dbt_environment(context: JobContext, run_dir: Path) -> dict[str, str]:
