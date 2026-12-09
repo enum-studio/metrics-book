@@ -11,8 +11,8 @@ what runs here. The step has the build volume and nothing else: every byte of
 the served generation reaches it over one socket the supervisor serves, and it
 names a file only by (mart, index), never by a path (D15).
 
-argv: `prepare <folder> <fd> <extension dir or -> <memory> <threads> <kept JSON>`
-or `maintain <folder> <fd> <extension dir or -> <memory> <threads> <floor>`.
+argv: `prepare <folder> <fd> <extension dir> <memory> <threads> <kept JSON>`
+or `maintain <folder> <fd> <extension dir> <memory> <threads> <floor>`.
 
 Channel, step to supervisor, one JSON line each (at most 1 MiB):
   {"op": "catalog"}

@@ -569,7 +569,7 @@ def run_publish_copy(
             # On stdin, not in argv: Linux caps one argument at 128 KiB, which a
             # day-partitioned mart's file list passes at about 750 files. A thread
             # keeps a child that never reads from holding this call past its stall.
-            with stdin, suppress(OSError):
+            with suppress(OSError), stdin:
                 stdin.write(payload)
 
         threading.Thread(target=send, daemon=True).start()
@@ -1539,10 +1539,10 @@ class DuckdbWarehouse(PruningWarehouse):
         self._lake_step("maintain", context)
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None:
-        refuse_marts_outside_the_lake(manifest)
         """A selected build stops, before publish, when a mart of the manifest is
         not in the lake: it was skipped and nothing ever built it. The catalog is
         read the way publish reads it (frozen copy, uid 1000 parser, allowlist)."""
+        refuse_marts_outside_the_lake(manifest)
         names = tuple(
             sorted(
                 ddl.identifier(name) for name in manifest_mart_nodes(manifest).values()

@@ -411,12 +411,12 @@ volume. So:
   defaults to `file:///data/build/lake`, on the build volume. An operator who
   wants the lake on a disk of its own, so a load's scratch never competes with
   marts, mounts that disk at the lake's folder in the jobs container through a
-  compose override and keeps `LAKE_URI`. Changing `LAKE_URI` after a
+  compose override, owned `1000:1000` with mode `2770`, and keeps `LAKE_URI`. Changing `LAKE_URI` after a
   publish is refused: the served catalog records its data path, and publish
   requires it to match. The runner refuses a
   scheme other than `file`, and a path equal to, inside or containing
-  `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`
-  or the backups folder (`lake.location_refused`). The lake's folder holds
+  `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`,
+  `SYNC_STATE_URI` or the backups folder (`lake.location_refused`). The lake's folder holds
   nothing the supervisor writes. A compose test proves only `jobs` mounts the
   lake's volume, so its step-written files never reach anfra's mount.
 - The floor that guards a load today also guards the `dbt build` step,
