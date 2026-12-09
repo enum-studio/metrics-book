@@ -395,7 +395,7 @@ its own machine later without a rewrite:
 | Pressure | First move | Then |
 |---|---|---|
 | Query load | more anfra replicas behind `ANFRA_URL` | another warehouse (next section); metrics do not change |
-| Build volume | a bigger VM, DuckDB `memory_limit` and `threads` | jobs on their own machine; marts on object storage; the build on DuckLake with a Postgres catalog (dlt and dbt-duckdb both support it); or another warehouse |
+| Build volume | a bigger VM, DuckDB `memory_limit` and `threads` | jobs on their own machine; marts on object storage; the build on DuckLake with a Postgres catalog (dlt and dbt-duckdb both support it; why DuckLake and not Iceberg: `docs/decisions/ducklake.md`); or another warehouse |
 | API load | more `api` replicas | nothing else: state is already in Postgres |
 | Catalog and search | an HNSW index on `catalog_node.embedding` | its own Postgres |
 | Postgres | a bigger VM | a managed Postgres through `DATABASE_URL`, with its host in the operator's `DATABASE_ALLOWED_HOSTS` |

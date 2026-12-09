@@ -83,7 +83,7 @@ function readJson(path: string): unknown {
 // Function, view and grant migrations keep the preceding table snapshot. All SQL runs
 // against a fresh database and its final catalog and hashes are checked below.
 const FUNCTION_ONLY_MIGRATIONS = new Set([
-  32, 34, 36, 39, 50, 54, 56, 57, 60, 63, 89, 108, 109, 111, 115, 117,
+  32, 34, 36, 39, 50, 54, 56, 57, 60, 63, 89, 108, 109, 111, 115, 117, 118,
 ]);
 function readSnapshot(index: number) {
   while (FUNCTION_ONLY_MIGRATIONS.has(index)) index--;
@@ -204,7 +204,8 @@ const tags = [
   "0115_kit_preview_args",
   "0116_dbt_test_details",
   "0117_mcp_offline_access",
-  "0118_policy_tag_lineage_relation",
+  "0118_connector_grant_writes",
+  "0119_policy_tag_lineage_relation",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

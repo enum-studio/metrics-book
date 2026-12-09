@@ -1,4 +1,4 @@
--- Reverses 0118: policy_tag_lineage_record no longer keeps a mart column's
+-- Reverses 0119: policy_tag_lineage_record no longer keeps a mart column's
 -- relation, and the column is gone.
 CREATE OR REPLACE FUNCTION public.policy_tag_lineage_record(lineage_run uuid, declares boolean, flags jsonb, columns jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
