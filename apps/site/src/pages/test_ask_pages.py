@@ -1,12 +1,12 @@
 """Hold the Ask pages to the code they describe, after the site build.
 
 /ask/ is an overview with one row for each item page: /ask/mcp/, /ask/cli/,
-/ask/api/, /ask/apps/ and /ask/syncs/. Each item page names its part in the
-eyebrow and leads with the quickstart and its docs page. What each page
-quotes is read from the code here: the connector's tools and refusal text,
-the CLI's options and refusal, the API's route count, the data app's lines
-and the sync caps. While the core ships no sync adapter, the pages say so;
-once it ships one, they must stop.
+/ask/api/, /ask/apps/, /ask/frontend/ and /ask/syncs/. Each item page names
+its part in the eyebrow and leads with the quickstart and its docs page. What
+each page quotes is read from the code here: the connector's tools and refusal
+text, the CLI's options and refusal, the API's route count, the data app's
+lines, the headless contract and the sync caps. While the core ships no sync
+adapter, the pages say so; once it ships one, they must stop.
 """
 
 import re
@@ -18,7 +18,7 @@ import pytest
 SITE = Path(__file__).parents[2]
 ROOT = SITE.parents[1]
 DIST = SITE / "dist"
-ITEMS = ["mcp", "cli", "api", "apps", "syncs"]
+ITEMS = ["mcp", "cli", "api", "apps", "frontend", "syncs"]
 OVERVIEW = (DIST / "ask/index.html").read_text()
 PAGES = {item: (DIST / "ask" / item / "index.html").read_text() for item in ITEMS}
 EYEBROWS = {
@@ -26,6 +26,7 @@ EYEBROWS = {
     "cli": "CLI",
     "api": "API",
     "apps": "Data apps",
+    "frontend": "Own frontend",
     "syncs": "Syncs",
 }
 ADAPTERS = (ROOT / "apps/cli/src/metrics_book/project/sync_adapters.py").read_text()
@@ -140,6 +141,64 @@ def test_the_data_app_quotes_its_report() -> None:
     for name, dataset in queries:
         assert re.search(rf"<code[^>]*>{name}</code>", page), name
         assert dataset in page, dataset
+
+
+def test_the_frontend_page_says_what_the_headless_code_does() -> None:
+    page = PAGES["frontend"]
+    words = text(page)
+    spec = (ROOT / "apps/api/openapi.json").read_text()
+    for route in re.findall(r"<code[^>]*>(?:GET|POST) (/api/v1/[^<]+)</code>", page):
+        assert f'"{route}": {{' in spec, route
+    for route in ("/api/v1/openapi.json", "/api/v1/brand.schema.json", "/api/v1/shell"):
+        assert route in words, route
+    # The sections and the refusal codes are the ones the schema and the CLI own.
+    schema = (ROOT / "apps/cli/src/metrics_book/schemas/shell.schema.json").read_text()
+    sections = [
+        "home",
+        "catalog",
+        "search",
+        "inbox",
+        "goals",
+        "saved",
+        "questions",
+        "reports",
+        "pages",
+        "book",
+        "settings",
+        "admin",
+    ]
+    for section in sections:
+        assert f'"{section}"' in schema, section
+        assert section in words, section
+    codes = (ROOT / "apps/cli/src/metrics_book/output/codes.py").read_text()
+    shown = re.findall(r"<code[^>]*>(shell\.[a-z_]+)</code>", page)
+    assert len(shown) == 5
+    for code in shown:
+        assert f'"{code}"' in codes, code
+    commands = (ROOT / "apps/cli/src/metrics_book/commands/shell.py").read_text()
+    for command in ("ui", "sections", "links"):
+        assert f'"{command}"' in commands or f"{command}_app" in commands, command
+    engine = (ROOT / "apps/api/src/semantic/engine.ts").read_text()
+    assert "ROW_CAP = { default: 1000, max: 50000 }" in engine
+    assert "1,000 by default and 50,000 at most" in words
+
+
+def test_the_frontend_page_claims_only_what_has_shipped() -> None:
+    words = text(PAGES["frontend"]) + text(OVERVIEW)
+    # Per-person sign-in for third-party apps is planned: the page may say it is
+    # coming, never that it works. The npm packages are undecided: not named.
+    assert "each person's own access is coming" in words
+    assert "It is coming." in words
+    for claim in (
+        "npm",
+        "@metrics-book/client",
+        "@metrics-book/tokens",
+        "access/apps.yml",
+    ):
+        assert claim not in words, claim
+    # Examples use the reserved example domain, never a real one.
+    hosts = set(re.findall(r"https://([a-z0-9.-]+)/", text(PAGES["frontend"])))
+    assert hosts <= {"portal.example.com"}, hosts
 
 
 def test_syncs_say_only_what_the_adapters_allow() -> None:

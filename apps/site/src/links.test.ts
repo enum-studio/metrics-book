@@ -46,6 +46,7 @@ describe("links", () => {
       "/ask/cli/",
       "/ask/api/",
       "/ask/apps/",
+      "/ask/frontend/",
       "/ask/syncs/",
       "/govern/",
       "/govern/access/",
