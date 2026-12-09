@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Laptop, Link2, LogOut } from "lucide-react";
 import { api, read } from "../api/client";
+import { forgetKept } from "../api/kept-answers";
 import { clearShared } from "../pages/shared-filters";
 import { CopyValue } from "../shell/page";
 import { ErrorState } from "../shell/states";
@@ -14,6 +15,7 @@ import { Grants } from "./grants";
 export function finishSignOut(client: QueryClient, navigate: () => void) {
   client.clear();
   clearShared();
+  forgetKept();
   navigate();
 }
 

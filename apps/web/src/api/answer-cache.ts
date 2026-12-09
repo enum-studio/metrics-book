@@ -1,0 +1,89 @@
+import {
+  QueryObserver,
+  queryOptions,
+  type Query,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { meQuery } from "./account";
+import { api, read } from "./client";
+
+/**
+ * How long an answer is shown again without asking the api, until the
+ * project's own setting (shell.yml `cache.fresh_seconds`) arrives.
+ */
+export const DEFAULT_FRESH_MS = 300_000;
+
+/** How often an open, visible tab asks whether its answers still hold. */
+export const VERSION_EVERY_MS = 60_000;
+
+let freshMs = DEFAULT_FRESH_MS;
+
+/** The project's fresh window, in milliseconds. */
+export const freshWindow = () => freshMs;
+
+/**
+ * Whether the tab's answers still hold, and how long they stay fresh. The
+ * version changes on a publish, a catalog sync, a deploy or a change to the
+ * reader's own access. Reads no data, so it is asked every minute while the
+ * tab is visible and whenever it comes back into view.
+ */
+export const cacheQuery = queryOptions({
+  queryKey: ["answer-cache"],
+  queryFn: () => read(api.GET("/api/v1/cache", { baseUrl: location.origin })),
+  // The interval and a return to the tab ask again; a second covers one load.
+  staleTime: 1000,
+  refetchInterval: VERSION_EVERY_MS,
+  refetchOnWindowFocus: "always",
+  retry: false,
+});
+
+/** Queries that are about the session, not answers: a new version keeps them. */
+const SESSION = new Set(["me", "answer-cache", "brand", "viewing-as"]);
+
+const isAnswer = (query: Query) => {
+  const head = query.queryKey[0];
+  return !(typeof head === "string" && SESSION.has(head));
+};
+
+/** Applies the project's fresh window to every query that has no window of its own. */
+export function applyFreshWindow(client: QueryClient, seconds: number) {
+  freshMs = seconds * 1000;
+  const defaults = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, staleTime: freshMs },
+  });
+}
+
+/**
+ * Marks every answer stale and asks again for those on screen: the version
+ * changed, so none of them may be shown as fresh.
+ */
+export function invalidateAnswers(client: QueryClient) {
+  return client.invalidateQueries({ predicate: isAnswer });
+}
+
+/**
+ * Watches the version for as long as the page is open: the fresh window
+ * follows the project's setting, and a new version asks every answer again.
+ * `known` is the version the tab's answers were read under, when restored.
+ */
+export function watchVersion(client: QueryClient, known?: string | null) {
+  let version = known ?? null;
+  // The anonymous demo has no credential to ask with: it keeps the default
+  // window, and its answers are asked again after a reload.
+  const observer = new QueryObserver(client, {
+    ...cacheQuery,
+    enabled: () => client.getQueryData(meQuery.queryKey)?.kind !== "anonymous",
+  });
+  const seen = (result: ReturnType<typeof observer.getCurrentResult>) => {
+    if (result.data === undefined) return;
+    applyFreshWindow(client, result.data.fresh_seconds);
+    if (version !== null && result.data.version !== version)
+      void invalidateAnswers(client);
+    version = result.data.version;
+  };
+  const stop = observer.subscribe(seen);
+  seen(observer.getCurrentResult());
+  return stop;
+}

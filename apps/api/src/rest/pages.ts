@@ -78,6 +78,16 @@ const shellAnswer = z.object({
    */
   ui: uiSchema,
 });
+/** How long a browser tab may show an answer again, and what ends it. */
+const cacheAnswer = z.object({
+  /**
+   * Changes when a publish, a catalog sync, a deploy or the reader's own
+   * access changes: every answer the tab kept is then asked again.
+   */
+  version: z.string(),
+  /** shell.yml `cache.fresh_seconds`: 0 asks every time. */
+  fresh_seconds: z.number().int().min(0).max(3600),
+});
 const pageAnswer = z.object({
   reference_date: z.iso.date().optional(),
   /** When the inputs of the page's metrics the viewer may see last loaded; `behind` after 36 hours. */
@@ -163,6 +173,14 @@ export function pageRoutes(
       answer(c, async () =>
         c.json(await pages.getShell(c.get("principal"), c.get("requestId"))),
       ),
+  );
+  routes.get(
+    "/cache",
+    credential,
+    describe("get_cache", cacheAnswer),
+    validate("query", emptyQuery),
+    (c) =>
+      answer(c, async () => c.json(await pages.getCache(c.get("principal")))),
   );
   routes.get(
     "/pages/:path{.+?}",

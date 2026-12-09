@@ -433,8 +433,11 @@ def test_page_audience_refuses_bad_spelling(
         load_project(page_project)
 
 
-def test_load_project_validates_shell(page_project: Path) -> None:
-    (page_project / "shell.yml").write_text("csv: yes\n")
+@pytest.mark.parametrize(
+    "text", ["csv: yes\n", "cache: {fresh_seconds: 3601}\n", "cache: {ttl: 60}\n"]
+)
+def test_load_project_validates_shell(page_project: Path, text: str) -> None:
+    (page_project / "shell.yml").write_text(text)
     with pytest.raises(ProjectError, match=r"shell\.yml"):
         load_project(page_project)
 

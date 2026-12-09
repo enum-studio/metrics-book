@@ -296,8 +296,12 @@ it("lets a view-as read the shell, refuses the home's writes and returns the adm
   // The guard admits the shell read; this app mounts no pages, so the route answers 404.
   const shell = await request("/api/v1/shell", cookie);
   expect(shell.status).toBe(404);
+  // And the answer cache's version, which the viewed tab checks.
+  expect((await request("/api/v1/cache", cookie)).status).toBe(404);
   for (const [method, path] of [
     ["POST", "/api/v1/shell"],
+    ["POST", "/api/v1/cache"],
+    ["GET", "/api/v1/cache/x"],
     ["GET", "/api/v1/shell/x"],
     ["GET", "/api/v1/shellx"],
     ["POST", "/api/v1/me/recents"],

@@ -20,6 +20,8 @@ from metrics_book.semantic_rules.pages import check_pages, read_block_script
 from metrics_book.semantic_rules.rules import metric_links
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
+# How long a browser tab shows an answer again without asking (shell.yml cache).
+FRESH_SECONDS = 300
 
 
 def page_catalog_json(project_root: Path) -> str:
@@ -123,6 +125,7 @@ def page_catalog_json(project_root: Path) -> str:
     }
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
+    shell["cache"] = {"fresh_seconds": FRESH_SECONDS, **shell.get("cache", {})}
     for entry in shell["filters"]:
         if "dimension" in entry:
             entry["kind"] = "dimension"

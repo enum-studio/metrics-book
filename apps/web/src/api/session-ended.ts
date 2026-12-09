@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { meQuery } from "./account";
 import { ApiError } from "./client";
+import { forgetKept } from "./kept-answers";
 
 /** Where a sign-in lands when the current address cannot be a return path. */
 export const HOME = "/catalog";
@@ -52,6 +53,7 @@ export function onSessionEnd(
     if (sent || !(error instanceof ApiError) || error.status !== 401) return;
     if (client.getQueryData(meQuery.queryKey)?.kind !== "person") return;
     sent = true;
+    forgetKept();
     go(signInAddress(window.location.pathname + window.location.search));
   };
 }

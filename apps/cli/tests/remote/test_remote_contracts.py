@@ -157,6 +157,10 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     home_operations = {"record_visit", "set_home_preferences"}
     assert home_operations <= operations
     assert not home_operations & wire._ALLOWED
+    # The web asks whether a tab's kept answers still hold; the CLI keeps none.
+    cache_operations = {"get_cache"}
+    assert cache_operations <= operations
+    assert not cache_operations & wire._ALLOWED
     pipeline_operations = {
         "list_catalog_sources",
         "list_catalog_syncs",
@@ -236,6 +240,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - model_operations
         - model_tree_operations
         - home_operations
+        - cache_operations
         - pipeline_operations
         - label_operations
         - personal_operations

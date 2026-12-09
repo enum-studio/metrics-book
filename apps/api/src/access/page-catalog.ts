@@ -63,6 +63,10 @@ const shell = z.strictObject({
   csv: z.boolean(),
   /** What the stack serves; mb build always writes it, a catalog built before the block has none. */
   ui: uiSchema.optional(),
+  /** shell.yml `cache`; a catalog built before it has none, read as 300. */
+  cache: z
+    .strictObject({ fresh_seconds: z.number().int().min(0).max(3600) })
+    .optional(),
 });
 const inputs = z
   .object({
