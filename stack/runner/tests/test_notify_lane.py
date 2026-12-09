@@ -154,3 +154,134 @@ def test_slack_text_escapes_markup_in_every_item_field() -> None:
     assert "https://metrics.example/questions/" in text
     plain, _ = message(items, "https://metrics.example")
     assert "<@U123>" in plain
+
+
+def ui(off: list[str], links: dict[str, str | None], enabled: bool = True) -> dict:
+    return {"enabled": enabled, "sections": {"off": off}, "links": links}
+
+
+def alert(link: str, withheld: bool = True) -> dict[str, object]:
+    return {
+        "rule": "r",
+        "severity": "info",
+        "metric": "shop.sales",
+        "period": "p",
+        "value": "1",
+        "change": "2",
+        "group": {},
+        "withheld": withheld,
+        "link": link,
+    }
+
+
+NEUTRAL = "The details are not included in this message."
+OFF = ui(
+    ["catalog", "questions"],
+    {
+        "metric": "https://bi.example.com/m/{dataset}/{name}?from=mb",
+        "question": "https://ask.example.com/q/{id}",
+    },
+)
+
+
+def test_an_off_section_links_to_the_declared_template() -> None:
+    text, _ = message(
+        [
+            alert("/catalog/metrics/shop/sales"),
+            {"withheld": True, "link": f"/questions/{QUESTION_ID}"},
+        ],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    assert text == (
+        "open Metrics Book to see it\n"
+        "https://bi.example.com/m/shop/sales?from=mb\n\n"
+        "open Metrics Book to see it\n"
+        f"https://ask.example.com/q/{QUESTION_ID}"
+    )
+
+
+def test_no_template_means_no_link_and_a_neutral_line() -> None:
+    for declared in (
+        ui(["catalog"], {"metric": None}),
+        ui(["catalog"], {}),
+        ui([], {}, enabled=False),
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")], "https://m.example", ui=declared
+        )
+        assert text == NEUTRAL
+    text, _ = message(
+        [alert("/inbox", withheld=False)], "https://m.example", ui=ui(["inbox"], {})
+    )
+    assert "https://" not in text
+    assert text.endswith("Group: {}")
+
+
+def test_only_a_declared_template_rendering_is_kept_as_an_absolute_link() -> None:
+    link = "https://bi.example.com/m/shop/sales?from=mb"
+    sent, _ = message([alert(link)], "https://metrics.example", ui=OFF)
+    assert sent.endswith("\n" + link)
+    # The same resource while its section is served goes to our own screen.
+    served, _ = message(
+        [alert(link)], "https://metrics.example", ui={**OFF, "sections": {"off": []}}
+    )
+    assert served.endswith("\nhttps://metrics.example/catalog/metrics/shop/sales")
+    for undeclared in (
+        "https://evil.example/m/shop/sales?from=mb",
+        "https://bi.example.com/m/shop/sales?from=mb&x=1",
+        "https://bi.example.com/m/shop/sa-les?from=mb",
+        "https://bi.example.com/m/shop%2F..%2Fx/sales?from=mb",
+        "https://bi.example.com/m/shop/sales?from=mb\nhttps://evil.example",
+        f"https://ask.example.com/q/{QUESTION_ID.upper()}",
+    ):
+        text, _ = message([alert(undeclared)], "https://metrics.example", ui=OFF)
+        assert text == NEUTRAL, undeclared
+
+
+def test_a_question_event_keeps_only_a_question_template_link() -> None:
+    event = {
+        "kind": "question",
+        "event": "answered",
+        "title": "t",
+        "resource": "r",
+        "routed_to": "the admins",
+        "withheld": False,
+    }
+    text, _ = message(
+        [{**event, "link": "https://bi.example.com/m/shop/sales?from=mb"}],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    assert "https://" not in text
+    text, _ = message(
+        [{**event, "link": f"https://ask.example.com/q/{QUESTION_ID}"}],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    assert text.endswith(f"\nhttps://ask.example.com/q/{QUESTION_ID}")
+
+
+def test_a_template_mb_check_would_refuse_yields_no_link() -> None:
+    for template in (
+        "http://bi.example.com/m/{dataset}/{name}",
+        "https://{dataset}.example.com/{name}",
+        "https://bi.example.com/m/{name}",
+        "https://bi.example.com/m/{dataset}/{name}/{id}",
+        "https://bi.example.com/m/{dataset}/{name!r}",
+        "https://bi.example.com/m/{dataset}/{name:>9}",
+        "https://bi.example.com/m/{{dataset}}/{name}",
+        "https://bi.example.com/m/{dataset}/{name",
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")],
+            "https://metrics.example",
+            ui=ui(["catalog"], {"metric": template}),
+        )
+        assert text == NEUTRAL, template
+
+
+def test_a_malformed_relative_link_still_refuses_the_batch() -> None:
+    for link in ("/catalog/metrics/shop/sa-les", "/admin", "//evil.example/x"):
+        with pytest.raises(ValueError, match="notification_link"):
+            message([alert(link)], "https://metrics.example", ui=OFF)

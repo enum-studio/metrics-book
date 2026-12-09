@@ -116,6 +116,54 @@ def test_local_delivery_uses_email_then_slack_dm_without_withheld_values(
     assert json.loads(requests[2][1])["channel"] == "U12345"
 
 
+def test_providers_receive_only_links_the_project_declared(receiver) -> None:
+    requests, _ = receiver
+    question = "0b6f7c2e-8d1a-4c3b-9e5f-2a7d4c6b8e01"
+    ui = {
+        "enabled": True,
+        "sections": {"off": ["catalog", "inbox", "questions"]},
+        "links": {"metric": "https://bi.example.com/m/{dataset}/{name}"},
+    }
+    items = [
+        {"withheld": True, "link": "/catalog/metrics/shop/sales"},
+        {"withheld": True, "link": "https://bi.example.com/m/shop/margin"},
+        {"withheld": True, "link": "https://attacker.example/m/shop/sales"},
+        {"withheld": True, "link": "https://bi.example.com/m/shop/sales#@attacker"},
+        {"withheld": True, "link": f"/questions/{question}"},
+        {"withheld": True, "link": "/inbox"},
+    ]
+    for channel in ("email", "slack"):
+        assert (
+            asyncio.run(
+                send_notification(
+                    channel,
+                    "person@example.test",
+                    items,
+                    credentials={
+                        "NOTIFY__EMAIL__API_KEY": "synthetic-token",
+                        "NOTIFY__SLACK__TOKEN": "synthetic-token",
+                    },
+                    email_from="alerts@example.test",
+                    public_base_url="https://metrics.example",
+                    key="delivery",
+                    total=len(items),
+                    ui=ui,
+                )
+            )
+            == "ok"
+        )
+    sent = [json.loads(requests[0][1])["text"], json.loads(requests[2][1])["text"]]
+    for text in sent:
+        links = [line for line in text.splitlines() if "://" in line]
+        assert links == [
+            "https://bi.example.com/m/shop/sales",
+            "https://bi.example.com/m/shop/margin",
+        ]
+        assert text.count("The details are not included in this message.") == 4
+    assert all(b"attacker" not in body for _, body in requests)
+    assert all(b"metrics.example" not in body for _, body in requests)
+
+
 def test_missing_slack_user_and_reflected_token_are_closed_reasons(receiver) -> None:
     requests, responses = receiver
     options = {

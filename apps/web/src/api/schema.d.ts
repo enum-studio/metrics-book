@@ -14182,7 +14182,22 @@ export interface operations {
                 /** @constant */
                 kind: "alert";
                 label?: string;
-                link: string;
+                link: string | null;
+                link_target: {
+                  key: {
+                    [key: string]: string;
+                  };
+                  /** @enum {string} */
+                  kind:
+                    | "metric"
+                    | "dataset"
+                    | "term"
+                    | "model"
+                    | "report"
+                    | "page"
+                    | "question"
+                    | "inbox";
+                };
                 metric: string;
                 period: string;
                 read_at: string | null;
@@ -14736,7 +14751,22 @@ export interface operations {
                   /** @constant */
                   kind: "alert";
                   label?: string;
-                  link: string;
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "inbox";
+                  };
                   metric: string;
                   period: string;
                   read_at: string | null;
@@ -14755,7 +14785,22 @@ export interface operations {
                   id: string;
                   /** @constant */
                   kind: "question";
-                  link: string;
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "inbox";
+                  };
                   /** Format: uuid */
                   question_id: string;
                   read_at: string | null;
