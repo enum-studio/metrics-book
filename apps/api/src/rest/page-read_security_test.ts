@@ -647,20 +647,26 @@ describe("each planned query", () => {
     const requestId = randomUUID();
     const tab = await readLines(finance, "markets/DK/gross", requestId);
     const parent = await readLines(finance, "markets/DK");
-    // The tab's queries are its parent's: the same market filter on each.
+    // The tab's queries are its parent's. The market is each query's input
+    // filter, as the browser sends it, not part of its AQL, so the proof is
+    // the SQL each one compiled to: the same market filter on every query.
     expect(tab.plan.queries.map((query) => query.aql)).toEqual(
       parent.plan.queries.map((query) => query.aql),
     );
     expect(tab.plan.queries.length).toBeGreaterThan(0);
-    for (const query of tab.plan.queries) {
-      expect(query.aql).toContain("shipping_country_code");
-      expect(query.aql).toContain("DK");
+    expect(tab.sql).toHaveLength(tab.plan.queries.length);
+    expect([...tab.sql].sort()).toEqual([...parent.sql].sort());
+    for (const each of tab.sql) {
+      expect(each).toContain("shipping_country_code");
+      expect(each).toContain("'DK'");
     }
     const other = await readLines(finance, "markets/SE/gross");
     expect(other.plan.queries.length).toBeGreaterThan(0);
-    for (const query of other.plan.queries) {
-      expect(query.aql).toContain("SE");
-      expect(query.aql).not.toContain("DK");
+    expect(other.sql).toHaveLength(other.plan.queries.length);
+    for (const each of other.sql) {
+      expect(each).toContain("shipping_country_code");
+      expect(each).toContain("'SE'");
+      expect(each).not.toContain("'DK'");
     }
     const decided = await migrator.query(
       "select resource_id from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",

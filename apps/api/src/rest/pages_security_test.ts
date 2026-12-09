@@ -276,6 +276,7 @@ it("lists only the pages a person may view and drops an emptied group", async ()
           kind: "dashboard",
           subpages: [],
           badge: metric,
+          icon: null,
         },
         {
           path: "sales/orders",
