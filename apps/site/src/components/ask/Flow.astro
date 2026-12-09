@@ -1,0 +1,131 @@
+---
+// A plain drawing for an Ask page's hero, read before any file or command: a
+// row of small cards, a short verb, and one larger card with its list. With
+// `order` "cards-first" the cards ask the one card, such as a notebook, a
+// script and a service calling the API; with "hub-first" the one card sends
+// to the cards, such as a sync. `alt` says the whole drawing in one sentence.
+interface Props {
+  label: string;
+  cards: readonly { name: string; where: string }[];
+  verb: string;
+  hub: { name: string; rows: readonly string[] };
+  order?: "cards-first" | "hub-first";
+  alt: string;
+}
+
+const { label, cards, verb, hub, order = "cards-first", alt } = Astro.props;
+---
+
+<div class="flow" role="img" aria-label={alt}>
+  <p class="label">{label}</p>
+  {
+    order === "hub-first" && (
+      <div class="card hub">
+        <b>{hub.name}</b>
+        <ul>{hub.rows.map((row) => <li>{row}</li>)}</ul>
+      </div>
+    )
+  }
+  {
+    order === "hub-first" && (
+      <p class="verb">
+        <span>{verb}</span>
+      </p>
+    )
+  }
+  <ul class:list={["cards", `n${cards.length}`]}>
+    {
+      cards.map((card) => (
+        <li class="card">
+          <b>{card.name}</b>
+          <span>{card.where}</span>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    order === "cards-first" && (
+      <p class="verb">
+        <span>{verb}</span>
+      </p>
+    )
+  }
+  {
+    order === "cards-first" && (
+      <div class="card hub">
+        <b>{hub.name}</b>
+        <ul>{hub.rows.map((row) => <li>{row}</li>)}</ul>
+      </div>
+    )
+  }
+</div>
+
+<style>
+  .flow {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cards.n2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cards li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--space-3) var(--space-4);
+  }
+  b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .cards span {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .verb {
+    display: flex;
+    justify-content: center;
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .verb span {
+    padding: 2px var(--space-3);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .hub {
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+  .hub ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .hub li {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  @media (max-width: 767px) {
+    .cards,
+    .cards.n2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

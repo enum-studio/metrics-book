@@ -1,13 +1,17 @@
 ---
-// /ask/syncs/: syncs, which send a published mart to another tool's API.
-// The core ships no adapter: apps/cli/src/metrics_book/project/sync_adapters.py
-// has ADAPTERS = (), so mb check refuses an enabled sync with
+// /ask/syncs/: syncs, which send rows of a published mart to another tool's
+// API, written for someone who has not met them. Metrics Book ships no
+// adapter: apps/cli/src/metrics_book/project/sync_adapters.py has
+// ADAPTERS = (), so mb check refuses an enabled sync with
 // sync.adapter_unregistered and nothing reaches a destination today. The page
-// says that first. Everything else comes from the code and its docs:
-// - commands, caps, dry runs and warehouses: apps/docs reference/cli/sync.md;
+// says that in its hero. Everything else comes from the code and its docs:
+// - commands, caps, dry runs, who may run one and warehouses: apps/docs
+//   reference/cli/sync.md;
 // - the adapter contract: sync_adapters.py (PUT or PATCH, one key, 32 KiB
-//   requests, 5 seconds, one at a time) and docs/decisions/reverse_etl.md;
-// - the syncs.yml entry: apps/cli/src/metrics_book/assets/demo_sync_examples.yml
+//   requests, 5 seconds, one at a time) and docs/decisions/reverse_etl.md
+//   (the project's data owner approves each recipient);
+// - the syncs.yml entry, its purpose and its manual trigger:
+//   apps/cli/src/metrics_book/assets/demo_sync_examples.yml
 //   (inventory_snapshots), with its adapter left out because none is
 //   registered.
 // test_ask_pages.py holds the page to ADAPTERS: once it is not empty, the
@@ -15,6 +19,7 @@
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Code from "../../components/ask/Code.astro";
+import Flow from "../../components/ask/Flow.astro";
 import KeyRows from "../../components/ask/KeyRows.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
@@ -25,14 +30,22 @@ import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Syncs: published marts to another tool | Metrics Book";
+const title = "Syncs: trusted numbers into your team's tools | Metrics Book";
 const description =
-  "A sync sends rows from a published mart to one tool's API, reviewed in git and capped per run. The core ships no adapter yet, so a sync can preview its counts but not deliver.";
+  "A sync sends rows from the tables your metrics come from into one tool your team works in, reviewed in git and capped per run. Metrics Book ships no destination adapter yet, so a sync can preview what it would send but not deliver.";
 
-const commands = `<span class="p">$</span> mb sync list --json
-<span class="p">$</span> mb sync run inventory_snapshots --dry-run --json
-<span class="p"># counts rows and bytes; sends nothing</span>
-<span class="p">$</span> mb sync status inventory_snapshots --json`;
+const today = [
+  { name: "Today: a dry run", where: "counts what it would send, and sends nothing" },
+  { name: "Coming: the delivery", where: "into the tool your planners use" },
+] as const;
+
+const plain = [
+  ["Why", "share daily available units with inventory planners"],
+  ["What", "units on hand, by product variant, warehouse and day"],
+  ["Where", "one tool's address, over HTTPS"],
+  ["When", "when a person runs it"],
+  ["Who approves", "your project's data owner, in review"],
+] as const;
 
 const entry = `- name: inventory_snapshots
   owner: "@enum-studio"
@@ -49,6 +62,11 @@ const entry = `- name: inventory_snapshots
     adapter: <span class="p">…</span>
     origin: https://inventory.invalid
     secret_names: [DESTINATION__INVENTORY_SNAPSHOTS__TOKEN]`;
+
+const commands = `<span class="p">$</span> mb sync list --json
+<span class="p">$</span> mb sync run inventory_snapshots --dry-run --json
+<span class="p"># counts rows and bytes; sends nothing</span>
+<span class="p">$</span> mb sync status inventory_snapshots --json`;
 
 const preview = [
   ["rows", "the exact rows it would send"],
@@ -69,7 +87,7 @@ const caps = [
 const faq = [
   {
     q: "Can I sync to a tool today?",
-    a: "Not yet. The core ships no adapter, so <code>mb check</code> refuses an enabled sync with <code>sync.adapter_unregistered</code>. Declaring one and previewing its counts work today.",
+    a: "Not yet. Metrics Book ships no destination adapter, the piece that talks to a given tool, so <code>mb check</code> refuses an enabled sync with <code>sync.adapter_unregistered</code>. Declaring one and previewing its counts work today.",
   },
   {
     q: "Who can run a sync?",
@@ -93,36 +111,53 @@ const faq = [
 <Page title={title} description={description} path="/ask/syncs/">
   <ProductHero
     eyebrow="Syncs"
-    title="Reverse ETL from your governed marts"
+    title="Send trusted numbers into the tools your team works in"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the sync reference", href: LINKS.syncs }}
   >
-    A sync sends a mart's rows to one tool's API. The core ships no destination adapter yet, so a sync can only
-    preview.
-    <Code slot="show" terminal name="The sync commands" html={commands}>
-      A dry run reads no destination credential and sends no request.
-    </Code>
+    A sync copies rows from the tables your metrics come from into one tool your team uses. It only previews today: Metrics Book ships no destination adapter yet, the piece that talks to a given tool.
+    <Flow
+      slot="show"
+      label="One sync"
+      order="hub-first"
+      hub={{
+        name: "Your trusted tables in Metrics Book",
+        rows: ["Daily stock by product and warehouse", "Built, tested and published by your project"],
+      }}
+      verb="a sync sends rows"
+      cards={today}
+      alt="A sync takes rows from your trusted tables in Metrics Book, such as daily stock by product and warehouse. Today it runs as a dry run that counts what it would send and sends nothing. Delivery into the tool your planners use is coming."
+    />
   </ProductHero>
 
-  <Lead id="how" title="Every sync is reviewed in git">
-    A sync names its mart, the columns it sends and the key it upserts on, and runs under its own account.
-    <Code slot="show" name="syncs.yml, an entry from the demo's catalog, shortened" html={entry}>
-      The adapter is left out: no adapter is registered yet.
-    </Code>
+  <Lead id="how" title="Put the numbers where your team already works">
+    Planners work in their own tools, not in dashboards. A sync sends them the rows they need from the same tables your metrics use, and it is reviewed like any other change.
+    <KeyRows slot="show" name="One sync, in plain words" rows={plain} code="none" />
   </Lead>
 
   <FeatureRows id="features" title="Know what a sync sends before it runs">
-    <Fragment slot="intro">A dry run, hard caps and a plain list of what ships tell you what a sync will do.</Fragment>
-    <FeatureRow id="dry-run" title="Preview a run before it sends">
-      A dry run reports rows, bytes, field mappings and requests, and reads no destination credential.
-      <KeyRows slot="show" name="What a dry run reports" rows={preview} />
+    <Fragment slot="intro">A short entry in your project, a dry run, hard caps and a plain list of what ships tell you what a sync will do.</Fragment>
+    <FeatureRow id="declare" title="Review every sync like a code change">
+      One entry says what goes out, under which names, why and who owns it. It changes through a pull request your data owner approves.
+      <Code slot="show" name="syncs.yml, an entry from the demo's catalog, shortened" html={entry}>
+        The adapter is left out: no adapter is registered yet.
+      </Code>
     </FeatureRow>
-    <FeatureRow id="caps" title="Cap every run and repeat it safely">
-      Each run sends at most 2,000 rows, 512 KiB and 32 requests, as upserts on one key.
+    <FeatureRow id="dry-run" title="Preview a run before it sends anything">
+      A dry run reports rows, bytes, field names and requests, and reads no destination credential.
+      <div slot="show" class="stack">
+        <KeyRows name="What a dry run reports" rows={preview} />
+        <Code terminal name="The sync commands" html={commands}>
+          A dry run reads no destination credential and sends no request.
+        </Code>
+      </div>
+    </FeatureRow>
+    <FeatureRow id="caps" title="Keep each run small and safe to repeat">
+      Each run sends at most 2,000 rows, 512 KiB and 32 requests, as updates keyed on one column, which the receiving tool must accept more than once.
       <KeyRows slot="show" name="The limits of a run" rows={caps} code="none" />
     </FeatureRow>
-    <FeatureRow id="what-ships" title="See what ships today">
-      The declaration, its checks, dry runs, status and the delivery engine ship; destination adapters do not yet.
+    <FeatureRow id="what-ships" title="See what works today and what is coming">
+      The declaration, its checks, dry runs, status and the delivery engine ship. Destination adapters do not yet.
       <div slot="show" class="card how">
         <ul class="steps">
           <li>syncs.yml, checked by mb check</li>
@@ -139,9 +174,9 @@ const faq = [
   <WorksWith
     items={[
       { name: "dlt", role: "Delivers through a destination" },
-      { name: "DuckDB", role: "Publishes the marts a sync reads" },
-      { name: "Postgres", role: "Publishes the marts a sync reads" },
-      "Cerbos",
+      { name: "DuckDB", role: "Publishes the tables a sync reads" },
+      { name: "Postgres", role: "Publishes the tables a sync reads" },
+      { name: "Cerbos", role: "Decides every sync before it reads" },
     ]}
   />
 
@@ -153,6 +188,11 @@ const faq = [
 </Page>
 
 <style>
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
   .how .steps {
     padding: var(--space-4) var(--space-4) var(--space-5);
   }

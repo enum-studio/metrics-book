@@ -62,7 +62,7 @@ COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 # their parent read-only because Railway does not make the image root read-only.
 # .anfra/config.yml holds the core's anfra settings, AQL compiler v2, as
 # CORE_ANFRA_SETTINGS in metrics_book.anfra_check.check; a project cannot set them.
-# Debian security fixes checked 2026-12-05; the upstream anfra pin stays owned
+# Debian security fixes checked 2026-12-09; the upstream anfra pin stays owned
 # by its upgrade phase. Signed snapshots keep these exact fixes available.
 # The anfra base has no CA certificates: this one step borrows the jobs
 # image's bundle through a mount, so apt fetches over https and nothing stays
@@ -78,7 +78,7 @@ RUN --mount=type=bind,from=jobs,source=/etc/ssl/certs/ca-certificates.crt,target
     -o Acquire::https::CaInfo=/tmp/ca-certificates.crt install -y \
     --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
-    libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 \
+    libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 libzstd1=1.5.7+dfsg-1+deb13u1 \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/*.bin \
   && mkdir /repo/.anfra \
   && printf 'aql:\n  compiler:\n    version: v2\n' > /repo/.anfra/config.yml \

@@ -526,6 +526,7 @@ secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
+semantic.format_invalid
 semantic.importance_required
 semantic.moves_with_form
 semantic.moves_with_repeated

@@ -139,6 +139,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.metric_domain` | current |
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
+| `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
@@ -930,6 +931,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
   added for `access/apps.yml`, a project's declared frontends.
+- 2026-12-09: `semantic.format_invalid` added. `mb check` refuses a metric
+  `format` no renderer reads: an unclosed quote, more than 4 sections, an
+  unknown bracket or status, a condition on the fourth, text section, or a
+  section no value reaches.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.
@@ -1024,6 +1029,7 @@ Metric reading metadata refuses these forms:
 
 | Code | Rule |
 |---|---|
+| semantic.format_invalid | Write a format of at most 4 sections whose brackets are one condition such as [>=2], one status of [status:better], [status:warning] or [status:worse], or a currency such as [$€], and order conditions so every section can be reached. |
 | semantic.importance_required | Add importance:critical, high, medium or low, or mark a building block. The metrics.importance convention can turn off this requirement. |
 | semantic.tag_count | Keep at most one importance, owner and role tag. |
 | semantic.tag_value | Use an allowed importance or role value, or a lowercase owner team name. |
