@@ -13,8 +13,8 @@ People connect from the app: Settings, "My connected apps", "Connect an app" sho
 
 | Client | Connection to configure |
 | --- | --- |
-| Claude | Customize, Connectors, Add, Add custom connector. Paste the URL, Continue, Add, then Connect. On Team and Enterprise an owner adds it in Organization settings, Connectors, and members press Connect. |
-| ChatGPT | Business, Enterprise and Edu, on the web: Plugins, +, Add custom MCP server. Paste the URL as the Server URL, choose OAuth, Create. An admin may need to allow plugin creation first. |
+| Claude | Customize, Connectors, +, Add custom connector. Paste the URL, Continue, keep the detected OAuth sign-in and press Add, then Connect. On Team and Enterprise an owner adds it in Organization settings, Connectors, Add, Custom, Web, and members press Connect. Claude's own steps: [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). |
+| ChatGPT | Business, Enterprise and Edu, on the web: Plugins, +, Add custom MCP server. Paste the URL as the Server URL, choose OAuth, tick the confirmation, Create as a plugin, then install it. An admin may need to allow plugin creation first. OpenAI's own steps: [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). |
 | Claude Code | `claude mcp add --transport http metrics-book <URL>`, then `/mcp`, metrics-book, Authenticate. |
 | Codex | `codex mcp add metrics-book --url <URL>`, then `codex mcp login metrics-book`. |
 | Cursor | Add `{"mcpServers": {"metrics-book": {"url": "<URL>"}}}` under Cursor Settings, MCP, then Connect. |

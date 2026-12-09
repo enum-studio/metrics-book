@@ -29,14 +29,17 @@ const CLIENTS: readonly Client[] = [
   {
     id: "claude",
     label: "Claude",
-    note: "claude.ai and Claude Desktop. On Team and Enterprise, an owner adds it once in Organization settings, Connectors; you then press Connect.",
+    note: "claude.ai, Claude Desktop and Cowork. On Team and Enterprise, an owner adds it once in Organization settings, Connectors, choosing Add, Custom, then Web; everyone else finds it under Customize, Connectors and presses Connect.",
     steps: (origin) => [
       {
-        text: "In Claude, open Customize, then Connectors. Press Add, then Add custom connector.",
+        text: "In Claude, open Customize, then Connectors. Press +, then Add custom connector.",
       },
       {
-        text: "Paste the MCP URL, press Continue, then Add.",
+        text: "Paste the MCP URL and press Continue.",
         copy: copyUrl(origin),
+      },
+      {
+        text: "Keep the name and the detected sign-in method, OAuth, with the OAuth client Claude chose. Press Add.",
       },
       { text: `Press Connect. ${allow}` },
     ],
@@ -50,10 +53,13 @@ const CLIENTS: readonly Client[] = [
         text: "In ChatGPT, open Plugins, press +, then Add custom MCP server.",
       },
       {
-        text: "Name it Metrics Book, paste the MCP URL as the Server URL, choose OAuth, tick the confirmation and press Create.",
+        text: "Name it Metrics Book and paste the MCP URL as the Server URL under Connection.",
         copy: copyUrl(origin),
       },
-      { text: allow },
+      {
+        text: "Choose OAuth for authentication, tick I understand and want to continue, and press Create as a plugin.",
+      },
+      { text: `Install the plugin. ${allow}` },
       { text: "In a chat, type @ and choose Metrics Book." },
     ],
   },

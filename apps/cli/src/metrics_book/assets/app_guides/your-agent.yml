@@ -16,22 +16,24 @@ sections:
 
         ### Claude
 
-        On claude.ai or in Claude Desktop:
+        On claude.ai, in Claude Desktop or in Cowork:
 
-        1. Open Customize, then Connectors. Press Add, then Add custom connector.
-        2. Paste the MCP URL, press Continue, then Add.
-        3. Press Connect. Sign in to Metrics Book, check the app's name and press Allow.
+        1. Open Customize, then Connectors. Press +, then Add custom connector.
+        2. Paste the MCP URL and press Continue.
+        3. Keep the name and the detected sign-in method, OAuth, with the OAuth client Claude chose. Press Add.
+        4. Press Connect. Sign in to Metrics Book, check the app's name and press Allow.
 
-        On a Team or Enterprise plan, an owner adds the connector once in Organization settings, Connectors. Everyone else finds it under Connectors and presses Connect.
+        On a Team or Enterprise plan, an owner adds the connector once: Organization settings, Connectors, Add, Custom, then Web, and the same steps from the URL on. Everyone else finds it under Customize, Connectors and presses Connect.
 
         ### ChatGPT
 
         Custom MCP servers work in ChatGPT Business, Enterprise and Edu, on the web. An admin may need to let you create plugins first.
 
         1. Open Plugins, press +, then Add custom MCP server.
-        2. Name it Metrics Book. Paste the MCP URL as the Server URL and choose OAuth. Tick the confirmation and press Create.
-        3. Sign in to Metrics Book and press Allow.
-        4. In a chat, type @ and choose Metrics Book.
+        2. Name it Metrics Book and paste the MCP URL as the Server URL under Connection.
+        3. Choose OAuth for authentication, tick "I understand and want to continue" and press Create as a plugin.
+        4. Install the plugin. Sign in to Metrics Book, check the app's name and press Allow.
+        5. In a chat, type @ and choose Metrics Book.
 
         ### Claude Code, Codex and Cursor
 
