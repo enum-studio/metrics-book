@@ -14,7 +14,7 @@ from metrics_book.dbt_rules.harness import HarnessError, dev_harness
 # the lake's alias so captured SQL reads `lake.marts.<mart>` as it compiled.
 # Not a DuckLake: a SELECT on an attached lake could call ducklake_* functions
 # that rewrite another mart, and the grader reads these marts.
-MARTS_FILE = "marts.duckdb"
+MARTS_FILE = lake.PLAIN_FILE
 
 
 def execute_capture(

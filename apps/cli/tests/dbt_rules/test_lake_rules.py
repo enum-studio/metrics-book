@@ -137,6 +137,24 @@ def test_sorted_by_counts_only_on_duckdb() -> None:
     assert rule(found, rule_id) != []
 
 
+def test_the_project_s_stack_names_the_warehouse_not_the_harness(
+    tmp_path: Path,
+) -> None:
+    # The rules harness parses every project with a duckdb profile, so a
+    # postgres project's manifest says duckdb; its stack.yml decides.
+    (tmp_path / "stack.yml").write_text("warehouse:\n  type: postgres\n")
+    sorted_only = manifest(code=UNORDERED, config={"sorted_by": "order_created_date"})
+    view = manifest(config={"materialized": "view"})
+    ids = ("models.date_ordered_prefixes", "dbt_rules.mart_materialization")
+    found = [
+        failure.rule_id
+        for document in (sorted_only, view)
+        for failure in manifest_failures(document, tmp_path)
+        if failure.rule_id in ids
+    ]
+    assert found == ["models.date_ordered_prefixes"]
+
+
 def test_each_file_rule_names_the_setting_that_would_pass() -> None:
     (too_many,) = files_rule(201)
     assert "raise marts.max_files" in too_many

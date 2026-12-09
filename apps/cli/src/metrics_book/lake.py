@@ -36,6 +36,9 @@ ALIAS = "lake"
 SCHEMA = "marts"
 # Beside the build file: the catalog and its data path.
 FOLDER = "lake"
+# A plain DuckDB file a reader that must not load the extension (the agent-eval
+# verdict) attaches under ALIAS in place of the lake.
+PLAIN_FILE = "marts.duckdb"
 CATALOG_FILE = "lake.ducklake"
 DATA_FOLDER = "data"
 EXTENSION_DIRECTORY_SETTING = "MB_DUCKDB_EXTENSION_DIR"

@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import yaml
+
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.projects import conventions_root
@@ -73,6 +75,9 @@ def manifest_failures(
 ) -> list[Failure]:
     """What a parsed project breaks, with file paths under root."""
     project = conventions_root(root)
+    # The rules harness always parses with a duckdb profile, so the project's
+    # own stack.yml names the warehouse its models are built on.
+    adapter = _warehouse(project) or manifest["metadata"].get("adapter_type")
     exceptions = exceptions or Exceptions()
     failures: list[Failure] = []
     for node in own_models(manifest):
@@ -107,18 +112,29 @@ def manifest_failures(
                     root,
                     conventions=style,
                     exceptions=model_exceptions,
-                    adapter=manifest["metadata"].get("adapter_type"),
+                    adapter=adapter,
                 ),
                 *_relation_name_failures(node, root),
                 *_alias_failures(node, root),
-                *_partition_failures(node, manifest, root),
-                *_mart_materialization_failures(node, manifest, root),
+                *_partition_failures(node, adapter, root),
+                *_mart_materialization_failures(node, adapter, root),
                 *layout,
             )
         )
     failures.extend(_identifier_length_failures(manifest, root))
     failures.extend(_lake_option_failures(manifest, root))
     return sorted(failures, key=lambda failure: (failure.file, failure.subject))
+
+
+def _warehouse(project: Path) -> str | None:
+    """The warehouse type the project's stack.yml names, if it names one."""
+    try:
+        stack = yaml.safe_load((project / "stack.yml").read_text())
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return None
+    warehouse = stack.get("warehouse") if isinstance(stack, dict) else None
+    kind = warehouse.get("type") if isinstance(warehouse, dict) else None
+    return kind if isinstance(kind, str) else None
 
 
 def catalog_failures(
@@ -428,10 +444,10 @@ def layout_failures(
                 f"was built as {layout.rows} rows in {layout.row_groups} row "
                 "groups whose dates overlap in every date column "
                 f"({closest.column}: {closest.overlapping_row_groups} of "
-                f"{layout.row_groups} row groups start before another ends, so a "
-                "date filter reads them all); set `sorted_by: <date>` in its "
-                "config, or end its final select with `order by <date>`, last, "
-                "so nothing reorders the rows after it "
+                f"{layout.row_groups - 1} row groups start before another ends, "
+                "so a date filter reads every overlapping row group); set "
+                "`sorted_by: <date>` in its config, or end its final select with "
+                "`order by <date>`, last, so nothing reorders the rows after it "
                 "(docs/standards/performance.md, Storage)",
                 DATE_ORDER_RULE,
             )
@@ -503,13 +519,13 @@ def file_layout_failures(
 
 
 def _partition_failures(
-    node: Document, manifest: Document, root: Path
+    node: Document, adapter: str | None, root: Path
 ) -> list[Failure]:
     """Only marts reach the lake, so a partition on any other model does
     nothing: its table stays in the build file."""
     config = node.get("config", {})
     keys = ["partitioned_by"]
-    if manifest["metadata"].get("adapter_type") == "duckdb":
+    if adapter == "duckdb":
         # BigQuery and Snowflake read partition_by on any layer.
         keys.append("partition_by")
     key = next((key for key in keys if config.get(key)), None)
@@ -533,14 +549,14 @@ MART_MATERIALIZATIONS = ("table", "incremental")
 
 
 def _mart_materialization_failures(
-    node: Document, manifest: Document, root: Path
+    node: Document, adapter: str | None, root: Path
 ) -> list[Failure]:
     """On duckdb a mart is a table of the lake, which publish serves as files:
     a view or an ephemeral model there leaves nothing to serve, and `external`
     is gone (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13)."""
     materialized = node.get("config", {}).get("materialized")
     if (
-        manifest["metadata"].get("adapter_type") != "duckdb"
+        adapter != "duckdb"
         or model_layer(node["fqn"]) != "marts"
         or materialized in MART_MATERIALIZATIONS
     ):

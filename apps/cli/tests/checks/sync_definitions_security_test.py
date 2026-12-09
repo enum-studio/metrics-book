@@ -759,6 +759,9 @@ def test_sync_refuses_a_mart_the_warehouse_cannot_publish(
     assert refusal["field"] == "model"
     assert refusal["value"] == "model.test.dim_contacts"
     assert "table" in refusal["suggestion"]
+    why = "whole into every generation" if materialized == "incremental" else "only"
+    assert f"not {materialized!r}" in str(refusal), refusal
+    assert why in str(refusal), refusal
     manifest["nodes"]["model.test.dim_contacts"]["config"]["materialized"] = "table"
     path.write_text(json.dumps(manifest))
     assert findings(project) == []

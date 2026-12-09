@@ -97,7 +97,7 @@ def test_a_built_fact_mart_out_of_date_order_is_refused(tmp_path: Path) -> None:
     assert failure.subject == "fct_orders__unsorted"
     assert failure.rule_id == "models.date_ordered_prefixes"
     assert "10000 rows in 5 row groups" in failure.message
-    assert "order_created_date: 4 of 5" in failure.message
+    assert "order_created_date: 4 of 4" in failure.message
 
 
 def test_two_builds_differ_only_where_rows_or_columns_do(tmp_path: Path) -> None:

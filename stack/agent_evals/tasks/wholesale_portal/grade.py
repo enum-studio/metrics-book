@@ -35,10 +35,10 @@ def portal_ids(ids: Iterable[str]) -> set[str]:
 
 def verdict_marts(built: Path) -> duckdb.DuckDBPyConnection:
     """The verdict's marts: the plain file execute.py builds them in beside the
-    database (its MARTS_FILE), attached under the lake's alias. The catalog's
+    database (lake.PLAIN_FILE), attached under the lake's alias. The catalog's
     marts are a real lake; these load no extension."""
     connection = duckdb.connect(config=dict(lake.CLOSED))
-    path = str(built.parent / "marts.duckdb").replace("'", "''")
+    path = str(built.parent / lake.PLAIN_FILE).replace("'", "''")
     connection.execute(f"attach '{path}' as {lake.ALIAS} (read_only)")
     return connection
 

@@ -270,10 +270,16 @@ def declared_fields(
             # A sync's input is copied whole into every generation, never linked,
             # so its grants stay per inode (docs/specs/2026-12-09-ducklake-marts.md,
             # D11): a large incremental fact would be copied on every publish.
+            built = node["config"]["materialized"]
+            why = (
+                "publish copies a synced mart whole into every generation, so it "
+                "stays small"
+                if built == "incremental"
+                else "publish serves a sync only the tables it builds"
+            )
             raise ProjectError(
                 "syncs.yml: a sync reads a contracted materialized mart built as "
-                f"a table, not {node['config']['materialized']!r}: publish copies "
-                "a synced mart whole into every generation, so it stays small",
+                f"a table, not {built!r}: {why}",
                 field="model",
                 value=sync.model,
                 suggestion=(
@@ -281,13 +287,6 @@ def declared_fields(
                     "built over the fact, holding only the rows and columns the "
                     "sync sends."
                 ),
-            )
-            raise ProjectError(
-                "syncs.yml: select a contracted materialized mart the warehouse "
-                "can publish",
-                field="model",
-                value=sync.model,
-                suggestion=(f"Use a contracted {materialization or 'table'} mart."),
             )
         for key in sync.primary_key:
             tests = {
