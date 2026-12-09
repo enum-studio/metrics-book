@@ -97,6 +97,7 @@ beforeAll(async () => {
     },
   };
   deps = {
+    ui: DEFAULT_UI,
     pool,
     authorizer,
     baseUrl: new URL("http://localhost:3000"),
@@ -1093,6 +1094,7 @@ it("refuses a curated sub page whose parent the curator may not view", async () 
       audit: createAuditLog(auditPool, pool),
     });
     const curation = createTeamCuration({
+      ui: DEFAULT_UI,
       pool,
       authorizer,
       baseUrl: new URL("http://localhost:3000"),

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
@@ -68,6 +69,7 @@ const reader: Principal = {
 function service(options: { showFails?: boolean } = {}) {
   const read = { calls: 0, rows: 0, shows: 0 };
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: { ...fixture.datasets, rowRules: () => [], rowJoins: () => [] },

@@ -9,7 +9,7 @@ import { type Context, Hono } from "hono";
 import { sessionCookieName, type Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
 import { asksForPage, signInRedirect } from "../http/gate.js";
-import { DEFAULT_UI, SECTIONS, type Section, type Ui } from "../services/ui.js";
+import { SECTIONS, type Section, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
   inStaticSessionLookup,
@@ -57,7 +57,7 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
  * The SPA_PATHS a project's ui block serves: all of them, none when `enabled`
  * is false, and otherwise those whose section is not in `sections.off`.
  */
-export function servedPaths(ui: Ui = DEFAULT_UI): readonly string[] {
+export function servedPaths(ui: Ui): readonly string[] {
   if (!ui.enabled) return [];
   return SPA_PATHS.filter((path) => {
     const section = SPA_SECTION_OF[path];
@@ -70,7 +70,7 @@ export function servedPaths(ui: Ui = DEFAULT_UI): readonly string[] {
  * served, else the first served section in SECTIONS order, else null (the
  * project serves no screens).
  */
-export function landingPath(ui: Ui = DEFAULT_UI): string | null {
+export function landingPath(ui: Ui): string | null {
   const served = new Set(servedPaths(ui).map((path) => SPA_SECTION_OF[path]));
   const first = SECTIONS.find((section) => served.has(section));
   if (first === undefined) return null;
@@ -85,7 +85,7 @@ export function landingPath(ui: Ui = DEFAULT_UI): string | null {
  * them. A path of a section that is off is no screen: it answers as an unknown
  * path does.
  */
-export function isScreenPath(path: string, ui: Ui = DEFAULT_UI): boolean {
+export function isScreenPath(path: string, ui: Ui): boolean {
   return servedPaths(ui).some((route) =>
     route.endsWith("/*")
       ? path === route.slice(0, -2) || path.startsWith(route.slice(0, -1))
@@ -240,8 +240,8 @@ export function spaRoutes(
   spa: Spa,
   auth: Auth,
   logger: Logger,
-  modes: readonly [Mode, ...Mode[]] = ["light", "dark"],
-  ui: Ui = DEFAULT_UI,
+  modes: readonly [Mode, ...Mode[]],
+  ui: Ui,
 ): Hono {
   const routes = new Hono();
   // Each route checks the session itself: a middleware here would be mounted

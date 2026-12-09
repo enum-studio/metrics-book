@@ -5,6 +5,7 @@ import {
 import type { createAlertChecks } from "../services/alert-checks.js";
 import { jsonBody } from "./validation.js";
 import { MASKS } from "../services/masking.js";
+import { linkTarget } from "../services/links.js";
 import type { Context } from "hono";
 import { alertCondition, expectedRange } from "../access/page-catalog.js";
 import { Hono } from "hono";
@@ -116,7 +117,8 @@ export function alertRoutes(
               value: z.string().nullable(),
               change: z.number().nullable(),
               withheld: z.boolean(),
-              link: z.string(),
+              link: z.string().nullable(),
+              link_target: linkTarget,
               follow_up: z.string().nullable(),
             }),
           ),

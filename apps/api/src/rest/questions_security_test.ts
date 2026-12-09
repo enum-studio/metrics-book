@@ -46,6 +46,7 @@ const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
 const audit = createAuditLog(auditPool, pool);
 const questionDeps: Parameters<typeof createQuestions>[0] = {
+  ui: DEFAULT_UI,
   pool,
   audit,
   authorizer: createAuthorizer(cerbosUrl()),
@@ -723,7 +724,7 @@ it("links a question's resource to our screen, the project's template or nothing
   const target = { kind: "page", key: { path: page } };
   expect(await resourceWith(DEFAULT_UI)).toMatchObject({
     href: `/pages/${page}`,
-    href_target: target,
+    link_target: target,
   });
   const off = { ...DEFAULT_UI, sections: { off: ["pages" as const] } };
   expect(
@@ -733,11 +734,11 @@ it("links a question's resource to our screen, the project's template or nothing
     }),
   ).toMatchObject({
     href: `https://app.example.com/p/${page}`,
-    href_target: target,
+    link_target: target,
   });
   expect(await resourceWith(off)).toMatchObject({
     href: null,
-    href_target: target,
+    link_target: target,
   });
 });
 
@@ -892,6 +893,7 @@ it("audits each write with its change, and a refused write leaves a deny row and
   expect(rows).toEqual([{ decision: "deny", status: "invalid_body" }]);
   // A failing audit write keeps the change from landing.
   const broken = createQuestions({
+    ui: DEFAULT_UI,
     pool,
     audit: { record: () => Promise.reject(new Error("audit down")) },
     authorizer: createAuthorizer(cerbosUrl()),

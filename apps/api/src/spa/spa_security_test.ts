@@ -441,7 +441,7 @@ describe("isScreenPath", () => {
     for (const path of [...SCREENS, ...others]) {
       const { pathname } = new URL(path, "http://localhost:3000");
       const served = (await (await signedIn(path)).text()) === INDEX;
-      expect(isScreenPath(pathname), path).toBe(served);
+      expect(isScreenPath(pathname, DEFAULT_UI), path).toBe(served);
     }
   });
 });
@@ -529,7 +529,7 @@ describe("the section of each screen path", () => {
   });
 
   it("serves everything by default and drops the paths of an off section only", () => {
-    expect(servedPaths()).toEqual(SPA_PATHS);
+    expect(servedPaths(DEFAULT_UI)).toEqual(SPA_PATHS);
     expect(servedPaths(off("catalog", "admin"))).toHaveLength(
       SPA_PATHS.length - 2,
     );
@@ -615,12 +615,47 @@ describe("a project that serves no screens", () => {
     expect(body).toContain("serves no screens");
     expect(body).not.toContain("<script");
   });
+
+  it("refuses the signed-in page with 403 to a person no longer admitted", async () => {
+    const rule = {
+      email: `gone-${randomUUID()}@spa.example.com`,
+      roles: ["viewer"],
+    };
+    assignments.push(rule);
+    await grantAccess(assignments);
+    const gone = await signInAs(rule.email);
+    const page = () =>
+      quiet.request("/signed-in", { headers: { cookie: gone } });
+    expect((await page()).status).toBe(200);
+    assignments.splice(assignments.indexOf(rule), 1);
+    await grantAccess(assignments);
+    const refused = await page();
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain(rule.email);
+  });
+
+  it("serves no report frame, with reports off or nothing served", async () => {
+    const unknown = await quiet.request("/no-such-screen", {
+      headers: { cookie },
+    });
+    for (const gated of [quiet, appWith(off("reports"))]) {
+      const frame = await gated.request("/report-frame", {
+        headers: { cookie },
+      });
+      expect(frame.status).toBe(unknown.status);
+      expect(await frame.text()).toBe(await unknown.clone().text());
+    }
+    const served = await appWith(off("catalog")).request("/report-frame", {
+      headers: { cookie },
+    });
+    expect(served.status).toBe(200);
+  });
 });
 
 describe("where a sign-in lands", () => {
   it("keeps a return path into a served section, else / while home is served", () => {
     expect(signInLanding("/reports/a/b", off("catalog"))).toBe("/reports/a/b");
-    expect(signInLanding(undefined)).toBe("/");
+    expect(signInLanding(undefined, DEFAULT_UI)).toBe("/");
   });
 
   it("goes to the first served section in SECTIONS order when home is off", () => {

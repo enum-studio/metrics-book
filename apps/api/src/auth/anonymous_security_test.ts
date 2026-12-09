@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import {
   createMetricOwnerReader,
@@ -141,6 +142,7 @@ const registrationAddress = `10.${[0, 0, 0].map(() => String(randomInt(1, 255)))
 const authorizer = createAuthorizer(cerbosUrl());
 const audit = createAuditLog(auditPool, pool);
 const targets = createTargetResolver({
+  ui: DEFAULT_UI,
   pool,
   authorizer: createAuthorizer(cerbosUrl()),
   catalog: { names: () => [], attributes: () => Promise.resolve(null) },
@@ -231,6 +233,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
     catalog: fixture.datasetCatalog,
   };
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     authorizer,
@@ -256,6 +259,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
     pages,
   });
   const reportService = createReportService({
+    ui: DEFAULT_UI,
     ...common,
     reports,
     projectRoot: root,
@@ -388,6 +392,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
         limiter: createRateLimiter(pool),
       }),
       pageExports: createPageExports({
+        ui: DEFAULT_UI,
         ...common,
         pool,
         datasets: common.catalog,
@@ -395,6 +400,7 @@ function start(flag?: string, trustedProxies: string[] = []) {
         metricCatalog: catalog,
         gitSha,
         pageMarkdown: createPageMarkdown({
+          ui: DEFAULT_UI,
           queries,
           catalog,
           records: createRecordService({
@@ -812,12 +818,15 @@ it("checks the inner authentication and screen lists without the app gate", asyn
   ])
     expect((await inner.request(path)).status).toBe(401);
   expect(
-    (await reportFrameRoutes(start().auth).request("/report-frame")).status,
+    (await reportFrameRoutes(start().auth, DEFAULT_UI).request("/report-frame"))
+      .status,
   ).toBe(401);
   const screens = spaRoutes(
     { index: new TextEncoder().encode("demo"), assets: new Map() },
     auth,
     logger,
+    ["light", "dark"],
+    DEFAULT_UI,
   );
   expect((await screens.request("/admin/people")).status).toBe(200);
   expect((await screens.request("/admin/unknown")).status).toBe(401);

@@ -40,6 +40,7 @@
   "src/services/query-answers.test.ts",
   "src/services/record-keys.test.ts",
   "src/services/slots.test.ts",
+  "src/services/ui-core.test.ts",
   "src/services/ui.test.ts",
   "test/unit-project.test.ts"
 ]

@@ -15,7 +15,7 @@ import {
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import type { PageAnswer } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { ServiceError } from "./service-error.js";
@@ -209,7 +209,7 @@ type Deps = {
   alerts: Pick<ReturnType<typeof createAlertService>, "evaluate">;
   now?: () => Date;
   /** What the project serves; the page link follows it. */
-  ui?: Ui;
+  ui: Ui;
 };
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -847,7 +847,7 @@ export function createPageMarkdown(deps: Deps) {
             "\n\n" +
             text;
       } else {
-        const link = linkTo(deps.ui ?? DEFAULT_UI, "page", { path: page.path });
+        const link = linkTo(deps.ui, "page", { path: page.path });
         text =
           link === null
             ? `Custom block: ${kind}.`

@@ -14,7 +14,7 @@ import {
 } from "./catalog-tree.js";
 import { linked, linkTarget, served } from "./links.js";
 import { createRateLimiter } from "./rate-limit.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 import { visibleReportIds } from "./reports.js";
 import {
@@ -119,9 +119,9 @@ export function createTeamCuration(deps: {
     principal: Principal,
   ) => Promise<readonly { path: string; title: string }[]>;
   /** What the project serves; links follow it. */
-  ui?: Ui;
+  ui: Ui;
 }) {
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   const run = createPersonAccess(deps);
   const limiter = createRateLimiter(deps.pool);
   async function visibility(principal: Principal) {

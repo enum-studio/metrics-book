@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -145,12 +146,14 @@ function application(
     recordTypes: [],
   });
   const pageExports = createPageExports({
+    ui: DEFAULT_UI,
     gitSha: "test",
     metricCatalog: runtime.catalog,
     ...common,
     datasets: runtime.datasets,
     pageService,
     pageMarkdown: createPageMarkdown({
+      ui: DEFAULT_UI,
       queries: runtime.queries,
       catalog: runtime.catalog,
       records,

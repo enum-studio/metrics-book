@@ -19,7 +19,7 @@ import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import type { ReadPool } from "./catalog.js";
 import { linked, type LinkTarget } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { metricText } from "./metric-text.js";
 
 export interface ReportLookup {
@@ -99,7 +99,7 @@ export type ReportDeps = {
   audit: AuditLog;
   projectRoot: string;
   /** What the project serves; links follow it. */
-  ui?: Ui;
+  ui: Ui;
 };
 
 export function createReportService({
@@ -109,7 +109,7 @@ export function createReportService({
   authorizer,
   audit,
   projectRoot,
-  ui = DEFAULT_UI,
+  ui,
 }: ReportDeps) {
   const apps = join(realpathSync(projectRoot), "semantic/apps");
   // Only snapshot paths enter this map. A request never constructs a filename.

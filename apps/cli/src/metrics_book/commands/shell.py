@@ -6,7 +6,7 @@ from typing import Annotated, Any, NoReturn
 
 import typer
 import yaml
-from yaml import MappingNode
+from yaml import MappingNode, Node, SequenceNode
 
 from metrics_book.brand.assets import safe_write
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
@@ -19,12 +19,10 @@ from metrics_book.project.ui import LINK_KINDS, SECTIONS, ui_problems
 FILE = "shell.yml"
 CODES = (
     codes.SHELL_SECTION_UNKNOWN,
-    codes.SHELL_SECTION_OFF,
     codes.SHELL_SECTIONS_WITHOUT_UI,
     codes.SHELL_LINK_KIND_UNKNOWN,
     codes.SHELL_LINK_PLACEHOLDER,
     codes.SHELL_LINK_NOT_HTTPS,
-    codes.SHELL_LINK_MISSING,
     codes.USAGE,
     codes.REPOSITORY_NOT_FOUND,
     codes.PROJECT_UNUSABLE,
@@ -112,6 +110,21 @@ def _block(ui: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _end(node: Node) -> int:
+    """The line after a node's last character. A block collection's own end
+    is the next key, past any comment between them, so its last value's end
+    is taken instead."""
+    while (
+        isinstance(node, MappingNode | SequenceNode)
+        and node.value
+        and not node.flow_style
+    ):
+        last = node.value[-1]
+        node = last[1] if isinstance(node, MappingNode) else last
+    mark = node.end_mark
+    return mark.line + 1 if mark.column > 0 else mark.line
+
+
 def _span(text: str) -> tuple[int, int, str, list[str]] | None:
     """Where the top-level ui key is: its first line, the line after its last,
     the comment on its own line, and the comment lines written inside it."""
@@ -123,16 +136,7 @@ def _span(text: str) -> tuple[int, int, str, list[str]] | None:
         if key.value != "ui":
             continue
         start = key.start_mark.line
-        if getattr(value, "flow_style", False):
-            end = value.end_mark.line + 1
-        else:
-            end = start + 1
-            for index in range(start + 1, len(lines)):
-                line = lines[index]
-                if line.strip() and line[0] not in " \t":
-                    break
-                if line.strip():
-                    end = index + 1
+        end = max(start + 1, _end(value))
         head = lines[start].rstrip("\r\n")
         comment = head[head.index("#") :] if "#" in head else ""
         inner = [
@@ -218,6 +222,14 @@ def _apply(command: str, change: Change, dry_run: bool, json_output: bool) -> No
         )
     )
     changed = (FILE,) if new != text else ()
+    if changed and _document(new) != after:
+        raise project_unusable(
+            ProjectError(
+                f"{FILE}: the ui block could not be rewritten without changing "
+                "the rest of the file; edit the ui block by hand"
+            ),
+            field=FILE,
+        )
     if changed and not dry_run:
         safe_write(root, path, new.encode())
     emit(
@@ -279,10 +291,10 @@ def ui_command(
     "off",
     help=(
         f"Stop serving sections of the web app. Sections: {SECTION_LIST}. "
-        "Refused while a group, the home or the links need the section "
-        "(shell.section_off, shell.link_missing); the refusal says what to "
-        "remove or set. Example: mb shell sections off catalog reports "
-        "--dry-run. " + EXIT_CODES
+        "Groups and the home stay as written: the API still serves them to a "
+        "custom frontend. A link into a section that is off goes to the kind's "
+        "template (mb shell links set), or there is none. Example: mb shell "
+        "sections off catalog reports --dry-run. " + EXIT_CODES
     ),
 )
 @refusing("shell sections off", CODES)
@@ -328,7 +340,7 @@ def sections_on(
         "Set where a link of one kind points while our screen for it is off, "
         f"an absolute https URL. Each kind uses exactly its placeholders: {KINDS}. "
         "With --none the link is null: alerts and answers carry no link for that "
-        "kind, on purpose, which also satisfies shell.link_missing. "
+        "kind, as when the kind is left out. "
         "Example: mb shell links set metric "
         "'https://bi.example.com/m/{dataset}/{name}'. " + EXIT_CODES
     ),

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { createQueryResultLinks } from "../services/query-result-links.js";
 import {
   createQueryResultStore,
@@ -268,6 +269,7 @@ beforeAll(async () => {
   resultPool = new pg.Pool({ connectionString: proxied.href, max: 4 });
   const results = createQueryResultStore(resultPool);
   queryDeps = {
+    ui: DEFAULT_UI,
     pool,
     results: {
       ...results,
@@ -306,6 +308,7 @@ beforeAll(async () => {
   };
   const queries = createQueryService(queryDeps);
   const reports = createReportService({
+    ui: DEFAULT_UI,
     pool: pool,
     ...common,
     reports: new Map(),

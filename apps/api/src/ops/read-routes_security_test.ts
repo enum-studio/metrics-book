@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { cerbosUrl } from "../../test/database.js";
@@ -601,6 +602,7 @@ it("filters real compiled SQL using current dataset permission", async () => {
   const anfra = await warmAnfraFixture();
   try {
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool,
       authorizer,
       audit,

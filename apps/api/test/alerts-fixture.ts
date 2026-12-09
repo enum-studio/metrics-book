@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../src/services/ui.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -136,6 +137,7 @@ export async function alertFixture() {
       },
     };
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       catalog: serving,

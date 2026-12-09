@@ -3,13 +3,15 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import {
   DEFAULT_UI,
+  fillTemplate,
   LINK_KINDS,
   type LinkKind,
   SECTIONS,
   type Section,
+  served,
   type Ui,
-} from "../../../api/src/services/ui";
-import { shellQuery } from "../pages/data";
+} from "../../../api/src/services/ui-core";
+import { type Shell, shellQuery } from "../pages/data";
 
 export type { LinkKind, Section, Ui };
 
@@ -24,13 +26,11 @@ export function useUi(): Ui {
 }
 
 /** The shell's `ui`, or everything on for a shell that has none. */
-export function uiOf(shell: { ui?: unknown } | undefined): Ui {
-  return (shell?.ui as Ui | undefined) ?? DEFAULT_UI;
+export function uiOf(shell: Pick<Shell, "ui"> | undefined): Ui {
+  return shell?.ui ?? DEFAULT_UI;
 }
 
-export function sectionOn(ui: Ui, section: Section) {
-  return ui.enabled && !ui.sections.off.includes(section);
-}
+export const sectionOn = served;
 
 export const useSectionOn = (section: Section) => sectionOn(useUi(), section);
 
@@ -47,22 +47,13 @@ export function pathOn(ui: Ui, path: string) {
   return section === undefined ? ui.enabled : sectionOn(ui, section);
 }
 
-/** A template with its placeholders filled by encoded values; none when a value is missing. */
-function fill(template: string, values: Record<string, string>) {
-  const names = [...template.matchAll(/\{(\w+)\}/gu)].map((match) => match[1]);
-  if (names.some((name) => name === undefined || !(name in values)))
-    return undefined;
-  return template.replace(/\{(\w+)\}/gu, (_whole, name: string) =>
-    encodeURIComponent(values[name] ?? ""),
-  );
-}
-
 export type Target =
   { kind: "internal" } | { kind: "external"; href: string } | { kind: "none" };
 
 /**
  * Where a link of one kind goes: in the app while its section is on, else the
- * project's own template for the kind, else nowhere.
+ * project's own template for the kind, else nowhere. The template is filled by
+ * the api's own code (ui-core.ts), so this link is the one an answer carries.
  */
 export function targetOf(
   ui: Ui,
@@ -72,8 +63,8 @@ export function targetOf(
   if (sectionOn(ui, LINK_KINDS[kind].section)) return { kind: "internal" };
   const template = ui.links[kind];
   const href =
-    typeof template === "string" ? fill(template, values) : undefined;
-  return href === undefined ? { kind: "none" } : { kind: "external", href };
+    typeof template === "string" ? fillTemplate(kind, template, values) : null;
+  return href === null ? { kind: "none" } : { kind: "external", href };
 }
 
 /**
@@ -98,7 +89,7 @@ export function KindLink({
   if (target.kind === "internal") return render(children);
   if (target.kind === "external")
     return (
-      <a href={target.href} className={className}>
+      <a href={target.href} rel="noreferrer" className={className}>
         {children}
       </a>
     );

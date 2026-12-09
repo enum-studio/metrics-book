@@ -51,8 +51,8 @@ carry a link the project did not declare. Spec:
   Home and recents, team curation, reports, the page list and export, the
   query answer, My Metrics and the page Markdown all resolve the same way. A
   link that Markdown carries is written as a plain label when the result is
-  `null`. Where an answer already named its link `href`, the target is
-  `href_target`; elsewhere it is `link_target`. A data source, a catalog area
+  `null`. The target is `link_target` in every answer, also where the link
+  itself is named `href`. A data source, a catalog area
   and the book have no link kind: ours while their section is served, else
   `null`, and no target. A query answer's link is the dataset's address with
   the query on our screen and the dataset template alone when the section is

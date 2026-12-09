@@ -170,8 +170,8 @@ export function createOpsRuntime(deps: {
     queryService: (
       results: QueryResultStore,
       publicBaseUrl: URL,
-      maskingKey?: Buffer,
-      ui?: Ui,
+      maskingKey: Buffer | undefined,
+      ui: Ui,
     ) =>
       createQueryService({
         ...(maskingKey && { maskingKey }),
@@ -179,7 +179,7 @@ export function createOpsRuntime(deps: {
         logger: deps.logger,
         results,
         publicBaseUrl,
-        ...(ui !== undefined && { ui }),
+        ui,
         authorizer: deps.authorizer,
         audit: deps.audit,
         limiter: deps.limiter,

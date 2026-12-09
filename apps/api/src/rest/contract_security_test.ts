@@ -3,7 +3,10 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { brandJson } from "../../test/brand.js";
+import { CLI_CLIENT_ID } from "../auth/oauth.js";
 import {
+  API,
+  BASE,
   body,
   freshAddress,
   from,
@@ -80,6 +83,73 @@ describe("the contract routes", () => {
       );
     }
     expect(await auditRows(principal)).toBe(before);
+  });
+
+  it("serve a person's CLI token from the device flow", async () => {
+    const w = await withApiKeys();
+    const cookie = await signIn(w.built, ["viewer"]);
+    const form = (fields: Record<string, string>, headers = {}) => ({
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        ...headers,
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+    const started = await body(
+      await from(
+        w.built.app,
+        "/api/auth/device/code",
+        form({
+          client_id: CLI_CLIENT_ID,
+          scope: "metrics:read offline_access",
+          resource: API,
+        }),
+      ),
+    );
+    const userCode = String(started.user_code);
+    try {
+      const signedIn = { cookie, origin: BASE };
+      await from(
+        w.built.app,
+        "/device",
+        form({ user_code: userCode }, signedIn),
+      );
+      await from(
+        w.built.app,
+        "/device",
+        form({ user_code: userCode, decision: "approve" }, signedIn),
+      );
+      // The CLI polls once the interval has passed.
+      await migrator.query(
+        "update device_code set last_polled_at = null where user_code = $1",
+        [userCode],
+      );
+      const tokens = await body(
+        await from(
+          w.built.app,
+          "/api/auth/oauth2/token",
+          form({
+            client_id: CLI_CLIENT_ID,
+            resource: API,
+            grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+            device_code: String(started.device_code),
+          }),
+        ),
+      );
+      const token = String(tokens.access_token);
+      expect(token).not.toBe("undefined");
+      for (const path of PATHS) {
+        const response = await get(w.built.app, path, {
+          authorization: `Bearer ${token}`,
+        });
+        expect(response.status, path).toBe(200);
+      }
+    } finally {
+      await migrator.query("delete from device_code where user_code = $1", [
+        userCode,
+      ]);
+    }
   });
 
   it("serve a service account its OAuth access token", async () => {

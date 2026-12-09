@@ -56,7 +56,7 @@ it("resolves a pin to our screen while its section is served", async () => {
   const found = await resolver(ON)(person, items);
   expect(found.get(targetKey("dataset", "sales"))).toMatchObject({
     href: "/catalog/datasets/sales",
-    href_target: { kind: "dataset", key: { name: "sales" } },
+    link_target: { kind: "dataset", key: { name: "sales" } },
   });
   expect(found.get(targetKey("report", "finance/pnl.html"))?.href).toBe(
     "/reports/finance/pnl.html",
@@ -70,12 +70,12 @@ it("resolves a pin to the template or to no link while its section is off", asyn
   const found = await resolver(OFF)(person, items);
   expect(found.get(targetKey("dataset", "sales"))).toMatchObject({
     href: "https://app.example.com/data/sales",
-    href_target: { kind: "dataset", key: { name: "sales" } },
+    link_target: { kind: "dataset", key: { name: "sales" } },
     state: "ok",
   });
   expect(found.get(targetKey("report", "finance/pnl.html"))).toMatchObject({
     href: null,
-    href_target: { kind: "report", key: { path: "finance/pnl.html" } },
+    link_target: { kind: "report", key: { path: "finance/pnl.html" } },
     label: "P&L",
   });
   expect(found.get(targetKey("page", "sales/overview"))?.href).toBeNull();

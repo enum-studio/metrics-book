@@ -1,3 +1,5 @@
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import { z } from "zod";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
@@ -127,6 +129,7 @@ beforeAll(async () => {
     logger,
     gitSha: "test",
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       catalog: loadDatasetCatalog(projectRoot),
@@ -331,6 +334,38 @@ it("lets a view-as read the shell, refuses the home's writes and returns the adm
       await request("/api/auth/impersonation/stop", cookie, "POST", {})
     ).json(),
   ).toEqual({ return_to: "/" });
+});
+it("ends impersonation on the landing a sign-in uses when home is off", async () => {
+  const stop = async (ui: Ui) => {
+    const cookie = await enter();
+    const gated = createApp({
+      pool,
+      auth,
+      logger,
+      gitSha: "test",
+      pages: { shell: { ui } } as unknown as PageCatalog,
+    });
+    const response = await gated.request(
+      `${origin}/api/auth/impersonation/stop`,
+      {
+        method: "POST",
+        headers: { cookie, origin, "content-type": "application/json" },
+        body: "{}",
+      },
+    );
+    expect(response.status).toBe(200);
+    // The actor's own session comes back with the answer.
+    expect(response.headers.getSetCookie()).not.toEqual([]);
+    return response.json();
+  };
+  const off = (...sections: Ui["sections"]["off"]): Ui => ({
+    ...DEFAULT_UI,
+    sections: { off: sections },
+  });
+  expect(await stop(off("home"))).toEqual({ return_to: "/catalog" });
+  expect(await stop({ ...DEFAULT_UI, enabled: false })).toEqual({
+    return_to: "/signed-in",
+  });
 });
 it("ends once on the next authenticated request and Return survives an expired target cookie", async () => {
   const cookie = await enter();

@@ -113,6 +113,32 @@ it("links a metric to the project's template when the catalog is off", () => {
     "https://docs.example.com/shop/net%20sales",
   );
   expect(link?.getAttribute("target")).toBeNull();
+  expect(link?.getAttribute("rel")).toBe("noreferrer");
+});
+
+it("fills a nested path as the api does, segment by segment", () => {
+  const client = new QueryClient();
+  withUi(ui(["reports"], { report: "https://portal.example.com/r/{path}" }))(
+    client,
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    createRoot(host).render(
+      <QueryClientProvider client={client}>
+        <KindLink
+          kind="report"
+          values={{ path: "sales/weekly ø/.." }}
+          render={(content) => <b>{content}</b>}
+        >
+          Weekly
+        </KindLink>
+      </QueryClientProvider>,
+    );
+  });
+  // linkTo in apps/api/src/services/links.ts gives the same address.
+  expect(host.firstElementChild?.getAttribute("href")).toBe(
+    "https://portal.example.com/r/sales/weekly%20%C3%B8/%2E%2E",
+  );
 });
 
 it("shows a metric as plain text when the catalog is off and the link is null", () => {

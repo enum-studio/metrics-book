@@ -41,7 +41,7 @@ export const recentItem = z
     target: z.string(),
     label: z.string(),
     href: z.string().nullable(),
-    href_target: linkTarget.nullable(),
+    link_target: linkTarget.nullable(),
     at: z.string(),
   })
   .meta({ id: "RecentItem" });
@@ -164,7 +164,7 @@ export function createRecents(deps: {
                   target: row.target,
                   label: resolved.label,
                   href: resolved.href,
-                  href_target: resolved.href_target,
+                  link_target: resolved.link_target,
                   at: row.at.toISOString(),
                 }),
               ]

@@ -66,7 +66,7 @@ export const questionResource = z.object({
   key: z.string(),
   label: z.string(),
   href: z.string().nullable(),
-  href_target: linkTarget.nullable(),
+  link_target: linkTarget.nullable(),
 });
 export const routedTo = z.object({
   kind: z.enum(["person", "team", "admins"]),

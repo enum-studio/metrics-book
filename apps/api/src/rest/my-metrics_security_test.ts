@@ -1,3 +1,4 @@
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import { cpSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -59,6 +60,7 @@ function application(
   recordAuthorizer: Authorizer = authorizer,
   queryLimit = 1000,
   alertOverride?: Parameters<typeof createMyMetrics>[0]["alerts"],
+  linkPages?: Parameters<typeof createMyMetrics>[0]["pageService"]["linkPages"],
 ) {
   const reads = {
     query: fixture.db.query.bind(fixture.db),
@@ -72,6 +74,7 @@ function application(
     catalog: datasets,
     audit,
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       authorizer,
       catalog: datasets,
@@ -81,6 +84,7 @@ function application(
     }),
   });
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     authorizer,
@@ -122,6 +126,7 @@ function application(
         audit,
       }),
     notifications: createNotifications(reads, {
+      ui: DEFAULT_UI,
       authorizer,
       datasets,
       audit,
@@ -136,14 +141,17 @@ function application(
       store,
     }),
     pages,
-    pageService: createPageService({
-      pool: reads,
-      pages,
-      authorizer,
-      catalog: datasets,
-      catalogService: catalog,
-      audit,
-    }),
+    pageService: {
+      ...createPageService({
+        pool: reads,
+        pages,
+        authorizer,
+        catalog: datasets,
+        catalogService: catalog,
+        audit,
+      }),
+      ...(linkPages && { linkPages }),
+    },
   });
   return createApp({
     pool,
@@ -641,4 +649,56 @@ it("stops value attempts after a rate refusal and keeps every metric", async () 
       )
     ).rows,
   ).toHaveLength(1);
+});
+
+it("links a followed metric's pages to our screen, the project's template, or nothing with pages off", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  await following(cookie, [fixture.ask.netSales]);
+  const [dataset = "", metric = ""] = fixture.ask.netSales.split(".");
+  pages.alert_rules = [
+    {
+      name: "sales_watch",
+      metric: { dataset, metric },
+      when: { below: 100 },
+      grain: "day",
+      severity: "warning",
+      notify: ["owner"],
+    },
+  ];
+  // A page that mentions the metric through its alerts block.
+  const linkPages = () =>
+    Promise.resolve([
+      {
+        path: "sales/weekly overview",
+        title: "Weekly",
+        sections: [{ blocks: [{ alerts: { rules: ["sales_watch"] } }] }],
+      },
+    ]);
+  const pagesOf = async (ui: Ui) => {
+    pages.shell.ui = ui;
+    const response = await from(
+      application(built.auth, authorizer, 1000, undefined, linkPages),
+      "/api/v1/me/metrics",
+      { headers: { cookie } },
+    );
+    expect(response.status).toBe(200);
+    return myMetricsAnswer.parse(await response.json()).metrics[0]?.pages;
+  };
+  try {
+    expect(await pagesOf(DEFAULT_UI)).toEqual([
+      "/pages/sales/weekly%20overview",
+    ]);
+    expect(
+      await pagesOf({
+        ...DEFAULT_UI,
+        sections: { off: ["pages"] },
+        links: { page: "https://bi.example.com/p/{path}" },
+      }),
+    ).toEqual(["https://bi.example.com/p/sales/weekly%20overview"]);
+    expect(
+      await pagesOf({ ...DEFAULT_UI, sections: { off: ["pages"] } }),
+    ).toEqual([]);
+  } finally {
+    delete pages.shell.ui;
+  }
 });

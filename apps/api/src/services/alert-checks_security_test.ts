@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { deployRecordTypes } from "../db/migrate.js";
@@ -106,6 +107,7 @@ beforeAll(async () => {
     [catalogSyncId],
   );
   worker = createAlertChecks({
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -170,6 +172,7 @@ it("notifies each active and authorized named person once across overlapping rec
   };
   const { service } = fixture.withAuthorizer(authorizer, [targeted]);
   const checking = createAlertChecks({
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -474,6 +477,7 @@ it("delivers other recipients and later rules after quota and follow-up refusals
   ];
   const runtime = fixture.withAuthorizer(authorizer, rules);
   const checking = createAlertChecks({
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -616,6 +620,7 @@ it("withholds recipient numbers from an admin denied query and records the recip
   const guarded = createAuthorizer(cerbos.url);
   const runtime = fixture.withAuthorizer(guarded, [rule]);
   const checking = createAlertChecks({
+    ui: DEFAULT_UI,
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -943,6 +948,12 @@ it("withholds alert preview details when catalog changes during the caller decis
     },
   };
   const checking = createAlertChecks({
+    // The catalog is off: a tested notice links where the inbox would.
+    ui: {
+      ...DEFAULT_UI,
+      sections: { off: ["catalog"] },
+      links: { metric: "https://bi.example.com/m/{dataset}/{name}" },
+    },
     gitSha: "test",
     pool,
     listener: () => pool.connect(),
@@ -980,6 +991,11 @@ it("withholds alert preview details when catalog changes during the caller decis
       value: null,
       change: null,
       group: {},
+      link: `https://bi.example.com/m/${RULE.metric.dataset}/${RULE.metric.metric}`,
+      link_target: {
+        kind: "metric",
+        key: { dataset: RULE.metric.dataset, name: RULE.metric.metric },
+      },
     });
   } finally {
     await migrator.query("delete from catalog_sync where id=$1", [generation]);
@@ -1113,6 +1129,7 @@ it("requires the baked row rules to match published AML and stores only a link f
     );
     expect(direct[0]?.groups.some((answer) => answer.triggered)).toBe(true);
     const checking = createAlertChecks({
+      ui: DEFAULT_UI,
       gitSha: "test",
       pool,
       listener: () => pool.connect(),
@@ -1221,6 +1238,7 @@ it("never reads or signals a trigger for a primary dataset with a row-protected 
       [],
     );
     const checks = createAlertChecks({
+      ui: DEFAULT_UI,
       gitSha: "test",
       pool,
       listener: () => pool.connect(),
@@ -1370,6 +1388,7 @@ it("evaluates personal rules immediately as the creator and never delivers to a 
     } as const;
     const inbox = (access: typeof authorizer) =>
       createNotifications(pool, {
+        ui: DEFAULT_UI,
         authorizer: access,
         datasets,
         audit,
@@ -1526,6 +1545,7 @@ it("evaluates a team rule per member, gives a denied member no notice and omits 
     );
     const decider = createAuthorizer(policy.url);
     const teamWorker = createAlertChecks({
+      ui: DEFAULT_UI,
       gitSha: "test",
       pool,
       listener: () => pool.connect(),
@@ -1559,6 +1579,7 @@ it("evaluates a team rule per member, gives a denied member no notice and omits 
     expect(rows.some((row) => row.recipient_user_id === denied.id)).toBe(false);
     const inbox = (access: ReturnType<typeof createAuthorizer>) =>
       createNotifications(pool, {
+        ui: DEFAULT_UI,
         authorizer: access,
         datasets,
         audit,

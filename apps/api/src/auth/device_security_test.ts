@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
@@ -617,8 +618,8 @@ describe("approving a code (GHSA-cq3f-vc6p-68fh, GHSA-q84f-53jg-9ppm)", () => {
         toSignIn,
       ]);
     // A sign-in returns to the bare page only, never to one carrying a code.
-    expect(authorizeReturn("/device")).toBe("/device");
-    expect(authorizeReturn("/device?user_code=BCDFGHJK")).toBe("");
+    expect(authorizeReturn("/device", DEFAULT_UI)).toBe("/device");
+    expect(authorizeReturn("/device?user_code=BCDFGHJK", DEFAULT_UI)).toBe("");
     const { cookie } = await signIn();
     const address = freshAddress();
     const statuses: number[] = [];

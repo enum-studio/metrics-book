@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { compiledReach } from "../../test/warning-decisions.js";
 import { rotationCases } from "../../test/test-rotation.js";
@@ -201,6 +202,7 @@ function engineAnswering(result: QueryResult): SemanticEngine {
 }
 const service = (engine: SemanticEngine, publicBaseUrl: URL = BASE) =>
   createQueryService({
+    ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
     catalog,
@@ -488,6 +490,7 @@ describe("queryDataset's answer", () => {
       return answer;
     };
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       catalog,
@@ -1315,6 +1318,7 @@ it("returns finished answers within the warning budget and completes the relatio
     },
   });
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(api),
     catalog,
