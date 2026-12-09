@@ -44,6 +44,12 @@ COPIED = {
     "transform/macros/json_values.sql": "json_values.sql",
     "transform/seeds/dbt_project_evaluator_exceptions.csv": "evaluator_exceptions.csv",
 }
+# A model folder describes itself in a README.md (mb check warns without one),
+# so the two folders every project has come with theirs, copied from assets/project.
+MODEL_READMES = {
+    "transform/models/README.md": "models/README.md",
+    "transform/models/templates/README.md": "models/templates_README.md",
+}
 # The placeholder in assets/project/transform_dbt_project.yml for the project's name.
 DBT_PROJECT_NAME = "PROJECT_NAME"
 
@@ -138,12 +144,10 @@ def make_project(
         .replace(DBT_PROJECT_NAME, name),
         **agent_config_files(name, __version__),
         **{f"{folder}/.gitkeep": "" for folder in FOLDERS},
-        # A model folder describes itself in a README.md (mb check warns
-        # without one), so the two folders every project has come with theirs.
-        "transform/models/README.md": (ASSETS / "project/models/README.md").read_text(),
-        "transform/models/templates/README.md": (
-            ASSETS / "project/models/templates_README.md"
-        ).read_text(),
+        **{
+            target: (ASSETS / "project" / source).read_text()
+            for target, source in MODEL_READMES.items()
+        },
         **managed_files(name),
     }
     for relative, text in files.items():
