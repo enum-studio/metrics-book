@@ -282,6 +282,49 @@ it("zooms both halves of a split map together", () => {
   expect(otherY).toBeCloseTo(y ?? 0, 6);
 });
 
+it("moves the other half on a wheel roam, which carries a zoom and no pan, out to the zoom limit", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" halves={2} />);
+  });
+  const [left, right] = charts();
+  if (left === undefined || right === undefined)
+    throw new Error("the map drew no halves");
+  const same = () => {
+    expect(geoOf(right)?.zoom).toBeCloseTo(geoOf(left)?.zoom ?? 0, 5);
+    const [x, y] = left.convertFromPixel({ geoIndex: 0 }, [120, 90]);
+    const [otherX, otherY] = right.convertFromPixel({ geoIndex: 0 }, [120, 90]);
+    expect(otherX).toBeCloseTo(x ?? 0, 6);
+    expect(otherY).toBeCloseTo(y ?? 0, 6);
+  };
+  const wheel = (on: typeof left, zoom: number) => {
+    act(() => {
+      // As ECharts' roam controller sends a wheel turn: a scale about the
+      // pointer, no dx or dy.
+      on.dispatchAction({
+        type: "geoRoam",
+        componentType: "geo",
+        geoIndex: 0,
+        zoom,
+        originX: 450,
+        originY: 120,
+      });
+    });
+  };
+  wheel(left, 0.5);
+  expect(geoOf(left)?.zoom).toBeLessThan(1);
+  same();
+  // Past the limit the zoom stops, and the other half stops with it.
+  wheel(left, 0.0001);
+  same();
+  // And the other half's wheel moves this one.
+  wheel(right, 8);
+  same();
+});
+
 it("draws once its box has a size, and survives the box losing it", () => {
   const resized = observe();
   const size = { width: 0, height: 320 };

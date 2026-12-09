@@ -73,6 +73,28 @@ export function categoryColours(
 /** Warehouse text for a rich-text tooltip, where braces would open a style. */
 const plain = (text: string) => text.replace(/[{}]/gu, "");
 
+/** The longest a tooltip line runs before it wraps, in characters. */
+const TOOLTIP_LINE = 48;
+
+/**
+ * A rich-text tooltip does not wrap, so a long line breaks at its spaces here
+ * (a word longer than the line stays whole) and the box stays inside the map.
+ */
+const wrapped = (text: string) =>
+  text
+    .split("\n")
+    .flatMap((line) => {
+      const rows: string[] = [];
+      for (const word of line.split(" ")) {
+        const last = rows.at(-1);
+        if (last !== undefined && last.length + 1 + word.length <= TOOLTIP_LINE)
+          rows[rows.length - 1] = `${last} ${word}`;
+        else rows.push(word);
+      }
+      return rows;
+    })
+    .join("\n");
+
 const tooltipText = (
   point: MapPoint,
   metric: string,
@@ -236,15 +258,17 @@ export function mapOption(
     trigger: "item" as const,
     // Warehouse text goes into the tooltip, so it is never HTML.
     renderMode: "richText" as const,
+    // A point at the map's edge keeps its tooltip inside the chart's box.
+    confine: true,
     formatter: (hovered: unknown) => {
       const data = (
         hovered as { data?: { point?: MapPoint; cluster?: Cluster } }
       ).data;
       if (data?.cluster !== undefined)
-        return clusterText(data.cluster, metric, format);
+        return wrapped(clusterText(data.cluster, metric, format));
       return data?.point === undefined
         ? ""
-        : tooltipText(data.point, metric, format);
+        : wrapped(tooltipText(data.point, metric, format));
     },
   };
   if (view === "heatmap") {
@@ -475,7 +499,17 @@ export default function MapChart(props: MapChartProps) {
     };
     /** Where the map is now: the place at its middle and the zoom from the fit. */
     const here = (): MapRoam | null => {
-      if (chart === null || perDegree === 0) return null;
+      if (chart === null) return null;
+      // A map that drew before it could measure a degree measures on its
+      // first roam, or a split map's other half could never follow it.
+      if (perDegree === 0) {
+        const geo = (
+          chart.getOption().geo as { zoom?: number }[] | undefined
+        )?.[0];
+        perDegree = degreeWidth() / (geo?.zoom ?? 1);
+        if (perDegree > 0) limit();
+      }
+      if (perDegree === 0) return null;
       const center = toPlace(chart.getWidth() / 2, chart.getHeight() / 2);
       return center === null
         ? null

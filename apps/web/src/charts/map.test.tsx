@@ -360,6 +360,38 @@ describe("the map's option", () => {
     );
   });
 
+  it("keeps a tooltip inside the map and wraps its long lines", () => {
+    const long = point("a", 10, 50, 54758, "Copenhagen Harbour Flagship");
+    const option = mapOption(
+      { ...base, points: [long, { ...long, key: "b" }], view: "clusters" },
+      theme,
+      RAMP,
+      {
+        ...NO_LAYOUT,
+        clusters: [
+          {
+            key: "c",
+            longitude: 10,
+            latitude: 50,
+            x: 0,
+            y: 0,
+            points: [long, { ...long, key: "b" }],
+          } as never,
+        ],
+      },
+    );
+    const tooltip = option.tooltip as {
+      confine: boolean;
+      formatter: (hovered: unknown) => string;
+    };
+    expect(tooltip.confine).toBe(true);
+    const [layer] = series(option);
+    const text = tooltip.formatter({ data: layer?.data[0] });
+    expect(text).toContain("Highest Number of store visits");
+    for (const line of text.split("\n"))
+      expect(line.length).toBeLessThanOrEqual(48);
+  });
+
   it("weights a heatmap by the metric on the shared scale, and a text metric by one per point", () => {
     const scale = { min: 0, max: 400 };
     expect(heatWeight(400, scale)).toBe(1);
