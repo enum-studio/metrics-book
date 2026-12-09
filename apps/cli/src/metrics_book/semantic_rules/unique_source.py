@@ -28,6 +28,10 @@ from metrics_book.semantic_rules.rules import Problem
 # >=, <= and != among them. Proved in test_unique_source_against_anfra.py: a fact
 # joined to a dimension by any of them is listed like one joined by >.
 ONE_TO_ONE = ("-", "<", "=", "==", ">=", "<=", "!=")
+# The one_to_one joins that map rows one for one. A comparison never does: each
+# row on one side meets a range of rows on the other.
+EQUAL = ("-", "=", "==")
+COMPARISON = tuple(operator for operator in ONE_TO_ONE if operator not in EQUAL)
 # a.x <operator> b.y as _source spaces it: each operator character a token.
 JOIN = re.compile(r"(\w+)\.(\w+) [^\w ]+(?: [^\w ]+)? (\w+)\.(\w+)")
 WORD = re.compile(r"[A-Za-z_][\w.]*")
@@ -132,7 +136,7 @@ def unique_readings(
 ) -> Iterator[UniqueReading]:
     """Each metric or measure calling unique(), in each dataset that serves it,
     by each one-side model it does not list."""
-    is_fact = _fact_test(conventions)
+    is_fact = fact_test(conventions)
     model_fields = {
         f"{block.name}.{field.name}": field
         for block in blocks
@@ -166,13 +170,16 @@ def unique_readings(
                 )
 
 
-def _fact_test(conventions: Conventions) -> Callable[[str], bool]:
+def fact_test(conventions: Conventions) -> Callable[[str], bool]:
     """Whether a model is a fact: its name starts with the project's fact-mart
     prefix, models.date_ordered_prefixes, or else the one told apart among the
-    marts prefixes. Where none can be told apart, every model counts as one."""
-    prefixes = conventions.date_ordered_prefixes or fact_prefixes(
-        conventions.mart_prefixes
-    )
+    marts prefixes, which is also what counts while that rule is off. Where none
+    can be told apart, every model counts as one."""
+    prefixes = (
+        ()
+        if "models.date_ordered_prefixes" in conventions.off
+        else conventions.date_ordered_prefixes
+    ) or fact_prefixes(conventions.mart_prefixes)
     return lambda model: not prefixes or model.startswith(prefixes)
 
 
@@ -214,7 +221,7 @@ def _by_breakdown(
             own,
             _pin(dataset, active, targets, wanted, reads, is_fact) if own else (),
             (pick, *(model for model in dataset.models if model in on_way)),
-            _lists(dataset, arrows, pick, targets, wanted, reads, is_fact),
+            _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact),
         )
 
 
@@ -225,22 +232,33 @@ def _lists(
     targets: set[str],
     wanted: set[str],
     reads: set[str],
+    own: tuple[str, ...],
     is_fact: Callable[[str], bool],
 ) -> str | None:
     """Whose rows unique() lists in place of the metric's own, or None. A fact
     the metric reads lists its own rows. Any other pick lists only the rows that
-    join each fact on its shortest paths to the wanted models, so the first such
-    fact the metric does not read is named. Without one, a wanted model lists its
-    own rows, and so does a dimension joined one to one with the unique() models:
-    each of its rows is one of theirs. Another fact, or a dimension whose rows
-    map many to one onto theirs, lists its own rows instead of the metric's."""
+    join each model on its shortest paths to the wanted models, so the first one
+    that decides them is named: a fact the metric does not read, or any model
+    the pick reaches by a comparison join, whose rows meet a range of the pick's.
+    Without one, a wanted model lists its own rows, and so does a dimension
+    joined to the unique() models by equality one_to_one joins: each of its rows
+    is one of theirs. So does a dimension on the metric's own fact's way to the
+    unique() models, many to one onto them: it lists their rows the fact reaches
+    and more, as the unique() model itself does. Another fact, or another
+    dimension whose rows map many to one onto theirs, lists its own rows instead
+    of the metric's."""
     if pick in reads - wanted:
         return None
-    on_way = _models(dataset, _paths(arrows, pick, wanted) or set())
+    steps = _steps(arrows, pick, wanted) or {}
+    on_way = _models(dataset, set(steps.values()))
     other = [
         model
         for model in dataset.models
-        if model in on_way - wanted - reads - {pick} and is_fact(model)
+        if model in on_way - wanted - {pick}
+        and (
+            (model not in reads and is_fact(model))
+            or dataset.relationships[steps[model]][6] in COMPARISON
+        )
     ]
     if other:
         return other[0]
@@ -248,8 +266,13 @@ def _lists(
         return None
     if is_fact(pick):
         return pick
-    to_unique = _paths(arrows, pick, targets) or set()
-    if all(dataset.relationships[index][6] in ONE_TO_ONE for index in to_unique):
+    operators = {
+        dataset.relationships[index][6] for index in _paths(arrows, pick, targets) or ()
+    }
+    if operators <= set(EQUAL):
+        return None
+    own_way = _models(dataset, _paths(arrows, own[0], targets) or set()) if own else ()
+    if pick in own_way and operators == {">"}:
         return None
     return pick
 
@@ -296,7 +319,9 @@ def _pin(
         own = next((model for model in ranked if model in reads - wanted), None)
         if own is None:
             return ()
-        listed = _lists(dataset, arrows, ranked[0], targets, wanted, reads, is_fact)
+        listed = _lists(
+            dataset, arrows, ranked[0], targets, wanted, reads, (own,), is_fact
+        )
         if listed is None:
             return tuple(_entry(dataset, index) for index in sorted(switched))
         kept = _paths(arrows, own, wanted) or set()
@@ -352,6 +377,16 @@ def _paths(
 ) -> set[int] | None:
     """The joins of the shortest paths from start to every wanted model other than
     itself, or None when one is out of reach."""
+    steps = _steps(arrows, start, wanted)
+    return None if steps is None else set(steps.values())
+
+
+def _steps(
+    arrows: dict[str, list[tuple[str, int]]], start: str, wanted: set[str]
+) -> dict[str, int] | None:
+    """Each model on the shortest paths from start to every wanted model other
+    than itself, with the join that reaches it, or None when one is out of
+    reach."""
     step: dict[str, tuple[str, int] | None] = {start: None}
     queue = deque([start])
     while queue:
@@ -360,14 +395,14 @@ def _paths(
             if onward not in step:
                 step[onward] = (model, index)
                 queue.append(onward)
-    joins: set[int] = set()
+    joins: dict[str, int] = {}
     for model in wanted - {start}:
         if model not in step:
             return None
-        back = step[model]
-        while back is not None:
-            joins.add(back[1])
-            back = step[back[0]]
+        reached = model
+        while (back := step[reached]) is not None:
+            joins[reached] = back[1]
+            reached = back[0]
     return joins
 
 

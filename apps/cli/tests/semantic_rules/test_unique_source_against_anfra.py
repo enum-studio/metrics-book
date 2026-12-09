@@ -13,8 +13,10 @@ import re
 from pathlib import Path
 
 from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
+from metrics_book.conventions.model import DEFAULTS
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.unique_source import (
+    fact_test,
     unique_readings,
     unique_source_warnings,
 )
@@ -26,7 +28,7 @@ from .unique_source_support import (
     COLUMNS,
     DATES,
     MARKETS,
-    PERIODS,
+    PROMOTIONS,
     SPEND,
     TARGETS,
     Case,
@@ -84,7 +86,8 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         key: set(r.joined) for key, r in readings.items()
     }
     # Where the check is silent, anfra reads a fact the metric reads, or a model
-    # that joins no other fact on its way.
+    # that joins no fact the rule tells apart on its way.
+    is_fact = fact_test(DEFAULTS)
     warned = {
         (value["dataset"], str(problem.name).split(".")[-1], breakdown)
         for problem in unique_source_warnings(repo, blocks)
@@ -93,8 +96,9 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
     }
     for key, reading in readings.items():
         if key not in warned and compiled[key] not in reading.reads:
+            assert reading.lists is None, key
             others = set(joined[key]) - {*reading.reads, *reading.wanted}
-            assert not [model for model in others if model.startswith("fct_")], key
+            assert not [model for model in others if is_fact(model)], key
     # The table of the spec, both suggested pins included.
     assert compiled[("orders_listed_first", "pinned_daily_spend", CHANNELS)] == SPEND
     assert compiled[("two_facts_listed_first", "pinned_daily_spend", CHANNELS)] == SPEND
@@ -108,6 +112,10 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         "orders_listed_first_dates_targets_one",
     ):
         assert TARGETS in joined[(name, "average_daily_spend", CHANNELS)]
+    # And the promotions, by the comparison join, on theirs.
+    key = ("dates_through_promotions_ge", "average_daily_spend", CHANNELS)
+    assert joined[key][0] == DATES
+    assert PROMOTIONS in joined[key]
     # Without a breakdown unique() lists the dates themselves, and the group form
     # lists the fact's own rows: both are silent.
     orders = "orders_listed_first"
@@ -139,10 +147,11 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
                 for breakdown in value["breakdowns"]:
                     key = (dataset, f"{form}_{metric}", breakdown)
                     expected[key] = value["own"][0]
-    # The pin of the two-breakdown market case, and a group form with no pin.
+    # The pin of the two-breakdown market case, and a comparison join pinned
+    # with -.
     assert {
         ("by_channel_and_market", "pinned_average_daily_spend", MARKETS),
         ("by_channel_and_market", "pinned_average_daily_spend", CHANNELS),
-        ("months_by_fiscal_period", "grouped_average_daily_spend", PERIODS),
+        ("dates_through_promotions_ge", "pinned_average_daily_spend", CHANNELS),
     } <= set(expected)
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected

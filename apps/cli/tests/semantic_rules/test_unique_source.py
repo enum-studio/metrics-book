@@ -8,6 +8,7 @@ from metrics_book.semantic_rules.__main__ import RULE_SETS
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.unique_source import (
+    fact_test,
     unique_readings,
     unique_source_warnings,
 )
@@ -23,14 +24,16 @@ from .unique_source_support import (
     LINES,
     MARKETS,
     MODELS,
-    MONTHS,
     ORDERS,
     ORDERS_DATE,
     PERIODS,
     PROMOTIONS,
+    PROMOTIONS_CHANNEL,
     PROMOTIONS_DATE,
+    PROMOTIONS_DATE_GE,
     SPEND,
     SPEND_DATE,
+    SPEND_JOINS,
     TARGETS,
     TARGETS_DATE,
     Case,
@@ -101,7 +104,7 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("by_channel_and_market", ORDERS),
         ("chain_union", ORDERS),
         ("dates_listed_before_targets_one", TARGETS),
-        ("months_by_fiscal_period", DATES),
+        ("dates_through_promotions_ge", PROMOTIONS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first_dates_targets_one", TARGETS),
@@ -201,20 +204,60 @@ def test_a_dimension_many_to_one_onto_the_dates_is_named(tmp_path: Path) -> None
     )
 
 
-def test_a_dimension_ranked_first_on_the_metrics_own_joins_gets_the_group_form(
+def test_a_dimension_ranked_first_on_the_metrics_own_joins_stays_silent(
     tmp_path: Path,
 ) -> None:
     """unique() of months by fiscal period: the dates, many to one onto the
-    months, are read first, and ad spend reaches both only through the dates'
-    own joins. No pin can switch them off, so the group form is the one fix."""
+    months, are read first, and ad spend reaches the months only through them.
+    The dates list every calendar month, the superset the months list
+    themselves: silent."""
     cases = {"months_by_fiscal_period": CASES["months_by_fiscal_period"]}
-    (found,) = warnings(tmp_path, cases)
+    readings = {r.breakdown: r for r in unique_readings(blocks(tmp_path, cases))}
     # By the fiscal dates too: the dates reach them in one join.
-    assert value(found)["breakdowns"] == [FISCAL, PERIODS]
-    assert value(found)["lists"] == DATES
-    assert found.suggestion == (
-        f"Start it with {SPEND} | group({MONTHS}.month_start) to list its own rows"
+    for breakdown in (FISCAL, PERIODS):
+        assert readings[breakdown].ranked[0] == DATES
+        assert readings[breakdown].lists is None
+    assert warnings(tmp_path, cases) == []
+
+
+def test_a_comparison_join_on_the_way_decides_the_list(tmp_path: Path) -> None:
+    """The dates reach the channels through the promotions. Joined by a
+    comparison, each date meets a range of promotions, so each channel lists
+    the days on the promotions' side of it, whatever the operator."""
+    for operator in (">=", "<=", "!=", "<"):
+        comparison = PROMOTIONS_DATE_GE.replace(">=", operator)
+        case = CASES["dates_through_promotions_ge"]._replace(
+            joins=[join(PROMOTIONS_CHANNEL), join(comparison), *SPEND_JOINS]
+        )
+        (found,) = warnings(tmp_path / operator, {"d": case})
+        assert value(found)["candidates"][0] == DATES  # type: ignore[index]
+        assert value(found)["lists"] == PROMOTIONS
+        assert found.what.endswith(
+            f"lists the rows of {DATES} joined to {PROMOTIONS}, not {SPEND}"
+        )
+        # anfra takes the comparison pinned with -.
+        assert found.suggestion.endswith(
+            f"with_relationships(relationship({PROMOTIONS}.start_date - "
+            f"{DATES}.calendar_date, false))"
+        )
+
+
+def test_with_the_date_order_rule_off_facts_follow_the_marts_prefixes() -> None:
+    """models.date_ordered_prefixes in off keeps no prefix of its own: the fact
+    prefix is told apart among the marts prefixes, or every model is a fact."""
+    off = frozenset({"models.date_ordered_prefixes"})
+    layers = {"staging": ("stg_",), "intermediate": ("int_",)}
+    derived = fact_test(
+        Conventions(model_prefixes={**layers, "marts": ("fakta_", "dim_")}, off=off)
     )
+    assert derived("fakta_orders")
+    assert not derived("fct_orders")
+    assert not derived("dim_dates")
+    unknown = fact_test(
+        Conventions(model_prefixes={**layers, "marts": ("mart_",)}, off=off)
+    )
+    assert unknown("dim_dates")
+    assert unknown("fct_orders")
 
 
 def test_every_suggestion_applied_is_silent(tmp_path: Path) -> None:

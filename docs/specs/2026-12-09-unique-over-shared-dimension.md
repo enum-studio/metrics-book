@@ -101,10 +101,13 @@ kind of scan `metricSources` in the API already runs for query warnings.
    default); where none can be told apart, every model counts as one. The
    check is silent when the pick is a fact the metric reads. Otherwise it
    warns when the pick's shortest paths to U and B pass through a fact the
-   metric does not read, and names that fact. With no such fact on the way,
-   it is silent when the pick is U or B, or a dimension that reaches U
-   through one_to_one joins only, and it warns when the pick is another fact
-   or a dimension whose rows map many to one onto U's. It gives one finding
+   metric does not read, or reach a model other than U and B by a comparison
+   join (`>=`, `<=`, `!=`, `<`), and names that model. With no such model on
+   the way, it is silent when the pick is U or B, a dimension that reaches U
+   through equality one_to_one joins (`-`, `=`, `==`) only, or a dimension on
+   the metric's own fact's shortest path to U that reaches U through `>`
+   joins only. It warns when the pick is another fact or another dimension
+   whose rows map many to one onto U's. It gives one finding
    per metric or measure, dataset, `unique()` fields, listed model and pick,
    listing every such B; its `own` and `candidates` are those of the first
    B.
@@ -171,9 +174,8 @@ fact drops out under every breakdown, so the pin stays one entry per
 competing fact. Applying either passes the check, and the contract test
 applies both to every warning of its cases and compiles them to the
 metric's fact. When a model the check names shares every join with the
-metric's fact, as the dates read first for `unique(months)` by fiscal period
-do, no pin can move it and the suggestion holds the `group` form alone. With several
-breakdowns the text line names them all, `by a, b,`.
+metric's fact, no pin can move it and the suggestion holds the `group` form
+alone. With several breakdowns the text line names them all, `by a, b,`.
 
 ## What the contract test settled
 
@@ -185,7 +187,13 @@ Each was run on the pinned image, and the check follows the result.
   also counts three, and the first in `models:` wins. The `chain_union` case
   fails if the count is changed to a sum.
 - **`>=`, `<=`, `!=` and `-` join like `>`.** A fact joined to a dimension by
-  any of them is listed.
+  any of them is listed. A comparison still lists other rows than an
+  equality: with the channels, dates, promotions and ad spend in that
+  `models:` order, `promotions.start_date >= dates.calendar_date` and
+  `promotions.channel > channels.channel`, anfra reads `FROM` the dates and
+  joins the promotions on the way to the channels, so each channel's days
+  are those on the promotions' side of the range. The model a comparison
+  join reaches decides the list, whatever its prefix, unless it is U or B.
 - **A one_to_one counts both ways, whichever side it is written from, and
   every model competes.** The direction a one_to_one is written in never
   changed what anfra read:
@@ -221,9 +229,14 @@ Each was run on the pinned image, and the check follows the result.
     `channel > channels`) listed first lists each channel's promotion start
     days, a subset the metric did not ask for. The check cannot see whether
     its rows cover
-    U, so it warns and names it. The cost: the dates read first for
-    `unique(months)` by fiscal period warn too, though the dates usually
-    cover every month. The group form or a pin makes that choice explicit.
+    U, so it warns and names it.
+  - A dimension on the metric's own fact's shortest path to U, reaching U
+    through `>` joins only, lists U's rows the fact can reach and more, the
+    superset U itself lists as the pick: silent. The dates read first for
+    `unique(months)` by fiscal period list every calendar month, and ad
+    spend reaches the months only through the dates. The cost: such a
+    dimension that does not cover U is not caught. The promotions are not on
+    ad spend's way to the dates, so they still warn.
   The contract test compiles every breakdown the check reads, the silent
   ones too, and fails if anfra reads `FROM` another model or joins other
   models in its first CTE than the pick's shortest paths. A wrong silence

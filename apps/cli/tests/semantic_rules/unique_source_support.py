@@ -44,6 +44,7 @@ SPEND_MARKET = f"{SPEND}.market > {MARKETS}.market"
 ORDERS_MARKET = f"{ORDERS}.market > {MARKETS}.market"
 PROMOTIONS_CHANNEL = f"{PROMOTIONS}.channel > {CHANNELS}.channel"
 PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
+PROMOTIONS_DATE_GE = f"{PROMOTIONS}.start_date >= {DATES}.calendar_date"
 
 LISTED = (
     f"unique({DATES}.calendar_date) | select(x: coalesce(sum("
@@ -293,8 +294,16 @@ CASES = {
         PROMOTIONS,
         {"average_daily_spend": AVERAGE},
     ),
+    # The dates reach the channels through the promotions by a comparison join,
+    # so each channel's days are those on the promotions' side of the range.
+    "dates_through_promotions_ge": Case(
+        [CHANNELS, DATES, PROMOTIONS, SPEND],
+        [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_GE), *SPEND_JOINS],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+    ),
     # unique() of months by fiscal period: the dates, many to one onto the
-    # months, come first, and ad spend reaches both only through their joins.
+    # months, come first, and ad spend reaches the months only through them.
     "months_by_fiscal_period": Case(
         [DATES, MONTHS, FISCAL, PERIODS, SPEND],
         [
