@@ -1441,7 +1441,7 @@ it("writes a pivot's values and totals in the metric's format, under the field's
     ].join("\n"),
   );
   expect(text).not.toContain("1644.9157");
-  expect(text).not.toContain("Totals cover every row and column");
+  expect(text).not.toContain("Totals cover every row");
 });
 
 it("writes a pivot's numbers in the project's locale", async () => {

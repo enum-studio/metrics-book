@@ -296,16 +296,17 @@ export function PivotGrid({
                   <th scope="row">{row}</th>
                   {grid.columns.map((column) => {
                     const value = grid.value(row, column);
-                    const step = pivot.heat ? grid.heat(value) : null;
-                    // A cell with no answer row takes no heat and no ground of
-                    // its own: it keeps the grid's surface, which in dark mode
-                    // sits inside the ramp, so a mark and its name say it is empty.
-                    if (!grid.has(row, column))
+                    // A cell with no answer row, or a null one, takes no heat
+                    // and no ground of its own: it keeps the grid's surface,
+                    // which in dark mode sits inside the ramp, so a mark and
+                    // its name say it is empty.
+                    if (!grid.has(row, column) || value == null)
                       return (
                         <td key={column} data-empty="" aria-label="No value">
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true">-</span>
                         </td>
                       );
+                    const step = pivot.heat ? grid.heat(value) : null;
                     return (
                       <td
                         key={column}

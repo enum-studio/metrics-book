@@ -176,17 +176,16 @@ describe("the pivot's heat steps", () => {
           contrast(mark, surface),
           `${name} ${mode} empty mark`,
         ).toBeGreaterThanOrEqual(3);
-        // The ramp, so a reader can see which steps the surface would sit in:
-        // an empty cell must not be told apart by its ground, only by its mark.
+        // Dark mode's surface falls inside the ramp, so the cell never relies
+        // on its ground; only light mode needs the surface clear of every step.
+        if (mode !== "light") continue;
         const { low, high } = ends(roles, mode);
         const ground = lightness(roles, "surface");
         const near = stepPercents.filter(
           (percent) =>
             Math.abs(oklab(mix(high, percent, low))[0] - ground) < 0.04,
         );
-        // In dark mode the surface falls inside the ramp; the cell must not
-        // rely on it, which the rule above and the test of the grid prove.
-        if (mode === "light") expect(near, `${name} light`).toEqual([]);
+        expect(near, `${name} light`).toEqual([]);
       }
     });
   }

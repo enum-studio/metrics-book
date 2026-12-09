@@ -72,7 +72,7 @@ describe("the pivot grid", () => {
     expect(sweden).toBe('<td data-text="">Gold</td><td data-step="6">40</td>');
     const norway = /<th scope="row">Norway<\/th>(.*?)<\/tr>/.exec(html)?.[1];
     expect(norway).toBe(
-      '<td data-step="4">25.5</td><td data-empty="" aria-label="No value"><span aria-hidden="true">·</span></td>',
+      '<td data-step="4">25.5</td><td data-empty="" aria-label="No value"><span aria-hidden="true">-</span></td>',
     );
     expect(html).toContain('data-heat="on"');
     expect(html).toContain("Total visits by market and partner category");
@@ -86,7 +86,11 @@ describe("the pivot grid", () => {
         <PivotGrid
           pivot={{ ...pivot, heat }}
           metric="total_visits"
-          cells={cells}
+          cells={[
+            ...cells,
+            { r: "Finland", c: "Retail", v: null },
+            { r: "Finland", c: "Brand", v: 5 },
+          ]}
           partial={false}
           truncated={false}
           totals={null}
@@ -94,13 +98,13 @@ describe("the pivot grid", () => {
         />,
       );
       const empty = [...html.matchAll(/<td[^>]*data-empty[^>]*>.*?<\/td>/g)];
-      // Sweden has no Brand cell and Norway no Retail cell.
-      expect(empty).toHaveLength(2);
+      // Sweden has no Brand cell, Norway no Retail cell, Finland a null one.
+      expect(empty).toHaveLength(3);
       for (const [cell] of empty) {
         expect(cell).toContain('aria-label="No value"');
         expect(cell).not.toContain("data-step");
         expect(cell).not.toContain("data-text");
-        expect(cell).toContain('<span aria-hidden="true">·</span>');
+        expect(cell).toContain('<span aria-hidden="true">-</span>');
       }
     }
   });
@@ -249,11 +253,9 @@ describe("the pivot grid", () => {
     expect(draw(rows, true)).toContain(
       "The grid shows the first 200 of 205 rows; the CSV has every cell. Totals cover every row and column.",
     );
-    expect(draw(rows, false)).not.toContain(
-      "Totals cover every row and column",
-    );
+    expect(draw(rows, false)).not.toContain("Totals cover every row");
     expect(draw(rows.slice(0, 3), true)).not.toContain(
-      "Totals cover every row and column",
+      "Totals cover every row",
     );
   });
 

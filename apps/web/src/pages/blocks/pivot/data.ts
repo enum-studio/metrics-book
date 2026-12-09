@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { isDecimal } from "@metrics-book/charts";
 import {
   ANONYMOUS_PIVOT_CELLS,
   partNames,
@@ -206,11 +207,7 @@ const byLabel = (left: string, right: string) =>
 /** A value as a number when it is one or decimal text, else null. */
 export const pivotNumber = (value: unknown): number | null => {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (
-    typeof value === "string" &&
-    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)
-  )
-    return Number(value);
+  if (typeof value === "string" && isDecimal(value)) return Number(value);
   return null;
 };
 
