@@ -395,7 +395,11 @@ export async function pageAsks(
           : []),
       ];
       for (const { period, over } of periods) {
-        const built = mapQuery(inputs, ref.metric, { date, range: over });
+        const built = mapQuery(inputs, ref.metric, {
+          date,
+          range: over,
+          anonymous: context.anonymous,
+        });
         if (built === null) continue;
         planned.push({
           part: partNames.period(name, period),

@@ -22,12 +22,14 @@ export type MapChartProps = {
   scale: { min: number; max: number } | null;
   /** Where the map opens: around its points. */
   fit: Bounds | null;
+  /** Every category either half of a split map holds, so a category keeps its colour across halves. */
+  categories: readonly string[];
   /** What the map shows, for a screen reader; the list beside it holds the points. */
   label: string;
   metric: string;
   format: (value: MapPoint["value"]) => string;
-  /** The view's edges after each zoom or pan, so the list can follow. */
-  onBounds?: (bounds: Bounds) => void;
+  /** The view's edges when the map draws and after each zoom or pan, so the list can follow; null when they cannot be read. */
+  onBounds?: (bounds: Bounds | null) => void;
   /** A point the reader clicked, when points link somewhere. */
   onSelect?: (point: MapPoint) => void;
 };
@@ -46,17 +48,17 @@ function sequentialRamp(theme: ChartTheme): string[] {
 
 /** Each category's colour in name order, so a category keeps its colour as the view changes; past eight, the quiet comparison colour. */
 export function categoryColours(
-  points: readonly MapPoint[],
+  names: readonly string[],
   categorical: readonly string[],
   other: string,
 ): Map<string, string> {
-  const names = [...new Set(points.map((point) => point.category ?? ""))].sort(
-    (left, right) => left.localeCompare(right),
-  );
   return new Map(
     names.map((name, index) => [name, categorical[index] ?? other]),
   );
 }
+
+/** Warehouse text for a rich-text tooltip, where braces would open a style. */
+const plain = (text: string) => text.replace(/[{}]/gu, "");
 
 const tooltipText = (
   point: MapPoint,
@@ -64,9 +66,9 @@ const tooltipText = (
   format: MapChartProps["format"],
 ) =>
   [
-    point.label,
-    `${metric}: ${format(point.value)}`,
-    ...(point.category === null ? [] : [point.category]),
+    plain(point.label),
+    plain(`${metric}: ${format(point.value)}`),
+    ...(point.category === null ? [] : [plain(point.category)]),
   ].join("\n");
 
 const clusterText = (
@@ -85,7 +87,11 @@ const clusterText = (
     `${String(cluster.points.length)} points`,
     ...(highest === undefined
       ? []
-      : [`Highest ${metric}: ${format(highest.value)} (${highest.label})`]),
+      : [
+          plain(
+            `Highest ${metric}: ${format(highest.value)} (${highest.label})`,
+          ),
+        ]),
   ].join("\n");
 };
 
@@ -93,13 +99,21 @@ const clusterText = (
 export function mapOption(
   props: Pick<
     MapChartProps,
-    "points" | "view" | "colour" | "scale" | "fit" | "metric" | "format"
+    | "points"
+    | "view"
+    | "colour"
+    | "scale"
+    | "fit"
+    | "categories"
+    | "metric"
+    | "format"
   >,
   theme: ChartTheme,
   ramp: readonly string[],
   clusters: readonly Cluster[],
 ): GeoOption {
-  const { points, view, colour, scale, fit, metric, format } = props;
+  const { points, view, colour, scale, fit, categories, metric, format } =
+    props;
   const { roles } = theme;
   const largest = scale?.max ?? 0;
   const rampColour = (value: MapPoint["value"]) => {
@@ -141,6 +155,8 @@ export function mapOption(
     }));
   const tooltip = {
     trigger: "item" as const,
+    // Warehouse text goes into the tooltip, so it is never HTML.
+    renderMode: "richText" as const,
     formatter: (hovered: unknown) => {
       const data = (
         hovered as { data?: { point?: MapPoint; cluster?: Cluster } }
@@ -215,23 +231,31 @@ export function mapOption(
     };
   }
   if (colour === "category") {
-    const colours = categoryColours(points, theme.categorical, roles.previous);
+    const colours = categoryColours(
+      categories,
+      theme.categorical,
+      roles.previous,
+    );
     return {
       geo,
       tooltip,
       legend: { bottom: 0, type: "scroll" },
-      series: [...colours].map(([name, fill]) => ({
-        type: "scatter" as const,
-        coordinateSystem: "geo" as const,
-        name: name === "" ? "No category" : name,
-        itemStyle: { color: fill },
-        data: pointData(
-          points.filter((point) => (point.category ?? "") === name),
-        ).map((entry) => ({
-          ...entry,
-          itemStyle: { ...entry.itemStyle, color: fill },
+      series: [...colours]
+        .filter(([name]) =>
+          points.some((point) => (point.category ?? "") === name),
+        )
+        .map(([name, fill]) => ({
+          type: "scatter" as const,
+          coordinateSystem: "geo" as const,
+          name: name === "" ? "No category" : name,
+          itemStyle: { color: fill },
+          data: pointData(
+            points.filter((point) => (point.category ?? "") === name),
+          ).map((entry) => ({
+            ...entry,
+            itemStyle: { ...entry.itemStyle, color: fill },
+          })),
         })),
-      })),
     };
   }
   return {
@@ -254,7 +278,8 @@ export function mapOption(
 export default function MapChart(props: MapChartProps) {
   const target = useRef<HTMLDivElement>(null);
   const theme = useChartTheme();
-  const { points, view, colour, scale, fit, label, metric, format } = props;
+  const { points, view, colour, scale, fit, categories } = props;
+  const { label, metric, format } = props;
   const { onBounds, onSelect } = props;
   const callbacks = useRef({ onBounds, onSelect });
   callbacks.current = { onBounds, onSelect };
@@ -274,20 +299,19 @@ export default function MapChart(props: MapChartProps) {
         ? ([at[0], at[1]] as const)
         : null;
     };
-    const draw = (clusters: readonly Cluster[]) => {
-      chart.setOption(
-        mapOption(
-          { points, view, colour, scale, fit, metric, format },
-          theme,
-          ramp,
-          clusters,
-        ),
-        { notMerge: true },
+    const option = (clusters: readonly Cluster[]) =>
+      mapOption(
+        { points, view, colour, scale, fit, categories, metric, format },
+        theme,
+        ramp,
+        clusters,
       );
-    };
     // Clusters gather in screen space, so they need the map laid out first.
-    draw([]);
-    if (view === "clusters") draw(clusterPoints(points, pixel, CLUSTER_CELL));
+    chart.setOption(option([]), { notMerge: true });
+    if (view === "clusters")
+      chart.setOption(option(clusterPoints(points, pixel, CLUSTER_CELL)), {
+        notMerge: true,
+      });
     const bounds = (): Bounds | null => {
       const corner = (x: number, y: number) => {
         const at: unknown = chart.convertFromPixel({ geoIndex: 0 }, [x, y]);
@@ -302,13 +326,21 @@ export default function MapChart(props: MapChartProps) {
       if (topLeft === null || bottomRight === null) return null;
       const [west = 0, north = 0] = topLeft;
       const [east = 0, south = 0] = bottomRight;
-      return { west, east, north, south };
+      return [west, east, north, south].every(Number.isFinite)
+        ? { west, east, north, south }
+        : null;
     };
     const moved = () => {
-      if (view === "clusters") draw(clusterPoints(points, pixel, CLUSTER_CELL));
-      const now = bounds();
-      if (now !== null) callbacks.current.onBounds?.(now);
+      // Only the series change: the geo component carries the fit, and
+      // setting it again would snap the reader's zoom and pan back to it.
+      if (view === "clusters")
+        chart.setOption({
+          series: option(clusterPoints(points, pixel, CLUSTER_CELL)).series,
+        });
+      callbacks.current.onBounds?.(bounds());
     };
+    // A redraw opens on the fit again, so the list follows it from the start.
+    callbacks.current.onBounds?.(bounds());
     chart.on("georoam", moved);
     chart.on("click", (clicked: unknown) => {
       const data = (clicked as { data?: { point?: MapPoint } }).data;
@@ -322,7 +354,7 @@ export default function MapChart(props: MapChartProps) {
       observer.disconnect();
       chart.dispose();
     };
-  }, [points, view, colour, scale, fit, metric, format, theme]);
+  }, [points, view, colour, scale, fit, categories, metric, format, theme]);
   return (
     <div
       ref={target}

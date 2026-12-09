@@ -19,7 +19,8 @@ import type { ChartTheme } from "./theme";
 // The basemap and ECharts need a browser's layout; the chart here is a stub
 // that records what the map asks of it.
 const chart = vi.hoisted(() => ({
-  setOption: vi.fn<(option: GeoOption) => void>(),
+  setOption:
+    vi.fn<(option: GeoOption, flags?: { notMerge?: boolean }) => void>(),
   resize: vi.fn(),
   dispose: vi.fn(),
   on: vi.fn<(name: string, handler: (event: unknown) => void) => void>(),
@@ -66,7 +67,7 @@ const point = (
   category: string | null = null,
 ): MapPoint => ({
   key,
-  label: `Venue ${key}`,
+  label: `Store ${key}`,
   longitude,
   latitude,
   category,
@@ -79,6 +80,7 @@ const base = {
   colour: "value" as const,
   scale: { min: 0, max: 400 },
   fit: fitBounds([point("a", 10, 50, 1), point("b", 12, 56, 1)]),
+  categories: [] as string[],
   metric: "Total visits",
   format,
 };
@@ -207,6 +209,7 @@ describe("the map's option", () => {
       {
         ...base,
         colour: "category",
+        categories: ["", "Bar", "Cafe"],
         points: [
           point("a", 10, 50, 1, "Cafe"),
           point("b", 12, 56, 1, "Bar"),
@@ -228,10 +231,51 @@ describe("the map's option", () => {
       ["Cafe", ["previous-role"]],
     ]);
     expect(
-      [...categoryColours([point("a", 0, 0, 1, "x")], ["c1"], "o")].map(
+      [...categoryColours(["x"], ["c1"], "o")].map(
         ([name, colour]) => `${name}:${colour}`,
       ),
     ).toEqual(["x:c1"]);
+  });
+
+  it("keeps a category's colour in a half that lacks the categories before it", () => {
+    const half = mapOption(
+      {
+        ...base,
+        colour: "category",
+        categories: ["", "Bar", "Cafe"],
+        points: [point("a", 10, 50, 1, "Cafe")],
+      },
+      theme,
+      RAMP,
+      [],
+    );
+    expect(
+      series(half).map((each) => [each.name, each.data[0]?.itemStyle.color]),
+    ).toEqual([["Cafe", "previous-role"]]);
+  });
+
+  it("shows warehouse text as plain rich text, braces removed", () => {
+    const hostile = point("a", 10, 50, 1, "{b|<img src=x onerror=alert(1)>}");
+    const option = mapOption(
+      {
+        ...base,
+        points: [{ ...hostile, label: "<b>{red|Shop}</b>" }],
+      },
+      theme,
+      RAMP,
+      [],
+    );
+    const tooltip = option.tooltip as {
+      renderMode: string;
+      formatter: (hovered: unknown) => string;
+    };
+    expect(tooltip.renderMode).toBe("richText");
+    const [scatter] = series(option);
+    const text = tooltip.formatter({ data: scatter?.data[0] });
+    expect(text).not.toMatch(/[{}]/u);
+    expect(text).toBe(
+      "<b>red|Shop</b>\nTotal visits: 1\nb|<img src=x onerror=alert(1)>",
+    );
   });
 
   it("weights a heatmap by the metric, and a text metric by one per point", () => {
@@ -273,7 +317,7 @@ describe("the map's option", () => {
       option.tooltip as { formatter: (hovered: unknown) => string }
     ).formatter;
     expect(formatter({ data: scatter?.data[0] })).toBe(
-      "2 points\nHighest Total visits: 70 (Venue b)",
+      "2 points\nHighest Total visits: 70 (Store b)",
     );
   });
 });
@@ -311,6 +355,10 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
   const drawn = chart.setOption.mock.calls.length;
   handler("georoam")?.({});
   expect(chart.setOption.mock.calls.length).toBe(drawn + 1);
+  // The redraw sets only the series, merged, so the reader's zoom stays.
+  const [redraw, mode] = chart.setOption.mock.calls.at(-1) ?? [];
+  expect(Object.keys(redraw ?? {})).toEqual(["series"]);
+  expect(mode).toBeUndefined();
   expect(onBounds).toHaveBeenCalledWith({
     west: 0,
     north: 60,

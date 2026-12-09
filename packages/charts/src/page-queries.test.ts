@@ -221,58 +221,71 @@ describe("table queries", () => {
 });
 
 describe("map queries", () => {
-  const VENUES = {
-    points: "venues.venue_id",
-    latitude: "venues.latitude",
-    longitude: "venues.longitude",
+  const STORES = {
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
   };
 
   it("reads one row per point with its place and the metric over the range", () => {
     const built = mapQuery(
-      { ...VENUES, label: "venues.venue_name", category: "venues.venue_type" },
-      "total_visits",
+      { ...STORES, label: "stores.store_name", category: "stores.store_type" },
+      "number_of_store_visits",
       { date: DATE, range: RANGE },
     );
     expect(built?.aql).toBe(
-      `explore { dimensions { venue_id: venues.venue_id, latitude: venues.latitude, longitude: venues.longitude, venue_name: venues.venue_name, venue_type: venues.venue_type } measures { total_visits: total_visits } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { total_visits desc, venue_id asc } }`,
+      `explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude, store_name: stores.store_name, store_type: stores.store_type } measures { number_of_store_visits: number_of_store_visits } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31, stores.latitude is not null, stores.longitude is not null } sorts { number_of_store_visits desc nulls last, location_id asc } }`,
     );
     expect(built?.fields).toEqual({
-      key: "venue_id",
+      key: "location_id",
       latitude: "latitude",
       longitude: "longitude",
-      label: "venue_name",
-      category: "venue_type",
-      value: "total_visits",
+      label: "store_name",
+      category: "store_type",
+      value: "number_of_store_visits",
     });
     // One row past the cap tells a cut map from one that fits.
     expect(built?.limit).toBe(MAP_POINTS + 1);
   });
 
   it("reads without a period filter when the metric has no values date", () => {
-    const built = mapQuery(VENUES, "rating", { date: null, range: RANGE });
+    const built = mapQuery(STORES, "rating", { date: null, range: RANGE });
     expect(built?.aql).toBe(
-      "explore { dimensions { venue_id: venues.venue_id, latitude: venues.latitude, longitude: venues.longitude } measures { rating: rating } sorts { rating desc, venue_id asc } }",
+      "explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude } measures { rating: rating } filters { stores.latitude is not null, stores.longitude is not null } sorts { rating desc nulls last, location_id asc } }",
     );
     expect(built?.fields).toEqual({
-      key: "venue_id",
+      key: "location_id",
       latitude: "latitude",
       longitude: "longitude",
       value: "rating",
     });
   });
 
+  it("reads an anonymous reader as many points as a table's rows, and one more to show the cut", () => {
+    expect(
+      mapQuery(STORES, "rating", { date: null, range: RANGE })?.limit,
+    ).toBe(5001);
+    expect(
+      mapQuery(STORES, "rating", {
+        date: null,
+        range: RANGE,
+        anonymous: true,
+      })?.limit,
+    ).toBe(ANONYMOUS_TABLE_ROWS + 1);
+  });
+
   it("names a field that repeats another by a numbered fallback", () => {
     const built = mapQuery(
-      { ...VENUES, label: "venues.venue_id" },
-      "total_visits",
+      { ...STORES, label: "stores.location_id" },
+      "number_of_store_visits",
       { date: null, range: RANGE },
     );
-    expect(built?.fields.label).toBe("venue_id_2");
+    expect(built?.fields.label).toBe("location_id_2");
   });
 
   it("builds nothing without points, latitude and longitude", () => {
     expect(
-      mapQuery({ points: "venues.venue_id" }, "total_visits", {
+      mapQuery({ points: "stores.location_id" }, "number_of_store_visits", {
         date: null,
         range: RANGE,
       }),
@@ -293,8 +306,8 @@ describe("map queries", () => {
     expect(partNames.period(partNames.map(0), "comparison")).toBe(
       "map:0:comparison",
     );
-    expect(mapDataset({}, { dataset: "venues" })).toBe("venues");
-    expect(mapDataset({ dataset: "visits" }, { dataset: "venues" })).toBe(
+    expect(mapDataset({}, { dataset: "stores" })).toBe("stores");
+    expect(mapDataset({ dataset: "visits" }, { dataset: "stores" })).toBe(
       "visits",
     );
   });

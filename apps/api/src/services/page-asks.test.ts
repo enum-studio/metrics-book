@@ -342,22 +342,22 @@ describe("a page's blocks as asks", () => {
   });
 
   describe("a map", () => {
-    const VENUES = {
-      points: "venues.venue_id",
-      latitude: "venues.latitude",
-      longitude: "venues.longitude",
-      label: "venues.venue_name",
+    const STORES = {
+      points: "stores.location_id",
+      latitude: "stores.latitude",
+      longitude: "stores.longitude",
+      label: "stores.store_name",
     };
 
     it("asks its first metric's points over the period and the comparison when it compares", async () => {
       const { asks } = await pageAsks(
         context([
-          { map: { ...VENUES, metrics: [SALES, ORDERS], compare: true } },
+          { map: { ...STORES, metrics: [SALES, ORDERS], compare: true } },
         ]),
         lookups,
       );
       const built = (over: typeof range) =>
-        mapQuery(VENUES, "net_sales", { date: DATE, range: over });
+        mapQuery(STORES, "net_sales", { date: DATE, range: over });
       expect(asks).toEqual([
         {
           kind: "own",
@@ -377,27 +377,46 @@ describe("a page's blocks as asks", () => {
       ]);
     });
 
-    it("asks no comparison unless the map compares, and reads the map's own dataset", async () => {
+    it("reads an anonymous reader as many points as a table gives, one more to show the cut", async () => {
+      const inputs = { ...STORES, metrics: [SALES] };
       const { asks } = await pageAsks(
-        context([
-          { map: { ...VENUES, metrics: [SALES], dataset: "venue_sales" } },
-        ]),
-        lookups,
-      );
-      expect(asks.map((ask) => [ask.part, ask.dataset])).toEqual([
-        ["map:0:current", "venue_sales"],
-      ]);
-    });
-
-    it("reads a metric without a date over no period and with no comparison", async () => {
-      const { asks } = await pageAsks(
-        context([{ map: { ...VENUES, metrics: [NODATE], compare: true } }]),
+        context([{ map: inputs }], { anonymous: true }),
         lookups,
       );
       expect(asks).toMatchObject([
         {
           part: "map:0:current",
-          aql: mapQuery(VENUES, "units", { date: null, range })?.aql,
+          limit: 2001,
+          aql: mapQuery(inputs, "net_sales", {
+            date: DATE,
+            range,
+            anonymous: true,
+          })?.aql,
+        },
+      ]);
+    });
+
+    it("asks no comparison unless the map compares, and reads the map's own dataset", async () => {
+      const { asks } = await pageAsks(
+        context([
+          { map: { ...STORES, metrics: [SALES], dataset: "store_sales" } },
+        ]),
+        lookups,
+      );
+      expect(asks.map((ask) => [ask.part, ask.dataset])).toEqual([
+        ["map:0:current", "store_sales"],
+      ]);
+    });
+
+    it("reads a metric without a date over no period and with no comparison", async () => {
+      const { asks } = await pageAsks(
+        context([{ map: { ...STORES, metrics: [NODATE], compare: true } }]),
+        lookups,
+      );
+      expect(asks).toMatchObject([
+        {
+          part: "map:0:current",
+          aql: mapQuery(STORES, "units", { date: null, range })?.aql,
         },
       ]);
     });
@@ -405,7 +424,7 @@ describe("a page's blocks as asks", () => {
     it("refuses only the map's part when the reader may not see its metric", async () => {
       const { asks, refused } = await pageAsks(
         context([
-          { map: { ...VENUES, metrics: [HIDDEN] } },
+          { map: { ...STORES, metrics: [HIDDEN] } },
           { notice: { metric: SALES } },
         ]),
         lookups,

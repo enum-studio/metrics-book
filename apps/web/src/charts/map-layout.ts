@@ -154,3 +154,10 @@ export function clusterPoints(
     points: members,
   }));
 }
+
+/** The categories of the points in name order, "" for a point with none. */
+export function categoryNames(points: readonly MapPoint[]): string[] {
+  return [...new Set(points.map((point) => point.category ?? ""))].sort(
+    (left, right) => left.localeCompare(right),
+  );
+}

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import {
+  categoryNames,
   fitBounds,
   numeric,
   pointsInView,
@@ -112,7 +113,12 @@ function PointList({
           <ol className="flex min-w-0 flex-col gap-1 text-meta text-ink">
             {listed.map((point) => (
               <li
-                key={point.key}
+                key={[
+                  point.key,
+                  point.latitude,
+                  point.longitude,
+                  point.category ?? "",
+                ].join("\u0000")}
                 className="flex min-w-0 items-baseline justify-between gap-3"
               >
                 <span className="flex min-w-0 flex-col">
@@ -182,6 +188,7 @@ export default function MapBlock(props: BlockProps) {
   const source = planned
     ? partSource(read ?? undefined, partNames.map(index))
     : undefined;
+  const anonymous = scope === "anonymous";
   const compared = inputs.compare === true && filters.comparison !== null;
   const waiting = descriptor === null || (planned && read === null);
   const period = (which: "current" | "comparison") => {
@@ -193,6 +200,7 @@ export default function MapBlock(props: BlockProps) {
       which,
       descriptor ?? undefined,
       source,
+      anonymous,
     );
     const off =
       metric === undefined || waiting || (which === "comparison" && !compared);
@@ -212,11 +220,16 @@ export default function MapBlock(props: BlockProps) {
   const other = compared ? comparison.data : undefined;
   // Both halves of a split map open on the same view and share one scale,
   // so a place's size reads the same on either side.
-  const { fit, scale } = useMemo(() => {
+  // They also share one colour for each category.
+  const { fit, scale, categories } = useMemo(() => {
     const everyPoint = [answer, other].flatMap(
       (each: MapAnswer | undefined) => each?.points ?? [],
     );
-    return { fit: fitBounds(everyPoint), scale: valueRange(everyPoint) };
+    return {
+      fit: fitBounds(everyPoint),
+      scale: valueRange(everyPoint),
+      categories: categoryNames(everyPoint),
+    };
   }, [answer, other]);
   const select = useCallback(
     (point: MapPoint) => {
@@ -371,6 +384,7 @@ export default function MapBlock(props: BlockProps) {
                     colour={colour}
                     scale={scale}
                     fit={fit}
+                    categories={categories}
                     metric={answer.label}
                     format={text}
                     label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
@@ -397,10 +411,10 @@ export default function MapBlock(props: BlockProps) {
         <p className="text-meta text-ink-secondary" data-map-note>
           {[
             missing > 0
-              ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
+              ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no usable latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
               : "",
             answer.capped
-              ? `The map shows the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.`
+              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
               : "",
             inputs.compare === true &&
             filters.comparison !== null &&

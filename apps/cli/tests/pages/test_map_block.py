@@ -79,12 +79,16 @@ def test_map_refuses_a_metric_no_dataset_of_its_points_holds(
 ) -> None:
     (page_project / "semantic/models/site.aml").write_text(
         "Model visits { dimension id { type: 'text' primary_key: true } }\n"
-        "Dataset site { models: [visits] metric total_visits { type: 'number' } }"
+        "Dataset site { models: [visits] "
+        "metric number_of_store_visits { type: 'number' } }"
     )
-    write_map(page_project, {**MAP, "metrics": ["number_of_partners", "total_visits"]})
+    write_map(
+        page_project,
+        {**MAP, "metrics": ["number_of_partners", "number_of_store_visits"]},
+    )
     [problem] = findings(page_project, "pages.map_dataset")
     assert problem.field.endswith(".map.metrics.1")
-    assert problem.value == "total_visits"
+    assert problem.value == "number_of_store_visits"
     assert "One dataset" in problem.rule
     assert problem.suggestion == (
         "Use metrics from sales, or show this metric on its own map"
@@ -143,9 +147,10 @@ def test_catalog_sets_the_one_dataset_and_names_metrics_in_it(
 def test_catalog_refuses_a_map_no_one_dataset_answers(page_project: Path) -> None:
     (page_project / "semantic/models/site.aml").write_text(
         "Model visits { dimension id { type: 'text' primary_key: true } }\n"
-        "Dataset site { models: [visits] metric total_visits { type: 'number' } }"
+        "Dataset site { models: [visits] "
+        "metric number_of_store_visits { type: 'number' } }"
     )
-    write_map(page_project, {**MAP, "metrics": ["total_visits"]})
+    write_map(page_project, {**MAP, "metrics": ["number_of_store_visits"]})
     with pytest.raises(RefusalError) as refused:
         page_catalog_json(page_project)
     assert [r.code for r in refused.value.refusals] == ["pages.map_dataset"]

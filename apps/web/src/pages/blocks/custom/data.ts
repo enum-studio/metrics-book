@@ -390,6 +390,7 @@ export const customDataQuery = (
                     period,
                     metricScope(viewer, ref, descriptors),
                     partSource(read, partNames.map(0)),
+                    viewer === "anonymous",
                   ),
                   read,
                   signal,

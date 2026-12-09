@@ -385,13 +385,16 @@ export function createPageMarkdown(deps: Deps) {
       const built = mapQuery(inputs, ref.metric, {
         date,
         range: applied.range,
+        anonymous,
       });
       if (built === null) return "";
       const answer = await query({
         dataset: mapDataset(inputs, ref),
         aql: built.aql,
         input,
-        limit: MAP_MARKDOWN_POINTS,
+        // The query the map reads, so `total_rows` counts every point it has
+        // and the table holds only the first page.
+        limit: built.limit,
         page_size: MAP_MARKDOWN_POINTS,
       });
       const { fields } = built;

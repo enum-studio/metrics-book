@@ -491,9 +491,9 @@ it("gives a drawn map its first metric's points and, when it compares, the compa
   const viewer = "person:A" as const;
   const inputs = {
     block: "map",
-    points: "venues.id",
-    latitude: "venues.latitude",
-    longitude: "venues.longitude",
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
     metrics: [ref, { dataset: "shop", metric: "orders" }],
     compare: true,
   };

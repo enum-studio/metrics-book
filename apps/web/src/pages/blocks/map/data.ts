@@ -1,6 +1,6 @@
 import {
-  MAP_POINTS,
   mapDataset,
+  mapPointLimit,
   mapQuery as mapAql,
   partNames,
   type MapFields,
@@ -31,7 +31,7 @@ export type MapAnswer = {
   points: MapPoint[];
   /** Points the answer held without a usable latitude or longitude, left off the map. */
   missing: number;
-  /** The answer held more points than the map reads; it keeps the highest. */
+  /** The answer held more points than the map reads for this reader; it keeps the highest. */
   capped: boolean;
   label: string;
   format: string | null;
@@ -125,6 +125,8 @@ export const mapQuery = (
   period: MapPeriod,
   descriptor?: PageMetricRead,
   source?: PartSource,
+  /** An anonymous reader gets as many points as a table's rows. */
+  anonymous = false,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -134,6 +136,7 @@ export const mapQuery = (
         ref,
         inputs,
         period,
+        anonymous,
         filters.range,
         filters.comparison,
         filters.input,
@@ -148,6 +151,7 @@ export const mapQuery = (
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
       const date = metric.values?.date ?? null;
+      const cap = mapPointLimit(anonymous);
       const base = {
         label: metric.label ?? ref.metric,
         format: metric.format,
@@ -158,7 +162,7 @@ export const mapQuery = (
       const built =
         range === null || (period === "comparison" && date === null)
           ? null
-          : mapAql(inputs, ref.metric, { date, range });
+          : mapAql(inputs, ref.metric, { date, range, anonymous });
       if (built === null)
         return {
           ...base,
@@ -172,7 +176,7 @@ export const mapQuery = (
       const collect = async (answer: QueryAnswer) => {
         rows.push(...answer.result.records);
         let cursor = answer.next_cursor;
-        while (cursor !== null && rows.length <= MAP_POINTS) {
+        while (cursor !== null && rows.length <= cap) {
           const next = await read(
             api.GET("/api/v1/query-results/{id}", {
               signal,
@@ -216,8 +220,8 @@ export const mapQuery = (
                 ? collect(first)
                 : pageRead(client, signal, () => collect(first)),
             );
-      const capped = rows.length > MAP_POINTS;
-      if (capped) rows.length = MAP_POINTS;
+      const capped = rows.length > cap;
+      if (capped) rows.length = cap;
       const { points, missing } = mapPoints(built.fields, {
         fields: answer.result.fields,
         records: rows,

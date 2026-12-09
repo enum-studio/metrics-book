@@ -376,6 +376,10 @@ export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
  */
 export const MAP_POINTS = 5_000;
 
+/** How many points a map reads for one reader: an anonymous one reads as many as a table does. */
+export const mapPointLimit = (anonymous: boolean) =>
+  anonymous ? Math.min(MAP_POINTS, ANONYMOUS_TABLE_ROWS) : MAP_POINTS;
+
 /** The output names of a map's query, one per field it reads. */
 export type MapFields = {
   key: string;
@@ -401,15 +405,17 @@ export const mapDataset = (
 ) => (typeof inputs.dataset === "string" ? inputs.dataset : ref.dataset);
 
 /**
- * A map block's query for one metric: one row per point, with its latitude,
- * longitude, label and category when set, and the metric over `range` on the
- * metric's values date (no period filter when the metric has none). Null when
- * the block does not name its points, latitude and longitude.
+ * A map block's query for one metric: one row per point that has a latitude
+ * and a longitude, with its label and category when set, and the metric over
+ * `range` on the metric's values date (no period filter when the metric has
+ * none), highest first with the points that have no value last. Null when the
+ * block does not name its points, latitude and longitude. `limit` is one more
+ * than the points the reader gets, so a cut map is told from one that fits.
  */
 export function mapQuery(
   inputs: Readonly<Record<string, unknown>>,
   metric: string,
-  options: { date: string | null; range: Range },
+  options: { date: string | null; range: Range; anonymous?: boolean },
 ): { aql: string; fields: MapFields; limit: number; page_size: number } | null {
   const { points, latitude, longitude, label, category } = inputs;
   if (
@@ -430,24 +436,20 @@ export function mapQuery(
     ...dimensions.map(([, field]) => field),
     metric,
   ]);
-  const alias = (index: number) => {
-    const name = aliases[index];
-    if (name === undefined)
-      throw new Error(`The map has no output name for field ${String(index)}.`);
-    return name;
-  };
+  // One alias per field, so every index below is in range.
+  const alias = (index: number) => aliases[index] as string;
   const fields = Object.fromEntries([
     ...dimensions.map(([role], index) => [role, alias(index)]),
     ["value", alias(dimensions.length)],
   ]) as MapFields;
-  const filter =
-    options.date === null
-      ? ""
-      : ` filters { ${rangeFilter(options.date, options.range)} }`;
+  // A point with no place cannot be drawn: the query leaves it out, so the
+  // table in a Markdown export and the map list the same points.
+  const placed = [latitude, longitude].map((field) => `${field} is not null`);
+  const filter = ` filters { ${[...(options.date === null ? [] : [rangeFilter(options.date, options.range)]), ...placed].join(", ")} }`;
   return {
-    aql: `explore { dimensions { ${dimensions.map(([, field], index) => `${alias(index)}: ${field}`).join(", ")} } measures { ${fields.value}: ${metric} }${filter} sorts { ${fields.value} desc, ${fields.key} asc } }`,
+    aql: `explore { dimensions { ${dimensions.map(([, field], index) => `${alias(index)}: ${field}`).join(", ")} } measures { ${fields.value}: ${metric} }${filter} sorts { ${fields.value} desc nulls last, ${fields.key} asc } }`,
     fields,
-    limit: MAP_POINTS + 1,
+    limit: mapPointLimit(options.anonymous === true) + 1,
     page_size: 1000,
   };
 }

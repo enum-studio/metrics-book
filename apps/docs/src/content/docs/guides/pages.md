@@ -108,18 +108,18 @@ A `map` block draws one point per place, sized and coloured by a governed metric
 
 ```yaml
 - map:
-    points: venues.venue_id
-    latitude: venues.latitude
-    longitude: venues.longitude
-    label: venues.venue_name
-    metrics: [total_visits, number_of_unique_visitors, average_feedback_score]
-    category: venues.venue_type
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    label: stores.store_name
+    metrics: [number_of_store_visits, store_conversion_rate]
+    category: stores.store_type
     views: [points, heatmap, clusters]
     compare: true
-    link: venues/[venue_id]
+    link: stores/[location_id]
 ```
 
-The reader picks a metric, or the category to colour points by it, and a view. Points show each place as a circle whose area follows the metric. Heatmap weighs each place by the metric. Clusters gather nearby places and regroup as the reader zooms. With `compare: true` the page's comparison period appears as a second map beside the current one. Beside the map, or under it on a phone, the block counts the points in view and lists the top 10 by the metric. It never adds a metric up across places, since a metric need not add up. A text or date metric shows its value as text and leaves every point the same size. Places without a latitude or longitude are left out, and one sentence says how many.
+The reader picks a metric, or the category to colour points by it, and a view. Points show each place as a circle whose area follows the metric. Heatmap weighs each place by the metric. Clusters gather nearby places and regroup as the reader zooms. With `compare: true` the page's comparison period appears as a second map beside the current one. Beside the map, or under it on a phone, the block counts the points in view and lists the top 10 by the metric. It never adds a metric up across places, since a metric need not add up. A text or date metric shows its value as text and leaves every point the same size. The query leaves out places without a latitude or longitude, so the Markdown table lists the same points. A place whose coordinates fall outside the globe is left out of the map, and one sentence says how many. The public demo shows at most 2,000 points, highest first, and says so.
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric.
 

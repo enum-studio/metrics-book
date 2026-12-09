@@ -1,33 +1,68 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { MapPoint } from "../../../charts/map-layout";
+import { type Bounds, type MapPoint } from "../../../charts/map-layout";
+import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters, trendComparisonName } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { mapPoints, mapQuery, type MapAnswer } from "./data";
 
 // ECharts needs a real layout, so the chart is a stand-in that shows what
-// the block hands it; the chart's own option is proved in charts/map.test.
-vi.mock("../../../charts/map", () => ({
-  default: (props: {
-    points: readonly MapPoint[];
-    view: string;
-    colour: string;
-    label: string;
-    format: (value: MapPoint["value"]) => string;
-  }) => (
-    <div
-      data-chart
-      data-view={props.view}
-      data-colour={props.colour}
-      data-label={props.label}
-      data-points={props.points
-        .map((point) => `${point.label}=${props.format(point.value)}`)
-        .join("|")}
-    />
-  ),
-}));
+// the block hands it; the chart's own option is proved in charts/map.test. The
+// stand-in reports the view as the real one does when it draws, and its button
+// stands for the reader zooming in on the first point.
+vi.mock("../../../charts/map", async () => {
+  const { useEffect } = await import("react");
+  return {
+    default: (props: {
+      points: readonly MapPoint[];
+      view: string;
+      colour: string;
+      categories: readonly string[];
+      label: string;
+      format: (value: MapPoint["value"]) => string;
+      onBounds?: (bounds: Bounds | null) => void;
+    }) => {
+      const { onBounds, points, view, colour } = props;
+      useEffect(() => {
+        onBounds?.(null);
+      }, [onBounds, points, view, colour]);
+      return (
+        <div
+          data-chart
+          data-view={props.view}
+          data-colour={props.colour}
+          data-label={props.label}
+          data-categories={props.categories.join("|")}
+          data-points={props.points
+            .map((point) => `${point.label}=${props.format(point.value)}`)
+            .join("|")}
+        >
+          <button
+            type="button"
+            data-zoom
+            onClick={() => {
+              const first = points[0];
+              if (first !== undefined)
+                onBounds?.({
+                  west: first.longitude - 0.001,
+                  east: first.longitude + 0.001,
+                  north: first.latitude + 0.001,
+                  south: first.latitude - 0.001,
+                });
+            }}
+          >
+            Zoom in
+          </button>
+        </div>
+      );
+    },
+  };
+});
+
+// The page opens through the whole app, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 60000 });
 
 afterEach(close);
 
@@ -36,17 +71,17 @@ const FILTERS = pageFilters(
   {},
   { today: TODAY, weekStarts: "monday" },
 );
-const VISITS = { dataset: "shop", metric: "total_visits" };
+const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
 const RATING = { dataset: "shop", metric: "rating" };
 const INPUTS = {
-  points: "venues.venue_id",
-  latitude: "venues.latitude",
-  longitude: "venues.longitude",
-  label: "venues.venue_name",
-  category: "venues.venue_type",
+  points: "stores.location_id",
+  latitude: "stores.latitude",
+  longitude: "stores.longitude",
+  label: "stores.store_name",
+  category: "stores.store_type",
   metrics: [VISITS, RATING],
   views: ["points", "clusters"],
-  link: "venues/[venue]",
+  link: "stores/[location_id]",
 };
 
 const point = (
@@ -55,7 +90,7 @@ const point = (
   category: string | null = "Bar",
 ): MapPoint => ({
   key,
-  label: `Venue ${key}`,
+  label: `Store ${key}`,
   latitude: 55 + Number(key) / 100,
   longitude: 12 + Number(key) / 100,
   category,
@@ -152,20 +187,22 @@ it("draws the first metric's points and lists the top ten in view, never a total
   );
   await show(
     INPUTS,
-    seed(INPUTS, { "total_visits:current": answer(points, { missing: 3 }) }),
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer(points, { missing: 3 }),
+    }),
   );
   expect(chart().getAttribute("data-view")).toBe("points");
   expect(chart().getAttribute("data-colour")).toBe("value");
-  expect(chart().getAttribute("data-points")).toContain("Venue 12=1,200");
+  expect(chart().getAttribute("data-points")).toContain("Store 12=1,200");
   expect(document.body.textContent).toContain("12 points in view");
   expect(listed()).toHaveLength(10);
-  expect(listed()[0]).toBe("Venue 12Bar1,200");
-  expect(listed()[9]).toBe("Venue 3Bar300");
+  expect(listed()[0]).toBe("Store 12Bar1,200");
+  expect(listed()[9]).toBe("Store 3Bar300");
   // Each listed point opens its entity page, as a click on the map does.
   const link = document.querySelector("[data-map-list] a");
-  expect(link?.getAttribute("href")).toBe("/pages/venues/12");
+  expect(link?.getAttribute("href")).toBe("/pages/stores/12");
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
-    "3 points have no latitude or longitude and are not on the map.",
+    "3 points have no usable latitude or longitude and are not on the map.",
   );
   expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
     "/api/v1/query-results/map.csv",
@@ -183,7 +220,10 @@ it("picks a metric, the category and a view with buttons", async () => {
   await show(
     INPUTS,
     seed(INPUTS, {
-      "total_visits:current": answer([point("1", 100), point("2", 50, "Cafe")]),
+      "number_of_store_visits:current": answer([
+        point("1", 100),
+        point("2", 50, "Cafe"),
+      ]),
       "rating:current": answer([point("1", 4.5), point("2", 3)], {
         label: "Rating",
         format: "0.0",
@@ -196,15 +236,15 @@ it("picks a metric, the category and a view with buttons", async () => {
       each.getAttribute("aria-pressed"),
     ]),
   ).toEqual([
-    ["Total visits", "true"],
+    ["Number of store visits", "true"],
     ["Rating", "false"],
-    ["Venue type", "false"],
+    ["Store type", "false"],
   ]);
   await click("Rating");
-  expect(chart().getAttribute("data-points")).toBe("Venue 1=4.5|Venue 2=3.0");
-  await click("Venue type");
+  expect(chart().getAttribute("data-points")).toBe("Store 1=4.5|Store 2=3.0");
+  await click("Store type");
   expect(chart().getAttribute("data-colour")).toBe("category");
-  expect(chart().getAttribute("data-points")).toBe("Venue 1=100|Venue 2=50");
+  expect(chart().getAttribute("data-points")).toBe("Store 1=100|Store 2=50");
   await click("Clusters");
   expect(chart().getAttribute("data-view")).toBe("clusters");
 });
@@ -214,8 +254,8 @@ it("splits the map into the period and its comparison when it compares", async (
   await show(
     inputs,
     seed(inputs, {
-      "total_visits:current": answer([point("1", 100)]),
-      "total_visits:comparison": answer([point("1", 80)]),
+      "number_of_store_visits:current": answer([point("1", 100)]),
+      "number_of_store_visits:comparison": answer([point("1", 80)]),
     }),
   );
   expect(
@@ -227,7 +267,7 @@ it("splits the map into the period and its comparison when it compares", async (
     [...document.querySelectorAll("[data-chart]")].map((each) =>
       each.getAttribute("data-points"),
     ),
-  ).toEqual(["Venue 1=100", "Venue 1=80"]);
+  ).toEqual(["Store 1=100", "Store 1=80"]);
 });
 
 it("shows a text metric's values as text without sizing its points", async () => {
@@ -235,16 +275,16 @@ it("shows a text metric's values as text without sizing its points", async () =>
   await show(
     inputs,
     seed(inputs, {
-      "total_visits:current": answer(
+      "number_of_store_visits:current": answer(
         [point("1", "2026-11-02"), point("2", null)],
         { label: "Last visit", format: null },
       ),
     }),
   );
   expect(chart().getAttribute("data-points")).toBe(
-    "Venue 1=2026-11-02|Venue 2=No value",
+    "Store 1=2026-11-02|Store 2=No value",
   );
-  expect(listed()).toEqual(["Venue 1Bar2026-11-02", "Venue 2BarNo value"]);
+  expect(listed()).toEqual(["Store 1Bar2026-11-02", "Store 2BarNo value"]);
   expect(document.querySelector('[aria-label="Show"]')).toBeNull();
 });
 
@@ -252,31 +292,31 @@ it("says so when no point has a place in the period", async () => {
   await show(
     INPUTS,
     seed(INPUTS, {
-      "total_visits:current": answer([], { missing: 1 }),
+      "number_of_store_visits:current": answer([], { missing: 1 }),
     }),
   );
   expect(document.body.textContent).toContain("No points in this period.");
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
-    "1 point has no latitude or longitude and is not on the map.",
+    "1 point has no usable latitude or longitude and is not on the map.",
   );
 });
 
 it("reads rows into points, leaving out and counting those without a place", () => {
   const fields = {
-    key: "venue_id",
+    key: "location_id",
     latitude: "latitude",
     longitude: "longitude",
-    label: "venue_name",
-    value: "total_visits",
+    label: "store_name",
+    value: "number_of_store_visits",
   };
   expect(
     mapPoints(fields, {
       fields: [
-        "venue_id",
+        "location_id",
         "latitude",
         "longitude",
-        "venue_name",
-        "total_visits",
+        "store_name",
+        "number_of_store_visits",
       ],
       records: [
         ["a", "55.6", "12.5", "Amber", "1200"],
@@ -307,4 +347,101 @@ it("reads rows into points, leaving out and counting those without a place", () 
     ],
     missing: 3,
   });
+});
+
+it("lists every point again when a new view or metric redraws the map", async () => {
+  await show(
+    INPUTS,
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([
+        point("1", 100),
+        point("20", 50),
+      ]),
+      "rating:current": answer([point("1", 4.5), point("20", 3)], {
+        label: "Rating",
+        format: "0.0",
+      }),
+    }),
+  );
+  expect(document.body.textContent).toContain("2 points in view");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>("[data-zoom]")?.click();
+    await Promise.resolve();
+  });
+  expect(document.body.textContent).toContain("1 point in view");
+  await click("Clusters");
+  expect(document.body.textContent).toContain("2 points in view");
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>("[data-zoom]")?.click();
+    await Promise.resolve();
+  });
+  expect(document.body.textContent).toContain("1 point in view");
+  await click("Rating");
+  expect(document.body.textContent).toContain("2 points in view");
+});
+
+it("gives a split map's halves one set of categories, so a colour stays with its category", async () => {
+  const inputs = { ...INPUTS, compare: true };
+  await show(
+    inputs,
+    seed(inputs, {
+      "number_of_store_visits:current": answer([point("1", 100, "Cafe")]),
+      "number_of_store_visits:comparison": answer([
+        point("1", 80, "Bar"),
+        point("2", 60, "Cafe"),
+      ]),
+    }),
+  );
+  expect(
+    [...document.querySelectorAll("[data-chart]")].map((each) =>
+      each.getAttribute("data-categories"),
+    ),
+  ).toEqual(["Bar|Cafe", "Bar|Cafe"]);
+});
+
+it("keeps two points that share a key apart in the list", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await show(
+    INPUTS,
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([
+        point("1", 100),
+        { ...point("2", 50), key: "1" },
+      ]),
+    }),
+  );
+  expect(listed()).toHaveLength(2);
+  expect(
+    errors.mock.calls.some((call) => String(call[0]).includes("same key")),
+  ).toBe(false);
+  errors.mockRestore();
+});
+
+it("tells an anonymous reader the map holds only the points a table gives them", async () => {
+  await show(INPUTS, (client) => {
+    client.setQueryData(meQuery.queryKey, {
+      kind: "anonymous",
+      id: "anonymous",
+      name: "Public demo",
+      email: "",
+      may_admin: false,
+      theme: "system",
+    });
+    client.setQueryData(
+      mapQuery(
+        VISITS,
+        INPUTS,
+        FILTERS,
+        null,
+        "current",
+        undefined,
+        undefined,
+        true,
+      ).queryKey,
+      answer([point("1", 100), point("2", 50)], { capped: true }),
+    );
+  });
+  expect(document.querySelector("[data-map-note]")?.textContent).toBe(
+    "The public demo shows the 2 points with the highest Total visits. Narrow the period or a filter to see the rest.",
+  );
 });

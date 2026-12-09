@@ -460,27 +460,27 @@ it("writes a map as its top points by its first metric through the map's own que
     const answer = await queryDataset(as, input);
     return {
       ...answer,
-      total_rows: 120,
+      total_rows: 3200,
       result: {
         fields: [
-          "venue_id",
+          "location_id",
           "latitude",
           "longitude",
-          "venue_name",
+          "store_name",
           "net_sales",
         ],
         records: [
           ["v-1", "55.68", "12.57", "Harbour | Bar", "900.5000"],
-          ["v-2", null, null, "Nowhere", "10"],
+          ["v-2", "55.7", "12.6", "Quay", "10"],
         ],
       },
     };
   };
   const inputs = {
-    points: "venues.venue_id",
-    latitude: "venues.latitude",
-    longitude: "venues.longitude",
-    label: "venues.venue_name",
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+    label: "stores.store_name",
     metrics: [ref, { dataset: "sales", metric: "orders" }],
     compare: true,
   };
@@ -495,16 +495,22 @@ it("writes a map as its top points by its first metric through the map's own que
       date: "orders.date",
       range: { start: "2026-10-01", end: "2026-10-31" },
     })?.aql,
-    limit: 50,
+    // The map's own limit, so the total counts every point; one page of 50.
+    limit: 5001,
+    page_size: 50,
   });
+  // Points without a place are left out by the query, as on the map.
+  expect(reads[0]?.input.aql).toContain("stores.latitude is not null");
+  expect(reads[0]?.input.aql).toContain("stores.longitude is not null");
+  expect(reads[0]?.input.aql).toContain("desc nulls last");
   expect(text).toContain(
     [
-      "| venue_name | latitude | longitude | net_sales |",
+      "| store_name | latitude | longitude | net_sales |",
       "| --- | --- | --- | --- |",
       "| Harbour \\| Bar | 55.68 | 12.57 | 900.5000 |",
-      "| Nowhere |  |  | 10 |",
+      "| Quay | 55.7 | 12.6 | 10 |",
       "",
-      "Top 2 of 120 points by net_sales.",
+      "Top 2 of 3200 points by net_sales.",
     ].join("\n"),
   );
   // The map's metrics join the page's definitions as any block's do.
