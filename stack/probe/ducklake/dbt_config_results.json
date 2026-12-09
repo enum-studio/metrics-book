@@ -1,0 +1,106 @@
+{
+  "first": {
+    "exit": 0,
+    "lines": [
+      "\u001b[0m12:47:25  \u001b[32mCompleted successfully\u001b[0m",
+      "\u001b[0m12:47:25  Done. PASS=6 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=6"
+    ]
+  },
+  "after_first": {
+    "fct_table": {
+      "rows": 1458000,
+      "files": 24,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_contract": {
+      "rows": 1458000,
+      "files": 24,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_incr": {
+      "rows": 1458000,
+      "files": 24,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_micro": {
+      "rows": 78000,
+      "files": 39,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-09"
+    }
+  },
+  "second": {
+    "exit": 0,
+    "lines": [
+      "\u001b[0m12:47:28  \u001b[32mCompleted successfully\u001b[0m",
+      "\u001b[0m12:47:28  Done. PASS=6 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=6"
+    ]
+  },
+  "after_second": {
+    "fct_table": {
+      "rows": 1458000,
+      "files": 24,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_contract": {
+      "rows": 1458000,
+      "files": 24,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_incr": {
+      "rows": 1458000,
+      "files": 25,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-30"
+    },
+    "fct_micro": {
+      "rows": 78000,
+      "files": 39,
+      "hive_folders": true,
+      "row_groups_in_order": true,
+      "max_day": "2026-12-09"
+    }
+  },
+  "docs": {
+    "exit": 0,
+    "lines": []
+  },
+  "catalog_nodes": {
+    "fct_contract": {
+      "database": "lake",
+      "columns": 3
+    },
+    "fct_incr": {
+      "database": "lake",
+      "columns": 3
+    },
+    "fct_micro": {
+      "database": "lake",
+      "columns": 3
+    },
+    "fct_table": {
+      "database": "lake",
+      "columns": 3
+    },
+    "stg_days": {
+      "database": "build",
+      "columns": 3
+    },
+    "stg_days_events": {
+      "database": "build",
+      "columns": 3
+    }
+  }
+}
