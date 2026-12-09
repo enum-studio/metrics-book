@@ -442,7 +442,8 @@ class Warehouse(Protocol):
 - **Publish means the same everywhere**: the marts a run built are served
   only after its tests passed. `rollback` serves the newest kept non-empty run
   other than current and refuses legacy runs without saved serving evidence.
-  `duckdb` does it with Parquet and a switched pointer (Data path). The
+  `duckdb` does it with sealed Parquet copies of a DuckLake snapshot and a
+  switched pointer (Data path). The
   others build marts into a schema per run (`marts__<run_id>`) and replace
   the views in the served `marts` schema to point at it.
 - **`prepare_serving` runs in `serve_init`**, a one-shot container from the
@@ -481,18 +482,28 @@ the file. So anfra never reads the file dbt writes:
 
 1. **Load.** dlt writes raw tables into `build.duckdb` (on the jobs
    container's own volume), one schema per source (`raw_<source>`).
-2. **Transform.** dbt-duckdb builds staging models as views and intermediate
-   models as tables in `build.duckdb`, and marts as Parquet
-   (`materialized='external'`) under `MARTS_URI/<run_id>/<model>.parquet`.
-   dbt tests run in the same build.
-3. **Publish.** Only after `dbt build` passed: the worker writes
-   `ANFRA_CONFIG_URI/serve-<run_id>.duckdb`, whose views name
-   `MARTS_URI/<run_id>/<model>.parquet` directly. It then writes a complete
-   `data_sources.yml` beside the old one and renames it over the old manifest.
-   Only the connection path changes. The last three runs and newest non-empty
-   run are kept, including their serving files. Rollback switches the manifest
-   back to a retained non-empty run's file. History, the lock and `current`
-   are also in `ANFRA_CONFIG_URI`, outside the step-writable marts directory.
+2. **Transform.** Step `lake_prepare` restores the DuckLake catalog
+   `lake.ducklake` at `LAKE_URI` from the served generation's copy, so a build
+   increments on what is served. dbt-duckdb then builds staging models as
+   views and intermediate models as tables in `build.duckdb`, and marts as
+   tables, full or incremental, in that DuckLake, whose schema is `marts`.
+   dbt tests run in the same build. Step `lake_maintain` flushes inlined rows,
+   rewrites every file with deletes and merges small files, so each mart is
+   plain Parquet files at the lake's latest snapshot.
+3. **Publish.** Only after `dbt build` passed. The worker treats the lake as
+   input a step wrote. A uid 1000 child reads the catalog without the
+   extension, and the worker checks every path, type and column against an
+   allowlist. It then copies each new data file into a sealed generation under
+   `MARTS_URI/<run_id>/<mart>/<n>.parquet` and hardlinks the files an older
+   generation already sealed. It writes `ANFRA_CONFIG_URI/serve-<run_id>.duckdb`,
+   whose views read those sealed files with each mart's schema mapped by
+   Parquet field id. It then writes a complete `data_sources.yml` beside the
+   old one and renames it over the old manifest. Only the connection path
+   changes. The last three runs and newest non-empty run are kept, including
+   their serving files and catalog copies. Rollback switches the manifest back
+   to a retained non-empty run's file, and the next build starts from that
+   run's catalog. History, the lock and `current` are also in
+   `ANFRA_CONFIG_URI`. The full design: `docs/specs/2026-12-09-ducklake-marts.md`.
 4. **Serve.** anfra opens the worker-owned serving catalog read-only. A query
    in flight keeps one run's paths, while a later request opens the newly named
    file.
@@ -512,23 +523,29 @@ the measured owner and mode, and an ownership-handoff command. Jobs depends on
 The worker creates catalogs and random staging files with exclusive, no-follow
 opens. Catalogs are regular, worker-owned mode-0640 files. Their contents and
 the manifest are fsynced, and the directory is fsynced before and after rename.
-The run's Parquet, its `.marts.json`, its folder and the marts directory are
-fsynced before the manifest moves, so a durable manifest never names truncated
-files.
+The generation's Parquet, its records, every folder in it and the marts
+directory are fsynced before the manifest moves, so a durable manifest never
+names truncated files.
 A protected switch intent lets publish and rollback reconcile any interrupted
 switch against the manifest, which is authoritative. If a failure occurs after
 the switch, `publish_served` states that the new run is served.
 
-Step children run as uid 1000 without capabilities. They can change Parquet data,
-including returned numbers. They cannot change the SQL anfra runs. The paths in
-the serving catalog name one run, but Parquet is writable, not immutable.
+Step children run as uid 1000 without capabilities. They write the lake, which
+only `jobs` mounts, and can change a mart until its tests pass. They cannot
+write the marts volume, whose root has no group write, and they cannot change
+a sealed generation or the SQL anfra runs. A step that rewrites a lake file
+after publish changes nothing served, because the generation holds its own
+sealed inode.
 Retention keeps a run's data and catalog for five minutes after it stops being
 served, including the unpublished and rolled-away runs. Readers must finish
 within that grace period. Publish and rollback remove expired and orphaned
 serving catalogs only, while retaining rollback targets. The prune job removes
-run folders after the reader grace and skips leased generations. Only a run the worker
-served gets a retirement stamp. Any other folder under marts ages by `st_ctime`, so
-the folders a step makes cannot grow the history file.
+generation folders after the reader grace and skips leased generations;
+an inode a kept generation also links stays. `lake_prepare` then expires the
+lake's snapshots that no kept generation serves, by version, never by age.
+Only a run the worker served gets a retirement stamp. Any other folder under
+marts ages by `st_ctime`, so the folders a step makes cannot grow the history
+file.
 
 A project's own `jobs/<name>.py` stays in the worker process as uid 1001, by
 Martin's decision of 3 November 2026. It holds the worker's privileges,
@@ -744,8 +761,8 @@ macros, as `project/transform/AGENTS.md` and
   initialisms), `!=`, `union all`, `where` over `having`, `group by 1, 2`,
   aggregate before joining.
 - Every mart's primary key has `unique` and `not_null` tests; marts declare
-  every column and its type in yml and enforce it as a contract (Phase 2
-  verifies contracts on external materialisations; if unsupported, `mb check`
+  every column and its type in yml and enforce it as a contract (dbt-duckdb
+  enforces it on a DuckLake mart; where a materialization cannot, `mb check`
   compares `catalog.json` types instead).
 - Mart descriptions use Martin's template: Description, Business
   purpose and context, Data overview (grain, coverage), Key business rules,

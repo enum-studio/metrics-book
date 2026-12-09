@@ -50,7 +50,7 @@ dbt Core is the transformation tool agents are best equipped for, and the one th
 | **dbt Core 1.12** | Apache-2.0 | SQL models, YAML tests | Agent skills, our adapters | Python CLI, in a job |
 | SQLMesh | Apache-2.0 | SQL or Python models | Plans, virtual environments, column lineage | Python CLI |
 
-**Why dbt Core.** Models are SQL files with tests beside them, which is a form an agent writes and a reviewer reads. dbt Labs publishes [agent skills](https://github.com/dbt-labs/dbt-agent-skills) for that work, and Metrics Book installs six of them at a pinned commit. dbt-duckdb's external materialization writes each mart straight to Parquet, which is how a run's marts are published for anfra to serve. The catalog, the lineage guard and the policy tags all read dbt's `manifest.json`.
+**Why dbt Core.** Models are SQL files with tests beside them, which is a form an agent writes and a reviewer reads. dbt Labs publishes [agent skills](https://github.com/dbt-labs/dbt-agent-skills) for that work, and Metrics Book installs six of them at a pinned commit. dbt-duckdb builds each mart as a [DuckLake](https://ducklake.select) table, full or incremental, and a run's marts are published from it as Parquet for anfra to serve. The catalog, the lineage guard and the policy tags all read dbt's `manifest.json`.
 
 SQLMesh is in several ways the better-engineered tool. Its plans show a change's impact before it runs, its virtual data environments never build a table twice, it has column-level lineage, and it reads dbt projects. Those solve problems dbt users work around. It is built on sqlglot, the SQL parser by Toby Mao that our column lineage uses too, and we owe both a lot.
 
@@ -60,7 +60,7 @@ dbt Labs and Fivetran completed their merger on 1 June 2026, and Fivetran gave S
 
 Sources, read 3 December 2026:
 - dbt Labs: [LICENSE](https://github.com/dbt-labs/dbt/blob/main/LICENSE), [dbt Core v2 is here](https://docs.getdbt.com/blog/dbt-core-v2-is-here), and [dbt-agent-skills](https://github.com/dbt-labs/dbt-agent-skills) (Apache-2.0).
-- DuckDB: [dbt-duckdb](https://github.com/duckdb/dbt-duckdb) on the `external` materialization.
+- DuckDB: [dbt-duckdb](https://github.com/duckdb/dbt-duckdb) on a [DuckLake](https://ducklake.select) catalog.
 - Fivetran and dbt Labs: [merger completed](https://www.getdbt.com/blog/fivetran-dbt-labs-complete-merger-to-create-the-data-infrastructure-for-trusted-ai-agents), 1 June 2026.
 - SQLMesh: [LICENSE](https://github.com/SQLMesh/sqlmesh/blob/main/LICENSE), [README](https://github.com/SQLMesh/sqlmesh) for the features, and the [Linux Foundation's announcement](https://www.linuxfoundation.org/press/linux-foundation-welcomes-sqlmesh-project), 25 March 2026.
 
@@ -75,7 +75,7 @@ DuckDB is the best default warehouse for one server, because there is no warehou
 | Postgres | PostgreSQL | One line in `stack.yml` | Transactions, already running | Database server |
 | DataFusion, Polars | Apache-2.0, MIT | Code | Engines to build on | Engines in your code |
 
-**Why DuckDB.** On one server, the best warehouse is the one that adds nothing to run. DuckDB is a library inside the processes that use it, with no server to install, update or secure, and no credential for anfra to hold. dbt writes each run's marts as Parquet, and anfra serves a run only after its tests pass, so a run whose tests fail is never served.
+**Why DuckDB.** On one server, the best warehouse is the one that adds nothing to run. DuckDB is a library inside the processes that use it, with no server to install, update or secure, and no credential for anfra to hold. dbt writes marts into DuckLake, DuckDB's table format of Parquet files and a catalog, so a large fact refreshes only the days that changed. anfra serves a run only after its tests pass, so a run whose tests fail is never served.
 
 Postgres wins on transactions, and it is already in the stack as the app database. It is supported as a warehouse, not just possible: every warehouse end-to-end test passes on both, so moving off DuckDB is a setting.
 
