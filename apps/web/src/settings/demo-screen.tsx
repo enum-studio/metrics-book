@@ -15,7 +15,8 @@ import {
   DEMO_PERSONAL_ALERT,
   QUESTION_EVENTS,
 } from "./notification-data";
-import { ConnectApp, SignOutAll } from "./connections";
+import { ConnectApp } from "./connect-guide";
+import { SignOutAll } from "./connections";
 import { BrowseMetrics, FollowingList } from "./following";
 import { AlertSetupLink, NotificationForm } from "./notifications";
 

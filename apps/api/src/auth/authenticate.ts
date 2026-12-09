@@ -364,8 +364,9 @@ export function createAuthenticate(
     )
       throw invalid();
     // A service account's token is its own client's: no person, so no session,
-    // and 10 minutes at most. Any other token is a person's, with the session
-    // that approved it.
+    // and 10 minutes at most. Any other token is a person's: the CLI's with
+    // the session that approved it, a connector's with that session until it
+    // ends and without one after (credentialPrincipal).
     const account = accountOfClient(azp);
     if (
       account !== null &&
@@ -374,14 +375,21 @@ export function createAuthenticate(
         exp - iat > SERVICE_ACCOUNT_TOKEN_SECONDS)
     )
       throw invalid();
-    if (account === null && typeof sid !== "string") throw invalid();
+    if (
+      account === null &&
+      typeof sid !== "string" &&
+      // Better Auth signs sid null once the session behind the refresh
+      // token is gone; a token with no sid claim at all is still refused.
+      !(sid === null && needsConsent(azp))
+    )
+      throw invalid();
 
     const connection: Connection =
       account === null
         ? {
             kind: "oauth",
             id: azp,
-            sessionId: String(sid),
+            sessionId: typeof sid === "string" ? sid : null,
             issuedAt: iat * 1000,
             expiresAt: exp * 1000,
           }
@@ -560,11 +568,29 @@ export async function credentialPrincipal(
     if (connection.kind === "session" || connection.kind === "oauth") {
       const sessionId =
         connection.kind === "session" ? id : connection.sessionId;
-      const session = await pool.query(
-        "select 1 from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
-        [sessionId, owner.id, at],
-      );
-      if (session.rowCount !== 1) return null;
+      // A browser session and the CLI's sign-in last only as long as the live
+      // session behind them. A connector a person allowed outlives it: its
+      // grant lasts 30 days from its last refresh (oauth.ts), and a revoke,
+      // Sign out everywhere, a disabled client or a removed rule ends it at
+      // the next request. A session it still names must be this person's
+      // own, never an impersonation (which cannot reach authorize anyway).
+      const connector =
+        connection.kind === "oauth" && needsConsent(connection.id);
+      if (connector) {
+        if (sessionId !== null) {
+          const named = await pool.query(
+            "select 1 from session where id=$1 and user_id=$2 and impersonated_by is null",
+            [sessionId, owner.id],
+          );
+          if (named.rowCount !== 1) return null;
+        }
+      } else {
+        const session = await pool.query(
+          "select 1 from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
+          [sessionId, owner.id, at],
+        );
+        if (session.rowCount !== 1) return null;
+      }
       if (connection.kind === "oauth") {
         const client = await pool.query(
           "select 1 from oauth_client where client_id=$1 and disabled is not true",
@@ -586,7 +612,7 @@ export async function credentialPrincipal(
         )
           return null;
         principal.client_id = id;
-        principal.sid = sessionId;
+        if (sessionId !== null) principal.sid = sessionId;
       }
       const user = await pool.query<Record<string, unknown>>(
         'select email, email_verified_at_sign_in as "emailVerifiedAtSignIn", domain_verified as "domainVerified", groups, provider, banned from "user" where id=$1',

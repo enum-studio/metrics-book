@@ -88,11 +88,14 @@ export const ACCESS_TOKEN_SECONDS = 60 * 60;
  */
 const CODE_SECONDS = 60;
 /**
- * Counted from the last refresh, so an idle client loses its grant after a day.
- * A client that refreshes at least daily keeps it: only the user row's facts
- * and the access check at each issue (admit) bound it.
+ * A refresh token lasts 30 days from the last refresh, and a connector at
+ * most CONNECTOR_SECONDS from the sign-in that connected it (requireLiveGrant),
+ * while a rule still admits the person (admit, at every issue), the client is
+ * enabled and nobody revoked it. The CLI's refresh tokens end with the live
+ * session that approved them, so a day at most.
  */
-const REFRESH_TOKEN_SECONDS = 24 * 60 * 60;
+const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
+const CONNECTOR_SECONDS = 30 * 24 * 60 * 60;
 
 /**
  * Whether tokens of this client rest on a consent a person gave. The CLI's
@@ -297,9 +300,9 @@ export function normalizeUserCode(typed: string): string {
 
 /**
  * The CLI's sign-in (RFC 8628), and what Better Auth's device plugin leaves
- * open. Its tokens are bound to the session of the person who approved, as a
- * connector's are to the session that consented, so sign-out and the day's
- * end stop them (authenticate.ts, requireLiveSession). The device code is
+ * open. Its tokens are bound to the session of the person who approved, so
+ * sign-out and the day's end stop them (authenticate.ts, requireLiveGrant); a
+ * connector a person allowed is not bound that way. The device code is
  * stored as a digest, and the response names no verification_uri_complete: a
  * link must never carry a code to a person who did not type it.
  */
@@ -702,13 +705,15 @@ function checkRegistration(body: unknown): void {
 }
 
 /**
- * A refresh token is only as good as the session it came from: with that
- * session gone (signed out, deleted) or past its day, the grant ends, so
- * sign-out cuts a client off within the access token's hour and the daily
- * sign-in re-reads what the provider says. A token with no row is refused
- * the same way: nothing here fails open.
+ * Whether a refresh may go on. A connector a person allowed outlives the
+ * browser session it came from: it ends when its 30 days pass unused, an admin
+ * or the person revokes it, Sign out everywhere ends every grant, the client
+ * is disabled or no rule names the person (admit). The CLI's sign-in is only
+ * as good as the session that approved it: with that session gone (signed
+ * out, deleted) or past its day, the grant ends. A token with no row is
+ * refused the same way: nothing here fails open.
  */
-async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
+async function requireLiveGrant(context: GenericEndpointContext, pool: Pool) {
   const token = field(context.body, "refresh_token");
   if (field(context.body, "grant_type") !== "refresh_token") return;
   if (typeof token !== "string") return;
@@ -718,6 +723,7 @@ async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
     userId: string;
     clientId: string;
     createdAt: Date;
+    authTime?: Date | null;
     scopes: string[];
   }>({
     model: "oauthRefreshToken",
@@ -730,19 +736,32 @@ async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
   });
   if (grant?.scopes.some((scope) => WRITE_SCOPES.includes(scope)))
     throw refusal("invalid_grant", "Write grants cannot be refreshed.");
-  const session =
-    grant === null || grant.sessionId === null
-      ? null
-      : await adapter.findOne<{ expiresAt: Date }>({
-          model: "session",
-          where: [{ field: "id", value: grant.sessionId }],
-        });
-  if (
-    grant === null ||
-    session === null ||
-    new Date(session.expiresAt) <= new Date()
-  )
+  if (grant === null)
     throw refusal("invalid_grant", "This grant has no live session.");
+  if (needsConsent(grant.clientId)) {
+    // A connector lasts at most CONNECTOR_SECONDS from the sign-in that
+    // connected it (auth_time, which Better Auth carries across rotations),
+    // however often it refreshes. That bounds how old the facts a sign-in
+    // proved (IdP groups, domain) can be when the person was offboarded at
+    // the IdP and can no longer sign in. No auth_time is refused.
+    const signedInAt =
+      grant.authTime == null ? Number.NaN : new Date(grant.authTime).getTime();
+    if (!(Date.now() - signedInAt < CONNECTOR_SECONDS * 1000))
+      throw refusal(
+        "invalid_grant",
+        "This connection is 30 days old. Reconnect and sign in again.",
+      );
+  } else {
+    const session =
+      grant.sessionId === null
+        ? null
+        : await adapter.findOne<{ expiresAt: Date }>({
+            model: "session",
+            where: [{ field: "id", value: grant.sessionId }],
+          });
+    if (session === null || new Date(session.expiresAt) <= new Date())
+      throw refusal("invalid_grant", "This grant has no live session.");
+  }
   // Revoking a connection deletes its refresh tokens. One can still exist
   // after it only when an exchange of a code the revoke had not yet deleted
   // issued it just afterwards; connectionEnded refuses it, by the clock
@@ -755,6 +774,35 @@ async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
     )
   )
     throw refusal("invalid_grant", "This connection has ended.");
+}
+
+/**
+ * A connector stays connected: every grant a person gives an MCP client
+ * carries offline_access, so the client gets a refresh token whatever scope it
+ * asked for. MCP clients ask for the resource's scopes_supported (SEP-835),
+ * and Better Auth issues a refresh token only with offline_access, so without
+ * this a client that asked for exactly what it was offered lost its
+ * connection with its first access token, after an hour. Better Auth stores
+ * every dynamic and metadata-document client with offline_access allowed, and
+ * migration 0117 widened the clients stored before it, so the provider's own
+ * check of the requested scope passes. The person still sees it on the
+ * consent page, and a remembered consent without it asks again. Only the MCP
+ * resource and only a client a person consents to: the CLI and service
+ * accounts keep their own rules. Nothing is read or written here.
+ */
+function keepConnectorConnected(
+  context: GenericEndpointContext,
+  mcpResource: string,
+): void {
+  const clientId = field(context.query, "client_id");
+  if (typeof clientId !== "string" || !needsConsent(clientId)) return;
+  if (!resourcesAllowed(field(context.query, "resource"), [mcpResource]))
+    return;
+  const scopes = requestedScope(context.query).split(" ").filter(Boolean);
+  if (!scopes.includes("offline_access"))
+    Object.assign(context.query, {
+      scope: [...scopes, "offline_access"].join(" "),
+    });
 }
 
 /**
@@ -794,6 +842,7 @@ function oauthGuards(
               );
               Object.assign(context.query, { scope: defaults.join(" ") });
             }
+            keepConnectorConnected(context, resources.mcp);
             const scopes = requestedScope(context.query).split(" ");
             const writeScope = WRITE_SCOPES.find((scope) =>
               scopes.includes(scope),
@@ -913,7 +962,7 @@ function oauthGuards(
               throw refusal("invalid_request", "scope must not be repeated.");
             if (!resourcesAllowed(await resourcesNamed(context), audiences))
               throw wrongResource;
-            await requireLiveSession(context, pool);
+            await requireLiveGrant(context, pool);
           }),
         },
         {

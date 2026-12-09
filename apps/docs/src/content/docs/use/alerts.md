@@ -2,7 +2,7 @@
 title: Get alerts when a number moves
 description: Follow a metric, read your alerts, and choose how and when they reach you.
 screens: ["/inbox"]
-order: 10
+order: 11
 ---
 
 ## Follow a metric to hear when it moves

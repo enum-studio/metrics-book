@@ -15,7 +15,10 @@ export function protectedResourceMetadata(
   const document = {
     resource: resource.url,
     authorization_servers: [`${baseUrl.origin}${AUTH_BASE_PATH}`],
-    scopes_supported: [resource.scope, ...MCP_WRITE_SCOPES],
+    // MCP clients ask for exactly these (SEP-835). offline_access is listed so
+    // a client asks for the refresh token it needs to stay connected; the
+    // authorization server grants it to a connector either way (oauth.ts).
+    scopes_supported: [resource.scope, "offline_access", ...MCP_WRITE_SCOPES],
     bearer_methods_supported: ["header"],
   };
   return (c) =>

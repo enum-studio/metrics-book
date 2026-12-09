@@ -1,0 +1,517 @@
+[
+  {
+    "variant": "external",
+    "repeat": 0,
+    "run": 1,
+    "build_s": 7.6,
+    "marts_s": 3.6,
+    "publish_s": 0.01,
+    "size_bytes": 53026585,
+    "queries_ms": {
+      "snapshots 19 days": 0.9743750051711686,
+      "variant_days 19 days": 1.2833329965360463,
+      "snapshots quarter": 0.9654169989516959,
+      "variant_days quarter": 1.7078329983633012,
+      "snapshots year": 1.2527079961728305,
+      "variant_days year": 2.1886670001549646
+    },
+    "load_before": "10.3/9.6/9.2",
+    "load_avg_1_5_15": "9.6/9.5/9.1"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 0,
+    "run": 1,
+    "build_s": 8.6,
+    "marts_s": 6.5,
+    "publish_s": 0.56,
+    "size_bytes": 51625196,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 7.470500000636093,
+      "variant_days 19 days": 5.339333001757041,
+      "snapshots quarter": 4.946458000631537,
+      "variant_days quarter": 5.516750003152993,
+      "snapshots year": 4.502000003412832,
+      "variant_days year": 5.239666999841575
+    },
+    "snapshot": 28,
+    "load_before": "9.0/9.3/9.1",
+    "load_avg_1_5_15": "11.9/10.0/9.3"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 0,
+    "run": 2,
+    "build_s": 7.8,
+    "marts_s": 11.3,
+    "publish_s": 0.66,
+    "size_bytes": 104512841,
+    "catalog_pg_bytes": 286720,
+    "queries_ms": {
+      "snapshots 19 days": 5.494290999195073,
+      "variant_days 19 days": 5.335125002602581,
+      "snapshots quarter": 3.6171250030747615,
+      "variant_days quarter": 4.150583001319319,
+      "snapshots year": 3.78279199503595,
+      "variant_days year": 5.7198750000679865
+    },
+    "snapshot": 82,
+    "load_before": "11.9/10.0/9.3",
+    "load_avg_1_5_15": "12.3/10.1/9.4"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 0,
+    "run": 1,
+    "build_s": 8.0,
+    "marts_s": 6.4,
+    "publish_s": 0.35,
+    "size_bytes": 51682837,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 6.361082996590994,
+      "variant_days 19 days": 6.195916997967288,
+      "snapshots quarter": 3.5313749976921827,
+      "variant_days quarter": 4.139709002629388,
+      "snapshots year": 5.389250000007451,
+      "variant_days year": 6.816416003857739
+    },
+    "snapshot": 28,
+    "load_before": "12.3/10.1/9.4",
+    "load_avg_1_5_15": "15.2/10.8/9.6"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 0,
+    "run": 2,
+    "build_s": 8.8,
+    "marts_s": 12.7,
+    "publish_s": 0.87,
+    "size_bytes": 99046822,
+    "catalog_pg_bytes": 286720,
+    "queries_ms": {
+      "snapshots 19 days": 5.9633749988279305,
+      "variant_days 19 days": 5.883917001483496,
+      "snapshots quarter": 3.787207999266684,
+      "variant_days quarter": 5.089082995255012,
+      "snapshots year": 5.55345799511997,
+      "variant_days year": 6.089875001634937
+    },
+    "snapshot": 81,
+    "load_before": "15.2/10.8/9.6",
+    "load_avg_1_5_15": "15.6/11.0/9.7"
+  },
+  {
+    "variant": "external",
+    "repeat": 1,
+    "run": 1,
+    "build_s": 9.5,
+    "marts_s": 4.3,
+    "publish_s": 0.01,
+    "size_bytes": 52997834,
+    "queries_ms": {
+      "snapshots 19 days": 1.20733400399331,
+      "variant_days 19 days": 1.4139999984763563,
+      "snapshots quarter": 1.1570839997148141,
+      "variant_days quarter": 2.0606670004781336,
+      "snapshots year": 1.5578749953419901,
+      "variant_days year": 2.4005420054891147
+    },
+    "load_before": "15.6/11.0/9.7",
+    "load_avg_1_5_15": "14.0/10.9/9.7"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 1,
+    "run": 1,
+    "build_s": 9.5,
+    "marts_s": 7.0,
+    "publish_s": 0.29,
+    "size_bytes": 52503297,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 4.230457998346537,
+      "variant_days 19 days": 4.198250004264992,
+      "snapshots quarter": 3.8165410005603917,
+      "variant_days quarter": 4.509833997872192,
+      "snapshots year": 3.7959999972372316,
+      "variant_days year": 5.130666002514772
+    },
+    "snapshot": 28,
+    "load_before": "14.0/10.9/9.7",
+    "load_avg_1_5_15": "14.4/11.2/9.8"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 1,
+    "run": 2,
+    "build_s": 8.1,
+    "marts_s": 11.3,
+    "publish_s": 0.64,
+    "size_bytes": 104432880,
+    "catalog_pg_bytes": 294912,
+    "queries_ms": {
+      "snapshots 19 days": 3.852458998153452,
+      "variant_days 19 days": 4.0798330010147765,
+      "snapshots quarter": 3.8857090039527975,
+      "variant_days quarter": 4.343790998973418,
+      "snapshots year": 4.009917000075802,
+      "variant_days year": 4.7953750035958365
+    },
+    "snapshot": 82,
+    "load_before": "14.4/11.2/9.8",
+    "load_avg_1_5_15": "13.7/11.2/9.8"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 1,
+    "run": 1,
+    "build_s": 8.6,
+    "marts_s": 6.9,
+    "publish_s": 0.29,
+    "size_bytes": 51839681,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 3.479500002868008,
+      "variant_days 19 days": 3.5010419960599393,
+      "snapshots quarter": 3.3722500011208467,
+      "variant_days quarter": 5.632417000015266,
+      "snapshots year": 5.299791999277659,
+      "variant_days year": 5.51554200501414
+    },
+    "snapshot": 28,
+    "load_before": "13.7/11.2/9.8",
+    "load_avg_1_5_15": "13.5/11.2/9.9"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 1,
+    "run": 2,
+    "build_s": 7.5,
+    "marts_s": 9.4,
+    "publish_s": 0.51,
+    "size_bytes": 97939175,
+    "catalog_pg_bytes": 278528,
+    "queries_ms": {
+      "snapshots 19 days": 4.4068749994039536,
+      "variant_days 19 days": 6.522457995743025,
+      "snapshots quarter": 4.501750001509208,
+      "variant_days quarter": 4.330083997047041,
+      "snapshots year": 3.411249999771826,
+      "variant_days year": 4.214833003061358
+    },
+    "snapshot": 81,
+    "load_before": "13.5/11.2/9.9",
+    "load_avg_1_5_15": "13.0/11.2/9.9"
+  },
+  {
+    "variant": "external",
+    "repeat": 2,
+    "run": 1,
+    "build_s": 8.8,
+    "marts_s": 3.8,
+    "publish_s": 0.01,
+    "size_bytes": 51705275,
+    "queries_ms": {
+      "snapshots 19 days": 1.3905000014347024,
+      "variant_days 19 days": 1.2547500009532087,
+      "snapshots quarter": 1.0673330034478568,
+      "variant_days quarter": 1.7002500026137568,
+      "snapshots year": 1.3420000032056123,
+      "variant_days year": 2.1950000009383075
+    },
+    "load_before": "13.0/11.2/9.9",
+    "load_avg_1_5_15": "12.3/11.1/9.9"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 2,
+    "run": 1,
+    "build_s": 11.1,
+    "marts_s": 12.3,
+    "publish_s": 1.03,
+    "size_bytes": 52460841,
+    "catalog_pg_bytes": 131072,
+    "queries_ms": {
+      "snapshots 19 days": 10.328791999199893,
+      "variant_days 19 days": 10.78741699893726,
+      "snapshots quarter": 8.543416995962616,
+      "variant_days quarter": 6.608458003029227,
+      "snapshots year": 6.933457996638026,
+      "variant_days year": 6.862250003905501
+    },
+    "snapshot": 28,
+    "load_before": "12.3/11.1/9.9",
+    "load_avg_1_5_15": "15.0/11.8/10.1"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 2,
+    "run": 2,
+    "build_s": 11.1,
+    "marts_s": 15.3,
+    "publish_s": 0.58,
+    "size_bytes": 105360812,
+    "catalog_pg_bytes": 270336,
+    "queries_ms": {
+      "snapshots 19 days": 4.713249996711966,
+      "variant_days 19 days": 5.539042002055794,
+      "snapshots quarter": 3.9743749948684126,
+      "variant_days quarter": 5.23391600290779,
+      "snapshots year": 4.257665998011362,
+      "variant_days year": 4.817166001885198
+    },
+    "snapshot": 82,
+    "load_before": "15.0/11.8/10.1",
+    "load_avg_1_5_15": "15.5/12.0/10.2"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 2,
+    "run": 1,
+    "build_s": 8.6,
+    "marts_s": 8.2,
+    "publish_s": 0.38,
+    "size_bytes": 52888621,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 13.71662499877857,
+      "variant_days 19 days": 6.415874995582271,
+      "snapshots quarter": 5.578417003562208,
+      "variant_days quarter": 6.328666000626981,
+      "snapshots year": 6.050625001080334,
+      "variant_days year": 6.720750003296416
+    },
+    "snapshot": 28,
+    "load_before": "15.5/12.0/10.2",
+    "load_avg_1_5_15": "15.9/12.2/10.3"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 2,
+    "run": 2,
+    "build_s": 7.6,
+    "marts_s": 9.1,
+    "publish_s": 0.62,
+    "size_bytes": 99011483,
+    "catalog_pg_bytes": 286720,
+    "queries_ms": {
+      "snapshots 19 days": 3.5403330039116554,
+      "variant_days 19 days": 3.8263750029727817,
+      "snapshots quarter": 3.104708004684653,
+      "variant_days quarter": 3.90512500598561,
+      "snapshots year": 3.973958002461586,
+      "variant_days year": 5.596082999545615
+    },
+    "snapshot": 81,
+    "load_before": "15.9/12.2/10.3",
+    "load_avg_1_5_15": "14.3/12.0/10.3"
+  },
+  {
+    "variant": "external",
+    "repeat": 3,
+    "run": 1,
+    "build_s": 9.2,
+    "marts_s": 4.6,
+    "publish_s": 0.01,
+    "size_bytes": 52265307,
+    "queries_ms": {
+      "snapshots 19 days": 1.0671670024748892,
+      "variant_days 19 days": 1.3168340010452084,
+      "snapshots quarter": 1.0962500018649735,
+      "variant_days quarter": 1.839124997786712,
+      "snapshots year": 1.387708995025605,
+      "variant_days year": 2.3922499967738986
+    },
+    "load_before": "14.3/12.0/10.3",
+    "load_avg_1_5_15": "13.2/11.9/10.3"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 3,
+    "run": 1,
+    "build_s": 8.8,
+    "marts_s": 7.1,
+    "publish_s": 0.51,
+    "size_bytes": 53037980,
+    "catalog_pg_bytes": 131072,
+    "queries_ms": {
+      "snapshots 19 days": 7.105417003913317,
+      "variant_days 19 days": 6.129624998720828,
+      "snapshots quarter": 5.270374997053295,
+      "variant_days quarter": 6.54937499348307,
+      "snapshots year": 5.55795800028136,
+      "variant_days year": 9.570707996317651
+    },
+    "snapshot": 28,
+    "load_before": "13.2/11.9/10.3",
+    "load_avg_1_5_15": "12.0/11.7/10.2"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 3,
+    "run": 2,
+    "build_s": 7.4,
+    "marts_s": 9.8,
+    "publish_s": 0.73,
+    "size_bytes": 106070383,
+    "catalog_pg_bytes": 286720,
+    "queries_ms": {
+      "snapshots 19 days": 4.506124998442829,
+      "variant_days 19 days": 4.606709000654519,
+      "snapshots quarter": 4.305249996832572,
+      "variant_days quarter": 3.984415998274926,
+      "snapshots year": 4.165750004176516,
+      "variant_days year": 4.693458002293482
+    },
+    "snapshot": 82,
+    "load_before": "12.0/11.7/10.2",
+    "load_avg_1_5_15": "11.0/11.5/10.2"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 3,
+    "run": 1,
+    "build_s": 7.6,
+    "marts_s": 7.0,
+    "publish_s": 0.25,
+    "size_bytes": 52765304,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 3.4662920006667264,
+      "variant_days 19 days": 3.518500001518987,
+      "snapshots quarter": 3.088208002736792,
+      "variant_days quarter": 3.3283340017078444,
+      "snapshots year": 3.093000006629154,
+      "variant_days year": 3.729584001121111
+    },
+    "snapshot": 28,
+    "load_before": "11.0/11.5/10.2",
+    "load_avg_1_5_15": "9.8/11.2/10.1"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 3,
+    "run": 2,
+    "build_s": 6.8,
+    "marts_s": 9.4,
+    "publish_s": 0.55,
+    "size_bytes": 99049462,
+    "catalog_pg_bytes": 286720,
+    "queries_ms": {
+      "snapshots 19 days": 3.7422499954118393,
+      "variant_days 19 days": 4.112916998565197,
+      "snapshots quarter": 3.364583993970882,
+      "variant_days quarter": 3.7690000026486814,
+      "snapshots year": 3.6184589989716187,
+      "variant_days year": 4.291707999072969
+    },
+    "snapshot": 81,
+    "load_before": "9.8/11.2/10.1",
+    "load_avg_1_5_15": "9.9/11.2/10.1"
+  },
+  {
+    "variant": "external",
+    "repeat": 4,
+    "run": 1,
+    "build_s": 7.8,
+    "marts_s": 3.9,
+    "publish_s": 0.01,
+    "size_bytes": 52835965,
+    "queries_ms": {
+      "snapshots 19 days": 0.945166997553315,
+      "variant_days 19 days": 1.3787499992758967,
+      "snapshots quarter": 0.9136250009760261,
+      "variant_days quarter": 1.745624998875428,
+      "snapshots year": 1.2781249970430508,
+      "variant_days year": 2.3086250002961606
+    },
+    "load_before": "9.9/11.2/10.1",
+    "load_avg_1_5_15": "8.9/10.9/10.0"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 4,
+    "run": 1,
+    "build_s": 7.3,
+    "marts_s": 5.5,
+    "publish_s": 0.27,
+    "size_bytes": 52833689,
+    "catalog_pg_bytes": 131072,
+    "queries_ms": {
+      "snapshots 19 days": 3.3305420001852326,
+      "variant_days 19 days": 3.544250001141336,
+      "snapshots quarter": 2.9092089971527457,
+      "variant_days quarter": 3.669958998216316,
+      "snapshots year": 3.4160829964093864,
+      "variant_days year": 4.007791998446919
+    },
+    "snapshot": 28,
+    "load_before": "8.9/10.9/10.0",
+    "load_avg_1_5_15": "9.9/11.0/10.1"
+  },
+  {
+    "variant": "lake_full",
+    "repeat": 4,
+    "run": 2,
+    "build_s": 6.2,
+    "marts_s": 7.8,
+    "publish_s": 0.59,
+    "size_bytes": 105762207,
+    "catalog_pg_bytes": 270336,
+    "queries_ms": {
+      "snapshots 19 days": 6.9924999988870695,
+      "variant_days 19 days": 6.292416997894179,
+      "snapshots quarter": 4.410875000758097,
+      "variant_days quarter": 4.894750003586523,
+      "snapshots year": 4.674667005019728,
+      "variant_days year": 7.112792001862545
+    },
+    "snapshot": 82,
+    "load_before": "9.9/11.0/10.1",
+    "load_avg_1_5_15": "10.3/11.1/10.1"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 4,
+    "run": 1,
+    "build_s": 7.5,
+    "marts_s": 5.7,
+    "publish_s": 0.33,
+    "size_bytes": 51566244,
+    "catalog_pg_bytes": 139264,
+    "queries_ms": {
+      "snapshots 19 days": 6.048916999134235,
+      "variant_days 19 days": 5.038499999500345,
+      "snapshots quarter": 4.8114169985638,
+      "variant_days quarter": 7.614875001308974,
+      "snapshots year": 5.830999994941521,
+      "variant_days year": 6.466500002716202
+    },
+    "snapshot": 28,
+    "load_before": "10.3/11.1/10.1",
+    "load_avg_1_5_15": "11.3/11.2/10.2"
+  },
+  {
+    "variant": "lake_incr",
+    "repeat": 4,
+    "run": 2,
+    "build_s": 6.8,
+    "marts_s": 8.1,
+    "publish_s": 0.45,
+    "size_bytes": 97575684,
+    "catalog_pg_bytes": 278528,
+    "queries_ms": {
+      "snapshots 19 days": 3.4729589970083907,
+      "variant_days 19 days": 3.7098339962540194,
+      "snapshots quarter": 3.179874998750165,
+      "variant_days quarter": 3.6189999955240637,
+      "snapshots year": 3.6795000050915405,
+      "variant_days year": 4.074832999322098
+    },
+    "snapshot": 81,
+    "load_before": "11.3/11.2/10.2",
+    "load_avg_1_5_15": "11.1/11.2/10.2"
+  }
+]

@@ -1,0 +1,30 @@
+{
+  "rows": 73000000,
+  "load_start": "20.0/16.1/20.6",
+  "first_publish": {
+    "snapshot": 5,
+    "rows_flushed": 0,
+    "files_rewritten": 0,
+    "files_served": 24,
+    "maintain_s": 0.16,
+    "publish_s": 0.32
+  },
+  "increment_s_median": 0.1,
+  "publish_s_median": 0.22,
+  "publish_s_max": 0.36,
+  "files_rewritten_per_publish": [0, 1],
+  "files_served": 25,
+  "views_query_ms": {
+    "19 days": 8.9,
+    "quarter": 19.6,
+    "year": 53.0
+  },
+  "lake_query_ms": {
+    "19 days": 31.2,
+    "quarter": 34.6,
+    "year": 70.7
+  },
+  "views_equal_lake": true,
+  "data_bytes": 142490952,
+  "load_end": "21.4/16.5/20.7"
+}
