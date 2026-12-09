@@ -1,7 +1,7 @@
 # DuckLake marts on the duckdb warehouse, 9 December 2026
 
 Status: draft. Martin asked for it on 9 December 2026 ("let's start on the
-ducklake spec then"). The choices D1 to D12 are the spec writer's
+ducklake spec then"). The choices D1 to D13 are the spec writer's
 recommendations, which he takes unless he overturns one. Evidence:
 `docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
 
@@ -141,8 +141,8 @@ MARTS_URI/<run_id>/            0o2750, the supervisor's
 ```
 
 `<n>` is the file's index in the mart's sorted lake paths, so the serving file
-names no lake path. Today's `<mart>.parquet` layout stays readable for
-generations published before the upgrade.
+names no lake path. This is the only layout. No code reads today's
+`<mart>.parquet` layout after the upgrade (D13).
 
 ### D6. Retention follows the generations
 
@@ -164,9 +164,8 @@ catalog's history.
 
 `rollback` switches serving as today. The next build then starts from the
 rolled-back generation's catalog (D3). Rolling forward is not offered, as
-today. Rolling back to a generation published before the upgrade serves its
-Parquet as today. It has no `.lake.ducklake`, so the next build starts from
-an empty lake and rebuilds every mart.
+today. A generation with no `.lake.ducklake` is not a rollback target: rollback
+refuses it with `rollback_before_upgrade`, so no code serves the old layout.
 
 ### D8. Project format 3
 
@@ -179,7 +178,8 @@ an empty lake and rebuilds every mart.
 - `mb upgrade` migration `from_format=2` rewrites that exact expression and
   replaces the asset. It lists any mart whose materialization it does not
   recognise rather than guessing. 0.2 becomes 0.3 (rule 16). The upgrade note
-  says the first run after it rebuilds every mart.
+  says the first run after it rebuilds every mart, and that no rollback reaches
+  a run published before it (D13).
 - `docs/standards/modeling.md`, Incremental or full: a mart on `duckdb` may be
   incremental under the same rule as any model. A large fact is
   `delete+insert` on its date with a look-back, `partitioned_by` the day or
@@ -217,6 +217,72 @@ security review, with what replaces it.
 The lake keeps the marts dbt did not build, so a partial build's generation
 hardlinks their files. `carry_marts`, its build-file views and its tests go.
 `PARTIAL_BUILD_MART_UNSERVED` stays for a mart missing from the lake.
+
+### D13. A clean break: the external path goes entirely
+
+Breaking changes are welcome while Martin is the only user (9 December 2026).
+So the upgrade carries no code for the old path, and the old path is deleted,
+not kept beside the new one.
+
+What happens to a deployment: until its first DuckLake publish, the old
+generation keeps serving. anfra reads its views file, and no code is needed
+for that. The first DuckLake publish writes `served.json` with itself alone.
+`prune_published` then removes the old folders after the grace, as it removes
+any unkept folder. Rollback refuses them (D7).
+
+Deleted, with their tests:
+
+- `warehouses/duckdb.py`:
+  - `external_root`, `MB_RUN_MARTS_DIR` and the per-run marts folder that
+    `dbt_environment` and `dbt_catalog_environment` create;
+  - `carry_marts`;
+  - the one-file-per-mart reads in `_missing_marts`, `_sync_run`,
+    `_published_marts`, `_require_sealed_generation` and `_replace_serving`;
+  - the name-keyed `mb_parquet_schema` macro;
+  - the `materialized="external"` filters on manifest marts.
+- The `carry_marts` protocol method in `warehouses/__init__.py`, its no-op in
+  `warehouses/pruning.py`, and its call in `jobs/transform.py`.
+- `external_root` and `MB_RUN_MARTS_DIR` in `apps/cli/src/metrics_book/dbt_profile.py`,
+  `dbt_rules/harness.py`, `dbt_rules/modes.py`, `model_domains_catalog.py`,
+  `commands/marts.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`
+  and `stack/project/jobs.Dockerfile`.
+- `duckdb__marts_schema_name`'s note about Parquet in the shipped
+  `generate_schema_name.sql`, and its copy in `examples/ecommerce`.
+- The `'external' if target.type == 'duckdb'` expression in every `marts.yml`:
+  templates, the example, `stack/testkit` and `stack/e2e` fixtures, and
+  `stack/runner/tests/jobs/fixtures`.
+
+Rewritten to read the lake or a generation's files instead of a folder of
+`<mart>.parquet`:
+- `apps/cli/src/metrics_book/marts/` (`mb marts build`, `layout`, `compare`);
+- `template_semantics/check.py`;
+- the agent-eval grader (`apps/cli/tests/agent_evals/grader_support.py`);
+- `templates/ecommerce/semantic/scripts/dev_anfra.py`;
+- the test helpers that build Parquet marts: `stack/runner/tests/jobs/jobs_support.py`,
+  `apps/api/test/cli/ops_jobs_fixture.py`, `stack/e2e/reverse_etl_support.py`
+  and `stack/e2e/test_end_to_end.py`.
+
+Docs that describe marts as Parquet per run:
+- `docs/standards/modeling.md`, `performance.md`, `sql.md`, `pipelines.md`,
+  and their shipped copies in `apps/cli/src/metrics_book/assets/standards/`;
+- `docs/operations/serving-state.md`;
+- the open-data-stack spec's Data path;
+- `apps/docs`: `how-it-works`, `how-it-grows`, `why-these-tools`,
+  `deploy/railway`, `reference/cli/commands` and `reference/warehouse-settings`
+  (`export_max_bytes`);
+- `stack/AGENTS.md` and `stack/runner/AGENTS.md`.
+
+Kept, because they are not about the old path: `publish_copy.py` (it copies
+new files), retirement stamps and the reader grace, served history, the
+attempt states and the publication marker, `PARTIAL_BUILD_MART_UNSERVED` (a
+mart missing from the lake), and the plan wall's refusal of `read_*` and
+`ducklake_*` functions.
+
+A check that the break is complete: after the change, `git grep` finds
+`external_root`, `MB_RUN_MARTS_DIR`, `carry_marts` and
+`'external' if target.type` nowhere outside `docs/decisions/`, this spec and
+the format-3 migration that rewrites them. Task B adds that as a test in the
+fast suite.
 
 ## Other reads of marts
 
@@ -279,6 +345,7 @@ No security test is loosened. Each one that names `<mart>.parquet`,
 - `mb upgrade` takes the example and a format-2 fixture to format 3, and
   `mb check --all` passes on the result. An upgraded project's first run
   rebuilds every mart.
+- The D13 grep test passes: nothing outside the migration names the old path.
 - anfra's image and `stack/project/anfra.Dockerfile` are unchanged.
 - The VM repeats `bench.py`, `scale.py` and `views.py scale` before release.
 
@@ -289,9 +356,9 @@ files are the warehouse module. No other task touches them.
 
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
-| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
-| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
-| C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, `stack/AGENTS.md` volumes | A's design settled | review | 0.5 day, by the coordinator |
+| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
+| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
+| C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
 Then the end-to-end test on `duckdb` and `postgres` on the merged branch, one
 general and one security review on the combined commit, one fix round owner,
