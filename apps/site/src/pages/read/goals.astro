@@ -1,7 +1,9 @@
 ---
-// The Goals page, on the product template: a plan is one file a year, paced
-// against the budget to date, marked by each metric's direction, with
-// guardrails, team plans and the same answer for agents. The capture is the
+// The Goals page, for the people who must hit a plan and whoever picks their
+// BI tool: whether each number is on track today, where a miss starts (the
+// plan's tree, drawn in words from goals/2026.yml's root and show), pace,
+// direction, guardrails and team plans, then the file and the agent's answer
+// as proof. A plan is one file a year, paced against the budget to date. The capture is the
 // live demo's Goals page, beside the file in the sample project
 // (examples/ecommerce) that sets it, shortened. Every claim traces to the code
 // (goals-data.ts, goals/page.tsx, get_goals, mb goals show); test_product_pages.py
@@ -23,7 +25,19 @@ import { LINKS } from "../../links";
 
 const title = "Goals that show what is on track | Metrics Book";
 const description =
-  "A plan is one file a year. Goals paces every number in it against its target to date and marks it on track, at risk or off track.";
+  "Know today whether you will hit the plan. Goals compares every number in it with where it should be by now, and marks it on track, at risk or off track.";
+
+// The plan's tree as goals/2026.yml's root and show set it, in the metrics'
+// own labels.
+const tree = {
+  name: "Contribution profit",
+  note: "the year's goal",
+  under: [
+    { name: "Net sales", note: "paced against its budget", follow: true, under: ["Orders", "Average order value"] },
+    { name: "Marketing spend", note: "", follow: false, under: [] },
+    { name: "Gross margin rate", note: "", follow: false, under: [] },
+  ],
+};
 
 const plan = `title: 2026 plan
 objective: Grow contribution profit 12%
@@ -70,8 +84,8 @@ const faq = [
     a: `A summed metric is paced against its plan, the budget its owners set, spread over the days so far. A rate holds a fixed level, and a metric can aim for a share more than last year. <a href="${LINKS.budgets}">How budgets are set</a>.`,
   },
   {
-    q: "Can I change a goal in the app?",
-    a: "No. A plan is a file in your project. Your agent edits it, <code>mb check</code> tests it against the metric tree, and it changes when you merge.",
+    q: "How do we change a goal?",
+    a: "Ask your agent. A plan is a file in your project: the agent edits it, <code>mb check</code> tests it against the metric tree, and it changes when a person merges it. No screen changes a goal.",
   },
   {
     q: "What if someone may not read a metric in the plan?",
@@ -87,10 +101,10 @@ const faq = [
 <Page title={title} description={description} path="/read/goals/">
   <ProductHero
     eyebrow="Goals"
-    title="Goals that show which numbers are on track"
+    title="Know today whether you will hit the plan"
     link={{ label: "Read the mb goals reference", href: `${LINKS.cliCommands}#goals` }}
   >
-    A plan is one file a year. Goals paces every number in it against its target to date.
+    Most teams learn they missed the plan when the month closes. Goals compares every number in the plan with where it should be by today, and marks it on track, at risk or off track.
     <Shot
       slot="show"
       shot="goals"
@@ -100,24 +114,45 @@ const faq = [
   </ProductHero>
 
   <Lead id="plan" title="See where a miss starts, not only that it happened">
-    The root is the year's number, and the numbers under it add up to it.
+    The plan is a tree. The year's goal sits at the top and the numbers that make it sit below, so a profit miss points to sales, spend or margin.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> sits under contribution profit and is paced against its budget</Follow>
-    <div class="card file" slot="show">
-      <p class="file-name">goals/2026.yml, shortened</p>
-      <pre tabindex="0" aria-label="goals/2026.yml, shortened" set:html={hangingLines(plan)} />
+    <div class="tree" slot="show" role="img" aria-label="The sample shop's 2026 plan as a tree: contribution profit at the top; under it net sales, marketing spend and gross margin rate; under net sales, orders and average order value.">
+      <p class="label">The sample shop's 2026 plan: grow contribution profit 12% on last year, without buying it with discounts or returns.</p>
+      <div class="card node root"><b>{tree.name}</b><span>{tree.note}</span></div>
+      <ul class="kids">
+        {
+          tree.under.map((node) => (
+            <li>
+              <div class:list={["card", "node", { follow: node.follow }]}>
+                <b>{node.name}</b>
+                {node.note && <span>{node.note}</span>}
+              </div>
+              {node.under.length > 0 && (
+                <ul class="leaves">
+                  {node.under.map((leaf) => (
+                    <li class="card node">
+                      <b>{leaf}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))
+        }
+      </ul>
     </div>
   </Lead>
 
-  <CardGrid id="features" title="Judge every goal against its budget to date" columns={2}>
-    <Fragment slot="intro">Every number on the page is a governed query, with the reader's own access.</Fragment>
-    <FeatureCard id="pace" title="Pace against the budget to date">
-      The target to date is what the budget expected by now. The landing is where the year ends at this pace.
+  <CardGrid id="features" title="Judge each number by where it should be today" columns={2}>
+    <Fragment slot="intro">Each reader sees the goals they may see, from the same definitions as every other screen.</Fragment>
+    <FeatureCard id="pace" title="Compare with where you should be by now">
+      The target to date is what the budget expected by today. The landing shows where the year ends if the pace holds.
     </FeatureCard>
     <FeatureCard id="status" title="Know which way is good for each number">
-      Below 98% of pace a goal is at risk, and below 93% it is off track. Costs read the other way.
+      Below 98% of pace a goal is at risk, and below 93% it is off track. Each plan sets those levels. Where less is better, such as returns, it reads the other way.
     </FeatureCard>
-    <FeatureCard id="guardrails" title="Hold guardrails while you grow">
-      Levels hold rates to a number, and guardrails list what growth must not cost, such as returns.
+    <FeatureCard id="guardrails" title="Grow without paying for it in returns">
+      Guardrails name what growth must not cost, such as returns, late deliveries and complaints. Levels hold a rate, such as conversion, at a set number.
       <div class="card file" slot="show">
         <p class="file-name">goals/2026.yml, shortened</p>
         <pre tabindex="0" aria-label="goals/2026.yml guardrails and levels, shortened" set:html={hangingLines(guardrails)} />
@@ -132,18 +167,28 @@ const faq = [
     </FeatureCard>
   </CardGrid>
 
-  <Lead id="agents" title="Your agent gets the same answer as the page">
-    get_goals and mb goals show return the page's actuals, pace, landing and status. Splits follow row permissions.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="Reading the fourth quarter's goals split by country with mb goals show" set:html={show} />
-      <p>Plan numbers are never spread over a breakdown.</p>
-    </div>
-  </Lead>
+  <CardGrid id="agents" title="Set the plan once and give your agent the same answer" columns={2}>
+    <Fragment slot="intro">For the person who sets it up: the plan is a short file, and agents read what the page shows.</Fragment>
+    <FeatureCard id="file" title="Keep the plan in one reviewed file">
+      The year's plan is one file in your project. A change to it is a pull request a person reviews, so no target moves quietly.
+      <div class="card file" slot="show">
+        <p class="file-name">goals/2026.yml, shortened</p>
+        <pre tabindex="0" aria-label="goals/2026.yml, shortened" set:html={hangingLines(plan)} />
+      </div>
+    </FeatureCard>
+    <FeatureCard id="answer" title="Give your agent the page's answer">
+      get_goals and mb goals show return the page's actuals, pace, landing and status. Splits follow row permissions.
+      <div class="term" slot="show">
+        <pre tabindex="0" aria-label="Reading the fourth quarter's goals split by country with mb goals show" set:html={show} />
+        <p>Plan numbers are never spread over a breakdown.</p>
+      </div>
+    </FeatureCard>
+  </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="layers" title="Switch between list and map">Read the plan as a list, or as a map on a wide screen.</SmallFeature>
-    <SmallFeature icon="calendar" title="Pick any period">A year, a quarter or a month, the current quarter by default.</SmallFeature>
-    <SmallFeature icon="check" title="Check plans before they ship">mb check refuses a goal outside the metric tree.</SmallFeature>
+    <SmallFeature icon="layers" title="Read it as a list or a map">Read the plan as a list, or as a map on a wide screen.</SmallFeature>
+    <SmallFeature icon="calendar" title="Look at any period">A year, a quarter or a month, the current quarter by default.</SmallFeature>
+    <SmallFeature icon="check" title="Catch a broken plan early">mb check refuses a goal outside the metric tree.</SmallFeature>
     <SmallFeature icon="lock" title="Keep hidden goals hidden">A goal you may not read is counted, never named.</SmallFeature>
   </CardGrid>
 
@@ -164,3 +209,59 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .tree {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .node {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-3) var(--space-4);
+  }
+  .node b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .node span {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .root {
+    max-width: 22rem;
+  }
+  .follow {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .kids,
+  .leaves {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .kids {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-left: var(--space-5);
+    border-left: 1px solid var(--line);
+  }
+  .leaves {
+    margin-top: var(--space-3);
+    padding-left: var(--space-4);
+    border-left: 1px solid var(--line);
+  }
+  @media (max-width: 767px) {
+    .kids {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

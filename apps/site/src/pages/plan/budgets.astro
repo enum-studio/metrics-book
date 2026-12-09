@@ -1,6 +1,9 @@
 ---
-// The Budgets page, on the product template: who sets a metric's budget, where
-// they enter it, and how it becomes the plan every reader gets. Every file
+// The Budgets page, for the people who set and read a budget and whoever
+// picks their BI tool: the budget entered where the number is read, the team
+// that sets it, where they enter it and how it becomes the plan every reader
+// gets. The hero draws that path in plain words: the Budget tab and its paste,
+// Goals reading the plan, and budget, actual and variance. Every file
 // shown is in the template (templates/ecommerce), shortened, and every claim
 // traces to the code: records/budget.yml, the budget_owner derived role,
 // record_apply's period checks and mb budgets (test_product_pages.py holds
@@ -25,7 +28,14 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 
 const title = "Budgets set by the team that owns them | Metrics Book";
 const description =
-  "A metric's budget owners set each month, quarter or year in Metrics Book. Each write is checked and logged, and the budget becomes the plan every page, agent and API reads.";
+  "Put the budget where everyone reads the number. The team that owns it enters each month, quarter or year on the metric, and Goals, agents and the API read it as the plan.";
+
+// The way a budget travels, in plain words.
+const steps = [
+  { who: "Finance's budget owners", what: "enter 2027 by month and country, or paste it from a spreadsheet" },
+  { who: "Goals", what: "paces net sales against it, day by day" },
+  { who: "Everyone who reads net sales", what: "sees it as the plan, beside the actual" },
+] as const;
 
 const budget = `attach:
   metrics:
@@ -83,16 +93,27 @@ const faq = [
 ---
 
 <Page title={title} description={description} path="/plan/budgets/">
-  <ProductHero eyebrow="Budgets" title="Budgets set by the people who own them" link={{ label: "Read the mb budgets reference", href: `${LINKS.cliCommands}#budgets` }}>
-    Budget owners set each month, quarter or year in Metrics Book. It becomes the plan every reader gets.
-    <div class="card file" slot="show">
-      <p class="file-name">records/budget.yml, shortened</p>
-      <pre tabindex="0" aria-label="records/budget.yml, shortened" set:html={hangingLines(budget)} />
-    </div>
+  <ProductHero
+    eyebrow="Budgets"
+    title="Put the budget where everyone reads the number"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the mb budgets reference", href: `${LINKS.cliCommands}#budgets` }}
+  >
+    Most budgets live in a spreadsheet the dashboards never see. Here the people who own a budget enter it on the metric, and every reader gets it as the plan.
+    <ol class="steps" slot="show" aria-label="How a budget travels: Finance's budget owners enter it, Goals paces net sales against it, and everyone who reads net sales sees it as the plan.">
+      {
+        steps.map((step) => (
+          <li class="card">
+            <b>{step.who}</b>
+            <span>{step.what}</span>
+          </li>
+        ))
+      }
+    </ol>
   </ProductHero>
 
   <Lead id="owners" title="Commercial owns net sales. Finance sets its budget.">
-    A budget tag on the metric names the team. Cerbos decides each write, and the audit log keeps the role.
+    One tag on the metric names the team that sets its budget, and only that team's budget owners and admins may change it. Cerbos, the open-source access checker, decides each write, and the audit log keeps who made it.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is tagged <code>budget:finance</code>, so Finance's budget owners set it</Follow>
     <div class="card file" slot="show">
       <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
@@ -100,17 +121,17 @@ const faq = [
     </div>
   </Lead>
 
-  <CardGrid id="features" title="From the owner's numbers to everyone's plan" columns={2}>
+  <CardGrid id="features" title="Enter the budget once, and everyone plans against it" columns={2}>
     <Fragment slot="intro">Owners enter it where they read the metric, and every reader gets the same plan.</Fragment>
-    <FeatureCard id="enter" title="Enter budgets on the metric">
-      The Budget tab shows budget, actual and variance per period. Paste from a spreadsheet, or use mb budgets set.
+    <FeatureCard id="enter" title="Paste the budget from your spreadsheet">
+      The metric's Budget tab shows budget, actual and variance for each period. Paste a block from a spreadsheet there, or have your agent run mb budgets set with your sign-in.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Setting January's net sales budget by country with mb budgets set" set:html={set} />
         <p>Sample values. Without --dry-run the budgets are written, all or none.</p>
       </div>
     </FeatureCard>
-    <FeatureCard id="plan" title="Share one plan with every reader">
-      Each run publishes the budget as the metric's plan. Goals, agents and the API read it beside the actual.
+    <FeatureCard id="plan" title="See the plan beside the actual">
+      Each run publishes the budget as the metric's plan. Goals paces against it, and agents and the API read it beside the actual.
       <Shot
         slot="show"
         shot="goals"
@@ -119,11 +140,20 @@ const faq = [
     </FeatureCard>
   </CardGrid>
 
+  <Lead id="setup" title="Choose which numbers take a budget">
+    For the person who sets it up: one short file lists the metrics that take a budget, how they split and who may enter it.
+    <div class="card file" slot="show">
+      <p class="file-name">records/budget.yml, shortened</p>
+      <pre tabindex="0" aria-label="records/budget.yml, shortened" set:html={hangingLines(budget)} />
+    </div>
+    <p class="cap" slot="show">Net sales takes a budget by month, quarter or year, split by country or channel, from the team its tag names.</p>
+  </Lead>
+
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="lock" title="Lock closed months">A month's budget is locked once the month is over.</SmallFeature>
-    <SmallFeature icon="clock" title="Keep every edit">An edit adds a version, so the history shows who changed what.</SmallFeature>
-    <SmallFeature icon="rows" title="Split by country or channel">Set a budget per country or channel where the metric allows it.</SmallFeature>
-    <SmallFeature icon="check" title="Count each budget once">A second budget for the same metric and period is refused.</SmallFeature>
+    <SmallFeature icon="lock" title="Keep closed months as they were">A month's budget is locked once the month is over.</SmallFeature>
+    <SmallFeature icon="clock" title="See who changed what">An edit adds a version, so the history shows who changed what.</SmallFeature>
+    <SmallFeature icon="rows" title="Set it per country or channel">Set a budget per country or channel where the metric allows it.</SmallFeature>
+    <SmallFeature icon="check" title="Never count a budget twice">A second budget for the same metric and period is refused.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={[
@@ -145,5 +175,30 @@ const faq = [
 <style>
   .long {
     overflow-wrap: anywhere;
+  }
+  .steps {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-3) var(--space-4);
+  }
+  .steps li:last-child {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .steps b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .steps span {
+    font-size: var(--type-ui);
+    color: var(--ink-2);
   }
 </style>
