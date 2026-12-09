@@ -33,7 +33,7 @@ verified-sources commit with the pin. It imports dlt's private
 - Product screenshots are AVIF and WebP files in `public/shots/`, made by
   `scripts/encode-shots.sh` from 3x PNG captures of the demo. Each has a
   width and height, and those below the fold load lazily.
-- Nothing on the page says an install works before 0.1 ships.
+- Nothing on the page says a feature works before the release that ships it.
 - Colours, type sizes, radii and spaces come from the tokens, with the root's
   `data-corners="round"`. A picture may mix two tokens; a new value is a new
   token for both products. No icons in tinted squares, and an eyebrow

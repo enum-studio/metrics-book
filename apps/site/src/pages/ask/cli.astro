@@ -1,6 +1,6 @@
 ---
-// /ask/cli/: asking with mb. The commands, options, codes and output keys
-// come from apps/cli:
+// /ask/cli/: asking with mb, written for someone who has not met it. The
+// commands, options, codes and output keys come from apps/cli:
 // - mb query's options and ranges: commands/query.py (its --help);
 // - the JSON document: output/result.py (command, ok, changed, checks,
 //   refusals) and remote/query_results.py (data, http_status; csv_url is
@@ -8,11 +8,14 @@
 // - the refusal: the real output of `mb query --dataset ecommerce_sales
 //   --json` with no AQL, exit 2;
 // - the warnings: mb query --help and apps/docs reference/api-and-mcp.md;
-// - a script's sign-in: apps/docs guides/service-accounts.md.
+// - a script's sign-in: apps/docs guides/service-accounts.md;
+// - the same API, access check and audit log as the connector and the app,
+//   and no prompt but mb secrets set: apps/docs features/cli.md.
 // test_ask_pages.py holds these against the code.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Code from "../../components/ask/Code.astro";
+import Flow from "../../components/ask/Flow.astro";
 import KeyRows from "../../components/ask/KeyRows.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
@@ -24,9 +27,15 @@ import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "mb CLI: the governed metrics from a terminal | Metrics Book";
+const title = "CLI: the same numbers in a terminal | Metrics Book";
 const description =
-  "mb asks the same governed metrics as the connector, from a terminal or a script. One JSON document per command, no prompts, exit 0, 1 or 2.";
+  "mb is Metrics Book's command line. Your coding agent or a scheduled script asks for a metric and gets the same answer as the app, in JSON a program can read.";
+
+const askers = [
+  { name: "Your coding agent", where: "Claude Code, Codex or Cursor" },
+  { name: "A scheduled script", where: "signed in as its own account" },
+  { name: "You, in a terminal", where: "signed in as you" },
+] as const;
 
 const query = `<span class="p">$</span> mb login --url https://metrics.example.com --web --json
 <span class="p">$</span> mb query --dataset ecommerce_sales --json \\
@@ -107,11 +116,15 @@ const faq = [
   },
   {
     q: "Can it change a metric?",
-    a: "Not on a deployment. Definitions change in your project's files, which <code>mb check</code> validates, and reach production through a reviewed pull request.",
+    a: "Not on a running server. Definitions change in your project's files, which <code>mb check</code> tests, and reach production through a pull request a person reviews.",
   },
   {
     q: "How does a script sign in without a person?",
     a: "As a service account declared in <code>access/service_accounts.yml</code>. Its private key stays on the caller's machine, and the CLI trades it for a 10-minute token.",
+  },
+  {
+    q: "What does a program read from it?",
+    a: "One JSON document per command: whether it worked, what changed and what was refused. The exit code agrees: 0 done, 1 refused, 2 used wrongly.",
   },
 ];
 ---
@@ -119,18 +132,31 @@ const faq = [
 <Page title={title} description={description} path="/ask/cli/">
   <ProductHero
     eyebrow="CLI"
-    title="Ask your governed metrics from a terminal"
+    title="Get the same numbers in a terminal as everywhere else"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the command reference", href: LINKS.cliCommands }}
   >
-    mb runs the same governed queries as the connector and prints one JSON document per command, with no prompts.
-    <Code slot="show" terminal name="Asking for net sales with mb query, the output shortened" html={query} exit="exit 0">
-      Output shortened. 1 means refused, 2 means used wrongly.
-    </Code>
+    mb is Metrics Book's command line. Your coding agent or a scheduled script asks for a metric and gets the same answer as the app, in a form a program can read.
+    <Flow
+      slot="show"
+      label="Whoever runs mb"
+      cards={askers}
+      verb="gets"
+      hub={{
+        name: "The same answer as the app",
+        rows: [
+          "The number, from your team's definition",
+          "Only the rows its sign-in may see",
+          "JSON a program can read, every time",
+          "A reason and a fix when it is refused",
+        ],
+      }}
+      alt="Your coding agent, a scheduled script or you in a terminal run mb and get the same answer as the app: the number from your team's definition, only the rows its sign-in may see, JSON a program can read, and a reason and a fix when it is refused."
+    />
   </ProductHero>
 
-  <Lead id="how" title="Every command answers in JSON your agent can read">
-    Each document says whether it worked, what changed and what was refused, and the exit code 0, 1 or 2 agrees.
+  <Lead id="how" title="Go from a business word to a number in four commands">
+    Search for the word your team uses, read the metric's definition, check how it can be broken down, then ask. Each step prints JSON your agent reads.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> found, read and queried from a terminal</Follow>
     <div class="pair" slot="show">
       <Code terminal name="From a business word to a number, four commands" html={find} />
@@ -138,27 +164,32 @@ const faq = [
     </div>
   </Lead>
 
-  <FeatureRows id="features" title="The terminal gets the same answers as the app">
-    <Fragment slot="intro">mb goes through the same API, access check and audit log as the connector and the app.</Fragment>
-    <FeatureRow id="refusals" title="Fix a command from its refusal">
-      A refusal names its code, the field, the value it saw, the rule and a suggestion that would pass.
+  <FeatureRows id="features" title="Script it once and trust what it prints">
+    <Fragment slot="intro">mb goes through the same access check and audit log as the connector and the app, and never stops to ask a question.</Fragment>
+    <FeatureRow id="json" title="Let your agent read every result the same way">
+      Every command prints one JSON document: whether it worked, what changed and what was refused. The exit code says the same.
+      <Code slot="show" terminal name="Asking for net sales with mb query, the output shortened" html={query} exit="exit 0">
+        Output shortened. 1 means refused, 2 means used wrongly.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="refusals" title="Fix a command from what it tells you">
+      A refused command names what was wrong, the rule it broke and a suggestion that would pass, so your agent can fix it and try again.
       <Code slot="show" terminal name="mb query without a question, refused" html={refusal} exit="exit 2">
         This is the real output.
       </Code>
     </FeatureRow>
-    <FeatureRow id="warnings" title="Read the warnings before the numbers">
-      An answer names every filter or breakdown that does not reach a metric, before you use the numbers.
+    <FeatureRow id="warnings" title="Catch a misleading number before you use it">
+      An answer warns when a filter or a breakdown does not reach a metric, so nobody reads a total as something it is not.
       <KeyRows slot="show" name="Some warnings an answer can carry" rows={warnings} />
     </FeatureRow>
-    <FeatureRow id="results" title="Page through a stored result">
-      Later pages and the whole CSV read the stored result with a fresh access check, and the query does not run
-      again.
+    <FeatureRow id="results" title="Page through a big result without running it again">
+      Later pages and the whole CSV read the stored result with a fresh access check, and the query does not run again.
       <Code slot="show" terminal name="Reading a stored result" html={results}>
         A CSV read has 60 seconds and goes to a private local file.
       </Code>
     </FeatureRow>
-    <FeatureRow id="scripts" title="Run scripts as service accounts">
-      A script signs with its own private key and trades it for a 10-minute token on every run.
+    <FeatureRow id="scripts" title="Run scheduled scripts under their own account">
+      A script signs in as its own service account, declared in your project, with a private key that never leaves its machine. Each run gets a 10-minute token.
       <KeyRows slot="show" name="What a script's setup provides" rows={script} />
     </FeatureRow>
   </FeatureRows>
@@ -169,7 +200,7 @@ const faq = [
       { name: "Codex", role: "Runs mb and reads its JSON" },
       { name: "Cursor", role: "Runs mb and reads its JSON" },
       { name: "anfra", role: "Compiles and runs each query" },
-      "Cerbos",
+      { name: "Cerbos", role: "Decides every request" },
     ]}
   />
 

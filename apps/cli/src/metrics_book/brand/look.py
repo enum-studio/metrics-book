@@ -508,7 +508,11 @@ def _font_file(name: str, data: bytes) -> list[Check]:
 
 def _labels(labels: Mapping[str, object]) -> list[Check]:
     checks: list[Check] = []
-    for key, choices in (("font", LABEL_FONTS), ("case", LABEL_CASES)):
+    for key, choices in (
+        ("font", LABEL_FONTS),
+        ("case", LABEL_CASES),
+        ("kpi_case", LABEL_CASES),
+    ):
         if key in labels:
             checks.append(
                 choice(

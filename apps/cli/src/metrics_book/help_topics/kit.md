@@ -123,7 +123,7 @@ it: text at 4.5:1 on the grounds it sits on, graphics at 3:1.
 | Colour | the palette's roles: `--mb-page`, `--mb-surface`, `--mb-ink`, `--mb-accent`, `--mb-better`, `--mb-cat-1` and the rest | yes, by `mb brand theme`, `accent` or `palette` |
 | Type size | `--mb-type-title` 28px, `-heading` 20, `-body` 15, `-ui` 13, `-meta` 12, `-label` 11, `-display` (one hero figure, capped) | no |
 | Line height | `--mb-leading-title` 36px, `-heading` 28, `-body` 22, `-ui` 18, `-meta` 16, `-label` 16, `-display` 1.1 | no |
-| Face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking` | yes, by the look's `fonts` |
+| Face | `--mb-font-text`, `-display`, `-numbers`, `-labels`, `--mb-label-case`, `--mb-label-tracking`; `--mb-label-case-kpi` only when `fonts.labels.kpi_case` is set, read by `.mb-kpi-label` and `.mb-glow-label`, falling back to `--mb-label-case` | yes, by the look's `fonts` |
 | Space | `--mb-space-1` to `--mb-space-8`, 4 to 32px in steps of 4 | no |
 | Density | `--mb-density-row`, `-pad`, `-gap` | yes, `comfortable` or `compact` |
 | Corner | `--mb-radius-control`, `-button`, `-card`, `-chip`, `-nav-item`, `-pane`, `-pill`, `-circle` | yes, by the look's `radius`, except pane, pill and circle |
