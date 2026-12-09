@@ -129,6 +129,7 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "timestamp with time zone) migrator",
         "FUNCTION public publish_intent_abandon(uuid, uuid, "
         "timestamp with time zone) migrator",
+        "FUNCTION public connector_grant_live(text, text) migrator",
     ],
 )
 def test_known_executable_definitions_are_skipped(description: str) -> None:

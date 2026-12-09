@@ -1,7 +1,9 @@
 ---
-// The Guides page, on the product template: a guide is a page of prose with
-// live numbers in it, built from reading blocks (prose, equation, bridge,
-// drivers, areas). The capture is the live demo's guide, beside the file in
+// The Guides page, for the people who must learn how the business works and
+// whoever picks their BI tool: plain words with live numbers, then where each
+// euro goes, why a number moved, each part of the business and what to read
+// with care. A guide is a page of prose with live numbers in it, built from
+// reading blocks (prose, equation, bridge, drivers, areas). The capture is the live demo's guide, beside the file in
 // the sample project (examples/ecommerce) that writes it, shortened. Every
 // block named is in `mb blocks list` (test_product_pages.py holds the page's
 // files and wording).
@@ -22,7 +24,7 @@ import { LINKS } from "../../links";
 
 const title = "Guides to how the business works | Metrics Book";
 const description =
-  "A guide is a page of prose with live numbers in it: the sum behind the business, where each euro goes and what to read with care.";
+  "Explain how the business makes money in plain words, with live numbers in the text: the sum behind the business, where each euro goes, why a number moved and what to read with care.";
 
 const guide = `page: How the shop makes money
 kind: <b>guide</b>
@@ -105,10 +107,10 @@ const faq = [
 <Page title={title} description={description} path="/read/guides/">
   <ProductHero
     eyebrow="Guides"
-    title="Guides that explain how the business works"
+    title="Explain how the business makes money, with live numbers"
     link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
   >
-    A guide is prose your agent writes with live governed numbers in it, from the sum behind the business down.
+    New people often learn the business from old slides whose numbers have gone stale. A guide explains it in plain words, and every number in it is live.
     <Shot
       slot="show"
       shot="guide"
@@ -118,15 +120,16 @@ const faq = [
   </ProductHero>
 
   <Lead id="file" title="Explain a number right where it shows">
-    The text says how to read a number, and the block beside it shows that number live.
+    The text says how to read a number, and the block beside it shows that number today. Your agent writes the guide from the metrics' own definitions.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is a link in the text and a line in the sum</Follow>
     <div class="card file" slot="show">
       <p class="file-name">pages/guides/how-the-shop-makes-money.yml, shortened</p>
       <pre tabindex="0" aria-label="pages/guides/how-the-shop-makes-money.yml, shortened" set:html={hangingLines(guide)} />
     </div>
+    <p class="cap" slot="show">The guide in the picture above, as your agent wrote it. The text is yours to review, and the numbers fill in when a reader opens it.</p>
   </Lead>
 
-  <CardGrid id="features" title="Every block explains the number it shows" columns={2}>
+  <CardGrid id="features" title="Answer the questions a new person asks" columns={2}>
     <Fragment slot="intro">Each block reads the metric definitions, so the explanation and the number agree.</Fragment>
     <FeatureCard id="bridge" title="Show where each euro goes">
       A bridge splits a metric into the lines of its sum, each with its share of the start.
@@ -150,7 +153,7 @@ const faq = [
       </div>
     </FeatureCard>
     <FeatureCard id="care" title="Flag what to read with care">
-      A metric's name in double brackets links to its catalog entry. The sample guide ends with three cautions.
+      The sample guide ends with three cautions, such as recent weeks reading high until refunds arrive. Each metric named in the text links to its catalog entry.
       <div class="card file" slot="show">
         <p class="file-name">The same guide, shortened</p>
         <pre tabindex="0" aria-label="The Read it with care section of the guide, shortened" set:html={hangingLines(care)} />
@@ -159,10 +162,10 @@ const faq = [
   </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="book" title="Keep guides together as a book">The guides sit together in the sidebar as one book.</SmallFeature>
-    <SmallFeature icon="clock" title="Keep the book short">mb check refuses a book that takes over 11 minutes to read.</SmallFeature>
-    <SmallFeature icon="terminal" title="Point agents to the book">The MCP connector tells an agent to read the book first.</SmallFeature>
-    <SmallFeature icon="download" title="Export guides like any page">A guide leaves as Markdown, PDF or PowerPoint.</SmallFeature>
+    <SmallFeature icon="book" title="Read the guides as one book">The guides sit together in the sidebar as one book.</SmallFeature>
+    <SmallFeature icon="clock" title="Read the whole book in minutes">mb check refuses a book that takes over 11 minutes to read.</SmallFeature>
+    <SmallFeature icon="terminal" title="Teach your agent the business">The MCP connector tells an agent to read the book first.</SmallFeature>
+    <SmallFeature icon="download" title="Share a guide as a file">A guide leaves as Markdown, PDF or PowerPoint.</SmallFeature>
   </CardGrid>
 
   <WorksWith

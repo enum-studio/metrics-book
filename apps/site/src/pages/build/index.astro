@@ -1,11 +1,15 @@
 ---
-// The Build page, the overview of its group: a hero with a capture, one row
+// The Build page, the overview of its group, written for someone deciding
+// whether to let a coding agent build and run their BI. It opens on what an
+// agent does to a blank repository and what Build gives instead, then one row
 // for each item page (the header's Build items), the stack in five steps, one
 // metric followed from its source to its definition, the parts that stay
 // yours, what it works with, the guard rails and questions. Every screen is the
 // live demo on sample data, beside the file in the sample project
 // (examples/ecommerce) or the template it comes from, shortened. Every claim
-// traces to the code (test_subpages.py holds the page's links and wording).
+// traces to the code: the item pages' own sources, the workflow in
+// assets/project/agents_managed_block.md (a branch per task, a person merges)
+// and test_subpages.py, which holds the page's links and wording.
 import BuildSteps from "../../components/BuildSteps.astro";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -23,9 +27,21 @@ import WorksWith from "../../components/product/WorksWith.astro";
 import Yours from "../../components/Yours.astro";
 import { LINKS } from "../../links";
 
-const title = "Build your BI with an agent | Metrics Book";
+const title = "Build: let your agent build your BI, and review every change | Metrics Book";
 const description =
-  "From your first source to a dashboard your team opens, each part of Metrics Book is a file your agent writes and the checks test.";
+  "Left alone, an agent renames things every session and ships numbers nobody tested. Metrics Book gives it one layout, written rules and tests on every change, and a person merges.";
+
+// The first section: an agent on a blank repository, and the same agent here.
+const ways = [
+  {
+    name: "Your agent on a blank repository",
+    rows: ["New names and folders in every session", "Numbers nobody tested", "Changes that reach your team unreviewed"],
+  },
+  {
+    name: "Your agent on Metrics Book",
+    rows: ["One place for each part, the same every session", "Every change tested before you see it", "Nothing goes live until a person merges"],
+  },
+] as const;
 
 const load = `warehouse:
   type: duckdb
@@ -65,17 +81,17 @@ metric <b>total_net_sales_excl_vat</b> {
 
 // The Build group's items, as the header's Product menu lists them.
 const parts: { icon: IconName; title: string; line: string; href: string }[] = [
-  { icon: "folder", title: "Project format", line: "One repository, with a place for each part.", href: LINKS.buildFormat },
-  { icon: "book", title: "Standards", line: "The rules, written down where your agent reads them.", href: LINKS.buildStandards },
-  { icon: "layers", title: "Templates and skills", line: "A working start and a guide for each job.", href: LINKS.buildTemplates },
-  { icon: "check", title: "Checks", line: "Every change tested before anyone reviews it.", href: LINKS.buildChecks },
-  { icon: "branch", title: "Branches and review", line: "Nothing goes live until a person merges.", href: LINKS.buildReview },
+  { icon: "folder", title: "Project format", line: "Every part has one place, so no session invents a new folder.", href: LINKS.buildFormat },
+  { icon: "book", title: "Standards", line: "Names and SQL follow written rules, the same in every session.", href: LINKS.buildStandards },
+  { icon: "layers", title: "Templates and skills", line: "A working example to copy, and a guide for each job.", href: LINKS.buildTemplates },
+  { icon: "check", title: "Checks", line: "Wrong names and failing tests are caught before anyone reviews.", href: LINKS.buildChecks },
+  { icon: "branch", title: "Branches and review", line: "Nothing reaches your team until a person merges.", href: LINKS.buildReview },
 ];
 
 const faq = [
   {
-    q: "Can I install it today?",
-    a: "Not yet: the first release, 0.1, is not out. The live demo runs the sample project on sample data, open to anyone.",
+    q: "Can my agent's changes go live without me?",
+    a: "No. Your agent works on a branch and opens a pull request. A person reviews it, and only the merge deploys.",
   },
   {
     q: "Which warehouses does it run on?",
@@ -97,8 +113,14 @@ const faq = [
 ---
 
 <Page title={title} description={description} path="/build/">
-  <ProductHero eyebrow="Build" title="BI your agent builds and you review">
-    From your first source to a dashboard your team opens, each part is a file your agent writes and the checks test.
+  <ProductHero
+    eyebrow="Build"
+    title={["Let your agent build your BI", "and approve every change"]}
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Why it is built for agents", href: LINKS.builtForAgents }}
+  >
+    Left alone, an agent picks new names every session and ships numbers nobody tested. Metrics Book gives it one
+    layout, written rules and tests on every change, and nothing goes live until a person merges.
     <Shot
       slot="show"
       shot="tests"
@@ -107,38 +129,55 @@ const faq = [
     />
   </ProductHero>
 
-  <ItemRows id="parts" title="Five parts make every change land the same way" items={parts}>
-    Each part has a page of its own, with the files, the commands and the output from a real project.
+  <Lead id="why" title="Stop cleaning up after your agent">
+    A coding agent writes SQL and pipelines fast. On a blank repository it also decides names, layers and tests again in
+    every session, so today you either keep it away from your BI or read every line it writes.
+    <div class="ways" slot="show">
+      {
+        ways.map((way, index) => (
+          <div class:list={["card", "way", { ours: index === 1 }]}>
+            <p class="file-name">{way.name}</p>
+            <ul>{way.rows.map((row) => <li>{row}</li>)}</ul>
+          </div>
+        ))
+      }
+    </div>
+  </Lead>
+
+  <ItemRows id="parts" title="Get the same tidy work from every session" items={parts}>
+    Each part removes one way an agent's work goes wrong. Each has a page of its own, with the files and the output
+    from a real project.
   </ItemRows>
 
-  <Lead id="how" title="Connect your data. Your agent handles the rest.">
-    Loading, modelling, metrics, access, dashboards and syncs come in one platform. Each part is a file your agent can
-    write and you can review.
+  <Lead id="how" title="Go from raw data to your team's dashboards in one platform">
+    Loading, testing, metric definitions, access, dashboards and syncs live in one project. Each step is a file your
+    agent writes and you review.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is loaded, tested and defined below, then read on every page</Follow>
     <BuildSteps slot="show" />
   </Lead>
 
   <CardGrid id="source" title="Follow one number from source to definition" columns={3}>
-    <Fragment slot="intro">One metric, from the rows it starts as to the definition every page reads.</Fragment>
-    <FeatureCard id="load" title="Load a source with dlt">
-      Your agent adds a dlt source to pipelines/. The chain job loads it, builds the models and publishes them, here
-      every hour.
+    <Fragment slot="intro">What your agent writes for one metric, from the rows it starts as to the definition every page reads.</Fragment>
+    <FeatureCard id="load" title="Load a source on a schedule">
+      Your agent adds the source with dlt, an open-source loading library. One job loads it, builds the models and
+      publishes them, here every hour.
       <div class="card file" slot="show">
-        <p class="file-name">stack.yml, shortened</p>
+        <p class="file-name">stack.yml, shortened: when the data loads</p>
         <pre tabindex="0" aria-label="stack.yml, shortened" set:html={load} />
       </div>
     </FeatureCard>
-    <FeatureCard id="model" title="Test it in dbt models">
-      Raw rows become tested tables in dbt. Nothing publishes when a load or an error-level test fails.
+    <FeatureCard id="model" title="Test it before anyone sees it">
+      dbt, the open-source modelling tool, turns raw rows into tested tables. Nothing publishes when a load or an
+      error-level test fails.
       <div class="card file" slot="show">
-        <p class="file-name">orders_base/marts/marts.yml, shortened</p>
+        <p class="file-name">orders_base/marts/marts.yml, shortened: the tests on each column</p>
         <pre tabindex="0" aria-label="orders_base/marts/marts.yml, shortened" set:html={model} />
       </div>
     </FeatureCard>
-    <FeatureCard id="define" title="Define the metric once">
-      Each metric has one definition and an owner. Its domain decides who may see it.
+    <FeatureCard id="define" title="Define it once, with an owner">
+      Each metric has one definition and an owner, so every page and every agent reads the same number.
       <div class="card file" slot="show">
-        <p class="file-name">ecommerce_sales.dataset.aml, shortened</p>
+        <p class="file-name">ecommerce_sales.dataset.aml, shortened: the one definition</p>
         <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={metric} />
       </div>
     </FeatureCard>
@@ -157,3 +196,37 @@ const faq = [
     import "../../scripts/tabs.ts";
   </script>
 </Page>
+
+<style>
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .way ul {
+    margin: 0 var(--space-4) var(--space-2);
+    padding: 0;
+    list-style: none;
+  }
+  .way li {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .way li:first-child {
+    border-top: 0;
+  }
+  .way.ours {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .way.ours .file-name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    .ways {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

@@ -106,8 +106,12 @@ class Conventions:
 
     @property
     def money_ending(self) -> re.Pattern[str]:
+        # A money ending, then a currency code (_eur) or _local, read with a
+        # currency_code column (docs/standards/naming.md, Currency).
         return re.compile(
-            r"(?:" + "|".join(map(re.escape, self.money_endings)) + r")(?:_[a-z]{3})?$"
+            r"(?:"
+            + "|".join(map(re.escape, self.money_endings))
+            + r")(?:_local|_[a-z]{3})?$"
         )
 
     @property

@@ -1,8 +1,13 @@
 ---
-// Build > Project format. What mb init makes, from a real run: `mb init acme
-// --code-owner @acme/data --json` on core 0.1.0, shortened. The files quoted
-// are what that run wrote (apps/cli/src/metrics_book/init and assets/project),
-// and test_build_pages.py holds each one to the code.
+// Build > Project format, written for someone who has not met it: the problem
+// (an agent that puts things somewhere new every session), what the layout
+// gives instead, then the files as proof. The folders, stack.yml, the managed
+// AGENTS.md block and the lock are what `mb init acme_metrics --name acme
+// --code-owner @acme/data` writes (apps/cli/src/metrics_book/init and
+// assets/project). An upgrade rewrites a managed file only when its hash still
+// matches the lock and keeps one you changed (upgrade/__init__.py, guides/upgrading.md). The FAQ
+// and the small features are init's, upgrade's and secrets' documented
+// behaviour. test_build_pages.py holds each quote to the code.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Faq from "../../components/product/Faq.astro";
@@ -17,25 +22,21 @@ import CardGrid from "../../components/product/CardGrid.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Project format: one place for each part | Metrics Book";
+const title = "Project format: know where every part of your BI lives | Metrics Book";
 const description =
-  "mb init makes one repository with a place for each part, the settings in stack.yml and an AGENTS.md every agent reads.";
+  "Your sources, models, metrics, access rules and dashboards each have one place in one repository of your own, so every agent session puts its work where the last one did.";
 
-const init = `<span class="p">$</span> mb init acme_metrics --name acme --code-owner @acme/data --json
-{
-  <span class="k">"command"</span>: "init",
-  <span class="k">"ok"</span>: true,
-  <span class="k">"changed"</span>: [
-    "AGENTS.md",
-    "stack.yml",
-    "access/policies/metric.yaml",
-    "transform/dbt_project.yml",
-    <span class="p">… 104 files</span>
-  ],
-  <span class="k">"core"</span>: "0.1.0",
-  <span class="k">"format"</span>: 1,
-  <span class="k">"first_commit"</span>: "made"
-}`;
+// The hero's drawing: one repository, each part named in plain words first.
+const layout: [string, string][] = [
+  ["Where your data comes from", "pipelines/"],
+  ["Cleaned and tested tables", "transform/"],
+  ["What each metric means", "semantic/"],
+  ["Your business words", "terms/"],
+  ["Who may see what", "access/"],
+  ["Dashboards and guides", "pages/"],
+  ["The whole setup", "stack.yml"],
+  ["How any agent works here", "AGENTS.md"],
+];
 
 const folders: [string, string][] = [
   ["pipelines/", "your sources, as dlt pipelines"],
@@ -134,66 +135,72 @@ const faq = [
     q: "How do I move to a new version?",
     a: "<code>mb upgrade VERSION</code> refreshes the managed files and runs <code>mb check --all</code>. It never commits, and <code>--dry-run</code> shows the diff and the changelog first.",
   },
-  {
-    q: "Can I install it today?",
-    a: "Not yet: the first release, 0.1, is not out. The live demo runs the sample project on sample data, open to anyone.",
-  },
 ];
 ---
 
 <Page title={title} description={description} path="/build/project-format/">
   <ProductHero
     eyebrow="Project format"
-    title={["A project format", "your agent finds its way around"]}
-    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    title={["Find every part of your BI", "in the same place, every time"]}
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Core and projects", href: LINKS.coreAndProjects }}
   >
-    mb init makes one repository with a folder for each part, the settings in stack.yml and an AGENTS.md for every
-    agent.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="mb init's answer, shortened" set:html={init} />
-      <p><span class="tag">exit 0</span>A git repository, with the project as its first commit. Output shortened.</p>
+    Your sources, models, metrics, access rules and dashboards each have one place, in one repository of your own. Any
+    agent finds its way around, and so do you.
+    <div class="repo" slot="show" role="img" aria-label="One repository with a place for each part: your sources, cleaned and tested tables, what each metric means, your business words, who may see what, dashboards and guides, the whole setup and how any agent works here.">
+      <p class="label">Your project: one repository, one place for each part</p>
+      <ul class="card">
+        {
+          layout.map(([what, where]) => (
+            <li>
+              <b>{what}</b>
+              <code>{where}</code>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="label">Claude Code, Codex and Cursor read the same rules</p>
     </div>
   </ProductHero>
 
   <FeatureRows id="how" title="Your agent knows where everything goes">
     <Fragment slot="intro">
-      Left alone, an agent picks new names and folders in every session. Here each part has one place, so every
-      change lands where the last one did.
+      Left alone, an agent picks new names and folders in every session. Here each part has one place, so every change
+      lands where the last one did.
     </Fragment>
-    <FeatureRow id="folders" title="Keep each layer in its own folder">
-      Sources, models, metrics, terms, access and pages each have a folder, so a change's paths show which layers it
-      touches.
-      <NameList slot="show" label="What mb init makes" rows={folders} />
+    <FeatureRow id="folders" title="See which parts a change touches from its paths">
+      A new source lands in one folder, a new model in another, a new rule for who may see what in a third. A reviewer
+      reads the file list and knows what moved.
+      <NameList slot="show" label="The folders of every project" rows={folders} />
     </FeatureRow>
-    <FeatureRow id="stack" title="Set the whole stack in one file">
-      <code>stack.yml</code> pins the core version, picks the warehouse, sets when jobs run and names any check
-      turned off.
+    <FeatureRow id="stack" title="Change your setup in one reviewed file">
+      The version you run, the database that holds your data, when data loads and which checks are off all sit in one
+      file. Changing any of them is a change someone reviews.
       <div class="card file" slot="show">
-        <p class="file-name">stack.yml</p>
+        <p class="file-name">stack.yml, the whole setup in one file</p>
         <pre tabindex="0" aria-label="stack.yml" set:html={stack} />
       </div>
     </FeatureRow>
     <FeatureRow id="agents" title="Give every agent the same rules">
-      <code>AGENTS.md</code> says how to turn a request into tested numbers, and Claude Code, Codex and Cursor get
-      their settings beside it.
+      One instructions file, <code>AGENTS.md</code>, tells any agent how to turn a request into tested numbers. Claude
+      Code, Codex and Cursor each get their settings beside it.
       <Fragment slot="show">
         <NameList label="What each agent reads" rows={agents} />
         <div class="card file">
-          <p class="file-name">AGENTS.md, the managed block, shortened</p>
+          <p class="file-name">AGENTS.md, the part Metrics Book keeps up to date, shortened</p>
           <pre tabindex="0" aria-label="The start of AGENTS.md's managed block" set:html={block} />
         </div>
       </Fragment>
     </FeatureRow>
-    <FeatureRow id="managed" title="Upgrade without losing your changes">
-      mb writes the core's files into <code>.metrics_book/</code> and records each hash, so an upgrade tells its
-      files from yours.
+    <FeatureRow id="managed" title="Upgrade without losing your own work">
+      Your project runs a version of Metrics Book you pick. An upgrade refreshes only what Metrics Book owns. It keeps
+      your own rules, and any agent settings file you edited, because it records a fingerprint of each file it wrote.
       <div class="card file" slot="show">
-        <p class="file-name">.metrics_book/managed.lock.yml, shortened</p>
+        <p class="file-name">.metrics_book/managed.lock.yml, shortened: how an upgrade tells its files from yours</p>
         <pre tabindex="0" aria-label="The managed files lock, shortened" set:html={managed} />
       </div>
     </FeatureRow>
-    <FeatureRow id="metric" title="Trace a metric file by file">
+    <FeatureRow id="metric" title="Trace any number to the files behind it">
       Each step of one number is a file in a known place, so an agent can change it and a person can review it.
       <Fragment slot="show">
         <Follow><code>total_net_sales_excl_vat</code>, from the e-commerce template, file by file</Follow>
@@ -203,10 +210,10 @@ const faq = [
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="terminal" title="Read every answer as JSON">Every command takes <code>--json</code> and prints one document.</SmallFeature>
-    <SmallFeature icon="code" title="See the diff before it writes"><code>--dry-run</code> shows a change as a diff and writes nothing.</SmallFeature>
-    <SmallFeature icon="check" title="Script on three exit codes">0 done, 1 refused or a check failed, 2 used wrongly.</SmallFeature>
-    <SmallFeature icon="lock" title="List secrets by name only"><code>secrets.yml</code> lists the names. A person sets each value.</SmallFeature>
+    <SmallFeature icon="code" title="See a change before it is written"><code>--dry-run</code> shows a change as a diff and writes nothing.</SmallFeature>
+    <SmallFeature icon="branch" title="Upgrade when you choose">A dry run shows the changelog and the diff first. An upgrade never commits for you.</SmallFeature>
+    <SmallFeature icon="folder" title="Fork nothing">Your project is its own repository. The core is a version it pins.</SmallFeature>
+    <SmallFeature icon="lock" title="Keep secret values out of git"><code>secrets.yml</code> lists the names. A person sets each value.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={["Claude Code", "Codex", "Cursor", "GitHub", "dlt", "dbt Core", "anfra", "DuckDB"]} />
@@ -217,3 +224,41 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .repo {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .repo ul {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    list-style: none;
+  }
+  .repo li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+  }
+  .repo li:first-child {
+    border-top: 0;
+  }
+  .repo b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .repo code {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -7,20 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 4: marts are tables in DuckLake. Project format 3: a model has
-one name, and `mb check` refuses a dbt `alias:`.
+Project format 4: marts are tables in DuckLake.
 
 ### Before you upgrade
-
-This core refuses a format 2 project until `mb upgrade` moves it to format 3.
-The migration renames each of the project's own aliased models to its alias,
-so every relation in the warehouse keeps its name: it moves the SQL file,
-deletes the `alias:` line, and rewrites every `ref()`, unit test `model:`,
-staging adapter and `fill:` edit that named the old model. It lists what it
-leaves: an alias set in a model's SQL or `dbt_project.yml`, or one it cannot
-apply safely, and each template whose copies carry an alias. For each
-template it lists, run `mb templates install <id>`, which replaces every copy
-you have not edited. The ecommerce template renames eight models this way.
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
 The migration rewrites each `materialized:` that was `"{{ 'external' if
@@ -33,6 +22,89 @@ not recognise, and a schema macro you edited, rather than guess. The first run
 after the upgrade rebuilds every mart, and no rollback reaches a run published
 before it.
 
+## 0.3.2 (2026-12-09)
+
+Money metrics can end in `_local`, and KPI labels can keep their own case.
+Project format 3, unchanged, so a 0.3.x project needs no migration:
+`mb upgrade 0.3.2` moves its core line, and `mb fmt` moves each report's kit
+block to kit 0.3.0.
+
+### Metrics
+
+- **A money metric can end in `_local`,** as the naming standard says for a
+  local-currency amount read with a `currency_code` column, such as
+  `total_net_sales_excl_vat_local`. `metrics.money_endings` accepted only a
+  three-letter currency code after `_excl_vat` or `_incl_vat`, so it refused
+  that name. Any three letters still pass, so a project that used a
+  workaround such as `_lcy` keeps passing and can rename at its own pace.
+  ([#248](https://github.com/enum-studio/metrics-book/pull/248))
+
+### Design kit
+
+- **KPI labels can keep their own case.** `fonts.labels.kpi_case` in the
+  brand file takes `none` or `upper`, like `case`, and applies to KPI tile
+  labels only; every other label follows `case`. Left out, nothing changes.
+  ([#241](https://github.com/enum-studio/metrics-book/pull/241))
+- **The kit is version 0.3.0.** `mb fmt` replaces a report's 0.2.0 kit block
+  with the 0.3.0 one.
+  ([#241](https://github.com/enum-studio/metrics-book/pull/241))
+
+### Site
+
+- The own-UI page is rewritten for readers new to it: what you can build on
+  the APIs, and how that compares with embedding a BI tool or building on the
+  warehouse. ([#238](https://github.com/enum-studio/metrics-book/pull/238))
+
+## 0.3.1 (2026-12-09)
+
+A fix for restoring backups taken on 0.3.0. Project format 3, unchanged from
+0.3.0, so a 0.3.0 project needs no migration: `mb upgrade 0.3.1` moves its core
+line only.
+
+### Backups
+
+- **A backup taken on 0.3.0 restores again.** Restore refused every backup
+  whose database held `connector_grant_live`, the function migration 0118
+  added for connector writes, because the function was missing from restore's
+  inventory of known definitions. Restore now skips it like every other known
+  function, and the restore inventory's security test names it.
+  ([#244](https://github.com/enum-studio/metrics-book/pull/244))
+
+### For contributors
+
+- The templates and verify test shards pass on main again: their fixtures
+  follow format 3 and the metric values reply that #220 changed, and `mb check`
+  starts a check that needs no Git on a host without Git.
+  ([#239](https://github.com/enum-studio/metrics-book/pull/239),
+  [#240](https://github.com/enum-studio/metrics-book/pull/240))
+- The site's preview images show the current app.
+  ([#244](https://github.com/enum-studio/metrics-book/pull/244))
+
+## 0.3.0 (2026-12-09)
+
+Project format 3: every dbt model has one name. Claude and ChatGPT now stay
+connected for up to 30 days, a project can run its own frontend on the
+published API, and marts whose model sets an alias are served again in
+projects that declare policy tags. To upgrade: `mb upgrade 0.3.0`.
+
+### Before you upgrade
+
+This core refuses a format 2 project until `mb upgrade` moves it to format 3.
+`mb upgrade 0.3.0 --dry-run` shows the diff first, and the upgrade applies all
+of it or none. The migration renames each of the project's own aliased models
+to its alias, so every relation in the warehouse keeps its name: it moves the
+SQL file, deletes the `alias:` line, and rewrites every `ref()`, unit test
+`model:`, staging adapter and `fill:` edit that named the old model.
+
+It lists what it leaves for the agent: an alias set in a model's SQL or in
+`dbt_project.yml`, one it cannot apply safely, and each template whose copies
+carry an alias. For each template it lists, run `mb templates install <id>`,
+which replaces every copy you have not edited. The ecommerce template renames
+eight models this way. Then run `mb check`.
+
+The API applies migrations 0117 to 0119 when it starts.
+([#233](https://github.com/enum-studio/metrics-book/pull/233))
+
 ### dbt models
 
 - **A model has one name.** An alias gave a model a second name: the
@@ -41,11 +113,66 @@ before it.
   project model whose `alias:` differs from its name (`models.one_name`), with
   the rename that passes. The SQL standard and the model skill say to choose
   one short, precise name within 51 characters.
+  ([#233](https://github.com/enum-studio/metrics-book/pull/233))
 - **The ecommerce template sets no alias.** Eight models take their former
   alias as their name, such as
   `stg_orders_base__sample_ecommerce_refund_lines` and
   `int_ecommerce_high_level__find_line_unit_costs`. Their tables keep their
-  names.
+  names. ([#233](https://github.com/enum-studio/metrics-book/pull/233))
+- **Aliased marts are served under policy tags.** In a project that declares
+  policy tags, every query, page, CSV and alert on a mart whose model set an
+  alias was refused, because the lineage record named the model and the plan
+  read the alias. The record now keeps the relation each mart is served as,
+  and the API checks and masks an aliased mart by its model's recorded columns
+  and tags. A relation no run in force recorded is still refused.
+  ([#225](https://github.com/enum-studio/metrics-book/pull/225))
+
+### Connectors
+
+- **Claude, ChatGPT and Claude Code stay connected for up to 30 days.** They
+  dropped the connection after an hour, because the resource metadata did not
+  list `offline_access` and so no refresh token was issued. A connector now
+  outlives the browser session that approved it and asks for one Reconnect 30
+  days after the sign-in that connected it. Sign out everywhere, a password
+  reset, a revoke or a disabled client still end it at once. The CLI is
+  unchanged. ([#215](https://github.com/enum-studio/metrics-book/pull/215))
+- **"My connected apps" opens with "Connect an app",** with numbered steps
+  for Claude, ChatGPT, Claude Code, Cursor, Codex and the command line. Home
+  links there until a person has connected an app.
+  ([#215](https://github.com/enum-studio/metrics-book/pull/215))
+- **A connector's writes use its live grant.** The database functions behind
+  record writes, alert follow-ups and team alert changes accept a connector
+  whose consent stands and whose refresh token is live, as well as a browser
+  session. The browser and the CLI still write only on their own session.
+  ([#224](https://github.com/enum-studio/metrics-book/pull/224))
+
+### Your own frontend
+
+- **`shell.yml` gets a `ui` block.** It turns the web app off
+  (`enabled: false`), turns off sections (`sections: {off: [catalog, goals]}`),
+  and points link kinds at the project's own frontend. `mb check` validates
+  it and `mb shell` edits it.
+- **Off sections are not served,** and the web app hides them from the
+  sidebar, home, search and the command menu. Sign-in, `/docs` and every
+  `/api` route are always served.
+- **Every link carries `link_target`,** and alert emails and Slack messages
+  resolve links the same way.
+- **The contract is published** at `GET /api/v1/openapi.json` and
+  `GET /api/v1/brand.schema.json`. A new guide, "Build your own frontend",
+  shows what a custom frontend can and cannot do.
+  ([#227](https://github.com/enum-studio/metrics-book/pull/227))
+
+### For contributors
+
+- The API test setup names why it cannot start, such as a test database that
+  recorded a renumbered migration, instead of a bare Vitest error.
+  ([#234](https://github.com/enum-studio/metrics-book/pull/234))
+- The agent eval grader checks its file phase on a copy with its own Git
+  repository, so the house style evals pass again.
+  ([#235](https://github.com/enum-studio/metrics-book/pull/235))
+- A design for DuckLake marts on the duckdb warehouse is in
+  `docs/specs/2026-12-09-ducklake-marts.md`.
+  ([#232](https://github.com/enum-studio/metrics-book/pull/232))
 
 ## 0.2.2 (2026-12-09)
 

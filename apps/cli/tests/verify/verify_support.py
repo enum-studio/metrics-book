@@ -184,6 +184,8 @@ class Api:
             "metric": name,
             "through": None,
             "period": parameters["period"],
+            "from": "2025-12-01",
+            "to": "2026-11-30",
             "grain": "month",
             "compare": "none",
             "headline": {

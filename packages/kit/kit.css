@@ -214,7 +214,7 @@
   font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
     var(--mb-font-labels);
   letter-spacing: var(--mb-label-tracking);
-  text-transform: var(--mb-label-case);
+  text-transform: var(--mb-label-case-kpi, var(--mb-label-case));
 }
 
 .mb-kpi-value {

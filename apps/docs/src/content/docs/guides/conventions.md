@@ -94,7 +94,8 @@ are refused.
 Reserved tag keys cannot be required: `unit`, `tier`, `direction`, `rollup`,
 `domain`, `template`, `sensitivity`, `term`.
 
-Money endings match the end, optionally before a three-letter currency code.
+Money endings match the end, optionally before a three-letter currency code or
+`_local`.
 Period words match whole underscore-separated words anywhere in a metric name.
 Count and snapshot prefixes match the start; ratio matches the end.
 Rate matches the end or before another `_` qualifier.
