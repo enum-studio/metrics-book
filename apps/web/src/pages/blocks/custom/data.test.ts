@@ -183,7 +183,13 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
     data: { current: { points: [], columns: [], rows: [] }, previous: null },
   };
   const signedInNotes = [
-    { id: "note", text: "Signed-in note", date: "2026-11-25" },
+    {
+      id: "note",
+      text: "Signed-in note",
+      date: "2026-11-25",
+      to: null,
+      narrow: {},
+    },
   ];
   const chart = {
     ...props,

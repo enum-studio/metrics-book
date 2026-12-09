@@ -70,6 +70,9 @@ edit: own
 publish: false
 ```
 
+The web reads a trend's notes only from an attach record type named exactly
+`annotation`.
+
 Add an action in `actions/<name>.yml`. Its fields must fit the target record
 fields. For example, `actions/log_customer_note.yml` writes that note:
 
@@ -935,7 +938,9 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `Anfra.block.action(name, body)`
-crosses the host bridge for actions declared on that page.
+crosses the host bridge for actions declared on that page. For a `trend`,
+`Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
+day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
@@ -1345,8 +1350,14 @@ gap stays open until a person marks it done.
 `mb actions list --json` reads local action declarations.
 `mb actions run NAME --entity-key KEY --field name=value --json` runs one
 through the API with your own sign-in. For an annotation action, supply
-`--metric DATASET.METRIC --from YYYY-MM-DD --field text=NOTE`. Add `--to`
-for a range and repeat `--narrow DIMENSION=VALUE` for declared dimensions.
+`--metric METRIC --from YYYY-MM-DD --field text=NOTE`, where METRIC is the bare
+metric name without its dataset (`dataset.metric` is refused as
+`records.metric_qualified`). Add `--to` for a range and repeat
+`--narrow DIMENSION=VALUE` for declared dimensions. Read notes back with
+`mb records list annotation --metric METRIC --from YYYY-MM-DD --to YYYY-MM-DD`:
+it answers every note whose range overlaps the dates. Add `--narrow` to filter
+and `--include-narrower` to also see notes narrowed on dimensions you did not
+filter. `get_metric` and `mb metric values` carry the newest notes too.
 Use `--record-id` to version a record or `--record-id` with `--hide` to hide
 it. `--dry-run` performs server
 authorization and database checks and writes only dry-run audit rows.

@@ -26,7 +26,7 @@ export type WriteAnswer = {
 };
 
 /**
- * The budget records of a metric whose period starts in the range. Records
+ * The budget records of a metric whose period overlaps the range. Records
  * attach to the metric's bare name, not `dataset.metric`.
  */
 export const budgetRecordsQuery = (metric: string, from: string, to: string) =>

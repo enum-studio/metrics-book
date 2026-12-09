@@ -33,6 +33,9 @@ export type ValuesAnswer = {
   through: string | null;
   format?: string | null;
   period: string;
+  /** The first and last day the answer covers, YYYY-MM-DD. */
+  from: string;
+  to: string;
   grain: "day" | "week" | "month";
   compare: "last_year" | "previous_period" | "none";
   headline: {
@@ -61,6 +64,27 @@ export type ValuesAnswer = {
   /** False when a picked member could not be written into aql safely: it then reads every member, and no command offers it. */
   aql_exact: boolean;
   csv_url: string;
+  /** The notes whose range overlaps from..to, newest first, when the reader may read them. */
+  annotations?: ValuesNote[];
+  /** How many more notes there are than annotations holds. */
+  annotations_truncated?: number;
+};
+
+/** One annotation record, as the records read answers it. */
+export type ValuesNote = {
+  id: string;
+  key: string | null;
+  fields: Record<string, unknown>;
+  author: string;
+  version: number;
+  hidden: boolean;
+  metric: string | null;
+  from: string | null;
+  to: string | null;
+  attach_grain: string | null;
+  narrow: Record<string, string>;
+  created_at: string;
+  updated_at: string;
 };
 
 const CATEGORICAL = [

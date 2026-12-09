@@ -361,6 +361,8 @@ it("shows loading and an empty range without drawing a chart", async () => {
       metric: "sales.net",
       through: "2026-10-24",
       period: "12m",
+      from: "2025-11-01",
+      to: "2026-10-24",
       grain: "month",
       compare: "last_year",
       headline: { value: null, comparison: null, change: null, verdict: null },

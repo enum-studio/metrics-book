@@ -157,15 +157,60 @@ export function TrendTable({
   );
 }
 
-/** An annotation sits on the last point at or before its date, so a week or month point carries the notes of its days. */
+/** A note's text with the dimensions it is limited to, such as "Price change (market: AE)". */
+export function noteText(annotation: Annotation): string {
+  const narrowed = Object.entries(annotation.narrow).map(
+    ([field, value]) => `${field.split(".").at(-1) ?? field}: ${value}`,
+  );
+  return narrowed.length === 0
+    ? annotation.text
+    : `${annotation.text} (${narrowed.join(", ")})`;
+}
+
+/**
+ * An annotation sits on the last point at or before its date, so a week or month
+ * point carries the notes of its days. A range that began before the first point
+ * and reaches into the window sits on the first point.
+ */
 export function markersOn(
   categories: readonly string[],
   annotations: readonly Annotation[],
 ): Marker[] {
+  const first = categories[0];
   return annotations.flatMap((annotation) => {
-    const category = categories.findLast((each) => each <= annotation.date);
-    return category === undefined ? [] : [{ category, text: annotation.text }];
+    const category =
+      first !== undefined && annotation.date < first
+        ? (annotation.to ?? annotation.date) >= first
+          ? first
+          : undefined
+        : categories.findLast((each) => each <= annotation.date);
+    return category === undefined
+      ? []
+      : [{ category, text: noteText(annotation) }];
   });
+}
+
+const noteDate = (annotation: Annotation) =>
+  annotation.to === null || annotation.to === annotation.date
+    ? calendarDate(annotation.date, "day")
+    : `${calendarDate(annotation.date, "day")} to ${calendarDate(annotation.to, "day")}`;
+
+/** The notes as a short visible list, so a reader, a screen reader and a page find reach their text. */
+export function TrendNotes({ notes }: { notes: readonly Annotation[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <section data-trend-notes aria-label="Notes" className="min-w-0">
+      <h4 className="text-meta font-medium text-ink-secondary">Notes</h4>
+      <ul className="mt-1 flex min-w-0 flex-col gap-1 text-meta text-ink">
+        {notes.map((note) => (
+          <li key={note.id} className="min-w-0 break-words">
+            <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
+            {noteText(note)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function TrendLine({
@@ -263,6 +308,7 @@ function TrendLine({
   if (trend.data.current.length === 0)
     return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
   const better = trend.data.direction ?? null;
+  const shownNotes = visibleNotes ?? [];
   return (
     <>
       {view === "table" ? (
@@ -284,13 +330,16 @@ function TrendLine({
           markers={markers}
           format={trend.data.format}
           brand={brand}
-          label={`${trend.data.label} over the period. Numbers are available through the metric's values.`}
+          label={`${trend.data.label} over the period. Numbers are available through the metric's values.${
+            shownNotes.length === 0 ? "" : " Its notes are listed below."
+          }`}
           comparisonLabel={comparisonLabel}
           better={better}
           scope={seriesScope}
           zoom
         />
       )}
+      <TrendNotes notes={shownNotes} />
       {viewer != null && notes.error !== null && (
         <p role="status" className="text-meta text-ink-secondary">
           Annotations could not be loaded.

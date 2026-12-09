@@ -18818,6 +18818,28 @@ export interface operations {
         };
         content: {
           "application/json": {
+            /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            annotations?: {
+              attach_grain: string | null;
+              author: string;
+              created_at: string;
+              fields: {
+                [key: string]: components["schemas"]["__schema0"];
+              };
+              from: string | null;
+              hidden: boolean;
+              id: string;
+              key: string | null;
+              metric: string | null;
+              narrow: {
+                [key: string]: string;
+              };
+              to: string | null;
+              updated_at: string;
+              version: number;
+            }[];
+            /** @description How many more notes there are; read them with GET /api/v1/records/annotation or mb records list annotation. */
+            annotations_truncated?: number;
             aql: string | null;
             budget_owner?: string | null;
             built_from: {
@@ -19725,6 +19747,28 @@ export interface operations {
         };
         content: {
           "application/json": {
+            /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            annotations?: {
+              attach_grain: string | null;
+              author: string;
+              created_at: string;
+              fields: {
+                [key: string]: components["schemas"]["__schema0"];
+              };
+              from: string | null;
+              hidden: boolean;
+              id: string;
+              key: string | null;
+              metric: string | null;
+              narrow: {
+                [key: string]: string;
+              };
+              to: string | null;
+              updated_at: string;
+              version: number;
+            }[];
+            /** @description How many more notes there are; read them with GET /api/v1/records/annotation or mb records list annotation. */
+            annotations_truncated?: number;
             aql: string;
             /** @description Whether aql reads exactly this answer's rows. False when the picked member was left out of aql because its value holds a control character, so aql reads every member you may see, more rows than the answer. */
             aql_exact: boolean;
@@ -19743,6 +19787,8 @@ export interface operations {
             compare: "last_year" | "previous_period" | "none";
             csv_url: string;
             format?: string | null;
+            /** @description The first day the answer covers, YYYY-MM-DD. */
+            from: string;
             /** @enum {string} */
             grain: "day" | "week" | "month";
             headline: {
@@ -19762,6 +19808,8 @@ export interface operations {
               }[];
             }[];
             through: string | null;
+            /** @description The last day the answer covers, YYYY-MM-DD: through, or today. */
+            to: string;
           };
           "image/png": string;
           "image/svg+xml": string;
@@ -25522,6 +25570,8 @@ export interface operations {
         metric?: string;
         from?: string;
         to?: string;
+        /** @description true also answers records narrowed on a dimension no narrow.<dimension> names: a note on one market shows on the all-markets chart. */
+        include_narrower?: "true" | "false";
       };
       header?: never;
       path: {

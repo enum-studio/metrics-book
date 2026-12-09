@@ -9,9 +9,9 @@ An all-in-one BI platform your coding agent sets up and runs. Standards, templat
 
 **[Open the live demo](https://demo.metricsbook.io/)** · [Website](https://metricsbook.io/) · [Docs](https://metricsbook.io/docs/) · [Pricing](https://metricsbook.io/pricing/)
 
-**Status: early.** The first release, 0.1.0, came out in December 2026. The [changelog](https://github.com/enum-studio/metrics-book/blob/v0.1.3/apps/docs/src/content/docs/changelog.md) lists what each release includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](https://github.com/enum-studio/metrics-book/blob/v0.1.3/README.md#run-it-from-a-clone).
+**Status: early.** The first release, 0.1.0, came out in December 2026. The [changelog](https://github.com/enum-studio/metrics-book/blob/v0.2.1/apps/docs/src/content/docs/changelog.md) lists what each release includes and its known limits. The live demo runs the sample project on sample data, open to anyone with no sign-in. A clone of this repository runs the same stack on your machine: see [Run it from a clone](https://github.com/enum-studio/metrics-book/blob/v0.2.1/README.md#run-it-from-a-clone).
 
-<a href="https://demo.metricsbook.io/"><img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.1.3/apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
+<a href="https://demo.metricsbook.io/"><img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.2.1/apps/site/public/shots/overview-1280.webp" width="800" alt="The Management overview page in the live demo: four headline numbers, period and comparison filters, and monthly net sales against the prior year."></a>
 
 Works with Claude Code, Codex, Cursor and any MCP client.
 
@@ -78,7 +78,7 @@ No screen or tool writes a metric, a policy or a pipeline. Each change is a pull
 
 An agent that is right 9 times in 10 can draft a report, and you still check every number. The tenth one looks just like the other nine, and the decision built on it goes wrong with it. An agent that is right every time can reorder stock, price a product or close the month. Here every answer comes from one agreed definition: the same question gets the same number, or the agent says it can't answer.
 
-<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.1.3/docs/assets/readme/answers-light.png" width="800" alt="The same 11 questions asked 20 times: raw tables gave 142 right and 78 wrong answers; the semantic layer gave 160 right and 60 refusals, with zero wrong answers.">
+<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.2.1/docs/assets/readme/answers-light.png" width="800" alt="The same 11 questions asked 20 times: raw tables gave 142 right and 78 wrong answers; the semantic layer gave 160 right and 60 refusals, with zero wrong answers.">
 
 **Every time, not most of the time.** dbt Labs asked two current models the same 11 business questions, 20 times each. From raw tables, 78 of the 220 answers were wrong. Through a semantic layer, none were: 160 were right, and the other 60 times it said it couldn't answer. In dbt Labs' words, it "never silently returns wrong data."[^dbt]
 
@@ -88,7 +88,7 @@ An agent that is right 9 times in 10 can draft a report, and you still check eve
 
 Agents ask far more often than people: on MotherDuck, agents ran 29 times more queries than humans.[^motherduck] A cloud warehouse bills every one. BigQuery bills at least 10 MB per table in each query,[^google] and Snowflake bills a full minute each time a warehouse starts.[^snowflake] Your server is sized for your busiest hour, and its price is fixed.
 
-<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.1.3/docs/assets/readme/bill-light.png" width="800" alt="At 1 TB and 3,000 questions a day, the chart compares a month on your own server, BigQuery and Snowflake. The server bill stays flat while cloud query bills grow.">
+<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.2.1/docs/assets/readme/bill-light.png" width="800" alt="At 1 TB and 3,000 questions a day, the chart compares a month on your own server, BigQuery and Snowflake. The server bill stays flat while cloud query bills grow.">
 
 A cloud warehouse bills the demand side: every query it answers. Agents ask far more questions than people do, so that bill grows with them, while a server is sized for your busiest hour and costs the same however many questions fit in it. At public list prices read on 27 October 2026, on 1 TB of data, BigQuery and Snowflake cost 5 to 37 times as much as one server sized for the work at 300 questions a day, and 12 to 37 times as much at 3,000. A mistake costs time instead of money: an agent stuck in a loop for a month takes BigQuery on-demand from $853 to $37,522 on the same data, while on a server things get slow and the bill stays the same. The cases, the method and every source are on [What it costs](https://metricsbook.io/docs/cost/), and `pnpm --filter @metrics-book/docs costs` reruns the figures.[^cost]
 
@@ -109,7 +109,7 @@ DuckDB is the default warehouse, and Postgres is supported: the warehouse end-to
 
 ## Run the whole stack on one server
 
-<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.1.3/docs/assets/readme/hero-light.png" width="640" alt="Four layers on one server: dlt loads your data; dbt builds models in DuckDB; anfra runs the agreed metrics; a sales report, a reorder tool and agents read those metrics; reverse ETL can send marts back out via dlt to another tool once a pinned adapter is added.">
+<img src="https://raw.githubusercontent.com/enum-studio/metrics-book/v0.2.1/docs/assets/readme/hero-light.png" width="640" alt="Four layers on one server: dlt loads your data; dbt builds models in DuckDB; anfra runs the agreed metrics; a sales report, a reorder tool and agents read those metrics; reverse ETL can send marts back out via dlt to another tool once a pinned adapter is added.">
 
 ```
                       internet
@@ -188,21 +188,21 @@ The docs are at [metricsbook.io/docs](https://metricsbook.io/docs/), and a runni
 
 In this repository:
 
-- [AGENTS.md](https://github.com/enum-studio/metrics-book/blob/v0.1.3/AGENTS.md): the rules, the layout and how to check a change, for agents and people.
-- [docs/specs/2026-10-25-open-data-stack.md](https://github.com/enum-studio/metrics-book/blob/v0.1.3/docs/specs/2026-10-25-open-data-stack.md): the design, with the reasons.
-- [docs/standards/](https://github.com/enum-studio/metrics-book/blob/v0.1.3/docs/standards/): naming, dbt, dlt, formatting, linting, types and tests.
-- [docs/security/](https://github.com/enum-studio/metrics-book/blob/v0.1.3/docs/security/): the threat model and the rules agents keep.
-- [docs/decisions/](https://github.com/enum-studio/metrics-book/blob/v0.1.3/docs/decisions/): one file per part, with each decision and when it stops being right.
-- [DEPLOY.md](https://github.com/enum-studio/metrics-book/blob/v0.1.3/DEPLOY.md): deployment targets and their guides.
-- [apps/site/](https://github.com/enum-studio/metrics-book/blob/v0.1.3/apps/site/) and [apps/docs/](https://github.com/enum-studio/metrics-book/blob/v0.1.3/apps/docs/): the source of metricsbook.io and its docs.
+- [AGENTS.md](https://github.com/enum-studio/metrics-book/blob/v0.2.1/AGENTS.md): the rules, the layout and how to check a change, for agents and people.
+- [docs/specs/2026-10-25-open-data-stack.md](https://github.com/enum-studio/metrics-book/blob/v0.2.1/docs/specs/2026-10-25-open-data-stack.md): the design, with the reasons.
+- [docs/standards/](https://github.com/enum-studio/metrics-book/blob/v0.2.1/docs/standards/): naming, dbt, dlt, formatting, linting, types and tests.
+- [docs/security/](https://github.com/enum-studio/metrics-book/blob/v0.2.1/docs/security/): the threat model and the rules agents keep.
+- [docs/decisions/](https://github.com/enum-studio/metrics-book/blob/v0.2.1/docs/decisions/): one file per part, with each decision and when it stops being right.
+- [DEPLOY.md](https://github.com/enum-studio/metrics-book/blob/v0.2.1/DEPLOY.md): deployment targets and their guides.
+- [apps/site/](https://github.com/enum-studio/metrics-book/blob/v0.2.1/apps/site/) and [apps/docs/](https://github.com/enum-studio/metrics-book/blob/v0.2.1/apps/docs/): the source of metricsbook.io and its docs.
 
 ## Contribute
 
-Read [CONTRIBUTING.md](https://github.com/enum-studio/metrics-book/blob/v0.1.3/CONTRIBUTING.md) before you open a pull request. Ask questions in [GitHub Discussions](https://github.com/enum-studio/metrics-book/discussions). Report a vulnerability privately, as [SECURITY.md](https://github.com/enum-studio/metrics-book/blob/v0.1.3/SECURITY.md) describes. Everyone taking part follows the [Code of Conduct](https://github.com/enum-studio/metrics-book/blob/v0.1.3/CODE_OF_CONDUCT.md).
+Read [CONTRIBUTING.md](https://github.com/enum-studio/metrics-book/blob/v0.2.1/CONTRIBUTING.md) before you open a pull request. Ask questions in [GitHub Discussions](https://github.com/enum-studio/metrics-book/discussions). Report a vulnerability privately, as [SECURITY.md](https://github.com/enum-studio/metrics-book/blob/v0.2.1/SECURITY.md) describes. Everyone taking part follows the [Code of Conduct](https://github.com/enum-studio/metrics-book/blob/v0.2.1/CODE_OF_CONDUCT.md).
 
 ## Use it under Apache-2.0
 
-Built and maintained by [Enum Studio](https://enumstudio.com). Enum Studio ApS is the company behind Metrics Book and holds the copyright. Metrics Book is Apache-2.0: see [LICENSE](https://github.com/enum-studio/metrics-book/blob/v0.1.3/LICENSE) and [NOTICE](https://github.com/enum-studio/metrics-book/blob/v0.1.3/NOTICE).
+Built and maintained by [Enum Studio](https://enumstudio.com). Enum Studio ApS is the company behind Metrics Book and holds the copyright. Metrics Book is Apache-2.0: see [LICENSE](https://github.com/enum-studio/metrics-book/blob/v0.2.1/LICENSE) and [NOTICE](https://github.com/enum-studio/metrics-book/blob/v0.2.1/NOTICE).
 
 Every number in this README has a footnote below with its source, sample and caveat.
 
@@ -218,6 +218,6 @@ Every number in this README has a footnote below with its source, sample and cav
 
 [^snowflake]: Snowflake. [Overview of warehouses](https://docs.snowflake.com/en/user-guide/warehouses-overview). Read 29 October 2026. Documentation: a 60-second minimum each time a warehouse starts.
 
-[^cost]: Metrics Book. [What it costs](https://github.com/enum-studio/metrics-book/blob/v0.1.3/apps/docs/src/content/docs/cost.mdx). Prices read 27 October 2026. Our own calculation from list prices for Hetzner, Google Cloud and Snowflake, in EU regions before VAT, with the server sized from our TPC-H measurement. Every input and the method are on the cost page. Rerun it with `pnpm --filter @metrics-book/docs costs`.
+[^cost]: Metrics Book. [What it costs](https://github.com/enum-studio/metrics-book/blob/v0.2.1/apps/docs/src/content/docs/cost.mdx). Prices read 27 October 2026. Our own calculation from list prices for Hetzner, Google Cloud and Snowflake, in EU regions before VAT, with the server sized from our TPC-H measurement. Every input and the method are on the cost page. Rerun it with `pnpm --filter @metrics-book/docs costs`.
 
 [^closed]: Holistics. [anfra DEVELOPMENT.md](https://github.com/holistics/anfra/blob/main/DEVELOPMENT.md). Read 29 October 2026. anfra's own development guide: its compiler and query runner come from holistics/holistics-core and holistics/canal, whose releases are private.

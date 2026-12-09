@@ -354,6 +354,64 @@ describe("writes", () => {
         "2026-04-30",
       ),
     ).not.toContainEqual(expect.objectContaining({ id: created.id }));
+    // A range that starts before the window and covers part of it is read.
+    expect(
+      await store.currentByAttachment(
+        "annotation",
+        "net_sales",
+        "2026-03-05",
+        "2026-03-31",
+      ),
+    ).toContainEqual(expect.objectContaining({ id: created.id }));
+  });
+
+  it("shows a narrowed note where the query leaves its dimension unfiltered, with narrower", async () => {
+    const note = (narrow: Record<string, string>) =>
+      store.createRecord(
+        author,
+        randomUUID(),
+        "annotation",
+        {
+          attach_metric: "net_sales",
+          attach_from: "2061-05-01",
+          attach_to: "2061-05-01",
+          narrow,
+        },
+        { text: JSON.stringify(narrow) },
+      );
+    const total = await note({});
+    const denmark = await note({ "orders.country": "DK" });
+    const sweden = await note({ "orders.country": "SE" });
+    const read = async (
+      narrow: Record<string, string>,
+      narrower: boolean,
+    ): Promise<string[]> =>
+      (
+        await store.currentByAttachment(
+          "annotation",
+          "net_sales",
+          "2061-05-01",
+          "2061-05-31",
+          { narrow, narrower },
+        )
+      )
+        .map((row) => row.id)
+        .sort();
+    const ids = (...records: { id: string }[]) =>
+      records.map((record) => record.id).sort();
+    // Exact: the all-markets query holds only the total.
+    expect(await read({}, false)).toEqual(ids(total));
+    expect(await read({ "orders.country": "DK" }, false)).toEqual(
+      ids(total, denmark),
+    );
+    // Narrower: unfiltered shows every note; a filter hides the other value only.
+    expect(await read({}, true)).toEqual(ids(total, denmark, sweden));
+    expect(await read({ "orders.country": "DK" }, true)).toEqual(
+      ids(total, denmark),
+    );
+    expect(await read({ "orders.channel": "web" }, true)).toEqual(
+      ids(total, denmark, sweden),
+    );
   });
 });
 
@@ -599,33 +657,27 @@ describe("orphans", () => {
   });
 });
 
-it("bounds recent annotations in SQL by creation time, independently of the annotated date", async () => {
+it("keeps the newest dates under a limit and counts the rest in SQL", async () => {
   await owner.query(
     `with inserted as (
-      insert into record(type,attach_metric,attach_from,attach_to,created_by,created_by_kind,created_at)
-      select 'annotation','net_sales','2020-01-01','2020-01-02',$1,'person',
-        case when entry=0 then '2020-01-01'::timestamptz else '2031-01-01'::timestamptz end
+      insert into record(type,attach_metric,attach_from,attach_to,created_by,created_by_kind)
+      select 'annotation','net_sales',make_date(2070 + entry,1,1),make_date(2070 + entry,1,1),$1,'person'
       from generate_series(0,11) entry returning id
     ) insert into record_version(record_id,version,fields,author)
-      select id,1,'{"text":"Recent note on an old period"}'::jsonb,$1 from inserted`,
+      select id,1,'{"text":"Yearly note"}'::jsonb,$1 from inserted`,
     [author.id],
   );
   const records = await store.currentByAttachment(
     "annotation",
     "net_sales",
-    "0001-01-01",
-    "9999-12-31",
-    { created_from: "2031-01-01", created_to: "2031-01-02", limit: 10 },
+    "2070-01-01",
+    "2081-12-31",
+    { newest: true, limit: 10 },
   );
   expect(records).toHaveLength(10);
-  expect(records[0]?.matched_count).toBe("11");
-  expect(
-    records.every((record) =>
-      record.created_at.toISOString().startsWith("2031-01-01"),
-    ),
-  ).toBe(true);
-  expect(records.every((record) => record.attach_from === "2020-01-01")).toBe(
-    true,
+  expect(records[0]?.matched_count).toBe("12");
+  expect(records.map((record) => record.attach_from)).toEqual(
+    Array.from({ length: 10 }, (_, index) => `${String(2081 - index)}-01-01`),
   );
 });
 

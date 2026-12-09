@@ -48,7 +48,7 @@ import {
 import { createAuthorizer } from "../access/authorize.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import { loadReportCatalog } from "../access/report-catalog.js";
-import { createApp } from "../app.js";
+import { type AppDeps, createApp } from "../app.js";
 import { createAuditLog, type AuditLog } from "../audit/audit-log.js";
 import { createLogger } from "../log.js";
 import type { ToolServices } from "./result.js";
@@ -280,7 +280,11 @@ beforeEach(async () => {
   app = appWith(audit);
 });
 
-function appWith(log: AuditLog, contentAuthorizer = authorizer) {
+function appWith(
+  log: AuditLog,
+  contentAuthorizer = authorizer,
+  recordService?: AppDeps["recordService"],
+) {
   if (anfra === undefined) throw new Error("anfra has not started");
   const reports = loadReportCatalog(root);
   const common = { authorizer, audit: log, catalog: fixture.datasetCatalog };
@@ -544,7 +548,7 @@ function appWith(log: AuditLog, contentAuthorizer = authorizer) {
     owners: createMetricOwnerReader({ pool: api }),
     now: () => new Date("2026-10-20T12:00:00Z"),
   });
-  return createApp({ ...application, ...services, pageService });
+  return createApp({ ...application, ...services, pageService, recordService });
 }
 
 afterEach(async () => {
@@ -721,6 +725,52 @@ it.each(["viewer", "finance_viewer"])(
     }
   },
 );
+it("get_metric carries the newest notes on the metric, read under the caller's own rights", async () => {
+  const asked: unknown[] = [];
+  const note = {
+    id: "00000000-0000-4000-8000-000000000003",
+    key: null,
+    fields: { text: "Tax change moved the total" },
+    author: "person",
+    version: 1,
+    hidden: false,
+    metric: fixture.id.netSales.split(".").at(-1) ?? "",
+    from: "2022-01-01",
+    to: "2022-12-31",
+    attach_grain: null,
+    narrow: { country: "AE" },
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+  };
+  const recordService = {
+    metricNotes: (_principal: unknown, metric: string, window: object) => {
+      asked.push({ metric, ...window });
+      return Promise.resolve({ annotations: [note], annotations_truncated: 4 });
+    },
+  } as unknown as AppDeps["recordService"];
+  let result;
+  try {
+    app = appWith(audit, authorizer, recordService);
+    result = await call("sales_viewer", "get_metric", {
+      name: fixture.id.netSales,
+    });
+  } finally {
+    app = appWith(audit);
+  }
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toMatchObject({
+    annotations: [note],
+    annotations_truncated: 4,
+  });
+  expect(asked).toEqual([
+    {
+      metric: fixture.id.netSales.split(".").at(-1),
+      from: "0001-01-01",
+      to: "9999-12-31",
+    },
+  ]);
+});
+
 it.each(["sales_viewer", "finance_viewer"])(
   "get_metric redacts inaccessible links for %s",
   async (role) => {

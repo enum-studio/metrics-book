@@ -127,6 +127,7 @@ and add a line under Changes. Do not delete the row.
 | `records.split_conflict` | current |
 | `records.split_value_case` | current |
 | `records.period_taken` | current |
+| `records.metric_qualified` | current |
 | `records.period_overlaps` | current |
 | `records.period_closed` | current |
 | `areas.metric_domain` | current |

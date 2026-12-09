@@ -32,7 +32,7 @@ import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import type { Principal } from "../access/principal.js";
 import { createRecordStore } from "../services/record-store.js";
-import { createRecordService } from "../services/records.js";
+import { createRecordService, metricNotesOf } from "../services/records.js";
 import { createActionService } from "../services/actions.js";
 import type { CatalogAction } from "../access/page-catalog.js";
 import { rowScopeFingerprint } from "../services/row-scope.js";
@@ -352,6 +352,29 @@ it("counts only visible attachments omitted by the result limit", async () => {
     },
   );
   expect(requestedHidden).toEqual({ records: [], truncated: 0 });
+  // Reading narrower notes never widens what the row rules allow.
+  const narrower = await service.listByAttachment(principal, "annotation", {
+    ...period,
+    limit: 10,
+    narrower: true,
+  });
+  expect(narrower.records.map((record) => record.narrow)).toEqual(
+    visible.records.map((record) => record.narrow),
+  );
+  expect(
+    await service.listByAttachment(principal, "annotation", {
+      ...period,
+      limit: 10,
+      narrower: true,
+      narrow: { "orders.country": "SE" },
+    }),
+  ).toEqual({ records: [], truncated: 0 });
+  // get_metric's and the values answer's notes follow the same rules.
+  const notes = await service.metricNotes(principal, "net_sales", period);
+  expect(notes.annotations.map((record) => record.narrow)).toEqual(
+    visible.records.map((record) => record.narrow),
+  );
+  expect(notes.annotations_truncated).toBe(0);
   for (const { id } of [blocked, unscoped])
     await expect(
       service.history(principal, "annotation", id),
@@ -805,6 +828,124 @@ it("masks records when baked and published row policies differ", async () => {
   );
   for (const path of paths)
     expect((await get(app, path, cookie)).status).toBe(404);
+});
+
+it("reads overlapping and narrower notes, and refuses a qualified metric on its shape", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  const app = application(built.auth);
+  const ids = async (query: string) => {
+    const response = await get(app, `/records/annotation?${query}`, cookie);
+    expect(response.status, query).toBe(200);
+    return z
+      .object({ records: z.array(z.object({ id: z.string() })) })
+      .parse(await response.json())
+      .records.map((record) => record.id);
+  };
+  // The note runs 10 to 12 March: a window from the 11th still overlaps it.
+  const overlap = "metric=net_sales&from=2026-03-11&to=2026-03-31";
+  expect(await ids(overlap)).not.toContain(annotationId);
+  expect(await ids(`${overlap}&include_narrower=true`)).toContain(annotationId);
+  expect(
+    await ids(`${overlap}&include_narrower=true&narrow.orders.country=DK`),
+  ).toContain(annotationId);
+  expect(
+    await ids(`${overlap}&include_narrower=true&narrow.orders.country=SE`),
+  ).not.toContain(annotationId);
+  expect(
+    await ids(
+      "metric=net_sales&from=2026-03-13&to=2026-03-31&include_narrower=true",
+    ),
+  ).not.toContain(annotationId);
+
+  for (const type of ["annotation", "no_such_type"]) {
+    const refused = await get(
+      app,
+      `/records/${type}?metric=orders.net_sales&from=2026-03-01&to=2026-03-31`,
+      cookie,
+    );
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      error: "records.metric_qualified",
+      field: "metric",
+      value: "orders.net_sales",
+      suggestion: "Send metric net_sales.",
+    });
+  }
+});
+
+it("gives get_metric's notes to a reader of the type only, never a visitor, renderer or template", async () => {
+  const reader = await addRecordWriter(migrator);
+  const viewer: Principal = {
+    kind: "person",
+    id: reader.id,
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  const serviceFor = (catalog: DatasetCatalog) =>
+    createRecordService({
+      store,
+      authorizer: real,
+      catalog,
+      recordTypes: RECORD_TYPES,
+      pool,
+      audit,
+    });
+  const window = { from: "2026-03-01", to: "2026-03-31" };
+  const read = await serviceFor(open).metricNotes(viewer, "net_sales", window);
+  expect(read.annotations.map((record) => record.id)).toContain(annotationId);
+  // A visitor and an export renderer get none, even where the type is readable.
+  for (const withheld of [
+    { ...viewer, kind: "anonymous" as const, id: "anonymous" },
+    {
+      ...viewer,
+      page_export: {
+        id: randomUUID(),
+        catalog_datasets: ["orders"],
+        query_datasets: [],
+        row_scopes: { orders: null },
+        alert_sources: {},
+        record_sources: {},
+        attachment_sources: { annotation: { net_sales: ["orders"] } },
+        alert_rules: [],
+        reference_date: window.from,
+        conditions: [],
+        format: "pdf" as const,
+        filters: [],
+      },
+    },
+  ])
+    expect(
+      await serviceFor(open).metricNotes(withheld, "net_sales", window),
+    ).toEqual({ annotations: [], annotations_truncated: 0 });
+  // A reader who may not query the metric's dataset gets none, no error, and a denied read.
+  const requestId = randomUUID();
+  expect(
+    await serviceFor({
+      names: () => ["partners", "orders"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:finance"])),
+    }).metricNotes(viewer, "net_sales", window, requestId),
+  ).toEqual({ annotations: [], annotations_truncated: 0 });
+  const { rows } = await migrator.query(
+    "select resource_id, decision, status from audit_event where request_id=$1",
+    [requestId],
+  );
+  expect(rows).toEqual([
+    {
+      resource_id: "record:annotation",
+      decision: "deny",
+      status: "record_type_not_found",
+    },
+  ]);
+  // A library template is not the semantic layer's metric: no notes are read.
+  expect(
+    await metricNotesOf(serviceFor(open), viewer, {
+      id: "template:net_sales",
+      name: "net_sales",
+    }),
+  ).toEqual({});
 });
 
 it("answers 401 on every route without a credential", async () => {

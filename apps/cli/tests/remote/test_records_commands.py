@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.commands import records
 from metrics_book.commands.records import orphans_data, orphans_text, records_text
+from metrics_book.output.refusal import RefusalError
 from metrics_book.output.result import Result
 from metrics_book.remote import contracts
 
@@ -84,6 +85,79 @@ def test_records_list_preserves_commas_inside_entity_keys(
         app, ["records", "list", "partner_note", "--key", "a,b", "--key", "a", "--json"]
     )
     assert result.exit_code == 0, result.output
+
+
+NOTE = {
+    "id": "6f1c2d3e-0000-4000-8000-000000000001",
+    "metric": "revenue",
+    "from": "2026-11-01",
+    "to": "2026-11-03",
+    "narrow": {"channel": "web"},
+    "fields": {"text": "Black week"},
+    "author": "a",
+    "version": 1,
+}
+
+
+def run_list(
+    monkeypatch: pytest.MonkeyPatch, *arguments: str
+) -> tuple[int, dict[str, object], str]:
+    seen: dict[str, object] = {}
+
+    def read(operation: str, **options: object) -> Result:
+        seen.update(options)
+        return Result(details={"data": {"records": [NOTE]}})
+
+    monkeypatch.setattr(records, "execute_read", read)
+    result = CliRunner().invoke(app, ["records", "list", "annotation", *arguments])
+    return result.exit_code, seen, result.stdout
+
+
+def test_records_list_reads_an_attach_type_by_metric_and_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code, seen, out = run_list(
+        monkeypatch,
+        *("--metric", "revenue", "--from", "2026-01-01", "--to", "2026-12-31"),
+        *("--narrow", "channel=web", "--include-narrower"),
+    )
+    assert code == 0, out
+    assert seen["parameters"] == {
+        "metric": "revenue",
+        "from": "2026-01-01",
+        "to": "2026-12-31",
+        "narrow.channel": "web",
+        "include_narrower": "true",
+    }
+    assert (
+        f"Id: {NOTE['id']}\n2026-11-01 to 2026-11-03 [channel=web]: Black week" in out
+    )
+
+
+def test_records_list_refuses_mixed_or_malformed_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for arguments in (
+        ["--key", "a", "--metric", "revenue"],
+        ["--metric", "revenue", "--from", "2026-01-01"],
+        ["--metric", "m", "--from", "2026-01-01", "--to", "2026-01-02", "--narrow=c"],
+        ["--from", "2026-01-01", "--key", "a"],
+    ):
+        code, _, out = run_list(monkeypatch, *arguments, "--json")
+        assert code == 2, arguments
+        assert json.loads(out)["refusals"][0]["code"] == "usage"
+
+
+def test_list_records_accepts_narrow_keys_only_in_their_shape() -> None:
+    base = {"metric": "m", "from": "2026-01-01", "to": "2026-01-02"}
+    for good in ("narrow.channel_2", "narrow.orders.country"):
+        contracts.validate_request(
+            "list_records",
+            parameters={**base, good: "web", "include_narrower": "true"},
+        )
+    for bad in ("narrow.", "narrow.a-b", "narrow.a..b", "narrow.a.", "other"):
+        with pytest.raises(RefusalError):
+            contracts.validate_request("list_records", parameters={**base, bad: "x"})
 
 
 def test_orphan_report_can_hold_counts_without_visible_keys() -> None:

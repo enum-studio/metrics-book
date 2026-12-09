@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MASKS } from "./masking.js";
+import { metricNotes } from "./record-shapes.js";
 
 /**
  * Every kind of catalog node an anchor, a search hit or a lineage trace names:
@@ -406,6 +407,7 @@ export const metricAnswer = z.object({
   data_freshness: dataFreshness.optional(),
   from_template: z.boolean(),
   catalog: catalogStamp,
+  ...metricNotes,
 });
 export type MetricAnswer = z.infer<typeof metricAnswer>;
 
