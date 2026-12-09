@@ -39,7 +39,7 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count.
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count.
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
@@ -101,6 +101,29 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+
+## Show places on a map
+
+A `map` block draws one point per place, sized and coloured by a governed metric under the page filters. Name the dimension with one value per place in `points`, and its `latitude` and `longitude`. Both must be dimensions of the same model, and so must the optional `label` and `category`.
+
+```yaml
+- map:
+    points: venues.venue_id
+    latitude: venues.latitude
+    longitude: venues.longitude
+    label: venues.venue_name
+    metrics: [total_visits, number_of_unique_visitors, average_feedback_score]
+    category: venues.venue_type
+    views: [points, heatmap, clusters]
+    compare: true
+    link: venues/[venue_id]
+```
+
+The reader picks a metric, or the category to colour points by it, and a view. Points show each place as a circle whose area follows the metric. Heatmap weighs each place by the metric. Clusters gather nearby places and regroup as the reader zooms. With `compare: true` the page's comparison period appears as a second map beside the current one. Beside the map, or under it on a phone, the block counts the points in view and lists the top 10 by the metric. It never adds a metric up across places, since a metric need not add up. A text or date metric shows its value as text and leaves every point the same size. Places without a latitude or longitude are left out, and one sentence says how many.
+
+Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric.
+
+The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
 
 ## Let a reader act on a row
 

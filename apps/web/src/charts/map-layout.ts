@@ -1,0 +1,156 @@
+// The arithmetic a map block draws with, apart from ECharts so it can be
+// proved on its own: which points are in view, how large and what colour
+// each one is, and how points that crowd one spot gather into a cluster.
+
+/** One place on the map, with the chosen metric's value. */
+export type MapPoint = {
+  key: string;
+  label: string;
+  latitude: number;
+  longitude: number;
+  category: string | null;
+  /** A number for a numeric metric, text for a text or date metric, null for no value. */
+  value: number | string | null;
+};
+
+/** West, south, east and north edges in degrees. */
+export type Bounds = {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+};
+
+export const numeric = (value: MapPoint["value"]): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** The points inside the bounds; all of them before the map knows its view. */
+export function pointsInView(
+  points: readonly MapPoint[],
+  bounds: Bounds | null,
+): MapPoint[] {
+  if (bounds === null) return [...points];
+  return points.filter(
+    (point) =>
+      point.latitude >= bounds.south &&
+      point.latitude <= bounds.north &&
+      (bounds.west <= bounds.east
+        ? point.longitude >= bounds.west && point.longitude <= bounds.east
+        : // A view across the antimeridian wraps from east back to west.
+          point.longitude >= bounds.west || point.longitude <= bounds.east),
+  );
+}
+
+/**
+ * The highest points by the metric, ties by label; points without a number
+ * follow in label order, so a text metric lists its points by name.
+ */
+export function topPoints(points: readonly MapPoint[], count: number) {
+  return [...points]
+    .sort((left, right) => {
+      const a = numeric(left.value) ? left.value : null;
+      const b = numeric(right.value) ? right.value : null;
+      if (a !== null && b !== null && a !== b) return b - a;
+      if (a !== null && b === null) return -1;
+      if (a === null && b !== null) return 1;
+      return left.label.localeCompare(right.label);
+    })
+    .slice(0, count);
+}
+
+/**
+ * The view that holds every point with a margin around it: the map opens
+ * fitted to its points, not to the world.
+ */
+export function fitBounds(points: readonly MapPoint[]): Bounds | null {
+  if (points.length === 0) return null;
+  const latitudes = points.map((point) => point.latitude);
+  const longitudes = points.map((point) => point.longitude);
+  const south = Math.min(...latitudes);
+  const north = Math.max(...latitudes);
+  const west = Math.min(...longitudes);
+  const east = Math.max(...longitudes);
+  // A margin of a tenth each side, and at least half a degree, so one point
+  // or a city's worth of points still shows the land around them.
+  const pad = (span: number) => Math.max(span * 0.1, 0.5);
+  return {
+    west: Math.max(-180, west - pad(east - west)),
+    east: Math.min(180, east + pad(east - west)),
+    south: Math.max(-85, south - pad(north - south)),
+    north: Math.min(85, north + pad(north - south)),
+  };
+}
+
+/** The smallest and largest radius a point is drawn with, in px. */
+export const RADIUS = { min: 3, max: 22 } as const;
+
+/**
+ * A point's radius: its circle's area follows the value, so a place with
+ * four times the visits looks four times as large. A point without a
+ * positive number keeps the smallest size.
+ */
+export function radiusOf(value: MapPoint["value"], largest: number): number {
+  if (!numeric(value) || value <= 0 || largest <= 0) return RADIUS.min;
+  return Math.max(
+    RADIUS.min,
+    RADIUS.max * Math.sqrt(Math.min(value, largest) / largest),
+  );
+}
+
+/** The step of a sequential ramp a value falls on, low values first. */
+export function rampStep(
+  value: MapPoint["value"],
+  range: { min: number; max: number },
+  steps: number,
+): number | null {
+  if (!numeric(value) || steps === 0) return null;
+  if (range.max <= range.min) return steps - 1;
+  const at = (value - range.min) / (range.max - range.min);
+  return Math.min(steps - 1, Math.max(0, Math.floor(at * steps)));
+}
+
+/** The smallest and largest number among the points, null without one. */
+export function valueRange(points: readonly MapPoint[]) {
+  const values = points.map((point) => point.value).filter(numeric);
+  return values.length === 0
+    ? null
+    : { min: Math.min(...values), max: Math.max(...values) };
+}
+
+/** A gathering of points that sit close on screen. */
+export type Cluster = {
+  /** Where it is drawn: the mean of its points' places. */
+  longitude: number;
+  latitude: number;
+  points: MapPoint[];
+};
+
+/**
+ * Points within one grid cell of `cell` px on screen gather into one
+ * cluster. `pixel` places a point on screen as the map is zoomed now, so the
+ * clusters change as the reader zooms. Cells keep the order points first
+ * reach them, so the same view always gathers the same clusters.
+ */
+export function clusterPoints(
+  points: readonly MapPoint[],
+  pixel: (point: MapPoint) => readonly [number, number] | null,
+  cell: number,
+): Cluster[] {
+  const cells = new Map<string, MapPoint[]>();
+  for (const point of points) {
+    const at = pixel(point);
+    if (at === null || !Number.isFinite(at[0]) || !Number.isFinite(at[1]))
+      continue;
+    const key = `${String(Math.floor(at[0] / cell))}:${String(Math.floor(at[1] / cell))}`;
+    const members = cells.get(key) ?? [];
+    members.push(point);
+    cells.set(key, members);
+  }
+  return [...cells.values()].map((members) => ({
+    longitude:
+      members.reduce((sum, point) => sum + point.longitude, 0) / members.length,
+    latitude:
+      members.reduce((sum, point) => sum + point.latitude, 0) / members.length,
+    points: members,
+  }));
+}

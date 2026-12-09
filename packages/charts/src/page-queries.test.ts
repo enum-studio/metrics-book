@@ -3,6 +3,12 @@ import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
+  MAP_POINTS,
+  mapDataset,
+  mapMetricPlanned,
+  mapQuery,
+  mapViews,
+  partNames,
   readableAliases,
   readPlansTable,
   scalarAql,
@@ -211,5 +217,85 @@ describe("table queries", () => {
       reference: "a.page_segment_x",
       declaration: "dimension a.page_segment_x = coalesce(a.b, '');",
     });
+  });
+});
+
+describe("map queries", () => {
+  const VENUES = {
+    points: "venues.venue_id",
+    latitude: "venues.latitude",
+    longitude: "venues.longitude",
+  };
+
+  it("reads one row per point with its place and the metric over the range", () => {
+    const built = mapQuery(
+      { ...VENUES, label: "venues.venue_name", category: "venues.venue_type" },
+      "total_visits",
+      { date: DATE, range: RANGE },
+    );
+    expect(built?.aql).toBe(
+      `explore { dimensions { venue_id: venues.venue_id, latitude: venues.latitude, longitude: venues.longitude, venue_name: venues.venue_name, venue_type: venues.venue_type } measures { total_visits: total_visits } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 } sorts { total_visits desc, venue_id asc } }`,
+    );
+    expect(built?.fields).toEqual({
+      key: "venue_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      label: "venue_name",
+      category: "venue_type",
+      value: "total_visits",
+    });
+    // One row past the cap tells a cut map from one that fits.
+    expect(built?.limit).toBe(MAP_POINTS + 1);
+  });
+
+  it("reads without a period filter when the metric has no values date", () => {
+    const built = mapQuery(VENUES, "rating", { date: null, range: RANGE });
+    expect(built?.aql).toBe(
+      "explore { dimensions { venue_id: venues.venue_id, latitude: venues.latitude, longitude: venues.longitude } measures { rating: rating } sorts { rating desc, venue_id asc } }",
+    );
+    expect(built?.fields).toEqual({
+      key: "venue_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      value: "rating",
+    });
+  });
+
+  it("names a field that repeats another by a numbered fallback", () => {
+    const built = mapQuery(
+      { ...VENUES, label: "venues.venue_id" },
+      "total_visits",
+      { date: null, range: RANGE },
+    );
+    expect(built?.fields.label).toBe("venue_id_2");
+  });
+
+  it("builds nothing without points, latitude and longitude", () => {
+    expect(
+      mapQuery({ points: "venues.venue_id" }, "total_visits", {
+        date: null,
+        range: RANGE,
+      }),
+    ).toBeNull();
+  });
+
+  it("opens on its first view, points when it lists none it knows", () => {
+    expect(mapViews({})).toEqual(["points"]);
+    expect(mapViews({ views: ["clusters", "points", "clusters"] })).toEqual([
+      "clusters",
+      "points",
+    ]);
+    expect(mapViews({ views: ["globe"] })).toEqual(["points"]);
+  });
+
+  it("plans the first metric and reads its dataset or the map's", () => {
+    expect([0, 1, 5].map(mapMetricPlanned)).toEqual([true, false, false]);
+    expect(partNames.period(partNames.map(0), "comparison")).toBe(
+      "map:0:comparison",
+    );
+    expect(mapDataset({}, { dataset: "venues" })).toBe("venues");
+    expect(mapDataset({ dataset: "visits" }, { dataset: "venues" })).toBe(
+      "visits",
+    );
   });
 });

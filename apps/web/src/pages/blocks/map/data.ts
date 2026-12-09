@@ -1,0 +1,234 @@
+import {
+  MAP_POINTS,
+  mapDataset,
+  mapQuery as mapAql,
+  partNames,
+  type MapFields,
+} from "@metrics-book/charts/page-queries";
+import { queryOptions } from "@tanstack/react-query";
+import { api, read } from "../../../api/client";
+import type { MapPoint } from "../../../charts/map-layout";
+import {
+  metricDefinition,
+  numberCell,
+  pageRead,
+  type MetricRef,
+} from "../../data";
+import type { PageFilters, Range } from "../../filters";
+import {
+  pagePart,
+  readKeyed,
+  type PartSource,
+  type QueryAnswer,
+} from "../../page-read";
+import type { PageMetricRead } from "../../viewer";
+import { scopedInput, type Parameter } from "../types";
+
+export type MapPeriod = "current" | "comparison";
+
+/** A map's points for one metric over one period, as the block draws them. */
+export type MapAnswer = {
+  points: MapPoint[];
+  /** Points the answer held without a usable latitude or longitude, left off the map. */
+  missing: number;
+  /** The answer held more points than the map reads; it keeps the highest. */
+  capped: boolean;
+  label: string;
+  format: string | null;
+  /** The metric has a values date, so the map can read a period and its comparison. */
+  dated: boolean;
+  csv: string | null;
+  data: { columns: QueryAnswer["columns"]; rows: unknown[][] };
+};
+
+const text = (value: unknown) =>
+  value === null || value === undefined
+    ? ""
+    : typeof value === "string"
+      ? value
+      : typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value);
+
+/** A cell as a finite number, or null for no value, empty text or text that is no number. */
+function numberOf(cell: unknown): number | null {
+  if (typeof cell === "string" && cell.trim() === "") return null;
+  const number = numberCell(cell);
+  return number !== null && Number.isFinite(number) ? number : null;
+}
+
+/** A metric cell as the map shows it: a number, else text, else no value. */
+function valueCell(cell: unknown): MapPoint["value"] {
+  if (cell === null || cell === undefined) return null;
+  return numberOf(cell) ?? text(cell);
+}
+
+/**
+ * The answer's rows as points. A row without a latitude in -90..90 or a
+ * longitude in -180..180 has no place on the map and is only counted.
+ */
+export function mapPoints(
+  fields: MapFields,
+  result: {
+    fields: readonly string[];
+    records: readonly (readonly unknown[])[];
+  },
+): { points: MapPoint[]; missing: number } {
+  const at = (name: string | undefined) =>
+    name === undefined ? -1 : result.fields.indexOf(name);
+  const column = {
+    key: at(fields.key),
+    latitude: at(fields.latitude),
+    longitude: at(fields.longitude),
+    label: at(fields.label),
+    category: at(fields.category),
+    value: at(fields.value),
+  };
+  const points: MapPoint[] = [];
+  let missing = 0;
+  for (const row of result.records) {
+    const latitude = numberOf(row[column.latitude]);
+    const longitude = numberOf(row[column.longitude]);
+    if (
+      latitude === null ||
+      longitude === null ||
+      Math.abs(latitude) > 90 ||
+      Math.abs(longitude) > 180
+    ) {
+      missing++;
+      continue;
+    }
+    const key = text(row[column.key]);
+    const label = column.label < 0 ? key : text(row[column.label]) || key;
+    points.push({
+      key,
+      label,
+      latitude,
+      longitude,
+      category: column.category < 0 ? null : text(row[column.category]) || null,
+      value: valueCell(row[column.value]),
+    });
+  }
+  return { points, missing };
+}
+
+/**
+ * One map metric over one period, through the query service; from the page
+ * read's `map:<index>` part when `source` names it. A comparison of a metric
+ * without a values date reads nothing: there is no period to move.
+ */
+export const mapQuery = (
+  ref: MetricRef,
+  inputs: Readonly<Record<string, unknown>>,
+  filters: PageFilters,
+  parameter: Parameter,
+  period: MapPeriod,
+  descriptor?: PageMetricRead,
+  source?: PartSource,
+) =>
+  queryOptions({
+    ...readKeyed(
+      [
+        "pages",
+        "map",
+        ref,
+        inputs,
+        period,
+        filters.range,
+        filters.comparison,
+        filters.input,
+        parameter,
+        ...(descriptor === undefined ? [] : [descriptor]),
+      ],
+      source,
+    ),
+    retry: false,
+    queryFn: async ({ client, signal }): Promise<MapAnswer> => {
+      const metric =
+        descriptor?.metric ??
+        (await metricDefinition(client, ref, descriptor?.viewer));
+      const date = metric.values?.date ?? null;
+      const base = {
+        label: metric.label ?? ref.metric,
+        format: metric.format,
+        dated: date !== null,
+      };
+      const range: Range | null =
+        period === "current" ? filters.range : filters.comparison;
+      const built =
+        range === null || (period === "comparison" && date === null)
+          ? null
+          : mapAql(inputs, ref.metric, { date, range });
+      if (built === null)
+        return {
+          ...base,
+          points: [],
+          missing: 0,
+          capped: false,
+          csv: null,
+          data: { columns: [], rows: [] },
+        };
+      const rows: unknown[][] = [];
+      const collect = async (answer: QueryAnswer) => {
+        rows.push(...answer.result.records);
+        let cursor = answer.next_cursor;
+        while (cursor !== null && rows.length <= MAP_POINTS) {
+          const next = await read(
+            api.GET("/api/v1/query-results/{id}", {
+              signal,
+              params: {
+                path: { id: answer.result_id },
+                query: { cursor, page_size: built.page_size },
+              },
+            }),
+          );
+          rows.push(...next.result.records);
+          cursor = next.next_cursor;
+        }
+        return answer;
+      };
+      const answer =
+        source === undefined
+          ? // The query and its pages are one page read.
+            await pageRead(client, signal, async () =>
+              collect(
+                await read(
+                  api.POST("/api/v1/query", {
+                    signal,
+                    body: {
+                      dataset: mapDataset(inputs, ref),
+                      aql: built.aql,
+                      limit: built.limit,
+                      page_size: built.page_size,
+                      input: scopedInput(filters.input, parameter),
+                    },
+                  }),
+                ),
+              ),
+            )
+          : await pagePart(
+              client,
+              source,
+              partNames.period(source.name, period),
+              signal,
+            ).then((first) =>
+              first.next_cursor === null
+                ? collect(first)
+                : pageRead(client, signal, () => collect(first)),
+            );
+      const capped = rows.length > MAP_POINTS;
+      if (capped) rows.length = MAP_POINTS;
+      const { points, missing } = mapPoints(built.fields, {
+        fields: answer.result.fields,
+        records: rows,
+      });
+      return {
+        ...base,
+        points,
+        missing,
+        capped,
+        csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
+        data: { columns: answer.columns, rows },
+      };
+    },
+  });

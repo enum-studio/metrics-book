@@ -75,6 +75,8 @@ export const partNames = {
   notice: "notice",
   table: "table",
   statement: "statement",
+  /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
+  map: (index: number) => `map:${String(index)}`,
   /**
    * A guide block's own refusal, when the catalog refuses the list its
    * figures come from: every figure of that block fails with it.
@@ -350,4 +352,102 @@ export function readPlansTable(
     recordKey: undefined,
   });
   return keyed?.aql === plain?.aql;
+}
+
+/** The views a map block can show; the first in its `views` list is where it opens. */
+export const MAP_VIEWS = ["points", "heatmap", "clusters"] as const;
+export type MapView = (typeof MAP_VIEWS)[number];
+
+/** A map block's views, in its own order, `points` alone when it names none. */
+export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
+  const listed: unknown[] = Array.isArray(inputs.views) ? inputs.views : [];
+  const views = [
+    ...new Set(
+      listed.flatMap((view) => MAP_VIEWS.find((each) => each === view) ?? []),
+    ),
+  ];
+  return views.length === 0 ? ["points"] : views;
+}
+
+/**
+ * The most points a map reads for one metric: the points with the highest
+ * values, so a map over more places than it can draw keeps the ones that
+ * matter. One more row tells a cut map from one that fits.
+ */
+export const MAP_POINTS = 5_000;
+
+/** The output names of a map's query, one per field it reads. */
+export type MapFields = {
+  key: string;
+  latitude: string;
+  longitude: string;
+  label?: string;
+  category?: string;
+  value: string;
+};
+
+/**
+ * Whether the page read answers a map's metric at `index`. The map opens on
+ * its first metric, and the reader's choice lives only in the browser, so the
+ * read plans that metric alone; another reads on its own once picked, as a
+ * trend's tab does.
+ */
+export const mapMetricPlanned = (index: number) => index === 0;
+
+/** The dataset a map's query reads: its own `dataset`, else its metric's. */
+export const mapDataset = (
+  inputs: Readonly<Record<string, unknown>>,
+  ref: { dataset: string },
+) => (typeof inputs.dataset === "string" ? inputs.dataset : ref.dataset);
+
+/**
+ * A map block's query for one metric: one row per point, with its latitude,
+ * longitude, label and category when set, and the metric over `range` on the
+ * metric's values date (no period filter when the metric has none). Null when
+ * the block does not name its points, latitude and longitude.
+ */
+export function mapQuery(
+  inputs: Readonly<Record<string, unknown>>,
+  metric: string,
+  options: { date: string | null; range: Range },
+): { aql: string; fields: MapFields; limit: number; page_size: number } | null {
+  const { points, latitude, longitude, label, category } = inputs;
+  if (
+    typeof points !== "string" ||
+    typeof latitude !== "string" ||
+    typeof longitude !== "string"
+  )
+    return null;
+  const dimensions: (readonly [keyof MapFields, string])[] = [
+    ["key", points],
+    ["latitude", latitude],
+    ["longitude", longitude],
+    ...(typeof label === "string" ? [["label", label] as const] : []),
+    ...(typeof category === "string" ? [["category", category] as const] : []),
+  ];
+  // The output names head the CSV download, so they read as the fields' own.
+  const aliases = readableAliases([
+    ...dimensions.map(([, field]) => field),
+    metric,
+  ]);
+  const alias = (index: number) => {
+    const name = aliases[index];
+    if (name === undefined)
+      throw new Error(`The map has no output name for field ${String(index)}.`);
+    return name;
+  };
+  const fields = Object.fromEntries([
+    ...dimensions.map(([role], index) => [role, alias(index)]),
+    ["value", alias(dimensions.length)],
+  ]) as MapFields;
+  const filter =
+    options.date === null
+      ? ""
+      : ` filters { ${rangeFilter(options.date, options.range)} }`;
+  return {
+    aql: `explore { dimensions { ${dimensions.map(([, field], index) => `${alias(index)}: ${field}`).join(", ")} } measures { ${fields.value}: ${metric} }${filter} sorts { ${fields.value} desc, ${fields.key} asc } }`,
+    fields,
+    limit: MAP_POINTS + 1,
+    page_size: 1000,
+  };
 }

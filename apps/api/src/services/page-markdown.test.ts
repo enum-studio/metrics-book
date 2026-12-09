@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { mapQuery } from "@metrics-book/charts/page-queries";
 import { markdownTable, renderPageMarkdown } from "./page-markdown.js";
 
 it("writes headings, every block answer and each metric definition once", () => {
@@ -450,6 +451,64 @@ it("lists a repeated metric only once across blocks", async () => {
   });
   expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
   expect(text.match(/## Metrics on this page/g)).toHaveLength(1);
+});
+
+it("writes a map as its top points by its first metric through the map's own query", async () => {
+  const { markdown, reads, dependencies } = reader();
+  const queryDataset = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => {
+    const answer = await queryDataset(as, input);
+    return {
+      ...answer,
+      total_rows: 120,
+      result: {
+        fields: [
+          "venue_id",
+          "latitude",
+          "longitude",
+          "venue_name",
+          "net_sales",
+        ],
+        records: [
+          ["v-1", "55.68", "12.57", "Harbour | Bar", "900.5000"],
+          ["v-2", null, null, "Nowhere", "10"],
+        ],
+      },
+    };
+  };
+  const inputs = {
+    points: "venues.venue_id",
+    latitude: "venues.latitude",
+    longitude: "venues.longitude",
+    label: "venues.venue_name",
+    metrics: [ref, { dataset: "sales", metric: "orders" }],
+    compare: true,
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [{ blocks: [{ map: inputs }] }],
+  });
+  expect(reads).toHaveLength(1);
+  expect(reads[0]?.input).toMatchObject({
+    dataset: "sales",
+    aql: mapQuery(inputs, "net_sales", {
+      date: "orders.date",
+      range: { start: "2026-10-01", end: "2026-10-31" },
+    })?.aql,
+    limit: 50,
+  });
+  expect(text).toContain(
+    [
+      "| venue_name | latitude | longitude | net_sales |",
+      "| --- | --- | --- | --- |",
+      "| Harbour \\| Bar | 55.68 | 12.57 | 900.5000 |",
+      "| Nowhere |  |  | 10 |",
+      "",
+      "Top 2 of 120 points by net_sales.",
+    ].join("\n"),
+  );
+  // The map's metrics join the page's definitions as any block's do.
+  expect(text).toMatch(/- orders \(`sales.orders`\)/);
 });
 
 it("does not read or describe blocks that omit Markdown", async () => {

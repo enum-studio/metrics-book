@@ -38,6 +38,7 @@ BLOCKS = {
     "glossary",
     "metric_list",
     "statement",
+    "map",
     "custom",
 }
 

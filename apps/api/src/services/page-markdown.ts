@@ -6,6 +6,7 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
+import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
 import {
   ANONYMOUS_ANSWER_BYTES,
   ANONYMOUS_PAGE_DEADLINE_MS,
@@ -224,6 +225,8 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
 };
 
 const ANONYMOUS_EXPORT_WORK = 256;
+/** How many of a map's points its Markdown lists: the top ones by its first metric. */
+const MAP_MARKDOWN_POINTS = 50;
 
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
@@ -369,6 +372,42 @@ export function createPageMarkdown(deps: Deps) {
         return readValue(await query({ dataset: ref.dataset, aql, input }));
       },
     };
+    /**
+     * A map as a table of its top points by its first metric, through the
+     * query the map itself sends: label, latitude, longitude and the metric.
+     * The query sorts by the metric, so its first rows are the top.
+     */
+    async function mapTable(
+      inputs: CatalogBlock[string],
+      ref: { dataset: string; metric: string },
+    ) {
+      const date = (await metric(ref)).values?.date ?? null;
+      const built = mapQuery(inputs, ref.metric, {
+        date,
+        range: applied.range,
+      });
+      if (built === null) return "";
+      const answer = await query({
+        dataset: mapDataset(inputs, ref),
+        aql: built.aql,
+        input,
+        limit: MAP_MARKDOWN_POINTS,
+        page_size: MAP_MARKDOWN_POINTS,
+      });
+      const { fields } = built;
+      const at = (name: string) => answer.result.fields.indexOf(name);
+      // The columns carry the query's output names, as the map's CSV does.
+      const columns = [
+        fields.label ?? fields.key,
+        fields.latitude,
+        fields.longitude,
+        fields.value,
+      ];
+      const rows = answer.result.records.map((row) =>
+        columns.map((name) => row[at(name)]),
+      );
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${String(answer.total_rows)} points by ${ref.metric}.`;
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -613,6 +652,10 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ])
           .join("\n");
+      } else if (kind === "map") {
+        const first = refs(inputs.metrics)[0];
+        if (first === undefined) return null;
+        text = await mapTable(inputs, first);
       } else if (kind === "statement") {
         let title = parameter ?? entity?.value ?? "Statement";
         if (entity && inputs.label !== undefined) {

@@ -907,6 +907,19 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `map` block places one point per value of `points` (a dimension such as
+`venues.venue_id`) at its `latitude` and `longitude`, two dimensions of the
+same model, with an optional `label` and `category` from that model too. Its
+`metrics` (1 to 6) are a picker; the chosen one sizes and colours the points
+under the page filters, and `category` adds a choice that colours them by that
+dimension. `views: [points, heatmap, clusters]` adds a view picker,
+`compare: true` draws the comparison period beside the current one, and `link`
+opens an entity page as on a table. Set `dataset` when several datasets hold
+the points; `mb check` refuses a map no one dataset answers
+(`pages.map_dataset`). Points without a latitude or longitude are left out and
+counted. The basemap is Natural Earth's countries at 1:50m, bundled with the
+app, so a map never fetches tiles and has no street-level detail. Markdown and
+`get_page` give the map's top 50 points by its first metric as a table.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

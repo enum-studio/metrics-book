@@ -153,7 +153,10 @@ export default function CustomBlock(props: BlockProps) {
   const alerts = block === "alerts";
   const records = block === "records";
   const metrics =
-    block === "kpi_tiles" || block === "trend" || block === "notice";
+    block === "kpi_tiles" ||
+    block === "trend" ||
+    block === "notice" ||
+    block === "map";
   const viewer = usePageViewer(
     alerts ||
       records ||

@@ -1,7 +1,9 @@
 """The deployed shell and page definitions, with resolved semantic metrics."""
 
+import copy
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -15,13 +17,41 @@ from metrics_book.project.metric_values import expected_range, read_metric_value
 from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
-from metrics_book.semantic_rules.aml import read_repo
-from metrics_book.semantic_rules.pages import check_pages, read_block_script
+from metrics_book.semantic_rules.aml import AmlBlock, read_repo
+from metrics_book.semantic_rules.pages import (
+    check_pages,
+    map_datasets,
+    read_block_script,
+)
 from metrics_book.semantic_rules.rules import metric_links
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
 # How long a browser tab shows an answer again without asking (shell.yml cache).
 FRESH_SECONDS = 300
+
+
+def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
+    """The sections with each map's dataset set when exactly one dataset holds
+    its points' model and every metric, and its metrics named in that
+    dataset, so a metric that several datasets define resolves to the map's."""
+    sections = copy.deepcopy(sections)
+    for section in sections:
+        for block in section["blocks"]:
+            inputs = block.get("map")
+            if not isinstance(inputs, dict):
+                continue
+            names = [str(name) for name in inputs["metrics"]]
+            if "dataset" not in inputs:
+                holders = map_datasets(
+                    str(inputs["points"]).split(".")[0], names, blocks
+                )
+                if len(holders) != 1:
+                    continue
+                inputs["dataset"] = next(iter(holders))
+            inputs["metrics"] = [
+                name if "." in name else f"{inputs['dataset']}.{name}" for name in names
+            ]
+    return sections
 
 
 def page_catalog_json(project_root: Path) -> str:
@@ -36,6 +66,7 @@ def page_catalog_json(project_root: Path) -> str:
         or p.code
         in (
             codes.PAGES_TABLE_DATASET,
+            codes.PAGES_MAP_DATASET,
             codes.PAGES_BOOK_GROUP_REPEATED,
             codes.PAGES_BRIDGE_NEEDS_SUM,
             codes.PAGES_DRIVERS_NEEDS_PRODUCT,
@@ -140,7 +171,7 @@ def page_catalog_json(project_root: Path) -> str:
                     f"{page.path}: the entity parameter must name exactly one dimension"
                 )
             dimension = matches[0]
-        sections = resolve(document["sections"])
+        sections = resolve(place_maps(document["sections"], blocks))
         csv = document.get("csv", shell["csv"])
         exports = document.get("exports", shell["exports"])
         for section in sections:
