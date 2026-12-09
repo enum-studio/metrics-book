@@ -6,10 +6,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { MarkdownContent } from "../catalog/markdown/markdown-content";
+import { bookNavQuery } from "../book/data";
 import { inboxCountQuery, inboxQuery } from "../inbox/data";
 import { pageQuery, shellQuery } from "../pages/data";
 import { close, openAt, PAGE, SHELL } from "../pages/test-open";
 import { ALL_SECTIONS } from "../shell/section";
+import type { Section } from "../shell/ui";
 import { guideForScreen, screenMatches, shownSections } from "./place";
 import { GUIDE_SECTIONS, type GuidePage, type GuideSection } from "./types";
 
@@ -136,21 +138,81 @@ describe("the order of Guides", () => {
     expect(row?.textContent).toContain("What goals explains.");
   });
 
-  it("puts the Metrics Book after Get started for a book group the tree has no guide for", () => {
-    const tree = TREE.filter(({ key }) => key !== "book");
-    expect(shownSections(tree, { pages: [] }).map(({ key }) => key)).toEqual([
+  it("shows the shell's Metrics Book section as the shell lists it, and drops it empty once the book is off", () => {
+    const empty = TREE.map((section) =>
+      section.key === "book" ? { ...section, pages: [] } : section,
+    );
+    expect(shownSections(empty, { pages: [] }).map(({ key }) => key)).toEqual([
       "start",
       "book",
       "read",
       "plan",
       "follow",
     ]);
-    expect(shownSections(tree, undefined).map(({ key }) => key)).toEqual([
+    expect(shownSections(empty, undefined).map(({ key }) => key)).toEqual([
       "start",
       "read",
       "plan",
       "follow",
     ]);
+    // The book's own guide stays listed with the book screens off.
+    expect(shownSections(TREE, undefined).map(({ key }) => key)).toContain(
+      "book",
+    );
+  });
+});
+
+const BOOK_GROUP = {
+  name: "Metrics Book",
+  book: true as const,
+  pages: [
+    {
+      path: "book/money",
+      title: "How the shop makes money",
+      kind: "guide" as const,
+      badge: null,
+      icon: null,
+      subpages: [],
+    },
+  ],
+};
+
+describe("Guides with the book screens off", () => {
+  const seed = (off: Section[]) => (client: QueryClient) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...withTree(),
+      groups: [BOOK_GROUP, ...SHELL.groups],
+      ui: { enabled: true, sections: { off }, links: {} },
+    });
+    client.setQueryData(bookNavQuery("").queryKey, {
+      guides: [],
+      areas: [],
+      team: null,
+      period: {
+        from: "2026-08-27",
+        to: "2026-11-24",
+        comparison_from: null,
+        comparison_to: null,
+      },
+      values_truncated: false,
+      values_read: false,
+    });
+  };
+
+  it("lists the book's rows in the column while the book is on", async () => {
+    await openAt("/guides", seed([]));
+    expect(rail().querySelector("a[href='/book']")).not.toBeNull();
+  });
+
+  it("shows only the section's guides, and no link into the book, with it off", async () => {
+    await openAt("/guides", seed(["book"]));
+    expect(rail().querySelector("a[href='/book']")).toBeNull();
+    expect(document.querySelector("main a[href='/book']")).toBeNull();
+    const section = rail().querySelector(
+      "[data-guides-section='Metrics Book']",
+    );
+    expect(section?.textContent).toContain("Guide metrics-book");
+    expect(section?.textContent).not.toContain("Overview");
   });
 });
 
@@ -216,6 +278,38 @@ describe("the Guides column", () => {
   });
 });
 
+describe("On this page", () => {
+  it("gives sections with the same title ids and links of their own", async () => {
+    await openAt("/pages/help/dashboards", (client) => {
+      client.setQueryData(shellQuery.queryKey, withTree());
+      client.setQueryData(pageQuery("help/dashboards").queryKey, {
+        ...PAGE,
+        path: "help/dashboards",
+        title: "Guide dashboards",
+        kind: "guide",
+        sections: [
+          { title: "Pick a period", blocks: [] },
+          { title: "Compare", blocks: [] },
+          { title: "Compare", blocks: [] },
+        ],
+      });
+    });
+    const ids = [...document.querySelectorAll("main h2[id]")].map(
+      (heading) => heading.id,
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.slice(0, 3)).toEqual([
+      "pick-a-period",
+      "compare-1",
+      "compare-2",
+    ]);
+    const links = [
+      ...document.querySelectorAll("[data-on-this-page='folded'] a"),
+    ].map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["#pick-a-period", "#compare-1", "#compare-2"]);
+  });
+});
+
 describe("Help for this page", () => {
   const seedInbox = (tree: GuideSection[]) => (client: QueryClient) => {
     client.setQueryData(shellQuery.queryKey, withTree(tree));
@@ -244,6 +338,83 @@ describe("Help for this page", () => {
       seedInbox(TREE.filter(({ key }) => key !== "follow")),
     );
     expect(document.querySelector("[data-help-link]")).toBeNull();
+  });
+});
+
+describe("Help for this page on every screen at desktop width", () => {
+  // Every screen a guide of the docs' use/ pages names.
+  const SCREENS = [
+    "/",
+    "/search",
+    "/pages/*",
+    "/inbox",
+    "/goals",
+    "/goals/*",
+    "/book",
+    "/book/*",
+    "/questions",
+    "/questions/*",
+    "/saved",
+    "/saved/*",
+    "/catalog",
+    "/catalog/*",
+    "/settings",
+    "/settings/connections",
+  ];
+  const tree: GuideSection[] = [
+    {
+      key: "read",
+      title: "Read the numbers",
+      pages: [page("everything", SCREENS)],
+    },
+  ];
+  const PATHS = [
+    ...ALL_SECTIONS.map(({ to }) => to),
+    "/pages/sales/overview",
+    "/settings/connections",
+    "/book",
+  ];
+  const seed = (sections: GuideSection[]) => (client: QueryClient) => {
+    client.setQueryData(shellQuery.queryKey, withTree(sections));
+  };
+  /** The button in the page's own sheet, which shows from 1024 px; the top bar's is the narrow one. */
+  const inSheet = () => document.querySelector("main a[data-help-link]");
+
+  it.each(PATHS)(
+    "shows the button on %s where a guide names it",
+    async (to) => {
+      await openAt(to, seed(tree));
+      const named = guideForScreen(tree, to);
+      if (named === undefined) expect(inSheet()).toBeNull();
+      else expect(inSheet()?.getAttribute("href")).toBe(`/pages/${named.path}`);
+      close();
+    },
+  );
+
+  it.each(PATHS)(
+    "shows no button on %s where no guide names it",
+    async (to) => {
+      await openAt(to, seed([]));
+      expect(inSheet()).toBeNull();
+      close();
+    },
+  );
+
+  it("covers Home, Search, Settings, Goals, Saved, Questions, the book, the catalog and a dashboard", () => {
+    for (const to of [
+      "/",
+      "/search",
+      "/settings",
+      "/settings/connections",
+      "/goals",
+      "/saved",
+      "/questions",
+      "/book",
+      "/catalog",
+      "/pages/sales/overview",
+    ])
+      expect(guideForScreen(tree, to)?.path).toBe("help/everything");
+    expect(guideForScreen(tree, "/guides")).toBeUndefined();
   });
 });
 

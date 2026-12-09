@@ -23,6 +23,7 @@ import { Keys } from "./keys";
 import { NavigationSpace, PhoneBar, SideNav, useSearchShortcut } from "./nav";
 import { chooseTheme, demoTheme, meQuery } from "./theme";
 import { sectionOf } from "./section";
+import { HELP_BUTTON, HelpLink } from "../guides/help-link";
 import { useGuidesPlace } from "../guides/place";
 import { ViewingBanner } from "./viewing";
 
@@ -172,6 +173,10 @@ export function Sheet({
     <main id="main" tabIndex={-1} className="page-inset">
       <section className="page-sheet">
         <div className={`mx-auto w-full ${wide ? "" : "max-w-(--page-max)"}`}>
+          {/* "Help for this page" from 1024 px, for every screen a guide names; below it the top bar has it. */}
+          <div className="mb-1 hidden justify-end lg:not-empty:flex">
+            <HelpLink className={HELP_BUTTON} size={15} />
+          </div>
           {children}
         </div>
       </section>

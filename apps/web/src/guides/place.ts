@@ -3,12 +3,8 @@ import { useLocation } from "@tanstack/react-router";
 import { shellQuery, type Shell } from "../pages/data";
 import { useTeamChoice } from "../pages/rail";
 import { pageAddress } from "../shell/sub-pages";
-import {
-  GUIDE_SECTIONS,
-  type GuidePage,
-  type GuideSection,
-  guidesOf,
-} from "./types";
+import { sectionOn, useUi } from "../shell/ui";
+import { type GuidePage, type GuideSection, guidesOf } from "./types";
 
 export const GUIDES_TITLE = "Guides";
 export const BOOK_TITLE = "Metrics Book";
@@ -92,21 +88,19 @@ export function inGuides(path: string, guides: ReadonlySet<string>): boolean {
 }
 
 /**
- * The sections Guides shows, in the shell's order. The book group's guides
- * belong to the Metrics Book, so a project with a book group shows that
- * section even when the tree holds no app guide for it; one with none
- * shows it only if the tree does.
+ * The sections Guides shows, in the shell's order. The shell is the one
+ * source: it lists the Metrics Book section whenever the reader sees a book
+ * group, even with no app guide under it, and never otherwise. With the book
+ * screens off (`book` is then undefined) the section keeps only its guides,
+ * and goes when it has none.
  */
 export function shownSections(
   sections: readonly GuideSection[],
   book: BookGroup | undefined,
 ): GuideSection[] {
-  if (book === undefined || sections.some(({ key }) => key === "book"))
-    return [...sections];
-  const order: readonly string[] = GUIDE_SECTIONS.map(({ key }) => key);
-  const added: GuideSection = { key: "book", title: BOOK_TITLE, pages: [] };
-  return [...sections, added].sort(
-    (one, other) => order.indexOf(one.key) - order.indexOf(other.key),
+  return sections.filter(
+    ({ key, pages }) =>
+      pages.length > 0 || (key === "book" && book !== undefined),
   );
 }
 
@@ -149,7 +143,11 @@ export function useGuidesPlace() {
   const { groups, selected } = useTeamChoice();
   const path = useLocation({ select: (location) => location.pathname });
   const sections = guidesOf(shell.data);
-  const book = groups.find((group) => group.book === true);
+  const ui = useUi();
+  // With the Metrics Book screens off, nothing here opens them.
+  const book = sectionOn(ui, "book")
+    ? groups.find((group) => group.book === true)
+    : undefined;
   const addresses = guideAddresses(sections, book);
   return {
     path,

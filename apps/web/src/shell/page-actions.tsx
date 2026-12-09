@@ -1,12 +1,6 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import { Bookmark, Ellipsis, Pin, type LucideIcon } from "lucide-react";
-import {
-  type ReactNode,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Popover } from "./popover";
 
 /**
@@ -81,12 +75,9 @@ const saveAttributes = (save: Extract<PageAction, { kind: "save" }>) => ({
 export function PageActions({
   actions,
   className = "",
-  trailing,
 }: {
   actions: readonly PageAction[];
   className?: string;
-  /** Drawn after the buttons, inline only, such as "Help for this page"; the top bar has its own. */
-  trailing?: ReactNode;
 }) {
   useLayoutEffect(() => {
     publish(actions);
@@ -94,7 +85,7 @@ export function PageActions({
       if (shown === actions) publish([]);
     };
   }, [actions]);
-  if (actions.length === 0 && trailing === undefined) return null;
+  if (actions.length === 0) return null;
   return (
     <div
       data-page-actions
@@ -132,7 +123,6 @@ export function PageActions({
           </button>
         );
       })}
-      {trailing}
     </div>
   );
 }

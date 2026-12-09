@@ -10,7 +10,6 @@ import {
   type SubmitEvent,
 } from "react";
 import { type PageAction, PageActions } from "../shell/page-actions";
-import { HELP_BUTTON, HelpLink } from "../guides/help-link";
 import { Popover } from "../shell/popover";
 import type { ResourceRef } from "../shell/resource-kind";
 import { Loading } from "../shell/states";
@@ -162,10 +161,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
   );
   return (
     <>
-      <PageActions
-        actions={pageActions}
-        trailing={<HelpLink className={HELP_BUTTON} size={15} />}
-      />
+      <PageActions actions={pageActions} />
       {failure !== null && (
         <span role="alert" className="saved-fail">
           {failure}

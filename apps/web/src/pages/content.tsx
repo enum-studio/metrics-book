@@ -69,6 +69,32 @@ export function sectionAnchor(title: string) {
     .replace(/^-|-$/gu, "");
 }
 
+/**
+ * The anchor of each section of a guide, by its index. Titles that repeat in
+ * one guide get their index too, so no two sections share an id or a key.
+ */
+export function sectionAnchors(
+  sections: readonly { title?: string; index: number }[],
+): Map<number, string> {
+  const counts = new Map<string, number>();
+  for (const { title } of sections)
+    if (title) counts.set(title, (counts.get(title) ?? 0) + 1);
+  return new Map(
+    sections.flatMap(({ title, index }) =>
+      title
+        ? [
+            [
+              index,
+              (counts.get(title) ?? 0) > 1
+                ? `${sectionAnchor(title)}-${String(index)}`
+                : sectionAnchor(title),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
 function sectionRows(section: PlacedSection, dashboard: boolean) {
   const rows: { key: string; metrics: number; blocks: SectionBlock[] }[] = [];
@@ -155,12 +181,15 @@ function PageBlock({
 
 function ReportSection({
   title,
+  anchor,
   dashboard,
   guide,
   interactive,
   children,
 }: {
   title?: string;
+  /** The id a guide's "On this page" links to. */
+  anchor?: string;
   dashboard: boolean;
   /** A guide reads as an article: its titles take the kit's heading style. */
   guide: boolean;
@@ -181,7 +210,7 @@ function ReportSection({
   if (guide)
     return (
       <section>
-        {title && <h2 id={sectionAnchor(title)}>{title}</h2>}
+        {title && <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>}
         <div className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6">
           {children}
         </div>
@@ -341,9 +370,17 @@ export function PageContent({
   const meta = [readingTime(page.reading_minutes), period].filter(
     (part) => part !== null && part !== undefined && part !== "",
   );
+  const anchors = sectionAnchors(sections);
   const contents = guide
-    ? sections.flatMap(({ title: heading }) =>
-        heading ? [{ title: heading, anchor: sectionAnchor(heading) }] : [],
+    ? sections.flatMap(({ title: heading, index }) =>
+        heading
+          ? [
+              {
+                title: heading,
+                anchor: anchors.get(index) ?? sectionAnchor(heading),
+              },
+            ]
+          : [],
       )
     : [];
   const title = guide ? (
@@ -443,6 +480,7 @@ export function PageContent({
                       section.index,
                     ])}
                     title={section.title}
+                    anchor={anchors.get(section.index)}
                     dashboard={dashboard}
                     guide={guide}
                     interactive={

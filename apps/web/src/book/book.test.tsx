@@ -35,6 +35,8 @@ afterEach(() => {
 
 const BOOK_SHELL: Shell = {
   ...SHELL,
+  // The shell lists the Metrics Book section whenever the reader sees a book group.
+  guides: [{ key: "book", title: "Metrics Book", pages: [] }],
   groups: [
     {
       name: "Metrics Book",
