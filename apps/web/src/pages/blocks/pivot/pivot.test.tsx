@@ -58,6 +58,8 @@ describe("the pivot grid", () => {
         pivot={pivot}
         metric="total_visits"
         cells={[...cells, { r: "Sweden", c: "Brand", v: "Gold" }]}
+        partial={false}
+        truncated={false}
         totals={null}
         format={plain}
       />,
@@ -78,6 +80,8 @@ describe("the pivot grid", () => {
         pivot={{ ...pivot, heat: false }}
         metric="total_visits"
         cells={cells}
+        partial={false}
+        truncated={false}
         totals={{
           rows: [{ r: "Denmark", v: 7 }],
           columns: [{ c: "Retail", v: 33 }],
@@ -108,6 +112,8 @@ describe("the pivot grid", () => {
         pivot={pivot}
         metric="total_visits"
         cells={many}
+        partial={false}
+        truncated={false}
         totals={null}
         format={plain}
       />,
@@ -117,6 +123,27 @@ describe("the pivot grid", () => {
     );
     expect(html.match(/<th scope="row">/g)).toHaveLength(200);
     expect(html.match(/<th scope="col">/g)).toHaveLength(30);
+  });
+
+  it("names the cells the CSV has when the answer stopped at its limit", () => {
+    const html = renderToStaticMarkup(
+      <PivotGrid
+        pivot={pivot}
+        metric="total_visits"
+        cells={Array.from({ length: 201 }, (_, row) => ({
+          r: `Row ${String(row)}`,
+          c: "Retail",
+          v: row,
+        }))}
+        partial
+        truncated
+        totals={null}
+        format={plain}
+      />,
+    );
+    expect(html).toContain(
+      "The grid shows the first 200 rows; the CSV has the first 50,000 cells.",
+    );
   });
 });
 
@@ -134,7 +161,10 @@ it("reads a picked metric on its own with the builder's query under the page fil
       next_cursor: null,
       total_rows: 1,
       columns: [],
-      result: { fields: ["r", "c", "v"], records: [["DK", "Retail", "12"]] },
+      result: {
+        fields: ["market", "partner_category", "total_visits"],
+        records: [["DK", "Retail", "12"]],
+      },
     });
   });
   const inputs = {
@@ -174,6 +204,59 @@ it("reads a picked metric on its own with the builder's query under the page fil
         input: filters.input,
       },
     ]);
+  } finally {
+    client.clear();
+  }
+});
+
+it("pages through only the rows the grid shows, and says when the CSV stopped at its limit", async () => {
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-25", weekStarts: "monday" },
+  );
+  const fields = ["market", "partner_category", "total_visits"];
+  // 150 rows a page of one cell each: the 201st row starts on page 2.
+  const page = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, row) => [
+      `Row ${String(from + row).padStart(4, "0")}`,
+      "Retail",
+      row,
+    ]);
+  const cursors: (string | null)[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    const url = new URL(request.url);
+    const cursor = url.searchParams.get("cursor");
+    cursors.push(cursor);
+    const next = { null: "p2", p2: "p3", p3: "p4" }[String(cursor)] ?? null;
+    const at = ["null", "p2", "p3", "p4"].indexOf(String(cursor));
+    return Promise.resolve(
+      Response.json({
+        result_id: "r1",
+        next_cursor: next,
+        total_rows: 50_000,
+        columns: [],
+        result: { fields, records: page(at * 150, at * 150 + 150) },
+      }),
+    );
+  });
+  const inputs = {
+    rows: pivot.rows,
+    columns: pivot.columns,
+    metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+  };
+  const client = new QueryClient();
+  try {
+    const answer = await client.query(
+      pivotPartQuery(inputs, 0, "cells", filters, null, "anonymous", {
+        "partners_agreements.total_visits": { format: null, values: null },
+      } as never),
+    );
+    // Pages of 150 rows: the 201st row is on the second page, so it stops there.
+    expect(cursors).toEqual([null, "p2"]);
+    expect(answer.cells).toHaveLength(200);
+    expect(answer.partial).toBe(true);
+    expect(answer.truncated).toBe(true);
   } finally {
     client.clear();
   }

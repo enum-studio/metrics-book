@@ -5,6 +5,7 @@ import {
   figureRanges,
   partNames,
   pivotDataset,
+  pivotAliases,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
@@ -235,22 +236,31 @@ describe("pivot queries", () => {
     if (pivot === null) throw new Error("The pivot should parse");
     expect(pivotParts(pivot)).toEqual(["cells", "rows", "columns", "grand"]);
     expect(pivotQuery(pivot, "total_visits", DATE, RANGE, "cells")).toEqual({
-      aql: "explore { dimensions { r: markets.market, c: partners.partner_category } measures { v: total_visits } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { r asc, c asc } }",
+      aql: "explore { dimensions { market: markets.market, partner_category: partners.partner_category } measures { total_visits: total_visits } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { market asc, partner_category asc } }",
       limit: 50_000,
       page_size: 1000,
     });
     expect(pivotQuery(pivot, "total_visits", null, RANGE, "rows").aql).toBe(
-      "explore { dimensions { r: markets.market } measures { v: total_visits } sorts { r asc } }",
+      "explore { dimensions { market: markets.market } measures { total_visits: total_visits } sorts { market asc } }",
     );
     expect(pivotQuery(pivot, "total_visits", null, RANGE, "columns").aql).toBe(
-      "explore { dimensions { c: partners.partner_category } measures { v: total_visits } sorts { c asc } }",
+      "explore { dimensions { partner_category: partners.partner_category } measures { total_visits: total_visits } sorts { partner_category asc } }",
     );
     expect(pivotQuery(pivot, "total_visits", null, RANGE, "grand")).toEqual({
-      aql: "explore { measures { v: total_visits } }",
+      aql: "explore { measures { total_visits: total_visits } }",
       limit: 1,
       page_size: 1000,
     });
     expect(partNames.pivot(1, "grand")).toBe("pivot:1:grand");
+    // The output names head the CSV, so they read as words, and never collide.
+    expect(pivotAliases(pivot, "total_visits")).toEqual({
+      r: "market",
+      c: "partner_category",
+      v: "total_visits",
+    });
+    expect(pivotAliases({ rows: "a.name", columns: "b.name" }, "name")).toEqual(
+      { r: "name", c: "name_2", v: "name_3" },
+    );
   });
 
   it("asks for cells alone without totals and plans only the first metric", () => {

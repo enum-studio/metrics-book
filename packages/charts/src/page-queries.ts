@@ -435,9 +435,39 @@ export const pivotParts = (pivot: Pick<Pivot, "totals">): PivotPart[] =>
 export const pivotMetricPlanned = (index: number) => index === 0;
 
 /**
- * One part of a pivot's metric: the cells by rows (`r`) and columns (`c`),
- * or a total by one of them or by neither, the value in `v`, over the
- * metric's values date when it has one.
+ * The output names of a pivot's rows (`r`), columns (`c`) and value (`v`):
+ * each field's own last name part, so the CSV download heads its columns
+ * with words, as a table's does.
+ */
+export function pivotAliases(
+  pivot: Pick<Pivot, "rows" | "columns">,
+  metric: string,
+): { r: string; c: string; v: string } {
+  const [r = "row", c = "column", v = "value"] = readableAliases([
+    pivot.rows,
+    pivot.columns,
+    metric,
+  ]);
+  return { r, c, v };
+}
+
+/** The text a row or column heading reads: its value, or "No value" when it has none. */
+export const pivotLabel = (value: unknown) =>
+  value === null || value === undefined || value === ""
+    ? "No value"
+    : typeof value === "string"
+      ? value
+      : typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value);
+
+/** The most cells a pivot reads; its CSV and the grid's source stop here. */
+export const PIVOT_MAX_CELLS = 50_000;
+
+/**
+ * One part of a pivot's metric: the cells by rows and columns, or a total by
+ * one of them or by neither, over the metric's values date when it has one.
+ * Output names come from `pivotAliases`.
  */
 export function pivotQuery(
   pivot: Pick<Pivot, "rows" | "columns">,
@@ -446,22 +476,27 @@ export function pivotQuery(
   range: Range,
   part: PivotPart,
 ): { aql: string; limit: number; page_size: number } {
+  const alias = pivotAliases(pivot, metric);
   const dimensions = {
-    cells: [`r: ${pivot.rows}`, `c: ${pivot.columns}`],
-    rows: [`r: ${pivot.rows}`],
-    columns: [`c: ${pivot.columns}`],
+    cells: [`${alias.r}: ${pivot.rows}`, `${alias.c}: ${pivot.columns}`],
+    rows: [`${alias.r}: ${pivot.rows}`],
+    columns: [`${alias.c}: ${pivot.columns}`],
     grand: [],
   }[part];
-  const sorts = dimensions.map((entry) => `${entry.slice(0, 1)} asc`);
+  const sorts = dimensions.map((entry) => `${entry.split(":")[0] ?? ""} asc`);
   const aql = [
     "explore {",
     ...(dimensions.length ? [`dimensions { ${dimensions.join(", ")} }`] : []),
-    `measures { v: ${metric} }`,
+    `measures { ${alias.v}: ${metric} }`,
     ...(date === null ? [] : [`filters { ${rangeFilter(date, range)} }`]),
     ...(sorts.length ? [`sorts { ${sorts.join(", ")} }`] : []),
     "}",
   ].join(" ");
-  // A grid past its caps still downloads whole, so the cells read up to the
-  // same bound as a table.
-  return { aql, limit: part === "grand" ? 1 : 50_000, page_size: 1000 };
+  // A grid past its caps still downloads, so the cells read up to the same
+  // bound as a table; the browser pages through only what the grid shows.
+  return {
+    aql,
+    limit: part === "grand" ? 1 : PIVOT_MAX_CELLS,
+    page_size: 1000,
+  };
 }

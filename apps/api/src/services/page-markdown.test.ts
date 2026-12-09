@@ -1087,7 +1087,7 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
       next_cursor: null,
       columns: [],
       result: {
-        fields: ["r", "c", "v"],
+        fields: ["market", "partner_category", "net_sales"],
         records: [
           ["Sweden", "Retail", "4"],
           ["Denmark", "Retail", "0"],
@@ -1120,7 +1120,7 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   });
   expect(reads.map((read) => read.input.aql)).toEqual([
     expect.stringContaining(
-      "dimensions { r: markets.market, c: partners.partner_category } measures { v: net_sales }",
+      "dimensions { market: markets.market, partner_category: partners.partner_category } measures { net_sales: net_sales }",
     ),
   ]);
   expect(text).toContain(
@@ -1135,5 +1135,110 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   );
   expect(text).toContain(
     "2 of 2 rows and 2 of 2 columns from the first 3 of 3 cells.",
+  );
+});
+
+it("writes a pivot's labels with one escape, and no value as its own label", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: 2,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["market", "partner_category", "net_sales"],
+        records: [
+          ["A|B", "Retail", "4"],
+          [null, "Retail", "1"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| A\\|B | 4 |");
+  expect(text).not.toContain("\\\\|");
+  expect(text).toContain("| No value | 1 |");
+});
+
+it("writes a pivot's row, column and grand totals from their own queries", async () => {
+  const { markdown, reads, dependencies } = reader();
+  dependencies.queries.queryDataset = (as, input) => {
+    reads.push({ principal: as, input });
+    const fields = input.aql.includes("partner_category: partners")
+      ? input.aql.includes("market: markets")
+        ? ["market", "partner_category", "net_sales"]
+        : ["partner_category", "net_sales"]
+      : input.aql.includes("market: markets")
+        ? ["market", "net_sales"]
+        : ["net_sales"];
+    const records = {
+      3: [["Denmark", "Retail", "6"]],
+      2: input.aql.includes("market: markets")
+        ? [["Denmark", "7"]]
+        : [["Retail", "8"]],
+      1: [["9"]],
+    }[fields.length] as unknown[][];
+    return Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: records.length,
+      next_cursor: null,
+      columns: [],
+      result: { fields, records: records as never },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads).toHaveLength(4);
+  expect(text).toContain(
+    [
+      "| markets.market | Retail | Total |",
+      "| --- | --- | --- |",
+      "| Denmark | 6 | 7 |",
+      "| Total | 8 | 9 |",
+    ].join("\n"),
   );
 });

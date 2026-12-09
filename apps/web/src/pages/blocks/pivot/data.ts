@@ -3,7 +3,9 @@ import {
   partNames,
   PIVOT_MAX_COLUMNS,
   PIVOT_MAX_ROWS,
+  pivotAliases,
   pivotDataset,
+  pivotLabel,
   pivotOf,
   pivotQuery,
   type PivotPart,
@@ -84,16 +86,34 @@ export const pivotPartQuery = (
         filters.range,
         part,
       );
-      /** Every cell of the answer: its first page, then each next one. */
+      const alias = pivotAliases(pivot, ref.metric);
+      /**
+       * The cells of the answer: its first page, then each next one. The
+       * grid shows PIVOT_MAX_ROWS rows, so the cells stop once a row past
+       * them starts (the rows before it are complete, the answer being
+       * sorted by row); the CSV keeps every cell.
+       */
       const collect = async (answer: QueryAnswer) => {
         const cells: PivotCell[] = [];
+        const seen = new Set<string>();
         const add = (result: QueryAnswer["result"]) => {
           const at = (name: string) => result.fields.indexOf(name);
-          for (const row of result.records)
-            cells.push({ r: row[at("r")], c: row[at("c")], v: row[at("v")] });
+          for (const row of result.records) {
+            const cell: PivotCell = {
+              r: row[at(alias.r)],
+              c: row[at(alias.c)],
+              v: row[at(alias.v)],
+            };
+            if (part === "cells") {
+              seen.add(pivotLabel(cell.r));
+              if (seen.size > PIVOT_MAX_ROWS) return false;
+            }
+            cells.push(cell);
+          }
+          return true;
         };
-        add(answer.result);
-        let cursor = answer.next_cursor;
+        let partial = !add(answer.result);
+        let cursor = partial ? null : answer.next_cursor;
         while (cursor !== null) {
           const next = await read(
             api.GET("/api/v1/query-results/{id}", {
@@ -104,12 +124,12 @@ export const pivotPartQuery = (
               },
             }),
           );
-          add(next.result);
-          cursor = next.next_cursor;
+          if (!add(next.result)) partial = true;
+          cursor = partial ? null : next.next_cursor;
         }
-        return { answer, cells };
+        return { answer, cells, partial };
       };
-      const { answer, cells } =
+      const { answer, cells, partial } =
         source === undefined
           ? // The query and its pages are one page read.
             await pageRead(client, signal, async () =>
@@ -140,21 +160,17 @@ export const pivotPartQuery = (
             );
       return {
         cells,
+        // The grid reads fewer rows than the answer holds.
+        partial,
+        // The answer itself stopped at its limit, and so does its CSV.
+        truncated: answer.total_rows >= built.limit,
         format: definition.format ?? null,
         csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
       };
     },
   });
 
-/** The text a row or column heading reads: its value, or "No value" when it has none. */
-export const pivotLabel = (value: unknown) =>
-  value === null || value === undefined || value === ""
-    ? "No value"
-    : typeof value === "string"
-      ? value
-      : typeof value === "number" || typeof value === "boolean"
-        ? String(value)
-        : JSON.stringify(value);
+export { pivotLabel };
 
 const byLabel = (left: string, right: string) =>
   left.localeCompare(right, undefined, { numeric: true });

@@ -148,7 +148,9 @@ export function pageNames(
         for (const entry of [inputs.metric, ...(inputs.metrics ?? [])])
           if (entry?.metric === metric && entry.dataset === dataset)
             return true;
-        for (const column of inputs.columns ?? [])
+        for (const column of Array.isArray(inputs.columns)
+          ? inputs.columns
+          : [])
           if (
             typeof column === "object" &&
             "metric" in column &&

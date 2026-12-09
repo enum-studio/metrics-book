@@ -6,6 +6,7 @@ import {
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
+  PIVOT_MAX_CELLS,
   type Pivot,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
@@ -99,6 +100,8 @@ export default function PivotBlock(props: BlockProps) {
           pivot={pivot}
           metric={pivot.metrics[index]?.metric ?? ""}
           cells={cells.cells}
+          partial={cells.partial}
+          truncated={cells.truncated}
           totals={
             pivot.totals
               ? {
@@ -190,12 +193,18 @@ export function PivotGrid({
   pivot,
   metric,
   cells,
+  partial,
+  truncated,
   totals,
   format,
 }: {
   pivot: Pick<Pivot, "rows" | "columns" | "heat">;
   metric: string;
   cells: readonly PivotCell[];
+  /** The browser read only the first rows of the answer. */
+  partial: boolean;
+  /** The answer stopped at its cell limit, so its CSV did too. */
+  truncated: boolean;
   totals: {
     rows: readonly PivotCell[];
     columns: readonly PivotCell[];
@@ -219,14 +228,20 @@ export function PivotGrid({
         <p className="text-meta text-ink-secondary" data-pivot-cut>
           {`The grid shows ${[
             cutRows
-              ? `the first ${String(grid.rows.length)} of ${String(grid.cut.rows)} rows`
+              ? partial
+                ? `the first ${String(grid.rows.length)} rows`
+                : `the first ${String(grid.rows.length)} of ${String(grid.cut.rows)} rows`
               : "",
             cutColumns
               ? `the first ${String(grid.columns.length)} of ${String(grid.cut.columns)} columns`
               : "",
           ]
             .filter(Boolean)
-            .join(" and ")}; the CSV has every cell.`}
+            .join(" and ")}; the CSV has ${
+            truncated
+              ? `the first ${PIVOT_MAX_CELLS.toLocaleString("en-US")} cells`
+              : "every cell"
+          }.`}
         </p>
       )}
       <div

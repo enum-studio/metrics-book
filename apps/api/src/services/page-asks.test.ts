@@ -640,7 +640,7 @@ describe("a pivot", () => {
         part: partNames.pivot(0, "cells"),
         priority: 0,
         dataset: "sales",
-        aql: `explore { dimensions { r: orders.country, c: orders.channel } measures { v: net_sales } ${period} sorts { r asc, c asc } }`,
+        aql: `explore { dimensions { country: orders.country, channel: orders.channel } measures { net_sales: net_sales } ${period} sorts { country asc, channel asc } }`,
         input,
         limit: 50_000,
         page_size: 1000,
@@ -658,10 +658,10 @@ describe("a pivot", () => {
     expect(
       asks.map((ask) => `${ask.part} ${ask.kind === "own" ? ask.aql : ""}`),
     ).toEqual([
-      `pivot:0:cells explore { dimensions { r: orders.country, c: orders.channel } measures { v: net_sales } ${period} sorts { r asc, c asc } }`,
-      `pivot:0:rows explore { dimensions { r: orders.country } measures { v: net_sales } ${period} sorts { r asc } }`,
-      `pivot:0:columns explore { dimensions { c: orders.channel } measures { v: net_sales } ${period} sorts { c asc } }`,
-      `pivot:0:grand explore { measures { v: net_sales } ${period} }`,
+      `pivot:0:cells explore { dimensions { country: orders.country, channel: orders.channel } measures { net_sales: net_sales } ${period} sorts { country asc, channel asc } }`,
+      `pivot:0:rows explore { dimensions { country: orders.country } measures { net_sales: net_sales } ${period} sorts { country asc } }`,
+      `pivot:0:columns explore { dimensions { channel: orders.channel } measures { net_sales: net_sales } ${period} sorts { channel asc } }`,
+      `pivot:0:grand explore { measures { net_sales: net_sales } ${period} }`,
     ]);
   });
 
@@ -676,6 +676,20 @@ describe("a pivot", () => {
         part: "pivot:0:cells",
         error: { code: "invalid_query", field: "dataset" },
       },
+    ]);
+  });
+
+  it("refuses every part of a pivot it cannot ask, totals included", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ pivot: { ...pivot, totals: true, metrics: [SALES, COST] } }]),
+      lookups,
+    );
+    expect(asks).toEqual([]);
+    expect(refused.map((entry) => entry.part)).toEqual([
+      "pivot:0:cells",
+      "pivot:0:rows",
+      "pivot:0:columns",
+      "pivot:0:grand",
     ]);
   });
 

@@ -303,11 +303,19 @@ export async function pageAsks(
       const table = await refusing(partNames.table, tableAsk(inputs));
       if (table !== null) asks.push(own(partNames.table, table));
     } else if (kind === "pivot") {
-      const parts = await refusing(
-        partNames.pivot(0, "cells"),
-        pivotAsks(inputs),
-      );
-      for (const { part, ask } of parts) asks.push(own(part, ask));
+      let planned;
+      try {
+        planned = await pivotAsks(inputs);
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        // Every part the block reads is refused, not only its cells.
+        for (const part of pivotParts(
+          pivotOf(inputs) ?? { totals: inputs.totals === true },
+        ))
+          refused.push({ ...at, part: partNames.pivot(0, part), error });
+        return;
+      }
+      for (const { part, ask } of planned) asks.push(own(part, ask));
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;

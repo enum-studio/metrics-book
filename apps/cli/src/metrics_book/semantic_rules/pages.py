@@ -45,6 +45,17 @@ from metrics_book.templates.library import MANIFEST
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
+def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
+    """The datasets whose models include the dimension's model, or which are
+    named by it."""
+    owner = dimension.split(".")[0]
+    return {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and (owner in b.models or b.name == owner)
+    }
+
+
 def shell_icons() -> list[str]:
     """The lucide icon names a shell page may name; the web draws the same."""
     names: list[str] = json.loads((ASSETS / "shell_icons.json").read_text())
@@ -183,15 +194,7 @@ def check_pages(
         ):
             return
 
-        def holding(dimension_name: str) -> set[str]:
-            owner = dimension_name.split(".")[0]
-            return {
-                b.name
-                for b in blocks
-                if b.kind == "dataset" and (owner in b.models or b.name == owner)
-            }
-
-        both = holding(rows) & holding(columns)
+        both = datasets_holding(blocks, rows) & datasets_holding(blocks, columns)
         answering = set(both)
         for metric in listed:
             answering &= metric_datasets.get(metric, set())
@@ -220,7 +223,9 @@ def check_pages(
             value = columns
             suggestion = (
                 "Name columns from a model of "
-                + " or ".join(sorted(holding(rows)) or ["the rows' dataset"])
+                + " or ".join(
+                    sorted(datasets_holding(blocks, rows)) or ["the rows' dataset"]
+                )
                 + ", which hold "
                 + rows
             )

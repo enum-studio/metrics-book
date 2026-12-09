@@ -15,9 +15,12 @@ import {
 import {
   PIVOT_MAX_COLUMNS,
   PIVOT_MAX_ROWS,
+  pivotAliases,
   pivotDataset,
+  pivotLabel,
   pivotOf,
   pivotQuery,
+  type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -609,47 +612,84 @@ export function createPageMarkdown(deps: Deps) {
         for (const ref of pivot.metrics) {
           const date = (await metric({ dataset, metric: ref.metric })).values
             ?.date;
-          const answer = await query({
-            dataset,
-            ...pivotQuery(
-              pivot,
-              ref.metric,
-              date ?? null,
-              applied.range,
-              "cells",
-            ),
-            input,
-          });
-          const { fields, records } = answer.result;
-          const at = (row: readonly unknown[], name: string) =>
-            row[fields.indexOf(name)];
-          const labels = (name: string) =>
-            [...new Set(records.map((row) => cell(at(row, name))))].sort(
-              (left, right) =>
-                left.localeCompare(right, undefined, {
-                  numeric: true,
-                }),
-            );
-          const rows = labels("r");
-          const columns = labels("c");
+          const alias = pivotAliases(pivot, ref.metric);
+          const read = async (part: PivotPart) => {
+            const answer = await query({
+              dataset,
+              ...pivotQuery(
+                pivot,
+                ref.metric,
+                date ?? null,
+                applied.range,
+                part,
+              ),
+              input,
+            });
+            const { fields, records } = answer.result;
+            const at = (row: readonly unknown[], name: string) =>
+              row[fields.indexOf(name)];
+            return {
+              answer,
+              cells: records.map((row) => ({
+                r: pivotLabel(at(row, alias.r)),
+                c: pivotLabel(at(row, alias.c)),
+                v: at(row, alias.v),
+              })),
+            };
+          };
+          const { answer, cells } = await read("cells");
+          const byLabel = (left: string, right: string) =>
+            left.localeCompare(right, undefined, { numeric: true });
+          const rows = [...new Set(cells.map((entry) => entry.r))].sort(
+            byLabel,
+          );
+          const columns = [...new Set(cells.map((entry) => entry.c))].sort(
+            byLabel,
+          );
           const values = new Map(
-            records.map((row) => [
-              `${cell(at(row, "r"))}\u0000${cell(at(row, "c"))}`,
-              at(row, "v"),
-            ]),
+            cells.map((entry) => [`${entry.r}\u0000${entry.c}`, entry.v]),
           );
           const shownColumns = columns.slice(0, PIVOT_MAX_COLUMNS);
-          const grid = `### ${ref.metric}\n\n${markdownTable(
-            [pivot.rows, ...shownColumns],
-            rows
-              .slice(0, PIVOT_MAX_ROWS)
-              .map((row) => [
-                row,
-                ...shownColumns.map((column) =>
-                  values.get(`${row}\u0000${column}`),
+          const shownRows = rows.slice(0, PIVOT_MAX_ROWS);
+          // Each total is its own query: a rate or a distinct count does not add up.
+          const totals = pivot.totals
+            ? {
+                rows: new Map(
+                  (await read("rows")).cells.map((entry) => [entry.r, entry.v]),
                 ),
-              ]),
-          )}\n\n${String(Math.min(rows.length, PIVOT_MAX_ROWS))} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(records.length)} of ${String(answer.total_rows)} cells.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+                columns: new Map(
+                  (await read("columns")).cells.map((entry) => [
+                    entry.c,
+                    entry.v,
+                  ]),
+                ),
+                grand: (await read("grand")).cells[0]?.v,
+              }
+            : null;
+          const body = shownRows.map((row) => [
+            row,
+            ...shownColumns.map((column) =>
+              values.get(`${row}\u0000${column}`),
+            ),
+            ...(totals === null ? [] : [totals.rows.get(row)]),
+          ]);
+          const grid = `### ${ref.metric}\n\n${markdownTable(
+            [
+              pivot.rows,
+              ...shownColumns,
+              ...(totals === null ? [] : ["Total"]),
+            ],
+            totals === null
+              ? body
+              : [
+                  ...body,
+                  [
+                    "Total",
+                    ...shownColumns.map((column) => totals.columns.get(column)),
+                    totals.grand,
+                  ],
+                ],
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }

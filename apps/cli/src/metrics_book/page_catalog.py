@@ -18,7 +18,11 @@ from metrics_book.project.pages import load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
-from metrics_book.semantic_rules.pages import check_pages, read_block_script
+from metrics_book.semantic_rules.pages import (
+    check_pages,
+    datasets_holding,
+    read_block_script,
+)
 from metrics_book.semantic_rules.rules import metric_links
 
 EXPORTS = ["present", "markdown", "pdf", "pptx"]
@@ -355,14 +359,6 @@ def scope_pivots(
     several datasets declare resolves to the pivot's own. `mb check` refuses a
     pivot with no such dataset (`pages.pivot_dataset`) before this runs."""
 
-    def holding(dimension: str) -> set[str]:
-        owner = dimension.split(".")[0]
-        return {
-            b.name
-            for b in blocks
-            if b.kind == "dataset" and (owner in b.models or b.name == owner)
-        }
-
     scoped = copy.deepcopy(sections)
     for section in scoped:
         for block in section["blocks"]:
@@ -370,7 +366,9 @@ def scope_pivots(
             if not isinstance(pivot, dict):
                 continue
             names = [str(name).rsplit(".", 1)[-1] for name in pivot["metrics"]]
-            answering = holding(pivot["rows"]) & holding(pivot["columns"])
+            answering = datasets_holding(blocks, pivot["rows"]) & datasets_holding(
+                blocks, pivot["columns"]
+            )
             for name in names:
                 answering &= set(metrics.get(name, []))
             dataset = pivot.get("dataset")
