@@ -124,8 +124,9 @@ def resolve(guides: Mapping[str, Any] | None) -> list[TreePage]:
     for guide in core_guides():
         if (swap := replaced.get(guide.slug)) is not None:
             section = swap.section or guide.section
+            feature = "book" if section == "book" else guide.feature
             sections[section].append(
-                TreePage(swap.page, section, False, guide.feature, guide.screens)
+                TreePage(swap.page, section, False, feature, guide.screens)
             )
         elif guide.slug not in hidden:
             sections[guide.section].append(

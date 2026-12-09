@@ -491,6 +491,27 @@ def test_a_project_guide_placed_in_the_book_section_carries_the_book_feature(
     }
 
 
+def test_a_replacement_moved_into_the_book_section_carries_the_book_feature(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/our-dashboards")
+    catalog = guides_of(
+        catalog_project,
+        {
+            "pages": [
+                {
+                    "page": "guides/our-dashboards",
+                    "replaces": "dashboards",
+                    "section": "book",
+                }
+            ]
+        },
+    )
+    book = next(s for s in catalog["shell"]["guides"] if s["key"] == "book")
+    mine = next(p for p in book["pages"] if p["path"] == "guides/our-dashboards")
+    assert mine["feature"] == "book"
+
+
 def test_a_page_at_the_guides_path_fails_the_build_with_the_named_refusal(
     catalog_project: Path,
 ) -> None:
