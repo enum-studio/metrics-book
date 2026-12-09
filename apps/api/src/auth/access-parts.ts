@@ -11,8 +11,7 @@ import {
 const SCOPE_MEANING: Record<string, string> = {
   openid: "Know who you are",
   profile: "See your name",
-  offline_access:
-    "Stay connected without asking you again, until it goes unused for 30 days or you disconnect it",
+  offline_access: "Stay connected for up to 30 days without asking you again",
   "access:write":
     "Invite people, change their roles and suspend their access for one hour.",
   "ops:write":

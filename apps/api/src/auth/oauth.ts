@@ -88,13 +88,14 @@ export const ACCESS_TOKEN_SECONDS = 60 * 60;
  */
 const CODE_SECONDS = 60;
 /**
- * Counted from the last refresh, so an idle connector loses its grant after 30
- * days, and one that refreshes keeps it as long as a rule still admits the
- * person (admit, at every issue), the client is enabled and nobody revoked it.
- * The CLI's refresh tokens last as long as this too, but end with the live
- * session that approved them (requireLiveGrant), so a day at most.
+ * A refresh token lasts 30 days from the last refresh, and a connector at
+ * most CONNECTOR_SECONDS from the sign-in that connected it (requireLiveGrant),
+ * while a rule still admits the person (admit, at every issue), the client is
+ * enabled and nobody revoked it. The CLI's refresh tokens end with the live
+ * session that approved them, so a day at most.
  */
 const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
+const CONNECTOR_SECONDS = 30 * 24 * 60 * 60;
 
 /**
  * Whether tokens of this client rest on a consent a person gave. The CLI's
@@ -722,6 +723,7 @@ async function requireLiveGrant(context: GenericEndpointContext, pool: Pool) {
     userId: string;
     clientId: string;
     createdAt: Date;
+    authTime?: Date | null;
     scopes: string[];
   }>({
     model: "oauthRefreshToken",
@@ -736,7 +738,20 @@ async function requireLiveGrant(context: GenericEndpointContext, pool: Pool) {
     throw refusal("invalid_grant", "Write grants cannot be refreshed.");
   if (grant === null)
     throw refusal("invalid_grant", "This grant has no live session.");
-  if (!needsConsent(grant.clientId)) {
+  if (needsConsent(grant.clientId)) {
+    // A connector lasts at most CONNECTOR_SECONDS from the sign-in that
+    // connected it (auth_time, which Better Auth carries across rotations),
+    // however often it refreshes. That bounds how old the facts a sign-in
+    // proved (IdP groups, domain) can be when the person was offboarded at
+    // the IdP and can no longer sign in. No auth_time is refused.
+    const signedInAt =
+      grant.authTime == null ? Number.NaN : new Date(grant.authTime).getTime();
+    if (!(Date.now() - signedInAt < CONNECTOR_SECONDS * 1000))
+      throw refusal(
+        "invalid_grant",
+        "This connection is 30 days old. Reconnect and sign in again.",
+      );
+  } else {
     const session =
       grant.sessionId === null
         ? null

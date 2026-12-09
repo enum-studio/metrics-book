@@ -55,7 +55,7 @@ sections:
   blocks:
   - prose:
       text: |
-        The app stays connected and renews its own sign-in. Signing out of Metrics Book in your browser does not disconnect it. It asks you to reconnect if you leave it unused for 30 days, press Sign out everywhere, or an admin changes your access or ends the connection. Then press Reconnect and sign in again.
+        The app stays connected for up to 30 days and renews its own sign-in. Signing out of Metrics Book in your browser does not disconnect it. It asks you to reconnect after 30 days, after you press Sign out everywhere, or after an admin changes your access or ends the connection. Then press Reconnect and sign in again.
 - title: Your agent sees only what you may see
   blocks:
   - prose:

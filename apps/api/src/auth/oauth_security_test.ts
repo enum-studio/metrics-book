@@ -941,6 +941,40 @@ describe("a refresh token", () => {
     expect(stored.rows[0]?.days).toBe(true);
   });
 
+  it("ends 30 days after the sign-in that connected it, however often it refreshed", async () => {
+    const { email, cookie } = await signIn();
+    const first = await tokensFor(NATIVE_REQUEST, cookie);
+    const mine = `client_id = $1 and revoked is null
+      and user_id = (select id from "user" where email = $2)`;
+    const age = (days: number | null) =>
+      migrator.query(
+        `update oauth_refresh_token set auth_time = now() - make_interval(days => $3)
+          where ${mine}`,
+        [NATIVE, email, days],
+      );
+    await age(29);
+    const kept = await refresh(NATIVE, String(first.refresh_token));
+    expect(kept.status).toBe(200);
+    const next = await json(kept);
+    // The rotated token carries the first sign-in's time, not the refresh's.
+    const carried = await migrator.query<{ old: boolean }>(
+      `select auth_time < now() - interval '28 days' as old from oauth_refresh_token
+        where ${mine}`,
+      [NATIVE, email],
+    );
+    expect(carried.rows.map((row) => row.old)).toEqual([true]);
+    await age(31);
+    const ended = await refresh(NATIVE, String(next.refresh_token));
+    expect(ended.status).toBe(400);
+    expect(await json(ended)).toMatchObject({ error: "invalid_grant" });
+    // Without a sign-in time the grant is refused, not kept forever.
+    const second = await tokensFor(NATIVE_REQUEST, cookie);
+    await age(null);
+    const unknown = await refresh(NATIVE, String(second.refresh_token));
+    expect(unknown.status).toBe(400);
+    expect(await json(unknown)).toMatchObject({ error: "invalid_grant" });
+  });
+
   it("gets no new token once no rule names the person", async () => {
     const { email, cookie } = await signIn();
     const request = { client: WEB, redirect: WEB_REDIRECT };

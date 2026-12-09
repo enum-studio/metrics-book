@@ -253,6 +253,20 @@ describe("the CLI's device sign-in", () => {
       error: "invalid_grant",
     });
 
+    // The approving session past its day ends the CLI's sign-in, though its
+    // row is still there (a connector's grant is not bound this way).
+    await migrator.query(
+      "update session set expires_at = now() - interval '1 minute' where id = $1",
+      [approved?.session_id],
+    );
+    expect(await refresh(rotated.refresh_token)).toMatchObject({
+      error: "invalid_grant",
+    });
+    await migrator.query(
+      "update session set expires_at = now() + interval '1 hour' where id = $1",
+      [approved?.session_id],
+    );
+
     // Signing out of the browser ends the CLI's sign-in too.
     const again = await start();
     await approve(person.cookie, again.userCode);
