@@ -269,6 +269,13 @@ describe("the Guides layout", () => {
     // The file's first guide page loads the page route: allow for a busy machine.
   }, 30_000);
 
+  it("keeps the layout off an export of a guide", async () => {
+    await openAt("/pages/help/goals?export=pdf", (client) => {
+      seedGoals(client);
+    });
+    expect(document.querySelector("[data-guides-layout]")).toBeNull();
+  });
+
   it("keeps the layout off a screen outside Guides", async () => {
     await openAt("/inbox", (client) => {
       client.setQueryData(shellQuery.queryKey, withTree());
@@ -365,6 +372,39 @@ describe("the Guides layout", () => {
     });
     expect(heading("Plan ahead").getAttribute("aria-expanded")).toBe("true");
     expect(list("Plan ahead")?.hidden).toBe(false);
+  });
+
+  it("makes the heading of the open page's section a no-op, and keeps it open after leaving", async () => {
+    const { router } = await openAt("/pages/help/goals", (client) => {
+      seedGoals(client);
+      client.setQueryData(pageQuery("help/alerts").queryKey, {
+        ...PAGE,
+        path: "help/alerts",
+        title: "Guide alerts",
+        kind: "guide",
+      });
+    });
+    const heading = (title: string) => {
+      const found = tree().querySelector<HTMLButtonElement>(
+        `[data-guides-section='${title}'] > button`,
+      );
+      if (found === null) throw new Error(`no ${title}`);
+      return found;
+    };
+    expect(heading("Plan ahead").getAttribute("aria-disabled")).toBe("true");
+    expect(heading("Keep track").getAttribute("aria-disabled")).toBeNull();
+    act(() => {
+      heading("Plan ahead").click();
+    });
+    await act(async () => {
+      await router.navigate({
+        to: "/pages/$",
+        params: { _splat: "help/alerts" },
+      });
+    });
+    // The click set nothing: Plan ahead is still open once it holds no page.
+    expect(heading("Plan ahead").getAttribute("aria-expanded")).toBe("true");
+    expect(heading("Plan ahead").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("names the guide's section above its title", async () => {
@@ -587,10 +627,29 @@ describe("On this page follows the scroll", () => {
     expect(lit()).toEqual(["#one"]);
     const removed = vi.spyOn(window, "removeEventListener");
     close();
-    const types = removed.mock.calls.map(([type]) => type);
+    const calls = removed.mock.calls;
     removed.mockRestore();
-    expect(types).toContain("scroll");
-    expect(types).toContain("resize");
+    // Added in capture phase, so removed in capture phase, or it stays.
+    const scrolls = calls.filter(([type]) => type === "scroll");
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0]?.[2]).toMatchObject({ capture: true });
+    expect(calls.map(([type]) => type)).toContain("resize");
+  });
+
+  it("no longer changes the lit link on a scroll after the guide closes", async () => {
+    await openAt("/pages/help/dashboards", seed);
+    measure(0);
+    place({ one: 50, two: 900, three: 1400 });
+    scroll();
+    expect(lit()).toEqual(["#one"]);
+    const heading = document.getElementById("one");
+    const detached = vi.fn(() => ({ top: 900 }) as DOMRect);
+    if (heading !== null) heading.getBoundingClientRect = detached;
+    close();
+    detached.mockClear();
+    scroll();
+    expect(detached).not.toHaveBeenCalled();
+    expect(lit()).toEqual([]);
   });
 });
 
@@ -780,5 +839,55 @@ describe("the Markdown's look", () => {
     expect(wrapper?.getAttribute("data-markdown-look")).toBe("compact");
     expect(wrapper?.className).toContain("[&_a]:underline");
     expect(wrapper?.querySelector("[role=region] table")).not.toBeNull();
+  });
+});
+
+describe("a link to a guide's section", () => {
+  it("scrolls the section into view once the guide's data arrives after the first render", async () => {
+    const scrolled: string[] = [];
+    const spy = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this.id);
+      });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+    const { client } = await openAt("/pages/help/x#anchor", (seeded) => {
+      seeded.setQueryData(shellQuery.queryKey, withTree());
+    });
+    expect(document.getElementById("anchor")).toBeNull();
+    expect(scrolled).toEqual([]);
+    await act(async () => {
+      client.setQueryData(pageQuery("help/x").queryKey, {
+        ...PAGE,
+        path: "help/x",
+        title: "Guide x",
+        kind: "guide",
+        sections: [
+          { title: "Intro", blocks: [] },
+          { title: "Anchor", blocks: [] },
+        ],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(scrolled).toEqual(["anchor"]);
+  });
+});
+
+describe("the sticky columns under the bars", () => {
+  const css = (name: string) =>
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), "utf8");
+  const below = "var(--viewing-bar) + var(--top-bar) + var(--space-6)";
+
+  it("start the tree and On this page below the viewing banner and the phone top bar", () => {
+    for (const file of ["guides.css", "../pages/guide.css"]) {
+      const text = css(file).replace(/\s+/gu, " ");
+      expect(text).toContain(`top: calc(${below})`);
+      expect(text).toContain(
+        "max-height: calc( 100dvh - var(--viewing-bar) - var(--top-bar) - 2 * var(--space-6) )",
+      );
+    }
+    expect(css("../styles.css")).toMatch(/--top-bar: calc\(3\.25rem/u);
   });
 });

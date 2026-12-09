@@ -114,6 +114,11 @@
     --radius-none: 0px;
     /* The banner above every screen while an admin views as another person. */
     --viewing-bar: 0px;
+    /* The phone top bar, sticky below the banner; it is gone from 1024 up. */
+    --top-bar: calc(3.25rem + var(--safe-top));
+    @variant lg {
+      --top-bar: 0px;
+    }
   }
 
   :root[data-density="compact"] {

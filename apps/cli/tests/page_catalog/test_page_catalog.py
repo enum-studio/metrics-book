@@ -475,6 +475,37 @@ def test_hide_replace_and_own_guides_shape_the_tree(catalog_project: Path) -> No
     assert ours["screens"] == ["/goals", "/goals/*"]
 
 
+def test_a_hidden_or_replaced_core_guide_drops_its_jobs(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/our-dashboards")
+    kept = guides_of(catalog_project, None)["shell"]["guides"]
+    jobbed = {
+        page["path"]
+        for section in kept
+        for page in section["pages"]
+        if page.get("jobs")
+    }
+    # The core ships jobs on these guides before anything is hidden.
+    assert {"help/alerts", "help/dashboards", "help/metrics"} <= jobbed
+    catalog = guides_of(
+        catalog_project,
+        {
+            "hide": ["alerts"],
+            "pages": [{"page": "guides/our-dashboards", "replaces": "dashboards"}],
+        },
+    )
+    pages = {
+        page["path"]: page
+        for section in catalog["shell"]["guides"]
+        for page in section["pages"]
+    }
+    assert "help/alerts" not in pages
+    assert "help/dashboards" not in pages
+    assert "jobs" not in pages["guides/our-dashboards"]
+    assert pages["help/metrics"]["jobs"]
+
+
 def test_a_project_guide_placed_in_the_book_section_carries_the_book_feature(
     catalog_project: Path,
 ) -> None:

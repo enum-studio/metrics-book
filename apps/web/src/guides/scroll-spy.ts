@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 /** How far below the viewport's top a heading counts as passed: the top band. */
@@ -59,4 +60,17 @@ export function useSectionInView(anchors: readonly string[]) {
     };
   }, [key]);
   return current;
+}
+
+/**
+ * A link to /pages/<guide>#anchor: the router scrolls to the hash once on
+ * render, before the guide's sections exist. Once the page is drawn, bring
+ * the section the hash names into view.
+ */
+export function useScrollToHash(ready: boolean) {
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => {
+    if (!ready || hash === "") return;
+    document.getElementById(hash)?.scrollIntoView({ block: "start" });
+  }, [ready, hash]);
 }

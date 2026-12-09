@@ -1190,9 +1190,9 @@ it("answers get_page(guides) with a plain line when no guide is listed for the c
   expect(answer.markdown).not.toContain("Common jobs");
 });
 
-it("lists the shell's common jobs in get_page(guides), each with its guide and section", async () => {
+async function jobsAnswer(pages: PageCatalog) {
   const book = createBookService({
-    pages: catalog,
+    pages,
     pageService: {
       getShell: () =>
         Promise.resolve({
@@ -1227,7 +1227,11 @@ it("lists the shell's common jobs in get_page(guides), each with its guide and s
     queries: {} as never,
     audit: { record: () => Promise.resolve() },
   });
-  const answer = await book.markdown(person(["viewer"]), "guides");
+  return book.markdown(person(["viewer"]), "guides");
+}
+
+it("lists the shell's common jobs in get_page(guides), each with its guide and section", async () => {
+  const answer = await jobsAnswer(catalog);
   expect(
     answer.markdown.endsWith(
       [
@@ -1236,4 +1240,18 @@ it("lists the shell's common jobs in get_page(guides), each with its guide and s
       ].join("\n\n") + "\n",
     ),
   ).toBe(true);
+});
+
+it("leaves the in-app address out of a common job when the pages section is off", async () => {
+  const answer = await jobsAnswer({
+    ...catalog,
+    shell: {
+      ...catalog.shell,
+      ui: { ...DEFAULT_UI, sections: { off: ["pages"] } },
+    },
+  });
+  expect(answer.markdown).toContain(
+    '- Set an alert: Follow a metric to hear when it moves. Read it with get_page("help/alerts").',
+  );
+  expect(answer.markdown).not.toContain("in the app it opens");
 });

@@ -203,9 +203,11 @@ function Section({
         type="button"
         aria-expanded={open}
         aria-controls={list}
+        aria-disabled={holdsCurrent || undefined}
         className="guides-tree-heading"
         onClick={() => {
-          setFolded(open);
+          // The section holding the open page never folds: no state to keep.
+          if (!holdsCurrent) setFolded(open);
         }}
       >
         <span className="min-w-0 flex-1 truncate">{section.title}</span>

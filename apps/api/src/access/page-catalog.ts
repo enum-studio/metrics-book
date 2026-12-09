@@ -40,6 +40,13 @@ export const validPagePath = (path: string) =>
   !/[\\\p{Cc}]/u.test(path) &&
   path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 /** The core features a guide may hang on: the api shows it only while the feature is on. */
+/**
+ * A section anchor as mb build compiles it: lower case letters and digits in
+ * runs joined by single dashes, nothing else.
+ */
+const guideAnchor = z
+  .string()
+  .regex(/^[\p{Ll}\p{Lo}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{N}]+)*$/u);
 export const guideFeature = z.enum(["goals", "book"]);
 const shell = z.strictObject({
   groups: z
@@ -88,7 +95,7 @@ const shell = z.strictObject({
                 z.strictObject({
                   title: name,
                   line: name,
-                  anchor: name,
+                  anchor: guideAnchor,
                 }),
               )
               .optional(),

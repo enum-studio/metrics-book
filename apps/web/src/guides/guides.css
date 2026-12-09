@@ -144,9 +144,11 @@
   .guides-layout-tree {
     display: block;
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--viewing-bar) + var(--top-bar) + var(--space-6));
     align-self: start;
-    max-height: calc(100dvh - 2 * var(--space-6));
+    max-height: calc(
+      100dvh - var(--viewing-bar) - var(--top-bar) - 2 * var(--space-6)
+    );
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -263,4 +265,9 @@
 
 .guides-job-line {
   color: var(--mb-ink-secondary);
+}
+
+/* The section of the open page does not fold. */
+.guides-tree-heading[aria-disabled="true"] {
+  cursor: default;
 }

@@ -130,12 +130,14 @@ export function renderBookMarkdown(book: Unperiodized<BookAnswer>) {
 
 /**
  * get_page("guides"): the Guides tree as the shell lists it for this reader,
- * each guide a path to fetch. The Metrics Book section points at
+ * each guide a path to fetch; a job names its in-app address only while the
+ * pages section is served (`inApp`). The Metrics Book section points at
  * get_page("book") for the business guides and areas.
  */
 export function renderGuidesMarkdown(
   sections: readonly GuideSection[],
-  jobs: readonly GuideJob[] = [],
+  jobs: readonly GuideJob[],
+  inApp: boolean,
 ) {
   return (
     [
@@ -163,7 +165,7 @@ export function renderGuidesMarkdown(
             jobs
               .map(
                 (job) =>
-                  `- ${job.title}: ${job.line} Read it with ${fetchPath(job.path)}; in the app it opens at \`/pages/${job.path}#${job.anchor}\`.`,
+                  `- ${job.title}: ${job.line} Read it with ${fetchPath(job.path)}${inApp ? `; in the app it opens at \`/pages/${job.path}#${job.anchor}\`` : ""}.`,
               )
               .join("\n"),
           ]),

@@ -178,7 +178,11 @@
   .guide-toc {
     display: block;
     position: sticky;
-    top: var(--space-6);
+    top: calc(var(--viewing-bar) + var(--top-bar) + var(--space-6));
+    max-height: calc(
+      100dvh - var(--viewing-bar) - var(--top-bar) - 2 * var(--space-6)
+    );
+    overflow-y: auto;
     grid-column: 2;
     grid-row: 1;
     align-self: start;

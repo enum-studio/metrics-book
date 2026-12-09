@@ -529,7 +529,11 @@ export function createBookService(deps: {
             ? await deps.pageService.getShell(principal, requestId)
             : undefined;
           const markdown = shell
-            ? renderGuidesMarkdown(shell.guides, shell.guide_jobs)
+            ? renderGuidesMarkdown(
+                shell.guides,
+                shell.guide_jobs,
+                served(catalogUi(deps.pages), "pages"),
+              )
             : match?.[1] !== undefined
               ? renderAreaMarkdown(await area(principal, match[1], requestId))
               : renderBookMarkdown(await book(principal, {}, requestId));

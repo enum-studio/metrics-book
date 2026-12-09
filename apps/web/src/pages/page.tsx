@@ -10,6 +10,7 @@ import { meQuery, useShownTheme } from "../shell/theme";
 import { BLOCKS } from "./blocks";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
+import { useScrollToHash } from "../guides/scroll-spy";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { PageContent } from "./content";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
@@ -102,6 +103,9 @@ export default function PageScreen() {
     // Only on opening Present or a new key, which the hash names; a new
     // key's read starts on its own and is left to run.
   }, [presenting, client, readHash]);
+  useScrollToHash(
+    page.data !== undefined && shell.data !== undefined && values !== undefined,
+  );
   const error = page.error ?? shell.error;
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
