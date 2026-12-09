@@ -191,7 +191,9 @@ function PersonHome({ email }: { email: string }) {
         </p>
       )}
       {notice.element}
-      <ConnectNudge />
+      <SectionOnly section="settings">
+        <ConnectNudge />
+      </SectionOnly>
       <div className="mt-6 grid gap-8 xl:grid-cols-2">
         <Attention
           kinds={home.data?.attention ?? DEFAULT_ATTENTION}

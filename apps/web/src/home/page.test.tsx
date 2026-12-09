@@ -431,6 +431,18 @@ it("points a person with no connected app to the steps", async () => {
   );
 });
 
+it("says nothing about connecting while the settings section is off", async () => {
+  await open((cache) => {
+    asPerson({ team: [TEAM] })(cache);
+    cache.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      ui: { enabled: true, sections: { off: ["settings"] }, links: {} },
+    });
+  });
+  // The steps live in settings, so the nudge would only lead to not found.
+  expect(document.querySelector("[data-home-connect]")).toBeNull();
+});
+
 it("says nothing about connecting once a person has connected an app", async () => {
   await open((client) => {
     asPerson({ team: [TEAM] })(client);
