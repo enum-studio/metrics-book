@@ -4,6 +4,7 @@ description: Ask the people who own a number, and find answers others already go
 screens: ["/questions", "/questions/*"]
 order: 11
 section: follow
+jobs: [{ title: Ask the owner, line: Ask who owns a number and get a verified answer., section: Ask the owner of a number }]
 ---
 
 ## Ask the owner of a number

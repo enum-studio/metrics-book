@@ -124,7 +124,7 @@ export function createBookService(deps: {
     ) => Promise<
       Pick<
         Awaited<ReturnType<ReturnType<typeof createPageService>["getShell"]>>,
-        "groups" | "guides"
+        "groups" | "guides" | "guide_jobs"
       >
     >;
   };
@@ -525,10 +525,11 @@ export function createBookService(deps: {
         principal,
         match ? `book:areas/${match[1] ?? ""}` : guides ? "guides" : "book",
         async () => {
-          const markdown = guides
-            ? renderGuidesMarkdown(
-                (await deps.pageService.getShell(principal, requestId)).guides,
-              )
+          const shell = guides
+            ? await deps.pageService.getShell(principal, requestId)
+            : undefined;
+          const markdown = shell
+            ? renderGuidesMarkdown(shell.guides, shell.guide_jobs)
             : match?.[1] !== undefined
               ? renderAreaMarkdown(await area(principal, match[1], requestId))
               : renderBookMarkdown(await book(principal, {}, requestId));

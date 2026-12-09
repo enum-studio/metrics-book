@@ -108,6 +108,7 @@ describe("the Using Metrics Book pages", () => {
               "order",
               "section",
               "feature",
+              "jobs",
             ].includes(key),
         ),
         page.slug,

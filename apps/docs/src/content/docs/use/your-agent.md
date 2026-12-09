@@ -4,6 +4,7 @@ description: Connect your AI assistant once, then ask about the numbers in your 
 screens: ["/settings/connections", "/settings"]
 order: 2
 section: start
+jobs: [{ title: Connect Claude or ChatGPT, line: Add this setup to your agent in a few clicks., section: Connect in a few clicks }]
 ---
 
 ## Connect in a few clicks

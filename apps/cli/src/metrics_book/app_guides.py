@@ -17,6 +17,11 @@ from typing import Any
 
 import yaml
 
+# The codes of a refused `jobs:` entry. The compiler runs for the core's own
+# sync_assets.py, never as an mb command, so they are not mb refusal codes.
+APP_GUIDES_JOB_INVALID = "app_guides.job_invalid"
+APP_GUIDES_JOB_SECTION_UNKNOWN = "app_guides.job_section_unknown"
+
 SOURCE = Path("apps/docs/src/content/docs/use")
 # A page's address in the app (apps/web/src/shell/sub-pages.tsx, pageAddress).
 PAGE_PREFIX = "help"
@@ -41,7 +46,30 @@ HEADER = (
 
 
 class AppGuideError(ValueError):
-    """A use/ page the compiler cannot turn into a guide page."""
+    """A use/ page the compiler cannot turn into a guide page. A refusal of a
+    `jobs:` entry also carries a stable code, the field, the measured value,
+    the rule and a suggestion that would pass."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        field: str | None = None,
+        value: object = None,
+        rule: str | None = None,
+        suggestion: str | None = None,
+    ) -> None:
+        super().__init__(
+            message
+            if suggestion is None
+            else f"{message} [{code}] Suggestion: {suggestion}"
+        )
+        self.code = code
+        self.field = field
+        self.value = value
+        self.rule = rule
+        self.suggestion = suggestion
 
 
 def _line(text: str, offset: int) -> int:
@@ -55,7 +83,15 @@ def _frontmatter(name: str, text: str) -> tuple[dict[str, Any], str]:
     head = yaml.safe_load(match["head"])
     if not isinstance(head, dict):
         raise AppGuideError(f"{name}: the frontmatter is not a mapping")
-    allowed = {"title", "description", "screens", "order", "section", "feature"}
+    allowed = {
+        "title",
+        "description",
+        "screens",
+        "order",
+        "section",
+        "feature",
+        "jobs",
+    }
     if unknown := sorted(set(head) - allowed):
         raise AppGuideError(f"{name}: unknown frontmatter key {unknown[0]!r}")
     for key in ("title", "description"):
@@ -144,6 +180,80 @@ def _sections(name: str, body: str) -> list[dict[str, Any]]:
     return sections
 
 
+def anchor(title: str) -> str:
+    """A section title's id in the app, as apps/web/src/pages/content.tsx
+    (sectionAnchor) makes it: lower case, runs of other characters a dash."""
+    return re.sub(r"[\W_]+", "-", title.lower()).strip("-")
+
+
+def _anchors(sections: list[dict[str, Any]]) -> dict[str, str]:
+    """Each section title's id, the first of a repeated title keeping the
+    plain one, as sectionAnchors numbers repeats."""
+    found: dict[str, str] = {}
+    taken: set[str] = set()
+    for section in sections:
+        base = anchor(section["title"])
+        name, n = base, 2
+        while name in taken:
+            name, n = f"{base}-{n}", n + 1
+        taken.add(name)
+        found.setdefault(section["title"], name)
+    return found
+
+
+def _jobs(
+    name: str, head: dict[str, Any], sections: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    """The page's `jobs:`: a short job a reader comes to do, each pointing at
+    the exact H2 of this page that covers it, with that section's anchor."""
+    raw = head.get("jobs", [])
+    keys = {"title", "line", "section"}
+    anchors = _anchors(sections)
+    jobs = []
+    if not isinstance(raw, list):
+        raise AppGuideError(
+            f"{name}: jobs is not a list",
+            code=APP_GUIDES_JOB_INVALID,
+            field="jobs",
+            value=raw,
+            rule="jobs is a list of {title, line, section}",
+            suggestion="write jobs: [{title: Set an alert, line: ..., section: ...}]",
+        )
+    for index, job in enumerate(raw):
+        field = f"jobs[{index}]"
+        if (
+            not isinstance(job, dict)
+            or set(job) != keys
+            or not all(isinstance(job[key], str) and job[key].strip() for key in keys)
+        ):
+            raise AppGuideError(
+                f"{name}: {field} is not a {{title, line, section}} of text",
+                code=APP_GUIDES_JOB_INVALID,
+                field=field,
+                value=job,
+                rule="a job has exactly a title, a line and a section, each text",
+                suggestion="write {title: Set an alert, line: Hear when a number "
+                "moves., section: <an H2 of this page>}",
+            )
+        if job["section"] not in anchors:
+            raise AppGuideError(
+                f"{name}: {field}.section {job['section']!r} is not an H2 of this page",
+                code=APP_GUIDES_JOB_SECTION_UNKNOWN,
+                field=f"{field}.section",
+                value=job["section"],
+                rule="a job names the exact ## heading of its page that covers it",
+                suggestion="use one of: " + ", ".join(repr(title) for title in anchors),
+            )
+        jobs.append(
+            {
+                "title": job["title"],
+                "line": job["line"],
+                "anchor": anchors[job["section"]],
+            }
+        )
+    return jobs
+
+
 class _Dumper(yaml.SafeDumper):
     pass
 
@@ -181,6 +291,7 @@ def compile_guides(sources: Iterable[tuple[str, str]]) -> dict[str, str]:
             "filters": [],
             "sections": _sections(name, _rewrite_links(name, body, slugs)),
         }
+        jobs = _jobs(name, head, page["sections"])
         compiled = HEADER.format(source=SOURCE / name) + yaml.dump(
             page, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=10_000
         )
@@ -197,6 +308,8 @@ def compile_guides(sources: Iterable[tuple[str, str]]) -> dict[str, str]:
                 "section": head["section"],
                 # What a project's replacement records as reviewed: (decision 6).
                 "digest": hashlib.sha256(compiled.encode()).hexdigest()[:16],
+                # What the Guides overview lists under "Common jobs".
+                "jobs": jobs,
             }
         )
     index.sort(key=lambda entry: entry["order"])

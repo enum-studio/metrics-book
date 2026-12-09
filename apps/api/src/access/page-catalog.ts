@@ -82,6 +82,16 @@ const shell = z.strictObject({
             /** True for a guide the core ships, false for the project's own. */
             core: z.boolean(),
             feature: guideFeature.nullable(),
+            /** A core guide's common jobs, each pointing at one of its sections. */
+            jobs: z
+              .array(
+                z.strictObject({
+                  title: name,
+                  line: name,
+                  anchor: name,
+                }),
+              )
+              .optional(),
           }),
         ),
       }),

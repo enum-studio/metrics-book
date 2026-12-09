@@ -4,6 +4,7 @@ description: What "Not visible to you", a masked value and a refused filter mean
 screens: []
 order: 13
 section: read
+jobs: [{ title: See why a value is hidden, line: Read what a hidden or masked number means for you., section: '"Not visible to you" means you may not read it' }]
 ---
 
 ## "Not visible to you" means you may not read it

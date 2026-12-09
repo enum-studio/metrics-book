@@ -27239,6 +27239,12 @@ export interface operations {
               }[];
               teams?: string[];
             }[];
+            guide_jobs: {
+              anchor: string;
+              line: string;
+              path: string;
+              title: string;
+            }[];
             guides: {
               /** @enum {string} */
               key: "start" | "book" | "read" | "plan" | "follow";

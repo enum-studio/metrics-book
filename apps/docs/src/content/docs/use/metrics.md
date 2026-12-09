@@ -4,6 +4,7 @@ description: The catalog, a metric's page, its values and where it comes from.
 screens: ["/catalog", "/catalog/*"]
 order: 5
 section: read
+jobs: [{ title: Find a metric, line: Look it up in the catalog and see what it measures., section: Every metric has one entry in the catalog }]
 ---
 
 ## Every metric has one entry in the catalog

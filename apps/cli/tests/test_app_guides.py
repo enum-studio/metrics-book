@@ -70,6 +70,7 @@ def test_a_page_becomes_a_guide_with_one_prose_block_per_section() -> None:
         "feature": "goals",
         "order": 1,
         "section": "plan",
+        "jobs": [],
     }
 
 
@@ -121,6 +122,58 @@ def test_a_page_the_app_cannot_show_is_refused(body: str, message: str) -> None:
 def test_wrong_frontmatter_is_refused(text: str, message: str) -> None:
     with pytest.raises(AppGuideError, match=message):
         compile_guides([("goals.md", text)])
+
+
+JOBS = (
+    "jobs:\n"
+    "  - {title: Read a goal, line: See where it stands., "
+    "section: Read where each goal stands}\n"
+    "  - {title: Compare twice, line: The second one., section: Compare}\n"
+)
+
+
+def test_jobs_compile_with_the_anchor_of_the_section_they_name() -> None:
+    body = (
+        "## Read where each goal stands\n\nT.\n\n## Compare\n\nT.\n\n## Compare\n\nT.\n"
+    )
+    out = compile_guides([("goals.md", page(body, extra=JOBS))])
+    assert json.loads(out["index.json"])[0]["jobs"] == [
+        {
+            "title": "Read a goal",
+            "line": "See where it stands.",
+            "anchor": "read-where-each-goal-stands",
+        },
+        # A repeated title's job points at its first section, as the app numbers.
+        {"title": "Compare twice", "line": "The second one.", "anchor": "compare"},
+    ]
+    # Jobs live in the index only: the page, and so its reviewed digest, is unchanged.
+    plain = compile_guides([("goals.md", page(body))])
+    assert out["goals.yml"] == plain["goals.yml"]
+
+
+def test_a_job_naming_no_h2_of_its_page_is_refused_with_a_suggestion() -> None:
+    with pytest.raises(AppGuideError, match="not an H2") as refused:
+        compile_guides([("goals.md", page("## Compare\n\nT.\n", extra=JOBS))])
+    assert refused.value.code == "app_guides.job_section_unknown"
+    assert refused.value.field == "jobs[0].section"
+    assert refused.value.value == "Read where each goal stands"
+    assert refused.value.rule is not None
+    assert refused.value.suggestion == "use one of: 'Compare'"
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        "jobs: {title: A}\n",
+        "jobs:\n  - {title: A, line: B}\n",
+        "jobs:\n  - {title: A, line: '', section: A}\n",
+        "jobs:\n  - {title: A, line: B, section: A, extra: C}\n",
+    ],
+)
+def test_a_job_of_the_wrong_shape_is_refused(jobs: str) -> None:
+    with pytest.raises(AppGuideError) as refused:
+        compile_guides([("goals.md", page("## A\n\nT.\n", extra=jobs))])
+    assert refused.value.code == "app_guides.job_invalid"
 
 
 def test_book_is_a_known_feature_and_every_section_is_listed_in_order() -> None:

@@ -56,6 +56,16 @@ export type GuideSection = {
   }[];
 };
 
+/** A common job of the Guides overview: one line, opening a guide at a section. */
+export type GuideJob = {
+  title: string;
+  line: string;
+  /** The guide's page path, opened at `/pages/<path>`. */
+  path: string;
+  /** The id of the guide's section that covers the job. */
+  anchor: string;
+};
+
 export type PageDeps = {
   pool: Pick<Pool, "query">;
   pages: PageCatalog;
@@ -310,6 +320,29 @@ export function createPageService({
     );
   }
 
+  /**
+   * The common jobs of the guides this reader's tree lists, in its order. A
+   * core guide that is hidden, replaced or not the reader's is not in the
+   * tree, so its jobs are not either.
+   */
+  function guideJobsOf(sections: readonly GuideSection[]): GuideJob[] {
+    const jobs = new Map(
+      (pages.shell.guides ?? []).flatMap((section) =>
+        section.pages.map((entry) => [entry.path, entry.jobs ?? []] as const),
+      ),
+    );
+    return sections.flatMap((section) =>
+      section.pages.flatMap((page) =>
+        (jobs.get(page.path) ?? []).map((job) => ({
+          title: job.title,
+          line: job.line,
+          path: page.path,
+          anchor: job.anchor,
+        })),
+      ),
+    );
+  }
+
   function guideSections(
     visible: ReadonlySet<CatalogPage>,
     features: { goals: boolean; book: boolean },
@@ -479,6 +512,7 @@ export function createPageService({
                     ))),
             );
           const guides = guidesOf(visible, groups);
+          const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
@@ -498,7 +532,16 @@ export function createPageService({
                 };
           return {
             // ui says what the stack serves, so it does not vary by principal.
-            answer: { groups, guides, filters, ...home, exports, csv, ui },
+            answer: {
+              groups,
+              guides,
+              guide_jobs,
+              filters,
+              ...home,
+              exports,
+              csv,
+              ui,
+            },
             // The goals entry is navigation, not a page read: leave it out.
             rows:
               groups.reduce(

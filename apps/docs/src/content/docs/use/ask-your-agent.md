@@ -4,6 +4,7 @@ description: Ask Claude or ChatGPT what you would ask a colleague, get the full 
 screens: []
 order: 3
 section: start
+jobs: [{ title: Ask about a number, line: Ask your agent what you would ask a colleague., section: Ask what you would ask a colleague }]
 ---
 
 ## Ask what you would ask a colleague

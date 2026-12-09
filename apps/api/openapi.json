@@ -47525,6 +47525,28 @@
                       },
                       "type": "array"
                     },
+                    "guide_jobs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "anchor": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["title", "line", "path", "anchor"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "guides": {
                       "items": {
                         "additionalProperties": false,
@@ -47663,6 +47685,7 @@
                     "groups",
                     "filters",
                     "guides",
+                    "guide_jobs",
                     "exports",
                     "csv",
                     "ui"

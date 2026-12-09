@@ -16,7 +16,7 @@ import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
-import type { GuideSection, PageAnswer } from "./pages.js";
+import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
@@ -133,7 +133,10 @@ export function renderBookMarkdown(book: Unperiodized<BookAnswer>) {
  * each guide a path to fetch. The Metrics Book section points at
  * get_page("book") for the business guides and areas.
  */
-export function renderGuidesMarkdown(sections: readonly GuideSection[]) {
+export function renderGuidesMarkdown(
+  sections: readonly GuideSection[],
+  jobs: readonly GuideJob[] = [],
+) {
   return (
     [
       "# Guides",
@@ -153,6 +156,17 @@ export function renderGuidesMarkdown(sections: readonly GuideSection[]) {
           )
           .join("\n"),
       ]),
+      ...(jobs.length === 0
+        ? []
+        : [
+            "## Common jobs",
+            jobs
+              .map(
+                (job) =>
+                  `- ${job.title}: ${job.line} Read it with ${fetchPath(job.path)}; in the app it opens at \`/pages/${job.path}#${job.anchor}\`.`,
+              )
+              .join("\n"),
+          ]),
     ]
       .filter(Boolean)
       .join("\n\n") + "\n"

@@ -11,7 +11,8 @@
     "feature": null,
     "order": 1,
     "section": "start",
-    "digest": "638f07330098c587"
+    "digest": "638f07330098c587",
+    "jobs": []
   },
   {
     "slug": "your-agent",
@@ -25,7 +26,14 @@
     "feature": null,
     "order": 2,
     "section": "start",
-    "digest": "24f58fb799a77fb1"
+    "digest": "24f58fb799a77fb1",
+    "jobs": [
+      {
+        "title": "Connect Claude or ChatGPT",
+        "line": "Add this setup to your agent in a few clicks.",
+        "anchor": "connect-in-a-few-clicks"
+      }
+    ]
   },
   {
     "slug": "ask-your-agent",
@@ -36,7 +44,14 @@
     "feature": null,
     "order": 3,
     "section": "start",
-    "digest": "35127b58f59bd14f"
+    "digest": "35127b58f59bd14f",
+    "jobs": [
+      {
+        "title": "Ask about a number",
+        "line": "Ask your agent what you would ask a colleague.",
+        "anchor": "ask-what-you-would-ask-a-colleague"
+      }
+    ]
   },
   {
     "slug": "dashboards",
@@ -49,7 +64,14 @@
     "feature": null,
     "order": 4,
     "section": "read",
-    "digest": "350b830286208398"
+    "digest": "350b830286208398",
+    "jobs": [
+      {
+        "title": "Change a dashboard's period",
+        "line": "Open a dashboard and pick the months you want to read.",
+        "anchor": "pick-the-period-you-want-to-read"
+      }
+    ]
   },
   {
     "slug": "metrics",
@@ -63,7 +85,14 @@
     "feature": null,
     "order": 5,
     "section": "read",
-    "digest": "2d88645fbe4f035d"
+    "digest": "2d88645fbe4f035d",
+    "jobs": [
+      {
+        "title": "Find a metric",
+        "line": "Look it up in the catalog and see what it measures.",
+        "anchor": "every-metric-has-one-entry-in-the-catalog"
+      }
+    ]
   },
   {
     "slug": "metrics-book",
@@ -77,7 +106,8 @@
     "feature": "book",
     "order": 6,
     "section": "book",
-    "digest": "42f934c356a43a66"
+    "digest": "42f934c356a43a66",
+    "jobs": []
   },
   {
     "slug": "goals",
@@ -91,7 +121,8 @@
     "feature": "goals",
     "order": 7,
     "section": "plan",
-    "digest": "362acb61383574fb"
+    "digest": "362acb61383574fb",
+    "jobs": []
   },
   {
     "slug": "budgets",
@@ -102,7 +133,8 @@
     "feature": null,
     "order": 8,
     "section": "plan",
-    "digest": "f1081999a8973f33"
+    "digest": "f1081999a8973f33",
+    "jobs": []
   },
   {
     "slug": "notes",
@@ -113,7 +145,8 @@
     "feature": null,
     "order": 9,
     "section": "read",
-    "digest": "2194f606eaa4e62d"
+    "digest": "2194f606eaa4e62d",
+    "jobs": []
   },
   {
     "slug": "saved",
@@ -127,7 +160,14 @@
     "feature": null,
     "order": 10,
     "section": "follow",
-    "digest": "56872335905d7993"
+    "digest": "56872335905d7993",
+    "jobs": [
+      {
+        "title": "Save a view",
+        "line": "Keep a dashboard's filters to open again later.",
+        "anchor": "keep-a-view-of-a-dashboard"
+      }
+    ]
   },
   {
     "slug": "questions",
@@ -141,7 +181,14 @@
     "feature": null,
     "order": 11,
     "section": "follow",
-    "digest": "a69f42dc8a48bad3"
+    "digest": "a69f42dc8a48bad3",
+    "jobs": [
+      {
+        "title": "Ask the owner",
+        "line": "Ask who owns a number and get a verified answer.",
+        "anchor": "ask-the-owner-of-a-number"
+      }
+    ]
   },
   {
     "slug": "alerts",
@@ -154,7 +201,14 @@
     "feature": null,
     "order": 12,
     "section": "follow",
-    "digest": "bf4b2450fea5d0f4"
+    "digest": "bf4b2450fea5d0f4",
+    "jobs": [
+      {
+        "title": "Set an alert",
+        "line": "Follow a metric to hear when it moves.",
+        "anchor": "follow-a-metric-to-hear-when-it-moves"
+      }
+    ]
   },
   {
     "slug": "hidden-values",
@@ -165,6 +219,13 @@
     "feature": null,
     "order": 13,
     "section": "read",
-    "digest": "c6eac51f62d8c23d"
+    "digest": "c6eac51f62d8c23d",
+    "jobs": [
+      {
+        "title": "See why a value is hidden",
+        "line": "Read what a hidden or masked number means for you.",
+        "anchor": "not-visible-to-you-means-you-may-not-read-it"
+      }
+    ]
   }
 ]

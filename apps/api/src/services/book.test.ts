@@ -324,6 +324,7 @@ function service(
           exports: [],
           csv: false,
           guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -665,6 +666,7 @@ it("gives a guide without an equation no headline", async () => {
           exports: [],
           csv: false,
           guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -855,6 +857,7 @@ it("reads no value for a metric without a values date", async () => {
           exports: [],
           csv: false,
           guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -1092,7 +1095,7 @@ it("answers get_page(guides) with the shell's tree as Markdown, audited, and lin
   const book = createBookService({
     pages: catalog,
     pageService: {
-      getShell: () => Promise.resolve({ groups: [], guides }),
+      getShell: () => Promise.resolve({ groups: [], guides, guide_jobs: [] }),
     },
     catalog: {} as never,
     queries: {} as never,
@@ -1116,7 +1119,9 @@ it("answers get_page(guides) with the shell's tree as Markdown, audited, and lin
         ui: { ...DEFAULT_UI, sections: { off: ["pages"] } },
       },
     } as never,
-    pageService: { getShell: () => Promise.resolve({ groups: [], guides }) },
+    pageService: {
+      getShell: () => Promise.resolve({ groups: [], guides, guide_jobs: [] }),
+    },
     catalog: {} as never,
     queries: {} as never,
     audit: { record: () => Promise.resolve() },
@@ -1150,6 +1155,7 @@ it("points get_page(guides) at the book alone when the Metrics Book section list
         Promise.resolve({
           groups: [],
           guides: [{ key: "book", title: "Metrics Book", pages: [] }],
+          guide_jobs: [],
         }),
     },
     catalog: {} as never,
@@ -1171,7 +1177,8 @@ it("answers get_page(guides) with a plain line when no guide is listed for the c
   const book = createBookService({
     pages: catalog,
     pageService: {
-      getShell: () => Promise.resolve({ groups: [], guides: [] }),
+      getShell: () =>
+        Promise.resolve({ groups: [], guides: [], guide_jobs: [] }),
     },
     catalog: {} as never,
     queries: {} as never,
@@ -1179,4 +1186,54 @@ it("answers get_page(guides) with a plain line when no guide is listed for the c
   });
   const answer = await book.markdown(person(["viewer"]), "guides");
   expect(answer.markdown).toContain("No guide is listed for you.");
+  // No guide, no job: the list is left out with them.
+  expect(answer.markdown).not.toContain("Common jobs");
+});
+
+it("lists the shell's common jobs in get_page(guides), each with its guide and section", async () => {
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () =>
+        Promise.resolve({
+          groups: [],
+          guides: [
+            {
+              key: "follow",
+              title: "Keep track",
+              pages: [
+                {
+                  path: "help/alerts",
+                  title: "Get alerts",
+                  subtitle: "Hear when a number moves.",
+                  screens: [],
+                  reading_minutes: null,
+                  core: true,
+                },
+              ],
+            },
+          ],
+          guide_jobs: [
+            {
+              title: "Set an alert",
+              line: "Follow a metric to hear when it moves.",
+              path: "help/alerts",
+              anchor: "follow-a-metric",
+            },
+          ],
+        }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(
+    answer.markdown.endsWith(
+      [
+        "## Common jobs",
+        '- Set an alert: Follow a metric to hear when it moves. Read it with get_page("help/alerts"); in the app it opens at `/pages/help/alerts#follow-a-metric`.',
+      ].join("\n\n") + "\n",
+    ),
+  ).toBe(true);
 });

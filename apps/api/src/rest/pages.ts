@@ -90,6 +90,22 @@ const shellAnswer = z.object({
     }),
   ),
   /**
+   * The Guides overview's common jobs, in the tree's order: each a short job
+   * with one line, opening the guide that covers it at that section. Only
+   * guides in the reader's tree give jobs, so a hidden or replaced core
+   * guide gives none.
+   */
+  guide_jobs: z.array(
+    z.object({
+      title: z.string(),
+      line: z.string(),
+      /** The guide's page path, opened at `/pages/<path>`. */
+      path: z.string(),
+      /** The id of the guide's section that covers the job. */
+      anchor: z.string(),
+    }),
+  ),
+  /**
    * The key numbers the project leads its home with, in its order, each one
    * the reader may see. Left out when the project names none: the home then
    * shows the tier:north_star metrics.

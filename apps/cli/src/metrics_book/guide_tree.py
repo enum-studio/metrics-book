@@ -35,6 +35,8 @@ class CoreGuide:
     section: str
     digest: str
     document: Mapping[str, Any]
+    # The jobs it covers, each {title, line, anchor}, for the Guides overview.
+    jobs: tuple[Mapping[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ def core_guides() -> tuple[CoreGuide, ...]:
             order=entry["order"],
             section=entry["section"],
             digest=entry["digest"],
+            jobs=tuple(entry.get("jobs", [])),
             document=yaml.safe_load(
                 (FOLDER / f"{entry['slug']}.yml").read_text(encoding="utf-8")
             ),
@@ -144,13 +147,24 @@ def resolve(guides: Mapping[str, Any] | None) -> list[TreePage]:
 
 def tree(pages: Sequence[TreePage]) -> list[dict[str, Any]]:
     """What the catalog's shell carries: the sections with their pages, none
-    empty. The api adds titles, the feature rule and the reader's decisions."""
+    empty, and a core guide's jobs. A hidden or replaced core guide is not in
+    the tree, so its jobs are gone with it. The api adds titles, the feature
+    rule and the reader's decisions."""
     return [
         {
             "key": key,
             "title": title,
             "pages": [
-                {"path": page.path, "core": page.core, "feature": page.feature}
+                {
+                    "path": page.path,
+                    "core": page.core,
+                    "feature": page.feature,
+                    **(
+                        {"jobs": [dict(job) for job in page.core_guide.jobs]}
+                        if page.core_guide is not None and page.core_guide.jobs
+                        else {}
+                    ),
+                }
                 for page in pages
                 if page.section == key
             ],

@@ -112,6 +112,7 @@ const TREE: Tree = {
 
 const SHELL: Shell = {
   guides: [],
+  guide_jobs: [],
   groups: [
     {
       name: "Finance",

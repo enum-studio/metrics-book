@@ -4,6 +4,7 @@ description: Save metrics, pages and datasets, pin them to your home, and keep v
 screens: ["/saved", "/saved/*"]
 order: 10
 section: follow
+jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again later., section: Keep a view of a dashboard }]
 ---
 
 ## Save a metric, a page or a dataset

@@ -295,3 +295,52 @@ it("counts the listed guides in the audited rows", async () => {
   expect(events).toHaveLength(1);
   expect(events[0]?.rows).toBe(guides + groupPages);
 });
+
+it("lists the jobs of the guides in the reader's tree only, none of a hidden or replaced one", async () => {
+  const job = (title: string, anchor: string) => ({
+    title,
+    line: `${title}, in a line.`,
+    anchor,
+  });
+  const withJobs = (path: string, jobs: ReturnType<typeof job>[]) => ({
+    ...entry(path, true),
+    jobs,
+  });
+  // As mb build writes it: "dashboards" hidden is not in the tree, and the
+  // replaced "goals" stands as the project's page, which carries no job.
+  const { answer } = await shell(["viewer"], {
+    book: false,
+    guides: [
+      {
+        key: "start",
+        title: "Get started",
+        pages: [withJobs("help/find-your-way", [job("Find a page", "move")])],
+      },
+      {
+        key: "plan",
+        title: "Plan ahead",
+        pages: [entry("guides/our-goals", false, "goals")],
+      },
+      {
+        key: "follow",
+        title: "Keep track",
+        // A core guide the reader may not open gives no job either.
+        pages: [
+          withJobs("guides/finance-only", [job("Close the month", "close")]),
+        ],
+      },
+    ],
+  });
+  expect(answer.guide_jobs).toEqual([
+    {
+      title: "Find a page",
+      line: "Find a page, in a line.",
+      path: "help/find-your-way",
+      anchor: "move",
+    },
+  ]);
+  // The tree without them has none at all.
+  expect((await shell(["viewer"], { guides: [] })).answer.guide_jobs).toEqual(
+    [],
+  );
+});

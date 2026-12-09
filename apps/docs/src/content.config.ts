@@ -16,6 +16,17 @@ export const collections = {
         order: z.number().int().positive().optional(),
         section: z.enum(["start", "book", "read", "plan", "follow"]).optional(),
         feature: z.enum(["goals", "book"]).optional(),
+        // The jobs the app's Guides overview lists under "Common jobs", each
+        // naming the exact H2 of this page that covers it.
+        jobs: z
+          .array(
+            z.strictObject({
+              title: z.string().min(1),
+              line: z.string().min(1),
+              section: z.string().min(1),
+            }),
+          )
+          .optional(),
       }),
     }),
   }),
