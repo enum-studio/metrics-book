@@ -12,12 +12,6 @@ allowBuilds:
   # Its postinstall would write a hook into the shared .git/hooks; lefthook is installed on purpose with `pnpm exec lefthook install`.
   lefthook: false
 
-# Branch only: SDK 0.25.0 is younger than the one-day release age, so pnpm
-# refuses the lock until 2026-12-09T05:19Z. Remove this before merging
-# (docs/decisions/dependencies.md: no override of the default on main).
-minimumReleaseAgeExclude:
-  - "@holistics/anfra-sdk@0.25.0"
-
 overrides:
   # GHSA-g3hv-75wg-m249 is fixed only in minimatch 11 and GHSA-3924-r96c-gp9w
   # in 11.0.10, and eslint and @redocly/openapi-core pin older majors. All of
