@@ -1,6 +1,10 @@
 # unique() over a dimension several facts share, 9 December 2026
 
-Status: proposed on `claude/unique-fact-choice-spec`. Nothing is built.
+Status: approved and built. `mb check` warns with
+`semantic.unique_source_other_fact`, and
+`apps/cli/tests/semantic_rules/test_unique_source_against_anfra.py` proves the
+prediction on the pinned image. The prediction leaves out `many_to_many`
+joins: a fact that reaches a dimension only through one is not ranked.
 
 ## Problem
 

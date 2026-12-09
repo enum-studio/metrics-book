@@ -148,6 +148,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.section_missing` | current |
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
+| `semantic.unique_source_other_fact` | current |
 | `actions.entity_mismatch` | current |
 | `actions.field_duplicate` | current |
 | `actions.field_limits` | current |
@@ -922,6 +923,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `semantic.unique_source_other_fact` added, a warning. Broken
+  down by a dimension several facts share, `unique()` lists the rows of the
+  fact anfra reaches first, not the fact the metric reads; the warning names
+  both and the pin or `group` form that fixes it.
 - 2026-12-09: `semantic.format_invalid` added. `mb check` refuses a metric
   `format` no renderer reads: an unclosed quote, more than 4 sections, an
   unknown bracket or status, a condition on the fourth, text section, or a
@@ -1035,6 +1040,7 @@ Metric reading metadata refuses these forms:
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
 | semantic.raw_sql_reads_beyond_arguments | Read it in a dbt model and expose the result as a column the field reads with {{ #SOURCE.<column> }}. |
 | semantic.read_it_by_unknown | Name a dimension in the metric's dataset. The finding suggests the nearest name. |
+| semantic.unique_source_other_fact | A warning, not a refusal: switch off the joins of the facts listed before the metric's own with `with_relationships(relationship(..., false))`, or start the metric with its fact and `group(...)`. |
 | areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
 | areas.metric_domain | Give each listed metric this area's domain tag. |
