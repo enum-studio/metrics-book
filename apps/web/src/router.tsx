@@ -85,11 +85,10 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
-  // A screen of a section the project turned off is not found, as the api answers a direct load.
-  beforeLoad: async ({ context, location }) => {
-    const shell = await context.queryClient
-      .query(shellQuery)
-      .catch(() => undefined);
+  // A screen of a section the project turned off is not found. The api already refuses a direct
+  // load, so in the app the shell answer the sidebar keeps is enough; navigation never waits for it.
+  beforeLoad: ({ context, location }) => {
+    const shell = context.queryClient.getQueryData(shellQuery.queryKey);
     if (shell !== undefined && !pathOn(uiOf(shell), location.pathname))
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router's own signal
       throw notFound();
