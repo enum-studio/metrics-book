@@ -120,7 +120,7 @@
 }
 
 /* A fact that needs action: amber, after its warning icon. The load token
-   stays amber in a monochrome project palette, where the warning role is grey. */
+   keeps it amber in a project palette whose warning role is grey. */
 .settings-destination-warn {
   display: flex;
   align-items: center;
