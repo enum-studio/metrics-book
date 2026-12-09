@@ -129,7 +129,8 @@ abandoned builds become orphans, and `lake_prepare` deletes them
       the last one with `O_PATH`, and checks its owner. It opens
       `lake.ducklake` beneath that pinned folder with `O_NOFOLLOW|O_NONBLOCK`.
       It must be a regular file, owned by uid 1000, with `st_nlink` 1 and no
-      larger than 1 GiB, a constant of the warehouse module. A `.wal`, a link or a FIFO at either name is refused. The bytes
+      larger than `LAKE_CATALOG_MAX_BYTES` (default 1 GiB, an operator
+      setting, D14). A `.wal`, a link or a FIFO at either name is refused. The bytes
       are copied into a supervisor inode in staging.
    2. **Parse at uid 1000.** A native child of uid 1000 gets the bytes over a
       pipe into a private file in a uid 1000 folder on the build volume, under
@@ -395,6 +396,12 @@ it, dlt's working folders and the lake's marts. The marts volume holds the
 sealed copies. For a large project, the lake's marts are most of the build
 volume. So:
 
+- `LAKE_CATALOG_MAX_BYTES`, default 1 GiB, bounds the catalog publish reads
+  (D4 3.1). It is set in compose with that default, is on the runner's
+  environment allowlist (`lane_environment.py`), and a value under 1 MiB or
+  over 16 GiB stops the runner with `lake.setting_out_of_range`. Past it,
+  publish refuses with `publish.lake_refused` naming the size and the
+  setting.
 - `LAKE_URI` names the lake's folder: the catalog and its data path. It
   defaults to `file:///data/build/lake`, on the build volume. An operator can
   give the lake a disk of its own, so a load's scratch never competes with
@@ -463,9 +470,13 @@ its read cost, and the rules keep it low:
   files.
 - **`mb marts layout`** reports each mart's file count and median file size
   beside its row groups. A perf rule (`apps/cli/src/metrics_book/checks/`)
-  flags a mart over 200 files, or with a median file under 64 MiB once it has
-  more than 16 files. `lake_maintain`'s merge targets small files only.
-- If a mart cannot stay under 200 files, because its look-back and its size
+  flags a mart over `marts.max_files` files, or with a median file under
+  `marts.min_median_file_bytes` once it has more than
+  `marts.small_file_count` files. These are the project's, in
+  `conventions.yml`, with defaults 200, 64 MiB and 16 and bounds the check
+  refuses outside (`conventions.value_out_of_range`, with the bounds in the
+  suggestion). `lake_maintain`'s merge targets small files only.
+- If a mart cannot stay under its file limit, because its look-back and its size
   both need day partitions over years, serving it through a frozen catalog
   (`docs/decisions/ducklake.md`) is the fallback. It is not built now.
 
@@ -515,8 +526,12 @@ warehouses. Today's `partition_by` in the external config goes with the
 external materialization (D13); the format 4 migration rewrites it to
 `partitioned_by`.
 
-**The operator, on the host** (`docs/deploy/vm.md`): `LAKE_URI` and
-`BUILD_DISK_FLOOR_BYTES` (D14), and `MB_JOBS_MEMORY`, from which the dbt
+**The project, for its checks**, in `conventions.yml`: the perf rule's
+`marts.max_files`, `marts.min_median_file_bytes` and `marts.small_file_count`
+(D16).
+
+**The operator, on the host** (`docs/deploy/vm.md`): `LAKE_URI`,
+`BUILD_DISK_FLOOR_BYTES` and `LAKE_CATALOG_MAX_BYTES` (D14), and `MB_JOBS_MEMORY`, from which the dbt
 profile's `memory_limit` and `threads` follow as today. Disk encryption is
 the operator's too, at the volume. DuckLake's own `encrypted` option stays
 off: the views would have to carry each file's key, and anfra would read keys.
@@ -661,7 +676,8 @@ names, run on 9 December 2026; the implementer reruns it before review.
 - With the lake's folder deleted, `lake_prepare` rebuilds it from the served
   generation, and the next build increments as if nothing was lost.
 - `mb marts layout` reports files per mart, and the perf rule flags a mart
-  over 200 files.
+  over `marts.max_files` (200 unset), and a project that sets it to 400
+  passes a mart of 300 files.
 - A model that calls `set_option` in a post-hook fails `mb check` with
   `dbt_rules.lake_option`. A table option set by hand in the lake stops the
   next `lake_maintain` with `lake.option_refused`, and nothing publishes.
@@ -697,7 +713,7 @@ files are the warehouse module. No other task touches them.
 
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
-| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `warehouses/publish_copy.py`, `store_permissions.py`, the native child and `native_transport` paging, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
+| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `warehouses/publish_copy.py`, `store_permissions.py`, the native child and `native_transport` paging, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` and `lane_environment.py` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`, `LAKE_CATALOG_MAX_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
 | B. Project format 4 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_4.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, the D17 rules and the `partition_by` rewrite in the format 4 migration, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
 | C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
@@ -717,5 +733,6 @@ and the VM proof. It ships in the next minor release with its upgrade note.
    review scope. The recheck on commit 0c7d6ca closed every finding but two
    gaps, the pinned path above the lake folder and the root's ACL with the
    link count over leased and grace generations, and three Lows: where the
-   parser's file lives, the catalog cap as a constant, and list columns.
+   parser's file lives, the catalog cap without an owner, and list columns.
+   Martin chose the cap as an operator setting, not a constant.
    This version takes all five in. Design review is done.
