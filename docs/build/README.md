@@ -510,7 +510,7 @@ def load_project(start: Path | None = None) -> Project:
 `stack.yml`, format 3:
 
 ```yaml
-format: 3
+format: 4
 name: acme
 core: 0.1.0
 warehouse:

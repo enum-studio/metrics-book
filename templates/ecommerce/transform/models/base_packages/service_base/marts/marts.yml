@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -43,10 +41,11 @@ models:
       - **Caveats**: Count cases per order before joining to orders, so no order is counted twice. The rate of complaints needs the number of orders from the orders mart
     config:
       <<: *layer
+      sorted_by: complaint_created_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['complaint_created_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta

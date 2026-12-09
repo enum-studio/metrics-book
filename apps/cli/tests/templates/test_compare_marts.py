@@ -5,8 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import pytest
+
+from metrics_book import lake
 
 SCRIPT = Path("templates/ecommerce/transform/scripts/compare_marts.py").resolve()
 SAME = "select * from (values (1), (1), (null)) as rows(amount)"
@@ -21,19 +22,21 @@ type Compare = Callable[..., Result]
 def compare(tmp_path: Path, request: pytest.FixtureRequest) -> Compare:
     def run(a: Query, b: Query, *flags: str, exist: bool = False) -> Result:
         roots = [tmp_path / "first", tmp_path / "second"]
-        for number, (root, query) in enumerate(zip(roots, (a, b), strict=True)):
+        for root, query in zip(roots, (a, b), strict=True):
             if exist:
                 root.mkdir(exist_ok=True)
             if query is not None:
-                path = root / f"marts/run_{number}/fct_orders.parquet"
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with duckdb.connect() as db:
-                    relation = (
-                        db.sql(TYPED, params=list(query))
-                        if isinstance(query, tuple)
-                        else db.sql(query)
-                    )
-                    relation.write_parquet(str(path))
+                # A kept build: its marts are tables of the lake beside it.
+                folder = root / lake.FOLDER
+                lake.prepare(folder)
+                with lake.connect(folder) as db:
+                    target = f"{lake.ALIAS}.{lake.SCHEMA}.fct_orders"
+                    if isinstance(query, tuple):
+                        db.execute(
+                            f"create or replace table {target} as {TYPED}", list(query)
+                        )
+                    else:
+                        db.execute(f"create or replace table {target} as {query}")
         command = [sys.executable, str(SCRIPT), *map(str, roots), *flags]
         result = subprocess.run(
             command + (["--json"] if request.param else []),

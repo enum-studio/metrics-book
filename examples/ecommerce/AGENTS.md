@@ -313,6 +313,14 @@ For models:
   `transform/macros/generate_schema_name.sql`. Its materialization is set in
   the layer's yml, as `.metrics_book/standards/sql.md` (Layers) shows: an
   `anchors:` block at the top and `config: *layer` on each model.
+- On `duckdb` a mart is a table of a DuckLake beside the build file:
+  `generate_database_name` puts each `marts/` model in the database `lake`.
+  A mart is `table`, or `incremental` like any model. A large fact sets
+  `sorted_by` its date, and `partitioned_by` its day or month only when it is
+  large. `mb marts layout` reports each mart's files and median file size;
+  `mb check` refuses a mart past `marts.max_files` or with many small files,
+  limits set in `conventions.yml`. Rules:
+  `.metrics_book/standards/performance.md`.
 - Each folder that holds a model, at any depth, describes itself in a
   `README.md` in the folder: a `# <folder>` heading, then one paragraph,
   under 300 characters, on what the folder holds and what reads it. dbt has

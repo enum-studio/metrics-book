@@ -56,8 +56,8 @@ def check_semantic(
 ) -> tuple[list[str], str]:
     """The problems with root's tree and golden queries, a line each, and a summary,
     on the marts built() makes: it returns the duckdb file that serves them and the
-    folders anfra needs for it, the catalog's and the Parquet's, each mounted
-    read-only. A tree wrong without data stops before the build."""
+    folders anfra needs for it, the catalog's and its published generation's, each
+    mounted read-only. A tree wrong without data stops before the build."""
     blocks = read_repo(root)
     metrics = {f.name: f for b in blocks for f in b.fields if f.kind == "metric"}
     tree, problems = read_tree(root) if (root / TREE_FILE).is_file() else (None, [])

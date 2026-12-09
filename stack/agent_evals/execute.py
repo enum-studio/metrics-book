@@ -7,7 +7,14 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import lake
 from metrics_book.dbt_rules.harness import HarnessError, dev_harness
+
+# The verdict's marts: a plain DuckDB file beside the database, attached under
+# the lake's alias so captured SQL reads `lake.marts.<mart>` as it compiled.
+# Not a DuckLake: a SELECT on an attached lake could call ducklake_* functions
+# that rewrite another mart, and the grader reads these marts.
+MARTS_FILE = lake.PLAIN_FILE
 
 
 def execute_capture(
@@ -17,7 +24,12 @@ def execute_capture(
     models_only: bool = False,
     portal: Path = Path("/seed/imports/sample_wholesale_portal.csv"),
 ) -> None:
-    from metrics_book_runner.warehouses.ddl import allow_only_directory, create_schema
+    from metrics_book_runner.warehouses.ddl import (
+        allow_only_directory,
+        create_schema,
+        identifier,
+        string_literal,
+    )
 
     nodes = {
         uid: n
@@ -29,11 +41,34 @@ def execute_capture(
     graph = {
         uid: set(n["depends_on"]["nodes"]) & nodes.keys() for uid, n in nodes.items()
     }
-    with duckdb.connect(str(database)) as connection:
+    folder = lake.folder_of(database)
+    marts = database.parent / MARTS_FILE
+    if models_only:
+        # Unit tests: the harness's own dbt reads its inputs' columns from the
+        # lake it attaches, so the marts go there. Nothing graded reads it.
+        lake.prepare(folder)
+        config = lake.config()
+    else:
+        marts.unlink(missing_ok=True)
+        config = dict(lake.CLOSED)
+    with duckdb.connect(str(database), config=config) as connection:
+        if models_only:
+            lake.attach(connection, folder)
+        else:
+            connection.execute(
+                f"attach {string_literal(marts)} as {identifier(lake.ALIAS)}"
+            )
+            connection.execute(
+                f"create schema {identifier(lake.ALIAS)}.{identifier(lake.SCHEMA)}"
+            )
+        row = connection.execute("select current_database()").fetchone()
+        assert row is not None
+        home = identifier(row[0])
         schemas = {
             r[0]
             for r in connection.execute(
-                "select schema_name from information_schema.schemata"
+                "select schema_name from information_schema.schemata "
+                "where catalog_name = current_database()"
             ).fetchall()
         }
         if portal.is_file():
@@ -66,10 +101,19 @@ def execute_capture(
                 if count[0] != 0:
                     raise ValueError(f"eval_data_test_failed: {uid}")
             else:
-                if node["schema"] not in schemas:
+                # The marts schema is made above, in trusted code.
+                in_lake = node.get("database") == lake.ALIAS
+                if not in_lake and node["schema"] not in schemas:
                     create_schema(connection, node["schema"])
                     schemas.add(node["schema"])
-                relation.create(node["relation_name"])
+                # create() places a table in the default catalog's schema, so a
+                # mart is created with the lake's alias as the default.
+                if in_lake:
+                    connection.execute(f"use {identifier(lake.ALIAS)}")
+                try:
+                    relation.create(node["relation_name"])
+                finally:
+                    connection.execute(f"use {home}")
 
 
 if __name__ == "__main__":

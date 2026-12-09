@@ -10,7 +10,7 @@ from metrics_book.cli import app
 
 JAN = ("2026-01-01", "123.45")
 SECRET_NUMBER = "123.45"
-STACK_YML = """format: 3
+STACK_YML = """format: 4
 name: verify_review_test
 core: 0.1.0
 warehouse:

@@ -415,7 +415,7 @@ def prepared_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     git(root, "config", "user.name", "Test")
     files = yaml.safe_load("""
 stack.yml:
-  {format: 3, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
+  {format: 4, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
    secrets: {provider: env}, schedules: [], checks: {'off': []},
    search: {provider: openai, model: text-embedding-3-large}}
 access/service_accounts.yml:
@@ -458,7 +458,7 @@ syncs.yml:
         alias="dim_contacts",
         schema="marts",
         fqn=["test", "marts", "dim_contacts"],
-        config=dict(materialized="external", contract=dict(enforced=True)),
+        config=dict(materialized="table", contract=dict(enforced=True)),
         meta={"pii": False},
         columns={"contact_id": dict(data_type="text", meta={"pii": True})},
     )
@@ -490,6 +490,9 @@ syncs.yml:
                 "generate_schema_name",
                 "default__marts_schema_name",
                 "duckdb__marts_schema_name",
+                "generate_database_name",
+                "default__marts_database_name",
+                "duckdb__marts_database_name",
             )
         },
         nodes={"model.test.dim_contacts": node, **tests},
@@ -716,8 +719,9 @@ def test_sync_refuses_a_warehouse_that_declares_no_sync(warehouse_type: str) -> 
 def test_sync_keeps_the_materialization_a_supporting_warehouse_declares(
     warehouse_type: str,
 ) -> None:
-    expected = {"duckdb": "external", "postgres": None}[warehouse_type]
-    assert publish_materialization(warehouse_type) == expected
+    # Both serve a mart built as a table: duckdb's in its lake, postgres's in a
+    # run's own schema.
+    assert publish_materialization(warehouse_type) is None
 
 
 @pytest.mark.parametrize("warehouse_type", UNSUPPORTED)
@@ -738,10 +742,15 @@ def test_eligibility_refuses_a_warehouse_that_declares_no_sync(
     assert missing_manifest.value.refusals[0].code == refusal.code
 
 
-def test_sync_refuses_a_mart_the_warehouse_cannot_publish(project: Path) -> None:
+@pytest.mark.parametrize("materialized", ["external", "incremental", "view"])
+def test_sync_refuses_a_mart_the_warehouse_cannot_publish(
+    project: Path, materialized: str
+) -> None:
     path = project / "transform/target/manifest.json"
     manifest = json.loads(path.read_text())
-    manifest["nodes"]["model.test.dim_contacts"]["config"]["materialized"] = "table"
+    manifest["nodes"]["model.test.dim_contacts"]["config"]["materialized"] = (
+        materialized
+    )
     path.write_text(json.dumps(manifest))
     refusals = findings(project)
     assert len(refusals) == 1
@@ -749,8 +758,11 @@ def test_sync_refuses_a_mart_the_warehouse_cannot_publish(project: Path) -> None
     assert refusal["code"] == "project.unusable"
     assert refusal["field"] == "model"
     assert refusal["value"] == "model.test.dim_contacts"
-    assert "external" in refusal["suggestion"]
-    manifest["nodes"]["model.test.dim_contacts"]["config"]["materialized"] = "external"
+    assert "table" in refusal["suggestion"]
+    why = "whole into every generation" if materialized == "incremental" else "only"
+    assert f"not {materialized!r}" in str(refusal), refusal
+    assert why in str(refusal), refusal
+    manifest["nodes"]["model.test.dim_contacts"]["config"]["materialized"] = "table"
     path.write_text(json.dumps(manifest))
     assert findings(project) == []
 
@@ -794,7 +806,7 @@ def parsed_project(
 models:
   - name: dim_contacts
     config:
-      materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+      materialized: table
       contract: {enforced: true}
       meta: {pii: false}
     columns: [{name: contact_id, data_type: text, meta: {pii: true},
@@ -894,10 +906,9 @@ def test_parsed_mart_eligibility_and_catalog(parsed_project: Path) -> None:
         node["schema"]
         == {"duckdb": "marts", "postgres": "marts__000000000000"}[adapter]
     )
-    assert (
-        node["config"]["materialized"]
-        == {"duckdb": "external", "postgres": "table"}[adapter]
-    )
+    assert node["config"]["materialized"] == "table"
+    # On duckdb the shipped macro builds the mart in the lake.
+    assert node["database"] == {"duckdb": "lake", "postgres": "db"}[adapter]
     assert node["fqn"] == ["test", "marts", "dim_contacts"]
     assert findings(parsed_project) == []
     catalog = sync_catalog(parsed_project, "a" * 40)
@@ -1037,6 +1048,7 @@ def test_first_enable_cannot_create_its_own_gate(
         ("raw", "model"),
         ("staging", "model"),
         ("schema_dispatch", "model"),
+        ("database_dispatch", "model"),
         ("contract", "model"),
         ("field", "columns"),
         ("key_test", "primary_key"),
@@ -1061,6 +1073,12 @@ def test_unsafe_definition_refuses(project: Path, change: str, field: str) -> No
     elif change == "schema_dispatch":
         manifest["macros"]["macro.dependency.other__marts_schema_name"] = dict(
             name="other__marts_schema_name",
+            package_name="dependency",
+            original_file_path="macros/override.sql",
+        )
+    elif change == "database_dispatch":
+        manifest["macros"]["macro.dependency.other__marts_database_name"] = dict(
+            name="other__marts_database_name",
             package_name="dependency",
             original_file_path="macros/override.sql",
         )
@@ -1319,7 +1337,7 @@ def test_stack_format_refusal_keeps_stack_file_attribution(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (project / "stack.yml").write_text(
-        (project / "stack.yml").read_text().replace("format: 3", 'format: "x"')
+        (project / "stack.yml").read_text().replace("format: 4", 'format: "x"')
     )
     assert main([str(project / "syncs.yml")]) == 1
     reported = json.loads(capsys.readouterr().out.splitlines()[0])
@@ -1817,7 +1835,7 @@ def lineage_project(
 
 
 STAGED = (
-    "{{ config(materialized='external') }}\n"
+    "{{ config(materialized='table') }}\n"
     "select id as contact_id, email, name, lower(email) as email_lower\n"
     "from {{ source('hr', 'people') }}"
 )

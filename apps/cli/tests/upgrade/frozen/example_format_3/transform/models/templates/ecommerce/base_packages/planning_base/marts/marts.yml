@@ -1,0 +1,862 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
+    options: { compression: zstd }
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+
+models:
+  - name: fct_planning_base__targets
+    description: |
+      ### Description
+      One row per source, planned metric, period, series and optional member: the value the shop plans to reach. It is where plans are kept as data, so reports can show actuals against plan.
+
+      ### Business purpose and context
+      - **Primary domain**: Planning
+      - **Key stakeholders**: Finance for the monthly budget; the commercial team for how far each month is from plan
+      - **Business need addressed**: Whether net sales, orders, contribution profit, marketing spend and new customers are on plan
+
+      ### Data overview
+      - **Data grain**: One row per source, metric, series, period and optional member
+      - **Coverage and scope**: The metrics the shop plans, for the months the plan covers, whole calendar years in the sample; the only series is 'budget'
+
+      ### Key business rules
+      - **Rules and calculations**: The metric is named as in the semantic layer, so a plan lines up with the metric it plans. The value is an amount in EUR excl VAT for the money metrics and a count for the others
+      - **Edge cases**: Amounts and counts share one column, so a sum is only meaningful for one metric at a time. A month the shop did not plan has no row
+
+      ### Usage
+      - **Primary use cases**: Actual against budget by month for one metric
+      - **Join to**: fct_planning_base__daily_targets for the plan of each day
+      - **Caveats**: Always filter to one metric_name before adding target_value up. A shop replaces the sample budget with its own sheet
+    config:
+      <<: *layer
+      tags: ["template:ecommerce"]
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['period_start_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [sales]
+    columns:
+      - name: target_sk
+        data_type: *type_string
+        description: Source key for one planned metric, period, series and optional member.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: metric_name
+        data_type: *type_string
+        description: The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: series
+        data_type: *type_string
+        description: >
+          Which plan the value belongs to. Values: 'budget'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [budget]
+      - name: month_start_date
+        data_type: *type_date
+        description: The first day of a legacy period target; null for a period target.
+      - name: target_value
+        data_type: *type_decimal_18_4
+        description: The planned value for the period. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: period_start_date
+        data_type: *type_date
+        description: First day of the target period, inclusive.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: period_end_date
+        data_type: *type_date
+        description: Last day of the target period, inclusive.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: dimension_name
+        data_type: *type_string
+        description: The metric_values breakdown key; null means a total.
+      - name: dimension_value
+        data_type: *type_string
+        description: The budgeted member; null means a total.
+      - name: record_id
+        data_type: *type_string
+        description: Published record ID; null means a source without record precedence.
+  - name: fct_planning_base__daily_targets
+    description: |
+      ### Description
+      One row per planned metric, series, calendar day and optional member, with that day's share of the period target. Use it to compare actual results with their target for a week, a partial month or the year to date.
+
+      ### Business purpose and context
+      - **Primary domain**: Planning
+      - **Key stakeholders**: Finance tracks performance against plan and report authors compare actuals and targets on the same dates
+      - **Business need addressed**: Show the share of the plan due in the period being reported
+
+      ### Data overview
+      - **Data grain**: One row per metric, series, day and optional member
+      - **Coverage and scope**: Every calendar day of a month with a target for that metric and series. Missing period targets leave a gap
+
+      ### Key business rules
+      - **Rules and calculations**: Divide the period target by the days in the month, cut each share to four decimals and give the remaining fraction to the last day, so the full period sums to the original target
+      - **Edge cases**: The same spread applies to money and counts. A target can include a fraction of an order or customer on an individual day
+
+      ### Usage
+      - **Primary use cases**: Compare actuals to the share of budget or forecast due in the selected period
+      - **Join to**: the date model in the high-level package on target_date
+      - **Caveats**: Filter to one metric and one series before adding target values. Use a source with daily targets when expected demand varies by weekday, season or campaign
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['target_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [sales]
+    columns:
+      - name: daily_target_sk
+        data_type: *type_string
+        description: Unique key for one planned metric, series, day and optional member.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: metric_name
+        data_type: *type_string
+        description: The metric planned, by the name it has in the semantic layer, such as 'total_net_sales_excl_vat'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: series
+        data_type: *type_string
+        description: >
+          Which plan the value belongs to. Values: 'budget'.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [budget]
+      - name: target_date
+        data_type: *type_date
+        description: The planned day, a UTC day.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: target_value
+        data_type: *type_decimal_18_4
+        description: The planned value for the day, its period's value over the days of the period, cut to 4 decimals; the period's last day takes the rest. EUR excl VAT for an amount, a count for number_of_orders and number_of_new_customers.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+
+      - name: dimension_name
+        data_type: *type_string
+        description: The metric_values breakdown key; null means a total.
+      - name: dimension_value
+        data_type: *type_string
+        description: The budgeted member; null means a total.
+      - name: record_id
+        data_type: *type_string
+        description: Published record ID; null means a source without record precedence.
+      - name: target_sk
+        data_type: *type_string
+        description: Source target key, preserved to reconcile a record to its days.
+      - name: shipping_country_code
+        data_type: *type_string
+        description: Country split member; null for a total or another split dimension.
+      - name: channel
+        data_type: *type_string
+        description: Channel split member; null for a total or another split dimension.
+
+unit_tests:
+  - name: a_month_is_spread_over_its_days_and_adds_up_exactly
+    description: >
+      100 over the 31 days of March 2027 does not come out even: each day gets
+      3.2258 and the last day the rest, 3.2260, so the month adds up to 100.
+    model: fct_planning_base__daily_targets
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_planning_base__targets')
+        format: csv
+        rows: |
+          target_sk,metric_name,series,period_start_date,period_end_date,target_value
+          sample,number_of_orders,budget,2027-03-01,2027-03-31,100
+    expect:
+      format: csv
+      rows: |
+        metric_name,target_date,target_value
+        number_of_orders,2027-03-01,3.2258
+        number_of_orders,2027-03-02,3.2258
+        number_of_orders,2027-03-03,3.2258
+        number_of_orders,2027-03-04,3.2258
+        number_of_orders,2027-03-05,3.2258
+        number_of_orders,2027-03-06,3.2258
+        number_of_orders,2027-03-07,3.2258
+        number_of_orders,2027-03-08,3.2258
+        number_of_orders,2027-03-09,3.2258
+        number_of_orders,2027-03-10,3.2258
+        number_of_orders,2027-03-11,3.2258
+        number_of_orders,2027-03-12,3.2258
+        number_of_orders,2027-03-13,3.2258
+        number_of_orders,2027-03-14,3.2258
+        number_of_orders,2027-03-15,3.2258
+        number_of_orders,2027-03-16,3.2258
+        number_of_orders,2027-03-17,3.2258
+        number_of_orders,2027-03-18,3.2258
+        number_of_orders,2027-03-19,3.2258
+        number_of_orders,2027-03-20,3.2258
+        number_of_orders,2027-03-21,3.2258
+        number_of_orders,2027-03-22,3.2258
+        number_of_orders,2027-03-23,3.2258
+        number_of_orders,2027-03-24,3.2258
+        number_of_orders,2027-03-25,3.2258
+        number_of_orders,2027-03-26,3.2258
+        number_of_orders,2027-03-27,3.2258
+        number_of_orders,2027-03-28,3.2258
+        number_of_orders,2027-03-29,3.2258
+        number_of_orders,2027-03-30,3.2258
+        number_of_orders,2027-03-31,3.2260
+  - name: legacy_months_and_explicit_periods_share_the_contract
+    model: fct_planning_base__targets
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('stg_planning_base__budget')
+        rows:
+          - target_sk: legacy
+            month_start_date: "2028-02-01"
+            target_value: 29
+          - target_sk: period
+            period_start_date: "2028-01-01"
+            period_end_date: "2028-12-31"
+            target_value: 366
+    expect:
+      rows:
+        - target_sk: legacy
+          period_start_date: "2028-02-01"
+          period_end_date: "2028-02-29"
+        - target_sk: period
+          period_start_date: "2028-01-01"
+          period_end_date: "2028-12-31"
+  - name: split_records_replace_total_days
+    model: fct_planning_base__daily_targets
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_planning_base__targets')
+        rows:
+          - target_sk: sample
+            metric_name: number_of_orders
+            series: budget
+            period_start_date: "2028-02-27"
+            period_end_date: "2028-03-01"
+            target_value: "100.0000"
+          - target_sk: DK
+            record_id: DK
+            metric_name: number_of_orders
+            series: budget
+            period_start_date: "2028-02-28"
+            period_end_date: "2028-02-29"
+            dimension_name: country
+            dimension_value: DK
+            target_value: "1.0001"
+          - target_sk: SE
+            record_id: SE
+            metric_name: number_of_orders
+            series: budget
+            period_start_date: "2028-02-28"
+            period_end_date: "2028-02-29"
+            dimension_name: country
+            dimension_value: SE
+            target_value: "-1.0001"
+          - target_sk: large
+            record_id: large
+            metric_name: total_net_sales_excl_vat
+            series: budget
+            period_start_date: "2028-02-28"
+            period_end_date: "2028-02-29"
+            target_value: "99999999999999.9999"
+    expect:
+      rows:
+        - metric_name: number_of_orders
+          target_date: "2028-02-27"
+          target_value: "25.0000"
+          record_id: null
+          shipping_country_code: null
+          channel: null
+        - metric_name: number_of_orders
+          target_date: "2028-03-01"
+          target_value: "25.0000"
+          record_id: null
+          shipping_country_code: null
+          channel: null
+        - metric_name: number_of_orders
+          target_date: "2028-02-28"
+          target_value: "0.5000"
+          record_id: DK
+          shipping_country_code: DK
+          channel: null
+        - metric_name: number_of_orders
+          target_date: "2028-02-29"
+          target_value: "0.5001"
+          record_id: DK
+          shipping_country_code: DK
+          channel: null
+        - metric_name: number_of_orders
+          target_date: "2028-02-28"
+          target_value: "-0.5000"
+          record_id: SE
+          shipping_country_code: SE
+          channel: null
+        - metric_name: number_of_orders
+          target_date: "2028-02-29"
+          target_value: "-0.5001"
+          record_id: SE
+          shipping_country_code: SE
+          channel: null
+        - metric_name: total_net_sales_excl_vat
+          target_date: "2028-02-28"
+          target_value: "49999999999999.9999"
+          record_id: large
+          shipping_country_code: null
+          channel: null
+        - metric_name: total_net_sales_excl_vat
+          target_date: "2028-02-29"
+          target_value: "50000000000000.0000"
+          record_id: large
+          shipping_country_code: null
+          channel: null
+  - name: day_week_quarter_and_leap_year_cover_every_day
+    model: fct_planning_base__daily_targets
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_planning_base__targets')
+        rows:
+          - target_sk: year
+            record_id: year
+            metric_name: year
+            series: budget
+            period_start_date: "2028-01-01"
+            period_end_date: "2028-12-31"
+            dimension_name: channel
+            dimension_value: paid_search
+            target_value: 366
+          - target_sk: quarter
+            record_id: quarter
+            metric_name: quarter
+            series: budget
+            period_start_date: "2027-01-01"
+            period_end_date: "2027-03-31"
+            dimension_name: channel
+            dimension_value: paid_search
+            target_value: 90
+          - target_sk: week
+            record_id: week
+            metric_name: week
+            series: budget
+            period_start_date: "2027-03-01"
+            period_end_date: "2027-03-07"
+            dimension_name: channel
+            dimension_value: paid_search
+            target_value: 7
+          - target_sk: day
+            record_id: day
+            metric_name: day
+            series: budget
+            period_start_date: "2027-03-01"
+            period_end_date: "2027-03-01"
+            dimension_name: channel
+            dimension_value: paid_search
+            target_value: 1
+    expect:
+      format: csv
+      rows: |
+        metric_name,target_date,channel,target_value
+        year,2028-01-01,paid_search,1.0000
+        year,2028-01-02,paid_search,1.0000
+        year,2028-01-03,paid_search,1.0000
+        year,2028-01-04,paid_search,1.0000
+        year,2028-01-05,paid_search,1.0000
+        year,2028-01-06,paid_search,1.0000
+        year,2028-01-07,paid_search,1.0000
+        year,2028-01-08,paid_search,1.0000
+        year,2028-01-09,paid_search,1.0000
+        year,2028-01-10,paid_search,1.0000
+        year,2028-01-11,paid_search,1.0000
+        year,2028-01-12,paid_search,1.0000
+        year,2028-01-13,paid_search,1.0000
+        year,2028-01-14,paid_search,1.0000
+        year,2028-01-15,paid_search,1.0000
+        year,2028-01-16,paid_search,1.0000
+        year,2028-01-17,paid_search,1.0000
+        year,2028-01-18,paid_search,1.0000
+        year,2028-01-19,paid_search,1.0000
+        year,2028-01-20,paid_search,1.0000
+        year,2028-01-21,paid_search,1.0000
+        year,2028-01-22,paid_search,1.0000
+        year,2028-01-23,paid_search,1.0000
+        year,2028-01-24,paid_search,1.0000
+        year,2028-01-25,paid_search,1.0000
+        year,2028-01-26,paid_search,1.0000
+        year,2028-01-27,paid_search,1.0000
+        year,2028-01-28,paid_search,1.0000
+        year,2028-01-29,paid_search,1.0000
+        year,2028-01-30,paid_search,1.0000
+        year,2028-01-31,paid_search,1.0000
+        year,2028-02-01,paid_search,1.0000
+        year,2028-02-02,paid_search,1.0000
+        year,2028-02-03,paid_search,1.0000
+        year,2028-02-04,paid_search,1.0000
+        year,2028-02-05,paid_search,1.0000
+        year,2028-02-06,paid_search,1.0000
+        year,2028-02-07,paid_search,1.0000
+        year,2028-02-08,paid_search,1.0000
+        year,2028-02-09,paid_search,1.0000
+        year,2028-02-10,paid_search,1.0000
+        year,2028-02-11,paid_search,1.0000
+        year,2028-02-12,paid_search,1.0000
+        year,2028-02-13,paid_search,1.0000
+        year,2028-02-14,paid_search,1.0000
+        year,2028-02-15,paid_search,1.0000
+        year,2028-02-16,paid_search,1.0000
+        year,2028-02-17,paid_search,1.0000
+        year,2028-02-18,paid_search,1.0000
+        year,2028-02-19,paid_search,1.0000
+        year,2028-02-20,paid_search,1.0000
+        year,2028-02-21,paid_search,1.0000
+        year,2028-02-22,paid_search,1.0000
+        year,2028-02-23,paid_search,1.0000
+        year,2028-02-24,paid_search,1.0000
+        year,2028-02-25,paid_search,1.0000
+        year,2028-02-26,paid_search,1.0000
+        year,2028-02-27,paid_search,1.0000
+        year,2028-02-28,paid_search,1.0000
+        year,2028-02-29,paid_search,1.0000
+        year,2028-03-01,paid_search,1.0000
+        year,2028-03-02,paid_search,1.0000
+        year,2028-03-03,paid_search,1.0000
+        year,2028-03-04,paid_search,1.0000
+        year,2028-03-05,paid_search,1.0000
+        year,2028-03-06,paid_search,1.0000
+        year,2028-03-07,paid_search,1.0000
+        year,2028-03-08,paid_search,1.0000
+        year,2028-03-09,paid_search,1.0000
+        year,2028-03-10,paid_search,1.0000
+        year,2028-03-11,paid_search,1.0000
+        year,2028-03-12,paid_search,1.0000
+        year,2028-03-13,paid_search,1.0000
+        year,2028-03-14,paid_search,1.0000
+        year,2028-03-15,paid_search,1.0000
+        year,2028-03-16,paid_search,1.0000
+        year,2028-03-17,paid_search,1.0000
+        year,2028-03-18,paid_search,1.0000
+        year,2028-03-19,paid_search,1.0000
+        year,2028-03-20,paid_search,1.0000
+        year,2028-03-21,paid_search,1.0000
+        year,2028-03-22,paid_search,1.0000
+        year,2028-03-23,paid_search,1.0000
+        year,2028-03-24,paid_search,1.0000
+        year,2028-03-25,paid_search,1.0000
+        year,2028-03-26,paid_search,1.0000
+        year,2028-03-27,paid_search,1.0000
+        year,2028-03-28,paid_search,1.0000
+        year,2028-03-29,paid_search,1.0000
+        year,2028-03-30,paid_search,1.0000
+        year,2028-03-31,paid_search,1.0000
+        year,2028-04-01,paid_search,1.0000
+        year,2028-04-02,paid_search,1.0000
+        year,2028-04-03,paid_search,1.0000
+        year,2028-04-04,paid_search,1.0000
+        year,2028-04-05,paid_search,1.0000
+        year,2028-04-06,paid_search,1.0000
+        year,2028-04-07,paid_search,1.0000
+        year,2028-04-08,paid_search,1.0000
+        year,2028-04-09,paid_search,1.0000
+        year,2028-04-10,paid_search,1.0000
+        year,2028-04-11,paid_search,1.0000
+        year,2028-04-12,paid_search,1.0000
+        year,2028-04-13,paid_search,1.0000
+        year,2028-04-14,paid_search,1.0000
+        year,2028-04-15,paid_search,1.0000
+        year,2028-04-16,paid_search,1.0000
+        year,2028-04-17,paid_search,1.0000
+        year,2028-04-18,paid_search,1.0000
+        year,2028-04-19,paid_search,1.0000
+        year,2028-04-20,paid_search,1.0000
+        year,2028-04-21,paid_search,1.0000
+        year,2028-04-22,paid_search,1.0000
+        year,2028-04-23,paid_search,1.0000
+        year,2028-04-24,paid_search,1.0000
+        year,2028-04-25,paid_search,1.0000
+        year,2028-04-26,paid_search,1.0000
+        year,2028-04-27,paid_search,1.0000
+        year,2028-04-28,paid_search,1.0000
+        year,2028-04-29,paid_search,1.0000
+        year,2028-04-30,paid_search,1.0000
+        year,2028-05-01,paid_search,1.0000
+        year,2028-05-02,paid_search,1.0000
+        year,2028-05-03,paid_search,1.0000
+        year,2028-05-04,paid_search,1.0000
+        year,2028-05-05,paid_search,1.0000
+        year,2028-05-06,paid_search,1.0000
+        year,2028-05-07,paid_search,1.0000
+        year,2028-05-08,paid_search,1.0000
+        year,2028-05-09,paid_search,1.0000
+        year,2028-05-10,paid_search,1.0000
+        year,2028-05-11,paid_search,1.0000
+        year,2028-05-12,paid_search,1.0000
+        year,2028-05-13,paid_search,1.0000
+        year,2028-05-14,paid_search,1.0000
+        year,2028-05-15,paid_search,1.0000
+        year,2028-05-16,paid_search,1.0000
+        year,2028-05-17,paid_search,1.0000
+        year,2028-05-18,paid_search,1.0000
+        year,2028-05-19,paid_search,1.0000
+        year,2028-05-20,paid_search,1.0000
+        year,2028-05-21,paid_search,1.0000
+        year,2028-05-22,paid_search,1.0000
+        year,2028-05-23,paid_search,1.0000
+        year,2028-05-24,paid_search,1.0000
+        year,2028-05-25,paid_search,1.0000
+        year,2028-05-26,paid_search,1.0000
+        year,2028-05-27,paid_search,1.0000
+        year,2028-05-28,paid_search,1.0000
+        year,2028-05-29,paid_search,1.0000
+        year,2028-05-30,paid_search,1.0000
+        year,2028-05-31,paid_search,1.0000
+        year,2028-06-01,paid_search,1.0000
+        year,2028-06-02,paid_search,1.0000
+        year,2028-06-03,paid_search,1.0000
+        year,2028-06-04,paid_search,1.0000
+        year,2028-06-05,paid_search,1.0000
+        year,2028-06-06,paid_search,1.0000
+        year,2028-06-07,paid_search,1.0000
+        year,2028-06-08,paid_search,1.0000
+        year,2028-06-09,paid_search,1.0000
+        year,2028-06-10,paid_search,1.0000
+        year,2028-06-11,paid_search,1.0000
+        year,2028-06-12,paid_search,1.0000
+        year,2028-06-13,paid_search,1.0000
+        year,2028-06-14,paid_search,1.0000
+        year,2028-06-15,paid_search,1.0000
+        year,2028-06-16,paid_search,1.0000
+        year,2028-06-17,paid_search,1.0000
+        year,2028-06-18,paid_search,1.0000
+        year,2028-06-19,paid_search,1.0000
+        year,2028-06-20,paid_search,1.0000
+        year,2028-06-21,paid_search,1.0000
+        year,2028-06-22,paid_search,1.0000
+        year,2028-06-23,paid_search,1.0000
+        year,2028-06-24,paid_search,1.0000
+        year,2028-06-25,paid_search,1.0000
+        year,2028-06-26,paid_search,1.0000
+        year,2028-06-27,paid_search,1.0000
+        year,2028-06-28,paid_search,1.0000
+        year,2028-06-29,paid_search,1.0000
+        year,2028-06-30,paid_search,1.0000
+        year,2028-07-01,paid_search,1.0000
+        year,2028-07-02,paid_search,1.0000
+        year,2028-07-03,paid_search,1.0000
+        year,2028-07-04,paid_search,1.0000
+        year,2028-07-05,paid_search,1.0000
+        year,2028-07-06,paid_search,1.0000
+        year,2028-07-07,paid_search,1.0000
+        year,2028-07-08,paid_search,1.0000
+        year,2028-07-09,paid_search,1.0000
+        year,2028-07-10,paid_search,1.0000
+        year,2028-07-11,paid_search,1.0000
+        year,2028-07-12,paid_search,1.0000
+        year,2028-07-13,paid_search,1.0000
+        year,2028-07-14,paid_search,1.0000
+        year,2028-07-15,paid_search,1.0000
+        year,2028-07-16,paid_search,1.0000
+        year,2028-07-17,paid_search,1.0000
+        year,2028-07-18,paid_search,1.0000
+        year,2028-07-19,paid_search,1.0000
+        year,2028-07-20,paid_search,1.0000
+        year,2028-07-21,paid_search,1.0000
+        year,2028-07-22,paid_search,1.0000
+        year,2028-07-23,paid_search,1.0000
+        year,2028-07-24,paid_search,1.0000
+        year,2028-07-25,paid_search,1.0000
+        year,2028-07-26,paid_search,1.0000
+        year,2028-07-27,paid_search,1.0000
+        year,2028-07-28,paid_search,1.0000
+        year,2028-07-29,paid_search,1.0000
+        year,2028-07-30,paid_search,1.0000
+        year,2028-07-31,paid_search,1.0000
+        year,2028-08-01,paid_search,1.0000
+        year,2028-08-02,paid_search,1.0000
+        year,2028-08-03,paid_search,1.0000
+        year,2028-08-04,paid_search,1.0000
+        year,2028-08-05,paid_search,1.0000
+        year,2028-08-06,paid_search,1.0000
+        year,2028-08-07,paid_search,1.0000
+        year,2028-08-08,paid_search,1.0000
+        year,2028-08-09,paid_search,1.0000
+        year,2028-08-10,paid_search,1.0000
+        year,2028-08-11,paid_search,1.0000
+        year,2028-08-12,paid_search,1.0000
+        year,2028-08-13,paid_search,1.0000
+        year,2028-08-14,paid_search,1.0000
+        year,2028-08-15,paid_search,1.0000
+        year,2028-08-16,paid_search,1.0000
+        year,2028-08-17,paid_search,1.0000
+        year,2028-08-18,paid_search,1.0000
+        year,2028-08-19,paid_search,1.0000
+        year,2028-08-20,paid_search,1.0000
+        year,2028-08-21,paid_search,1.0000
+        year,2028-08-22,paid_search,1.0000
+        year,2028-08-23,paid_search,1.0000
+        year,2028-08-24,paid_search,1.0000
+        year,2028-08-25,paid_search,1.0000
+        year,2028-08-26,paid_search,1.0000
+        year,2028-08-27,paid_search,1.0000
+        year,2028-08-28,paid_search,1.0000
+        year,2028-08-29,paid_search,1.0000
+        year,2028-08-30,paid_search,1.0000
+        year,2028-08-31,paid_search,1.0000
+        year,2028-09-01,paid_search,1.0000
+        year,2028-09-02,paid_search,1.0000
+        year,2028-09-03,paid_search,1.0000
+        year,2028-09-04,paid_search,1.0000
+        year,2028-09-05,paid_search,1.0000
+        year,2028-09-06,paid_search,1.0000
+        year,2028-09-07,paid_search,1.0000
+        year,2028-09-08,paid_search,1.0000
+        year,2028-09-09,paid_search,1.0000
+        year,2028-09-10,paid_search,1.0000
+        year,2028-09-11,paid_search,1.0000
+        year,2028-09-12,paid_search,1.0000
+        year,2028-09-13,paid_search,1.0000
+        year,2028-09-14,paid_search,1.0000
+        year,2028-09-15,paid_search,1.0000
+        year,2028-09-16,paid_search,1.0000
+        year,2028-09-17,paid_search,1.0000
+        year,2028-09-18,paid_search,1.0000
+        year,2028-09-19,paid_search,1.0000
+        year,2028-09-20,paid_search,1.0000
+        year,2028-09-21,paid_search,1.0000
+        year,2028-09-22,paid_search,1.0000
+        year,2028-09-23,paid_search,1.0000
+        year,2028-09-24,paid_search,1.0000
+        year,2028-09-25,paid_search,1.0000
+        year,2028-09-26,paid_search,1.0000
+        year,2028-09-27,paid_search,1.0000
+        year,2028-09-28,paid_search,1.0000
+        year,2028-09-29,paid_search,1.0000
+        year,2028-09-30,paid_search,1.0000
+        year,2028-10-01,paid_search,1.0000
+        year,2028-10-02,paid_search,1.0000
+        year,2028-10-03,paid_search,1.0000
+        year,2028-10-04,paid_search,1.0000
+        year,2028-10-05,paid_search,1.0000
+        year,2028-10-06,paid_search,1.0000
+        year,2028-10-07,paid_search,1.0000
+        year,2028-10-08,paid_search,1.0000
+        year,2028-10-09,paid_search,1.0000
+        year,2028-10-10,paid_search,1.0000
+        year,2028-10-11,paid_search,1.0000
+        year,2028-10-12,paid_search,1.0000
+        year,2028-10-13,paid_search,1.0000
+        year,2028-10-14,paid_search,1.0000
+        year,2028-10-15,paid_search,1.0000
+        year,2028-10-16,paid_search,1.0000
+        year,2028-10-17,paid_search,1.0000
+        year,2028-10-18,paid_search,1.0000
+        year,2028-10-19,paid_search,1.0000
+        year,2028-10-20,paid_search,1.0000
+        year,2028-10-21,paid_search,1.0000
+        year,2028-10-22,paid_search,1.0000
+        year,2028-10-23,paid_search,1.0000
+        year,2028-10-24,paid_search,1.0000
+        year,2028-10-25,paid_search,1.0000
+        year,2028-10-26,paid_search,1.0000
+        year,2028-10-27,paid_search,1.0000
+        year,2028-10-28,paid_search,1.0000
+        year,2028-10-29,paid_search,1.0000
+        year,2028-10-30,paid_search,1.0000
+        year,2028-10-31,paid_search,1.0000
+        year,2028-11-01,paid_search,1.0000
+        year,2028-11-02,paid_search,1.0000
+        year,2028-11-03,paid_search,1.0000
+        year,2028-11-04,paid_search,1.0000
+        year,2028-11-05,paid_search,1.0000
+        year,2028-11-06,paid_search,1.0000
+        year,2028-11-07,paid_search,1.0000
+        year,2028-11-08,paid_search,1.0000
+        year,2028-11-09,paid_search,1.0000
+        year,2028-11-10,paid_search,1.0000
+        year,2028-11-11,paid_search,1.0000
+        year,2028-11-12,paid_search,1.0000
+        year,2028-11-13,paid_search,1.0000
+        year,2028-11-14,paid_search,1.0000
+        year,2028-11-15,paid_search,1.0000
+        year,2028-11-16,paid_search,1.0000
+        year,2028-11-17,paid_search,1.0000
+        year,2028-11-18,paid_search,1.0000
+        year,2028-11-19,paid_search,1.0000
+        year,2028-11-20,paid_search,1.0000
+        year,2028-11-21,paid_search,1.0000
+        year,2028-11-22,paid_search,1.0000
+        year,2028-11-23,paid_search,1.0000
+        year,2028-11-24,paid_search,1.0000
+        year,2028-11-25,paid_search,1.0000
+        year,2028-11-26,paid_search,1.0000
+        year,2028-11-27,paid_search,1.0000
+        year,2028-11-28,paid_search,1.0000
+        year,2028-11-29,paid_search,1.0000
+        year,2028-11-30,paid_search,1.0000
+        year,2028-12-01,paid_search,1.0000
+        year,2028-12-02,paid_search,1.0000
+        year,2028-12-03,paid_search,1.0000
+        year,2028-12-04,paid_search,1.0000
+        year,2028-12-05,paid_search,1.0000
+        year,2028-12-06,paid_search,1.0000
+        year,2028-12-07,paid_search,1.0000
+        year,2028-12-08,paid_search,1.0000
+        year,2028-12-09,paid_search,1.0000
+        year,2028-12-10,paid_search,1.0000
+        year,2028-12-11,paid_search,1.0000
+        year,2028-12-12,paid_search,1.0000
+        year,2028-12-13,paid_search,1.0000
+        year,2028-12-14,paid_search,1.0000
+        year,2028-12-15,paid_search,1.0000
+        year,2028-12-16,paid_search,1.0000
+        year,2028-12-17,paid_search,1.0000
+        year,2028-12-18,paid_search,1.0000
+        year,2028-12-19,paid_search,1.0000
+        year,2028-12-20,paid_search,1.0000
+        year,2028-12-21,paid_search,1.0000
+        year,2028-12-22,paid_search,1.0000
+        year,2028-12-23,paid_search,1.0000
+        year,2028-12-24,paid_search,1.0000
+        year,2028-12-25,paid_search,1.0000
+        year,2028-12-26,paid_search,1.0000
+        year,2028-12-27,paid_search,1.0000
+        year,2028-12-28,paid_search,1.0000
+        year,2028-12-29,paid_search,1.0000
+        year,2028-12-30,paid_search,1.0000
+        year,2028-12-31,paid_search,1.0000
+        quarter,2027-01-01,paid_search,1.0000
+        quarter,2027-01-02,paid_search,1.0000
+        quarter,2027-01-03,paid_search,1.0000
+        quarter,2027-01-04,paid_search,1.0000
+        quarter,2027-01-05,paid_search,1.0000
+        quarter,2027-01-06,paid_search,1.0000
+        quarter,2027-01-07,paid_search,1.0000
+        quarter,2027-01-08,paid_search,1.0000
+        quarter,2027-01-09,paid_search,1.0000
+        quarter,2027-01-10,paid_search,1.0000
+        quarter,2027-01-11,paid_search,1.0000
+        quarter,2027-01-12,paid_search,1.0000
+        quarter,2027-01-13,paid_search,1.0000
+        quarter,2027-01-14,paid_search,1.0000
+        quarter,2027-01-15,paid_search,1.0000
+        quarter,2027-01-16,paid_search,1.0000
+        quarter,2027-01-17,paid_search,1.0000
+        quarter,2027-01-18,paid_search,1.0000
+        quarter,2027-01-19,paid_search,1.0000
+        quarter,2027-01-20,paid_search,1.0000
+        quarter,2027-01-21,paid_search,1.0000
+        quarter,2027-01-22,paid_search,1.0000
+        quarter,2027-01-23,paid_search,1.0000
+        quarter,2027-01-24,paid_search,1.0000
+        quarter,2027-01-25,paid_search,1.0000
+        quarter,2027-01-26,paid_search,1.0000
+        quarter,2027-01-27,paid_search,1.0000
+        quarter,2027-01-28,paid_search,1.0000
+        quarter,2027-01-29,paid_search,1.0000
+        quarter,2027-01-30,paid_search,1.0000
+        quarter,2027-01-31,paid_search,1.0000
+        quarter,2027-02-01,paid_search,1.0000
+        quarter,2027-02-02,paid_search,1.0000
+        quarter,2027-02-03,paid_search,1.0000
+        quarter,2027-02-04,paid_search,1.0000
+        quarter,2027-02-05,paid_search,1.0000
+        quarter,2027-02-06,paid_search,1.0000
+        quarter,2027-02-07,paid_search,1.0000
+        quarter,2027-02-08,paid_search,1.0000
+        quarter,2027-02-09,paid_search,1.0000
+        quarter,2027-02-10,paid_search,1.0000
+        quarter,2027-02-11,paid_search,1.0000
+        quarter,2027-02-12,paid_search,1.0000
+        quarter,2027-02-13,paid_search,1.0000
+        quarter,2027-02-14,paid_search,1.0000
+        quarter,2027-02-15,paid_search,1.0000
+        quarter,2027-02-16,paid_search,1.0000
+        quarter,2027-02-17,paid_search,1.0000
+        quarter,2027-02-18,paid_search,1.0000
+        quarter,2027-02-19,paid_search,1.0000
+        quarter,2027-02-20,paid_search,1.0000
+        quarter,2027-02-21,paid_search,1.0000
+        quarter,2027-02-22,paid_search,1.0000
+        quarter,2027-02-23,paid_search,1.0000
+        quarter,2027-02-24,paid_search,1.0000
+        quarter,2027-02-25,paid_search,1.0000
+        quarter,2027-02-26,paid_search,1.0000
+        quarter,2027-02-27,paid_search,1.0000
+        quarter,2027-02-28,paid_search,1.0000
+        quarter,2027-03-01,paid_search,1.0000
+        quarter,2027-03-02,paid_search,1.0000
+        quarter,2027-03-03,paid_search,1.0000
+        quarter,2027-03-04,paid_search,1.0000
+        quarter,2027-03-05,paid_search,1.0000
+        quarter,2027-03-06,paid_search,1.0000
+        quarter,2027-03-07,paid_search,1.0000
+        quarter,2027-03-08,paid_search,1.0000
+        quarter,2027-03-09,paid_search,1.0000
+        quarter,2027-03-10,paid_search,1.0000
+        quarter,2027-03-11,paid_search,1.0000
+        quarter,2027-03-12,paid_search,1.0000
+        quarter,2027-03-13,paid_search,1.0000
+        quarter,2027-03-14,paid_search,1.0000
+        quarter,2027-03-15,paid_search,1.0000
+        quarter,2027-03-16,paid_search,1.0000
+        quarter,2027-03-17,paid_search,1.0000
+        quarter,2027-03-18,paid_search,1.0000
+        quarter,2027-03-19,paid_search,1.0000
+        quarter,2027-03-20,paid_search,1.0000
+        quarter,2027-03-21,paid_search,1.0000
+        quarter,2027-03-22,paid_search,1.0000
+        quarter,2027-03-23,paid_search,1.0000
+        quarter,2027-03-24,paid_search,1.0000
+        quarter,2027-03-25,paid_search,1.0000
+        quarter,2027-03-26,paid_search,1.0000
+        quarter,2027-03-27,paid_search,1.0000
+        quarter,2027-03-28,paid_search,1.0000
+        quarter,2027-03-29,paid_search,1.0000
+        quarter,2027-03-30,paid_search,1.0000
+        quarter,2027-03-31,paid_search,1.0000
+        week,2027-03-01,paid_search,1.0000
+        week,2027-03-02,paid_search,1.0000
+        week,2027-03-03,paid_search,1.0000
+        week,2027-03-04,paid_search,1.0000
+        week,2027-03-05,paid_search,1.0000
+        week,2027-03-06,paid_search,1.0000
+        week,2027-03-07,paid_search,1.0000
+        day,2027-03-01,paid_search,1.0000

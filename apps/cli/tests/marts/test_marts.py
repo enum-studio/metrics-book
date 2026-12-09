@@ -10,12 +10,13 @@ import testkit
 from cli_support import assert_result
 from typer.testing import CliRunner
 
+from metrics_book import lake
 from metrics_book.cli import app
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import ExceptionRecord
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.dbt_rules.rules import layout_failures
-from metrics_book.marts import compare_marts, mart_layouts
+from metrics_book.marts import compare_marts, export, mart_layouts
 
 ROWS = 10_000
 # Small row groups, so a few thousand rows show what 122,880-row groups do at scale.
@@ -23,6 +24,9 @@ GROUP = 2_048
 
 
 def write(path: Path, select: str) -> None:
+    """Writes the one file of the mart path names, as a published generation
+    holds it: <folder>/<mart>.parquet is written to <folder>/<mart>/0.parquet."""
+    path = path.with_suffix("") / "0.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect() as connection:
         connection.execute(
@@ -123,6 +127,28 @@ def test_two_builds_differ_only_where_rows_or_columns_do(tmp_path: Path) -> None
     assert column["sum_relative_difference"] == pytest.approx(1 / 479_808, rel=1e-3)
     assert found["fct_orders__gone"]["rows_b"] is None
     assert found["fct_orders__new"]["rows_a"] is None
+
+
+def test_an_emptied_mart_is_present_with_no_rows(tmp_path: Path) -> None:
+    # DuckLake writes no file for a table with no rows, so its export folder is
+    # empty: the mart is still there, with 0 files and 0 rows.
+    folder = tmp_path / "lake"
+    lake.prepare(folder)
+    with lake.connect(folder) as connection:
+        connection.execute("create table lake.marts.fct_x__empty (id integer)")
+    built = tmp_path / "after"
+    assert export(folder, built) == {"fct_x__empty": []}
+    write(tmp_path / "before/fct_x__empty.parquet", "select 1 as id")
+
+    (layout,) = mart_layouts(built)
+    assert (layout.name, layout.rows, layout.files) == ("fct_x__empty", 0, 0)
+    (difference,) = compare_marts(tmp_path / "before", built)
+    assert (difference.name, difference.rows_a, difference.rows_b) == (
+        "fct_x__empty",
+        1,
+        0,
+    )
+    assert difference.verdict == "differs"
 
 
 def test_a_comparison_names_no_value(tmp_path: Path) -> None:
@@ -299,8 +325,8 @@ def test_a_mart_duckdb_cannot_read_is_refused_without_its_error_text(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write(tmp_path / "a/fct_x__x.parquet", "select 'secret-row-1' as x")
-    (tmp_path / "b").mkdir()
-    (tmp_path / "b/fct_x__x.parquet").write_bytes(b"secret-row-1 is not parquet")
+    (tmp_path / "b/fct_x__x").mkdir(parents=True)
+    (tmp_path / "b/fct_x__x/0.parquet").write_bytes(b"secret-row-1 is not parquet")
     for arguments in (["compare", "a", "b"], ["layout", "b"]):
         result = CliRunner().invoke(app, ["marts", *arguments, "--json"])
         assert "secret" not in result.output + str(result.exception or "")
@@ -492,7 +518,7 @@ def test_layout_holds_the_marts_mb_check_holds(tmp_path: Path) -> None:
 
 
 MODEL = (
-    '{{ config(materialized="external") }}\n'
+    '{{ config(materialized="table") }}\n'
     "select i as order_id, date '2024-01-01' + i::int as order_created_date\n"
     "from range(10) t(i)\norder by order_created_date\n"
 )
@@ -514,7 +540,7 @@ def test_build_keeps_the_marts_and_the_manifest_layout_reads(
     code, document = mb("layout", str(out))
     assert (code, document["marts"][0]["rows"]) == (0, 10)
 
-    model.write_text('{{ config(materialized="external") }}\nselect * from nowhere\n')
+    model.write_text('{{ config(materialized="table") }}\nselect * from nowhere\n')
     code, document = mb("build", "--out", str(tmp_path / "broken"))
     (refusal,) = document["refusals"]
     assert (code, refusal["code"]) == (1, "marts.build_failed")
@@ -530,7 +556,7 @@ def test_build_loads_the_seeds_a_mart_reads(
     model = root / "transform/models/orders/marts/dim_orders__markets.sql"
     model.parent.mkdir(parents=True, exist_ok=True)
     model.write_text(
-        '{{ config(materialized="external") }}\n'
+        '{{ config(materialized="table") }}\n'
         "select market_code, market_name from {{ ref('markets') }}\n"
     )
     monkeypatch.chdir(root)
@@ -539,3 +565,36 @@ def test_build_loads_the_seeds_a_mart_reads(
     assert [(m["name"], m["rows"]) for m in document["marts"]] == [
         ("dim_orders__markets", 2)
     ]
+
+
+def test_a_mart_s_date_ranges_count_across_its_files_in_any_order(
+    tmp_path: Path,
+) -> None:
+    """DuckLake's parallel writer lays sorted row groups out of order, and a mart
+    may span files: a date filter skips a row group by its range, so only
+    overlapping ranges count."""
+    days = (
+        "select date '{start}' + (i // 100)::int as order_created_date "
+        "from range(5000) t(i)"
+    )
+    for mart, starts in (
+        ("fct_x__apart", ("2024-01-01", "2023-01-01")),
+        ("fct_x__overlap", ("2024-01-01", "2024-01-20")),
+    ):
+        for index, start in enumerate(starts):
+            path = tmp_path / mart / f"{index}.parquet"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with duckdb.connect() as connection:
+                connection.execute(
+                    f"copy ({days.format(start=start)}) to '{path}' "
+                    "(format parquet, row_group_size 2048)"
+                )
+    layouts = {layout.name: layout for layout in mart_layouts(tmp_path)}
+    apart, overlap = layouts["fct_x__apart"], layouts["fct_x__overlap"]
+    assert (apart.files, apart.row_groups, apart.sorted_by) == (
+        2,
+        6,
+        "order_created_date",
+    )
+    assert overlap.sorted_by is None
+    assert overlap.dates[0].overlapping_row_groups > 0

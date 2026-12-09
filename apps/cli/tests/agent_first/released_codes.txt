@@ -312,6 +312,7 @@ mark_not_square
 marts.build_failed
 marts.date_unordered
 marts.differ
+marts.extension_unpinned
 marts.not_found
 marts.out_not_empty
 marts.path_glob

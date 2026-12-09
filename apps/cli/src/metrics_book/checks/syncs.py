@@ -217,7 +217,7 @@ def declared_fields(
                 item["name"] in expected + protected
                 and item["package_name"] == manifest["metadata"]["project_name"]
             )
-            or item["name"].endswith("marts_schema_name")
+            or item["name"].endswith(("marts_schema_name", "marts_database_name"))
         ]
         if sorted(macros) != sorted(
             (
@@ -254,11 +254,6 @@ def declared_fields(
             node["resource_type"] != "model"
             or node["package_name"] != manifest["metadata"]["project_name"]
             or model_layer(node["fqn"]) != "marts"
-            or node["config"]["materialized"] not in ("table", "external")
-            or (
-                materialization is not None
-                and node["config"]["materialized"] != materialization
-            )
             or node["config"]["contract"].get("enforced") is not True
         ):
             raise ProjectError(
@@ -266,8 +261,31 @@ def declared_fields(
                 "can publish",
                 field="model",
                 value=sync.model,
+                suggestion=(f"Use a contracted {materialization or 'table'} mart."),
+            )
+        if node["config"]["materialized"] != "table" or (
+            materialization is not None
+            and node["config"]["materialized"] != materialization
+        ):
+            # A sync's input is copied whole into every generation, never linked,
+            # so its grants stay per inode (docs/specs/2026-12-09-ducklake-marts.md,
+            # D11): a large incremental fact would be copied on every publish.
+            built = node["config"]["materialized"]
+            why = (
+                "publish copies a synced mart whole into every generation, so it "
+                "stays small"
+                if built == "incremental"
+                else "publish serves a sync only the tables it builds"
+            )
+            raise ProjectError(
+                "syncs.yml: a sync reads a contracted materialized mart built as "
+                f"a table, not {built!r}: {why}",
+                field="model",
+                value=sync.model,
                 suggestion=(
-                    f"Use a contracted {materialization or 'table or external'} mart."
+                    f"Sync a small contracted {materialization or 'table'} mart "
+                    "built over the fact, holding only the rows and columns the "
+                    "sync sends."
                 ),
             )
         for key in sync.primary_key:

@@ -396,6 +396,7 @@ and add a line under Changes. Do not delete the row.
 | `marts.build_failed` | current |
 | `marts.date_unordered` | current |
 | `marts.differ` | current |
+| `marts.extension_unpinned` | current |
 | `marts.not_found` | current |
 | `marts.out_not_empty` | current |
 | `marts.path_glob` | current |

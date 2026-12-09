@@ -1,0 +1,173 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
+    options: { compression: zstd }
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+
+models:
+  - name: fct_marketing_base__ad_spend
+    description: |
+      ### Description
+      One row per day, advertising platform and campaign: what each campaign cost and how many times its ads were shown and clicked, and the purchases the platform claims for it. It is the one place marketing spend is counted, so every spend metric agrees.
+
+      ### Business purpose and context
+      - **Primary domain**: Marketing
+      - **Key stakeholders**: Marketing for spend by channel, platform and campaign; finance for the marketing cost behind contribution profit; the commercial team for customer acquisition cost
+      - **Business need addressed**: What marketing costs per day, platform and channel, so it can be set against the sales and the customers it brought
+
+      ### Data overview
+      - **Data grain**: One row per day, platform and campaign
+      - **Coverage and scope**: Google Ads, Meta Ads, TikTok Ads, the newsletter tool and the affiliate network; every day the data holds; amounts in EUR
+
+      ### Key business rules
+      - **Rules and calculations**: Spend is excl VAT and never rounded. Affiliate spend is the commission paid, and email spend is the newsletter tool's fee. The channel follows the medium the campaign's links carry, so spend breaks down like orders and web sessions. Only Google Ads, Meta Ads and TikTok Ads count as paid ads
+      - **Edge cases**: Email and affiliate rows have 0 impressions, and email claims exactly the orders last-clicked to it. A campaign with no medium on its links counts as direct
+
+      ### Usage
+      - **Primary use cases**: Spend by day, channel, platform and campaign; customer acquisition cost; return on ad spend and marketing efficiency when set against orders
+      - **Join to**: orders on campaign_id, which orders carry as their landing campaign, and on the day; web sessions and orders on channel and day
+      - **Caveats**: The platform conversions are what each platform claims by its own attribution, and run above the orders last-clicked to the campaign. A campaign's results come from the orders it brought; the claims only show how far a platform over-attributes
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are external
+      # Parquet and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['ad_spend_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [marketing]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          name: assert_marketing_base__campaign_days_are_unique
+          description: Two platforms sharing a campaign id double the attributed orders and net sales because orders have no platform to join on.
+          arguments:
+            combination_of_columns: [campaign_id, ad_spend_date]
+          config: { tags: ["template:ecommerce"] }
+    columns:
+      - name: ad_spend_sk
+        data_type: *type_string
+        description: Unique key for one day of one campaign on one platform.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: ad_spend_date
+        data_type: *type_date
+        description: The UTC day the money was spent.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: platform
+        data_type: *type_string
+        description: >
+          Where the money went. Values: 'google_ads', 'meta_ads', 'tiktok_ads',
+          'email' (the newsletter tool) and 'affiliate' (the affiliate network).
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: campaign_id
+        data_type: *type_string
+        description: >
+          Unique ID for the campaign on its platform. Orders from the campaign
+          carry it as their landing campaign.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: campaign_name
+        data_type: *type_string
+        description: The campaign's name as the marketing team knows it.
+      - name: campaign_type
+        data_type: *type_string
+        description: >
+          What the campaign does. Values: 'search', 'shopping', 'prospecting'
+          (new audiences), 'retargeting' (people who visited before),
+          'newsletter' and 'affiliate'.
+        tags: ["template:ecommerce"]
+      - name: utm_source
+        data_type: *type_string
+        description: >
+          The source the campaign's links carry, such as 'google' or 'meta'. It
+          matches the landing source of the orders the campaign brings.
+      - name: utm_medium
+        data_type: *type_string
+        description: >
+          The medium the campaign's links carry, such as 'cpc' or 'paid_social'.
+          It matches the landing medium of the orders the campaign brings. Null
+          means the links carry none.
+      - name: channel
+        data_type: *type_string
+        description: >
+          The marketing channel the campaign belongs to, the same channel orders
+          and web sessions carry, so the three break down alike. Values:
+          'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search',
+          'referral', 'direct' and 'other'. Never null.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    paid_search,
+                    paid_social,
+                    email,
+                    affiliate,
+                    organic_search,
+                    referral,
+                    direct,
+                    other,
+                  ]
+      - name: is_paid_ads
+        data_type: *type_boolean
+        description: >
+          True for Google Ads, Meta Ads and TikTok Ads spend. False for email and
+          affiliate spend, so return on ad spend leaves them out.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: impressions
+        data_type: *type_bigint
+        description: How many times the ads were shown. 0 for email and affiliate.
+      - name: clicks
+        data_type: *type_bigint
+        description: How many times the ads were clicked.
+      - name: marketing_spend_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: >
+          What the campaign cost that day, excl VAT, in EUR. For affiliate
+          campaigns it is the commission paid, and for email the newsletter
+          tool's fee.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: platform_conversions
+        data_type: *type_bigint
+        description: >
+          How many purchases the platform claims for the campaign that day, by
+          its own attribution. It is higher than the orders last-clicked to the
+          campaign, except for email, where the two are equal.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: platform_conversion_value_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: >
+          What the purchases the platform claims were worth, excl VAT, in EUR,
+          as the shop's pixel sends it.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
