@@ -1,11 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { corePalettes as stylesheets } from "../../../shell/test-palettes";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPOSITORY = resolve(HERE, "../../../../../..");
 const css = readFileSync(resolve(HERE, "pivot.css"), "utf8");
 
 type Colour = [number, number, number];
@@ -15,19 +14,7 @@ function corePalettes(): Record<
   string,
   Record<string, Record<string, string>>
 > {
-  const script = [
-    "import json",
-    "from metrics_book.palettes.render import stylesheet",
-    "from metrics_book.palettes.resolve import CORE, resolve",
-    "print(json.dumps({f.stem: stylesheet(resolve(f.stem))",
-    "  for f in sorted(CORE.glob('*.yml'))}))",
-  ].join("\n");
-  const sheets = JSON.parse(
-    execFileSync("uv", ["run", "python", "-c", script], {
-      cwd: REPOSITORY,
-      encoding: "utf8",
-    }),
-  ) as Record<string, string>;
+  const sheets = stylesheets();
   const read = (sheet: string, selector: string) =>
     Object.fromEntries(
       [
@@ -127,6 +114,10 @@ function ends(roles: Record<string, string>, mode: "light" | "dark") {
   return { low: low(block), high: high(block) };
 }
 
+/** The lightness a role holds in a mode, in OKLab. */
+const lightness = (roles: Record<string, string>, name: string) =>
+  oklab(toLinear(roles[name] ?? "#000000"))[0];
+
 describe("the pivot's heat steps", () => {
   const palettes = corePalettes();
 
@@ -159,6 +150,43 @@ describe("the pivot's heat steps", () => {
               `${name} ${mode} step ${String(step - 1)} to ${String(step)}`,
             ).toBeGreaterThanOrEqual(0.04);
         });
+      }
+    });
+  }
+
+  it("keeps an empty cell out of the heat: no heat variable, no fill, a muted mark", () => {
+    const rule =
+      /\.mb-pivot td\[data-empty\] \{([^}]*)\}/u.exec(css)?.[1] ?? "";
+    expect(rule).not.toBe("");
+    expect(rule).not.toMatch(
+      /--mb-pivot-heat|background|--mb-pivot-(low|high)/u,
+    );
+    expect(rule).toContain("color: var(--mb-ink-muted)");
+    // The heat fill is written only for a cell that has a step.
+    expect(css).toMatch(/\[data-heat="on"\] td\[data-step\] \{/u);
+  });
+
+  for (const mode of ["light", "dark"] as const) {
+    it(`reads the empty mark on the surface in ${mode} mode, and the surface is no heat step`, () => {
+      for (const [name, modes] of Object.entries(palettes)) {
+        const roles = modes[mode] ?? {};
+        const mark = toLinear(roles["ink-muted"] ?? "#000000");
+        const surface = toLinear(roles.surface ?? "#000000");
+        expect(
+          contrast(mark, surface),
+          `${name} ${mode} empty mark`,
+        ).toBeGreaterThanOrEqual(3);
+        // The ramp, so a reader can see which steps the surface would sit in:
+        // an empty cell must not be told apart by its ground, only by its mark.
+        const { low, high } = ends(roles, mode);
+        const ground = lightness(roles, "surface");
+        const near = stepPercents.filter(
+          (percent) =>
+            Math.abs(oklab(mix(high, percent, low))[0] - ground) < 0.04,
+        );
+        // In dark mode the surface falls inside the ramp; the cell must not
+        // rely on it, which the rule above and the test of the grid prove.
+        if (mode === "light") expect(near, `${name} light`).toEqual([]);
       }
     });
   }

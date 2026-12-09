@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -154,6 +155,7 @@ function application(
     pageService,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries: runtime.queries,
       catalog: runtime.catalog,
       records,

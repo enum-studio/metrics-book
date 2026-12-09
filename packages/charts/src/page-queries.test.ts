@@ -8,6 +8,8 @@ import {
   figureRanges,
   partNames,
   pivotDataset,
+  pivotHeading,
+  pivotText,
   pivotAliases,
   pivotMetricPlanned,
   pivotOf,
@@ -464,5 +466,24 @@ describe("pivotWholeRows", () => {
   });
   it("returns nothing for no cells", () => {
     expect(pivotWholeRows([])).toEqual([]);
+  });
+});
+
+describe("the pivot's shared wording", () => {
+  const en = { locale: "en", currency: "EUR" };
+  it("writes a number in the metric's format and the project's locale, text as text, nothing as empty", () => {
+    expect(pivotText(1644.9157, "#,##0.00", en)).toBe("1,644.92");
+    expect(
+      pivotText("1644.9157", "#,##0.00", { locale: "da-DK", currency: "DKK" }),
+    ).toBe("1.644,92");
+    expect(pivotText("Gold", null, en)).toBe("Gold");
+    expect(pivotText("2026-01-01", "#,##0", en)).toBe("2026-01-01");
+    expect(pivotText(null, null, en)).toBe("");
+    expect(pivotText(undefined, null, en)).toBe("");
+  });
+
+  it("names a field by its last part, in words", () => {
+    expect(pivotHeading("partners.partner_category")).toBe("Partner category");
+    expect(pivotHeading("market")).toBe("Market");
   });
 });

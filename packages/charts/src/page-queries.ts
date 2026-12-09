@@ -1,4 +1,10 @@
 import {
+  formatValue,
+  isDecimal,
+  sentence,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import {
   guideRanges,
   rangeFilter,
   type Range,
@@ -562,6 +568,28 @@ export const pivotLabel = (value: unknown) =>
       : typeof value === "number" || typeof value === "boolean"
         ? String(value)
         : JSON.stringify(value);
+
+/**
+ * A pivot value as the screen and the Markdown write it: a number through the
+ * metric's format, anything else, such as text or a date, as its text, and
+ * nothing as empty.
+ */
+export const pivotText = (
+  value: unknown,
+  format: string | null,
+  brand: NumberBrand,
+): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number" && Number.isFinite(value))
+    return formatValue(value, format, brand);
+  if (typeof value === "string" && isDecimal(value))
+    return formatValue(value, format, brand);
+  return pivotLabel(value);
+};
+
+/** A field's last name part in words, the heading a pivot gives its axes. */
+export const pivotHeading = (name: string) =>
+  sentence(name.split(".").at(-1) ?? name);
 
 /**
  * The cells of a cut answer without its last row, which the cut may have left

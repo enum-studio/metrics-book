@@ -58,6 +58,7 @@ it("escapes table cells without changing decimal strings", () => {
   );
 });
 
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
@@ -195,6 +196,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
   const reads: { principal: Principal; input: QueryInput }[] = [];
   const dependencies: Parameters<typeof createPageMarkdown>[0] = {
     ui: DEFAULT_UI,
+    brand: DEFAULT_NUMBER_BRAND,
     now: () => new Date("2026-11-25T00:00:00Z"),
     queries: {
       weekStarts: "monday",
@@ -1439,7 +1441,41 @@ it("writes a pivot's values and totals in the metric's format, under the field's
     ].join("\n"),
   );
   expect(text).not.toContain("1644.9157");
-  expect(text).not.toContain("Totals cover every row");
+  expect(text).not.toContain("Totals cover every row and column");
+});
+
+it("writes a pivot's numbers in the project's locale", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.brand = { locale: "da-DK", currency: "DKK" };
+  dependencies.catalog.getMetric = () =>
+    Promise.resolve({ ...detail, format: "#,##0.00" });
+  dependencies.queries.queryDataset = (_as, input) => {
+    const fields = input.aql.includes("partner_category: partners")
+      ? ["shipping_country_code", "partner_category", "net_sales"]
+      : ["net_sales"];
+    return cutAnswer(
+      fields,
+      fields.length === 3 ? [["DK", "Retail", "1644.9157"]] : [["1644.9157"]],
+      1,
+    );
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.shipping_country_code",
+              columns: "partners.partner_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| DK | 1.644,92 |");
 });
 
 it("says a cut pivot's totals cover every row", async () => {
@@ -1476,7 +1512,7 @@ it("says a cut pivot's totals cover every row", async () => {
       },
     ],
   });
-  expect(text).toContain("is left out. Totals cover every row.");
+  expect(text).toContain("is left out. Totals cover every row and column.");
 });
 
 const cutAnswer = (fields: string[], records: unknown[][], total: number) =>

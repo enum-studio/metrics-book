@@ -1,11 +1,12 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { formatValue } from "@metrics-book/charts";
 import {
   partNames,
+  pivotHeading,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
+  pivotText,
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
   type Pivot,
@@ -13,7 +14,7 @@ import {
 import { brandQuery } from "../../../shell/brand";
 import { Select } from "../../../shell/page";
 import { Loading } from "../../../shell/states";
-import { readable, sentence } from "../../../shell/text";
+import { readable } from "../../../shell/text";
 import { partSource, useBlockRead } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -27,8 +28,6 @@ import {
   type PivotCell,
 } from "./data";
 import "./pivot.css";
-
-const label = (name: string) => sentence(name.split(".").at(-1) ?? name);
 
 /**
  * One metric by two dimensions: rows down, columns across, each cell coloured
@@ -114,23 +113,11 @@ export default function PivotBlock(props: BlockProps) {
                 }
               : null
           }
-          format={(value) => formatCell(value, cells.format, brand.data)}
+          format={(value) => pivotText(value, cells.format, brand.data)}
         />
       )}
     </div>
   );
-}
-
-/** A number in the metric's format; anything else, such as text or a date, as its text. */
-export function formatCell(
-  value: unknown,
-  format: string | null,
-  brand: Parameters<typeof formatValue>[2],
-): string {
-  if (value === null || value === undefined) return "";
-  const number = pivotNumber(value);
-  if (number === null) return pivotLabel(value);
-  return formatValue(typeof value === "string" ? value : number, format, brand);
 }
 
 function MetricPicker({
@@ -237,7 +224,7 @@ export function PivotGrid({
   // A partial read stopped at a row past the cap, so rows are cut.
   const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
-  const caption = `${readable(metric)} by ${label(pivot.rows).toLowerCase()} and ${label(pivot.columns).toLowerCase()}`;
+  const caption = `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
   return (
     <div className="space-y-2">
       {capped && (
@@ -268,7 +255,7 @@ export function PivotGrid({
               : truncated
                 ? `the first ${limit.toLocaleString("en-US")} cells`
                 : "every cell"
-          }.${totals ? " Totals cover every row." : ""}`}
+          }.${totals ? " Totals cover every row and column." : ""}`}
         </p>
       )}
       <div className="mb-pivot-frame">
@@ -285,10 +272,10 @@ export function PivotGrid({
               <tr>
                 <th scope="col" className="mb-pivot-corner">
                   <span className="mb-pivot-axis" title={pivot.rows}>
-                    {label(pivot.rows)}
+                    {pivotHeading(pivot.rows)}
                   </span>
                   <span className="mb-pivot-axis" title={pivot.columns}>
-                    {label(pivot.columns)}
+                    {pivotHeading(pivot.columns)}
                   </span>
                 </th>
                 {grid.columns.map((column) => (
@@ -310,17 +297,22 @@ export function PivotGrid({
                   {grid.columns.map((column) => {
                     const value = grid.value(row, column);
                     const step = pivot.heat ? grid.heat(value) : null;
+                    // A cell with no answer row takes no heat and no ground of
+                    // its own: it keeps the grid's surface, which in dark mode
+                    // sits inside the ramp, so a mark and its name say it is empty.
+                    if (!grid.has(row, column))
+                      return (
+                        <td key={column} data-empty="" aria-label="No value">
+                          <span aria-hidden="true">·</span>
+                        </td>
+                      );
                     return (
                       <td
                         key={column}
                         data-step={step ?? undefined}
-                        data-text={
-                          grid.has(row, column) && pivotNumber(value) === null
-                            ? ""
-                            : undefined
-                        }
+                        data-text={pivotNumber(value) === null ? "" : undefined}
                       >
-                        {grid.has(row, column) ? format(value) : ""}
+                        {format(value)}
                       </td>
                     );
                   })}

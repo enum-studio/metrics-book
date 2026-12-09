@@ -118,6 +118,13 @@
 .mb-pivot td[data-text] {
   text-align: left;
 }
+/* A cell with no answer row has no heat and no ground of its own: dark mode's
+   surface sits inside the ramp, so the cell says it is empty with a muted mark
+   (its name is "No value"), in light mode too. */
+.mb-pivot td[data-empty] {
+  text-align: center;
+  color: var(--mb-ink-muted);
+}
 .mb-pivot [data-heat="on"] td[data-step] {
   background: color-mix(
     in oklab,
@@ -147,6 +154,9 @@
   --mb-pivot-heat: 100%;
 }
 @media print {
+  .mb-pivot-frame {
+    overflow: visible;
+  }
   .mb-pivot {
     overflow: visible;
     mask-image: none;

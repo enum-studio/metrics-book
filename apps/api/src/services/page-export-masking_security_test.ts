@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "./ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -262,6 +263,7 @@ function exports(
     pageService,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries,
       catalog: fixture.catalog,
       records,

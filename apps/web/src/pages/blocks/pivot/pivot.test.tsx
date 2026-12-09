@@ -7,12 +7,13 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   ANONYMOUS_PIVOT_CELLS,
   pivotQuery,
+  pivotText,
 } from "@metrics-book/charts/page-queries";
 import { pageFilters } from "../../filters";
 import { pageBlocks } from "../registry";
 import Prose from "../prose";
 import { pivotGrid, pivotPartQuery, type PivotCell } from "./data";
-import { formatCell, PivotGrid } from "./index";
+import { PivotGrid } from "./index";
 
 vi.mock("../../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -38,7 +39,7 @@ const cells: PivotCell[] = [
   { r: "Norway", c: "Brand", v: "25.5" },
 ];
 const plain = (value: unknown) =>
-  formatCell(value, null, { locale: "en", currency: "EUR" });
+  pivotText(value, null, { locale: "en", currency: "EUR" });
 
 describe("the pivot grid", () => {
   it("sorts headings by label and keeps a missing cell apart from 0", () => {
@@ -70,11 +71,38 @@ describe("the pivot grid", () => {
     const sweden = /<th scope="row">Sweden<\/th>(.*?)<\/tr>/.exec(html)?.[1];
     expect(sweden).toBe('<td data-text="">Gold</td><td data-step="6">40</td>');
     const norway = /<th scope="row">Norway<\/th>(.*?)<\/tr>/.exec(html)?.[1];
-    expect(norway).toBe('<td data-step="4">25.5</td><td></td>');
+    expect(norway).toBe(
+      '<td data-step="4">25.5</td><td data-empty="" aria-label="No value"><span aria-hidden="true">·</span></td>',
+    );
     expect(html).toContain('data-heat="on"');
     expect(html).toContain("Total visits by market and partner category");
     expect(html).not.toContain("data-pivot-cut");
     expect(html).not.toContain("not drawn");
+  });
+
+  it("gives an empty cell no heat, a muted mark and the name No value, with heat on or off", () => {
+    for (const heat of [true, false]) {
+      const html = renderToStaticMarkup(
+        <PivotGrid
+          pivot={{ ...pivot, heat }}
+          metric="total_visits"
+          cells={cells}
+          partial={false}
+          truncated={false}
+          totals={null}
+          format={plain}
+        />,
+      );
+      const empty = [...html.matchAll(/<td[^>]*data-empty[^>]*>.*?<\/td>/g)];
+      // Sweden has no Brand cell and Norway no Retail cell.
+      expect(empty).toHaveLength(2);
+      for (const [cell] of empty) {
+        expect(cell).toContain('aria-label="No value"');
+        expect(cell).not.toContain("data-step");
+        expect(cell).not.toContain("data-text");
+        expect(cell).toContain('<span aria-hidden="true">·</span>');
+      }
+    }
   });
 
   it("adds row, column and grand totals from their own answers, not sums", () => {
@@ -219,11 +247,13 @@ describe("the pivot grid", () => {
         />,
       );
     expect(draw(rows, true)).toContain(
-      "The grid shows the first 200 of 205 rows; the CSV has every cell. Totals cover every row.",
+      "The grid shows the first 200 of 205 rows; the CSV has every cell. Totals cover every row and column.",
     );
-    expect(draw(rows, false)).not.toContain("Totals cover every row");
+    expect(draw(rows, false)).not.toContain(
+      "Totals cover every row and column",
+    );
     expect(draw(rows.slice(0, 3), true)).not.toContain(
-      "Totals cover every row",
+      "Totals cover every row and column",
     );
   });
 

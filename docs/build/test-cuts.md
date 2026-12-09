@@ -700,8 +700,7 @@ every one of them. The setup guard does not flag it, so it is listed here.
 
 | Test or assert | Action | Kind | Still guarded by |
 |---|---|---|---|
-| `kit-browser.test.ts::corePalettes` shells out to `uv run python` | Kept | Setup outside the shared layer: no testkit piece renders a palette's stylesheet | The palettes' own rules in `apps/cli/tests/palettes`; a testkit helper that returns the core palettes' stylesheets replaces this call when one exists |
-| `pivot-heat.test.ts::corePalettes` shells out to `uv run python` | Kept | Setup outside the shared layer: the same call as `kit-browser.test.ts::corePalettes`, to read each core palette's roles | The palettes' own rules in `apps/cli/tests/palettes`; the same helper replaces both calls when one exists |
+| `apps/web/src/shell/test-palettes.ts::corePalettes`, used by `kit-browser.test.ts` and `pivot-heat.test.ts`, shells out to `uv run python` | Kept | Setup outside the shared layer: no testkit piece renders a palette's stylesheet; one helper reads each core palette's roles for both tests | The palettes' own rules in `apps/cli/tests/palettes`; a testkit helper that returns the core palettes' stylesheets replaces this one call when one exists |
 
 ## Setup outside the shared layer
 

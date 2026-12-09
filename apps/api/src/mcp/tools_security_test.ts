@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
@@ -397,6 +398,7 @@ function appWith(
     audit: log,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries: services.queries,
       catalog: services.catalog,
       records: createRecordService({
@@ -837,6 +839,7 @@ it.each(["sales_viewer", "admin"])(
     }
     const markdown = await createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries: services.queries,
       catalog: services.catalog,
       records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -935,6 +938,7 @@ it.each([
       const hidden = role === "sales_viewer";
       const markdown = await createPageMarkdown({
         ui: DEFAULT_UI,
+        brand: DEFAULT_NUMBER_BRAND,
         queries: services.queries,
         catalog: services.catalog,
         records: { listByKeys: () => Promise.reject(new Error("unused")) },
