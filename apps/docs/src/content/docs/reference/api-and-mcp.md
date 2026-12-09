@@ -135,7 +135,7 @@ For all rows, download `csv_url` into the workspace. REST returns a path on the 
 
 `GET /shell` returns the project's navigation: groups, home metrics and `ui`, the compiled `ui` block of `shell.yml` with `enabled`, `sections.off` and `links`. A custom frontend reads it to know which sections the web app serves and where a link goes when ours is off. Groups and home metrics that name an off section stay in the answer.
 
-Every answer that carries a `link` also carries `link_target: {kind, key}` (`href_target` beside an `href`). `link` is `null` when the section is off and the project names no template, so build your own from the target. See [Build your own frontend](/docs/guides/build-your-own-frontend/).
+Every answer that carries a `link` also carries `link_target: {kind, key}`, including answers that name their link `href`. `link` is `null` when the section is off and the project names no template, so build your own from the target. See [Build your own frontend](/docs/guides/build-your-own-frontend/).
 
 ## Credentials and refusals
 

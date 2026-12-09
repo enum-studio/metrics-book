@@ -3,7 +3,7 @@ title: Build your own frontend
 description: Serve the web app whole, turn off sections, or replace it with a frontend of your own that reads the same governed contract.
 ---
 
-Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so your frontend shows exactly what the web app would show the same person.
+Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so every frontend sees exactly what its credential may see. Today a custom frontend calls as a service account, so it shows every viewer what that account may see.
 
 ## Three layers
 
@@ -42,7 +42,7 @@ Alerts, notifications, the inbox and answers carry links to resources. Each link
 2. Your template for that kind, while the section is off.
 3. No link, when no template exists or the template is `null`.
 
-So `link` can be `null`. Every answer that has a `link` also has `link_target: {kind, key}`, where `key` holds the kind's placeholders, such as `{dataset, name}` for a metric. Build your own link from the target when you need one. A few answers name their link `href` and carry `href_target` instead. Email and Slack messages carry only a link the project declared.
+So `link` can be `null`. Every answer that has a `link` also has `link_target: {kind, key}`, where `key` holds the kind's placeholders, such as `{dataset, name}` for a metric. Build your own link from the target when you need one. Email and Slack messages carry only a link the project declared.
 
 ## Read the contract
 
