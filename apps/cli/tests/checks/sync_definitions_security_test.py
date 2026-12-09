@@ -415,7 +415,7 @@ def prepared_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     git(root, "config", "user.name", "Test")
     files = yaml.safe_load("""
 stack.yml:
-  {format: 3, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
+  {format: 4, name: test, core: 0.1.0, warehouse: {type: duckdb, settings: {}},
    secrets: {provider: env}, schedules: [], checks: {'off': []},
    search: {provider: openai, model: text-embedding-3-large}}
 access/service_accounts.yml:
@@ -1334,7 +1334,7 @@ def test_stack_format_refusal_keeps_stack_file_attribution(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (project / "stack.yml").write_text(
-        (project / "stack.yml").read_text().replace("format: 3", 'format: "x"')
+        (project / "stack.yml").read_text().replace("format: 4", 'format: "x"')
     )
     assert main([str(project / "syncs.yml")]) == 1
     reported = json.loads(capsys.readouterr().out.splitlines()[0])

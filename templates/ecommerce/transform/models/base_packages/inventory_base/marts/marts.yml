@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -44,6 +42,7 @@ models:
       - **Caveats**: Counts are weekly, so stock between two Mondays is not shown. Amounts are in EUR and never rounded
     config:
       <<: *layer
+      sorted_by: stock_snapshot_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -116,6 +115,7 @@ models:
       - **Caveats**: Amounts are in EUR and never rounded. The delivery's cost is per unit, not for the whole delivery
     config:
       <<: *layer
+      sorted_by: stock_received_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external

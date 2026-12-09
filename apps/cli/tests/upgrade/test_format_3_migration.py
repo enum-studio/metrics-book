@@ -79,7 +79,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A project at format 2 holding every case the migration meets."""
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 3", "format: 2"))
+    stack.write_text(stack.read_text().replace("format: 4", "format: 2"))
     files = {
         f"{STAGING}/staging.yml": STAGING_YML,
         f"{STAGING}/{LONG}.sql": "select 1 as order_id\n",
@@ -137,9 +137,9 @@ def test_a_dry_run_shows_the_renames_and_changes_nothing(project: Path) -> None:
     code, document = invoke("--dry-run")
 
     assert code == 0, document
-    assert document["migrations"] == [2]
+    assert document["migrations"] == [2, 3]
     assert f"+++ b/{STAGING}/{SHORT}.sql" in str(document["diff"])
-    assert "+format: 3" in str(document["diff"])
+    assert "+format: 4" in str(document["diff"])
     assert snapshot(project) == before
 
 
@@ -190,7 +190,7 @@ def test_own_aliased_models_take_their_alias_as_their_name(project: Path) -> Non
     assert read_lock(project)["shop"].edits == (
         f"fill:stg_shop__refund_lines={FILLER_SHORT}",
     )
-    assert "format: 3" in (project / "stack.yml").read_text()
+    assert "format: 4" in (project / "stack.yml").read_text()
 
 
 def test_what_it_cannot_rename_is_listed_and_left(project: Path) -> None:
@@ -237,7 +237,7 @@ def test_a_project_with_no_alias_reports_nothing(
 ) -> None:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 3", "format: 2"))
+    stack.write_text(stack.read_text().replace("format: 4", "format: 2"))
     commit(root)
     monkeypatch.chdir(root)
     monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
@@ -245,6 +245,6 @@ def test_a_project_with_no_alias_reports_nothing(
     code, document = invoke()
 
     assert code == 0, document
-    assert document["migrations"] == [2]
+    assert document["migrations"] == [2, 3]
     assert document["migrated"] == []
-    assert "format: 3" in stack.read_text()
+    assert "format: 4" in stack.read_text()

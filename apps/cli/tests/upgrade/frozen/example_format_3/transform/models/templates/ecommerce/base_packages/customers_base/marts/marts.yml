@@ -1,0 +1,101 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
+    options: { compression: zstd }
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+
+models:
+  - name: dim_customers_base__customers
+    description: |
+      ### Description
+      One row per customer: their email, the country they live in, when their customer record
+      was created and whether they accept marketing. A customer record is created
+      at the first order or earlier, at a newsletter sign-up, so a customer may
+      have no order.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales and Marketing
+      - **Key stakeholders**: Marketing for mailing lists and consent; the commercial team for sales by customer country; finance for customer counts
+      - **Business need addressed**: The one list of customers that every order points to, so customer breakdowns agree wherever they are used
+
+      ### Data overview
+      - **Data grain**: One row per customer
+      - **Coverage and scope**: Every customer of the shop, in Denmark, Sweden, Germany and the Netherlands, with their current details. The email is personal: it is tagged pii on every column along its path, so most people see a hash of it. Names and addresses are not held here
+
+      ### Key business rules
+      - **Rules and calculations**: The creation day is the UTC day of the creation time. Country codes are upper case. Consent is the customer's choice today, not at sign-up
+      - **Edge cases**: A customer who signed up for the newsletter and has not ordered is on the list with no order. The creation day then says nothing about a first order; the day of the first order is on the orders mart
+
+      ### Usage
+      - **Primary use cases**: Customers by country, consent rates, and who may be mailed
+      - **Join to**: fct_orders_base__orders on customer_id
+      - **Caveats**: A row here does not mean the customer has bought; count buyers from the orders. Consent is only today's value, so it cannot show when it was given or withdrawn
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      meta:
+        <<: *layer_meta
+        labels: [customers, shopify]
+    columns:
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer, such as cus_000001. Orders point to it with the same name.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_created_timestamp
+        data_type: *type_timestamp
+        description: >
+          When the customer record was created, in UTC: at the customer's first
+          order, or earlier at a newsletter sign-up. Never null.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: customer_created_date
+        data_type: *type_date
+        description: >
+          The UTC day the customer record was created. For a newsletter sign-up
+          this is before the first order, not the day of it.
+      - name: customer_email
+        meta: { policy_tags: [pii] }
+        data_type: *type_string
+        description: >
+          The customer's email address, such as customer_<n>@example.com in the
+          sample data. Personal: tagged pii, like every column it comes from, so
+          anyone without the pii reader role sees a hash of it, can count
+          distinct values and cannot filter, sort or sum it.
+        tags: ["template:ecommerce"]
+      - name: customer_country_code
+        data_type: *type_string
+        config:
+          meta:
+            metrics_book:
+              profile_categories: ["DK", "DE", "NL", "SE"]
+        description: >
+          Two-letter code of the country the customer lives in, in upper case,
+          such as 'DK'. The sample data sells in Denmark, Sweden, Germany and
+          the Netherlands; a shop that sells further adds more.
+        tags: ["template:ecommerce"]
+      - name: has_marketing_consent
+        data_type: *type_boolean
+        description: >
+          True if the customer accepts marketing, such as the newsletter. False
+          means they have not agreed to it and must not be mailed. Today's
+          choice, not the one at sign-up.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null

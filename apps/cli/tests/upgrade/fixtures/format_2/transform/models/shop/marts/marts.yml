@@ -1,0 +1,12 @@
+models:
+  - name: fct_shop__orders
+    config:
+      materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+      # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
+      options: { compression: zstd }
+      partition_by: order_month
+    columns:
+      - name: order_id
+        data_type: varchar
+      - name: order_month
+        data_type: date

@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -42,6 +40,7 @@ models:
       - **Caveats**: Amounts are in EUR and never rounded. Expected amounts in an open window are estimates from past returns, not what customers will send back, so the last 60 days move as returns come in and a closed month does not
     config:
       <<: *layer
+      sorted_by: order_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -177,6 +176,7 @@ models:
       - **Caveats**: The shop matches landing campaign ID and order date. Keep campaign IDs distinct across platforms so a reused ID cannot repeat attributed orders on several spend rows. Platform conversions use each platform's own attribution and may count the same order more than once. Amounts are in EUR
     config:
       <<: *layer
+      sorted_by: ad_spend_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -278,6 +278,7 @@ models:
       - **Caveats**: Never sum units on hand over days. Pick one day, such as the latest. Amounts are in EUR and never rounded
     config:
       <<: *layer
+      sorted_by: calendar_date
       contract:
         enforced: true
       # Stock measures read one day of a period: its first or last. DuckDB's
@@ -448,6 +449,7 @@ models:
       - **Caveats**: Count windowed values only over customers whose window has finished. Amounts are in EUR and never rounded
     config:
       <<: *layer
+      sorted_by: customer_first_order_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -596,6 +598,7 @@ models:
       - **Caveats**: Compare cohorts only over months they have finished. Amounts are in EUR and never rounded
     config:
       <<: *layer
+      sorted_by: cohort_month_start_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -656,6 +659,7 @@ models:
       - **Caveats**: Compare 90 and 365-day values only over cohorts that finished them. Amounts are in EUR and never rounded
     config:
       <<: *layer
+      sorted_by: cohort_month_start_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external

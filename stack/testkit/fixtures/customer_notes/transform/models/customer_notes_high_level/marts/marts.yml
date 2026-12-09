@@ -1,7 +1,7 @@
 # This example is disabled when the e-commerce template is removed.
 anchors:
   - &layer
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    materialized: table
     contract: { enforced: true }
   - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
 models:
