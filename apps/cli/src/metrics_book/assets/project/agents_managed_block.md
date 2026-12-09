@@ -906,6 +906,12 @@ the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
+Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
+`{page: partners/cost, icon: coins, badge: number_of_orders}`. The value is a
+lucide.dev icon name in kebab-case from the list in
+`metrics_book/assets/shell_icons.json`; a page without `icon` keeps the icon
+guessed from its path. `mb check` refuses another name with `pages.unknown_icon`
+and the nearest allowed names.
 List the home's key numbers under `home: {metrics: [...]}` in `shell.yml`,
 as `dataset.metric` names in the order they show, at most 8. The home shows
 each as a tile with its value, change on last year and trend, skipping one

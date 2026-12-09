@@ -46237,6 +46237,9 @@
                                     }
                                   ]
                                 },
+                                "icon": {
+                                  "type": ["string", "null"]
+                                },
                                 "kind": {
                                   "enum": ["dashboard", "guide"],
                                   "type": "string"
@@ -46275,7 +46278,8 @@
                                 "title",
                                 "kind",
                                 "subpages",
-                                "badge"
+                                "badge",
+                                "icon"
                               ],
                               "type": "object"
                             },

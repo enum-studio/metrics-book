@@ -41,6 +41,7 @@ import {
   type ShellPage,
 } from "./data";
 import type { PageFilters } from "./filters";
+import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
 
 // Use familiar destination symbols when a project's route describes that subject.
@@ -60,8 +61,11 @@ const routeIcons = new Map([
 ]);
 
 /** A project page's icon, the same in the sidebar and on the home. */
-export function pageIcon({ path, kind }: ShellPage) {
+export function pageIcon({ path, kind, icon }: ShellPage) {
   if (kind === "guide") return BookOpenText;
+  // A project's own choice in shell.yml wins over the guess from the route.
+  const named = icon === null ? undefined : shellIcons.get(icon);
+  if (named !== undefined) return named;
   const parts = path.split("/");
   return (
     routeIcons.get(parts.at(-1) ?? "") ??

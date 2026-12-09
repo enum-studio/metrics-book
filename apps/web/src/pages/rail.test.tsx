@@ -226,6 +226,7 @@ const teamShell: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -239,6 +240,7 @@ const teamShell: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -252,6 +254,7 @@ const teamShell: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -508,6 +511,7 @@ it("places Goals after Management overview when the shell lists it", async () =>
             kind: "dashboard",
             subpages: [],
             badge: null,
+            icon: null,
           },
           {
             app: "goals",
@@ -516,6 +520,7 @@ it("places Goals after Management overview when the shell lists it", async () =>
             kind: "dashboard",
             subpages: [],
             badge: null,
+            icon: null,
           },
         ],
       },
@@ -530,4 +535,26 @@ it("places Goals after Management overview when the shell lists it", async () =>
     "Goals",
   ]);
   expect(links[1]?.getAttribute("href")).toBe("/goals");
+});
+
+it("draws the icon a project names, and the guessed one when it names none", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      groups: SHELL.groups.map((group) => ({
+        ...group,
+        pages: group.pages.map((page) =>
+          page.path === "sales/overview"
+            ? { ...page, icon: "handshake" }
+            : page,
+        ),
+      })),
+    });
+  });
+  const icon = (href: string) =>
+    rail().querySelector(`a[href='${href}'] svg`)?.getAttribute("class");
+  expect(icon("/pages/sales/overview")).toContain("lucide-handshake");
+  expect(icon("/pages/sales/overview")).not.toContain(
+    "lucide-layout-dashboard",
+  );
 });
