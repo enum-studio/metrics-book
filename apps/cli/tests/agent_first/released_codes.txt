@@ -347,6 +347,7 @@ pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing
 pages.subpage_nested
+pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
 pages.table_sort
