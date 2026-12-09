@@ -406,7 +406,7 @@ it("keeps a numeric status's figure in the sheet and adds the words, muted", asy
   expect(change?.textContent).toBe(
     `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
   );
-  // Two whole parts, so the line wraps between them and never inside one.
+  // Two parts: the figure stays whole and the words after it wrap.
   expect(
     [...(change?.querySelectorAll(":scope > span") ?? [])].map(
       (part) => part.textContent,

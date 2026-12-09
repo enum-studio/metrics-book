@@ -238,3 +238,27 @@ def test_a_theme_leaves_the_status_roles_to_the_resolver(project: Path) -> None:
         reported = result["theme"]["contrast"][mode]
         for role in STATUS:
             assert reported[f"{role} on surface"] >= 4.5
+
+
+def test_a_theme_reports_the_status_colour_a_base_palette_sets(project: Path) -> None:
+    (project / "palettes").mkdir(exist_ok=True)
+    (project / "palettes/house.yml").write_text(
+        yaml.safe_dump(
+            {
+                "extends": "bottle",
+                "light": {"worse": "#8a1c1c"},
+                "dark": {"worse": "#f08a8a"},
+            }
+        )
+    )
+    stack = project / "stack.yml"
+    stack.write_text(stack.read_text() + "palette: house\n")
+
+    code, result = document("brand", "theme", "#c0583a", "--neutral", "#f3e9d8")
+
+    assert code == 0, result
+    resolved = resolve("acme", project)
+    for mode, worse in (("light", "#8a1c1c"), ("dark", "#f08a8a")):
+        assert resolved[mode]["worse"] == worse
+        reported = result["theme"]["contrast"][mode]["worse on surface"]
+        assert reported == int(contrast(worse, resolved[mode]["surface"]) * 100) / 100

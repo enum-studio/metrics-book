@@ -20,7 +20,9 @@ separation; the result is checked by the palette rules like every other.
 """
 
 import math
+import tempfile
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -39,7 +41,7 @@ from metrics_book.palettes.colour import (
     over,
     to_hex,
 )
-from metrics_book.palettes.resolve import PaletteError, resolve
+from metrics_book.palettes.resolve import PALETTES_FOLDER, PaletteError, resolve
 from metrics_book.palettes.rules import TEXT_CONTRAST, check, warnings
 from metrics_book.palettes.status import trio
 from metrics_book.palettes.suggest import nearest
@@ -328,10 +330,6 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         ]:
             return bad
         base = _base(brand)
-        try:
-            base_colours = resolve(base, brand.root)
-        except PaletteError as error:
-            return [error.refusal]
         roles, derived = derive(
             primary.lower(),
             neutral.lower() if neutral else None,
@@ -341,19 +339,23 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         # sign-in brand panel's dark too.
         offered = drawn_modes(brand.settings)
         gradient = _own_gradient(brand)
-        colours = {
-            m: {**base_colours[m], **roles[m], **gradient.get(m, {})} for m in offered
-        }
-        if findings := check(colours):
-            fields = {"light": "primary", "dark": "--dark" if dark else "primary"}
-            refusals = [finding.refusal for finding in findings]
-            return _given_refusals(refusals, colours, derived, fields)
         document: dict[str, Any] = {"extends": base}
         for mode in offered:
             # The status roles are the resolver's: derived on this surface at read.
             written = {r: c for r, c in roles[mode].items() if r not in STATUS_ROLES}
             document[mode] = {**written, **gradient.get(mode, {})}
         file = f"{brand.project}.yml"
+        # The colours the project gets are those of the document about to be
+        # written, resolved: a base that sets its own status roles keeps them.
+        try:
+            resolved = _resolved(brand, file, _yaml(document), offered)
+            colours = {m: dict(c) for m, c in resolved.items()}
+        except PaletteError as error:
+            return [error.refusal]
+        if findings := check(colours):
+            fields = {"light": "primary", "dark": "--dark" if dark else "primary"}
+            refusals = [finding.refusal for finding in findings]
+            return _given_refusals(refusals, colours, derived, fields)
         return replace(
             brand,
             palette=brand.project,
@@ -368,6 +370,22 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         )
 
     return change
+
+
+def _resolved(brand: Brand, file: str, text: str, modes: tuple[str, ...]) -> Palette:
+    """The palette file text stands for, resolved in the project's palettes folder
+    with the file written beside them."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        palettes = root / PALETTES_FOLDER
+        palettes.mkdir()
+        if (own := brand.root / PALETTES_FOLDER).is_dir():
+            for existing in own.glob("*.yml"):
+                (palettes / existing.name).write_bytes(existing.read_bytes())
+        for name, content in brand.palette_files.items():
+            (palettes / name).write_bytes(content)
+        (palettes / file).write_text(text)
+        return resolve(file.removesuffix(".yml"), root, modes=modes)
 
 
 def _yaml(document: dict[str, Any]) -> str:

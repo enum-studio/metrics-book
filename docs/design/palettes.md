@@ -233,9 +233,7 @@ fix keeps the family.
 Upgrade note: the status colours changed in every core palette and in every
 palette that extends one. After upgrading, run `mb fmt` to refresh each
 report's palette block (`palette.report.stale` names the reports that need
-it). A project palette written by an earlier `mb brand theme` holds its own
-six status roles; run `mb brand theme` again to drop them and take the derived
-ones.
+it).
 
 - The anchor is the shared amber, `--load-warning` in `packages/tokens`:
   `#905f00` in light and `#f2be55` in dark.
