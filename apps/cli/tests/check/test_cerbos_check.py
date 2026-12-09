@@ -246,7 +246,7 @@ OFF = "--set=engine.strictEvaluation=false"
 OPEN = "--set=storage.disk.directory=/open"
 SERVICES = "\nservices:\n"
 INCLUDE = "\ninclude: [ops/x.yml]\n\nservices:\n"
-PDP = "  pdp:\n    image: ghcr.io/cerbos/cerbos:0.57.0\n"
+PDP = "  pdp:\n    image: ghcr.io/cerbos/cerbos:0.58.0\n"
 # Repairs use the running CLI today; mb upgrade is a Phase 10 command.
 
 # What a project's compose.yml might carry that compose resolves differently from
@@ -631,12 +631,12 @@ def test_the_image_is_the_one_the_projects_compose_file_pins(
 def test_an_image_pinned_without_a_digest_is_refused(
     project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pin(project, "ghcr.io/cerbos/cerbos:0.57.0", monkeypatch)
+    pin(project, "ghcr.io/cerbos/cerbos:0.58.0", monkeypatch)
 
     code, out = check(capsys, DATASET_POLICY)
 
     assert code == 1
-    assert "x-base-images.cerbos is ghcr.io/cerbos/cerbos:0.57.0, which names no" in out
+    assert "x-base-images.cerbos is ghcr.io/cerbos/cerbos:0.58.0, which names no" in out
 
 
 def test_an_access_folder_that_is_a_symlink_is_refused(

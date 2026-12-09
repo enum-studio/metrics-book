@@ -276,6 +276,7 @@ it("lists only the pages a person may view and drops an emptied group", async ()
           kind: "dashboard",
           subpages: [],
           badge: metric,
+          icon: null,
         },
         {
           path: "sales/orders",
@@ -521,6 +522,27 @@ it("answers a hidden exact page like any other value of its entity page", async 
   expect(
     await body(await get(app, "/pages/customers/vip", admin)),
   ).toMatchObject({ path: "customers/vip" });
+});
+
+it("audits the page a colliding path served, not its first candidate", async () => {
+  const built = build([]);
+  const app = application(built.auth, real, sibling);
+  const viewer = await signIn(built, ["viewer"]);
+  const response = await get(app, "/pages/customers/vip", viewer);
+  expect(response.status).toBe(200);
+  const requestId = response.headers.get("x-request-id");
+  expect(requestId).toBeTruthy();
+  const served = await body(response);
+  expect(served).toMatchObject({ path: "customers/[customer]" });
+  // The exact page customers/vip is the first candidate and the admin's; the
+  // entity page answered, so the allow names the entity page.
+  const audited = await migrator.query(
+    "select resource_id, decision from audit_event where resource_kind = 'page' and action = 'view' and request_id = $1",
+    [requestId],
+  );
+  expect(audited.rows).toEqual([
+    { resource_id: "page:customers/[customer]", decision: "allow" },
+  ]);
 });
 
 it("never returns a hidden page's script, and drops scripts with denied datasets", async () => {
@@ -1469,6 +1491,90 @@ it("gives every page of a family the same tabs, leaving out sub pages the person
   expect(
     (await body(await get(app, "/pages/overview", finance))).family,
   ).toBeNull();
+});
+
+const customer = "customers/[customer]";
+const customerNotes = `${customer}/notes`;
+const byCustomer = { parameter: "customer", dimension: "customers.customer" };
+/** Customer is finance's; its Notes tab is everyone's and read for the same customer. */
+const entityFamily: PageCatalog = {
+  ...catalog,
+  pages: [
+    ...catalog.pages.filter((entry) => entry.path !== customer),
+    {
+      ...page(customer, "Customer", ["finance_viewer"], byCustomer),
+      subpages: [customerNotes],
+      tab: "Overview",
+    },
+    {
+      ...page(customerNotes, "Customer notes", "everyone", byCustomer),
+      parent: customer,
+      tab: "Notes",
+    },
+  ],
+};
+
+it("reads an entity page's tab for the same entity, with tabs that keep the key, decided with its parent", async () => {
+  const built = build([]);
+  const app = application(built.auth, real, entityFamily);
+  const finance = await signIn(built, ["finance_viewer"]);
+  const family = {
+    title: "Customer",
+    tabs: [
+      { path: "customers/C-1", tab: "Overview" },
+      { path: "customers/C-1/notes", tab: "Notes" },
+    ],
+  };
+  for (const [path, own] of [
+    ["customers/C-1", customer],
+    ["customers/C-1/notes", customerNotes],
+  ] as const) {
+    const answer = await body(await get(app, `/pages/${path}`, finance));
+    expect(answer.path, path).toBe(own);
+    expect(answer.family, path).toEqual(family);
+    expect(answer.parameter, path).toEqual({
+      name: "customer",
+      dimension: "customers.customer",
+      value: "C-1",
+    });
+  }
+  // The tab's own audience is everyone, but its parent is finance's: a
+  // viewer gets the answer a missing page gets, and the refusal is audited.
+  const viewer = await signIn(built, ["viewer"]);
+  const missing = await stable(await get(app, "/pages/no/such", viewer));
+  expect(
+    await stable(await get(app, "/pages/customers/C-1/notes", viewer)),
+  ).toEqual(missing);
+  const denied = await migrator.query(
+    "select decision, status from audit_event where resource_kind = 'page' and resource_id = $1 and decision = 'deny'",
+    [`page:${customerNotes}`],
+  );
+  expect(denied.rows).toEqual([{ decision: "deny", status: "page_not_found" }]);
+  // Like its parent, the tab is no exact page another person's view may name.
+  const service = createPageService({
+    pages: entityFamily,
+    pool,
+    authorizer: real,
+    catalog: datasets,
+    catalogService: createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      catalog: datasets,
+      pool,
+      authorizer: real,
+      audit,
+    }),
+    audit,
+  });
+  const reader: Principal = {
+    kind: "service_account",
+    id: `entity_tab_${randomUUID().replaceAll("-", "").slice(0, 8)}`,
+    roles: ["finance_viewer"],
+    attributes: {},
+    via: "api",
+    client_id: null,
+  };
+  expect(await service.mayViewPage(reader, customerNotes)).toBe(false);
+  expect(await service.mayViewPage(reader, "customers/C-1/notes")).toBe(false);
 });
 
 it("lists in the shell only the sub pages the person may view", async () => {

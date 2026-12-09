@@ -147,14 +147,94 @@ def test_page_list_json_shows_parent_and_subpages(page_project: Path) -> None:
     assert "\n  partners/overview/by-country: By country" in text
 
 
-def test_refuses_an_entity_page_with_sub_pages(page_project: Path) -> None:
-    write(page_project, "partners/[partner]", subpages=["notes"])
+def entity_family(root: Path) -> None:
+    write(root, "partners/[partner]", subpages=["usage", "agreement"])
+    write(root, "partners/[partner]/usage")
+    write(root, "partners/[partner]/agreement")
+
+
+def test_an_entity_page_has_tabs_read_for_its_entity(page_project: Path) -> None:
+    entity_family(page_project)
+    assert findings(page_project) == []
+    pages = {p.path: p for p in load_pages(page_project)}
+    assert pages["partners/[partner]"].subpages == (
+        "partners/[partner]/usage",
+        "partners/[partner]/agreement",
+    )
+    usage = pages["partners/[partner]/usage"]
+    assert (usage.parent, usage.parameter) == ("partners/[partner]", "partner")
+    catalog = {
+        p["path"]: p for p in json.loads(page_catalog_json(page_project))["pages"]
+    }
+    parent = catalog["partners/[partner]"]
+    for path in parent["subpages"]:
+        sub = catalog[path]
+        assert sub["parent"] == "partners/[partner]"
+        assert sub["parameter"] == parent["parameter"] == "partner"
+        assert sub["dimension"] == parent["dimension"]
+        assert sub["entity_datasets"] == parent["entity_datasets"]
+    result = CliRunner().invoke(app, ["page", "list", "--json"])
+    listed = {p["path"]: p for p in json.loads(result.stdout)["pages"]}
+    assert listed["partners/[partner]/agreement"]["parameter"] == "partner"
+    assert listed["partners/[partner]"]["subpages"] == [
+        "partners/[partner]/usage",
+        "partners/[partner]/agreement",
+    ]
+
+
+def test_an_entity_pages_family_keeps_the_family_rules(page_project: Path) -> None:
+    write(page_project, "partners/[partner]", subpages=["usage", "visits"])
+    write(page_project, "partners/[partner]/usage", subpages=["daily"])
+    write(page_project, "partners/[partner]/usage/daily")
     write(page_project, "partners/[partner]/notes")
-    problems = {(p.code, p.path.name, p.field) for p in findings(page_project)}
-    assert ("pages.subpage_entity", "[partner].yml", "subpages") in problems
-    problem = next(p for p in findings(page_project) if p.path.name == "[partner].yml")
-    assert problem.value == "partners/[partner]"
-    assert "Remove subpages from pages/partners/[partner].yml" in problem.suggestion
+    problems = {(p.code, p.value) for p in findings(page_project)}
+    assert problems == {
+        ("pages.subpage_missing", "visits"),
+        ("pages.subpage_nested", "partners/[partner]/usage"),
+        ("pages.subpage_nested", "partners/[partner]/usage/daily"),
+        ("pages.subpage_unlisted", "notes"),
+    }
+
+
+def test_an_entity_tab_reads_its_entity_like_its_parent(page_project: Path) -> None:
+    entity_family(page_project)
+    statement = {"statement": {"label": "partners.partner"}}
+    usage = page_project / "pages/partners/[partner]/usage.yml"
+    usage.write_text(
+        yaml.safe_dump({"page": "Usage", "sections": [{"blocks": [statement]}]})
+    )
+    table = {"rows": "partners.partner", "link": "partners/[partner]/usage"}
+    listing = page_project / "pages/partners/list.yml"
+    document = {"page": "Partners", "sections": [{"blocks": [{"table": table}]}]}
+    listing.write_text(yaml.safe_dump(document))
+    codes = {
+        p.code
+        for p in check_pages(
+            page_project / "semantic", read_repo(page_project / "semantic")
+        )
+    }
+    assert not codes & {"pages.entity_parameter", "pages.link_parameter"}, codes
+    table["rows"] = "partners.country"
+    listing.write_text(yaml.safe_dump(document))
+    problems = check_pages(
+        page_project / "semantic", read_repo(page_project / "semantic")
+    )
+    [problem] = [p for p in problems if p.code == "pages.link_parameter"]
+    assert problem.suggestion == "partners.partner"
+
+
+def test_refuses_an_entity_page_as_a_sub_page_of_an_entity_page(
+    page_project: Path,
+) -> None:
+    write(page_project, "partners/[partner]", subpages=["[country]"])
+    write(page_project, "partners/[partner]/[country]")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.subpage_entity"
+    assert problem.path == page_project / "pages/partners/[partner]/[country].yml"
+    assert "parameter of its own" in problem.rule
+    assert problem.suggestion == (
+        "Move pages/partners/[partner]/[country].yml to pages/partners/[country].yml"
+    )
 
 
 def test_refuses_an_entity_page_in_a_parents_folder(page_project: Path) -> None:
@@ -261,15 +341,31 @@ def test_page_add_refuses_a_sub_page_of_a_sub_page(page_project: Path) -> None:
 
 def test_page_add_refuses_entity_pages_in_a_family(page_project: Path) -> None:
     family(page_project)
-    code, answer = add("partners/[partner]/notes", "--title", "Notes")
-    assert code == 1
-    assert answer["refusals"][0]["code"] == "pages.subpage_entity"
-    assert not (page_project / "pages/partners/[partner]").exists()
     code, answer = add("partners/overview/[partner]", "--title", "Partner")
     assert code == 1
     assert answer["refusals"][0]["code"] == "pages.subpage_entity"
     assert "partners/[partner]" in answer["refusals"][0]["suggestion"]
     assert not (page_project / "pages/partners/overview/[partner].yml").exists()
+
+
+def test_page_add_under_an_entity_page_adds_a_tab_for_the_same_entity(
+    page_project: Path,
+) -> None:
+    write(page_project, "partners/[partner]")
+    code, answer = add("partners/[partner]/usage", "--title", "Usage")
+    assert code == 0, answer
+    assert set(answer["changed"]) == {
+        "pages/partners/[partner].yml",
+        "pages/partners/[partner]/usage.yml",
+    }
+    parent = yaml.safe_load((page_project / "pages/partners/[partner].yml").read_text())
+    assert parent["subpages"] == ["usage"]
+    assert findings(page_project) == []
+    code, answer = add("partners/[partner]/[country]", "--title", "Country")
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "pages.subpage_entity"
+    assert refusal["suggestion"] == "Use partners/[country]"
 
 
 def nested_family(root: Path) -> None:
@@ -319,13 +415,11 @@ def test_page_add_refusals_change_neither_the_new_file_nor_the_parent(
     family(page_project)
     write(page_project, "partners/[partner]")
     before = snapshot(page_project)
-    code, answer = add("partners/[partner]/notes", "--title", "Notes")
+    code, answer = add("partners/[partner]/[country]", "--title", "Country")
     assert code == 1
     [refusal] = answer["refusals"]
     assert refusal["code"] == "pages.subpage_entity"
-    assert refusal["suggestion"] == (
-        "Add the page beside pages/partners/[partner].yml, such as partners/notes"
-    )
+    assert refusal["suggestion"] == "Use partners/[country]"
     code, answer = add("partners/overview/managers/north", "--title", "North")
     assert code == 1
     [refusal] = answer["refusals"]
@@ -357,3 +451,56 @@ def test_page_add_refuses_when_the_parent_cannot_be_rewritten(
     )
     assert not (page_project / "pages/partners/overview/managers.yml").exists()
     assert snapshot(page_project) == before
+
+
+def test_refuses_an_entity_tab_whose_entity_page_is_missing(
+    page_project: Path,
+) -> None:
+    (page_project / "pages/partners/[partner].yml").unlink()
+    write(page_project, "partners/[partner]/usage")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.subpage_orphan"
+    assert problem.value == "partners/[partner]/usage"
+    assert "pages/partners/[partner].yml" in problem.suggestion
+    write(page_project, "partners/[partner]", subpages=["usage"])
+    assert findings(page_project) == []
+
+
+def test_page_add_refuses_an_entity_tab_with_no_entity_page(
+    page_project: Path,
+) -> None:
+    (page_project / "pages/partners/[partner].yml").unlink()
+    code, answer = add("partners/[partner]/usage", "--title", "Usage")
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "pages.subpage_orphan"
+    assert refusal["field"] == "path"
+    assert refusal["value"] == "partners/[partner]/usage"
+    assert "pages/partners/[partner].yml" in refusal["suggestion"]
+    assert not (page_project / "pages/partners/[partner]/usage.yml").exists()
+
+
+def test_a_deeper_orphan_is_told_a_move_that_passes(page_project: Path) -> None:
+    deeper = write(page_project, "partners/[partner]/usage/detail")
+    [problem] = findings(page_project)
+    assert problem.code == "pages.subpage_orphan"
+    assert problem.suggestion == (
+        "Move pages/partners/[partner]/usage/detail.yml "
+        "to pages/partners/[partner]/detail.yml"
+    )
+    deeper.rename(page_project / "pages/partners/[partner]/detail.yml")
+    write(page_project, "partners/[partner]", subpages=["detail"])
+    assert findings(page_project) == []
+
+
+def test_page_add_of_a_deeper_orphan_suggests_a_passing_add(
+    page_project: Path,
+) -> None:
+    code, answer = add("partners/[partner]/usage/detail", "--title", "Detail")
+    assert code == 1
+    [refusal] = answer["refusals"]
+    assert refusal["code"] == "pages.subpage_orphan"
+    assert refusal["suggestion"] == "mb page add partners/[partner]/detail"
+    code, answer = add("partners/[partner]/detail", "--title", "Detail")
+    assert code == 0, answer
+    assert findings(page_project) == []

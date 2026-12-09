@@ -958,6 +958,69 @@ def test_table_keeps_metrics_together_when_its_row_model_is_shared(
     assert findings(page_project) == []
 
 
+def test_table_checks_its_label_sort_and_declared_dataset(page_project: Path) -> None:
+    (page_project / "semantic/models/costs.aml").write_text(
+        "Model managers { dimension manager_id { type: 'text' primary_key: true } "
+        "dimension team { type: 'text' } }\n"
+        "Dataset costs { models: [partners, managers] "
+        "metric total_cost { type: 'number' } }"
+    )
+    table = {
+        "rows": "partners.partner_id",
+        "label": "partners.partner",
+        "columns": ["country"],
+        "sort": "partners.partner",
+        "direction": "asc",
+    }
+    write_page(page_project, [{"table": {**table, "dataset": "costs"}}])
+    assert findings(page_project) == []
+    write_page(
+        page_project,
+        [
+            {
+                "table": {
+                    **table,
+                    "label": "partners.trading_name",
+                    "sort": "total_cost",
+                    "columns": ["country", "managers.team"],
+                    "dataset": "sales",
+                }
+            }
+        ],
+    )
+    problems = {p.code: p for p in findings(page_project)}
+    assert problems["pages.unknown_dimension"].field.endswith(".table.label")
+    assert problems["pages.unknown_dimension"].suggestion.startswith("partners.")
+    assert problems["pages.table_sort"].value == "total_cost"
+    assert problems["pages.table_sort"].field.endswith(".table.sort")
+    dataset = problems["pages.table_dataset"]
+    assert dataset.field.endswith(".table.dataset")
+    assert dataset.suggestion == "Set dataset to costs"
+
+
+def test_table_refuses_columns_no_one_dataset_holds(page_project: Path) -> None:
+    (page_project / "semantic/models/teams.aml").write_text(
+        "Model managers { dimension manager_id { type: 'text' primary_key: true } "
+        "dimension team { type: 'text' } }\n"
+        "Dataset teams { models: [managers] }"
+    )
+    write_page(
+        page_project,
+        [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": ["number_of_partners", "managers.team"],
+                }
+            }
+        ],
+    )
+    problem = next(p for p in findings(page_project) if p.code == "pages.table_dataset")
+    assert problem.field.endswith(".table.rows")
+    assert problem.value == "partners.partner"
+    assert "sales" in problem.suggestion
+
+
 def test_shell_accepts_goals_without_a_page_definition(page_project: Path) -> None:
     path = page_project / "shell.yml"
     shell = yaml.safe_load(path.read_text())

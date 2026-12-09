@@ -330,6 +330,104 @@ describe("a page's blocks as asks", () => {
     ).toMatchObject([{ part: "table" }]);
   });
 
+  it("reads a table from the dataset that holds its columns and filtered fields, or the one it names", async () => {
+    const orders = {
+      name: "orders",
+      fields: [{ name: "id", primary_key: true }, { name: "channel" }],
+    };
+    // Both datasets hold the rows; only sales holds the page's filtered field.
+    const both: PageLookups = {
+      ...lookups,
+      schema: (dataset) =>
+        Promise.resolve({
+          models:
+            dataset === "sales"
+              ? [orders, { name: "sales", fields: [{ name: "country" }] }]
+              : [orders],
+          dimensions: [],
+        }),
+    };
+    const table = { rows: "orders.channel" };
+    const datasetOf = async (inputs: Record<string, unknown>) =>
+      (await pageAsks(context([{ table: inputs }]), both)).asks.map(
+        (ask) => ask.dataset,
+      );
+    expect(await datasetOf(table)).toEqual(["sales"]);
+    expect(await datasetOf({ ...table, dataset: "profit" })).toEqual([
+      "profit",
+    ]);
+  });
+
+  it("passes over a dataset whose schema cannot be read, and stops at the first that holds everything", async () => {
+    const orders = {
+      name: "orders",
+      fields: [{ name: "id", primary_key: true }, { name: "channel" }],
+    };
+    const asked: string[] = [];
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["broken", "profit", "sales", "later"]),
+      schema: (dataset) => {
+        asked.push(dataset);
+        if (dataset === "broken")
+          return Promise.reject(new ServiceError(403, "forbidden", "Hidden."));
+        return Promise.resolve({
+          models:
+            dataset === "profit"
+              ? [orders]
+              : [orders, { name: "sales", fields: [{ name: "country" }] }],
+          dimensions: [],
+        });
+      },
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel" } }]),
+      lookup,
+    );
+    expect(refused).toEqual([]);
+    expect(asks.map((ask) => ask.dataset)).toEqual(["sales"]);
+    expect(asked).not.toContain("later");
+  });
+
+  it("rethrows a schema error that is not a refusal to read", async () => {
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["down", "sales"]),
+      schema: (dataset) =>
+        dataset === "down"
+          ? Promise.reject(new ServiceError(503, "unavailable", "Down."))
+          : lookups.schema(dataset),
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel" } }]),
+      lookup,
+    );
+    // The real error is reported, not "not in an available dataset".
+    expect(asks).toEqual([]);
+    expect(refused).toMatchObject([
+      { part: "table", error: { status: 503, code: "unavailable" } },
+    ]);
+  });
+
+  it("reports a 403 from a table's named dataset instead of passing it over", async () => {
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["secret", "sales"]),
+      schema: (dataset) =>
+        dataset === "secret"
+          ? Promise.reject(new ServiceError(403, "forbidden", "Hidden."))
+          : lookups.schema(dataset),
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel", dataset: "secret" } }]),
+      lookup,
+    );
+    expect(asks).toEqual([]);
+    expect(refused).toMatchObject([
+      { part: "table", error: { status: 403, code: "forbidden" } },
+    ]);
+  });
+
   it("refuses a table whose rows no dataset holds", async () => {
     const { refused } = await pageAsks(
       context([{ table: { rows: "nowhere.thing" } }]),

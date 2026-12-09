@@ -222,7 +222,10 @@ parent's title and tabs, so a person who may not see the parent would see
 its title through the sub page. A sub page has no shell group of its own and
 takes its parent's. A refused sub page answers like a missing page, and the
 shell and the family tabs leave it out. The rule lives in `pageResourcesOf`
-and `authorizeEach`, which every page decision uses.
+and `authorizeEach`, which every page decision uses. A sub page of an entity
+page, such as `partners/[partner]/usage`, is read for the parent's entity:
+it takes the parent's parameter, has none of its own, and its blocks carry
+the same entity filter, so a tab never widens what the parent shows.
 
 Stops being right when a sub page is meant to stand on its own, such as a
 page linked from outside its family to people who may not see the parent;

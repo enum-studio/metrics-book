@@ -349,8 +349,10 @@ pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing
 pages.subpage_nested
+pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
+pages.table_sort
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
@@ -522,6 +524,7 @@ secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
+semantic.format_invalid
 semantic.importance_required
 semantic.moves_with_form
 semantic.moves_with_repeated

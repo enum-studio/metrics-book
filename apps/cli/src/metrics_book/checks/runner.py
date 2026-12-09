@@ -69,9 +69,11 @@ def child_environment() -> dict[str, str]:
     GIT_WORK_TREE, naming the commit being made. A test's own git, or dbt deps
     cloning a package, would write into that index. mb check reads the staged
     files itself before any check starts, and a check finds its repository from
-    its folder.
+    its folder. Many of these processes need no Git, such as the formatter
+    mb templates runs, so a host without Git is no refusal here; the
+    repository variables are dropped all the same.
     """
-    return package_git_environment()
+    return package_git_environment(git_required=False)
 
 
 # A stopped check gets TERM, then KILL after this many seconds, so a test suite

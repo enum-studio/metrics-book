@@ -9,6 +9,64 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.3.2 (2026-12-09)
+
+Money metrics can end in `_local`, and KPI labels can keep their own case.
+Project format 3, unchanged, so a 0.3.x project needs no migration:
+`mb upgrade 0.3.2` moves its core line, and `mb fmt` moves each report's kit
+block to kit 0.3.0.
+
+### Metrics
+
+- **A money metric can end in `_local`,** as the naming standard says for a
+  local-currency amount read with a `currency_code` column, such as
+  `total_net_sales_excl_vat_local`. `metrics.money_endings` accepted only a
+  three-letter currency code after `_excl_vat` or `_incl_vat`, so it refused
+  that name. Any three letters still pass, so a project that used a
+  workaround such as `_lcy` keeps passing and can rename at its own pace.
+  ([#248](https://github.com/enum-studio/metrics-book/pull/248))
+
+### Design kit
+
+- **KPI labels can keep their own case.** `fonts.labels.kpi_case` in the
+  brand file takes `none` or `upper`, like `case`, and applies to KPI tile
+  labels only; every other label follows `case`. Left out, nothing changes.
+  ([#241](https://github.com/enum-studio/metrics-book/pull/241))
+- **The kit is version 0.3.0.** `mb fmt` replaces a report's 0.2.0 kit block
+  with the 0.3.0 one.
+  ([#241](https://github.com/enum-studio/metrics-book/pull/241))
+
+### Site
+
+- The own-UI page is rewritten for readers new to it: what you can build on
+  the APIs, and how that compares with embedding a BI tool or building on the
+  warehouse. ([#238](https://github.com/enum-studio/metrics-book/pull/238))
+
+## 0.3.1 (2026-12-09)
+
+A fix for restoring backups taken on 0.3.0. Project format 3, unchanged from
+0.3.0, so a 0.3.0 project needs no migration: `mb upgrade 0.3.1` moves its core
+line only.
+
+### Backups
+
+- **A backup taken on 0.3.0 restores again.** Restore refused every backup
+  whose database held `connector_grant_live`, the function migration 0118
+  added for connector writes, because the function was missing from restore's
+  inventory of known definitions. Restore now skips it like every other known
+  function, and the restore inventory's security test names it.
+  ([#244](https://github.com/enum-studio/metrics-book/pull/244))
+
+### For contributors
+
+- The templates and verify test shards pass on main again: their fixtures
+  follow format 3 and the metric values reply that #220 changed, and `mb check`
+  starts a check that needs no Git on a host without Git.
+  ([#239](https://github.com/enum-studio/metrics-book/pull/239),
+  [#240](https://github.com/enum-studio/metrics-book/pull/240))
+- The site's preview images show the current app.
+  ([#244](https://github.com/enum-studio/metrics-book/pull/244))
+
 ## 0.3.0 (2026-12-09)
 
 Project format 3: every dbt model has one name. Claude and ChatGPT now stay

@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import CASES from "./page-plan-cases.json" with { type: "json" };
+import { pageAsks, type PageReadContext } from "./page-asks.js";
+import { ServiceError } from "./service-error.js";
 import {
   type OwnAsk,
   partAnswer,
@@ -189,4 +192,77 @@ describe("partAnswer", () => {
   it("passes a part's own answer through", () => {
     expect(partAnswer(answer, part(null))).toBe(answer);
   });
+});
+
+describe("the cases mb check counts alike", () => {
+  // apps/cli/tests/pages/test_page_plan.py counts these same pages with
+  // metrics_book.page_plan, so mb check refuses a page the read refuses.
+  type PlanCase = {
+    name: string;
+    compare: boolean;
+    entity: boolean;
+    sections: PageReadContext["sections"];
+    queries: number;
+    move?: string[];
+  };
+  const dates: Record<string, string | null> = CASES.dates;
+  const datasets: Record<string, string[]> = CASES.datasets;
+  // JSON reads each block as a union of its shapes; a case is any page.
+  const cases = CASES.cases as unknown as PlanCase[];
+  for (const page of cases)
+    it(page.name, async () => {
+      const range = { start: "2026-10-01", end: "2026-10-31" };
+      const comparison = page.compare
+        ? { start: "2025-10-01", end: "2025-10-31" }
+        : null;
+      const context: PageReadContext = {
+        sections: page.sections,
+        filters: {
+          range,
+          comparison,
+          compare: page.compare ? "prior_year" : "none",
+          input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+          weekStarts: "monday",
+        },
+        figures: { range, comparison },
+        parameter: page.entity
+          ? { dimension: "orders.id", value: "o-1" }
+          : null,
+        anonymous: true,
+      };
+      const { asks } = await pageAsks(context, {
+        date: (ref) =>
+          Promise.resolve(dates[`${ref.dataset}.${ref.metric}`] ?? null),
+        terms: () => Promise.resolve([]),
+        datasets: () => Promise.resolve(Object.keys(datasets)),
+        schema: (name) =>
+          Promise.resolve({
+            models: (datasets[name] ?? []).map((model) => ({
+              name: model,
+              fields: [
+                { name: "id", primary_key: true },
+                { name: "channel" },
+                { name: "customer" },
+              ],
+            })),
+            dimensions: [],
+          }),
+        metrics: () => Promise.resolve([]),
+      });
+      const planned = planPage(asks, { ...open, maxQueries: Infinity });
+      expect(planned).toHaveLength(page.queries);
+      if (page.move === undefined) return;
+      let refusal: unknown;
+      try {
+        planPage(asks, open);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal).toBeInstanceOf(ServiceError);
+      expect(refusal).toMatchObject({
+        code: "page.too_many_queries",
+        value: page.queries,
+        suggestion: `Move these blocks to a sub page: ${page.move.join(", ")}.`,
+      });
+    });
 });
