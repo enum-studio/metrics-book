@@ -575,6 +575,35 @@ def test_removal_checks_remaining_pages_with_the_page_resolver(
     assert snapshot(project) == before
 
 
+def test_template_guide_is_a_labelled_block_removal_takes_away(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    project = testkit.project(tmp_path / "project")
+    assert install(project).exit_code == 0
+    shell = project / "shell.yml"
+    template = yaml.safe_load((repo_root / "templates/ecommerce/shell.yml").read_text())
+    pages = template["guides"]["pages"]
+    assert pages == ["guides/how-we-work-here"]
+    assert yaml.safe_load(shell.read_text())["guides"]["pages"] == pages
+    assert (project / "pages/guides/how-we-work-here.yml").is_file()
+    assert "# template:ecommerce@1 shell guides begin" in shell.read_text()
+    edits = lock_edits(project) or []
+    assert "shell_guides:ecommerce:guides/how-we-work-here" in edits
+    assert install(project, "--check").exit_code == 0
+    removed = run_templates("remove", project)
+    assert removed.exit_code == 0, removed.output
+    load_project(project)
+    # The key install added goes with it: the project falls back to the core's guides.
+    assert "guides" not in yaml.safe_load(shell.read_text())
+    assert not (project / "pages/guides/how-we-work-here.yml").exists()
+    assert problems_of(project) == []
+
+
+def problems_of(project: Path) -> list[str]:
+    found = check_pages(project / "semantic", read_repo(project / "semantic"))
+    return [p.code for p in found if p.severity == "error"]
+
+
 @pytest.mark.parametrize("flow", [True, False])
 def test_template_key_numbers_are_a_labelled_block_removal_takes_away(
     tmp_path: Path, repo_root: Path, flow: bool
@@ -596,6 +625,7 @@ def test_template_key_numbers_are_a_labelled_block_removal_takes_away(
             + "home:\n  metrics:\n    # template:ecommerce@1 shell home begin\n"
             + listed
             + "    # template:ecommerce@1 shell home end\n"
+            + text[text.index("guides:") :]
         )
     assert install(project, "--check").exit_code == 0
     removed = run_templates("remove", project)

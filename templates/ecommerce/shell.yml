@@ -39,3 +39,6 @@ home:
     - ecommerce_marketing.customer_acquisition_cost_excl_vat
     - ecommerce_site.conversion_rate
     - ecommerce_returns.return_rate_value
+guides:
+  pages:
+    - guides/how-we-work-here

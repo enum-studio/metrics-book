@@ -35,6 +35,12 @@ const filter = z
   );
 /** Minutes to read, computed by mb build (G2); never written by hand. */
 export const readingMinutes = z.number().nonnegative().max(600);
+/** A page path is plain segments: no control characters, backslash, empty, `.` or `..`. */
+export const validPagePath = (path: string) =>
+  !/[\\\p{Cc}]/u.test(path) &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+/** The core features a guide may hang on: the api shows it only while the feature is on. */
+export const guideFeature = z.enum(["goals", "book"]);
 const shell = z.strictObject({
   groups: z
     .array(
@@ -61,6 +67,26 @@ const shell = z.strictObject({
       "At most one shell group is the Metrics Book",
     ),
   filters: z.array(filter),
+  /**
+   * The Guides tree mb build resolved (hide, replaces and sections applied):
+   * each section's pages in order. A catalog built before it has none.
+   */
+  guides: z
+    .array(
+      z.strictObject({
+        key: z.enum(["start", "book", "read", "plan", "follow"]),
+        title: name,
+        pages: z.array(
+          z.strictObject({
+            path: name.refine(validPagePath),
+            /** True for a guide the core ships, false for the project's own. */
+            core: z.boolean(),
+            feature: guideFeature.nullable(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
   /** The home's key numbers in their order; mb check allows at most 8. */
   home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
   exports: exportsSchema,
@@ -115,10 +141,6 @@ const block = z
         });
     }
   });
-/** A page path is plain segments: no control characters, backslash, empty, `.` or `..`. */
-export const validPagePath = (path: string) =>
-  !/[\\\p{Cc}]/u.test(path) &&
-  path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
 const page = z
   .strictObject({
@@ -141,6 +163,8 @@ const page = z
     audience,
     labels: labels.optional(),
     reading_minutes: readingMinutes.optional(),
+    /** The app routes a guide helps with, such as /goals; only a guide in the Guides tree has them. */
+    screens: z.array(name).optional(),
     sections: z.array(
       z.strictObject({ title: name.optional(), blocks: z.array(block) }),
     ),

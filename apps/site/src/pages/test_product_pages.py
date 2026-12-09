@@ -283,7 +283,7 @@ def test_read_items_quote_the_project_and_the_code() -> None:
                 "- bridge:",
                 "- drivers:",
                 "metric: total_net_sales_before_refunds_excl_vat",
-                "- title: Read it with care",
+                "- title: Read recent weeks with care",
             ],
             SAMPLE / "semantic/areas/sales.yml": [
                 "label: Sales",

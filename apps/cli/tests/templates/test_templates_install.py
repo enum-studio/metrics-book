@@ -72,6 +72,7 @@ def shell_edits() -> list[str]:
         "shell_groups:ecommerce:Operational",
         "shell_groups:ecommerce:Overview",
         "shell_filters:ecommerce:channel",
+        *(f"shell_guides:ecommerce:{page}" for page in document["guides"]["pages"]),
         *(f"shell_home:ecommerce:{name}" for name in document["home"]["metrics"]),
     ]
 

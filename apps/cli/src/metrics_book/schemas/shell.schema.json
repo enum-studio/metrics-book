@@ -49,6 +49,47 @@
         "required": ["name", "pages"]
       }
     },
+    "guides": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Guides section: which core guides a project hides, and its own guides.",
+      "properties": {
+        "hide": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Slugs of core guides the project does not show.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "pages": {
+          "type": "array",
+          "description": "The project's own guides, first in Get started in the order written. An entry is a page, or { page, replaces?, reviewed?, section? }.",
+          "items": {
+            "type": ["string", "object"],
+            "minLength": 1,
+            "additionalProperties": false,
+            "properties": {
+              "page": { "type": "string", "minLength": 1 },
+              "replaces": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The slug of the core guide this one takes the place of."
+              },
+              "reviewed": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The digest of the core guide the maintainer last read."
+              },
+              "section": {
+                "enum": ["start", "book", "read", "plan", "follow"],
+                "code": "shell.guide_section_unknown",
+                "patternErrorMessage": "A guide section is one of: start, book, read, plan, follow"
+              }
+            },
+            "required": ["page"]
+          }
+        }
+      }
+    },
     "filters": {
       "type": "array",
       "items": {
