@@ -518,7 +518,7 @@ export function createMetricValuesService(deps: {
                 to: view.end,
                 ...(field !== null &&
                   input.member !== undefined && {
-                    narrow: { [field]: input.member },
+                    member: { breakdown, field, value: input.member },
                   }),
               },
               requestId,

@@ -447,25 +447,33 @@ export function createRecordService({
       window: {
         from: string;
         to: string;
-        /** A picked member: notes narrowed to another value of it are left out. */
-        narrow?: Record<string, string>;
+        /**
+         * A picked member of a breakdown: notes narrowed to another value of
+         * it are left out. A period type narrows by the breakdown's name, as
+         * its records split; any other type by the breakdown's qualified field.
+         */
+        member?: { breakdown: string; field: string; value: string };
       },
       requestId?: string,
     ): Promise<{ annotations: RecordAnswer[]; annotations_truncated: number }> {
       const none = { annotations: [], annotations_truncated: 0 };
-      if (
-        principal.kind === "anonymous" ||
-        principal.page_export ||
-        !byName.get(ANNOTATION_TYPE)?.attach
-      )
+      const attach = byName.get(ANNOTATION_TYPE)?.attach;
+      if (principal.kind === "anonymous" || principal.page_export || !attach)
         return none;
+      const { member, ...period } = window;
       try {
         const { records, truncated } = await listByAttachment(
           principal,
           ANNOTATION_TYPE,
           {
             metric,
-            ...window,
+            ...period,
+            ...(member && {
+              narrow: {
+                [attach.date === "period" ? member.breakdown : member.field]:
+                  member.value,
+              },
+            }),
             narrower: true,
             newest: true,
             limit: ANNOTATION_LIMIT,
