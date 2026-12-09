@@ -9,7 +9,11 @@ import { Hono } from "hono";
 import { decodeJwt, decodeProtectedHeader, importJWK, SignJWT } from "jose";
 import pg from "pg";
 import { afterAll, expect, vi } from "vitest";
-import type { AssignmentRule } from "../src/access/project-access.js";
+import type {
+  AppDeclaration,
+  AssignmentRule,
+} from "../src/access/project-access.js";
+import { syncDeclaredApps } from "../src/auth/declared-apps.js";
 import { createAuthorizer } from "../src/access/authorize.js";
 import { createApp, type AppEnv } from "../src/app.js";
 import { createAuditLog } from "../src/audit/audit-log.js";
@@ -43,6 +47,8 @@ const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const clientIds: string[] = [];
 const addresses: string[] = [];
 export const assignments: AssignmentRule[] = [];
+/** The apps this project declares (access/apps.yml): declareApp adds one. */
+export const apps = new Map<string, AppDeclaration>();
 export const auth = createAuth({
   authorizer: createAuthorizer(cerbosUrl()),
   audit: signInAudit,
@@ -54,7 +60,7 @@ export const auth = createAuth({
   devSignIn: true,
   trustedProxies: ["127.0.0.1"],
   logger,
-  access: { assignments, serviceAccounts: new Map() },
+  access: { assignments, serviceAccounts: new Map(), apps },
   providers: {},
 });
 export const act = createAdminActions({
@@ -185,6 +191,37 @@ export async function register(scope?: string): Promise<string> {
   const client = String((await json(registered)).client_id);
   clientIds.push(client);
   return client;
+}
+
+/** Where a declared app's sign-in comes back to, the same as a registered client's. */
+export const APP_REDIRECT = REDIRECT;
+
+/**
+ * An app the project declares, with its client made as main.ts makes it at
+ * start: only this app's client, since the tests share one database.
+ */
+export async function declareApp(
+  over: Partial<AppDeclaration> = {},
+): Promise<AppDeclaration & { client: string }> {
+  const name = over.name ?? `t${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+  const declared: AppDeclaration = {
+    name,
+    redirect_uris: [REDIRECT],
+    origins: [`https://${name}.example.com`],
+    scopes: ["profile", "offline_access", "metrics:read"],
+    ...over,
+  };
+  apps.set(name, declared);
+  clientIds.push(`app:${name}`);
+  await auth.$context;
+  await syncDeclaredApps(pool, auth.access, API, [`app:${name}`]);
+  return { ...declared, client: `app:${name}` };
+}
+
+/** The project no longer declares the app, and the api has started again. */
+export async function undeclareApp(name: string): Promise<void> {
+  apps.delete(name);
+  await syncDeclaredApps(pool, auth.access, API, [`app:${name}`]);
 }
 
 /**

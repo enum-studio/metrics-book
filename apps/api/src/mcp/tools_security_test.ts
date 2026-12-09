@@ -37,10 +37,14 @@ import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { seedTemplateCatalog } from "../../test/template-catalog.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
+  API,
+  approve,
   auth,
   BASE,
   connect,
+  declareApp,
   mcp,
+  redeem,
   register,
   send,
   signIn,
@@ -581,7 +585,7 @@ function identity(role: string) {
   return found;
 }
 
-it("enforces the same assigned rows through its REST session and MCP token after reassignment", async () => {
+it("enforces the same assigned rows through its REST session, MCP token and declared app token after reassignment", async () => {
   const dataset = "ecommerce_sales";
   const field = "fct_orders_base__orders.shipping_country_code";
   const digest = fixtureSemanticDigest();
@@ -619,6 +623,24 @@ it("enforces the same assigned rows through its REST session and MCP token after
     ],
   );
   app = appWith(audit);
+  // The person's token for an app the project declares (access/apps.yml).
+  const portal = await declareApp();
+  const granted = await approve(
+    portal.client,
+    user.cookie,
+    "metrics:read",
+    API,
+  );
+  const exchanged = await redeem(
+    portal.client,
+    granted.code,
+    granted.verifier,
+    API,
+  );
+  expect(exchanged.status).toBe(200);
+  const appToken = z
+    .object({ access_token: z.string() })
+    .parse(await exchanged.json()).access_token;
   try {
     for (const assigned of ["DK", "SE"]) {
       const updated = await migrator.query(
@@ -642,6 +664,23 @@ it("enforces the same assigned rows through its REST session and MCP token after
       );
       expect(rest.status).toBe(200);
       expect(storedPage.parse(await rest.json()).result.records).toEqual([
+        [assigned],
+      ]);
+      const fromApp = await send(
+        "/api/v1/query",
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${appToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(input),
+        },
+        undefined,
+        app,
+      );
+      expect(fromApp.status).toBe(200);
+      expect(storedPage.parse(await fromApp.json()).result.records).toEqual([
         [assigned],
       ]);
       const mcpResult = await call("viewer", "query", input);
