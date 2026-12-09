@@ -827,6 +827,13 @@
       "when": 1796806800000,
       "tag": "0117_mcp_offline_access",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796820000000,
+      "tag": "0118_connector_grant_writes",
+      "breakpoints": true
     }
   ]
 }

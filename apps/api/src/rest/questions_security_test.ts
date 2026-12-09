@@ -828,6 +828,56 @@ it("files an MCP question for the signed-in person, names the agent, and rate li
   expect(clientLabel("x".repeat(100))).toHaveLength(80);
 });
 
+it("files an MCP question for a connector whose browser session has ended", async () => {
+  const asker = await person(["viewer"]);
+  // Signed out everywhere in the browser: no session row is left.
+  await migrator.query("delete from session where user_id=$1", [
+    asker.principal.id,
+  ]);
+  const client = `q-connector-${tag}`;
+  await migrator.query(
+    `insert into oauth_client (id, client_id, name, redirect_uris, token_endpoint_auth_method, application_type,
+       grant_types, scopes, disabled, skip_consent, created_at, updated_at)
+     values ($1, $1, 'Claude', '{}', 'none', 'native', '{}', '{}', false, false, now(), now())`,
+    [client],
+  );
+  const context: ToolContext = {
+    services: { questions } as Pick<ToolServices, "questions"> as ToolServices,
+    tools: new Map(),
+    // As authenticate makes it from a refreshed token that names no session.
+    principal: {
+      ...asker.principal,
+      via: "mcp",
+      client_id: client,
+      scopes: ["metrics:read", "questions:write"],
+      connection: {
+        kind: "oauth",
+        id: client,
+        sessionId: null,
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + 3_600_000,
+      },
+    },
+    logger,
+    requestId: randomUUID(),
+  };
+  askQuestion(
+    new McpServer({ name: "questions-connector", version: "1" }),
+    context,
+  );
+  const asked = await context.tools.get("ask_question")?.({
+    resource_kind: "dataset",
+    resource_key: open,
+    title: "Asked after the browser signed out",
+  });
+  expect(
+    asked?.isError,
+    JSON.stringify(asked?.structuredContent),
+  ).toBeUndefined();
+  const filed = questionBody.parse(asked?.structuredContent);
+  expect(filed).toMatchObject({ asked_via: "mcp", asked_client: "Claude" });
+});
+
 it("audits each write with its change, and a refused write leaves a deny row and no change", async () => {
   const question = await ask(viewer, "dataset", open);
   expect(await auditRows(question.id)).toEqual([

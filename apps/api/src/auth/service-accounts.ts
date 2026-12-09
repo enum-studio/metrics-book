@@ -12,6 +12,7 @@ import type {
   ProjectAccess,
   ServiceAccountDeclaration,
 } from "../access/project-access.js";
+import { accountOfClient, clientIdOf } from "./client-ids.js";
 import { requestedScope } from "./requested-scope.js";
 
 /** A service account's tokens last this long, and carry no refresh token. */
@@ -21,19 +22,12 @@ export const KEY_CLAIM = "sa_kid";
 export const ROLE_CLAIM = "sa_role";
 const ROLE_SCOPE = "session:role:";
 const DATA_SCOPE = "metrics:read";
-const PREFIX = "sa:";
 const DISCOVERY_ID = "service_account";
 /** How many expired assertion records one request clears, so none does unbounded work. */
 const EXPIRED_BATCH = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The OAuth client of a service account: sa:<name>, which the database holds to this shape (drizzle/0010). */
-export const clientIdOf = (name: string) => `${PREFIX}${name}`;
-
-/** The account a client id names, or null for any other client. */
-export function accountOfClient(clientId: string): string | null {
-  return clientId.startsWith(PREFIX) ? clientId.slice(PREFIX.length) : null;
-}
+export { accountOfClient, clientIdOf } from "./client-ids.js";
 
 /** The declaration that lets this account sign in by key pair, or undefined: gone from the project, or not allowing it. */
 export function keyPairAccount(

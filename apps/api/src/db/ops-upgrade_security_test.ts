@@ -561,6 +561,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0115_kit_preview_args",
     "0116_dbt_test_details",
     "0117_mcp_offline_access",
+    "0118_connector_grant_writes",
   ]);
   await upgrade(
     async (db) => {
