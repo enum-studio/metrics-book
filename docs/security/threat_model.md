@@ -938,7 +938,24 @@ file and grants no read or write operation.
   one-hour JWT access tokens; refresh tokens that rotate, reuse revoking the
   grant. The consent screen names the person, the client and the host the
   code goes to, and refuses to be framed. Dynamic registration grants
-  nothing until a person presses Allow.
+  nothing until a person presses Allow. Every grant a person gives an MCP
+  client carries `offline_access`, shown on the consent screen, so a
+  connector, including one holding `alerts:write` or `questions:write`,
+  refreshes for at most 30 days from the sign-in that connected it (the
+  refresh token's `auth_time`), independent of the browser session that
+  approved it. It ends then, or at a revoke, Sign out everywhere, a password
+  reset, a disabled client or a removed rule; `requireLiveGrant` and admit
+  decide each refresh and `credentialPrincipal` each request. What this
+  accepts: a stolen refresh token is good for up to 30 days rather than one,
+  until a rotation reuse revokes the grant or someone revokes it; a person
+  offboarded at the IdP keeps a connector up to 30 days unless removed in
+  People; and someone holding a person's browser session for a moment can
+  approve a client of their own that outlives the person signing out, which
+  only Sign out everywhere, a revoke or a password reset ends (Better Auth's
+  `revoke-sessions` routes end browser sessions only). An admin's suspend
+  deletes refresh tokens, but an access token from before it works again for
+  the rest of its hour if the person is unsuspended within it. The CLI's
+  refresh tokens still end with the approving session.
 - The CLI: the device flow (RFC 8628) through the public client `mb-cli`,
   made at start, public and native, linked to `/api/v1` only. A CHECK
   constraint lets no other client hold the device grant. The public
@@ -3307,7 +3324,7 @@ from runtime resolution to the merge.
   (migration 0100), since serving it would refuse every exit again.
 - **Marts served under a dbt alias, 9 December 2026.** publish serves a mart
   under its dbt alias, which AML's `table_name` and every compiled plan read,
-  while the record names each column by its dbt model. Until migration 0117 a
+  while the record names each column by its dbt model. Until migration 0118 a
   query on an aliased mart was refused as unrecorded. The step now keeps,
   beside each mart column, the relation publish serves it as
   (`policy_tag_lineage_column.relation`, written only through
@@ -3315,7 +3332,7 @@ from runtime resolution to the merge.
   the runs in force before the catalog: it is checked against and masked by
   that model's record, and the catalog's tags for the model are added, never
   replaced. A relation the runs in force serve as different models is refused.
-  A run recorded before 0117 keeps no relation, so while one is in force every
+  A run recorded before 0118 keeps no relation, so while one is in force every
   aliased relation counts as served under its own name too, and is refused
   when the two differ. Syncs name their model by dbt unique id and are
   unaffected.

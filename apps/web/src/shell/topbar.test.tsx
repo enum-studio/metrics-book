@@ -68,6 +68,7 @@ it("names the Metrics Book on its guides, which are project pages", async () => 
               kind: "guide",
               subpages: [],
               badge: null,
+              icon: null,
             },
           ],
         },

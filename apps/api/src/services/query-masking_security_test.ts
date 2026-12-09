@@ -1254,7 +1254,7 @@ describe("a mart served under its dbt alias", () => {
 
   it("refuses the mart while a run in force recorded before relations were kept serves it under its own name", async () => {
     // A rollback to, or the first publish after, a run recorded before
-    // migration 0117: that run's record keeps no relation, so its generation
+    // migration 0118: that run's record keeps no relation, so its generation
     // may serve the relation as the model of that name.
     const served = await serveFlaggedRun(
       migrator,

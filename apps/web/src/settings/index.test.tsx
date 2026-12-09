@@ -138,8 +138,11 @@ it.each([
   expect(main?.textContent).toContain("Read-only demo");
   expect(main?.textContent).toContain(copy);
   expect(
-    Array.from(main?.querySelectorAll("button:not(:disabled)") ?? [])
-      // A copy button puts text for an agent on the clipboard; it changes nothing.
+    Array.from(
+      main?.querySelectorAll('button:not(:disabled):not([role="tab"])') ?? [],
+    )
+      // A copy button puts text for an agent on the clipboard, and a tab
+      // shows another part of the page; neither changes anything.
       .filter(
         (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
       )

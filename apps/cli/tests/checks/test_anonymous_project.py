@@ -7,6 +7,7 @@ from metrics_book.checks.access import check_root
 from metrics_book.checks.registry import checks_for, invocations
 from metrics_book.dev.images import CoreImages, project_build_commands
 from metrics_book.dev.workspace import locate
+from metrics_book.init import MODEL_READMES
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import parse_yaml
 
@@ -162,3 +163,26 @@ def test_a_groups_file_that_differs_from_the_declared_domains_is_refused(
 
     refused = [f for f in check_root(sample_project) if f["field"] == relative]
     assert [f["code"] for f in refused] == ["anonymous_not_sample_project"]
+
+
+def test_the_public_demo_recipe_passes_and_keeps_init_readmes_exact(
+    sample_project: Path,
+) -> None:
+    # docs/operations/public-demo.md: mb init, mb templates install ecommerce, no
+    # search, env secrets, access/anonymous.yml. The fixture holds all but env.
+    path = sample_project / "stack.yml"
+    stack = parse_yaml("stack.yml", path.read_text())
+    stack["secrets"] = {**stack.get("secrets", {}), "provider": "env"}
+    path.write_text(yaml.safe_dump(stack))
+    assert all((sample_project / relative).is_file() for relative in MODEL_READMES)
+    assert check_root(sample_project) == []
+
+    for relative in MODEL_READMES:
+        readme = sample_project / relative
+        readme.write_text(readme.read_text() + "Changed.\n")
+    refused = {
+        f["field"]: f["value"]
+        for f in check_root(sample_project)
+        if f["code"] == "anonymous_not_sample_project"
+    }
+    assert refused == {relative: "changed" for relative in MODEL_READMES}

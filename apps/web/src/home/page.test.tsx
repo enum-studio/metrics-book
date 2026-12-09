@@ -18,6 +18,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as apiClient from "../api/client";
+import { connectionsQuery } from "../admin/data";
 import { ApiError } from "../api/client";
 import { treeQuery, type Tree } from "../api/catalog";
 import { ownHomeQuery, type TeamHome } from "../api/curation";
@@ -121,6 +122,7 @@ const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
         {
           path: "goals",
@@ -129,6 +131,7 @@ const SHELL: Shell = {
           app: "goals",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -142,6 +145,7 @@ const SHELL: Shell = {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -155,6 +159,7 @@ const SHELL: Shell = {
           kind: "guide",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -311,6 +316,11 @@ const asPerson =
       asked_by_me_open: 0,
     });
     client.setQueryData(inboxCountQuery().queryKey, { unread_count: unread });
+    client.setQueryData(connectionsQuery(true).queryKey, {
+      connections: [],
+      service_account_credentials: [],
+      truncated: false,
+    });
     client.setQueryData(ownHomeQuery.queryKey, {
       fallback: team === undefined,
       sections: team ?? [],
@@ -405,6 +415,41 @@ it("gives a new person their team's home and one line on pinning", async () => {
     "/pages/finance/profit",
   ]);
   expect(document.body.textContent).toContain("Area · 4 metrics");
+});
+
+it("points a person with no connected app to the steps", async () => {
+  await open(asPerson({ team: [TEAM] }));
+  const nudge = document.querySelector("[data-home-connect]");
+  expect(nudge?.textContent).toContain(
+    "Ask about your numbers from Claude or ChatGPT",
+  );
+  expect(nudge?.querySelector("a")?.getAttribute("href")).toBe(
+    "/settings/connections#connect",
+  );
+});
+
+it("says nothing about connecting once a person has connected an app", async () => {
+  await open((client) => {
+    asPerson({ team: [TEAM] })(client);
+    client.setQueryData(connectionsQuery(true).queryKey, {
+      connections: [
+        {
+          client: { id: "claude", name: "Claude" },
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: null,
+          id: "c1",
+          kind: "oauth_client",
+          last_used_at: "2026-12-02T00:00:00Z",
+          person: { email: "viewer@example.test", id: "viewer" },
+          revoke: "/",
+          scopes: ["metrics:read", "offline_access"],
+        },
+      ],
+      service_account_credentials: [],
+      truncated: false,
+    });
+  });
+  expect(document.querySelector("[data-home-connect]")).toBeNull();
 });
 
 it("falls back to the project's pages when nobody curated a home", async () => {
