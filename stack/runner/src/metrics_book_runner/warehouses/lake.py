@@ -1,0 +1,655 @@
+"""What publish trusts of a DuckLake catalog that a step wrote.
+
+The catalog is step-written input (docs/specs/2026-12-09-ducklake-marts.md, D4).
+A uid 1000 child parses it with plain DuckDB and returns its raw `ducklake_*`
+rows as data. Everything here runs in the supervisor and decides: it checks every
+field against an allowlist, maps every type through its own table and refuses
+anything else with `publish.lake_refused`, naming the table, the field and the
+value. Nothing a catalog says reaches SQL except through this module's table.
+"""
+
+import os
+import re
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from metrics_book_runner.warehouses import WarehouseRefusal, ddl, local_file_uri
+
+CATALOG_FILE = "lake.ducklake"
+DATA_FOLDER = "data"
+# The name dbt-duckdb attaches the lake under, and the schema its marts live in.
+ALIAS = "lake"
+MARTS_SCHEMA = "marts"
+# The DuckLake catalog version publish understands. A DuckDB bump that changes it
+# is a change of this module and of the rows the child reads, with its own test.
+CATALOG_VERSION = "1.0"
+LAKE_REFUSED = "publish.lake_refused"
+SETTING_OUT_OF_RANGE = "lake.setting_out_of_range"
+LOCATION_REFUSED = "lake.location_refused"
+OPTION_REFUSED = "lake.option_refused"
+
+CATALOG_MAX_SETTING = "LAKE_CATALOG_MAX_BYTES"
+LOCATION_SETTING = "LAKE_URI"
+DEFAULT_CATALOG_MAX_BYTES = 1024**3
+CATALOG_MAX_BOUNDS = (1024**2, 16 * 1024**3)
+# Locations the lake's folder may not equal, hold or sit inside (D14).
+PROTECTED_LOCATIONS = (
+    "MARTS_URI",
+    "ANFRA_CONFIG_URI",
+    "BUILD_ARTIFACTS_URI",
+    "LOAD_SCRATCH_URI",
+    "BACKUP_URI",
+)
+
+# DuckLake's own names for a column's type, to the canonical DuckDB type the
+# serving views read it as. Anything else is refused, so a catalog cannot carry
+# type grammar into a view (docs/security/threat_model.md, B5).
+SCALAR_TYPES: Mapping[str, str] = {
+    "boolean": "BOOLEAN",
+    "int8": "TINYINT",
+    "int16": "SMALLINT",
+    "int32": "INTEGER",
+    "int64": "BIGINT",
+    "uint8": "UTINYINT",
+    "uint16": "USMALLINT",
+    "uint32": "UINTEGER",
+    "uint64": "UBIGINT",
+    "int128": "HUGEINT",
+    "uint128": "UHUGEINT",
+    "float32": "FLOAT",
+    "float64": "DOUBLE",
+    "varchar": "VARCHAR",
+    "blob": "BLOB",
+    "date": "DATE",
+    "time": "TIME",
+    "timetz": "TIME WITH TIME ZONE",
+    "timestamp": "TIMESTAMP",
+    "timestamptz": "TIMESTAMP WITH TIME ZONE",
+    "timestamp_s": "TIMESTAMP_S",
+    "timestamp_ms": "TIMESTAMP_MS",
+    "timestamp_ns": "TIMESTAMP_NS",
+    "interval": "INTERVAL",
+    "uuid": "UUID",
+    "json": "JSON",
+}
+DECIMAL = re.compile(r"decimal\(([1-9][0-9]?),([0-9]{1,2})\)", re.ASCII)
+LIST_TYPE = "list"
+LIST_ELEMENT = "element"
+
+SCHEMA_SEGMENT = re.compile(r"[a-z0-9_]+", re.ASCII)
+DATA_FILE = re.compile(
+    r"ducklake-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.parquet",
+    re.ASCII,
+)
+PARTITION_KEY = re.compile(r"[a-z0-9_]+", re.ASCII)
+MAX_SEGMENT_BYTES = 255
+MAX_FIELD_ID = 2**31 - 1
+MAX_DEFAULT_BYTES = 1024
+
+
+@dataclass(frozen=True)
+class LakeColumn:
+    field_id: int
+    name: str
+    type: str
+    default: str | None
+
+
+@dataclass(frozen=True)
+class LakeFile:
+    """A file of one mart's snapshot: its path below the lake's data root."""
+
+    path: str
+    size: int
+
+
+@dataclass(frozen=True)
+class LakeMart:
+    name: str
+    columns: tuple[LakeColumn, ...]
+    files: tuple[LakeFile, ...]
+
+
+@dataclass(frozen=True)
+class LakeSettings:
+    folder: Path
+    catalog_max_bytes: int
+
+    @property
+    def catalog(self) -> Path:
+        return self.folder / CATALOG_FILE
+
+    @property
+    def data(self) -> Path:
+        return self.folder / DATA_FOLDER
+
+    @property
+    def data_path(self) -> str:
+        """The data path as DuckLake records it: absolute, with a trailing slash."""
+        return f"{self.data}/"
+
+
+def lake_refused(field: str, value: object, rule: str) -> WarehouseRefusal:
+    return WarehouseRefusal(
+        LAKE_REFUSED,
+        field=field,
+        value=value,
+        rule=rule,
+        suggestion="Build and publish a new run; if it happens again a step is "
+        "changing the lake's catalog, so treat it as an incident.",
+    )
+
+
+def settings_refused(name: str, value: object, rule: str) -> WarehouseRefusal:
+    return WarehouseRefusal(
+        SETTING_OUT_OF_RANGE,
+        field=name,
+        value=value,
+        rule=rule,
+        suggestion=f"Set {name} to a whole number of bytes in range in the host's "
+        "environment (docs/deploy/vm.md), then restart the runner.",
+    )
+
+
+def location_refused(value: object, rule: str) -> WarehouseRefusal:
+    return WarehouseRefusal(
+        LOCATION_REFUSED,
+        field=LOCATION_SETTING,
+        value=value,
+        rule=rule,
+        suggestion=f"Point {LOCATION_SETTING} at a folder of its own on a local "
+        "disk, such as file:///data/build/lake, that no other location of the "
+        "stack names or contains.",
+    )
+
+
+def inside(path: Path, other: Path) -> bool:
+    return path == other or path.is_relative_to(other)
+
+
+def lake_settings(build_path: Path) -> LakeSettings:
+    """The lake's folder and the catalog cap, from the environment.
+
+    LAKE_URI defaults to a folder beside the build file; the compose file sets
+    it. A cap outside its bounds or a folder that equals, holds or sits inside
+    another location of the stack stops the runner."""
+    raw_cap = os.environ.get(CATALOG_MAX_SETTING)
+    cap = DEFAULT_CATALOG_MAX_BYTES
+    low, high = CATALOG_MAX_BOUNDS
+    if raw_cap is not None:
+        cap = int(raw_cap) if re.fullmatch(r"[0-9]{1,19}", raw_cap) else -1
+        if not low <= cap <= high:
+            raise settings_refused(
+                CATALOG_MAX_SETTING,
+                raw_cap,
+                f"{CATALOG_MAX_SETTING} is a whole number of bytes from {low} "
+                f"to {high}.",
+            )
+    if LOCATION_SETTING in os.environ:
+        folder = local_file_uri(LOCATION_SETTING)
+    else:
+        folder = build_path.parent / "lake"
+    resolved = folder.resolve()
+    for name in PROTECTED_LOCATIONS:
+        if name not in os.environ:
+            continue
+        other = local_file_uri(name).resolve()
+        if inside(resolved, other) or inside(other, resolved):
+            raise location_refused(
+                str(folder),
+                f"The lake's folder may not equal, contain or sit inside {name}.",
+            )
+    return LakeSettings(resolved, cap)
+
+
+def segment_ok(text: str) -> bool:
+    return (
+        0 < len(text.encode()) <= MAX_SEGMENT_BYTES
+        and text not in (".", "..")
+        and not any(ord(c) < 0x20 or ord(c) == 0x7F or c in "/\\" for c in text)
+    )
+
+
+def partition_segment_ok(text: str) -> bool:
+    key, separator, value = text.partition("=")
+    return bool(separator) and bool(PARTITION_KEY.fullmatch(key)) and segment_ok(value)
+
+
+def relative_path(
+    field: str, raw: object, relative: object, *, file: bool = False
+) -> list[str]:
+    """The segments of one catalog path, after the allowlist."""
+    if relative is not True:
+        raise lake_refused(field + ".path_is_relative", relative, "A path is relative.")
+    if not isinstance(raw, str):
+        raise lake_refused(field + ".path", raw, "A path is text.")
+    segments = raw.split("/")
+    if not file:
+        # A schema or table path is one segment with a trailing slash.
+        if len(segments) != 2 or segments[1] != "":
+            raise lake_refused(
+                field + ".path", raw, "A schema or table path is one folder name."
+            )
+        segments = segments[:1]
+        if not SCHEMA_SEGMENT.fullmatch(segments[0]):
+            raise lake_refused(
+                field + ".path",
+                raw,
+                "A folder name is lowercase letters, digits and underscores.",
+            )
+        return segments
+    *folders, name = segments
+    if not DATA_FILE.fullmatch(name) or not all(
+        partition_segment_ok(folder) for folder in folders
+    ):
+        raise lake_refused(
+            field + ".path",
+            raw,
+            "A data file is ducklake-<uuid>.parquet below key=value folders.",
+        )
+    return segments
+
+
+def integer(field: str, value: object, *, low: int = 0, high: int = 2**63 - 1) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise lake_refused(field, value, f"A whole number from {low} to {high}.")
+    return value
+
+
+def mapped_type(field: str, name: object, children: Sequence[str]) -> str:
+    if not isinstance(name, str):
+        raise lake_refused(field, name, "A type is text.")
+    if name == LIST_TYPE:
+        if len(children) != 1:
+            raise lake_refused(field, name, "A list has one element type.")
+        element = children[0]
+        if element in SCALAR_TYPES:
+            return SCALAR_TYPES[element] + "[]"
+        match = DECIMAL.fullmatch(element)
+        if match and decimal_ok(match):
+            return f"DECIMAL({match[1]},{match[2]})[]"
+        raise lake_refused(
+            field, name + "<" + element[:64] + ">", "A list holds one scalar type."
+        )
+    if children:
+        raise lake_refused(field, name, "Only a list has an element column.")
+    if name in SCALAR_TYPES:
+        return SCALAR_TYPES[name]
+    match = DECIMAL.fullmatch(name)
+    if match and decimal_ok(match):
+        return f"DECIMAL({match[1]},{match[2]})"
+    raise lake_refused(field, name[:64], "A column type DuckLake and the views share.")
+
+
+def decimal_ok(match: re.Match[str]) -> bool:
+    precision, scale = int(match[1]), int(match[2])
+    return 1 <= precision <= 38 and 0 <= scale <= precision
+
+
+def rows(catalog: Mapping[str, Any], key: str, width: int) -> list[list[Any]]:
+    value = catalog.get(key)
+    if not isinstance(value, list) or any(
+        not isinstance(row, list) or len(row) != width for row in value
+    ):
+        raise lake_refused(f"catalog.{key}", type(value).__name__, "A list of rows.")
+    return value
+
+
+def validate_catalog(
+    catalog: Mapping[str, Any],
+    marts: Collection[str],
+    settings: LakeSettings,
+    *,
+    cast_default: "DefaultCaster | None" = None,
+) -> dict[str, LakeMart]:
+    """The marts of the catalog's latest snapshot, each with the columns and files
+    its views read; anything the allowlist does not name raises
+    `publish.lake_refused`. `catalog` is what the uid 1000 parser returned."""
+    caster = cast_default or DefaultCaster()
+    try:
+        return validate(catalog, marts, settings, caster)
+    finally:
+        if cast_default is None:
+            caster.close()
+
+
+class DefaultCaster:
+    """Casts a column default in the supervisor, as a bound CAST(? AS type)."""
+
+    def __init__(self) -> None:
+        self.connection: duckdb.DuckDBPyConnection | None = None
+
+    def __call__(self, field: str, text: str, mapped: str) -> None:
+        if self.connection is None:
+            self.connection = duckdb.connect(
+                config={
+                    "enable_external_access": False,
+                    "autoload_known_extensions": False,
+                    "autoinstall_known_extensions": False,
+                }
+            )
+        sql = f"select cast(? as {ddl.column_type(mapped.lower())})"
+        try:
+            self.connection.execute(sql, [text])
+        except duckdb.Error:
+            raise lake_refused(
+                field, text[:64], "A default casts to its column's type."
+            ) from None
+
+    def close(self) -> None:
+        if self.connection is not None:
+            self.connection.close()
+
+
+def validate(
+    catalog: Mapping[str, Any],
+    marts: Collection[str],
+    settings: LakeSettings,
+    cast_default: "DefaultCaster",
+) -> dict[str, LakeMart]:
+    integer("catalog.snapshot", catalog.get("snapshot"))
+    metadata = {
+        key: value
+        for key, value, scope, scope_id in rows(catalog, "metadata", 4)
+        if scope is None and scope_id is None
+    }
+    if metadata.get("version") != CATALOG_VERSION:
+        raise lake_refused(
+            "catalog.version",
+            metadata.get("version"),
+            f"The catalog is DuckLake version {CATALOG_VERSION}.",
+        )
+    if metadata.get("data_path") != settings.data_path:
+        raise lake_refused(
+            "catalog.data_path",
+            metadata.get("data_path"),
+            "The catalog's data path is the lake's own data folder.",
+        )
+    if metadata.get("encrypted") not in (None, "false"):
+        raise lake_refused(
+            "catalog.encrypted", metadata.get("encrypted"), "No file is encrypted."
+        )
+    schemas: dict[int, list[str]] = {}
+    for schema_id, name, path, relative in rows(catalog, "schemas", 4):
+        if name == MARTS_SCHEMA:
+            schemas[integer("schemas.schema_id", schema_id)] = relative_path(
+                "schemas.marts", path, relative
+            )
+    if not schemas:
+        raise lake_refused("schemas.marts", None, "The lake has a marts schema.")
+    (schema_id,) = schemas
+    wanted = set(marts)
+    views = {
+        name
+        for _, view_schema, name in rows(catalog, "views", 3)
+        if view_schema == schema_id
+    }
+    if clash := sorted(views & wanted):
+        raise lake_refused(
+            f"marts.{clash[0]}", "view", "A mart is a table, never a DuckLake view."
+        )
+    tables: dict[int, tuple[str, list[str]]] = {}
+    for table_id, table_schema, name, path, relative in rows(catalog, "tables", 5):
+        if table_schema != schema_id or name not in wanted:
+            continue
+        field = f"marts.{name}"
+        if name in {item[0] for item in tables.values()}:
+            raise lake_refused(field, name, "A mart is one table.")
+        tables[integer("tables.table_id", table_id)] = (
+            name,
+            relative_path(field, path, relative),
+        )
+    if missing := sorted(wanted - {item[0] for item in tables.values()}):
+        raise lake_refused(
+            f"marts.{missing[0]}",
+            None,
+            "Every mart of the manifest is a table of the lake's marts schema.",
+        )
+    for table_id, _, live in rows(catalog, "inlined", 3):
+        if table_id in tables and integer("inlined.rows", live) > 0:
+            raise lake_refused(
+                f"marts.{tables[table_id][0]}.inlined", live, "No row is inlined."
+            )
+    for table_id, count in rows(catalog, "inlined_deletes", 2):
+        if table_id in tables and integer("inlined_deletes.rows", count) > 0:
+            raise lake_refused(
+                f"marts.{tables[table_id][0]}.inlined_deletes",
+                count,
+                "No delete is inlined.",
+            )
+    for table_id, _, _, delete_format, _ in rows(catalog, "delete_files", 5):
+        if table_id in tables:
+            raise lake_refused(
+                f"marts.{tables[table_id][0]}.delete_files",
+                delete_format,
+                "No file has deletes, in any format.",
+            )
+    columns = validate_columns(catalog, tables, cast_default)
+    files = validate_files(catalog, tables, schemas[schema_id])
+    return {
+        name: LakeMart(
+            name,
+            columns[table_id],
+            tuple(sorted(files[table_id], key=lambda item: item.path)),
+        )
+        for table_id, (name, _) in tables.items()
+    }
+
+
+def validate_columns(
+    catalog: Mapping[str, Any],
+    tables: Mapping[int, tuple[str, list[str]]],
+    cast_default: "DefaultCaster",
+) -> dict[int, tuple[LakeColumn, ...]]:
+    by_table: dict[int, list[list[Any]]] = {table_id: [] for table_id in tables}
+    for row in rows(catalog, "columns", 7):
+        if row[0] in tables:
+            by_table[row[0]].append(row)
+    result: dict[int, tuple[LakeColumn, ...]] = {}
+    for table_id, table_rows in by_table.items():
+        name = tables[table_id][0]
+        children: dict[int, list[list[Any]]] = {}
+        top: list[list[Any]] = []
+        for row in table_rows:
+            if row[6] is None:
+                top.append(row)
+            else:
+                children.setdefault(row[6], []).append(row)
+        for parent, found in children.items():
+            owner = next((row for row in top if row[1] == parent), None)
+            if (
+                owner is None
+                or owner[4] != LIST_TYPE
+                or len(found) != 1
+                or found[0][3] != LIST_ELEMENT
+                or found[0][4] in (LIST_TYPE, "struct", "map")
+            ):
+                raise lake_refused(
+                    f"marts.{name}.columns",
+                    owner[4] if owner else parent,
+                    "A column with a parent is a list's one scalar element.",
+                )
+        seen_ids: set[int] = set()
+        seen_names: set[str] = set()
+        columns = []
+        for row in sorted(top, key=lambda item: item[2]):
+            field = f"marts.{name}.columns"
+            field_id = integer(field + ".field_id", row[1], low=1, high=MAX_FIELD_ID)
+            column_name = row[3]
+            if (
+                not isinstance(column_name, str)
+                or not ddl.IDENTIFIER.fullmatch(column_name)
+                or column_name in seen_names
+                or field_id in seen_ids
+            ):
+                raise lake_refused(
+                    f"{field}.{field_id}.name",
+                    str(column_name)[:64],
+                    "A column name is a unique lowercase identifier and a field "
+                    "id is unique.",
+                )
+            seen_ids.add(field_id)
+            seen_names.add(column_name)
+            element = [child[4] for child in children.get(row[1], [])]
+            kind = mapped_type(f"{field}.{column_name}.type", row[4], element)
+            default = row[5]
+            if default is not None:
+                if (
+                    not isinstance(default, str)
+                    or len(default.encode()) > MAX_DEFAULT_BYTES
+                    or "\x00" in default
+                ):
+                    raise lake_refused(
+                        f"{field}.{column_name}.default",
+                        str(default)[:64],
+                        "A default is short text without NUL.",
+                    )
+                cast_default(f"{field}.{column_name}.default", default, kind)
+            columns.append(LakeColumn(field_id, column_name, kind, default))
+        if not columns:
+            raise lake_refused(
+                f"marts.{name}.columns", None, "A mart has at least one column."
+            )
+        result[table_id] = tuple(columns)
+    return result
+
+
+def validate_files(
+    catalog: Mapping[str, Any],
+    tables: Mapping[int, tuple[str, list[str]]],
+    schema_path: Sequence[str],
+) -> dict[int, list[LakeFile]]:
+    result: dict[int, list[LakeFile]] = {table_id: [] for table_id in tables}
+    seen: set[str] = set()
+    for row in rows(catalog, "files", 8):
+        (
+            table_id,
+            file_id,
+            path,
+            relative,
+            size,
+            mapping_id,
+            encryption_key,
+            file_format,
+        ) = row
+        if table_id not in tables:
+            continue
+        name, table_path = tables[table_id]
+        field = f"marts.{name}.files.{file_id}"
+        if file_format != "parquet":
+            raise lake_refused(
+                field + ".file_format", file_format, "A data file is Parquet."
+            )
+        if mapping_id is not None:
+            raise lake_refused(
+                field + ".mapping_id",
+                mapping_id,
+                "A file registered by name reads as NULLs through field ids.",
+            )
+        if encryption_key is not None:
+            raise lake_refused(
+                field + ".encryption_key", "set", "No file is encrypted."
+            )
+        segments = relative_path(field, path, relative, file=True)
+        full = "/".join([*schema_path, *table_path, *segments])
+        if full in seen:
+            raise lake_refused(field + ".path", full, "A file is named once.")
+        seen.add(full)
+        result[table_id].append(
+            LakeFile(full, integer(field + ".size", size, high=2**62))
+        )
+    return result
+
+
+def column_map(columns: Sequence[LakeColumn]) -> dict[int, dict[str, str | None]]:
+    return {
+        column.field_id: {
+            "name": column.name,
+            "type": column.type,
+            "default_value": column.default,
+        }
+        for column in columns
+    }
+
+
+def schema_value(columns: Sequence[LakeColumn]) -> duckdb.Value:
+    """The schema map as a bound `duckdb.Value`, which a view's SQL is proved
+    equal to before it is written."""
+    kind = duckdb.map_type(
+        duckdb.sqltypes.INTEGER,
+        duckdb.struct_type(
+            {
+                "name": duckdb.sqltypes.VARCHAR,
+                "type": duckdb.sqltypes.VARCHAR,
+                "default_value": duckdb.sqltypes.VARCHAR,
+            }
+        ),
+    )
+    return duckdb.Value(column_map(columns), kind)
+
+
+def quoted(text: str) -> str:
+    if "\x00" in text:
+        raise lake_refused("view", text[:64], "No NUL in a literal.")
+    return "'" + text.replace("'", "''") + "'"
+
+
+def schema_literal(columns: Sequence[LakeColumn]) -> str:
+    """The schema map as DuckDB SQL, from validated parts alone.
+
+    DuckDB stores a view as SQL text and binds no parameter in one, so the map
+    cannot be bound into the view itself. It is rendered from allowlisted names,
+    the supervisor's own type names and a default that already cast, then proved
+    equal to the bound `schema_value` (see `prove_schema`)."""
+    entries = []
+    for column in columns:
+        default = "NULL" if column.default is None else quoted(column.default)
+        entries.append(
+            f"{int(column.field_id)}: {{name: {quoted(column.name)}, "
+            f"type: {quoted(column.type)}, default_value: {default}}}"
+        )
+    return "map {" + ", ".join(entries) + "}"
+
+
+def prove_schema(
+    connection: duckdb.DuckDBPyConnection, columns: Sequence[LakeColumn]
+) -> str:
+    """The literal for columns, once DuckDB says it equals the bound value."""
+    literal = schema_literal(columns)
+    row = connection.execute(
+        f"select ({literal}) is not distinct from ?", [schema_value(columns)]
+    ).fetchone()
+    if row != (True,):
+        raise lake_refused(
+            "view.schema", None, "A view's schema map equals the validated columns."
+        )
+    return literal
+
+
+def view_sql(
+    connection: duckdb.DuckDBPyConnection,
+    mart: LakeMart,
+    files: Sequence[Path],
+) -> str:
+    """The body of a mart's serving view over the generation's own files."""
+    if len(files) != len(mart.files):
+        raise lake_refused(f"marts.{mart.name}.files", len(files), "One file each.")
+    if not mart.columns:
+        raise lake_refused(f"marts.{mart.name}.columns", None, "A mart has columns.")
+    names = ", ".join(ddl.identifier(column.name) for column in mart.columns)
+    if not files:
+        return (
+            "select "
+            + ", ".join(
+                f"cast(null as {column.type}) as {ddl.identifier(column.name)}"
+                for column in mart.columns
+            )
+            + " where false"
+        )
+    paths = ", ".join(ddl.string_literal(path) for path in files)
+    schema = prove_schema(connection, mart.columns)
+    return f"select {names} from read_parquet([{paths}], schema = {schema})"

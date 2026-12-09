@@ -1,0 +1,183 @@
+"""Read a DuckLake catalog's raw rows, as the step identity, and decide nothing.
+
+The supervisor pipes the catalog's bytes to this process, which runs as uid 1000
+under `python -I`. It writes them to a private file in a folder it makes under
+the lake's folder, never the /tmp tmpfs, opens the file with plain DuckDB (the
+ducklake extension is not loaded and external access is off), and answers with
+the rows of the latest snapshot as JSON lines. The supervisor validates every
+field (warehouses/lake.py); a catalog that is not DuckDB's format, or one that
+takes this process down, costs the attacker nothing beyond uid 1000 and the
+build volume, which a step already has.
+
+stdin: the catalog's bytes. argv: the folder for the private file and the byte cap.
+stdout: one JSON object a line, {"key": name, "rows": [...]} pages and a last
+{"done": snapshot} or {"error": code}.
+"""
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, NoReturn
+
+import duckdb
+
+CHUNK_BYTES = 1024 * 1024
+PAGE_ROWS = 2000
+# One line stays well under the supervisor's reply cap.
+PAGE_BYTES = 1024 * 1024
+INLINED_DATA = re.compile(r"ducklake_inlined_data_([0-9]+)_[0-9]+")
+INLINED_DELETE = re.compile(r"ducklake_inlined_delete_([0-9]+)")
+QUERIES = {
+    "metadata": "select key, value, scope, scope_id from ducklake_metadata",
+    "schemas": "select schema_id, schema_name, path, path_is_relative "
+    "from ducklake_schema where begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s)",
+    "tables": "select table_id, schema_id, table_name, path, path_is_relative "
+    "from ducklake_table where begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s)",
+    "views": "select view_id, schema_id, view_name from ducklake_view "
+    "where begin_snapshot <= $s and (end_snapshot is null or end_snapshot > $s)",
+    "columns": "select table_id, column_id, column_order, column_name, "
+    "column_type, initial_default, parent_column from ducklake_column "
+    "where begin_snapshot <= $s and (end_snapshot is null or end_snapshot > $s)",
+    "files": "select table_id, data_file_id, path, path_is_relative, "
+    "file_size_bytes, mapping_id, encryption_key, file_format "
+    "from ducklake_data_file where begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s)",
+    "delete_files": "select table_id, delete_file_id, data_file_id, format, path "
+    "from ducklake_delete_file where begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s)",
+}
+INLINED_DATA_COUNT = (
+    "select count(*) from query_table($name) where begin_snapshot <= $s "
+    "and (end_snapshot is null or end_snapshot > $s)"
+)
+INLINED_DELETE_COUNT = (
+    "select count(*) from query_table($name) where begin_snapshot <= $s"
+)
+
+
+def emit(key: str, rows: list[list[Any]]) -> None:
+    line = json.dumps({"key": key, "rows": rows}, allow_nan=False)
+    os.write(1, line.encode() + b"\n")
+
+
+def refuse(code: str) -> NoReturn:
+    os.write(1, json.dumps({"error": code}).encode() + b"\n")
+    raise SystemExit(1)
+
+
+def pages(rows: list[tuple[Any, ...]]) -> Iterator[list[list[Any]]]:
+    page: list[list[Any]] = []
+    size = 0
+    for row in rows:
+        encoded = [
+            value if value is None or type(value) in (int, str, bool) else str(value)
+            for value in row
+        ]
+        size += len(json.dumps(encoded))
+        page.append(encoded)
+        if len(page) >= PAGE_ROWS or size >= PAGE_BYTES:
+            yield page
+            page, size = [], 0
+    if page or not rows:
+        yield page
+
+
+def write_catalog(path: Path, limit: int) -> None:
+    received = 0
+    with path.open("wb") as output:
+        while chunk := sys.stdin.buffer.read(CHUNK_BYTES):
+            received += len(chunk)
+            if received > limit:
+                refuse("too_large")
+            output.write(chunk)
+        output.flush()
+        os.fsync(output.fileno())
+
+
+def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
+    names = [
+        name
+        for (name,) in connection.execute(
+            "select table_name from duckdb_tables()"
+        ).fetchall()
+    ]
+    data_rows: list[list[Any]] = []
+    registered = connection.execute(
+        "select table_id, table_name from ducklake_inlined_data_tables"
+    ).fetchall()
+    for table_id, name in registered:
+        found = INLINED_DATA.fullmatch(name)
+        if found is None or int(found[1]) != table_id or name not in names:
+            refuse("inlined_table")
+        count = connection.execute(
+            INLINED_DATA_COUNT, {"name": name, "s": snapshot}
+        ).fetchone()
+        assert count is not None
+        data_rows.append([table_id, name, count[0]])
+    emit("inlined", data_rows)
+    delete_rows: list[list[Any]] = []
+    for name in names:
+        found = INLINED_DELETE.fullmatch(name)
+        if found is None:
+            continue
+        count = connection.execute(
+            INLINED_DELETE_COUNT, {"name": name, "s": snapshot}
+        ).fetchone()
+        assert count is not None
+        delete_rows.append([int(found[1]), count[0]])
+    emit("inlined_deletes", delete_rows)
+
+
+def main(argv: list[str]) -> None:
+    folder, limit = Path(argv[0]), int(argv[1])
+    work = Path(tempfile.mkdtemp(prefix=".parse-", dir=folder))
+    try:
+        work.chmod(0o700)
+        path = work / "catalog.ducklake"
+        write_catalog(path, limit)
+        try:
+            connection = duckdb.connect(
+                str(path),
+                read_only=True,
+                config={
+                    "enable_external_access": False,
+                    "autoload_known_extensions": False,
+                    "autoinstall_known_extensions": False,
+                },
+            )
+        except duckdb.Error:
+            refuse("not_a_catalog")
+        with connection:
+            try:
+                latest = connection.execute(
+                    "select max(snapshot_id) from ducklake_snapshot"
+                ).fetchone()
+            except duckdb.Error:
+                refuse("not_a_ducklake")
+            if latest is None or latest[0] is None:
+                refuse("no_snapshot")
+            snapshot = int(latest[0])
+            for key, query in QUERIES.items():
+                try:
+                    found = connection.execute(
+                        query, {"s": snapshot} if "$s" in query else None
+                    ).fetchall()
+                except duckdb.Error:
+                    refuse("not_a_ducklake")
+                for page in pages(found):
+                    emit(key, page)
+            inlined(connection, snapshot)
+        os.write(1, json.dumps({"done": snapshot}).encode() + b"\n")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
