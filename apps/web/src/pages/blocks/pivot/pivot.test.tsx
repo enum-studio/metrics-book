@@ -402,7 +402,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     expect(html).toContain("The public demo shows the first 2,000 cells");
     // Rows keep the answer's order and the columns are not a count.
     expect(html).toContain(
-      "the first 181 rows; the CSV has the first 2,000 cells.",
+      "the first 181 rows; the CSV has the demo&#x27;s cells.",
     );
     expect(html).not.toContain("every cell");
     // A signed-in reader's pivot says nothing of the demo.

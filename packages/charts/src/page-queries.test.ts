@@ -13,6 +13,7 @@ import {
   pivotOf,
   pivotParts,
   pivotQuery,
+  pivotWholeRows,
   readableAliases,
   readPlansTable,
   scalarAql,
@@ -443,5 +444,25 @@ describe("a table's dataset and label", () => {
     expect(tableQuery(plain, partners, options)?.aql).toBe(
       "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
     );
+  });
+});
+
+describe("pivotWholeRows", () => {
+  const cell = (r: unknown, n: number) => ({ r, n });
+  it("drops the last row, which a cut may have left partial", () => {
+    const cells = [cell("a", 1), cell("a", 2), cell("b", 3), cell("b", 4)];
+    expect(pivotWholeRows(cells)).toEqual([cell("a", 1), cell("a", 2)]);
+  });
+  it("drops the last row of a page that ends on a row boundary too", () => {
+    expect(pivotWholeRows([cell("a", 1), cell("b", 2)])).toEqual([
+      cell("a", 1),
+    ]);
+  });
+  it("keeps every cell when they all belong to one row", () => {
+    const cells = [cell("a", 1), cell("a", 2)];
+    expect(pivotWholeRows(cells)).toEqual(cells);
+  });
+  it("returns nothing for no cells", () => {
+    expect(pivotWholeRows([])).toEqual([]);
   });
 });

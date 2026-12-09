@@ -263,9 +263,11 @@ export function PivotGrid({
           ]
             .filter(Boolean)
             .join(" and ")}; the CSV has ${
-            truncated
-              ? `the first ${limit.toLocaleString("en-US")} cells`
-              : "every cell"
+            capped
+              ? "the demo's cells"
+              : truncated
+                ? `the first ${limit.toLocaleString("en-US")} cells`
+                : "every cell"
           }.`}
         </p>
       )}

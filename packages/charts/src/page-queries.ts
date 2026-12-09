@@ -565,8 +565,8 @@ export const pivotLabel = (value: unknown) =>
 
 /**
  * The cells of a cut answer without its last row, which the cut may have left
- * partial. The answer is sorted by row. Unless that row is the only one, so
- * the grid is never empty.
+ * partial. The answer is sorted by row; when that row is the only one, all the
+ * cells are kept so the grid is never empty.
  */
 export function pivotWholeRows<T extends { r?: unknown }>(cells: T[]): T[] {
   const last = pivotLabel(cells[cells.length - 1]?.r);

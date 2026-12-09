@@ -759,7 +759,7 @@ export function createPageMarkdown(deps: Deps) {
                     totals.grand,
                   ],
                 ],
-          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cut ? "; the last row, cut partway, is left out" : ""}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }

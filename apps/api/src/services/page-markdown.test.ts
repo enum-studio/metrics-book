@@ -1439,8 +1439,40 @@ it("leaves a cut pivot's last row out of the grid", async () => {
   expect(text).toContain("| Denmark | 2 | 3 |");
   expect(text).not.toContain("Sweden");
   expect(text).toContain(
-    "1 of 1 rows and 2 of 2 columns from the first 3 of 9 cells; the last row, cut partway, is left out.",
+    "1 of 1 rows and 2 of 2 columns from the first 3 of 9 cells; the last row, which may be cut partway, is left out.",
   );
+});
+
+it("does not say a row was left out when a cut pivot has only one", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["market", "partner_category", "net_sales"],
+      [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+      ],
+      9,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 2 | 3 |");
+  expect(text).toContain("from the first 2 of 9 cells.");
+  expect(text).not.toContain("left out");
 });
 
 it("leaves a cut pivot's last row and its total out", async () => {
@@ -1495,5 +1527,5 @@ it("leaves a cut pivot's last row and its total out", async () => {
   expect(text).not.toContain("Sweden");
   expect(text).not.toContain("40");
   expect(text).toContain("| Total | 70 | 70 |");
-  expect(text).toContain("cut partway, is left out.");
+  expect(text).toContain("which may be cut partway, is left out.");
 });
