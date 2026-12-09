@@ -104,8 +104,11 @@ empty catalog. So:
 
 The supervisor reads the sealed copy and sends its bytes over a pipe to the
 step child, which writes `lake.ducklake`. The step never reads the sealed
-folder. Data files of abandoned builds become orphans, and `lake_prepare`
-deletes them (`ducklake_delete_orphaned_files`).
+folder. Before it writes, `lake_prepare` removes `lake.ducklake.wal` and
+refuses a link, a FIFO or anything but a regular file at either name, so a
+planted write-ahead log cannot replay onto the restored catalog. Data files of
+abandoned builds become orphans, and `lake_prepare` deletes them
+(`ducklake_delete_orphaned_files`).
 
 ### D4. Publish serves sealed copies through today's views file
 
@@ -118,26 +121,65 @@ deletes them (`ducklake_delete_orphaned_files`).
    - a checkpoint, then close.
 
    After it, no mart has a delete file or an inlined row.
-3. `publish`, at uid 1001 under `serving_lock`:
-   1. A child copies `lake.ducklake` into a supervisor inode in staging. It
-      refuses a `.wal` beside the catalog.
-   2. A native child attaches the staged copy read-only, with the `ducklake`
-      extension, and returns for each mart table at the copy's latest snapshot:
-      - its data files;
-      - its columns, each with field id, name, type and initial default.
+3. `publish`, at uid 1001 under `serving_lock`. The catalog is input a step
+   wrote, so nothing in publish trusts it, and no process of uid 1001 opens it
+   with DuckDB (B5: no native parser at the worker for step-written files).
+   1. **Read the catalog.** The supervisor pins the lake's folder with
+      `O_PATH|O_NOFOLLOW|O_DIRECTORY` and opens `lake.ducklake` under it with
+      `O_NOFOLLOW|O_NONBLOCK`. It must be a regular file, owned by uid 1000,
+      with `st_nlink` 1 and no more than `LAKE_CATALOG_MAX_BYTES` (default
+      1 GiB). A `.wal`, a link or a FIFO at either name is refused. The bytes
+      are copied into a supervisor inode in staging.
+   2. **Parse at uid 1000.** A native child of uid 1000 gets the bytes over a
+      pipe into a private file and opens it with plain DuckDB: the extension
+      is not loaded, and external access is off. It reads the raw `ducklake_*`
+      rows at the latest snapshot and returns them as data, paged under the
+      native reply cap (`native_transport`). It decides nothing:
+      - the metadata `version` and `data_path`;
+      - per table: its schema's and its own `path` and `path_is_relative`,
+        and whether it is a view;
+      - per data file: path, `path_is_relative`, size, `mapping_id` and
+        `encryption_key`;
+      - delete files of every format, inlined data and inlined deletes;
+      - columns: field id, name, type, initial default and parent.
+   3. **Validate in the supervisor.** Every field is checked against an
+      allowlist; anything else is refused with `publish.lake_refused`, which
+      names the table, the field and the value:
+      - the mart tables are exactly the manifest's marts, and none is a
+        DuckLake view;
+      - `version` is the pinned one and `data_path` the configured one;
+      - `path_is_relative` is true for schemas, tables and files; each path
+        segment is `[a-z0-9_]+`, a partition segment `key=value` without `/`,
+        `..` or NUL, and the file name is `ducklake-<uuid>.parquet`;
+      - no delete file in any format, deletion vectors included; no inlined
+        row or inlined delete; `mapping_id` and `encryption_key` are null;
+      - field ids are unique int32; names match `ddl.IDENTIFIER`; no column
+        has a parent, so no nested type; each type maps through a supervisor
+        table from DuckLake type names to canonical DuckDB types; each default
+        is cast in the supervisor with a bound `CAST(? AS <mapped type>)`.
+   4. **Copy or link.** The copy child walks from a lake data-root descriptor
+      the supervisor pinned, opening each folder `O_NOFOLLOW|O_DIRECTORY` on
+      the same `st_dev`, and the file `O_NOFOLLOW|O_NONBLOCK`. The file must
+      be regular, owned by uid 1000, with `st_nlink` 1 and the size the
+      catalog records. If a kept generation's `.publication.json` already
+      names that lake path with that size, and its record is a link source,
+      publish hardlinks that sealed inode. DuckLake never changes a file in
+      place, so the same path and size are the same file; a step that
+      rewrote it in the lake changes nothing served. A link source is a
+      record with no digest and an inode with no extended ACL, so an export
+      copy is never linked from (D11). Otherwise publish copies the file
+      through `run_publish_copy`. A mart a sync reads is copied for every
+      generation, as today.
+   5. **Seal and serve.** Each `<mart>/` folder is made in private staging
+      and set to 2750 with `fchmod` before any file lands in it. Publish
+      writes `.lake.ducklake`, `.marts.json` and `.publication.json`, which
+      records each mart's validated schema, seals the generation, installs
+      it by rename, writes `serve-<run>.duckdb` with each schema map bound
+      as a `duckdb.Value`, never interpolated, and switches, as today.
 
-      It refuses a delete file, an inlined row, a path outside the lake's data
-      root, a link, a name outside `ddl.IDENTIFIER`, a type outside the allowed
-      Parquet types, and a default that is not a plain literal of its column's
-      type.
-   3. For each file: if a kept generation already holds a sealed file for that
-      lake path, with the size the catalog records, publish hardlinks that
-      inode. DuckLake never changes a file in place, so the same path and size
-      are the same file; a step that rewrote it in the lake changes nothing
-      served. Otherwise it copies the file through `run_publish_copy`. A mart a
-      sync reads is copied for every generation, as today (D11).
-   4. It writes `.lake.ducklake`, `.marts.json` and `.publication.json`, seals
-      the folder, writes `serve-<run>.duckdb` and switches, as today.
+   Rollback, republish and `read_published` rebuild views and reads from the
+   validated schema in `.publication.json`. They never parse `.lake.ducklake`
+   again; only `lake_prepare` uses it (D3, D15).
 
 The serving file's views become `read_parquet([<generation files>], schema =
 map {<field id>: {name, type, default_value}})`. Field ids make renamed
@@ -150,15 +192,23 @@ unchanged anfra 0.25.0 image.
 ### D5. A generation folder
 
 ```
-MARTS_URI/<run_id>/            0o2750, the supervisor's
+MARTS_URI/<run_id>/            2750, the supervisor's
   .lake.ducklake               the catalog at the served snapshot
   .marts.json                  as today
   .publication.json            as today, plus a "files" list per mart:
                                lake path, generation file, size; the digest
                                only for marts a sync reads, as today
-  <mart>/<n>.parquet           sealed inodes; unchanged files are hardlinks
-                               shared with older generations
+  <mart>/                      2750, the supervisor's, sealed before any
+                               file lands in it
+  <mart>/<n>.parquet           sealed inodes, 0640, uid 1001; unchanged files
+                               are hardlinks shared with older generations
 ```
+
+Rollback and `_require_sealed_generation` check the owner and mode of every
+folder, not only the top one. Steps no longer write the marts volume, so its
+root loses group write (today 3770 in `store_permissions.py`) and keeps group
+read and traverse: no process of group 1000 can make a link there, whatever
+`fs.protected_hardlinks` says.
 
 `<n>` is the file's index in the mart's sorted lake paths, so the serving file
 names no lake path. This is the only layout. No code reads today's
@@ -217,10 +267,15 @@ lands second takes the next number.
 
 The jobs image bakes the `ducklake` extension for DuckDB 1.5.6 at build,
 amd64 and arm64, pinned by digest, into the extension directory, with
-autoinstall and autoload off in the runner. The anfra image does not change.
+autoinstall and autoload off in the runner. The extension folder is a
+root-owned, read-only path in the image. `allow_unsigned_extensions` and
+`allow_community_extensions` are off, and `lock_configuration` is set once the
+extension is loaded. The anfra image does not change.
 Locally, `mb` lets DuckDB install the signed extension for its pinned version
 on first need: one fetch per machine and DuckDB version, from DuckDB's own
-extension host, outside the stack. Tests do not fetch: `stack/testkit` gets
+extension host, outside the stack. A signature does not pin a build, so `mb`
+then checks the installed file's digest against the jobs image's pin and
+refuses a mismatch. Tests do not fetch: `stack/testkit` gets
 the extension once into its cache, checks its digest against the one the jobs
 image pins, and points `extension_directory` there, so a test run and
 `mb check` work offline, as they do with the anfra image pins. `mb check`
@@ -240,15 +295,25 @@ Marts a sync reads are copied into every generation, never hardlinked. So
 `grant_published_input_access`, its ACLs and its revocation stay per inode and
 per generation, as today. `read_published` and the fingerprints read a list of
 files per mart instead of one. `export_max_bytes` limits the bytes one publish
-copies, not the bytes it serves. Hardlinks share inodes, and today a sealed
-inode always has `st_nlink` 1. Every check that relies on that is named in the
-security review, with what replaces it.
+copies, not the bytes it serves. `read_published` reads with the sealed
+schema from `.publication.json` (D4 3.5), so renamed columns read correctly,
+and applies the per-file checks below.
+
+Today a sealed inode always has `st_nlink` 1. A sync-read mart's files are
+copies, so they keep that check exactly. A linked file is checked instead as a
+regular file, owned by uid 1001, mode 0640, in folders that are all sealed,
+with `st_nlink` no greater than the number of kept generations whose
+`.publication.json` names its lake path. An export copy is never a link
+source, so a later generation cannot share an inode that carries a sync's ACL.
 
 ### D12. `carry_marts` goes
 
 The lake keeps the marts dbt did not build, so a partial build's generation
-hardlinks their files. `carry_marts`, its build-file views and its tests go.
-`PARTIAL_BUILD_MART_UNSERVED` stays for a mart missing from the lake.
+hardlinks their files. `carry_marts` and its build-file views go, and so do
+its functional tests. Its security test does not: `partial_build_security_test.py`
+is ported, so a partial build on the lake still refuses a planted link, FIFO
+or foreign file (rule 13). `PARTIAL_BUILD_MART_UNSERVED` stays for a mart
+missing from the lake.
 
 ### D13. A clean break: the external path goes entirely
 
@@ -326,7 +391,12 @@ volume. So:
 - `LAKE_URI` names the lake's folder: the catalog and its data path. It
   defaults to `file:///data/build/lake`, on the build volume. An operator can
   give the lake a disk of its own, so a load's scratch never competes with
-  marts (rule 10: every location is a URI from config).
+  marts (rule 10: every location is a URI from config). The runner refuses a
+  scheme other than `file`, and a path equal to, inside or containing
+  `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`
+  or the backups folder (`lake.location_refused`). The lake's folder holds
+  nothing the supervisor writes. A compose test proves only `jobs` mounts the
+  lake's volume, so its step-written files never reach anfra's mount.
 - The floor that guards a load today also guards the `dbt build` step,
   `lake_maintain` and `lake_prepare`, as `BUILD_DISK_FLOOR_BYTES`.
   `LOAD_DISK_FLOOR_BYTES` is renamed in the same change. The floor is checked
@@ -347,7 +417,9 @@ because sources purge rows. The served generation holds everything the lake's
 served snapshot needs: the catalog copy and a sealed copy of every file it
 names. If `lake_prepare` finds the lake or any file its catalog names missing,
 it copies the missing files back from the served generation, then the catalog.
-The step gets these bytes over the same pipe as the catalog (D3). The cost is
+The step gets these bytes over the same pipe as the catalog (D3). It asks for
+a file only by its index in the served generation's `.publication.json`
+list; the supervisor opens nothing by a path a step names. The cost is
 a copy of what is missing, not a rebuild. Backups of the marts volume are an
 operator's choice, named in `docs/operations/serving-state.md`.
 
@@ -458,7 +530,11 @@ relies on it.
 | `sort_on_insert`, `skip_stats_columns` | `true`, none | `sorted_by` and DuckLake's own file pruning for marts that read marts |
 | `encrypted`, `data_path`, `version`, `require_commit_message` | off, `LAKE_URI`, the pinned one, off | the views, D14, D9 |
 
-How it holds:
+How it holds. The first two checks are hygiene: they run as uid 1000, and a
+project can get past them, with `query('...')`, SQL a macro builds, or the
+catalog attached as a plain DuckDB file. They exist to give an agent a clear
+refusal early. The boundary is publish, which refuses by allowlist over the
+catalog's raw rows (D4 3.3), whatever ran before it.
 - `dbt_rules` refuses project SQL, a hook included, that calls `set_option`,
   any `ducklake_` function, `attach` or `detach`, or sets a table option with
   `alter table ... set (` (`dbt_rules.lake_option`). The suggestion names the
@@ -468,8 +544,11 @@ How it holds:
   value that differs from this table (`lake.option_refused`, with the option,
   its scope, the value found and the core's value). It never resets one
   silently: a value it did not set means something ran that should not have.
-- Publish's own refusals, deletes and inlined rows (D4), still hold whatever
-  the options say.
+- Publish refuses what would make a view wrong or fail: a file registered by
+  name (`mapping_id`, as `ducklake_add_data_files` does), which the views by
+  field id would read as NULLs; an encryption key; a delete file of any
+  format; an inlined row or delete; another catalog version; a DuckLake view
+  as a mart; a nested type.
 
 Not adjustable now, and when that stops being right: `target_file_size` and
 `parquet_row_group_size` per mart, once a measured mart on the VM reads
@@ -488,32 +567,60 @@ local lake beside the dev build file.
 
 ## Security review scope
 
-Sensitive paths: the warehouse module, publish, export readers and the jobs
-image. The review covers:
+Sensitive paths: the warehouse module, publish, export readers, the jobs image
+and compose. The design review of 9 December 2026 (Opus, read-only, on commit
+744bf85) asked for changes; this version takes them in. The implementation
+review checks:
 
-- **B5.** Served bytes are supervisor copies. A step can rewrite a lake file or
-  the catalog after its tests, and that reaches only later builds, never
-  served bytes. D3 also stops it from reaching later builds through the
-  catalog. Lake data files stay step-writable, as `build.duckdb` is today.
-- **Hardlinks.** Every link to a sealed inode is inside a supervisor folder.
-  uid 1000 cannot traverse those folders. Check `fs.protected_hardlinks`.
-  Every `st_nlink == 1` check gets a replacement proof.
-- **The catalog is step-written input** to a supervisor child: the refusals
-  in D4 step 3.2, and SQL built only from checked identifiers and bound
-  literals.
-- **The pipe in D3 and D15**, and the step never reading the sealed folder.
-- **`stack/compose.yml`**: `LAKE_URI` and the renamed floor, with the compose
-  security tests.
-- **B8.** The baked extension binary, pinned and verified at image build.
+- **B5.** Served bytes are supervisor copies or links to them. A step can
+  rewrite a lake file or the catalog after its tests, and that reaches only
+  later builds, never served bytes. D3 also stops it from reaching later
+  builds through the catalog. Lake data files stay step-writable, as
+  `build.duckdb` is today.
+- **The catalog is step-written input** (D4 3.1 to 3.3): no uid 1001 process
+  opens it with DuckDB; the uid 1000 parser decides nothing; the supervisor
+  validates every field by allowlist; the views' schema map is bound, never
+  interpolated. An injected type or default would otherwise be SQL anfra runs
+  with file access, which can read anything anfra can, its credential tmpfs
+  included.
+- **The copy child is not a confused deputy** (D4 3.4): the pinned walk, no
+  symlink, no mount crossing, owner, link count and size checked, and no
+  absolute or `..` path accepted.
+- **Folders and links** (D5, D11): every folder sealed before a file lands,
+  the marts root without group write, the replacement for `st_nlink == 1` on
+  linked files, export copies never linked from.
+- **The pipe in D3 and D15**: the supervisor reads only sealed files, by index,
+  and the step never reads the sealed folder; the WAL case.
+- **`LAKE_URI`** (D14): its validation and the compose test.
+- **B8.** The baked extension (D9): pinned, verified at image build, in a
+  read-only folder, signed only, configuration locked; local `mb` checks the
+  digest.
 - **Rule 10.** The `anfra_config` exception stays a file of views.
-- `docs/security/threat_model.md`, B5 and B8, is updated in the same change.
+- `docs/security/threat_model.md`, B5 and B8, is updated in the same change,
+  including that injected views SQL means arbitrary file reads in anfra.
 
-No security test is loosened. Each one that names `<mart>.parquet`,
-`carry_marts` or `st_nlink` is ported to an equal or stronger proof:
-`publish_security_test.py`, `publish_copy_security_test.py`,
-`served_generation_security_test.py`, `serving_trust_security_test.py`,
-`published_export_security_test.py`, `prune_views_security_test.py` and
-`prune_decisions_security_test.py`.
+No security test is deleted, skipped or loosened (rule 13). These name the
+old path (`.parquet`, `external`, `carry_marts`, `st_nlink`,
+`MB_RUN_MARTS_DIR`) and each is ported to an equal or stronger proof, or the
+pull request shows the match is incidental and the test unaffected:
+
+- `stack/runner/tests/warehouses/`: `publish`, `publish_copy`,
+  `served_generation`, `serving_trust`, `published_export`, `prune_views`,
+  `prune_decisions`, `native_boundary` (the type allowlist now covers field
+  ids and defaults), `ddl` (a view over a list of paths), `explain_model`
+  (the lake attached, its folders allowed);
+- `stack/runner/tests/`: `native_transport` (paged catalog replies),
+  `sync_preview`, `sync_destination`, `jobs/sync_packaging`,
+  `jobs/sync_startup`, `jobs/prune`, `jobs/partial_build` (D12);
+- `apps/cli/tests/`: `marts/marts_sql`, `secrets/host_launch` (`LAKE_URI`),
+  `checks/sync_definitions`, `dev/compose_runtime`, `dev/developer_keys`,
+  `project/domain_exposure`, `check/result_cache`;
+- `stack/tests/`: `compose` (the lake's volume, mounted by `jobs` alone),
+  `warehouse_names`;
+- `apps/api/src/semantic/`: `engine-errors` and `row-plan-masking`.
+
+The list is `git ls-files '*_security_test.*' | xargs grep -lE` over those
+names, run on 9 December 2026; the implementer reruns it before review.
 
 ## Acceptance
 
@@ -553,6 +660,20 @@ No security test is loosened. Each one that names `<mart>.parquet`,
   next `lake_maintain` with `lake.option_refused`, and nothing publishes.
 - A fact mart with `sorted_by` and no final `order by` passes the date-order
   rule, and its row groups stay in order after `lake_maintain` merges files.
+- Publish refuses, each with `publish.lake_refused` and nothing served: an
+  absolute or `..` path at schema, table or file level; a symlink or a mount
+  crossing in the lake's folders; a file registered by name (`mapping_id`);
+  an encryption key; a delete file or deletion vector; an inlined row; a
+  nested type; a type or default that is not in the supervisor's table, such
+  as a type string carrying SQL.
+- uid 1000 gets EACCES on unlink, rename and create inside a served
+  generation's `<mart>/` folder, and cannot create a link in the marts root,
+  in the real image.
+- A `lake.ducklake.wal` planted between runs does not replay: `lake_prepare`
+  removes it before it writes the served catalog.
+- `LAKE_URI` inside `MARTS_URI` stops the runner with `lake.location_refused`.
+- An export copy in generation N is not linked from N+1; N+1 holds its own
+  copy, and a sync reading N still passes.
 - `lake_maintain` rewriting a 512 MiB file and a `dbt build` into the lake
   both pass in a jobs container at the default `MB_JOBS_MEMORY`, 2560 MiB.
   The probes ran with 4 GB. This is pass or fail under a cgroup cap, so it can
@@ -567,7 +688,7 @@ files are the warehouse module. No other task touches them.
 
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
-| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
+| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `warehouses/publish_copy.py`, `store_permissions.py`, the native child and `native_transport` paging, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
 | B. Project format 4 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_4.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, the D17 rules and the `partition_by` rewrite in the format 4 migration, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
 | C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
@@ -577,6 +698,11 @@ and the VM proof. It ships in the next minor release with its upgrade note.
 
 ## Before implementation
 
-1. Martin approves the direction, or overturns a choice.
-2. A security reviewer reads D3, D4, D5 and D11 against B5 before task A
-   starts. The hardlink and pipe designs are the parts most likely to change.
+1. Martin approved the spec on 9 December 2026.
+2. The security design review asked for three High and five Medium changes
+   on 9 December 2026: the catalog parsed at uid 1000 and validated in the
+   supervisor, the pinned copy walk, sealed `<mart>/` folders, the marts root
+   without group write, export copies never linked from, publish as the
+   options boundary, the full list of security tests to port and `LAKE_URI`
+   validation. They are in D3 to D5, D9, D11, D12, D14, D15, D17 and the
+   review scope. The same reviewer rechecks this version before task A.
