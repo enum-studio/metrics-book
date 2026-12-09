@@ -52,10 +52,7 @@ def duckdb_target(path: Path, *, moved: bool = False) -> Target:
         "type": "duckdb",
         "path": str(path),
         "threads": THREADS,
-        "config_options": {
-            **lake.CLOSED,
-            "extension_directory": str(lake.extension_directory()),
-        },
+        "config_options": lake.config(),
         "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
         **lake.profile_target(path, moved=moved),
     }

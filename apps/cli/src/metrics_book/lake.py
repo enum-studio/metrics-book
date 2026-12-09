@@ -53,8 +53,13 @@ SET_AT_CREATION: tuple[tuple[str, object], ...] = (
 )
 # The runner's lake_maintain merges files under this size, never a larger one.
 SMALL_FILE_BYTES = 128 * 1024**2
-# Never fetch, never load anything but the named extension.
-CLOSED = {"autoinstall_known_extensions": False, "autoload_known_extensions": False}
+# Never fetch, never load anything but the named extension, and never one
+# signed only by the community key (D9).
+CLOSED = {
+    "autoinstall_known_extensions": False,
+    "autoload_known_extensions": False,
+    "allow_community_extensions": False,
+}
 
 
 def folder_of(build_file: Path) -> Path:
@@ -101,7 +106,18 @@ def extension_directory() -> Path:
     configured = os.environ.get(EXTENSION_DIRECTORY_SETTING)
     folder = Path(configured) if configured else _default_directory()
     with duckdb.connect(config=dict(CLOSED)) as connection:
-        (platform,) = connection.execute("pragma platform").fetchone() or ("",)
+        row = connection.execute("pragma platform").fetchone()
+    platform = str(row[0]) if row else ""
+    pinned = pins["platforms"].get(platform)
+    if pinned is None:
+        raise _unpinned(
+            "platform",
+            platform,
+            "The jobs image pins a ducklake build for this platform: "
+            + ", ".join(sorted(pins["platforms"])),
+            "Build on a pinned platform, or add this platform's digest to "
+            "stack/jobs's pins and ducklake_extension.json",
+        )
     installed = folder / f"v{version}" / platform / f"{EXTENSION}.duckdb_extension"
     if not installed.is_file():
         if configured:
@@ -114,13 +130,22 @@ def extension_directory() -> Path:
             )
         folder.mkdir(parents=True, exist_ok=True)
         # DuckDB checks the extension's signature as it installs and loads it.
-        with duckdb.connect(
-            config={**CLOSED, "extension_directory": str(folder)}
-        ) as connection:
-            connection.execute(f"install {EXTENSION}")
+        try:
+            with duckdb.connect(
+                config={**CLOSED, "extension_directory": str(folder)}
+            ) as connection:
+                connection.execute(f"install {EXTENSION}")
+        except duckdb.Error as error:
+            raise _unpinned(
+                "install",
+                str(error).splitlines()[0] if str(error) else type(error).__name__,
+                f"mb installs the signed ducklake for DuckDB {version} into "
+                f"{folder} on first need, from DuckDB's extension host",
+                "Connect to the internet and run the command again, or set "
+                f"{EXTENSION_DIRECTORY_SETTING} to a folder that already holds it",
+            ) from error
     digest = hashlib.sha256(installed.read_bytes()).hexdigest()
-    pinned = pins["platforms"].get(platform)
-    if pinned is not None and digest != pinned["sha256"]:
+    if digest != pinned["sha256"]:
         raise _unpinned(
             str(installed),
             digest,
@@ -134,8 +159,11 @@ def extension_directory() -> Path:
 
 def copy(source: Path, target: Path) -> None:
     """Copies the lake at source to target, which must not exist: its catalog
-    and its data files, every one a regular file in a plain folder. A link or
-    anything else is refused, so a copy never reads outside source."""
+    and its data files, every one a regular file in a plain folder. A link,
+    source itself included, or anything else is refused, and each file is
+    opened without following a link, so a copy never reads outside source."""
+    if not stat.S_ISDIR(source.lstat().st_mode):
+        raise ValueError(f"{source}: a lake is a plain folder, not a link")
     for folder, names, files in os.walk(source, followlinks=False):
         here = Path(folder)
         (target / here.relative_to(source)).mkdir(exist_ok=here != source)
@@ -145,7 +173,20 @@ def copy(source: Path, target: Path) -> None:
                 continue
             if not stat.S_ISREG(mode):
                 raise ValueError(f"{here / name}: a lake holds only files and folders")
-            shutil.copyfile(here / name, target / here.relative_to(source) / name)
+            _copy_file(here / name, target / here.relative_to(source) / name)
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    """Copies one regular file, refusing a link swapped in since it was listed."""
+    descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, "rb") as reader:
+        if not stat.S_ISREG(os.fstat(reader.fileno()).st_mode):
+            raise ValueError(f"{source}: a lake holds only files and folders")
+        written = os.open(
+            target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644
+        )
+        with os.fdopen(written, "wb") as writer:
+            shutil.copyfileobj(reader, writer)
 
 
 def _literal(text: str) -> str:
@@ -210,9 +251,11 @@ def prepare(folder: Path, *, moved: bool = False) -> None:
         connection.execute(f"create schema if not exists {ALIAS}.{SCHEMA}")
 
 
-def maintain(folder: Path) -> None:
+def maintain(folder: Path, *, small_file_bytes: int = SMALL_FILE_BYTES) -> None:
     """What the runner's lake_maintain does to a built lake before publish: no
-    inlined row, no delete file, small files merged (D4 step 2)."""
+    inlined row, no delete file, files under small_file_bytes merged and larger
+    ones left as they are (D4 step 2). No CHECKPOINT: on a DuckLake it runs a
+    full merge_adjacent_files, which would merge the large files too."""
     with connect(folder) as connection:
         connection.execute(f"call ducklake_flush_inlined_data('{ALIAS}')")
         connection.execute(
@@ -220,9 +263,8 @@ def maintain(folder: Path) -> None:
         )
         connection.execute(
             f"call ducklake_merge_adjacent_files('{ALIAS}', "
-            f"max_file_size => {SMALL_FILE_BYTES})"
+            f"max_file_size => {int(small_file_bytes)})"
         )
-        connection.execute(f"checkpoint {ALIAS}")
 
 
 def mart_files(folder: Path) -> dict[str, list[Path]]:

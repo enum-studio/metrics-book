@@ -66,6 +66,32 @@ def test_maintenance_merges_a_mart_s_small_files_into_one(tmp_path: Path) -> Non
     assert rows == (15,)
 
 
+def test_maintenance_leaves_a_file_over_the_threshold_unmerged(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "lake"
+    lake.prepare(folder)
+    with lake.connect(folder) as connection:
+        connection.execute(
+            f"create table {MART} as "
+            "select i, md5(i::varchar) as s from range(100000) as t(i)"
+        )
+        for i in range(3):
+            connection.execute(f"insert into {MART} select {i}, 'x'")
+    files = lake.mart_files(folder)["fct_x"]
+    large = max(files, key=lambda path: path.stat().st_size)
+
+    # A CHECKPOINT would merge every file; maintenance merges only small ones.
+    lake.maintain(folder, small_file_bytes=large.stat().st_size - 1)
+    after = lake.mart_files(folder)["fct_x"]
+    assert large in after
+    assert len(after) == 2
+    with lake.connect(folder, read_only=True) as connection:
+        assert connection.execute(f"select count(*) from {MART}").fetchone() == (
+            100003,
+        )
+
+
 def test_a_copied_lake_reads_and_writes_its_own_files(tmp_path: Path) -> None:
     source = tmp_path / "a/lake"
     lake.prepare(source)
@@ -90,6 +116,93 @@ def test_copying_a_lake_refuses_a_link(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         lake.copy(source, tmp_path / "copy")
     assert not (tmp_path / "copy" / "data" / "linked.parquet").exists()
+
+
+def test_copying_a_lake_refuses_a_source_that_is_a_link(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    lake.prepare(real)
+    (tmp_path / "linked").symlink_to(real, target_is_directory=True)
+    with pytest.raises(ValueError):
+        lake.copy(tmp_path / "linked", tmp_path / "copy")
+    assert not (tmp_path / "copy").exists()
+
+
+def test_a_file_swapped_for_a_link_after_listing_is_not_followed(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "secret.txt"
+    outside.write_text("not the lake's")
+    listed = tmp_path / "listed.parquet"
+    listed.symlink_to(outside)
+    with pytest.raises(OSError):
+        lake._copy_file(listed, tmp_path / "copied.parquet")
+    assert not (tmp_path / "copied.parquet").exists()
+
+
+def test_the_lake_s_connections_refuse_community_extensions() -> None:
+    assert lake.CLOSED["allow_community_extensions"] is False
+    with duckdb.connect(config=dict(lake.CLOSED)) as connection:
+        assert connection.execute(
+            "select current_setting('allow_community_extensions')"
+        ).fetchone() == (False,)
+
+
+def test_a_platform_without_a_pin_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pins = json.loads(lake.PINS.read_text())
+    pins["platforms"] = {"linux_amd64": pins["platforms"]["linux_amd64"]}
+    edited = tmp_path / "pins.json"
+    edited.write_text(json.dumps(pins))
+    monkeypatch.setattr(lake, "PINS", edited)
+    monkeypatch.setenv(lake.EXTENSION_DIRECTORY_SETTING, str(tmp_path / "ext"))
+    with duckdb.connect(config=dict(lake.CLOSED)) as connection:
+        (platform,) = connection.execute("pragma platform").fetchone() or ("",)
+    if platform == "linux_amd64":
+        pins["platforms"] = {"linux_arm64": {"sha256": "0" * 64}}
+        edited.write_text(json.dumps(pins))
+    with pytest.raises(RefusalError) as refused:
+        lake.extension_directory()
+    (refusal,) = refused.value.refusals
+    assert (refusal.code, refusal.field, refusal.value) == (
+        "marts.extension_unpinned",
+        "platform",
+        platform,
+    )
+    assert refusal.suggestion
+
+
+def test_an_install_that_fails_is_refused_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(lake.EXTENSION_DIRECTORY_SETTING, raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+    class Offline:
+        def __init__(self, real: object) -> None:
+            self.real = real
+
+        def __enter__(self) -> "Offline":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def execute(self, sql: str, *_: object) -> object:
+            if sql.startswith("install"):
+                raise duckdb.IOException("Failed to download extension: offline")
+            return self.real.execute(sql)  # type: ignore[attr-defined]
+
+    real_connect = duckdb.connect
+    monkeypatch.setattr(
+        duckdb, "connect", lambda **kwargs: Offline(real_connect(**kwargs))
+    )
+    with pytest.raises(RefusalError) as refused:
+        lake.extension_directory()
+    (refusal,) = refused.value.refusals
+    assert (refusal.code, refusal.field) == ("marts.extension_unpinned", "install")
+    assert "offline" in str(refusal.value)
+    assert refusal.suggestion
 
 
 def test_an_extension_other_than_the_pinned_build_is_refused(
