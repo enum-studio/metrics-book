@@ -117,6 +117,13 @@ type TagCatalog = {
     columns: Map<string, Set<string>>;
   } | null;
   /**
+   * Each mart relation the runs in force serve, by the name a compiled plan
+   * reads, its dbt alias: the dbt models it is, folded (RunColumns
+   * relations). The catalog and the record name the model, so a plan's
+   * relation resolves through this first. Empty when nothing is recorded.
+   */
+  served: Map<string, Set<string>>;
+  /**
    * A digest of how the catalog places its tags and of their policies: which
    * tags sit on which columns, fields, measures and metrics, which mart each
    * model reads where that mart carries a tag, and each tag's mask and
@@ -200,6 +207,7 @@ async function tagCatalog(
     all: new Set(),
     lineage: new Map(),
     recorded: null,
+    served: new Map(),
     digest: "",
   };
   const dimensions = new Map<string, { tags: string[]; unfit: string[] }>();
@@ -293,6 +301,7 @@ async function tagCatalog(
         runRows.push({ id: `run:${id}`, kind: "dbt_column", tags, unfit });
     }
     catalog.recorded = { run: served.run, relations, columns: listed };
+    catalog.served = served.columns.relations;
   }
   for (const [name, flags] of flagged) {
     const column = name.slice(name.indexOf(".") + 1);
@@ -345,8 +354,10 @@ async function tagCatalog(
 /**
  * Refuses a plan that reads a relation or a column the lineage step of no
  * run in force recorded: its tags are unknown, so it is never served clear.
- * A relation is matched by its own name, directly or as an AML model whose
- * mart is recorded, never by its alias. Every column reference is bound as
+ * A relation is matched by its own name, never by its SQL alias: first as a
+ * mart relation the record serves (its dbt alias, catalog.served), refused
+ * when the runs in force serve it as different models, then directly or as
+ * an AML model whose mart is recorded. Every column reference is bound as
  * DuckDB and Postgres bind it (bindPlan, docs/decisions/masking_binding.md),
  * reading the record as a lower bound on each relation's columns: a
  * reference is accepted only where it binds to a column the record lists,
@@ -361,6 +372,9 @@ function refuseUnrecorded(
   if (recorded === null) return undefined;
   const martOf = (relation: PlanRelation) => {
     const name = fold(relation.name);
+    const served = catalog.served.get(name);
+    if (served !== undefined)
+      return served.size === 1 ? [...served][0] : undefined;
     return recorded.relations.has(name) ? name : catalog.models.get(name);
   };
   // A column named through a recorded relation's alias anywhere must be
@@ -551,6 +565,16 @@ async function placementDigest(
       !edge.child_id.startsWith("model:") ||
       taggedMarts.has(fold(edge.parent_id.slice("dbt_model:".length))),
   );
+  // A relation served as a tagged mart under another name places the
+  // mart's tags on it; one served as its own model's name places nothing new.
+  const aliased = [...catalog.served]
+    .filter(
+      ([relation, models]) =>
+        [...models].some((model) => taggedMarts.has(model)) &&
+        !(models.size === 1 && models.has(relation)),
+    )
+    .map(([relation, models]) => [relation, [...models].sort()] as const)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const tags = [...catalog.all].sort();
   const found = await db.query<{ name: string; attrs: unknown }>(
     "select name, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
@@ -577,6 +601,7 @@ async function placementDigest(
           column,
           flags.map((flag) => flag.tag).sort(),
         ]),
+        ...(aliased.length > 0 ? [aliased] : []),
       ]),
     )
     .digest("hex");
@@ -600,15 +625,27 @@ export function catalogTagPolicies(db: Queryable): TagPolicies {
   };
 }
 
+/**
+ * The dbt models a mart relation is served as (catalog.served), by the name a
+ * plan reads it by; empty for a name no run in force serves a mart as.
+ */
+const servedModels = (catalog: TagCatalog, name: string): string[] => [
+  ...(catalog.served.get(fold(name)) ?? []),
+];
+
 /** The physical columns a relation of a plan may read, by the names it uses. */
 function relationColumns(
   catalog: TagCatalog,
   from: Map<string, Columns>,
   { name, alias }: PlanRelation,
 ): Columns | undefined {
-  const keys = [alias, name]
-    .filter((key) => key !== undefined)
-    .map((key) => fold(key));
+  const keys = [
+    ...new Set(
+      [alias, name]
+        .filter((key) => key !== undefined)
+        .flatMap((key) => [fold(key), ...servedModels(catalog, key)]),
+    ),
+  ];
   const known = (key: string) =>
     catalog.models.has(key) || catalog.marts.has(key);
   if (!keys.some(known)) return undefined;
@@ -645,15 +682,17 @@ function modelTags(catalog: TagCatalog, model: string): string[] {
 }
 
 /**
- * The AML models a relation of a plan reads: those whose mart it is, or the
- * model of its name. Empty when the catalog cannot name it.
+ * The AML models a relation of a plan reads: those whose mart it is or is
+ * served as, or the model of its name. Empty when the catalog cannot name it.
  */
 function relationModels(catalog: TagCatalog, relation: string): string[] {
-  const models = [...catalog.models]
-    .filter(([, mart]) => mart === relation)
-    .map(([model]) => model);
-  if (catalog.known.has(relation) || catalog.marts.has(relation))
-    models.push(relation);
+  const models: string[] = [];
+  // The relation, and each dbt model it is served as under another name.
+  for (const name of new Set([relation, ...servedModels(catalog, relation)])) {
+    for (const [model, mart] of catalog.models)
+      if (mart === name) models.push(model);
+    if (catalog.known.has(name) || catalog.marts.has(name)) models.push(name);
+  }
   return [...new Set(models)];
 }
 

@@ -33,8 +33,8 @@
       "json": "{\"file\": \"models/acme/marts/marts.yml\", \"subject\": \"fct_acme__events.shipped\", \"message\": \"shipped is a date, so its name ends with _date; rename it\"}"
     },
     {
-      "text": "models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql: stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; keep the file name and set an `alias:` of 51 or fewer in the model's yml that keeps the layer prefix and the package, in whole words (docs/standards/sql.md, File names)",
-      "json": "{\"file\": \"models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql\", \"subject\": \"stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"message\": \"relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; keep the file name and set an `alias:` of 51 or fewer in the model's yml that keeps the layer prefix and the package, in whole words (docs/standards/sql.md, File names)\"}"
+      "text": "models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql: stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; rename the model's file to 51 or fewer characters that keep the layer prefix and the package, in whole words, and set no `alias:` (docs/standards/sql.md, File names)",
+      "json": "{\"file\": \"models/acme/staging/stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.sql\", \"subject\": \"stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"message\": \"relation name stg_acme__aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is 52 characters, over 51; rename the model's file to 51 or fewer characters that keep the layer prefix and the package, in whole words, and set no `alias:` (docs/standards/sql.md, File names)\"}"
     },
     {
       "text": "models/acme/marts/marts.yml: fct_acme__events.EventId: the built column EventId is not lowercase snake_case; rename it in the model's SQL",

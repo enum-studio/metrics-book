@@ -23,7 +23,9 @@ Read the project's AGENTS.md, [modeling](.metrics_book/standards/modeling.md),
    names and types. Use intermediate models for reusable steps within a topic.
    Give each mart one grain and a key that proves it. Use source references
    only in staging and model references elsewhere. Follow the layer's folder,
-   naming, materialization and config rules in the SQL standard.
+   naming, materialization and config rules in the SQL standard. Give each
+   model a short, precise name within the pattern, with no abbreviation or
+   cut-off suffix, and keep that one name: set no `alias:`.
 5. Use the SQL standard's transformation documentation template for staging
    and intermediate models, and its mart documentation template for marts.
    Start with the grain. Describe business rules, coverage, exclusions and use

@@ -13,8 +13,15 @@ export type FlagDetail = Record<
   { code: string; origin: string; suggestion: string }
 >;
 
-/** A column's declared tags as the policy_tag_lineage step writes them. */
-export type ColumnTags = { tags: string[]; unfit?: string[] };
+/**
+ * A column's declared tags as the policy_tag_lineage step writes them, and
+ * for a mart's column the relation publish serves the mart as.
+ */
+export type ColumnTags = {
+  tags: string[];
+  unfit?: string[];
+  relation?: string;
+};
 
 type Queryable = Pick<pg.Pool, "query">;
 
@@ -155,10 +162,12 @@ export async function serveFlaggedRun(
       );
     if (catalogColumns)
       await recordCatalogColumns(db, run, [...Object.keys(columns), ...omit]);
-    for (const [node, { tags, unfit = [] }] of Object.entries(columns))
+    for (const [node, { tags, unfit = [], relation = null }] of Object.entries(
+      columns,
+    ))
       await db.query(
-        "insert into policy_tag_lineage_column (run_id, node_id, tags, unfit) values ($1, $2, $3::jsonb, $4::jsonb)",
-        [run, node, JSON.stringify(tags), JSON.stringify(unfit)],
+        "insert into policy_tag_lineage_column (run_id, node_id, tags, unfit, relation) values ($1, $2, $3::jsonb, $4::jsonb, $5)",
+        [run, node, JSON.stringify(tags), JSON.stringify(unfit), relation],
       );
   }
   await db.query(

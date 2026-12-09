@@ -458,10 +458,9 @@ def _relation_name_failures(node: Document, root: Path) -> list[Failure]:
             _file(node, root),
             node["name"],
             f"relation name {relation} is {len(relation)} characters, over "
-            f"{MAX_RELATION_NAME}; keep the file name and set an `alias:` of "
-            f"{MAX_RELATION_NAME} or fewer in the model's yml that keeps the layer "
-            "prefix and the package, in whole words "
-            "(docs/standards/sql.md, File names)",
+            f"{MAX_RELATION_NAME}; rename the model's file to {MAX_RELATION_NAME} "
+            "or fewer characters that keep the layer prefix and the package, in "
+            "whole words, and set no `alias:` (docs/standards/sql.md, File names)",
         )
     ]
 

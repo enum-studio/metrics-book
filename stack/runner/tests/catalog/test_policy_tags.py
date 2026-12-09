@@ -20,7 +20,7 @@ from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import PolicyTag, load_policy_tags
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file
-from metrics_book_runner.catalog.dbt import Artifact, read_dbt
+from metrics_book_runner.catalog.dbt import Artifact, mart_relations, read_dbt
 from metrics_book_runner.catalog.graph import (
     Edge,
     Graph,
@@ -34,6 +34,7 @@ from metrics_book_runner.catalog.policy_tags import (
     published_attrs,
 )
 from metrics_book_runner.catalog.semantic import read_semantic
+from metrics_book_runner.jobs.policy_tag_lineage import column_rows
 
 CHECKOUT = Path(__file__).parents[4]
 EXAMPLE = CHECKOUT / "examples/ecommerce"
@@ -144,11 +145,8 @@ def tagged(
             )
             raw.add_edge(Edge(id, table, "column", "contains"))
     read = read_dbt(manifest, {"nodes": {}}, raw, "duckdb")
-    aliases = {
-        node["alias"]: node["name"]
-        for node in manifest["nodes"].values()
-        if node["resource_type"] == "model"
-    }
+    # As the catalog sync links an AML model's table_name to its mart.
+    aliases = {relation: name for name, relation in mart_relations(manifest).items()}
     graph = read_semantic(root, read.graph, mart_aliases=aliases)
     _, blocks = read_semantic_source(root / "semantic", read_file)
     apply_policy_tags(graph, manifest, policies, blocks)
@@ -205,6 +203,41 @@ def test_the_run_records_every_column_with_its_declared_tags(
         for id, node in graph.nodes.items()
         if node.kind in ("dbt_column", "raw_column")
     }
+
+
+def test_a_mart_with_an_alias_is_recorded_under_its_model_and_served_relation(
+    manifest: Artifact,
+) -> None:
+    """A model whose name is over a relation-name limit sets an alias, and
+    publish serves it under the alias that AML's table_name and a compiled
+    plan read. The catalog and the lineage record name its columns by the
+    model, as `mb check` does, and the record keeps the relation beside each
+    mart column, so the API finds the record of the relation a plan reads."""
+    long = "fct_orders_base__orders_by_customer_and_order_line_model"
+    model_named(manifest, "fct_orders_base__orders")["name"] = long
+    graph = tagged(manifest)
+
+    assert mart_relations(manifest)[long] == "fct_orders_base__orders"
+    # The AML model on the alias reads the model's mart and its columns.
+    assert (
+        "model:fct_orders_base__orders",
+        f"dbt_model:{long}",
+    ) in {(edge.child_id, edge.parent_id) for edge in graph.edges}
+    rows = {
+        str(row["node_id"]): row
+        for row in column_rows(column_tags(graph), mart_relations(manifest))
+    }
+    assert rows[f"dbt_column:{long}.order_id"]["relation"] == "fct_orders_base__orders"
+    assert ORDER_ID not in rows
+    # A mart served under its own name keeps that name as its relation.
+    assert rows[COUNTRY]["relation"] == "dim_customers_base__customers"
+    # A raw column and a column of a model publish does not serve have none.
+    assert (
+        "relation" not in rows["raw_column:raw_sample_ecommerce.customers.country_code"]
+    )
+    staged = [id for id in rows if id.startswith("dbt_column:stg_")]
+    assert staged
+    assert all("relation" not in rows[id] for id in staged)
 
 
 def test_every_template_semantic_field_names_what_it_reads(
