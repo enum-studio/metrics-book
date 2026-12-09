@@ -34,7 +34,12 @@ class Screen:
 
 
 SCREENS = [
-    Screen("overview", "/pages/management/overview"),
+    # The page opens on month to date, which early in a month leaves its
+    # monthly chart nearly empty; the year against the prior year fills it.
+    Screen(
+        "overview",
+        "/pages/management/overview?period=year_to_date&compare=prior_year",
+    ),
     Screen("goals", "/goals"),
     Screen("catalog", "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat"),
     Screen("guide", "/pages/guides/how-the-shop-makes-money"),
@@ -54,21 +59,36 @@ SCREENS = [
 # 4:3 from its top, which leaves the legend off.
 STEPCHART = "/pages/management/overview?period=last_year"
 STEPCHART_PAGE = {"width": 430, "height": 932}
+# The api's refusal and the SPA's notice when the demo's limits are reached.
+BUSY = """() => /demo_rate_limited|demo_busy|The public demo is busy/
+  .test(document.body.innerText)"""
+BUSY_WAIT_MS = 30_000
 
 
 def settle(page: Page, url: str) -> None:
-    page.goto(url, wait_until="networkidle")
-    page.evaluate("document.fonts.ready")
-    # Charts draw after their data arrives; nothing may still be loading.
-    page.wait_for_function(
-        "!document.querySelector('[aria-busy=true], .skeleton, [data-loading]')"
-    )
-    page.wait_for_timeout(400)
+    # The demo answers a quick run of screens with demo_rate_limited (120
+    # requests a minute an address); a busy screen is never a capture, so
+    # wait out the window and load it again.
+    for _ in range(6):
+        page.goto(url, wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        # Charts draw after their data arrives; nothing may still be loading.
+        page.wait_for_function(
+            "!document.querySelector('[aria-busy=true], .skeleton, [data-loading]')"
+        )
+        page.wait_for_timeout(400)
+        if not page.evaluate(BUSY):
+            return
+        page.wait_for_timeout(BUSY_WAIT_MS)
+    raise RuntimeError(f"the demo stayed busy: {url}")
 
 
 def put_under_top_bar(page: Page, selector: str) -> None:
     """Scroll the element to just under the sticky top bar. The app scrolls an
-    inner container, not the window, so scrollIntoView moves every one."""
+    inner container, not the window, so scrollIntoView moves every one. A
+    screen's route loads lazily, so its tabs may arrive after the network
+    settles."""
+    page.wait_for_selector(selector)
     page.evaluate(
         """selector => {
           const bar = document.querySelector('header').getBoundingClientRect();
