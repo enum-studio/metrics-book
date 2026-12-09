@@ -105,7 +105,12 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.pseudonymize_key` | current |
 | `pipelines.pseudonymize_value` | current |
 | `load.scratch_ceiling` | current |
-| `load.disk_floor` | current |
+| `build.disk_floor` | current |
+| `publish.lake_refused` | current |
+| `lake.setting_out_of_range` | current |
+| `lake.location_refused` | current |
+| `lake.option_refused` | current |
+| `rollback_before_upgrade` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
 | `records.field_too_long` | current |
@@ -160,6 +165,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_record_type` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |
+| `load.disk_floor` | renamed to `build.disk_floor` |
 | `alerts.follow_up_attach` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_status` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_policy` | current |
@@ -924,6 +930,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `publish.lake_refused`, `lake.setting_out_of_range`,
+  `lake.location_refused`, `lake.option_refused` and `rollback_before_upgrade`
+  added for marts in a DuckLake on the duckdb warehouse.
+- 2026-12-09: `load.disk_floor` renamed to `build.disk_floor`. The floor
+  now guards every build step, not only a load, as `BUILD_DISK_FLOOR_BYTES`.
 - 2026-12-09: `pages.table_sort` added: a table's declared `sort` names none of
   its columns. `mb check` also returns `page.too_many_queries` for a page whose
   planned queries pass the page read's bound.

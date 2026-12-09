@@ -11,6 +11,7 @@ import pytest
 from runner_support import write_project
 
 from metrics_book.project import load_project
+from metrics_book_runner import disk_floor
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import load
 
@@ -41,7 +42,7 @@ def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
     root = (tmp_path / "scratch").resolve()
     outside = decoy(tmp_path)
     monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
-    monkeypatch.setenv(load.DISK_FLOOR, "0")
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "0")
 
     def run_watched_step(*arguments: Any, **options: Any) -> None:
         swap_scratch(root, outside)

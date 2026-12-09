@@ -63,6 +63,14 @@ from metrics_book_runner.context import (
     validate_pipeline_packages,
 )
 from metrics_book_runner.descendants import DescendantsSurvived, refuse_after_failure
+from metrics_book_runner.disk_floor import (
+    BUILD_DISK_FLOOR,
+    DEFAULT_BUILD_DISK_FLOOR_BYTES,
+    WATCH_INTERVAL_SECONDS,
+    ByteSettingError,
+    refuse_if_below,
+)
+from metrics_book_runner.disk_floor import byte_setting as read_byte_setting
 from metrics_book_runner.identity import is_worker
 from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
 from metrics_book_runner.pipeline_privacy import settings_key
@@ -79,13 +87,9 @@ PIPELINES_FOLDER = "pipelines"
 # it is the system's temporary folder. docs/decisions/runner.md, dlt in
 # production, says why each limit is what it is.
 SCRATCH_URI = "LOAD_SCRATCH_URI"
-DISK_FLOOR = "LOAD_DISK_FLOOR_BYTES"
 SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
-DEFAULT_DISK_FLOOR_BYTES = 2 * 1024**3
 DEFAULT_SCRATCH_CEILING_BYTES = 8 * 1024**3
 SCRATCH_PREFIX = "mb_load_"
-# How often a running load's scratch is measured, in seconds.
-WATCH_INTERVAL_SECONDS = 2.0
 # The worker's folders in the scratch tree, all group 1000, setgid. A child
 # enters the root and adds nothing; in a load's folder, sticky, it adds entries
 # and renames none of the worker's; in a package's folder it works freely.
@@ -134,7 +138,7 @@ class ResourceReport:
 def run(context: JobContext) -> None:
     root = context.project.root
     scratch = scratch_root()
-    floor = byte_setting(DISK_FLOOR, DEFAULT_DISK_FLOOR_BYTES)
+    floor = byte_setting(BUILD_DISK_FLOOR, DEFAULT_BUILD_DISK_FLOOR_BYTES)
     ceiling = byte_setting(SCRATCH_CEILING, DEFAULT_SCRATCH_CEILING_BYTES)
     if scratch is not None:
         # The load holds the build lock, so no other load is using these.
@@ -156,7 +160,7 @@ def run(context: JobContext) -> None:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"
             context.warehouse.refuse_unsafe_build_file()
-            refuse_below_floor(work_fd, floor)
+            refuse_if_below(work_fd, floor)
             # An earlier package's child could have moved the folder; every
             # path below is used only while it still names the one held open.
             refuse_moved(work, work_fd)
@@ -361,12 +365,10 @@ def refuse_moved(path: Path, descriptor: int) -> None:
 
 
 def byte_setting(name: str, default: int) -> int:
-    text = os.environ.get(name)
-    if not text:
-        return default
-    if not text.isdigit():
-        raise PipelineError(f"{name} must be a whole number of bytes")
-    return int(text)
+    try:
+        return read_byte_setting(name, default)
+    except ByteSettingError as error:
+        raise PipelineError(str(error)) from error
 
 
 def remove_stale_scratch(root: Path) -> None:
@@ -397,11 +399,6 @@ def remove_scratch(parent: Path, descriptor: int, names: Sequence[str]) -> None:
         shutil.rmtree(name, ignore_errors=True, dir_fd=descriptor)
 
 
-def free_bytes(folder: int) -> int:
-    stats = os.statvfs(folder)
-    return stats.f_bavail * stats.f_frsize
-
-
 def used_bytes(folder: int) -> int:
     """The disk the files under an open folder take, without following links."""
     total = 0
@@ -413,23 +410,6 @@ def used_bytes(folder: int) -> int:
                     info = os.stat(name, dir_fd=current, follow_symlinks=False)
                     total += info.st_blocks * 512
     return total
-
-
-def floor_refusal(free: int, floor: int) -> StepRefusal:
-    return StepRefusal(
-        codes.LOAD_DISK_FLOOR,
-        field=DISK_FLOOR,
-        value=free,
-        rule=f"A load keeps at least {floor} bytes of its disk free",
-        suggestion="Free disk on the host or give the build volume more, then "
-        f"rerun; an operator can lower {DISK_FLOOR} (deploy/vm.md).",
-    )
-
-
-def refuse_below_floor(work: int, floor: int) -> None:
-    free = free_bytes(work)
-    if free < floor:
-        raise floor_refusal(free, floor)
 
 
 @dataclass
@@ -460,9 +440,7 @@ class ScratchWatch:
                 "first window or fewer columns (pipeline.yml drop). An operator "
                 f"can raise {SCRATCH_CEILING} (deploy/vm.md).",
             )
-        free = free_bytes(self.work)
-        if free < self.floor:
-            raise floor_refusal(free, self.floor)
+        refuse_if_below(self.work, self.floor)
 
 
 def find_packages(pipelines: Path) -> list[str]:

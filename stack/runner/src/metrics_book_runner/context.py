@@ -386,6 +386,7 @@ class JobContext:
         timeout_seconds: float | None = None,
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
+        pass_fds: Sequence[int] = (),
     ) -> StepResult:
         """run_step, for a child the worker watches and may hand secrets to.
 
@@ -399,7 +400,7 @@ class JobContext:
             # Under the lock: a step that fails sets this before letting go of it.
             refuse_after_failure()
             return self._run_step(
-                name, kind, argv, env, timeout_seconds, watch, secrets
+                name, kind, argv, env, timeout_seconds, watch, secrets, pass_fds
             )
         finally:
             _STEP_LOCK.release()
@@ -413,6 +414,7 @@ class JobContext:
         timeout_seconds: float | None,
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
+        pass_fds: Sequence[int] = (),
     ) -> StepResult:
         if kind == "sync":
             raise ValueError("sync_requires_isolated_core_child")
@@ -445,7 +447,7 @@ class JobContext:
                 argv,
                 environment,
                 stdin=subprocess.DEVNULL,
-                pass_fds=(receipts.child.fileno(),) if receipts else (),
+                pass_fds=(*pass_fds, *((receipts.child.fileno(),) if receipts else ())),
             )
         except BaseException:
             if receipts is not None:

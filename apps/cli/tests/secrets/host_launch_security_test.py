@@ -1687,7 +1687,7 @@ def test_internal_start_with_real_compose_ignores_project_inputs(
         "if line.startswith('Cap'))\n"
         " store = Path(os.environ['MARTS_URI'].removeprefix('file://')).stat()\n"
         " assert (store.st_uid, store.st_gid, store.st_mode & 0o7777) "
-        "== (1001, 1000, 0o3770)\n"
+        "== (1001, 1000, 0o2750)\n"
         "if restoring: open('/tmp/restore-ready', 'w').close()\n"
         "while serving or restoring: time.sleep(1)\n"
     )

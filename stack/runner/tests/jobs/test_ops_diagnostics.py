@@ -99,7 +99,7 @@ def test_queued_explain_records_a_real_plan_for_its_run(
                         "resource_type": "model",
                         "package_name": "fixture",
                         "fqn": ["fixture", "marts", "fct_orders"],
-                        "config": {"materialized": "external"},
+                        "config": {"materialized": "table"},
                         "alias": "fct_orders",
                         "columns": {
                             "order_id": {"name": "order_id", "data_type": "varchar"},
@@ -838,7 +838,7 @@ def test_stored_plan_never_contains_statistics_values(
                         "resource_type": "model",
                         "package_name": "fixture",
                         "fqn": ["fixture", "marts", "fct_pay"],
-                        "config": {"materialized": "external"},
+                        "config": {"materialized": "table"},
                         "alias": "fct_pay",
                         "columns": {
                             name: {"name": name, "data_type": "bigint"}

@@ -11,18 +11,18 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
-import duckdb
 import psycopg
 import pytest
 from psycopg.sql import SQL, Identifier
 from sync_destination_security_test import Harness, harness, sync_service, upserts
-from warehouses.parquet_support import copy_to_parquet
+from warehouses.lake_support import built_lake
 
 __all__ = ["harness", "sync_service", "upserts"]
 
 from metrics_book.project.sync_adapters import AdapterDescriptor
 from metrics_book.project.syncs import SyncLimits
 from metrics_book_runner.sync_preview import SyncRefusedError, format_batches
+from metrics_book_runner.warehouses import lake
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.export import PublishedBatch
 from metrics_book_runner.warehouses.postgres import run_schema
@@ -236,20 +236,13 @@ def test_retained_preview_binds_failed_run_without_mutating_live_state(
     warehouse = harness.warehouse
     newer = str(uuid4())
     if isinstance(warehouse, DuckdbWarehouse):
-        target = warehouse.marts / newer
-        target.mkdir()
-        with duckdb.connect() as native:
-            copy_to_parquet(
-                native,
-                "select order_id,9.9999::decimal(18,4) amount "
-                "from read_parquet($source)",
-                target / "fct_orders.parquet",
-                {
-                    "source": str(
-                        warehouse.marts / harness.source.run_id / "fct_orders.parquet"
-                    )
-                },
-            )
+        built_lake(
+            warehouse,
+            {
+                "fct_orders": "select order_id,9.9999::decimal(18,4) amount "
+                f"from {lake.ALIAS}.marts.fct_orders"
+            },
+        )
     else:
         with psycopg.connect(warehouse.url) as owner:
             owner.execute(SQL("create schema {}").format(Identifier(run_schema(newer))))

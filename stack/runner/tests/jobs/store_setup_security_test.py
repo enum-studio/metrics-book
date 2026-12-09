@@ -1,4 +1,5 @@
-"""The store root is supervisor metadata even while builders write children."""
+"""The store root is supervisor metadata: a step cannot create, rename, unlink or
+link in it."""
 
 import json
 
@@ -9,7 +10,38 @@ from uid_boundary_security_test import WORKER_OPTIONS, uid_image
 __all__ = ["uid_image"]
 
 
-def test_marts_root_is_supervisor_owned(uid_image):
+ROOT_ATTACKS = """
+import errno, os
+from pathlib import Path
+p = Path('/data/marts')
+assert (p.stat().st_uid, p.stat().st_gid, p.stat().st_mode & 0o7777) == (
+    1001, 1000, 0o2750)
+# Group 1000 reads and traverses the root and changes nothing in it. A link
+# needs write on the folder, so none can be made whatever
+# fs.protected_hardlinks says. The source is on the same filesystem, so a
+# refusal is the folder's and not a cross-device one.
+source = Path('/tmp/link-source')
+source.write_text('x')
+for attack in (
+    lambda: (p / 'step').mkdir(),
+    lambda: (p / 'step').touch(),
+    lambda: os.link(source, p / 'hard'),
+    lambda: os.symlink(source, p / 'soft'),
+    lambda: os.rename(source, p / 'moved'),
+):
+    try:
+        attack()
+    except OSError as error:
+        assert error.errno in (errno.EACCES, errno.EPERM), error
+    else:
+        raise AssertionError('a step changed the marts root')
+assert list(p.iterdir()) == []
+"""
+
+
+def test_marts_root_is_supervisor_owned_and_a_step_cannot_write_or_link_in_it(
+    uid_image,
+):
     docker(
         "run",
         "--rm",
@@ -19,9 +51,7 @@ def test_marts_root_is_supervisor_owned(uid_image):
         "--entrypoint=python",
         uid_image,
         "-c",
-        "from pathlib import Path; p=Path('/data/marts'); "
-        "assert (p.stat().st_uid,p.stat().st_gid,p.stat().st_mode & 0o7777) "
-        "== (1001,1000,0o3770); (p/'step').mkdir(); (p/'step/file').touch()",
+        ROOT_ATTACKS,
     )
 
 
@@ -97,7 +127,7 @@ p = Path('/data/marts')
 assert os.geteuid() == 1001
 if os.environ['ROOT_RESTART']=='again':
     assert any(n.startswith('user.fill') for n in os.listxattr(p))
-assert (p.stat().st_uid,p.stat().st_gid,p.stat().st_mode & 0o7777)==(1001,1000,0o3770)
+assert (p.stat().st_uid,p.stat().st_gid,p.stat().st_mode & 0o7777)==(1001,1000,0o2750)
 assert (p/'old/file').stat().st_uid == 1000
 for line in Path('/proc/self/status').read_text().splitlines():
     if line.startswith('Cap'): assert int(line.split()[1],16)&1 == 0
@@ -117,12 +147,14 @@ for attack in (lambda:p.chmod(0),
     try: attack()
     except PermissionError: pass
     else: raise AssertionError('step changed store controls')
-# The sticky root refuses user attributes from anyone but its owner.
+# The root, without group write, refuses user attributes from anyone but
+# its owner.
 try: os.setxattr(p,'user.fill',b'x')
-except PermissionError as error: assert error.errno == errno.EPERM
+except PermissionError as error: assert error.errno in (errno.EPERM,errno.EACCES)
 else: raise AssertionError('step wrote a root attribute')
-(p/'new').mkdir(exist_ok=True)
-(p/'new/file').write_text('sample')
+try: (p/'new').mkdir()
+except PermissionError: pass
+else: raise AssertionError('step created in the marts root')
 '''
 subprocess.run(child_command([sys.executable,'-c',attacks]),check=True)
 # A restart must still pass with the root's attribute space exhausted.
@@ -161,12 +193,12 @@ print('upgraded and attacks denied')
             "-c",
             "import os, struct, subprocess; from pathlib import Path; "
             "assert os.geteuid()==1001; "
-            "assert Path('/data/marts').stat().st_mode & 0o7777==0o3770; "
+            "assert Path('/data/marts').stat().st_mode & 0o7777==0o2750; "
             "assert all(int(l.split()[1],16)==0 for l in "
             "Path('/proc/self/status').read_text().splitlines() "
             "if l.startswith('Cap')); "
-            "expected={(1,7,0xffffffff),(2,0,1003),(4,7,0xffffffff),"
-            "(16,7,0xffffffff),(32,0,0xffffffff)}; "
+            "expected={(1,7,0xffffffff),(2,0,1003),(4,5,0xffffffff),"
+            "(16,5,0xffffffff),(32,0,0xffffffff)}; "
             "assert all(set(struct.iter_unpack('<HHI',"
             "os.getxattr('/data/marts',n)[4:]))==expected "
             "for n in ('system.posix_acl_access','system.posix_acl_default')); "

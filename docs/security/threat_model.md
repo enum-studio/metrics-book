@@ -4479,8 +4479,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   names so one package cannot contain another package's environment namespace.
 - dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR` and
   `DBT_SEND_ANONYMOUS_USAGE_STATS`, plus declared jobs `DBT_ENV_SECRET_*` names.
-  The warehouse supplies `MB_RUN_MARTS_DIR` for DuckDB or
-  `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` for Postgres. dbt never inherits
+  The warehouse supplies `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` for Postgres and
+  nothing for DuckDB, whose profile attaches the lake by its configured path. dbt never inherits
   `WAREHOUSE_DATABASE_URL`. Only load's environment includes the declared dlt
   credentials and, as needed, `MARTS_URI` or `WAREHOUSE_DATABASE_URL`.
   Embedding keys are read in the runner, not passed to those children. The
@@ -4659,6 +4659,45 @@ and B7 for destination credential scope and egress.
 
 Crossing: the marts, from the build to the served engine.
 
+#### The marts are a DuckLake, 9 December 2026
+
+On DuckDB a mart is a table of a DuckLake the build lane writes. Publish serves
+sealed copies of its files. The boundary moved in five places
+(`docs/specs/2026-12-09-ducklake-marts.md`, D3 to D5, D14):
+
+- **The catalog is step input.** `lake.ducklake` sits on the build volume, which
+  only `jobs` mounts, and uid 1000 writes it. No uid 1001 process opens it with
+  DuckDB. The supervisor copies its bytes after checking it is a regular file of
+  uid 1000 with one link and at most `LAKE_CATALOG_MAX_BYTES` (1 GiB by default).
+  A uid 1000 child parses the raw `ducklake_*` rows with the extension unloaded
+  and external access off, and returns them as data. It decides nothing. The
+  supervisor checks every field against an allowlist and refuses the rest with
+  `publish.lake_refused`: table names, versions, paths, file names, column types
+  and defaults, and no delete file or inlined row. The views' schema map is bound
+  as a value, never interpolated. A step-written type or default that reached the
+  views would be SQL anfra runs with file access, which reads anything anfra can,
+  its credential tmpfs included.
+- **A build never increments on what a step left.** `lake_prepare` replaces the
+  catalog with the served generation's sealed copy, so a catalog a step edited, or
+  a build that was never published, changes nothing served or built on later.
+- **Served bytes stay sealed.** A generation holds supervisor copies, or
+  hardlinks to sealed inodes of older generations, in folders sealed before a file
+  lands. A step that rewrites a lake file after its tests reaches only later
+  builds. A file a sync reads is always a copy.
+- **The marts root has no group write.** It is mode 2750 with a group mask of
+  r-x, so a step creates, renames, unlinks and links nothing there.
+- **The lake's location is configuration.** `LAKE_URI` must be a `file` URI that
+  is not, holds or sits inside the marts, anfra config, build artifacts, load
+  scratch or backups folder (`lake.location_refused`). A compose test proves only
+  `jobs` mounts the volume it lives in. The pinned extension is baked into the
+  jobs image (B8). Rollback to a run published before the lake is refused with
+  `rollback_before_upgrade`.
+
+  The build's own settings are hardened the same way: the supervisor never
+  resolves `LAKE_URI` through a link (it compares the path as written and the
+  walk to the folder refuses every link), and the parser's reply is bounded below
+  the catalog cap so a step cannot make the worker hold a gigabyte of rows.
+
 #### Approved sync reads, not enabled
 
 Reverse ETL adds a second read path outside anfra: the isolated uid-1003
@@ -4718,8 +4757,7 @@ counts what remains. They skip names a step planted in the root.
 
 Before the first rename the supervisor sets the generation folder to mode 2750.
 The ACL group entry stays, but the mask removes write, so uid 1000 cannot rename,
-unlink or create entries there. The root is sticky, so it cannot move the
-folder either. Sync reader, rollback, republish and prune all run as the owner or
+unlink or create entries there, and the root it sits in gives it no write either. Sync reader, rollback, republish and prune all run as the owner or
 through read access and keep working. No step can change a served mart's bytes,
 owner or mode, or any name in the generation folder. Entries a step left there
 that no view reads stay the step's own. The supervisor can change the copies.
@@ -4962,7 +5000,7 @@ The original two-second admission and commit handoff remain authoritative.
 Expiry preserves the last lock refusal instead of replacing it with missing grant. A retry
 cannot renew them, even when the read grant and preflight remain live.
 
-The marts volume root belongs to supervisor uid 1001, group 1000, mode 3770.
+The marts volume root belongs to supervisor uid 1001, group 1000, mode 2750.
 Before secrets or project code, the trusted root bootstrap pins the configured
 real directory with O_PATH, O_NOFOLLOW and O_DIRECTORY. It accepts only legacy
 1000:1000 or current 1001:1000 ownership, changes that inode alone to 1001:1000,
@@ -4973,8 +5011,9 @@ harmlessly in jobs. Every root mbr, with_secrets.sh jobs or observer exec repeat
 this setup. Serve_init starts with CHOWN, SETUID, SETGID and SETPCAP
 and drops every capability before its secrets wrapper or command. Jobs also
 drops CHOWN and SETPCAP, retaining only its reviewed worker identity controls.
-The owner installs fixed root ACLs: owner rwx, group rwx, a named uid 1003
-entry, mask rwx and other none. Default uid 1003 access is always denied.
+The owner installs fixed root ACLs: owner rwx, group r-x, a named uid 1003
+entry, mask r-x and other none. A volume from before the root lost group write
+(mode 3770) is upgraded, and its ACL is rewritten the same way. Default uid 1003 access is always denied.
 Existing read access survives bootstrap only when prior ownership, mode and both
 complete ACLs match exactly.
 Exact ACL writes are skipped, so a root full of user.* xattrs cannot block a
@@ -4982,14 +5021,13 @@ restart. The sticky root refuses user.* xattrs from anyone but its owner.
 An initial legacy upgrade first restores owner write at mode 0700, with the ACL
 mask closed. It may remove root user.* attribute names on metadata exhaustion,
 without reading their values or touching other namespaces.
-Steps can create entries through group write. The sticky bit limits rename and
-removal to entries a step owns, so a supervisor's run folder keeps its name.
-Steps can still fill the volume and plant entries in the root. They can change
-anything in a run folder that publish has not sealed. The current runner seals
-every served generation, with or without syncs. Steps cannot add, rename or remove
-entries there, rewrite or chmod a served mart, or chmod the folder. Unused
-step-owned entries remain mutable. Every served mart is a supervisor-owned copy,
-including marts no sync reads.
+The root has no group write, so a step creates, renames, unlinks and links
+nothing in it, whatever `fs.protected_hardlinks` says. A step can still fill the
+build volume, where the lake lives. Publish builds a generation in private
+staging and seals every folder before a file lands in it. Steps cannot add,
+rename or remove entries in a generation, rewrite or chmod a served mart, or
+chmod the folder. Every served mart is a supervisor-owned copy or a hardlink to
+one, including marts no sync reads.
 They cannot chmod the root, change its access or default ACL, or give the sync
 lane root traversal.
 Anfra retains group read and traverse through its read-only mount.
@@ -5332,14 +5370,12 @@ guard in Phase 7.
   schema-history decoding and writes in one transaction in one child.
   A read-only prune replays a regular WAL without removing it. A write prune
   commits it into the build file and removes it. Both now use the step's uid.
-  A partial build's carry-over (`DuckdbWarehouse.carry_marts`, 8 December 2026)
-  rewrites the build file's `marts.<name>` views through the same
-  `prune_session` child. Before that, the worker copies each mart dbt skipped
-  from the sealed served generation into the run's step-writable directory: the
-  source opens with `O_NOFOLLOW|O_NONBLOCK` and must be a regular file, and the
-  copy opens with `O_CREAT|O_EXCL|O_NOFOLLOW`, so a link, FIFO or file a step
-  planted under that name fails the run (`partial_build_security_test.py`).
-  Publish then copies and seals that directory as it does any run's. A `state:`
+  A partial build needs no carry-over: the lake keeps the marts dbt skipped, and
+  the generation links their sealed files. A mart missing from the lake is
+  refused (`PARTIAL_BUILD_MART_UNSERVED`), and a link, FIFO or foreign file a
+  step plants where a lake file belongs fails the run
+  (`partial_build_security_test.py`). Publish copies and seals what the lake
+  holds as it does any run's. A `state:
   selector's baseline manifest comes from the worker-private, digest-bound
   bundle of the served run, and only when that run published a full or
   `state:modified+` build, that build is the latest the build file has seen
@@ -6149,6 +6185,15 @@ tests are linked in the spec's "Approval and implementation work". These are
 component claims, not production activation or full integration evidence.
 
 ### B8: the supply chain
+
+The DuckLake extension is the one DuckDB extension in the jobs image. It is
+pinned by version and SHA-256 in `stack/runner/ducklake_extension.json`, fetched
+at image build and copied into a root-owned, mode 0444 folder. Autoload and
+autoinstall are off and community extensions are not allowed, in the dbt profile,
+the lake steps and the parser. The lake steps lock the configuration once the
+extension is loaded and the lake attached. Project code runs as uid 1000 in the
+same container and can still load the file it can read (a residual, not a new
+reach: it already runs arbitrary code as that uid).
 
 Secret tools in jobs are built from checksum-pinned Go modules using a
 digest-pinned patched toolchain. Download verification refuses lockfile drift;
@@ -8530,7 +8575,7 @@ profile and the kernel configuration. It is not a LinuxKit kernel guarantee.
 Native renderer code can reach jobs' networks and the one role token, which
 works from another host until its 600-second expiry. It cannot read uid 1000
 or uid 1001 environments, memory or file descriptors, or read or write marts,
-build or backups. Build belongs to 1000:1000 at mode 2770 and marts to 1001:1000 at 3770.
+build or backups. Build belongs to 1000:1000 at mode 2770 and marts to 1001:1000 at 2750.
 The root entrypoint upgrades only the pinned marts root ownership before its
 permanent worker drop. Capability-free owner helpers set shared store controls,
 without granting root DAC_OVERRIDE or FOWNER. Anfra and

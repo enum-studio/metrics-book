@@ -204,7 +204,7 @@ async function passingLeaves({
         code: "export_unsealed_generation",
         field: "source_run_id",
         value: target,
-        rule: "Rollback requires supervisor-owned sealed marts and a sealed folder.",
+        rule: "Rollback requires supervisor-owned sealed folders and marts.",
         suggestion: "Build and publish a new run with the current runner.",
       };
       expect(refused.document?.data).toMatchObject({

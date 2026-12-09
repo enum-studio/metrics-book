@@ -97,8 +97,8 @@ There is no gateway-to-anfra exception.
 |---|---|
 | `pgdata` | `postgres` |
 | `restore_pgdata` | `restore_sandbox` writes, `restore` measures it read-only |
-| `build` | `jobs` only, at `/data/build` |
-| `marts` | `jobs` and `serve_init` write, `anfra` reads; at `/data/marts` |
+| `build` | `jobs` only, at `/data/build`; holds `build.duckdb` and, by default, the DuckLake (`LAKE_URI`, `file:///data/build/lake`) |
+| `marts` | `jobs` and `serve_init` write as uid 1001, `anfra` reads; at `/data/marts`, mode 2750, so no step writes it |
 | `anfra_config` | disk: `jobs` and `serve_init` write as uid 1001, `anfra` reads the volume; the optional `warehouse_gateway` reads only its `gateway` subdirectory; manifest, DuckDB catalogs and empty typed views before a first publish, so no step may write it (`docs/operations/serving-state.md`) |
 
 On Postgres, `serve_init` writes the data-source file with the warehouse reader's
@@ -111,6 +111,11 @@ The jobs schedule observer reports a lost
 DuckDB catalog through `metrics_book_serving_catalog_missing`; the alert fires
 after two minutes and clears after recovery. API totals can be null or zero
 while the catalog has no data.
+
+Only `jobs` mounts the volume the lake lives in, so no file a step wrote there
+reaches anfra's mount; `stack/tests/compose_security_test.py` proves it, with the
+defaults of `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES` (1 GiB) and
+`BUILD_DISK_FLOOR_BYTES` (2 GiB). Publish copies the lake's files into `marts`.
 
 No volume is mounted by both `api` and `jobs`. Containers share nothing but
 Postgres, HTTP APIs and the marts store, and code reaches each through a

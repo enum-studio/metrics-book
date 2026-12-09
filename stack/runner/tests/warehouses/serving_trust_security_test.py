@@ -9,12 +9,13 @@ from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import duckdb
 import pytest
 import yaml
-from warehouses.parquet_support import copy_to_parquet
+from warehouses.lake_support import ORDERS, generation_files
 from warehouses_support import (
     PUBLISH_MANIFEST,
     finishes,
@@ -46,7 +47,7 @@ def test_all_serving_authority_is_outside_the_step_writable_store(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     for name in (f"serve-{run}.duckdb", "served.json", ".serve.lock"):
         assert os.path.lexists(warehouse.anfra_config / name)
@@ -64,7 +65,7 @@ def test_only_the_worker_group_can_read_serving_state(
     # list, open or read a catalog or the manifest.
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     folder = warehouse.anfra_config.stat()
     assert (folder.st_gid, stat.S_IMODE(folder.st_mode)) == (os.getegid(), 0o750)
@@ -275,7 +276,7 @@ def test_saved_mart_metadata_is_untrusted(
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     (warehouse.marts / first / ".marts.json").write_text(payload)
     with pytest.raises(WarehouseError, match="invalid saved marts"):
@@ -287,12 +288,17 @@ def test_worker_refuses_a_step_writable_config_directory(
     duckdb_warehouse: DuckdbWarehouse, mode: int
 ) -> None:
     warehouse = duckdb_warehouse
-    warehouse.anfra_config.mkdir(mode=mode)
-    warehouse.anfra_config.chmod(mode)
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
-    with pytest.raises(WarehouseError) as caught:
-        warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    write_duckdb_run(warehouse, run, 7)
+    warehouse.anfra_config.mkdir(mode=mode, exist_ok=True)
+    warehouse.anfra_config.chmod(mode)
+    # The next build refuses too: lake_prepare restores from serving state.
+    for action in (
+        lambda: write_duckdb_run(warehouse, run, 7),
+        lambda: warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST),
+    ):
+        with pytest.raises(WarehouseError) as caught:
+            action()
     refusal = json.loads(str(caught.value))
     assert refusal["code"] == "serving_directory_unsafe"
     assert refusal["field"] == "ANFRA_CONFIG_URI"
@@ -310,7 +316,7 @@ def test_saved_serving_catalog_is_not_reused_when_unsafe(
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     target = warehouse.anfra_config / f"serve-{first}.duckdb"
     if kind == "symlink":
@@ -354,7 +360,7 @@ def test_catalog_creation_is_exclusive_no_follow_and_durable(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     opened: set[tuple[int, int]] = set()
     synced: set[tuple[int, int]] = set()
     open_file, sync = os.open, os.fsync
@@ -390,7 +396,7 @@ def test_step_forged_history_in_marts_cannot_add_a_rollback_target(
     warehouse = duckdb_warehouse
     first, second, forged = (str(uuid4()) for _ in range(3))
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     (warehouse.marts / "served.json").write_text(json.dumps([first, forged, second]))
     assert warehouse.rollback_target() == (second, first)
@@ -426,7 +432,7 @@ def test_publish_refuses_a_catalog_the_worker_did_not_write(
     warehouse = duckdb_warehouse
     first, planted_run = str(uuid4()), str(uuid4())
     for run in (first, planted_run):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     before = (warehouse.anfra_config / "data_sources.yml").read_bytes()
     hostile = warehouse.marts / "hostile.duckdb"
@@ -457,12 +463,16 @@ def test_a_link_planted_at_an_old_staging_name_never_moves_the_manifest(
 ) -> None:
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
-    for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
-    (warehouse.marts / second / name).symlink_to(
-        warehouse.anfra_config / "data_sources.yml"
-    )
+    write_duckdb_run(warehouse, second, 8)
+    # The marts root takes no step write now: a step plants where it can write,
+    # beside the lake's catalog and in a mart's data folder.
+    lake_file = next(Path(warehouse.lake.data_path).rglob("marts/fct_orders/*"))
+    for folder in (warehouse.lake.folder, lake_file.parent):
+        planted = folder / name
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.symlink_to(warehouse.anfra_config / "data_sources.yml")
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     document = yaml.safe_load((warehouse.anfra_config / "data_sources.yml").read_text())
     assert (
@@ -480,7 +490,7 @@ def test_saved_mart_metadata_that_is_no_regular_file_is_refused(
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     saved = warehouse.marts / first / ".marts.json"
     saved.unlink()
@@ -503,13 +513,14 @@ def test_rollback_refuses_a_target_whose_parquet_is_a_link(
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
-    parquet = warehouse.marts / first / "fct_orders.parquet"
+    (parquet,) = generation_files(warehouse, first, "fct_orders")
     moved = warehouse.marts / "moved.parquet"
     parquet.rename(moved)
     parquet.symlink_to(moved)
-    with pytest.raises(WarehouseError, match="rollback_empty_target"):
+    # A generation's file is sealed: a link in its place unseals the generation.
+    with pytest.raises(WarehouseError, match="export_unsealed_generation"):
         warehouse.rollback(expected=(second, first))
     assert warehouse.current_run() == second
 
@@ -518,11 +529,16 @@ def test_a_link_planted_at_the_old_stubs_serves_none_of_what_it_names(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     warehouse = duckdb_warehouse
-    # Real rows, since an empty target would miss a read through the link.
-    write_duckdb_run(tmp_path, "outside", 666)
-    hostile = tmp_path / "outside" / "fct_orders.parquet"
-    before = hostile.read_bytes()
-    (warehouse.marts / ".unpublished").symlink_to(hostile.parent)
+    # Real rows, since an empty target would miss a read through the link. Both
+    # the old per-run file and a generation's mart folder are planted.
+    outside = tmp_path / "outside"
+    (outside / "fct_orders").mkdir(parents=True)
+    with duckdb.connect() as connection:
+        for path in (outside / "fct_orders.parquet", outside / "fct_orders/0.parquet"):
+            connection.sql(ORDERS.format(net_sales=666)).write_parquet(str(path))
+    planted = sorted(outside.rglob("*"))
+    before = [path.read_bytes() for path in planted if path.is_file()]
+    (warehouse.marts / ".unpublished").symlink_to(outside)
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "dbt.json"), warehouse.anfra_config
     )
@@ -530,8 +546,8 @@ def test_a_link_planted_at_the_old_stubs_serves_none_of_what_it_names(
         assert reader.execute("select count(*) from marts.fct_orders").fetchone() == (
             0,
         )
-    assert [path.name for path in hostile.parent.iterdir()] == ["fct_orders.parquet"]
-    assert hostile.read_bytes() == before
+    assert sorted(outside.rglob("*")) == planted
+    assert [path.read_bytes() for path in planted if path.is_file()] == before
 
 
 def test_what_a_step_did_to_marts_cannot_stop_the_stack_starting(
@@ -539,7 +555,7 @@ def test_what_a_step_did_to_marts_cannot_stop_the_stack_starting(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     (warehouse.marts / run / ".marts.json").write_text("not json")
     warehouse.prepare_serving(
@@ -633,9 +649,12 @@ def test_all_the_manifest_names_is_durable_before_the_manifest_moves(
 ) -> None:
     warehouse = duckdb_warehouse
     first, second = str(uuid4()), str(uuid4())
-    for number, run in enumerate((first, second)):
-        write_duckdb_run(warehouse.marts, run, number)
+    # The lake holds only its latest state, so each generation is built and
+    # published in turn. Only the operation under test is watched: what a
+    # rollback or a publish names must be made durable by that very call.
+    write_duckdb_run(warehouse, first, 0)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
+    write_duckdb_run(warehouse, second, 1)
     if operation == "rollback":
         warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     target = first if operation == "rollback" else second
@@ -658,8 +677,10 @@ def test_all_the_manifest_names_is_durable_before_the_manifest_moves(
             moved.append("catalog")
         if name == "data_sources.yml":
             required = [
-                run_folder / "fct_orders.parquet",
+                *generation_files(warehouse, target, "fct_orders"),
+                run_folder / "fct_orders",
                 run_folder / ".marts.json",
+                run_folder / ".publication.json",
                 run_folder,
                 warehouse.marts,
                 warehouse.anfra_config,
@@ -725,28 +746,36 @@ def test_publish_refuses_parquet_swapped_before_the_fsync(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
-    parquet = warehouse.marts / run / "fct_orders.parquet"
-    moved = warehouse.marts / "moved.parquet"
-    # Swapped after the check that names it, as a step still running could.
-    check = warehouse._missing_marts
+    write_duckdb_run(warehouse, run, 7)
+    (parquet,) = Path(warehouse.lake.data_path).rglob("marts/fct_orders/*.parquet")
+    moved = warehouse.marts.parent / "moved.parquet"
+    # Swapped after the catalog that names it was read, as a step still running
+    # could, and before publish places it in the generation.
+    place = warehouse._place_files
 
-    def swap_then_check(run_id: str, names: Iterable[str]) -> tuple[str, ...]:
-        found = check(run_id, names)
+    def swap_then_place(*args: Any) -> dict[str, list[str]]:
         parquet.rename(moved)
         if kind == "fifo":
             os.mkfifo(parquet)
         else:
             parquet.symlink_to(moved)
-        return found
+        return place(*args)
 
-    monkeypatch.setattr(warehouse, "_missing_marts", swap_then_check)
-    refused = finishes(
-        lambda: warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST),
-        parquet,
-    )
-    assert isinstance(refused, WarehouseError)
-    assert not (warehouse.anfra_config / "data_sources.yml").exists()
+    monkeypatch.setattr(warehouse, "_place_files", swap_then_place)
+    for exports in ((), ("model.acme.fct_orders",)):
+        refused = finishes(
+            lambda: warehouse.publish(
+                run,
+                export_models=exports,  # noqa: B023 - called before the next loop
+                manifest=PUBLISH_MANIFEST,
+            ),
+            parquet,
+        )
+        assert isinstance(refused, WarehouseError), refused
+        assert not (warehouse.anfra_config / "data_sources.yml").exists()
+        assert not (warehouse.marts / run).exists()
+        parquet.unlink()
+        moved.rename(parquet)
 
 
 # What DuckDB opens beside a database file, as the worker's uid. The last is a spill
@@ -784,7 +813,7 @@ def built_and_published(warehouse: DuckdbWarehouse) -> bytes:
         connection.execute("create schema staging")
         connection.execute("create table staging.b as select 1 as x")
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     return (warehouse.anfra_config / "data_sources.yml").read_bytes()
 
@@ -806,13 +835,16 @@ def leave_a_write_ahead_log(warehouse: DuckdbWarehouse) -> None:
 
 @pytest.fixture(scope="module")
 def published_root(
-    tmp_path_factory: pytest.TempPathFactory,
+    tmp_path_factory: pytest.TempPathFactory, ducklake_extension_folder: str
 ) -> tuple[DuckdbWarehouse, bytes]:
     root = tmp_path_factory.mktemp("published-build")
     marts = root / "marts"
     marts.mkdir()
     warehouse = DuckdbWarehouse(build_path=root / "build/build.duckdb", marts=marts)
-    manifest = built_and_published(warehouse)
+    with pytest.MonkeyPatch.context() as patch:
+        # The function-scoped ducklake_extension fixture has not run yet here.
+        patch.setenv("MB_DUCKDB_EXTENSION_DIR", ducklake_extension_folder)
+        manifest = built_and_published(warehouse)
     shutil.copy2(warehouse.build_path, root / "clean.duckdb")
     shutil.copytree(root, root.with_name(root.name + "-saved"))
     return warehouse, manifest
@@ -944,7 +976,7 @@ def test_a_hostile_protected_manifest_names_no_catalog(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     # A protected manifest is still parsed as data, never as catalog authority.
     manifest = warehouse.anfra_config / "data_sources.yml"
@@ -977,7 +1009,7 @@ def test_a_manifest_the_worker_did_not_write_is_refused(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     manifest = warehouse.anfra_config / "data_sources.yml"
     if kind == "owner":
@@ -1076,7 +1108,7 @@ def test_serving_uses_no_current_link(
     warehouse = duckdb_warehouse
     if published:
         run = str(uuid4())
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     else:
         warehouse.prepare_serving(
@@ -1106,7 +1138,7 @@ def test_unpublished_explain_refuses_step_files_without_opening_them(
         os.mkfifo(planted)
     else:
         with duckdb.connect() as connection:
-            copy_to_parquet(connection, "select 666 as secret", planted)
+            connection.sql("select 666 as secret").write_parquet(str(planted))
     monkeypatch.chdir(tmp_path)
     refused = finishes(
         lambda: warehouse.explain(
@@ -1122,7 +1154,7 @@ def test_unpublished_explain_refuses_step_files_without_opening_them(
     )
     planted.unlink()
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert (
         "READ_PARQUET"
@@ -1369,7 +1401,7 @@ def test_prune_keeps_a_young_run_when_history_mtime_is_backdated(
 ) -> None:
     warehouse = duckdb_warehouse
     published = str(uuid4())
-    write_duckdb_run(warehouse.marts, published, 1)
+    write_duckdb_run(warehouse, published, 1)
     warehouse.publish(published, export_models=(), manifest=PUBLISH_MANIFEST)
     retired = warehouse.anfra_config / "retired.json"
     replace_file(retired, "not json", mode=0o640)

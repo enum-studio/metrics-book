@@ -77,6 +77,18 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
   writes a run-specific serving file and switches anfra's manifest; the last
   three runs are kept for
   `mb ops rollback`.
+- **On duckdb the marts are a DuckLake** (`warehouses/lake*.py`,
+  `docs/specs/2026-12-09-ducklake-marts.md`). A build is `lake_prepare`, `dbt
+  build` (a mart is a table of the lake's `marts` schema, by the project's
+  `generate_database_name`) and `lake_maintain`. The catalog is step-written
+  input: no uid 1001 process opens it with DuckDB. A uid 1000 child parses its
+  rows, the supervisor validates every field by allowlist
+  (`publish.lake_refused`), and publish seals copies or hardlinks of the lake's
+  files under `MARTS_URI/<run>/<mart>/<n>.parquet`. The marts root has no
+  group write: no step creates or links there. No mart is a per-run Parquet
+  file written by dbt, and the build has no per-run marts folder or carry-over.
+  `LAKE_URI`, `LAKE_CATALOG_MAX_BYTES` and `BUILD_DISK_FLOOR_BYTES` are
+  operator settings.
 - Pushing to `VICTORIAMETRICS_URL` and reporting to `GATUS_URL` happen
   only when each is set.
 - Child processes take an argv list, never a shell. Start them with

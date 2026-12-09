@@ -139,7 +139,11 @@ def main() -> None:
         mode = int(sys.argv[4])
         assert mode in {0o640, 0o664}
         marts = Path.from_uri(os.environ["MARTS_URI"])
-        (marts / run_id / "fct_orders.parquet").chmod(mode)
+        # A mart's files sit in its folder of the generation: <mart>/<n>.parquet.
+        files = sorted((marts / run_id / "fct_orders").glob("*.parquet"))
+        assert files
+        for path in files:
+            path.chmod(mode)
     elif action == "restore":
         assert os.geteuid() == 1001, "Restore must use the production worker uid"
         identity = subprocess.check_output(

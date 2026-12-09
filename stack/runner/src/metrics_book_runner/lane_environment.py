@@ -65,8 +65,12 @@ BUILD = (
             "MARTS_URI",
             "BUILD_ARTIFACTS_URI",
             "LOAD_SCRATCH_URI",
-            "LOAD_DISK_FLOOR_BYTES",
+            "BUILD_DISK_FLOOR_BYTES",
             "LOAD_SCRATCH_CEILING_BYTES",
+            # The lake's folder and the bound on its catalog (D14 of
+            # docs/specs/2026-12-09-ducklake-marts.md); the warehouse validates them.
+            "LAKE_URI",
+            "LAKE_CATALOG_MAX_BYTES",
             "ANFRA_CONFIG_URI",
             "MB_RUNNER_REQUEST_SOCKET",
             "MB_SYNC_ENABLED",

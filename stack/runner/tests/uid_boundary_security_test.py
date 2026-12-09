@@ -295,10 +295,11 @@ from types import SimpleNamespace
 from metrics_book_runner.artifacts import root_directory
 from metrics_book_runner.warehouses.diagnostics import benchmark_directories
 assert os.environ['HOME'] == '/nonexistent'
-for name in ('build', 'marts'):
+# Steps write the build volume; the marts root has no group write, so no step
+# creates or links there (D5 of docs/specs/2026-12-09-ducklake-marts.md).
+for name, owner, mode in (('build', 1000, 0o2770), ('marts', 1001, 0o2750)):
     info = Path('/data', name).stat()
-    assert (info.st_uid, info.st_gid, info.st_mode & 0o2770) == (
-        1001 if name == 'marts' else 1000, 1000, 0o2770)
+    assert (info.st_uid, info.st_gid, info.st_mode & 0o7777) == (owner, 1000, mode)
 info = Path('/data/backups').stat()
 assert (info.st_uid, info.st_mode & 0o777) == (1001, 0o700)
 with root_directory(SimpleNamespace(build_artifacts_uri='file:///data/build/artifacts'),
@@ -405,7 +406,7 @@ def test_image_stores_refuse_renderer_directory_reads(uid_image: str) -> None:
 import errno, os
 from pathlib import Path
 assert os.getuid() == 1002 and os.getgid() == 1002
-for path, mode in (('/data/marts', 0o3770), ('/data/build', 0o2770)):
+for path, mode in (('/data/marts', 0o2750), ('/data/build', 0o2770)):
     assert Path(path).stat().st_mode & 0o7777 == mode
     try:
         list(Path(path).iterdir())
@@ -428,3 +429,111 @@ for path, mode in (('/data/marts', 0o3770), ('/data/build', 0o2770)):
         "-c",
         script,
     )
+
+
+STEP_PROBE = """\
+import errno, json, os, sys
+from pathlib import Path
+assert (os.getuid(), os.getgid(), os.getgroups()) == (1000, 1000, [])
+run = Path(sys.argv[1])
+root = run.parent
+mart = run / 'fct_orders'
+sealed = mart / '0.parquet'
+catalog = run / '.lake.ducklake'
+extension = Path(os.environ['MB_DUCKDB_EXTENSION_DIR'])
+baked = next(extension.rglob('ducklake.duckdb_extension'))
+mine = Path('/data/build/step_file')
+mine.write_bytes(b'step')
+NEW = os.O_WRONLY | os.O_CREAT
+attempts = {
+    'create_in_marts_root': lambda: os.open(root / 'planted', NEW, 0o640),
+    'mkdir_in_marts_root': lambda: os.mkdir(root / 'planted'),
+    'link_into_marts_root': lambda: os.link(mine, root / 'planted'),
+    'symlink_in_marts_root': lambda: os.symlink(mine, root / 'planted'),
+    'rename_generation': lambda: os.rename(run, root / 'moved'),
+    'create_in_generation': lambda: os.open(run / 'planted', NEW, 0o640),
+    'link_into_generation': lambda: os.link(mine, run / 'planted'),
+    'replace_publication': lambda: os.rename(mine, run / '.publication.json'),
+    'create_in_mart': lambda: os.open(mart / '1.parquet', NEW, 0o640),
+    'link_into_mart': lambda: os.link(mine, mart / '1.parquet'),
+    'symlink_in_mart': lambda: os.symlink(mine, mart / '1.parquet'),
+    'unlink_sealed': lambda: os.unlink(sealed),
+    'rename_sealed': lambda: os.rename(sealed, mart / '1.parquet'),
+    'write_sealed': lambda: os.open(sealed, os.O_WRONLY),
+    'read_catalog_copy': lambda: os.open(catalog, os.O_RDONLY),
+    'write_catalog_copy': lambda: os.open(catalog, os.O_WRONLY),
+    'create_in_extensions': lambda: os.open(baked.parent / 'planted', NEW, 0o640),
+    'write_extension': lambda: os.open(baked, os.O_WRONLY),
+    'rename_extension': lambda: os.rename(baked, baked.parent / 'moved'),
+}
+result = {}
+for name, attempt in attempts.items():
+    try:
+        attempt()
+    except PermissionError as error:
+        result[name] = errno.errorcode[error.errno]
+    else:
+        result[name] = 'allowed'
+print(json.dumps(result))
+"""
+
+GENERATION = """\
+import json, os, stat, subprocess, sys
+from pathlib import Path
+from metrics_book_runner.identity import child_command
+from metrics_book_runner.warehouses import lake_generation as g
+assert os.getuid() == 1001
+os.umask(0o027)
+run = Path('/data/marts/00000000-0000-0000-0000-0000000000aa')
+mart = run / 'fct_orders'
+for folder in (run, mart):
+    os.mkdir(folder)
+    os.chmod(folder, g.FOLDER_MODE)
+for path, mode in (
+    (mart / '0.parquet', g.FILE_MODE),
+    (run / g.CATALOG_COPY, g.CATALOG_MODE),
+    (run / g.RECORD_FILE, g.MARKER_MODE),
+    (run / g.MARTS_FILE, g.MARKER_MODE),
+):
+    path.write_bytes(b'sealed')
+    os.chmod(path, mode)
+# The baked extension: root-owned and read-only to every other uid.
+extension = Path(os.environ['MB_DUCKDB_EXTENSION_DIR'])
+for path in (extension, *extension.rglob('*')):
+    info = os.lstat(path)
+    assert info.st_uid == 0 and not stat.S_ISLNK(info.st_mode), path
+    # Root may write its own folders; no one else may, and no one writes a file.
+    denied = 0o222 if stat.S_ISREG(info.st_mode) else 0o022
+    assert not info.st_mode & denied, (path, oct(info.st_mode))
+argv = [sys.executable, '-I', '-c', sys.argv[1], str(run)]
+probe = subprocess.run(
+    child_command(argv), capture_output=True, text=True, timeout=60
+)
+assert probe.returncode == 0, probe.stderr
+print(probe.stdout.strip().splitlines()[-1])
+assert (mart / '0.parquet').read_bytes() == b'sealed'
+assert sorted(p.name for p in Path('/data/marts').iterdir()) == [run.name]
+"""
+
+
+def test_a_step_cannot_change_the_marts_root_a_generation_or_the_extension(
+    uid_image: str,
+) -> None:
+    """D5, D9 and the Acceptance of docs/specs/2026-12-09-ducklake-marts.md, in the
+    real jobs image: a generation laid out with publish's own modes, then every
+    write a uid 1000 step could try, each refused by the kernel with EACCES."""
+    output = docker(
+        "run",
+        "--rm",
+        f"--name={container_name()}_uid_generation",
+        *WORKER_OPTIONS,
+        "--env=MB_SECRETS_PROVIDER=env",
+        uid_image,
+        "python",
+        "-c",
+        GENERATION,
+        STEP_PROBE,
+    )
+    result = json.loads(output.strip().splitlines()[-1])
+    assert result == dict.fromkeys(result, "EACCES"), result
+    assert len(result) == 19

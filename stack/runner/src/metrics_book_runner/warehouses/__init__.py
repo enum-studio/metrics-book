@@ -39,6 +39,7 @@ from metrics_book_runner.records import Connection
 if TYPE_CHECKING:
     from dlt.common.destination import Destination, TLoaderFileFormat
 
+    from metrics_book_runner.context import JobContext
     from metrics_book_runner.warehouses.export import (
         PublishedInput,
         PublishedReader,
@@ -64,6 +65,12 @@ SUPPORT_MODULES = frozenset(
         "cloud_sql",
         "native",
         "native_child",
+        "lake",
+        "lake_catalog",
+        "lake_catalog_child",
+        "lake_generation",
+        "lake_step",
+        "lake_steps",
         "model_preview",
         "model_profile",
         "pipeline_child",
@@ -163,7 +170,7 @@ class QueryPlan:
 
 @dataclass(frozen=True)
 class StoragePart:
-    kind: Literal["build", "run", "serve", "schema", "staging"]
+    kind: Literal["build", "lake", "run", "serve", "schema", "staging"]
     name: str
     bytes: int
 
@@ -257,13 +264,11 @@ class Warehouse(Protocol):
     def current_run(self) -> str | None: ...
     def serving_catalog_missing(self) -> bool: ...
     def refuse_partial_build(self) -> None: ...
-    def carry_marts(
-        self, run_id: str, manifest: Mapping[str, object], built: frozenset[str]
-    ) -> tuple[str, ...]:
-        """Gives run_id's generation the served copy of each mart in manifest
-        whose unique_id is not in built, and returns their names."""
-        ...
+    def build_disks(self) -> tuple[Path, ...]: ...
+    def prepare_lake(self, context: "JobContext") -> None: ...
 
+    def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None: ...
+    def maintain_lake(self, context: "JobContext") -> None: ...
     def rollback_target(self) -> tuple[str, str]: ...
     def rollback(self, *, expected: tuple[str, str] | None = None) -> str: ...
     def explain(self, sql: str) -> QueryPlan: ...
