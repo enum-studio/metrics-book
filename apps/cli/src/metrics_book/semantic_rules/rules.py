@@ -18,6 +18,7 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.semantic_roots import terms_folder_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, metric_references
+from metrics_book.semantic_rules.number_format import FormatProblem, parse_format
 from metrics_book.templates.library import MANIFEST, load_template
 from metrics_book.templates.lock import read_lock
 
@@ -200,6 +201,22 @@ def check_aml(
                     value,
                     "Metric links count only when written literally as [[key]]",
                     suggestion,
+                )
+            )
+        if metric.format is not None and isinstance(
+            read := parse_format(metric.format), FormatProblem
+        ):
+            found.append(
+                Problem(
+                    metric.path,
+                    metric.start_line,
+                    f"metric {metric.name}: format {metric.format!r}, section "
+                    f"{read.section}: {read.rule}; {read.suggestion}",
+                    codes.SEMANTIC_FORMAT_INVALID,
+                    "format",
+                    metric.format,
+                    read.rule,
+                    read.suggestion,
                 )
             )
         if any(
@@ -395,7 +412,8 @@ def metric_sentences(
             "name",
             "a money metric's name must end in "
             f"{' or '.join(conventions.money_endings)}, then an "
-            "optional currency code like _eur",
+            "optional currency code like _eur, or _local beside a "
+            "currency_code column",
             "metrics.money_endings",
         )
     elif "metrics.money_endings" not in conventions.off and len(
@@ -404,8 +422,7 @@ def metric_sentences(
         yield (
             "name",
             f"{' or '.join(conventions.money_endings)} may only end the name, "
-            "before an optional "
-            "currency code",
+            "before an optional currency code like _eur or _local",
             "metrics.money_endings",
         )
     for pattern, condition, tag, rule_id in conventions.tag_of_name:

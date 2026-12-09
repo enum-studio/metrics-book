@@ -91,3 +91,12 @@ export function queryLimitWaitMs(
     }),
   );
 }
+
+/**
+ * The page declaration is `GET /api/v1/pages/<path>`, where the path arrives
+ * as one segment with its `/` encoded as `%2F`. A deeper route, such as the
+ * `.../preview` image, is not a JSON declaration.
+ */
+export function isPageDeclaration(method: string, path: string): boolean {
+  return method === "GET" && /^\/api\/v1\/pages\/[^/]+$/.test(path);
+}

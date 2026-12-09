@@ -1,16 +1,22 @@
 ---
-// /ask/apps/: data apps, which the docs and the CLI call reports. Every rule
-// here is apps/cli/src/metrics_book/help_topics/reports.md (`mb help
-// reports`); the code samples are the Executive flash report of the test
-// reports, stack/testkit/fixtures/reports/ecommerce/executive/ (flash.html
-// and _meta.yaml), quoted line for line. The ecommerce template ships no
-// HTML report, so the page says where the example comes from. mb reports
-// preview's output keys: apps/cli/src/metrics_book/commands/reports.py.
+// /ask/apps/: data apps, which the docs and the CLI call reports, written for
+// someone who has not met them. Every rule here is
+// apps/cli/src/metrics_book/help_topics/reports.md (`mb help reports`); a
+// flash report or a planner, and a Page as built-in blocks, are apps/docs
+// features/data-apps.md. The code samples are the Executive flash report of
+// the test reports, stack/testkit/fixtures/reports/ecommerce/executive/
+// (flash.html and _meta.yaml), quoted line for line; its ten queries ask for
+// net sales by month beside the year before and the plan. The ecommerce
+// template ships no HTML report, so the page says where the example comes
+// from. mb reports preview's output keys:
+// apps/cli/src/metrics_book/commands/reports.py.
 // test_ask_pages.py holds these against the files.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Code from "../../components/ask/Code.astro";
+import Flow from "../../components/ask/Flow.astro";
 import KeyRows from "../../components/ask/KeyRows.astro";
+import Ways from "../../components/ask/Ways.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
@@ -21,9 +27,31 @@ import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Data apps: small tools on the governed metrics | Metrics Book";
+const title = "Data apps: small tools your agent builds on your numbers | Metrics Book";
 const description =
-  "A data app is an HTML file in your project that asks for governed metrics by name. Your agent writes it, mb check compiles every query, and each reader opens it with their own access.";
+  "A data app is a small tool for one job, such as a flash report or a planner. Your agent writes it on your governed metrics, Metrics Book checks every query first, and each reader opens it with their own access.";
+
+const steps = [
+  { name: "You ask your agent", where: "for a monthly flash report" },
+  { name: "Your agent writes it", where: "one small web page in your project" },
+  { name: "Metrics Book checks it", where: "every query, before anyone opens it" },
+] as const;
+
+const ways = [
+  {
+    name: "A dashboard page",
+    rows: ["Built-in blocks: tiles, trends, tables", "Set up in a short file", "Fits the common views"],
+  },
+  {
+    name: "A hand-built app",
+    rows: ["Any layout you want", "Its own SQL for every number", "Its own idea of who sees what"],
+  },
+  {
+    name: "A data app",
+    rows: ["Any layout you want", "Asks for your metrics by name", "Your access rules on every query"],
+    ours: true,
+  },
+] as const;
 
 const query = `const app = Anfra.createApp({ title: "Executive flash" });
 const netSalesByMonth = app.createQuery("netSalesByMonth", {
@@ -63,11 +91,11 @@ const meta = `apps:
     order: 1`;
 
 const refused = [
-  ["report.no_description", "no description in its <head>"],
-  ["a stale palette block", "run mb fmt to write it again"],
-  ["a colour literal", "colours come from the palette"],
-  ["an unlisted report", "list it in _meta.yaml"],
-  ["a query anfra cannot compile", "fix the AQL or the dataset"],
+  ["No description", "every app says what it is for"],
+  ["A colour typed by hand", "colours come from your brand's palette"],
+  ["An out-of-date palette", "mb fmt writes it again"],
+  ["An app nobody listed", "each app is listed with an owner"],
+  ["A query that cannot run", "fix the question or the dataset"],
 ] as const;
 
 const preview = `<span class="p">$</span> mb check
@@ -87,11 +115,11 @@ const preview = `<span class="p">$</span> mb check
 const faq = [
   {
     q: "Do I have to write the code myself?",
-    a: "No. Your agent writes it: <code>mb skills sync</code> installs anfra's build-data-app skill, which knows the SDK, and <code>mb help reports</code> gives the rules that are ours.",
+    a: "No. Your agent writes it: <code>mb skills sync</code> installs anfra's build-data-app skill, which knows how to build one, and <code>mb help reports</code> gives the rules that are ours.",
   },
   {
-    q: "What is the difference from a dashboard Page?",
-    a: "A Page is a YAML file of built-in blocks, such as tiles, trends and tables. A data app is free-form HTML for a tool the blocks do not cover, such as a flash report or a planner.",
+    q: "What is the difference from a dashboard?",
+    a: "A dashboard Page is a short YAML file of built-in blocks, such as tiles, trends and tables. A data app is free-form HTML for a tool the blocks do not cover, such as a flash report or a planner.",
   },
   {
     q: "Can an app see more than its reader?",
@@ -107,35 +135,55 @@ const faq = [
 <Page title={title} description={description} path="/ask/apps/">
   <ProductHero
     eyebrow="Data apps"
-    title="Data apps on your governed metrics"
+    title="Have your agent build the small tools your team needs"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Build a data app", href: LINKS.buildDataApp }}
   >
-    Your agent writes a small HTML app that asks for metrics by name, and mb check compiles every query first.
-    <Fragment slot="show">
-      <Code name="semantic/apps/executive/flash.html, shortened" html={query} />
-      <p class="cap">From the Executive flash report in Metrics Book's test reports.</p>
-    </Fragment>
+    A data app is a small tool for one job, such as a monthly flash report or a planner. Your agent writes it on your metrics, and Metrics Book checks every number it asks for before anyone opens it.
+    <Flow
+      slot="show"
+      label="From a request to a tool your team uses"
+      cards={steps}
+      verb="then"
+      hub={{
+        name: "Your team opens the flash report",
+        rows: [
+          "Net sales by month, beside the year before and the plan",
+          "Each reader sees only what their access allows",
+          "It has an owner, and changes through review",
+        ],
+      }}
+      alt="You ask your agent for a monthly flash report, your agent writes it as one small web page in your project, and Metrics Book checks every query before anyone opens it. Then your team opens it: net sales by month beside the year before and the plan, each reader seeing only what their access allows."
+    />
   </ProductHero>
 
-  <Lead id="how" title="Apps ask for metrics, never for tables">
-    Each query is AQL against a governed dataset, and the API decides it before anfra runs it.
+  <Lead id="how" title="Get the tool a dashboard cannot give you">
+    Dashboards cover the common views. A flash report with its own layout, or a planner, needs a small app, and an app built by hand usually computes the numbers again. A data app asks for your metrics by name, never for tables.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> by month, beside the year before and the plan</Follow>
-    <KeyRows slot="show" name="The flash report's ten queries, each against a governed dataset" rows={queries} />
+    <Ways slot="show" ways={ways} />
   </Lead>
 
-  <FeatureRows id="features" title="Ship an app as safely as a definition">
-    <Fragment slot="intro">An app is listed, checked and reviewed in git like any definition before a reader opens it.</Fragment>
-    <FeatureRow id="listed" title="List each app with an owner">
-      The nearest _meta.yaml gives each app a name, an owner and the roles that may open it.
+  <FeatureRows id="features" title="Know an app works before anyone opens it">
+    <Fragment slot="intro">An app lives in your project beside your metrics, and goes through the same checks and review.</Fragment>
+    <FeatureRow id="ask" title="Ask for metrics by name, never for tables">
+      Each query names governed metrics and how to break them down, so the flash report's net sales is the catalog's net sales.
+      <div slot="show" class="stack">
+        <Code name="semantic/apps/executive/flash.html, shortened" html={query}>
+          From the Executive flash report in Metrics Book's own test reports.
+        </Code>
+        <KeyRows name="The flash report's ten queries, each against a governed dataset" rows={queries} />
+      </div>
+    </FeatureRow>
+    <FeatureRow id="listed" title="Give every app an owner and an audience">
+      A short file beside the app names it, says who owns it and which roles may open it.
       <Code slot="show" name="semantic/apps/executive/_meta.yaml, shortened" html={meta} />
     </FeatureRow>
-    <FeatureRow id="checked" title="Compile every query before it ships">
-      mb check runs each query and filter through anfra and refuses an app that would break on a reader's screen.
-      <KeyRows slot="show" name="Some of what mb check refuses" rows={refused} />
+    <FeatureRow id="checked" title="Catch a broken query before a reader does">
+      mb check runs every query and filter in an app before it ships, and refuses an app that would break on a reader's screen.
+      <KeyRows slot="show" name="Some of what mb check refuses" rows={refused} code="none" />
     </FeatureRow>
-    <FeatureRow id="preview" title="Preview an app as a PNG">
-      Once deployed, mb reports preview downloads a stored render, light or dark, for your agent to look at.
+    <FeatureRow id="preview" title="Let your agent look at what it built">
+      Once deployed, mb reports preview downloads a picture of the app, light or dark, for your agent to check.
       <Code slot="show" terminal name="Checking and previewing the flash report, the output shortened" html={preview} exit="exit 0">
         Output shortened. Previews come from the deployment's stored renders.
       </Code>
@@ -148,7 +196,7 @@ const faq = [
       { name: "Claude Code", role: "Writes apps with anfra's skill" },
       { name: "Codex", role: "Writes apps with anfra's skill" },
       { name: "Cursor", role: "Writes apps with anfra's skill" },
-      "Cerbos",
+      { name: "Cerbos", role: "Decides every query an app sends" },
     ]}
   />
 
@@ -158,3 +206,11 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+</style>

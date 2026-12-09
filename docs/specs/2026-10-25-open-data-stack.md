@@ -111,7 +111,7 @@ Newest set that works together on 25 October 2026:
 | Node | 24 LTS | Node 26 enters LTS late October 2026; move then, in its own PR. |
 | API | `hono@4.13.14`, `@hono/node-server@2.1.5`, `hono-openapi@1.5.0` | |
 | Auth | `better-auth@1.7.12` | Pinned exact; advisories watched (Risks). |
-| Policies | `ghcr.io/cerbos/cerbos:0.57.0`, `@cerbos/http@0.30.1` | |
+| Policies | `ghcr.io/cerbos/cerbos:0.58.0`, `@cerbos/http@0.30.1` | |
 | UI | `react@19.3.1`, `vite@8.3.5`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
 | Docs | Astro 7, `@astrojs/starlight@0.42.7` | Starlight's peer range is `astro ^7.2.10`. |
 | CLI | `typer==0.27.3`, `httpx==0.28.1` | |
