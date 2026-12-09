@@ -16,18 +16,45 @@ dbt-duckdb and dlt both write it. Two checks had to pass before it is
 considered: anfra reads it read-only at a pinned snapshot, and builds and
 queries are no worse.
 
+## anfra does not change
+
+anfra keeps talking to DuckDB, as it does today. Nothing in anfra changes, and
+nothing waits on its maintainers. Every change is in Metrics Book's own setup:
+
+| What | Where it lives | Today | With DuckLake |
+|---|---|---|---|
+| The image anfra runs | `stack/project/anfra.Dockerfile`, our layer on the pinned upstream image | The upstream image, the project's semantic files and our entrypoint | The same, plus the `ducklake` extension file copied in and pinned |
+| The data source | `data_sources.yml`, written by our publish | `type: duckdb`, `path: serve-<run>.duckdb` | `type: duckdb`, `path: ducklake:serve-<run>.ducklake?access_mode=read_only` |
+| The served file | Our publish, in `warehouses/duckdb.py` | A DuckDB file of views over that run's Parquet | The DuckLake catalog frozen at that run's snapshot |
+
+Why the extension: DuckLake is a DuckDB extension, not part of DuckDB itself.
+DuckDB normally downloads it on first use. anfra runs with no route out and a
+read-only home, so the download fails, and our image layer must hold the file.
+
+Why a frozen file: DuckLake keeps its catalog in Postgres. A reader of that
+catalog sees each write as the build makes it, so it would serve half-built
+marts. DuckLake pins a snapshot only through an `ATTACH` option, and anfra's
+`duckdb` data source takes a path and nothing else. So our publish writes the
+catalog as of the run's snapshot into a file, and points the path at it. That
+is the manifest swap of today with a different file. If anfra ever takes
+connection options, the freeze can go. Nothing else depends on it.
+
+A route that needs no extension either was not tried. Publish would run
+`ducklake_rewrite_data_files` on the tables that have deletes, so each served
+table is plain Parquet files again. Then it would write today's
+`serve-<run>.duckdb`, with views over exactly those files. anfra would get the same kind of file it
+gets today. The costs are rewriting the changed files
+at every publish, and losing DuckLake's per-file statistics for skipping files.
+Parquet's own row-group statistics still apply.
+
 ## What the checks found
 
 **Check 1 passes, with a constraint.** anfra 0.25.0's query runner is DuckDB
-1.5.6, the build's own pin. It loads `ducklake` offline once the extension is
-baked into the image. It reads a DuckLake through its plain `duckdb` data
-source, AQL and the switch without a restart included. But a data source has
-only `path`, and no `ATTACH` option reaches DuckLake through it, so anfra
-cannot pin `SNAPSHOT_VERSION` on a Postgres catalog. A read of the live
-Postgres catalog follows the writer mid-build. What pins is a per-run file
-catalog: publish writes the catalog as of the run's snapshot into
-`serve-<run>.ducklake` in the config volume, and the manifest swap points the
-data source at it, as it points at `serve-<run>.duckdb` today.
+1.5.6, the build's own pin. It loads `ducklake` offline once our image layer
+holds the extension. It reads a DuckLake through its plain `duckdb` data
+source, AQL and the switch without a restart included. The constraint is the
+one above: the data source cannot pin a snapshot of the Postgres catalog, so
+our publish freezes one into a file.
 
 **Check 2 passes.** On the e-commerce example a DuckLake build took as long as
 today's (8.8 s against 8.8 s for `dbt run`, median of five). Disk was the
@@ -49,8 +76,8 @@ quarter's query took 2.7 times as long.
    only the connection.** dbt-duckdb uses its `duckdb` adapter with the lake in
    `attach` and `database: <alias>`, so every model lands in the lake. dlt uses
    its `duckdb` destination, given a `duckdb.connect("ducklake:postgres:...")`
-   connection. anfra uses its `duckdb` data source with a
-   `ducklake:<file>?access_mode=read_only` path. All three were run that way. The
+   connection. anfra uses its `duckdb` data source unchanged; only the path
+   our publish writes becomes `ducklake:<file>?access_mode=read_only`. All three were run that way. The
    Postgres password reaches each process as `PGPASSWORD` and never sits in a
    path: dlt prints the path in its run log, and DuckDB names the catalog after
    it. dlt's own `ducklake` destination is not needed, so dlt#4595 (that
@@ -155,9 +182,10 @@ In `stack/runner/warehouses/duckdb.py`, and nowhere else (rule 11):
 
 Elsewhere:
 
-- The project image bakes the `ducklake` extension for amd64 and arm64,
-  pinned by digest. A run-time download would be egress, and anfra's home is
-  read-only anyway.
+- Our anfra image layer, `stack/project/anfra.Dockerfile` and its shipped
+  copy, adds the `ducklake` extension for amd64 and arm64, pinned by digest.
+  A run-time download would be egress, and anfra's home is read-only anyway.
+  The untested route above would not need it.
 - The templates' marts config, `mb marts build`, `layout` and `compare` read
   tables instead of a folder of Parquet.
 - Backups cover the catalog database. Incremental history may not be
@@ -166,13 +194,14 @@ Elsewhere:
   `overrides: { macros: { is_incremental: false } }`. dbt refuses otherwise.
 - The freeze reads DuckLake's catalog tables by name. A test ties it to the
   catalog version DuckDB reports, and each DuckDB or anfra bump reruns it.
-  anfra accepting `ATTACH` options would remove the freeze; nothing on its
-  roadmap or in its issues mentions DuckLake on 9 December 2026.
+  We need nothing from anfra. If it accepts `ATTACH` options one day, the
+  freeze can go; nothing on its roadmap or in its issues mentions DuckLake on
+  9 December 2026.
 
 ## What a security review must cover
 
-The frozen-catalog design changes anfra's side little. anfra gains no network,
-no Postgres login and no secret. It reads a catalog file from the config
+anfra's code does not change, and its container changes little. It gains no
+network, no Postgres login and no secret. It reads a catalog file from the config
 volume and data from the marts volume, both read-only, as today. The build
 side moves more:
 
@@ -191,8 +220,8 @@ side moves more:
 - **Rule 10.** The config-volume exception grows from serving views to frozen
   catalogs: metadata, file paths and column min and max values, which are
   data. No credential is in it.
-- **B8, supply chain.** A baked DuckDB extension binary in the project image,
-  pinned and verified at build.
+- **B8, supply chain.** A DuckDB extension binary in our anfra image layer,
+  pinned and verified at build. The untested route needs none.
 - **Masking and row rules.** The security tests that parse anfra's compiled
   SQL must pass against a DuckLake-backed anfra. The SQL shape was the same
   in the probe; that is not the test.
@@ -210,16 +239,17 @@ DuckLake can put a schema's or a table's files elsewhere, so hot facts on
 local NVMe and cold history in object storage is possible. The format allows
 it, but no DDL sets it: the warehouse module would write the absolute path
 into `ducklake_schema.path` once, when it creates the schema. Two local folders
-were proved. Object storage was not. It needs `httpfs` and credentials in
-anfra and a route out, which is a boundary change of its own.
+were proved. Object storage was not. It needs `httpfs` in our anfra image layer,
+credentials in anfra's environment and a route out, which is a boundary change of its own.
 
 ## When this stops being right
 
 - anfra or DuckDB move to versions whose DuckLake catalogs differ. The
   build, the freeze and anfra must stay on one DuckLake version, because a
   read-only reader cannot migrate a catalog.
-- anfra takes `ATTACH` options. Then pin by `SNAPSHOT_VERSION` and drop the
-  freeze.
+- anfra takes `ATTACH` options. Then our publish can pin by
+  `SNAPSHOT_VERSION` and drop the freeze. This is a simplification, not a
+  dependency.
 - The VM numbers differ from the laptop's. The first VM run repeats `bench.py`
   and `scale.py`, and a run at a large project's size measures the daily
   refresh against the 30-minute budget.

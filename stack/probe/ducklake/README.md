@@ -20,6 +20,12 @@ extension that DuckDB 1.5.6 installs, dbt-duckdb 1.11.0, dlt 1.31.0, anfra
 
 ## Check 1: anfra reads DuckLake
 
+anfra's code does not change. It reads DuckDB as it does today. The changes
+are in Metrics Book's setup: our anfra image layer
+(`stack/project/anfra.Dockerfile`) holds the extension file, and our publish
+writes a different file and path into `data_sources.yml`. The probe below
+tests whether the pinned anfra image can read that.
+
 anfra 0.25.0 ran as `stack/compose.yml` runs it: uid 1000, read-only root,
 `cap_drop: ALL`, tmpfs for `/tmp` and `~/.anfra`, on an internal Docker
 network with no route out. Queries went through `core.query`.
@@ -28,9 +34,9 @@ network with no route out. Queries went through `core.query`.
 |---|---|
 | DuckDB in anfra's query runner | `select version()` answers `v1.5.6`, the build's own pin. |
 | `ducklake` in the image | Not installed. `load ducklake` fails: `Failed to create directory "/home/anfra/.duckdb": Read-only file system`. With a network it would download the extension at run time. That is an egress change, and anfra's read-only home refuses it anyway. |
-| Offline from a baked folder | Yes. With the extension files mounted read-only at `/home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/`, `load ducklake` works on the internal network. The project image would copy `ducklake.duckdb_extension` in at build time (32 MB unpacked for linux_arm64), pinned by digest. `postgres_scanner` is needed only if anfra reads a Postgres catalog itself. |
+| Offline from a baked folder | Yes. With the extension files mounted read-only at `/home/anfra/.duckdb/extensions/v1.5.6/linux_arm64/`, `load ducklake` works on the internal network. Our anfra image layer, `stack/project/anfra.Dockerfile`, would copy `ducklake.duckdb_extension` in at build time (32 MB unpacked for linux_arm64), pinned by digest. `postgres_scanner` is needed only if anfra reads a Postgres catalog itself. |
 | Attach a Postgres catalog read-only | Yes, as a data source path: `path: "ducklake:postgres:dbname=lake host=<pg> ...?access_mode=read_only"`. `CREATE` and `INSERT` are refused: "attached in read-only mode". |
-| ... at a pinned `SNAPSHOT_VERSION` | No. canal-query hands `path` to DuckDB as a DSN. Its query options reach DuckDB, but none reaches DuckLake's `ATTACH`: `snapshot_version`, `snapshot_time`, `metadata_schema`, `data_inlining_row_limit`, `override_data_path` and `ducklake_version` each fail with "The following options were not recognized". A role-level `search_path` over pinned views does not work either: DuckLake names `public` itself. anfra's data-source docs offer only `path` for `duckdb`. |
+| ... at a pinned `SNAPSHOT_VERSION` | No. canal-query hands `path` to DuckDB as a DSN. Its query options reach DuckDB, but none reaches DuckLake's `ATTACH`: `snapshot_version`, `snapshot_time`, `metadata_schema`, `data_inlining_row_limit`, `override_data_path` and `ducklake_version` each fail with "The following options were not recognized". A role-level `search_path` over pinned views does not work either: DuckLake names `public` itself. anfra's data-source docs offer only `path` for `duckdb`. So the pin is our publish's job, not anfra's. |
 | Live reads of a Postgres catalog | A read-only attach follows the writer: a fifth snapshot written while anfra ran showed up in the next query. Without a pin, anfra would serve half-built marts during a build. |
 | Pinned through a frozen file catalog | Yes. `lake.py`'s `freeze` copies the Postgres catalog as of snapshot n into a DuckLake file catalog (DuckDB file). anfra reads it as `path: "ducklake:<config>/serve-<run>.ducklake?access_mode=read_only"`. A catalog frozen at snapshot 2 answered 1,100 rows while the Postgres catalog was at snapshot 4 with 1,300. |
 | AQL on the frozen catalog | Yes. The probe project's `total_net_sales_excl_vat` answered 99,990,000 at the first run's snapshot, and by country through the `dim_customers` join. The compiled SQL is unchanged: `FROM "marts"."fct_orders"`, with no catalog name. The plan wall and the masking tests read the same shape. |
