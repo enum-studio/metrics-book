@@ -17,7 +17,7 @@ extension that DuckDB 1.5.6 installs, dbt-duckdb 1.11.0, dlt 1.31.0, anfra
 | `scale.py` | Check 2 at a larger size: one 73-million-row daily snapshot fact |
 | `views.py` | The route that leaves anfra unchanged: publish rewrites partial deletes and writes today's views file over the snapshot's Parquet files |
 | `anfra_query.py` | Sends SQL or AQL to anfra's core API from a helper container |
-| `bench_results.json`, `scale_results.json`, `views_scale_results.json`, `views_files_results.json` | The raw numbers below |
+| `bench_results.json`, `scale_results.json`, `views_scale_results.json`, `views_files_results.json`, `dbt_config_results.json` | The raw numbers below |
 
 ## Check 1: anfra reads DuckLake's marts, unchanged
 
@@ -84,6 +84,16 @@ At about 30 µs a file, views pay for every file a mart has, whatever the
 filter. With few large files they beat DuckLake, which reads its catalog first.
 Day partitions of 100,000 rows also made files 38% larger in total, because
 small files compress worse.
+
+dbt-duckdb on a DuckDB-file catalog (`dbt_config.py`, two builds of a small
+project). A `generate_database_name` macro put the `marts/` models in the lake.
+`partitioned_by` (year and month) and `sorted_by` (the date) reached a table,
+a contracted table, a `delete+insert` incremental and a daily microbatch:
+24 files for 24 months, hive folders, row groups in order in every file. The
+second build's look-back added one file to the incremental. The microbatch
+wrote one file per daily batch, 39 files for 39 days, and a rerun batch
+replaced its file whole. `dbt docs generate` listed all four marts in the
+lake with their columns.
 
 ### Also proved: a frozen catalog with the extension in our image
 

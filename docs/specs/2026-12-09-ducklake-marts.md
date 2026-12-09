@@ -212,7 +212,12 @@ The jobs image bakes the `ducklake` extension for DuckDB 1.5.6 at build,
 amd64 and arm64, pinned by digest, into the extension directory, with
 autoinstall and autoload off in the runner. The anfra image does not change.
 Locally, `mb` lets DuckDB install the signed extension for its pinned version
-on first need. `mb check` refuses a jobs image without it.
+on first need: one fetch per machine and DuckDB version, from DuckDB's own
+extension host, outside the stack. Tests do not fetch: `stack/testkit` gets
+the extension once into its cache, checks its digest against the one the jobs
+image pins, and points `extension_directory` there, so a test run and
+`mb check` work offline, as they do with the anfra image pins. `mb check`
+refuses a jobs image without it.
 
 ### D10. Publish takes a snapshot, not a dbt run
 
@@ -381,8 +386,23 @@ its read cost, and the rules keep it low:
 Writing from dbt keeps today's settings: `threads` and `memory_limit` from
 `dbt_profile.py`, DuckDB's spill beside `build.duckdb`. A large incremental
 fact uses `delete+insert` on its date with a look-back. dbt-duckdb's
-`microbatch`, one batch a day, matches day partitions, and the e2e test
-proves one mart with it. dlt writes nothing to the lake in this spec (D1).
+`microbatch` works on the lake, but writes one file per batch whatever the
+partition: 39 daily batches made 39 files in 2 month partitions (probe,
+`dbt_config.py`). Rerunning a batch replaced its file whole, with no delete
+file. So a daily microbatch mart depends on `lake_maintain`'s merge to keep
+its file count down, and the perf rule counts files after the merge. It also
+builds only up to the wall clock, so a mart with future dates, such as a
+forecast, is not a microbatch. dlt writes nothing to the lake in this spec
+(D1).
+
+What the probe proved for D2, D8 and D17 on a DuckDB-file catalog with
+dbt-duckdb 1.11.0: a `generate_database_name` macro puts `marts/` models in
+the lake and the rest in `build.duckdb`. `partitioned_by` and `sorted_by`
+reach the lake for a `table`, a contracted `table`, a `delete+insert`
+incremental and a microbatch, with row groups in order in every file.
+`dbt docs generate` lists the lake's marts and their columns, so the runner's
+catalog job needs no change. dbt-duckdb also reads `partition_by` as
+`partitioned_by`.
 
 ### D17. Who sets what
 
@@ -526,6 +546,10 @@ No security test is loosened. Each one that names `<mart>.parquet`,
   next `lake_maintain` with `lake.option_refused`, and nothing publishes.
 - A fact mart with `sorted_by` and no final `order by` passes the date-order
   rule, and its row groups stay in order after `lake_maintain` merges files.
+- `lake_maintain` rewriting a 512 MiB file and a `dbt build` into the lake
+  both pass in a jobs container at the default `MB_JOBS_MEMORY`, 2560 MiB.
+  The probes ran with 4 GB. This is pass or fail under a cgroup cap, so it can
+  run on the Mac; timings wait for the VM.
 - The VM repeats `bench.py`, `scale.py`, `views.py scale` and `views.py files`
   before release.
 
