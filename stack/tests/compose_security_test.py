@@ -1080,10 +1080,15 @@ def test_every_dockerfile_base_and_frontend_is_pinned(flags: str) -> None:
             while words[0].startswith("--"):
                 words.pop(0)
             base = words[0]
+            # Each build argument that picks a stage names one of two stages
+            # the file declares; image_pins_security_test lists them.
             expanded = {
-                base.replace("${TARGETARCH}", arch).replace("${INFISICAL}", mode)
+                base.replace("${TARGETARCH}", arch)
+                .replace("${INFISICAL}", infisical)
+                .replace("${REPORT_BROWSER}", browser)
                 for arch in ("amd64", "arm64")
-                for mode in ("with", "without")
+                for infisical in ("with", "without")
+                for browser in ("with", "without")
             }
             assert expanded <= stages or DIGEST_PINNED.search(base), (name, line)
             if len(words) == 3:

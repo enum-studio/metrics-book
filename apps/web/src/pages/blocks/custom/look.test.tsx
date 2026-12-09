@@ -203,4 +203,9 @@ it("accepts every name, value and font mb build can write into a frame", () => {
   expect(parseLook({ tokens: {}, fonts: emitted.fonts }).fonts).toHaveLength(
     emitted.fonts.length,
   );
+  const own = parseLook({ tokens: {}, fonts: [], faces: emitted.faces });
+  expect(own.faces).toHaveLength(emitted.faces.length);
+  expect(lookHead({ ...own, tokens: { light: {} } })).toContain(
+    '@font-face{font-family:"Acme_Display-2";src:url("/brand/fonts/acme-display-2-900-italic.otf");font-weight:900;font-style:italic;font-display:swap}',
+  );
 });

@@ -60,6 +60,8 @@ COPY --from=jobs /usr/local/bin/sops /usr/local/bin/with_secrets.sh /usr/local/b
 COPY --from=semantic_source --chown=0:0 /tmp/semantic/ /repo/
 # The pinned anfra base gives /repo to uid 1000. Keep served definitions and
 # their parent read-only because Railway does not make the image root read-only.
+# .anfra/config.yml holds the core's anfra settings, AQL compiler v2, as
+# CORE_ANFRA_SETTINGS in metrics_book.anfra_check.check; a project cannot set them.
 # Debian security fixes checked 2026-12-05; the upstream anfra pin stays owned
 # by its upgrade phase. Signed snapshots keep these exact fixes available.
 # The anfra base has no CA certificates: this one step borrows the jobs
@@ -77,6 +79,8 @@ RUN --mount=type=bind,from=jobs,source=/etc/ssl/certs/ca-certificates.crt,target
     --no-install-recommends apt=3.0.4 libapt-pkg7.0=3.0.4 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libssl3t64=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/apt/*.bin \
+  && mkdir /repo/.anfra \
+  && printf 'aql:\n  compiler:\n    version: v2\n' > /repo/.anfra/config.yml \
   && chown -R 0:0 /repo && chmod -R a-w /repo
 USER 1000:1000
 # anfra's encrypted secrets (the dockerignore lets no other file in), which
@@ -88,7 +92,8 @@ ENTRYPOINT ["with_secrets.sh", "anfra", "--", "anfra_render.sh", "/usr/bin/tini"
 ENV ANFRA_HIDE_ERROR_CAUSES=0 ANFRA_QUERY_CACHE_ENABLED=0
 CMD ["serve", "--no-apps", "--no-mcp", "--addr", "0.0.0.0:7878"]
 
-# Keep the directory's 0755 mode so UID 1000 can traverse to the read-only file.
+# /repo/.anfra is root-owned and 0555 from the project stage, so UID 1000 can
+# traverse to the read-only files it holds.
 FROM project AS railway
 COPY --from=data_source --chown=0:0 /tmp/out/ /repo/.anfra/
 
@@ -110,5 +115,5 @@ COPY --from=sidecars --chown=0:0 --chmod=0555 \
   /tmp/anfra-unpack/sidecars/anfra-canal-* \
   /home/anfra/.anfra/sidecars/
 USER 0
-RUN mkdir /repo/.anfra && ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml
+RUN ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml
 USER 1000:1000

@@ -14,17 +14,6 @@
  */
 
 .link-card {
-  /* The state layers, in one place for the kit's state tokens to take over. */
-  --link-card-hover: color-mix(
-    in srgb,
-    var(--mb-ink) var(--mb-state-hover, 8%),
-    var(--mb-surface)
-  );
-  --link-card-pressed: color-mix(
-    in srgb,
-    var(--mb-ink) var(--mb-state-pressed, 10%),
-    var(--mb-surface)
-  );
   position: relative;
   cursor: pointer;
 }
@@ -41,8 +30,8 @@
 }
 
 .link-card:has(:is(.link-card-target, .data-title .row-link):focus-visible) {
-  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset, 2px);
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
 }
 
 /* Every other control in the card keeps its own click, above the box. */
@@ -56,11 +45,19 @@
 }
 
 .link-card:hover {
-  background: var(--link-card-hover);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-surface)
+  );
 }
 
 .link-card:active {
-  background: var(--link-card-pressed);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-pressed),
+    var(--mb-surface)
+  );
 }
 
 /* Hovering the card reads as hovering its title. */
@@ -71,7 +68,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .link-card {
-    transition: background-color var(--mb-duration-short, 200ms);
+    transition: background-color var(--mb-duration-short);
   }
 }
 
@@ -89,17 +86,34 @@
 .data-table
   tr.link-card
   :is(.link-card-target, .data-title .row-link):focus-visible::after {
-  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
-  outline-offset: calc(var(--mb-focus-width, 2px) * -1);
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width) * -1);
 }
 
-/* As a card (`.data-table` in styles.css) the row is a box again and wears the ring. */
+/* As a card (`.data-table` in styles.css) the row is a box again and wears
+   the ring: in a narrow container, and below 1024 where the cards variant
+   turns every row into a card. */
 @container data-table (width < 56rem) {
   .data-table
     tr.link-card:has(
       :is(.link-card-target, .data-title .row-link):focus-visible
     ) {
-    outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
+    outline: var(--mb-focus-width) solid var(--mb-accent);
+  }
+
+  .data-table
+    tr.link-card
+    :is(.link-card-target, .data-title .row-link):focus-visible::after {
+    outline: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .data-table
+    tr.link-card:has(
+      :is(.link-card-target, .data-title .row-link):focus-visible
+    ) {
+    outline: var(--mb-focus-width) solid var(--mb-accent);
   }
 
   .data-table

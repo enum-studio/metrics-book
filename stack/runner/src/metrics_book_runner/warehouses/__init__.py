@@ -23,6 +23,7 @@ from uuid import uuid4
 import yaml
 
 from metrics_book.output.codes import (
+    DATA_SOURCE_ENVIRONMENT_REFERENCE,
     IMAGE_BUILD_HOLDS_CREDENTIAL,
     LOCAL_URI_INVALID,
     SERVING_DIRECTORY_UNSAFE,
@@ -644,8 +645,50 @@ def serving_directory_refusal(measured: object) -> str:
     )
 
 
+def environment_references(value: object, path: str) -> list[str]:
+    """Where a value holds `${`, which anfra 0.25.0 expands from its environment."""
+    if isinstance(value, str):
+        return [path] if "${" in value else []
+    if isinstance(value, dict):
+        # yaml writes a key as it is, so a key is checked like a value.
+        return [
+            found
+            for key, each in value.items()
+            for found in [
+                *environment_references(key, f"{path}.{key}"),
+                *environment_references(each, f"{path}.{key}"),
+            ]
+        ]
+    if isinstance(value, list | tuple):
+        return [
+            found
+            for index, each in enumerate(value)
+            for found in environment_references(each, f"{path}[{index}]")
+        ]
+    return []
+
+
+def refuse_environment_references(data_source: dict[str, object]) -> None:
+    """anfra reads ${NAME} in any value from its own environment and $${ as ${,
+    so a value holding either would reach the warehouse as something else.
+    Only the field is named: the value may come from a connection URL."""
+    found = environment_references(data_source, f"data_sources.{DATA_SOURCE_NAME}")
+    if found:
+        raise WarehouseRefusal(
+            DATA_SOURCE_ENVIRONMENT_REFERENCE,
+            field=found[0],
+            value=None,
+            rule="A data source value never holds ${: anfra expands it.",
+            suggestion=(
+                f"Remove ${{ from the value behind {found[0]}, such as the "
+                "warehouse's database name or user."
+            ),
+        )
+
+
 def write_data_sources(out_dir: Path, data_source: dict[str, object]) -> None:
     """anfra's data-source file; it reads the file again on every request."""
+    refuse_environment_references(data_source)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name in ("data_sources.credential", "data_sources.template.yml"):
         (out_dir / name).unlink(missing_ok=True)

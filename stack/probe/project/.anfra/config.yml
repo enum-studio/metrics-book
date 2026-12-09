@@ -1,2 +1,6 @@
-# The probe publishes nowhere and serves no Data Apps, so nothing is set.
-{}
+# The probe publishes nowhere and serves no Data Apps. It compiles with AQL
+# compiler v2, as every project image does (CORE_ANFRA_SETTINGS in
+# metrics_book.anfra_check.check).
+aql:
+  compiler:
+    version: v2

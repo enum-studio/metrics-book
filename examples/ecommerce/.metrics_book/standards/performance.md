@@ -260,6 +260,17 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    71 s against 28 s for a full refresh
    ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
    A closed period still changes only with `expected_changes`.
+9. **Build only what changed.** A chain builds the whole project unless its
+   arguments name part of it in dbt's own
+   [selector syntax](https://docs.getdbt.com/reference/node-selection/syntax):
+   `mbr run chain --args '{"select": "state:modified+"}'` builds the models
+   whose code changed since the last published build that left nothing stale,
+   and everything downstream of them; `"fct_orders+"`, `"+fct_orders"`,
+   `"stg_orders+,+fct_orders"` (between two models) and `"tag:nightly"` work
+   too, and `exclude` leaves a heavy model out. A mart dbt skips is served as
+   the served generation has it, so its data is as old as its last build.
+   Partial builds work on DuckDB; other warehouses refuse them
+   (`partial_build_unsupported`).
 
 ## Queries: as few as the page needs
 
@@ -299,12 +310,13 @@ Only after the four layers above are done:
    source of truth. `modeling.md` (An aggregate mart, only when measured) holds
    the rules. It pays when a measured query's run is the cost, a coarser grain
    answers the question, and the fact is large enough that the scan shows in the
-   timing. Today no aggregate is added: the pinned anfra, 0.24.0, does not
+   timing. Today no aggregate is added: the pinned anfra, 0.25.0, does not
    route to a `PreAggregate`, so the aggregate would have no reader.
 2. **A cache of answers between page loads.** The API keeps answers in memory,
    keyed by the served run, the compiled query and the reader's mask set
    (`docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers"). A
    publish or rollback changes the run, so it empties the cache. Every read
    still asks Cerbos and writes its audit row.
-3. **anfra's own query cache stays off** on 0.24.0: a hit downloads DuckDB
-   extensions, which the stack's network refuses.
+3. **anfra's own query cache stays off**: on 0.24.0 a hit downloaded DuckDB
+   extensions, which the stack's network refuses, and 0.25.0 changes no cache
+   code.

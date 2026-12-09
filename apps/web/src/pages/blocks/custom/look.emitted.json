@@ -141,6 +141,7 @@
     "--mb-focus-offset": ["2px"],
     "--mb-focus-width": ["2px"],
     "--mb-font": [
+      "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
@@ -148,6 +149,7 @@
       "\"Source Sans 3 Variable\", system-ui, sans-serif"
     ],
     "--mb-font-display": [
+      "\"Acme_Display-2\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
@@ -155,6 +157,7 @@
       "\"Source Sans 3 Variable\", system-ui, sans-serif"
     ],
     "--mb-font-labels": [
+      "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
@@ -162,6 +165,7 @@
       "\"Source Sans 3 Variable\", system-ui, sans-serif"
     ],
     "--mb-font-numbers": [
+      "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
@@ -169,6 +173,7 @@
       "\"Source Sans 3 Variable\", system-ui, sans-serif"
     ],
     "--mb-font-text": [
+      "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", system-ui, sans-serif",
       "\"Atkinson Hyperlegible\", system-ui, sans-serif",
       "\"IBM Plex Sans Variable\", system-ui, sans-serif",
       "\"Inter Variable\", system-ui, sans-serif",
@@ -277,7 +282,7 @@
       "#94958f"
     ],
     "--mb-radius-button": ["0px", "10px", "9999px"],
-    "--mb-radius-card": ["0px", "10px", "9999px"],
+    "--mb-radius-card": ["0px", "10px", "14px", "9999px"],
     "--mb-radius-chip": ["9999px"],
     "--mb-radius-circle": ["50%"],
     "--mb-radius-control": ["0px", "10px", "9999px"],
@@ -461,6 +466,32 @@
     {
       "href": "https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5.3.0/index.css",
       "integrity": "sha384-A+n77MhaWgh9YA2DMgsXAYDBUBWJd2iJAA3Jj1QNPvQIxjBxezYlSipvXNAn3KhV"
+    }
+  ],
+  "faces": [
+    {
+      "family": "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"",
+      "src": "/brand/fonts/a-100.woff2",
+      "weight": "100",
+      "style": "normal"
+    },
+    {
+      "family": "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"",
+      "src": "/brand/fonts/a-bold-italic.ttf",
+      "weight": "700",
+      "style": "italic"
+    },
+    {
+      "family": "\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"",
+      "src": "/brand/fonts/a-regular.woff",
+      "weight": "400",
+      "style": "normal"
+    },
+    {
+      "family": "\"Acme_Display-2\"",
+      "src": "/brand/fonts/acme-display-2-900-italic.otf",
+      "weight": "900",
+      "style": "italic"
     }
   ]
 }

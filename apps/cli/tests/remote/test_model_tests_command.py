@@ -46,6 +46,8 @@ def _test(
         "severity": "warn" if latest == "warn" else "error",
         "target": None,
         "arguments": {} if full else None,
+        "description": None,
+        "code": None,
         "latest": _result(latest, RUN, 3 if full else None, "m" if full else None),
         "served": _result(served, SERVED, 0 if full else None, None),
         "history": [{"run_id": RUN, "status": latest, "recorded_at": MOMENT}],
@@ -316,3 +318,36 @@ def test_unknown_model_is_a_refusal_with_a_stable_code() -> None:
     document = json.loads(result.stdout)
     assert document["ok"] is False
     assert document["refusals"][0]["code"] == "remote.not_found"
+
+
+def test_text_shows_each_description_and_with_sql_its_code() -> None:
+    payload = _payload("full")
+    tests = cast("list[dict[str, Any]]", payload["tests"])
+    tests[0].update(
+        description="Every order appears once.\nKeys come from the shop.",
+        code={
+            "raw_code": "select id from {{ ref('orders') }}\ngroup by id",
+            "compiled_code": None,
+        },
+    )
+    with _login(200, payload) as (origin, _):
+        plain = _run(origin)
+        with_sql = _run(origin, "--sql")
+    assert plain.exit_code == 0, plain.output
+    assert plain.stdout.splitlines()[2:5] == [
+        "model  unique  error  latest fail  served pass  3 failures",
+        "    Every order appears once.",
+        "    Keys come from the shop.",
+    ]
+    assert "ref('orders')" not in plain.stdout
+    assert with_sql.exit_code == 0, with_sql.output
+    assert with_sql.stdout.splitlines()[2:9] == [
+        "model  unique  error  latest fail  served pass  3 failures",
+        "    Every order appears once.",
+        "    Keys come from the shop.",
+        "    dbt code:",
+        "    select id from {{ ref('orders') }}",
+        "    group by id",
+        "id  not_null  warn  latest warn  3 failures",
+    ]
+    assert "    SQL not published" in with_sql.stdout

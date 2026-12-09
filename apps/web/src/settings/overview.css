@@ -93,11 +93,6 @@
   background: var(--mb-surface-raised);
 }
 
-.settings-destination:focus-visible {
-  outline: 2px solid var(--mb-accent);
-  outline-offset: -2px;
-}
-
 /* An icon stands alone in muted ink (N9). */
 .settings-destination-icon {
   flex: none;

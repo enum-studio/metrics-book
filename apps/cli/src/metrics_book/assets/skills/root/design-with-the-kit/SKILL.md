@@ -39,12 +39,11 @@ root in dark mode, so their HTML uses the same components.
 6. Run `mb fmt`. It writes the palette, font, look and kit blocks into each
    report. Never edit inside those blocks.
 7. Prove it in three layers, in this order, and say which ran:
-   - **Files.** Run `mb kit check --json` and fix every refusal: from project
-     format 2 every kit finding but `kit.variant.stale` refuses. Each names
+   - **Files.** Run `mb kit check --json` and fix every refusal. Each names
      the file, the line, the selector and the token to use instead, or the
      composition rule (at most eight KPI tiles a row, one `mb-glow`, one
-     `mb-button primary`); `kit.file.encoding` names a file to save as
-     UTF-8. Then run `mb check` and fix every finding, warnings included.
+     `mb-button primary`); `kit.file.encoding` names a file to save as UTF-8.
+     Then run `mb check` and fix every finding.
    - **The render.** With the dev stack up (`mb dev up --json`), run
      `mb kit preview <page or report> --json`. It shoots 1920, 1280, 768 and
      375 pixels wide in each mode and refuses what it measures: contrast,
@@ -54,16 +53,18 @@ root in dark mode, so their HTML uses the same components.
      `owner`: fix every `project` finding with its suggestion and run it
      again until it exits 0. `core` findings (severity info) are the app
      shell's to fix and never change the exit code; report them to the
-     person instead.
-   - **Eyes.** Read every PNG it lists before you call it done, and show
-     them to the person: one primary action, the KPI row first, nothing
-     scrolling sideways, numbers aligned, dark as readable as light.
+     person instead. After a change to the look, the palette or the fonts,
+     also run `mb kit preview --specimen --json`: every component, with its
+     states, and the sign-in page in this look.
+   - **Eyes.** Read every PNG it lists and show them to the person: one
+     primary action, the KPI row first, nothing scrolling sideways, numbers
+     aligned, dark as readable as light.
    If you could not run a layer, such as the render without Docker, say so.
 
 ## A report built from the kit
 
-A KPI row, a card with its trend and a table, and the one primary action. The
-only CSS of the report's own is the grid around the cards.
+A KPI row, a card with a table, and the one primary action. Its only own CSS
+is `.cards { display: grid; gap: var(--mb-density-gap); grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)) }`.
 
 ```html
 <main class="mb-pane" data-inset="normal">
@@ -79,16 +80,6 @@ only CSS of the report's own is the grid around the cards.
   <h2 class="mb-section-title" data-numbered="false">Which channel grew?</h2>
   <div class="cards">
     <section class="mb-card">
-      <h3>Net sales by week, EUR thousands</h3>
-      <figure class="mb-trend">
-        <svg viewBox="0 0 640 160" preserveAspectRatio="none" role="img">
-          <path class="previous" d="M0 110 L640 80" />
-          <path class="current" d="M0 100 L640 40" />
-        </svg>
-        <div class="mb-trend-axis"><span>1 Nov</span><span>30 Nov</span></div>
-      </figure>
-    </section>
-    <section class="mb-card">
       <h3>Net sales by channel</h3>
       <div class="mb-table">
         <table>
@@ -102,19 +93,12 @@ only CSS of the report's own is the grid around the cards.
   </div>
 </main>
 ```
-```css
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
-  gap: var(--mb-density-gap);
-}
-```
 
 A KPI figure is `title` size, not `display`: `display` is for one hero figure a
 view leads with. Tiles fill their row and numbers never wrap; `mb-kpi-row` does
 both. `data-outcome` on a change is `better` or `worse`: the metric's direction
-applied to the change's sign, never the direction itself. A trend's labels go in
-`mb-trend-axis` under the plot, so they stay readable on a phone. A table cell's
+applied to the change's sign, never the direction itself. A trend
+(`mb-trend`) puts its labels in `mb-trend-axis` under the plot. A table cell's
 `data-label` names its column where a row becomes a block below 1024 pixels. A
 loading block is `mb-loading`, an empty one `mb-empty` with one sentence and one
 action, a failed one `mb-error` with the engine's error.
@@ -126,9 +110,7 @@ their state, never at rest, and a tooltip on `var(--mb-tooltip-ground)` with
 `var(--mb-tooltip-ink)`, which the look's `components.tooltip.style` sets.
 
 Never draw glass in a report or a custom block: `material: glass` frosts only
-the app's floating layer, and its `--mb-material-*` tokens reach no report or
-block. When a person asks for glass, set it and run `mb brand check`, which
-warns `brand.material.opaque` with the role to change if the glass draws solid.
+the app's floating layer; `mb brand check` warns `brand.material.opaque` if it draws solid.
 
 ## Writing on screen
 

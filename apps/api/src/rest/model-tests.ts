@@ -70,6 +70,13 @@ const modelTestsAnswer = z.strictObject({
         .strictObject({ model: z.string(), column: z.string() })
         .nullable(),
       arguments: z.record(z.string(), z.unknown()).nullable(),
+      description: z.string().nullable(),
+      code: z
+        .strictObject({
+          raw_code: z.string().nullable(),
+          compiled_code: z.string().nullable(),
+        })
+        .nullable(),
       latest: result,
       served: result,
       history: z.array(

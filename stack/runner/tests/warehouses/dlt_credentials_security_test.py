@@ -9,7 +9,11 @@ import yaml
 from metrics_book.project import WarehouseConfig
 from metrics_book.secrets.manifest import read_entries
 from metrics_book_runner.warehouses import child_environment, load_warehouse
-from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+from metrics_book_runner.warehouses.duckdb import (
+    CGROUP_ROOT,
+    DuckdbWarehouse,
+    duckdb_memory_limit,
+)
 from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
 
@@ -43,7 +47,12 @@ def test_postgres_destination_keeps_warehouse_credentials(
     [
         ("database", "project.duckdb", None),
         ("read_only", "true", False),
-        ("global_config", '{"enable_external_access":false}', {"threads": 4}),
+        (
+            "global_config",
+            '{"enable_external_access":false}',
+            # The core's own, and nothing the environment adds.
+            {"threads": 4, "memory_limit": duckdb_memory_limit(CGROUP_ROOT)},
+        ),
         ("statements", '["create table planted as select 1"]', None),
         ("extensions", '["httpfs"]', None),
         ("session_timezone", "Pacific/Kiritimati", "UTC"),

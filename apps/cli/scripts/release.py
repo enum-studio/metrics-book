@@ -37,6 +37,9 @@ MIGRATIONS = "apps/cli/src/metrics_book/upgrade/migrations.py"
 DOCS_VERSIONS = "apps/site/docs-versions.json"
 # The changelog links the docs by path; the GitHub release needs the full address.
 DOCS_URL = "https://metricsbook.io/docs/"
+REPOSITORY_URL = "https://github.com/enum-studio/metrics-book"
+# A line that starts its own block; any other line continues the one above.
+BLOCK_START = re.compile(r"(#{1,6} |[-*+] |\d+\. |\||>|```)")
 VERSION_SOURCES = {
     "apps/cli/pyproject.toml": r'^version = "([^"]+)"',
     "apps/cli/src/metrics_book/__init__.py": r'^__version__ = "([^"]+)"',
@@ -274,15 +277,65 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
 
 
 def notes(root: Path, version: str) -> str:
+    """The GitHub release body: the changelog entry, unwrapped, with pull
+    requests as GitHub references, then how to install or upgrade and the
+    full changelog since the previous release."""
     valid(version)
+    changelog = (root / CHANGELOG).read_text()
     match = re.search(
         rf"^## {re.escape(version)} \([^\n]*\n(.*?)(?=^## |\Z)",
-        (root / CHANGELOG).read_text(),
+        changelog,
         re.MULTILINE | re.DOTALL,
     )
     if not match:
         raise RefusedError(CHANGELOG_MISSING, CHANGELOG, version)
-    return re.sub(r"\]\(/docs/", f"]({DOCS_URL}", match[1].strip()) + "\n"
+    entry = re.sub(r"\]\(/docs/", f"]({DOCS_URL}", match[1].strip())
+    entry = re.sub(rf"\[#(\d+)\]\({re.escape(REPOSITORY_URL)}/pull/\1\)", r"#\1", entry)
+    footer = [
+        "## Install or upgrade",
+        "",
+        "```bash",
+        "# First install: the CLI, command mb",
+        f"uv tool install metrics-book=={version}",
+        "# Already installed",
+        "uv tool upgrade metrics-book",
+        "```",
+        "",
+        f"Then run `mb upgrade {version}` in each project. [Documentation]({DOCS_URL})",
+    ]
+    previous = re.search(
+        r"^## (\d+\.\d+\.\d+) \(", changelog[match.end() :], re.MULTILINE
+    )
+    if previous:
+        compare = f"v{previous[1]}...v{version}"
+        footer += [
+            "",
+            f"**Full changelog**: [{compare}]({REPOSITORY_URL}/compare/{compare})",
+        ]
+    return unwrap(entry) + "\n\n" + "\n".join(footer) + "\n"
+
+
+def unwrap(markdown: str) -> str:
+    """Join hard-wrapped lines: GitHub shows each newline of a release body as a
+    line break. Headings, list items, tables, quotes and code keep their lines."""
+    lines: list[str] = []
+    fenced = False
+    for line in markdown.splitlines():
+        text = line.strip()
+        if text.startswith("```"):
+            fenced = not fenced
+        elif (
+            not fenced
+            and text
+            and lines
+            and lines[-1].strip()
+            and not BLOCK_START.match(text)
+            and not re.match(r"(#{1,6} |\||```)", lines[-1].strip())
+        ):
+            lines[-1] = f"{lines[-1].rstrip()} {text}"
+            continue
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def docs_archive(

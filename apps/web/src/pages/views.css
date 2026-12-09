@@ -50,7 +50,11 @@
 }
 
 .view-tab:hover {
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
   color: var(--mb-ink);
 }
 
@@ -58,6 +62,16 @@
   background: var(--mb-sunken);
   color: var(--mb-ink);
   border-color: var(--mb-border);
+}
+
+/* A phone's tab is a 44 px target with the button's proportion. */
+@media (pointer: coarse), (width < 640px) {
+  .view-tab {
+    justify-content: center;
+    min-inline-size: 4.125rem;
+    block-size: var(--tap);
+    padding-inline: var(--space-4);
+  }
 }
 
 /* The remove control is its own button beside the tab, never on it. Small to
@@ -86,7 +100,7 @@
 }
 
 /* Touch has no hover, so the remove control stays visible there. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .view-del {
     box-sizing: border-box;
     inline-size: 2.75rem;
@@ -156,7 +170,7 @@
     block-size: 2.75rem;
   }
 
-  .view-foot .button {
+  .view-foot .mb-button {
     flex: 1;
     min-block-size: 3rem;
   }
@@ -183,14 +197,18 @@
 }
 
 /* On touch the chip is as tall as the filter chips beside it: a 44px target. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .fresh {
     block-size: var(--tap);
   }
 }
 
 .fresh:hover {
-  border-color: var(--control-edge-hover);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 
 .fresh > svg {
@@ -274,7 +292,7 @@
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .view-link {
     min-block-size: 2.75rem;
     min-inline-size: 2.75rem;

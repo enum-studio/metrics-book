@@ -122,11 +122,11 @@ export function TrendTable({
       label={`${label} by ${grain}`}
       head={[
         "Date",
-        { label, className: "text-right" },
+        { label, className: "mb-table-num" },
         ...(compared
           ? [
-              { label: comparisonLabel, className: "text-right" },
-              { label: "Change", className: "text-right" },
+              { label: comparisonLabel, className: "mb-table-num" },
+              { label: "Change", className: "mb-table-num" },
             ]
           : []),
       ]}
@@ -329,7 +329,7 @@ export default function Trend(props: BlockProps) {
         role="group"
         aria-label="Show as"
         data-trend-view
-        className="segmented self-end"
+        className="mb-segmented self-end"
       >
         {(
           [
@@ -343,6 +343,8 @@ export default function Trend(props: BlockProps) {
             aria-pressed={view === value}
             aria-label={name}
             title={name}
+            // An icon choice is square at a phone's 44 px target.
+            className="max-sm:min-w-(--tap) pointer-coarse:min-w-(--tap)"
             onClick={() => {
               setView(value);
             }}
@@ -373,7 +375,7 @@ export default function Trend(props: BlockProps) {
         <div
           role="tablist"
           aria-label="Metric"
-          className="segmented max-w-full flex-wrap self-start [&>button]:h-auto [&>button]:min-h-7 [&>button]:whitespace-normal"
+          className="mb-segmented max-w-full flex-wrap self-start"
         >
           {metrics.map((each, index) => (
             <button

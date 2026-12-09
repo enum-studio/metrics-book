@@ -39,7 +39,7 @@ archives.
 | Report previews | `report_preview` holds real numbers in the app database; the renderer removes obsolete rows after a passed batch; the backup job excludes its data | an old render or a backup reveals numbers under superseded access |
 | Catalog row previews | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag |
 | Model column profiles | `catalog_model_profile` holds the latest successful aggregates for up to 12 approved columns (8 KiB) in customer projects. The synthetic sample project uses separate `catalog_demo_profile_binding` rows for aggregate capture, with at most 128 columns and 128 KiB per relation. The binding identifies the serving publication, catalog sync, columns and dataset scope. It carries no preview rows. The raw-table profile endpoint only reads saved synthetic results. The API rechecks current column visibility and all contributing datasets before disclosure. `catalog_model_profile_history` retains aggregates for up to 20 publications per model. A private database trigger maintains history while the API role only reads it. One job is active at a time. History uses the current model's approved dataset and column scope. The API withholds small typed count breakdowns and sensitive format inferences. Exact numeric cut points and time bounds are saved only for approved synthetic fields or compatible declared numeric/time roles on approved real preview columns. Reads recheck current role and withhold small bucket splits. Key multiplicity, text lengths and format validity carry counts only. Backups exclude saved profiles, profile history and demo bindings. Each read renders the stored profile per reader: a column with a tag masked for the reader shows only its null, non-null and distinct counts, with no classification, metric, top value, distribution, minimum or maximum; a column with a `deny` or unfit tag, a `pii` flag no `pii` tag stands for, or no catalog node is left out, even of a profile stored before it was withheld; a reader who may unmask every tag sees everything. The tags are decided once per request and recorded in `audit_event`; the profile never stores a masked value | a row value or an aggregate for a restricted contributor appears in a persisted result; a sample, top value or range of a masked column reaches a reader who may not unmask it |
-| dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
+| dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named. `catalog_dbt_test.description` holds the test's yml description or a singular test's leading Jinja comment, redacted. `catalog_dbt_test_sql` holds a test's published SQL with the datasets it requires, replaced with the tests and left out of backups as `catalog_model_sql` is | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
 | Password hashes and set-password links | `password_credential` (scrypt, N=16384, r=16, p=1, 64-byte key, 16-byte salt) and `password_link` (SHA-256 digests of 32-byte tokens, 24 hours, single use); `access_owner` owns both, `api_rw` reaches them only through four SECURITY DEFINER functions (`password_link_issue`, `password_link_email`, `password_link_redeem` and `password_hash_of`; a fifth, `password_link_issue_local`, is granted only to `migrator` for the CLI's local links), backups exclude their data, and `backup_reader` holds MAINTAIN alone, so pg_dump locks them but reads no hash or digest | a stolen hash is guessed offline; a live link sets a person's password and signs in as them |
 | CSV link tokens | `csv_url` in REST and MCP answers; only SHA-256 digests and credential bindings in `query_result_link` | anyone holding the URL can download that result for up to 15 minutes while the owner's access holds |
 | Availability | the one VM | the morning numbers do not arrive |
@@ -725,7 +725,13 @@ file and grants no read or write operation.
   every name, value and link to one rule before writing it (no `<`, `>`, braces,
   `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
   from a short list, `var()` only of another `--mb-` token), and a kit it
-  refuses fails that block alone. After the look it writes the kit block, the
+  refuses fails that block alone. A project's own font file reaches the
+  frame as one `@font-face` whose family is a quoted checked family name,
+  whose address is a checked file name under the root-relative
+  `/brand/fonts/` (no host, query, traversal or encoded form), and whose
+  weight and style are a hundred step and `normal` or `italic`; at most 16.
+  The `/report-frame` policy's `font-src` already names that folder at
+  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
@@ -1234,7 +1240,12 @@ file and grants no read or write operation.
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
-  startup. The list has at most 16 names matching the checked font grammar.
+  startup. The list has at most 24 names matching the checked font grammar: at most
+  16 of the project's own files and the vendored files of the pinned faces the
+  look draws (`pinned-<face>-<subset>-<weight>.woff2`, copied by `mb build`
+  from the CLI's own assets, OFL licensed, never from the project), so the
+  sign-in, consent and device pages draw the look's faces under their unchanged
+  `font-src`.
   No directory is public and no request path reaches a folder join. The
   loader refuses a font-directory link, a file link or a font over 2 MiB.
   Types come only from the fixed extension map: `font/woff2`, `font/woff`,
@@ -2258,8 +2269,29 @@ Crossing: authorization questions, the api's reads and writes.
   every node in its manifest `depends_on.nodes` with ancestors). Seeing the
   target in the catalog is not enough. A test whose dependencies the catalog
   could not name has no scope and stays at status, and so does a singular
-  test, whose SQL the catalog does not hold, so nothing proves the fields it
-  reads safe. Every other test gets details only when the manifest
+  test: nothing proves the fields its SQL reads safe.
+  Each test's description is documentation and is shown with the test at
+  every level, as a column's is. A yml `description` is stored whatever
+  `publish_model_sql` says, and backups keep it with the catalog. A singular
+  test's leading Jinja comment is part of its SQL, so the runner stores it as
+  the description only where SQL publication is on (`publish_model_sql` or
+  the public demo); with it off the API and the screen never hold it
+  (`drop_unpublished_comments`). Secrets are redacted from both, and the
+  author keeps data values out of them. A test's SQL (`code`) follows the model SQL route below: the
+  project's opt-in, the proof of literal SQL with manifest-bound `ref()` and
+  `source()` in a private project, compiled code only for a reviewed test, a
+  signed-in person outside MCP, every required dataset (the tested model's
+  and each dependency's scope) describable with no row rules in the
+  deployment or the catalog, and the current catalog at the deployed commit.
+  The API also keeps back a published SQL whose words name a hidden,
+  restricted, PII or lineage-flagged column, a PII model, or a column whose
+  policy tag is masked for the reader, as it keeps back a test's arguments.
+  Raw tables and raw columns count too: a SQL that calls `source()` is
+  checked against every raw column it names, whichever table holds it, and
+  the runner publishes none over a source marked PII or hidden. A column
+  name of more than one word is looked for anywhere in the text. As on the
+  model SQL route, the literals in a published SQL need `describe` only: the
+  project's opt-in is what publishes them. Every other test gets details only when the manifest
   positively proves its whole read set (`model_authority.py`
   `trusted_test`): it is dbt's own `unique`, `not_null`, `accepted_values`
   or `relationships` in namespace null or `dbt`; it runs only stock macros,
@@ -2528,6 +2560,22 @@ into `/run/anfra_credentials/data_sources.yml`, mode 0600, on a 1 MiB tmpfs
 owned by uid 1000 with mode 0700 that only anfra mounts.
 The rendered file holds only the selected reader credential, never another
 process variable such as PGPASSWORD or a warehouse owner's credential.
+From anfra 0.25.0 the file is a template: anfra replaces `${NAME}` in any value
+with its own environment variable, or one from `.env` at the repo's root, and
+turns `$${` into `${`. The renderer refuses a credential holding `${`
+(`value=environment_reference`), the template grammar admits no brace, and the
+anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
+`write_data_sources` and `write_credentialed_data_source`, which write every
+other file the runner serves (the served file, the template and the image's
+baked file), refuse any value holding `${` with
+`data_source_environment_reference`, naming the field and never the value.
+`mb check`'s own staging (`stage()` and `dialect.py`) writes stand-in
+constants and database paths the core picks, which may lie under the checkout;
+that container has no network and holds no secret. So no value the runner
+writes there can name another variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
+reads anfra's environment, `PGPASSWORD` included; only the worker uid can
+write there, under `refuse_unsafe_serving_directory`. Nothing here proves that
+anfra leaves a bare `$NAME` alone: the probe proves only `${NAME}`.
 Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
 WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
 Any read of this file is a read of the reader's credential.
@@ -2747,10 +2795,14 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   of guesses is an oracle), and never under row rules; a value counts as
   sent only from the caller's own dataset, AQL and input, never from anfra's
   body, which also holds the row rules. anfra's refusals are classified only
-  by its own shape (status 500, `internal_server_error`, and a message
-  anchored at `compile AQL for dataset ...: rpc aql.compile_to_sql error`),
-  so a data source error quoting a stored value that holds anfra's words is
-  never read as `unrelated_dimensions`. `AnfraError` keeps anfra's fields,
+  by its own shape: on AQL compiler v2, which the core serves, status 422,
+  `query_invalid`, and a message anchored at `compile AQL for dataset ...:
+  Relationship not found`; on the legacy compiler, status 500,
+  `internal_server_error`, and a message anchored at
+  `compile AQL for dataset ...: rpc aql.compile_to_sql error`. So a data
+  source error quoting a stored value that holds anfra's words is never read
+  as `unrelated_dimensions`, and `query_invalid` is a compile refusal that read
+  no row (2026-12-08). `AnfraError` keeps anfra's fields,
   diagnostics and the withheld values private and its JSON names none.
   Boundary (2026-12-06): under row rules caller AQL and query input may not
   call a passthrough (`sql_*`, `agg_*`, `ai_*`), anywhere in a filter,
@@ -4996,7 +5048,35 @@ guard in Phase 7.
   decides whether it refuses, and a frame cannot choose it: a frame's facts
   are built in its own JavaScript world, so the worker sets every fact of a
   report or custom block frame to `project` and decides `frame`, `child` and
-  `unmeasured` in its own loop, and an unmeasured frame always refuses. A
+  `unmeasured` in its own loop, and an unmeasured frame always refuses. The
+  script runs in a CDP isolated world created for each frame, found through
+  the browser's frame trees, out-of-process frames included, so a report's
+  or custom block's script that patches `querySelectorAll`,
+  `getComputedStyle` or `getBoundingClientRect` changes nothing the script
+  reads, and one that replaces `console.error` is a `kit.render.error` of
+  whoever draws that frame; a frame no world reaches stays unmeasured and
+  refuses.
+  The specimen (`mb kit preview --specimen`) adds exactly two navigations to
+  the renderer's allowlist: `/kit-preview?theme=light|dark`, the page
+  preview's build at its own path, served only to the `report_preview`
+  service account (a page export token and an anonymous visitor are
+  refused), which draws the kit with fixed text and loads only its build's
+  assets and the public brand files; and `/sign-in` with no query, opened
+  without the preview credential, as anyone opens it, at
+  `PUBLIC_BASE_URL + "/sign-in"`, the origin its unchanged content policy
+  names, which loads only its brand files. A request to exactly that origin
+  (scheme, host and port, no userinfo; a `PUBLIC_BASE_URL` with a path,
+  query, fragment or userinfo opens nothing) is checked against the
+  specimen allowlist on its own path, then fetched from the api's internal
+  origin at the same path with no credential and no redirect followed, and
+  fulfilled. Only that origin is rewritten, only to the api, and for the
+  specimen only for the sign-in (a report or page preview's rewrite keeps
+  the stored previews' checks); every other origin, another port, scheme or look-alike host
+  included, meets the guard as before, so neither a redirect nor a link the
+  page names reaches another host. Neither may load a data, query, catalog, record or
+  report route, the other's page, a look-alike (a trailing slash, a dot
+  segment, a second query) or a percent-encoded form of any path; a page or
+  report render never opens either. No public path is added. A
   console line is the core's only when a CDP session on the page saw it
   logged from the main frame's own context, matched by the browser's
   timestamp, and only for a page target; never by its text or a URL, which a
@@ -8374,10 +8454,25 @@ renders when this enforcement is deployed; no query evidence column is needed.
 The route handler attaches that token only to the configured API origin and
 an explicit method and path allowlist in `jobs/report_previews.py`. It fetches
 without following redirects so a redirected credential cannot escape the
-allowlist. Other API paths, including preferences, operations and credential
+allowlist. A report or page preview is opened at `PUBLIC_BASE_URL`, as a
+person's browser opens it, so it is drawn under the frame policy production
+serves, whose `font-src` names `PUBLIC_BASE_URL` alone (unchanged). A request
+to exactly that origin (scheme, host and port, no userinfo; a
+`PUBLIC_BASE_URL` with a path, query, fragment or userinfo rewrites nothing)
+meets every check the API's own origin meets, the path allowlist and the
+dataset checks included, and is then fetched from the API's internal origin
+at the same path and query, with the token and no redirect followed. Only
+that origin is rewritten, only to the API; another origin, port, scheme or
+look-alike host meets the guard as before, and the kit sheet takes no public
+origin. Other API paths, including preferences, operations and credential
 administration, are aborted. Brand locale and currency travel in the
 authenticated report definition response. The renderer does not fetch
-`/brand/brand.json`; that path remains blocked for report renders. The only external URLs answered are exact entries
+`/brand/brand.json`; that path remains blocked for report renders. Every
+render, report, page, kit sheet and sign-in alike, loads a project's own font
+file only from the API's `/brand/fonts/<name>-<weight>[-italic].<woff2|woff|ttf|otf>`
+by GET, with no query and no percent-encoded form, and fulfils it only when the
+API answers it as that extension's font type; another `/brand/` path, a
+traversal or another host is aborted. The only external URLs answered are exact entries
 in `stack/runner/preview_assets.lock.json`, fulfilled from immutable image
 files without a token and with CORS for integrity checks. The image build
 verifies both digests; runtime verifies SHA-256 again. Chromium archives are
@@ -9939,3 +10034,91 @@ a database refusal produces a deny, not a preceding allow. Downgrade fails team
 deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
+
+## dlt's working files and columns left out before the load, 8 December 2026
+
+**dlt's working files moved from memory to the build volume's disk.** The load
+child kept them in the jobs container's `/tmp`, a 512 MiB tmpfs. Every byte
+there counted against the container's memory limit, and a source past 512 MiB
+failed. They now live under `LOAD_SCRATCH_URI`, `file:///data/build/scratch` on
+the build volume, which only jobs mounts. The worker (uid 1001) makes one
+folder per load and, inside it, one per package for the child (uid 1000), both
+group 1000. The scratch root is mode 2750, the load's folder 3770 with the
+sticky bit and the package's folder 2770, so a child adds nothing to the root,
+and in the load's folder it can add entries but not rename or delete the
+worker's. One package's code can therefore make a later package's step fail by
+taking its folder's name. It cannot forge that package's report: the package's
+own child writes it, and the worker follows no link when it reads it.
+
+The build volume's top folder belongs to uid 1000, so a child can still rename
+the scratch root and put another folder or a link in its place. The worker
+trusts no path there for that reason. It opens the root without following a
+link and refuses one it does not own, and before it sets the root's mode it
+refuses a private folder or one holding anything but loads' folders, such as
+another of the worker's moved into its place. It makes, measures and removes folders
+through the open descriptors, and before it uses a path it checks that the path
+still names the folder it holds, so a moved tree stops the load
+(`pipeline_scratch_security_test.py`). A moved tree is left for the operator to
+remove.
+
+When a package's step ends, however it ends, a core helper running as uid 1000
+and no project code removes the package's folder first, since a folder a source
+made with `tempfile` is mode 0700 and the worker cannot enter it; the worker
+then removes what is left. The helper goes by path, with no more than a child's
+own rights. A load removes the folders a killed load left the same way, while it
+holds the build lock. Removal does not follow links. A folder the worker cannot
+read is not counted against the ceiling; the floor, read from the whole volume,
+still counts it.
+
+The worker stops a package's child once its folder passes
+`LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
+`LOAD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
+`load.disk_floor`. Both are host settings with defaults, as restore's are.
+
+What changed for an attacker: raw records now rest on the VM's disk while a
+package loads, as the DuckDB build file already does. They were in memory,
+which a host with swap could also write to disk. Encryption at rest is the
+host's disk encryption (deploy/vm.md); the stack adds none.
+
+**A package can leave a column out or pseudonymize it before the load.** Its
+`pipeline.yml` names the columns, and the load child adds a map first in each
+named resource's pipe, so neither the clear value nor the dropped column
+reaches dlt's files, the warehouse or the backups. Pseudonyms are a keyed
+HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
+HKDF with its own label, so they never equal a sync's masks.
+
+- The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
+  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+- Of the lane's children, the key reaches only that of a package whose
+  pipeline.yml pseudonymizes:
+  `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
+  the step's kind, and refuses any other (`pipeline_key_security_test.py`). The
+  child derives its key and takes the value out of its environment before it
+  imports the package. The value stays readable in the child's
+  `/proc/self/environ`, as its source's credentials do. The package's code runs in that process and could read the
+  derived key from memory. It already holds its source's credentials there, and
+  `pipelines/` is reviewed code under CODEOWNERS.
+- A pseudonym is still personal data. Anyone with the key can confirm a guessed
+  email or phone number. If the key leaks, rotate it and reload each source that
+  pseudonymizes. A pseudonymized column keeps its `pii` tag, and masking still
+  applies on the way out.
+- A column dropped or pseudonymized after earlier loads keeps its clear values
+  in the rows already loaded, until the source is reloaded in full and its raw
+  tables are listed in `warehouse_drops.yml`.
+- The load refuses a drop or pseudonym that would break the load or leak
+  through another path: a resource the source lacks, a dropped key, cursor or
+  hinted column, and a pseudonymized cursor or typed column. A cursor dlt
+  binds only when the generator starts is checked at the resource's first
+  item. A column name with dlt's nested `__` is refused in pipeline.yml: the
+  map sees only top-level fields, so it would match nothing and load the
+  clear value.
+- A file the source writes itself and hands to dlt as it is
+  (`dlt.mark.with_file_import`) never passes through the map. The source
+  leaves the dropped columns out where it writes the file, and the map reads
+  the file's Parquet schema and its hints and refuses the file if a dropped
+  column is still there. Any other format, and any pseudonym, is refused for
+  such a file.
+- The child's `TMPDIR` is a folder inside its package's scratch, so a
+  source's own temporary files sit on the build volume under the same ceiling
+  and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
+  standard tells a source's own DuckDB to put its `temp_directory` there.

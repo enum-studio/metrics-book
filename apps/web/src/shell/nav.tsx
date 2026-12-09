@@ -72,7 +72,7 @@ import {
 
 // `nav-item` marks the rail's own items, whose selected one the look's nav_item style draws.
 const CONTROL =
-  "nav-item flex h-8 min-w-0 items-center gap-2.5 rounded-nav-item px-2 text-ink-secondary hover:bg-sunken hover:text-ink pointer-coarse:h-(--tap)";
+  "nav-item flex h-8 min-w-0 items-center gap-2.5 rounded-nav-item px-2 text-ink-secondary hover:bg-state-hover hover:text-ink pointer-coarse:h-(--tap)";
 const ITEM =
   CONTROL +
   " aria-[current=page]:bg-nav-highlight aria-[current=page]:font-medium aria-[current=page]:text-ink";

@@ -191,7 +191,7 @@ export function ViewingBanner() {
       )}
       <button
         type="button"
-        className="button shrink-0"
+        className="mb-button shrink-0"
         disabled={back.isPending}
         aria-label="Return to your account"
         onClick={() => {

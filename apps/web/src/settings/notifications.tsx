@@ -28,7 +28,7 @@ export function AlertSetupLink() {
         <span className="text-ink-secondary">
           Choose what triggers an alert.
         </span>
-        <Link className="button shrink-0" to="/settings/alerts">
+        <Link className="mb-button shrink-0" to="/settings/alerts">
           Set up alerts
         </Link>
       </div>
@@ -291,7 +291,7 @@ export function NotificationForm({
           <div className="notification-actions">
             <button
               type="submit"
-              className="button notification-save"
+              className="mb-button primary notification-save"
               disabled={saving || !changed}
             >
               {saving ? "Saving…" : "Save notifications"}

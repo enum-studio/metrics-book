@@ -13,15 +13,16 @@ import subprocess
 import sys
 import time
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
 import psycopg
 
 from metrics_book.project import Project
+from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
 from metrics_book.secrets import load_manifest, redact
 from metrics_book.secrets.manifest import SYNC_DESTINATION_NAME
 from metrics_book_runner import records
@@ -30,8 +31,15 @@ from metrics_book_runner.descendants import (
     refuse_after_failure,
     stop_descendants,
 )
-from metrics_book_runner.identity import CHILD_LOCK, child_command, launch_child
+from metrics_book_runner.identity import (
+    CHILD_LOCK,
+    ChildTimeout,
+    child_command,
+    launch_child,
+    run_child,
+)
 from metrics_book_runner.lock import holds_run_locks
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     Warehouse,
     WarehouseChildMonitor,
@@ -63,9 +71,12 @@ SAMPLE_ENVIRONMENT_NAMES = frozenset(
     f"SOURCES__SAMPLE_ECOMMERCE__{key}" for key in ("SCALE", "SEED", "END_DATE")
 )
 BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ")
+# Secrets a step names for itself, by step kind: a pipeline that pseudonymizes
+# gets the key, and no other child does.
+STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
-    "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
+    "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
     "dbt_build": frozenset(
         {
             "MB_RUN_ID",
@@ -87,6 +98,27 @@ _STEP_LOCK = CHILD_LOCK
 def wait_for_step_cleanup() -> None:
     with _STEP_LOCK:
         refuse_after_failure()
+
+
+REMOVE_AS_CHILD = (
+    "import shutil, sys\n"
+    "for path in sys.argv[1:]:\n"
+    "    shutil.rmtree(path, ignore_errors=True)\n"
+)
+REMOVE_TIMEOUT_SECONDS = 600
+
+
+def remove_as_child(paths: Sequence[str]) -> None:
+    """Removes folders as the child's uid, running no project code and holding
+    no credential. No child starts once cleanup has failed; whatever is left,
+    after that or a timeout, a later load removes."""
+    with suppress(ChildTimeout, DescendantsSurvived), _STEP_LOCK:
+        refuse_after_failure()
+        run_child(
+            [sys.executable, "-I", "-c", REMOVE_AS_CHILD, *paths],
+            environment={},
+            timeout=REMOVE_TIMEOUT_SECONDS,
+        )
 
 
 def validate_pipeline_packages(names: Sequence[str]) -> None:
@@ -340,12 +372,35 @@ class JobContext:
         200 lines of output. Raises StepFailed on a non-zero exit, after
         recording it, ConcurrentStepError while another step runs, and
         DescendantsSurvived, starting nothing, once containment has failed."""
+        return self.run_watched_step(
+            name, kind, argv, env, timeout_seconds=timeout_seconds
+        )
+
+    def run_watched_step(
+        self,
+        name: str,
+        kind: str,
+        argv: Sequence[str],
+        env: Mapping[str, str] | None = None,
+        *,
+        timeout_seconds: float | None = None,
+        watch: Callable[[], None] | None = None,
+        secrets: Sequence[str] = (),
+    ) -> StepResult:
+        """run_step, for a child the worker watches and may hand secrets to.
+
+        watch is called while the child runs, about every 50 ms; a
+        StepRefusal it raises stops the child and is recorded by its code.
+        secrets names declared jobs secrets the child receives, from
+        STEP_SECRET_NAMES for its kind."""
         if not _STEP_LOCK.acquire(blocking=False):
             raise ConcurrentStepError
         try:
             # Under the lock: a step that fails sets this before letting go of it.
             refuse_after_failure()
-            return self._run_step(name, kind, argv, env, timeout_seconds)
+            return self._run_step(
+                name, kind, argv, env, timeout_seconds, watch, secrets
+            )
         finally:
             _STEP_LOCK.release()
 
@@ -356,10 +411,12 @@ class JobContext:
         argv: Sequence[str],
         env: Mapping[str, str] | None,
         timeout_seconds: float | None,
+        watch: Callable[[], None] | None = None,
+        secrets: Sequence[str] = (),
     ) -> StepResult:
         if kind == "sync":
             raise ValueError("sync_requires_isolated_core_child")
-        environment = self._step_environment(name, kind, env)
+        environment = self._step_environment(name, kind, env, secrets)
         self._confirm_locks(name)
         monitor = (
             self.warehouse.monitor_child(kind)
@@ -408,6 +465,8 @@ class JobContext:
                 while True:
                     if expires is not None and time.monotonic() >= expires:
                         raise TimeoutError("step_timeout")
+                    if watch is not None and process.returncode is None:
+                        watch()
                     if monitor is not None and process.returncode is None:
                         monitor.poll()
                     if process.returncode is None:
@@ -495,8 +554,10 @@ class JobContext:
         detail: dict[str, object] = {"exit_code": result.exit_code}
         if isinstance(caught, TimeoutError):
             detail["error"] = "step_timeout"
-        elif isinstance(caught, WarehouseRefusal):
+        elif isinstance(caught, (WarehouseRefusal, StepRefusal)):
             detail["error"] = caught.code
+            if isinstance(caught, StepRefusal):
+                detail["refusal"] = asdict(caught.refused)
         if not provider_cleanup_confirmed:
             detail["provider_cleanup"] = "unconfirmed"
         if kind == "dlt_pipeline":
@@ -736,12 +797,18 @@ class JobContext:
         return result
 
     def _step_environment(
-        self, name: str, kind: str, supplied: Mapping[str, str] | None
+        self,
+        name: str,
+        kind: str,
+        supplied: Mapping[str, str] | None,
+        secrets: Sequence[str] = (),
     ) -> dict[str, str]:
         """Builds the environment each child kind needs, from named inputs only."""
         allowed_supplied = STEP_ENVIRONMENT_NAMES.get(kind)
         if allowed_supplied is None:
             raise ValueError(f"step kind '{kind}' has no child environment policy")
+        if not set(secrets) <= STEP_SECRET_NAMES.get(kind, frozenset()):
+            raise ValueError(f"step kind '{kind}' cannot receive its named secrets")
         sync_secrets = {
             secret
             for sync in self.project.syncs
@@ -843,6 +910,7 @@ class JobContext:
                 if variable.startswith(pipeline_prefix)
                 and (variable not in all_secrets or variable in declared)
             )
+            names.update(secret for secret in secrets if secret in declared)
         else:
             dbt_secrets = {
                 secret_name

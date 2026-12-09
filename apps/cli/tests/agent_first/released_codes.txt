@@ -135,6 +135,17 @@ build.core_version_mismatch
 build.target_requires_env
 build.target_requires_postgres
 chain_argument_unknown
+check.cache_bypass
+check.cache_evidence
+check.cache_hit
+check.cache_miss
+check.cache_mode
+check.cache_off
+check.cache_release
+check.cache_requested
+check.cache_scanner
+check.cache_stage
+check.cache_unavailable
 check.cpu_ledger_invalid
 check.deadline
 check.duration_exceeded
@@ -182,6 +193,7 @@ curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
 currency_unknown
+data_source_environment_reference
 dbt_child_timeout
 dbt_lint
 dbt_lint_compile
@@ -288,6 +300,8 @@ labels.undeclared
 labels.unknown
 labels.unknown_resource
 lane.arguments_invalid
+load.disk_floor
+load.scratch_ceiling
 local_uri_invalid
 locale_invalid
 mark_not_square
@@ -372,7 +386,12 @@ perf_rules_stale
 pins.limit
 pins.order_invalid
 pins.revision_conflict
+pipelines.column_conflict
+pipelines.pseudonymize_key
+pipelines.pseudonymize_value
 pipelines.reserved_name
+pipelines.resource_unknown
+pipelines.settings_invalid
 png_invalid
 png_too_large
 png_too_small

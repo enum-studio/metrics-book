@@ -365,6 +365,47 @@ it("refuses a brand value or font link that could end the style, inject markup o
     expect(() => parseLook(look), font.href).toThrow();
     expect(() => lookHead(look), font.href).toThrow();
   }
+  // A project's own font file: a checked name under /brand/fonts/ and nothing
+  // else, so a face can neither load another address nor end its rule.
+  const face = {
+    family: '"Acme Sans"',
+    src: "/brand/fonts/acme-sans-regular.woff2",
+    weight: "400",
+    style: "normal",
+  };
+  const faces = [
+    {
+      ...face,
+      src: "https://attacker.example/brand/fonts/acme-sans-400.woff2",
+    },
+    { ...face, src: "//attacker.example/brand/fonts/acme-sans-400.woff2" },
+    { ...face, src: "/brand/fonts/../brand.json" },
+    { ...face, src: "/brand/palette.css" },
+    { ...face, src: "/brand/fonts/acme-sans-400.svg" },
+    { ...face, src: "/brand/fonts/acme-sans-400.woff2?x=1" },
+    { ...face, src: "/brand/fonts/acme%2Dsans-400.woff2" },
+    { ...face, src: '/brand/fonts/acme-sans-400.woff2");}body{x:url("y' },
+    { ...face, src: "/api/v1/datasets" },
+    { ...face, family: "Acme Sans" },
+    { ...face, family: '"Acme";}</style><script>x</script>"' },
+    { ...face, family: `"${"A".repeat(65)}"` },
+    { ...face, weight: "400;src:url(x)" },
+    { ...face, weight: "bold" },
+    { ...face, style: "oblique 10deg" },
+  ];
+  for (const hostile of faces) {
+    const look: FrameLook = { tokens: KIT.tokens, fonts: [], faces: [hostile] };
+    const shown = JSON.stringify(hostile);
+    expect(() => parseLook(look), shown).toThrow();
+    expect(() => lookHead(look), shown).toThrow();
+    expect(() => blockDefinition("", look), shown).toThrow();
+  }
+  expect(() =>
+    parseLook({ tokens: KIT.tokens, fonts: [], faces: Array(17).fill(face) }),
+  ).toThrow();
+  expect(() =>
+    parseLook({ tokens: KIT.tokens, fonts: [], faces: [{ ...face, src: 1 }] }),
+  ).toThrow();
   // A mode named __proto__ is an own key once JSON parses it, and is refused.
   const proto: unknown = JSON.parse(
     `{"tokens":{"__proto__":{"--mb-surface":"inherit"}},"fonts":[]}`,

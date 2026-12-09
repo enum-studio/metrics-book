@@ -59,7 +59,8 @@ FROM project AS baseline
 COPY --from=baseline_sidecars --chown=0:0 --chmod=0555 \
   /tmp/anfra-unpack/sidecars/anfra-node-* /home/anfra/.anfra/sidecars/
 USER 0
-RUN mkdir /repo/.anfra \
+# The baseline answers as 0.14.2 always did: it predates the core's settings.
+RUN rm /repo/.anfra/config.yml \
   && ln -s /data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml
 USER 1000:1000
 """
@@ -220,7 +221,10 @@ def grouped_changes(
         assert before[key].keys() == after[key].keys(), key
         for metric, old in before[key].items():
             new = after[key][metric]
-            assert old["status"] == new["status"], (key, metric, old, new)
+            # Compiler v2 refuses with 422 query_invalid what the baseline's
+            # compiler refused with a 500; any other status stays as it was.
+            moved = 422 if old["status"] == 500 else old["status"]
+            assert new["status"] == moved, (key, metric, old, new)
             if old["status"] != 200:
                 refusal = (key, metric, old["status"])
                 assert refusal in expected_refusals, (
@@ -418,7 +422,7 @@ def engine_versions(stack: E2eStack) -> Iterator[dict[str, str]]:
                 stdin=json.dumps(endpoints),
             )
         )
-        assert versions == {"before": "0.14.2", "after": "0.24.0"}, versions
+        assert versions == {"before": "0.14.2", "after": "0.25.0"}, versions
         yield endpoints
         assert canonical == compose("ps", "--quiet", "anfra").splitlines()
 

@@ -231,6 +231,7 @@ it("orders compact access after the unchanged public demo flood migration", () =
     { idx: 113, tag: "0113_password_sign_in" },
     { idx: 114, tag: "0114_catalog_model_folders" },
     { idx: 115, tag: "0115_kit_preview_args" },
+    { idx: 116, tag: "0116_dbt_test_details" },
   ]);
   expect(journal.entries.at(-1)?.when).toBeGreaterThan(
     journal.entries.at(-2)?.when ?? 0,
@@ -241,7 +242,7 @@ it("checks compact access expression indexes against real Postgres", () => {
   const result = script("--check");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(result.stdout).toContain(
-    "Checked snapshots 0017 to 114, migrations through 115",
+    "Checked snapshots 0017 to 116, migrations through 116",
   );
 }, 120_000);
 

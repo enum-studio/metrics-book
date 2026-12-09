@@ -7,11 +7,125 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- **A chain builds only the part of the project you name.**
-  `mbr run chain --args '{"select": "state:modified+"}'` builds what changed
-  since the served full build; `select` and `exclude` take any dbt
-  selector, such as `fct_orders+` or `stg_orders+,+fct_orders`. On DuckDB the
-  marts dbt skips stay served as they were.
+Nothing yet.
+
+## 0.1.3 (2026-12-09)
+
+Password sign-in for organisations without a sign-in provider, pipelines
+ready for production-sized loads with columns kept out of the warehouse,
+partial dbt builds, test details in the catalog, and the design kit across
+the app. Project format 1. To upgrade: `mb upgrade 0.1.3`.
+
+### Before you upgrade
+
+Run `mb check` after the upgrade. Three changes can refuse what 0.1.2
+accepted, and each refusal names what to change. A fourth sets a new limit.
+
+- **Name every computed field in a query.** Queries now compile with anfra
+  0.25's AQL compiler v2, which refuses a computed field it cannot name,
+  such as a constant or a metric passed through `relative_period`. `mb check`
+  points at each one in a report; the API answers 400 `invalid_query`. No
+  number changes.
+  ([#204](https://github.com/enum-studio/metrics-book/pull/204))
+- **Keep `${` out of warehouse settings and credentials.** anfra now reads
+  `${NAME}` as an environment reference, so the runner refuses a value that
+  holds it (`data_source_environment_reference`).
+  ([#204](https://github.com/enum-studio/metrics-book/pull/204))
+- **A look may declare at most 16 font faces** (`brand.font_too_many`).
+  ([#206](https://github.com/enum-studio/metrics-book/pull/206))
+- **A pipeline package stops after 360 minutes** unless its new
+  `pipeline.yml` sets another timeout.
+  ([#207](https://github.com/enum-studio/metrics-book/pull/207))
+
+### Sign-in
+
+- **Email and password sign-in.** Turn it on with
+  `sign_in: {providers: [password]}`. Nobody signs up and the stack sends no
+  email: an admin invites an address and hands over a one-time link from
+  `mb access password-link`, which lives 24 hours and also resets a
+  forgotten password. Wrong guesses make an address wait longer each time,
+  and a browser that signed in before is never held up by someone else's
+  guessing. ([#162](https://github.com/enum-studio/metrics-book/pull/162))
+- **Sign-in, consent and device pages use the look's font**, shipped in the
+  brand image, so the build stays offline.
+  ([#206](https://github.com/enum-studio/metrics-book/pull/206))
+
+### Pipelines and builds
+
+- **Large sources load without running out of memory.** dlt's working files
+  live on disk instead of in memory, capped by `LOAD_SCRATCH_CEILING_BYTES`
+  and `LOAD_DISK_FLOOR_BYTES`. A load past either stops before anything is
+  published. ([#207](https://github.com/enum-studio/metrics-book/pull/207))
+- **Leave out or pseudonymize columns before they load.**
+  `pipelines/<package>/pipeline.yml` names them per resource; neither the
+  clear value nor a dropped column reaches the warehouse or a backup.
+  Pseudonyms are keyed HMAC-SHA256 under a new generated secret,
+  `PIPELINES_PSEUDONYMIZE_KEY`. The same file sets a package's timeout,
+  buffer sizes and workers, and `mb check` validates it.
+  ([#207](https://github.com/enum-studio/metrics-book/pull/207))
+- **Build only part of the dbt project.** A chain takes dbt's own selection,
+  for example `mbr run chain --args '{"select": "fct_orders+"}'`, including
+  `state:modified+`, and serves every model it skipped from the current
+  generation. DuckDB for now; other warehouses refuse a selection.
+  ([#196](https://github.com/enum-studio/metrics-book/pull/196))
+- **Smaller, faster DuckDB builds.** Runs skip the dbt_project_evaluator
+  package, and marts are written as zstd Parquet: the sample's marts went
+  from 85.5 MB to 52.9 MB. The performance standard gains a Builds section
+  for agents. ([#191](https://github.com/enum-studio/metrics-book/pull/191))
+- **anfra 0.25 with AQL compiler v2.** Every pinned total, daily and golden
+  answer is unchanged.
+  ([#204](https://github.com/enum-studio/metrics-book/pull/204))
+
+### Catalog
+
+- **What each dbt test checks.** On a model's Tests tab each test folds out
+  with its description, its rule, what its severity does, the latest run's
+  failing row count and message, and its SQL where the project publishes
+  model SQL. `mb model tests` prints the same.
+  ([#205](https://github.com/enum-studio/metrics-book/pull/205))
+- **Describe a model folder with a `README.md`.** The models screen shows
+  its first paragraph and the folder's page the whole README. `mb check`
+  warns about a folder without one.
+  ([#171](https://github.com/enum-studio/metrics-book/pull/171))
+- **The metric card reads top to bottom**: what the metric is and why it
+  matters, how it is counted, how to use it, then reference details.
+  ([#182](https://github.com/enum-studio/metrics-book/pull/182))
+- **Dataset descriptions render as Markdown**, as metric cards do.
+  ([#180](https://github.com/enum-studio/metrics-book/pull/180))
+- **Reports left the Resources menu.** They stay in the sidebar's Reports
+  tree. ([#165](https://github.com/enum-studio/metrics-book/pull/165))
+
+### Design kit and the app
+
+- **The app's buttons, tables, focus rings and charts come from the kit**,
+  so a report looks like the app beside it. On a phone, controls are 44 px
+  tall and chip rows scroll sideways.
+  ([#203](https://github.com/enum-studio/metrics-book/pull/203))
+- **See a page before calling it done.** `mb kit preview` draws a page or
+  report at 375, 768, 1280 and 1920 pixels in light and dark, saves the
+  PNGs, and checks contrast, text size, zoom, overflow, tap targets and chart
+  labels. `--specimen` shoots every kit component and the sign-in page.
+  ([#170](https://github.com/enum-studio/metrics-book/pull/170),
+  [#206](https://github.com/enum-studio/metrics-book/pull/206))
+- **Open a list card or row from anywhere on it.**
+  ([#166](https://github.com/enum-studio/metrics-book/pull/166))
+- **A KPI tile's graph shows the value under the pointer**, by touch and
+  keyboard too. ([#168](https://github.com/enum-studio/metrics-book/pull/168))
+- **One calm notice when a page can't show its numbers**, with the details
+  for admins, instead of an error in every block.
+  ([#181](https://github.com/enum-studio/metrics-book/pull/181))
+- **`mb brand preview` adds a sheet of every colour role** with its
+  contrast. ([#206](https://github.com/enum-studio/metrics-book/pull/206))
+- **The kit is version 0.2.0.** Reports made with 0.1.2 keep working, and
+  `mb fmt` replaces their kit block.
+  ([#179](https://github.com/enum-studio/metrics-book/pull/179))
+
+### For contributors
+
+- **A full check run replays green checks whose inputs are byte-identical**,
+  and the full run keeps every security test while the rest moves to
+  releases. ([#183](https://github.com/enum-studio/metrics-book/pull/183),
+  [#200](https://github.com/enum-studio/metrics-book/pull/200))
 
 ## 0.1.2 (2026-12-08)
 

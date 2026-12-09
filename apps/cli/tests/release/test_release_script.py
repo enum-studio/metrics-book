@@ -303,10 +303,43 @@ def test_notes_link_the_public_docs(tmp_path):
         "## 2.0.0 (2026-11-03)\n\nSee [the quickstart](/docs/quickstart/) and "
         "[the design](https://github.com/enum-studio/metrics-book).\n",
     )
-    assert release.notes(root, "2.0.0") == (
+    assert release.notes(root, "2.0.0").startswith(
         "See [the quickstart](https://metricsbook.io/docs/quickstart/) and "
-        "[the design](https://github.com/enum-studio/metrics-book).\n"
+        "[the design](https://github.com/enum-studio/metrics-book).\n\n"
     )
+
+
+def test_notes_read_as_a_github_release(tmp_path):
+    root = checkout(tmp_path)
+    write(
+        root,
+        release.CHANGELOG,
+        "## Unreleased\n\nNothing yet.\n\n"
+        "## 2.0.0 (2026-11-03)\n\nA lead that the changelog\nwraps at eighty.\n\n"
+        "### Sign-in\n\n- **Password sign-in.** Turn it\n  on in `stack.yml`.\n"
+        "  ([#162](https://github.com/enum-studio/metrics-book/pull/162),\n"
+        "  [#9](https://github.com/enum-studio/metrics-book/pull/9))\n"
+        "  - a nested item\n\n| a |\n| b |\n\n```\nkeep\nthis\n```\n\n"
+        "## 1.4.0 (2026-11-01)\n\nOlder.\n",
+    )
+    body, footer = release.notes(root, "2.0.0").split("\n\n## Install or upgrade\n")
+    assert body == (
+        "A lead that the changelog wraps at eighty.\n\n### Sign-in\n\n"
+        "- **Password sign-in.** Turn it on in `stack.yml`. (#162, #9)\n"
+        "  - a nested item\n\n| a |\n| b |\n\n```\nkeep\nthis\n```"
+    )
+    assert "uv tool install metrics-book==2.0.0" in footer
+    assert "Then run `mb upgrade 2.0.0` in each project." in footer
+    assert footer.endswith(
+        "**Full changelog**: [v1.4.0...v2.0.0]"
+        "(https://github.com/enum-studio/metrics-book/compare/v1.4.0...v2.0.0)\n"
+    )
+
+
+def test_first_release_notes_have_no_comparison(tmp_path):
+    root = checkout(tmp_path)
+    write(root, release.CHANGELOG, "## 2.0.0 (2026-11-03)\n\nFirst.\n")
+    assert "Full changelog" not in release.notes(root, "2.0.0")
 
 
 def test_notes_and_pr_file(tmp_path, capsys):
@@ -325,7 +358,8 @@ def test_notes_and_pr_file(tmp_path, capsys):
     assert release.main(["notes", "2.0.0", "--out", str(out)], root=root) == 0
     assert out.read_text() == release.notes(root, "2.0.0")
     assert (
-        out.read_text().startswith("Project format 1.") and "##" not in out.read_text()
+        out.read_text().startswith("Project format 1.")
+        and "## 2.0.0" not in out.read_text()
     )
 
 

@@ -95,6 +95,13 @@ Never set it to `0` or a negative number: `0` makes Compose drop the memory limi
 A dbt build on DuckDB takes the smaller of 60% of the limit and the limit less 1 GiB, so `6g` gives DuckDB about 3.6 GiB.
 Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
 
+dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
+`LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `LOAD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space a load always leaves on the disk.
+A load past either stops that pipeline with `load.scratch_ceiling` or `load.disk_floor` and fails the run before anything is published. Raise the ceiling for a source whose first load is large, or give the VM more disk.
+Neither reserves anything: between loads the folder is empty.
+
+Raw records rest on that disk while a pipeline loads, as the DuckDB build file and the backups do. The stack encrypts none of them at rest. Use the provider's encrypted disks, or LUKS on a disk you manage. Columns a project must never store are dropped or pseudonymized before the load instead (the pipelines standard, Before the load).
+
 Compose interpolates the monitoring profile even while it is inactive.
 `prep` supplies non-secret placeholders for configuration, stopped store creation and the explicitly named core services below.
 Never use it to start VictoriaMetrics or vmalert.

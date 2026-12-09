@@ -15,6 +15,7 @@ from metrics_book_runner.warehouses import (
     KEPT_RUNS,
     RUN_ID,
     WarehouseError,
+    refuse_environment_references,
     refuse_unless_run_id,
     refuse_unsafe_serving_directory,
     replace_file,
@@ -145,6 +146,7 @@ def write_outbound_hosts(out_dir: Path, hosts: Iterable[str]) -> None:
 def write_credentialed_data_source(
     out_dir: Path, data_source: dict[str, object], credential_key: str, env_name: str
 ) -> None:
+    refuse_environment_references(data_source)
     out_dir.mkdir(parents=True, exist_ok=True)
     source = {key: value for key, value in data_source.items() if key != "connection"}
     source["connection"] = data_source["connection"]

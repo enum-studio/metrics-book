@@ -315,6 +315,10 @@ const modelTests = createModelTestsService({
   gitSha: config.gitSha,
   publicDemo: config.anonymous !== null,
   testIdKey: modelTestIdKey(config.authSecret),
+  publishSql: {
+    raw: publishModelSql === true,
+    compiled: publishCompiledModelSql === true,
+  },
 });
 const catalogService = createCatalogService({
   ...services,

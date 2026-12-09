@@ -16,6 +16,7 @@ import {
 } from "../guide/value";
 import type { CardMetric } from "../metric-card/metric-card";
 import { usePageViewer, usePageMetricReads } from "../../viewer";
+import "./equation.css";
 import { tileQuery } from "../data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
@@ -48,12 +49,14 @@ export function EquationContent({
       <div
         data-equation-card
         data-result={result ? "" : undefined}
-        className={`flex min-w-0 w-full flex-col gap-2 rounded-card border p-4 md:w-auto md:flex-1 ${result ? "border-accent bg-accent-soft" : "border-border bg-surface"}`}
+        className={`relative flex min-w-0 w-full flex-col gap-2 rounded-card border p-4 md:w-auto md:flex-1 ${result ? "border-accent bg-accent-soft" : "border-border bg-surface"}`}
       >
         <MetricLink
           {...target}
           title={name}
-          className={result ? "font-semibold text-ink" : "text-accent"}
+          // On a phone the whole card is the link's target (equation.css); side by
+          // side, the label takes the slack so every card's value sits level.
+          className={`equation-link md:mb-auto ${result ? "font-semibold text-ink" : "text-accent"}`}
         >
           {operand?.label ?? sentence(name)}
         </MetricLink>
@@ -68,7 +71,7 @@ export function EquationContent({
       <div
         data-equation
         data-hidden-terms
-        className="flex min-w-0 flex-col items-center gap-3 md:flex-row md:flex-wrap"
+        className="flex min-w-0 flex-col items-center gap-3 md:flex-row md:flex-wrap md:items-stretch"
       >
         <div
           data-equation-card
@@ -76,7 +79,11 @@ export function EquationContent({
         >
           <NotVisible />
         </div>
-        <span data-equation-sign className="text-heading" aria-label="equals">
+        <span
+          data-equation-sign
+          className="self-center text-heading"
+          aria-label="equals"
+        >
           =
         </span>
         {card(metric.name, undefined, true)}
@@ -88,14 +95,14 @@ export function EquationContent({
   return (
     <div
       data-equation
-      className="flex min-w-0 flex-col items-center gap-3 md:flex-row md:flex-wrap"
+      className="flex min-w-0 flex-col items-center gap-3 md:flex-row md:flex-wrap md:items-stretch"
     >
       {children.map((child, index) => (
         <Fragment key={child.metric}>
           {(index > 0 || child.sign === -1) && (
             <span
               data-equation-sign
-              className="text-heading"
+              className="self-center text-heading"
               aria-label={child.sign === -1 ? "minus" : "plus"}
             >
               {child.sign === -1 ? "−" : "+"}
@@ -104,7 +111,11 @@ export function EquationContent({
           {card(child.metric, child.dataset)}
         </Fragment>
       ))}
-      <span data-equation-sign className="text-heading" aria-label="equals">
+      <span
+        data-equation-sign
+        className="self-center text-heading"
+        aria-label="equals"
+      >
         =
       </span>
       {card(metric.name, undefined, true)}

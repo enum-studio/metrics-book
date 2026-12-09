@@ -386,8 +386,11 @@ def test_the_font_formatter_writes_the_projects_typeface_into_its_reports(
     report.write_text(REPORT)
 
     run("brand", "font", "ibm-plex-sans")
+    stale = report.read_text()
 
-    assert stamp_fonts([str(report)]) == 1
+    # A stale block is a warning, never a failure (K2).
+    assert stamp_fonts([str(report)]) == 0
+    assert report.read_text() == stale
     assert stamp_fonts(["--write", str(report)]) == 0
     assert stamp_fonts([str(report)]) == 0
     assert PINS["ibm-plex-sans"].integrity in report.read_text()
@@ -405,7 +408,8 @@ def test_brand_check_ignores_a_deleted_report_but_checks_remaining_fonts(
     removed.unlink()
 
     assert brand_main([str(removed)]) == 0
-    assert brand_main([str(removed), str(remaining)]) == 1
+    capsys.readouterr()
+    assert brand_main([str(removed), str(remaining)]) == 0
     assert str(remaining) in capsys.readouterr().out
 
 
@@ -415,7 +419,7 @@ def test_a_report_in_a_template_takes_the_default_typeface(tmp_path: Path) -> No
     report.write_text(REPORT)
     (tmp_path / "ecommerce/template.yml").write_text("name: ecommerce\n")
 
-    assert stamp_fonts([str(report)]) == 1
+    assert stamp_fonts([str(report)]) == 0
     assert stamp_fonts(["--write", str(report)]) == 0
     assert stamp_fonts([str(report)]) == 0
     assert PINS["inter"].integrity in report.read_text()

@@ -98,6 +98,18 @@ export function reportPreviewHostRoutes(
         : c.body(file.body, 200, { "Content-Type": file.type });
     });
   }
+  // The kit specimen (design kit, K7): the page preview's build at its own
+  // path, which draws every kit component with fixed text and reads no data.
+  // Its assets stay under /page-preview/assets/, the build's base.
+  routes.get("/kit-preview", async (c) => {
+    const refused = await credential(c);
+    if (refused) return refused;
+    return pageSpa?.index == null
+      ? c.json({ error: "not_found" }, 404)
+      : c.body(pageSpa.index, 200, {
+          "Content-Type": "text/html; charset=utf-8",
+        });
+  });
   routes.get("/report-preview-frame", async (c) => {
     const refused = await credential(c);
     if (refused) return refused;

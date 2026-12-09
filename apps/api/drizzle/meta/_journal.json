@@ -813,6 +813,13 @@
       "when": 1796720000000,
       "tag": "0115_kit_preview_args",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1796763852300,
+      "tag": "0116_dbt_test_details",
+      "breakpoints": true
     }
   ]
 }

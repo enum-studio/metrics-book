@@ -13,7 +13,7 @@
   @apply border-accent;
 }
 .dataset .model-heading {
-  @apply flex h-(--diagram-heading-height) w-full cursor-pointer flex-col justify-center bg-surface-raised px-3 text-left hover:bg-sunken;
+  @apply flex h-(--diagram-heading-height) w-full cursor-pointer flex-col justify-center bg-surface-raised px-3 text-left hover:bg-state-hover;
 }
 .dataset .model-heading strong,
 .dataset .model-heading code {

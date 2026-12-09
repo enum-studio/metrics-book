@@ -12,6 +12,9 @@ import {
 
 /** The size mb brand holds an image to; a bigger file was not made by mb build. */
 export const MAX_FILE_BYTES = 1024 * 1024;
+// The project's own font files (at most 16, brand.assets.FONT_MAX_FILES) and the
+// pinned faces mb build ships beside them (at most 8: three roles, atkinson's four).
+const MAX_FONT_FILES = 24;
 /** The sign-in video's limit (brand/media.py in the CLI): 4 MiB. */
 export const MAX_VIDEO_BYTES = 4 * MAX_FILE_BYTES;
 
@@ -304,13 +307,16 @@ function settingsOf(
   const fontFiles: unknown = root.font_files;
   if (
     !Array.isArray(fontFiles) ||
-    fontFiles.length > 16 ||
+    fontFiles.length > MAX_FONT_FILES ||
     !fontFiles.every(
       (name): name is string =>
         typeof name === "string" && FONT_NAME.test(name),
     )
   )
-    return fail("font_files", "must name at most 16 checked font files");
+    return fail(
+      "font_files",
+      `must name at most ${String(MAX_FONT_FILES)} checked font files`,
+    );
   const support = text_("support");
   if (support !== "" && !isSupportLink(support))
     fail("support", "is not a plain https: or mailto: link");

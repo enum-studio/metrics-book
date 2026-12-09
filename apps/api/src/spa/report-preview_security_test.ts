@@ -31,6 +31,9 @@ import { isPublic } from "../http/public-paths.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { ensureSigningKey } from "../http/signing-key.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { addRecordWriter } from "../../test/records.js";
+import { createPageExportRender } from "../auth/page-export-render.js";
+import { z } from "zod";
 
 let fixture: Awaited<ReturnType<typeof warmAnfraFixture>>;
 beforeAll(async () => {
@@ -42,6 +45,7 @@ afterAll(() => {
 
 const paths = [
   "/page-preview?path=overview&theme=light",
+  "/kit-preview?theme=light",
   "/page-preview/assets/page-12345678.js",
   "/report-preview",
   "/report-preview-frame",
@@ -196,7 +200,9 @@ it.each(paths)(
       );
       expect(response.headers.get("x-frame-options")).toBe("DENY");
       expect(await response.text()).toBe(
-        path.startsWith("/page-preview?") || path === "/report-preview"
+        path.startsWith("/page-preview?") ||
+          path.startsWith("/kit-preview?") ||
+          path === "/report-preview"
           ? entry
           : "export {};",
       );
@@ -255,6 +261,58 @@ it.each(paths)(
     }
   },
 );
+
+it("refuses a live page export token on /kit-preview", async () => {
+  // The kit sheet is the preview account's alone: an export's bearer reaches
+  // only its page preview and the report frame (threat model, design kit).
+  const writer = await addRecordWriter(migrator);
+  const id = (
+    await migrator.query<{ id: string }>(
+      `insert into page_export(page,format,filters,theme,requested_by,connection,datasets,required_filters)
+       values ('overview','pdf','{}'::jsonb,'light',$1,$2::jsonb,array[]::text[],$3::jsonb) returning id`,
+      [
+        writer.id,
+        JSON.stringify({ kind: "session", id: writer.session }),
+        JSON.stringify([
+          {
+            catalog_datasets: [],
+            query_datasets: [],
+            alert_sources: {},
+            record_sources: {},
+            reference_date: "2026-12-01",
+          },
+        ]),
+      ],
+    )
+  ).rows[0]?.id;
+  try {
+    const grant = z
+      .object({ grant: z.string() })
+      .parse(
+        (
+          await migrator.query<{ grant: unknown }>(
+            "select public.page_export_claim($1) as grant",
+            [id],
+          )
+        ).rows[0]?.grant,
+      ).grant;
+    const { access_token } = await createPageExportRender(
+      world.built.auth,
+    ).exchange(grant);
+    expect(access_token).toMatch(/^mb_pr_[a-f0-9]{64}$/u);
+    for (const target of [app, openApp]) {
+      const response = await from(target, "/kit-preview?theme=light", {
+        headers: { authorization: `Bearer ${access_token}` },
+      });
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("location")).toBeNull();
+      expect(await response.text()).not.toContain("<!doctype");
+    }
+  } finally {
+    await migrator.query("delete from page_export where id=$1", [id]);
+  }
+});
 
 it("queries as the preview account and one role in audit_event and refuses the same dataset as a person", async () => {
   const directory = join(

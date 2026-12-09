@@ -674,7 +674,7 @@ it("names a sync the project does not have in a visible heading", async () => {
   });
   expect(document.querySelector("h1")?.textContent).toBe("Sync not found");
   expect(
-    document.querySelector('a.button[href="/catalog/reverse-etl"]')
+    document.querySelector('a.mb-button[href="/catalog/reverse-etl"]')
       ?.textContent,
   ).toBe("Open reverse ETL");
 });

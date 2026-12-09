@@ -30,7 +30,10 @@
   margin-block-start: var(--space-1);
 }
 
-[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters {
+[data-dashboard-heading]
+  ~ .page-controls
+  > [data-filter-sentinel]
+  + .page-filters {
   border-block-end: 0;
   margin-block-end: var(--density-gap);
   padding-block: 0 var(--space-2);
@@ -72,7 +75,7 @@
 }
 
 /* On touch the section's name is a 44px target to fold it. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .report-section-toggle {
     min-block-size: var(--tap);
   }
@@ -210,6 +213,16 @@
   color: var(--mb-ink-secondary);
 }
 
+/* A list item that is only a link is a 44 px row to tap on a phone, on a
+   dashboard and in a guide alike. */
+@media (pointer: coarse), (width < 640px) {
+  [data-block="prose"] li[data-link-only] a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--tap);
+  }
+}
+
 @media (min-width: 1024px) {
   .dashboard-section [data-block="table"] thead th,
   .dashboard-section [data-block="table"] thead th button {
@@ -223,8 +236,8 @@
    and names the page, so a long dashboard keeps its context. */
 .page-filters {
   transition:
-    box-shadow 200ms,
-    border-color 200ms;
+    box-shadow var(--mb-duration-short),
+    border-color var(--mb-duration-short);
 }
 
 .page-filters[data-stuck] {
@@ -232,8 +245,35 @@
   box-shadow: var(--shadow);
 }
 
-[data-dashboard-heading] ~ [data-filter-sentinel] + .page-filters[data-stuck] {
+[data-dashboard-heading]
+  ~ .page-controls
+  > [data-filter-sentinel]
+  + .page-filters[data-stuck] {
   border-block-end: 1px solid var(--mb-border);
+}
+
+/* The saved views and the filter bar sit in one sideways strip on a
+   phone (.edge-strip); wider, the wrapper steps aside so the bar sticks to
+   the page, not to it. */
+@media (min-width: 640px) {
+  .page-controls {
+    display: contents;
+  }
+}
+
+@media (max-width: 639px) {
+  .page-controls {
+    margin-block-end: calc(var(--density-gap) - var(--space-1));
+  }
+
+  .page-controls > .page-filters,
+  [data-dashboard-heading]
+    ~ .page-controls
+    > [data-filter-sentinel]
+    + .page-filters {
+    margin-block: 0;
+    padding-block: 0;
+  }
 }
 
 /* One pixel the bar's observer watches; once it scrolls under the bar, the bar is stuck. */
@@ -285,17 +325,20 @@
   border-radius: var(--radius-card);
 }
 
-/* A dashboard table keeps its tinted header in view: from where the table has
-   room for columns, its frame scrolls inside one screen and the header sticks. */
+/* A dashboard table keeps its tinted header in view: where the table shows
+   columns, not cards (styles.css), its frame scrolls inside one screen and
+   the header sticks. */
 @container data-table (width >= 56rem) {
-  .dashboard-section [data-block="table"] .table-frame {
-    max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
-    overflow: auto;
-  }
+  @media (min-width: 1024px) {
+    .dashboard-section [data-block="table"] .table-frame {
+      max-block-size: calc(100dvh - var(--viewing-bar) - 8rem);
+      overflow: auto;
+    }
 
-  .dashboard-section [data-block="table"] .table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
+    .dashboard-section [data-block="table"] .table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
   }
 }

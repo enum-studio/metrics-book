@@ -79,7 +79,7 @@ function DemoAppearance({ brand }: { brand: Brand }) {
       ) : (
         <fieldset disabled>
           <legend className="sr-only">Color mode</legend>
-          <div className="segmented max-w-full flex-wrap">
+          <div className="mb-segmented max-w-full flex-wrap">
             {choices.map((choice) => {
               const Icon = MODE_ICONS[choice];
               return (

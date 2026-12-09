@@ -49,7 +49,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
 | `brand.font_block_faces` | current |
-| `brand.font_report_fallback` | current |
+| `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
@@ -99,6 +99,13 @@ and add a line under Changes. Do not delete the row.
 | `quality.tests_missing` | current |
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
+| `pipelines.settings_invalid` | current |
+| `pipelines.resource_unknown` | current |
+| `pipelines.column_conflict` | current |
+| `pipelines.pseudonymize_key` | current |
+| `pipelines.pseudonymize_value` | current |
+| `load.scratch_ceiling` | current |
+| `load.disk_floor` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
 | `records.field_too_long` | current |
@@ -275,6 +282,17 @@ and add a line under Changes. Do not delete the row.
 | `check.node_modules_missing` | current |
 | `check.release_only` | current |
 | `check.run` | current |
+| `check.cache_hit` | current |
+| `check.cache_miss` | current |
+| `check.cache_bypass` | current |
+| `check.cache_unavailable` | current |
+| `check.cache_mode` | current |
+| `check.cache_release` | current |
+| `check.cache_off` | current |
+| `check.cache_stage` | current |
+| `check.cache_scanner` | current |
+| `check.cache_evidence` | current |
+| `check.cache_requested` | current |
 | `check.eval_token_cap` | current |
 | `check_required` | current |
 | `codeowners.coverage` | current |
@@ -300,6 +318,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
 | `currency_unknown` | current |
+| `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
 | `dev.pipeline_unknown` | current |
 | `dev.refused` | current |
@@ -895,6 +914,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
+  custom block's frame now load a project's own font files from the api's
+  `/brand/fonts/`, so no role falls back to the `font` pin.
+- 2026-12-08: `pipelines.settings_invalid`, `pipelines.resource_unknown`,
+  `pipelines.column_conflict`, `pipelines.pseudonymize_key`,
+  `pipelines.pseudonymize_value`, `load.scratch_ceiling` and `load.disk_floor`
+  added for a pipeline package's `pipeline.yml` and the load job's disk limits.
 - 2026-11-30: `saved.*`, `pins.*`, `question_not_found` and `questions.*` added for
   `mb saved` and `mb questions`; they are the api's own codes.
 - 2026-11-29: `domains.invalid`, `domains.undeclared`, `domains.dataset_missing`,
@@ -923,6 +949,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-11-24: `alerts.no_expected_range` renamed to
   `alerts.expected_range_undeclared`. An outside alert needs a valid
   `metrics.<dataset.metric>.expected` entry in `semantic/metric_values.yml`.
+
+- 2026-12-08: `check.cache_hit`, `check.cache_miss`, `check.cache_bypass`,
+  `check.cache_unavailable`, `check.cache_mode`, `check.cache_release`,
+  `check.cache_off`, `check.cache_stage`, `check.cache_scanner`,
+  `check.cache_evidence` and `check.cache_requested` added. `mb check --all`
+  in the core replays a check whose inputs are byte-identical to a green run
+  and reports each check's `cache` with one of them; they are notes, not
+  refusals, and the exit code ignores them. `--no-cache` runs every check.
 
 - 2026-11-23: `check.unknown_name` added. `mb check --only` refuses unknown check names and suggests registered names.
 

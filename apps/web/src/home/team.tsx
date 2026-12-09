@@ -183,7 +183,7 @@ export function TeamSection() {
         <EmptyState
           title="No pages yet"
           action={
-            <Link to="/catalog" className="button max-lg:min-h-(--tap)">
+            <Link to="/catalog" className="mb-button max-lg:min-h-(--tap)">
               Browse the catalog
             </Link>
           }

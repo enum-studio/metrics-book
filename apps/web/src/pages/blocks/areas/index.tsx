@@ -101,7 +101,8 @@ export default function Areas(props: BlockProps) {
                     )}
                     <a
                       href={`/catalog?${new URLSearchParams({ area: area.name })}`}
-                      className="link"
+                      // A phone's 44 px target, a row as tall as the tap.
+                      className="link max-sm:inline-flex max-sm:min-h-(--tap) max-sm:items-center pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
                     >
                       {counted(own.length, "metric")} in {area.label}
                     </a>

@@ -890,9 +890,17 @@ export const catalogDbtTest = pgTable(
     // a literal, a source or another package's model.
     targetModel: text("target_model"),
     targetColumn: text("target_column"),
+    // What the test checks, in its author's words: the test's yml
+    // description, or a singular test's leading Jinja comment (dbt.py
+    // _test_description), redacted. Documentation, shown with the test.
+    description: text("description"),
   },
   (table) => [
     index("catalog_dbt_test_model_id_idx").on(table.modelId),
+    check(
+      "catalog_dbt_test_description_check",
+      sql`${table.description} is null or (char_length(${table.description})>=1 and char_length(${table.description})<=2000)`,
+    ),
     check(
       "catalog_dbt_test_target_check",
       sql`(${table.targetModel} is null) = (${table.targetColumn} is null) and (${table.targetModel} is null or ${table.testName} = 'relationships')`,
@@ -912,6 +920,44 @@ export const catalogDbtTest = pgTable(
     check(
       "catalog_dbt_test_severity_check",
       sql`${table.severity} in ('error', 'warn')`,
+    ),
+  ],
+);
+
+/*
+ * A test's SQL, published with the catalog under the model SQL settings
+ * (model_sql.py test_sql_publication). A table of its own, as
+ * catalog_model_sql is, so backups leave SQL text out. Replaced with the
+ * tests: deleting a test row deletes its SQL.
+ */
+export const catalogDbtTestSql = pgTable(
+  "catalog_dbt_test_sql",
+  {
+    testId: text("test_id")
+      .primaryKey()
+      .references(() => catalogDbtTest.id, { onDelete: "cascade" }),
+    gitSha: text("git_sha").notNull(),
+    // Every dataset behind the tested model and each node the test reads, as
+    // the SQL publication proved them. The api shows the SQL only to a reader
+    // who may describe all of them, with no row rules.
+    requiredDatasets: text("required_datasets").array().notNull(),
+    publicDemo: boolean("public_demo").notNull(),
+    compiledReviewed: boolean("compiled_reviewed").notNull(),
+    rawCode: text("raw_code"),
+    compiledCode: text("compiled_code"),
+  },
+  (table) => [
+    check(
+      "catalog_dbt_test_sql_sha_check",
+      sql`${table.gitSha} ~ '^([a-f0-9]{40}|[a-f0-9]{64})$'`,
+    ),
+    check(
+      "catalog_dbt_test_sql_scope_check",
+      sql`cardinality(${table.requiredDatasets}) > 0 and array_position(${table.requiredDatasets}, null) is null`,
+    ),
+    check(
+      "catalog_dbt_test_sql_content_check",
+      sql`(${table.rawCode} is not null or ${table.compiledCode} is not null) and (${table.rawCode} is null or (octet_length(${table.rawCode})>=1 and octet_length(${table.rawCode})<=65536)) and (${table.compiledCode} is null or ((${table.publicDemo} or ${table.compiledReviewed}) and (octet_length(${table.compiledCode})>=1 and octet_length(${table.compiledCode})<=65536)))`,
     ),
   ],
 );

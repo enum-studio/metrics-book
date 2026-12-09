@@ -185,7 +185,7 @@ export function AskForm({
         </span>
         <button
           type="submit"
-          className="button"
+          className="mb-button primary"
           disabled={ask.isPending || chosen === undefined}
         >
           Ask
@@ -213,7 +213,7 @@ export function AskButton({
       <button
         ref={trigger}
         type="button"
-        className={primary ? "button button-primary" : "button"}
+        className={primary ? "mb-button primary" : "mb-button"}
         aria-haspopup="dialog"
         aria-expanded={open}
         data-ask-button

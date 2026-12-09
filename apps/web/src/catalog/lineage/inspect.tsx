@@ -173,7 +173,7 @@ export function FullPageLink({
   return (
     <Link
       {...options}
-      className={`button lineage-full-page${primary ? " button-primary" : ""}`}
+      className={`mb-button lineage-full-page${primary ? " primary" : ""}`}
     >
       {label}
       <ArrowRight aria-hidden="true" size={14} strokeWidth={2} />

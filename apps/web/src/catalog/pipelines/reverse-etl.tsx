@@ -116,7 +116,7 @@ function SyncGroups({
           </span>
           {failed > 0 && <FailedPill>{`${String(failed)} failed`}</FailedPill>}
         </p>
-        <nav aria-label="Group syncs by" className="segmented">
+        <nav aria-label="Group syncs by" className="mb-segmented">
           <Link
             to="/catalog/reverse-etl"
             search={{}}

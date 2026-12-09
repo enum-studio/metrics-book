@@ -112,7 +112,7 @@ function Result({
   return (
     <Link
       {...destination(hit, term)}
-      className="block rounded px-3 py-2.5 hover:bg-sunken"
+      className="block rounded px-3 py-2.5 hover:bg-state-hover"
     >
       <span
         title={hit.name}
@@ -173,7 +173,7 @@ function Group({
       {!all && hits.length > 5 && (
         <button
           type="button"
-          className="button mt-2"
+          className="mb-button mt-2"
           onClick={() => {
             setAll(true);
           }}

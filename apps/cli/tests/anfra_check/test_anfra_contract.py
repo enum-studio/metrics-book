@@ -8,7 +8,12 @@ import pytest
 import yaml
 from anfra_check_support import CORE_COMPOSE, DATASET, MODEL, write_root
 
-from metrics_book.anfra_check.check import Finding, anfra_image, stage
+from metrics_book.anfra_check.check import (
+    CORE_ANFRA_SETTINGS,
+    Finding,
+    anfra_image,
+    stage,
+)
 from metrics_book.anfra_check.container import run_anfra, serving
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.rules import check_aml
@@ -50,7 +55,7 @@ def test_relationship_cycle_validates_and_answers(
             "--dataset",
             "cycle",
             "explore { dimensions { a_id: a.order_id, b_id: b.order_id, "
-            "c_id: c.order_id } measures { 1 } }",
+            "c_id: c.order_id } measures { one: 1 } }",
         )
     assert answer.returncode == 0, answer.stdout + answer.stderr
     assert yaml.safe_load(answer.stdout)["result"]["records"] == [["a", "a", "a", "1"]]
@@ -79,7 +84,7 @@ def test_modules_are_staged_by_check_and_dev_like_production(
     stage(root, repo)
     assert (repo / "modules/shared/metric.aml").is_file()
     assert not (repo / ".claude").exists()
-    assert (repo / ".anfra/config.yml").read_text() == "{}\n"
+    assert (repo / ".anfra/config.yml").read_text() == CORE_ANFRA_SETTINGS
     with serving(anfra_image(root), repo) as container:
         validated = run_anfra(container, "validate")
     assert validated.returncode == 0, validated.stdout + validated.stderr

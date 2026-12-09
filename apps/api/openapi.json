@@ -5507,7 +5507,7 @@
   "info": {
     "description": "Read and query governed metrics.",
     "title": "Metrics Book API",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -14538,7 +14538,30 @@
                               }
                             ]
                           },
+                          "code": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "compiled_code": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "raw_code": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["raw_code", "compiled_code"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "column": {
+                            "type": ["string", "null"]
+                          },
+                          "description": {
                             "type": ["string", "null"]
                           },
                           "history": {
@@ -14740,6 +14763,8 @@
                           "severity",
                           "target",
                           "arguments",
+                          "description",
+                          "code",
                           "latest",
                           "served",
                           "history"

@@ -118,7 +118,9 @@ def test_chain_continues_after_orphan_failure_even_if_step_recording_fails(
     monkeypatch.setattr(chain, "JOBS", ("load", "publish", "catalog"))
     monkeypatch.setattr(chain, "find_job", job)
     chain.run(
-        SimpleNamespace(project=SimpleNamespace(root=tmp_path), record_step=record_step)
+        SimpleNamespace(
+            project=SimpleNamespace(root=tmp_path), args={}, record_step=record_step
+        )
     )
     assert called == [
         "load",

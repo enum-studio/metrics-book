@@ -47,6 +47,7 @@ images (about 150 s of the controller's time at 7 December, cache warm).
 | 3 | `jobs_packages_security_test::test_documented_lock_installs_on_both_jobs_architectures` holds `stack_tests: other` at its 1,800 s deadline on the VM: it builds the whole runner image for both architectures, the foreign one emulated. It waits on that emulated core: its critical path is `deps` (`uv sync` with bytecode compilation), then the chromium stage. `--memory=512m` is a no-op for BuildKit and the two legs already ran side by side. The host's architecture now uses the shared `testkit.core_image`; the emulated core leaves out the report browser and the venv's bytecode | 59 to 56 min | PR 186; not yet run on the VM, the next release run confirms it |
 | 4 | Make the heaviest security proofs cheaper without loosening them: share setup through `stack/testkit`, smaller data where the property does not depend on size, fewer per-worker containers | each 1,000 CPU-seconds saved is about 1.4 min at 12 CPUs | PRs 185, 187, 188 and 192 take out about 3,000 to 3,300 CPU-seconds, about 4 to 4.5 min, nothing measured less but the sample chain's pages; the other 6,000 are real work the proofs check (see the table). Not yet run on the VM, the next release run records it |
 | 5 | Prune the release-only tests by reading them (the `lean-tests` method: past, nothing, implementation, copy) | release time, not the full run's | open |
+| 6 | Replay a green result whose inputs are byte-identical (D14, `checks/result_cache.py`) | none across two different trees (0 of the last 40 merges); on the same tree 61 to 13 min by the simulator, the scanners and the image stage remaining | this PR |
 
 Step 4's candidates, CPU-seconds in the full run (host plus containers, recorded):
 
@@ -80,6 +81,49 @@ reads recorded wall time, so it shows the gain only after a VM run records it.
 The levers left in the table are small (`mb` start-up, a leaner fake
 Infisical); the rest of the 9,000 is the scale 1 chains and container work the
 proofs check, so 30 minutes now needs a decision on what the full run keeps.
+
+## Step 6: why the result cache's key covers the whole checkout
+
+The plan was to replay a check when its shard's folders, the lockfiles and the
+shared test setup were unchanged: across the last 40 merges to `main`
+(7 and 8 December 2026), `stack/runner` changed in 11, `apps/api` in 8
+and `apps/web` in 14, so a runner shard would have been replayed in 29 of 40.
+That key is not sound. A scan of every file that can run in a suite (every
+file that is not Markdown), for a path that names another area, finds these
+references, in files:
+
+| Area | Names |
+|---|---|
+| `stack/runner` | `apps/api` 23, `docs` 47, `templates` 18, `examples` 14, `apps/cli` 8, `stack/project` 8 |
+| `apps/api` | `docs` 106, `examples` 58, `templates` 15, `stack/runner` 13, `apps/web` 13, `apps/cli` 10 |
+| `apps/web` | `docs` 11, `apps/api` 9, `stack/runner` 9, `templates` 9, `examples` 6 |
+| `apps/cli` | every other area; `release.py` and `sync_assets.py` list them |
+| `stack/testkit` | `docs` 11, `apps/api` 5, `templates` 6, and a bare `"apps"` or `"stack"` segment that reaches the rest |
+
+Following those references from any suite reaches every folder of the
+repository, so the closure is the checkout. They are real reads:
+`restore_test_security_test` in `stack/runner` compares its predicate with
+`apps/api`'s migration 0115, and on 8 December main was red because a change in
+`apps/api` was not followed there. A key over `stack/runner` would have
+replayed that test green. The same holds for the `*_security_test` shards, which
+is what rule 13 protects.
+
+So a key covers every file of the checkout (tracked, or untracked and not
+ignored) by content, with the command, the environment, the tools, the images,
+the commit, the date and the checkout's path. What it saves is a rerun on the
+same tree. Predicted with `simulate_full_run.py` on the current ledger, 8 slots:
+
+| Run | Replayed | Predicted |
+|---|---|---|
+| Any change to any file since the last green run (0 of the last 40 merges leave a tree unchanged) | none | 61 min, as without the cache; +1.6 s to hash the checkout and read the tools, twice |
+| Same tree, same day: a rerun after a stopped or failed run, or a second gate | every check that passed but the scanners and the image stage (91 of 99) | 13 min; `test_images`, `gitleaks`, `osv`, `semgrep`, `trivy` and `zizmor` run |
+
+A narrower key needs, for each shard, a read set that is proven and not
+scanned: run the shard in a checkout that holds only that set, as a hermetic
+build does, and record the set in `checks/result_cache.py` for that shard
+alone. That is its own piece of work; until a shard has it, its key is the
+checkout. The result's confirmation is the next release run, which records
+the cache's hits.
 
 ## How to check a step
 

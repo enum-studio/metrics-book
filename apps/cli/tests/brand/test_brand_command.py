@@ -7,10 +7,9 @@ from brand_support import HARBOR, STACK, make_project, png, run, svg
 
 from metrics_book.brand import PREVIEW
 from metrics_book.brand.assets import effective
-from metrics_book.brand.edit import load
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.png import read
-from metrics_book.brand.preview import HEIGHT, WIDTH, scene
+from metrics_book.brand.preview import SOCIAL_SHOWN, WIDTH, scene
 from metrics_book.brand.svg import clean_svg
 from metrics_book.commands import brand as brand_command
 from metrics_book.project import ProjectError, load_project, parse_stack
@@ -352,30 +351,14 @@ def test_preview_png_writes_light_and_dark_screenshots_and_opens_nothing(
     assert (shots / "preview-light.png").read_bytes()[:4] == b"\x89PNG"
     assert (shots / "preview-dark.png").is_file()
     assert len(result["changed"]) == 3
-
-
-@pytest.mark.parametrize(
-    "locale,currency,number,money",
-    [
-        ("da-DK", "DKK", "12.345,67", "12.345,67\u00a0kr."),
-        ("en-GB", "EUR", "12,345.67", "€12,345.67"),
-    ],
-)
-def test_preview_shows_localised_numbers(
-    project: Path, locale: str, currency: str, number: str, money: str
-) -> None:
-    if locale != "en-GB":
-        run("brand", "locale", locale, "--currency", currency)
-    brand = load(project)
-    files = effective(brand.files, brand.colours)
-    svg = scene(
-        brand.settings,
-        files,
-        render_icons(files, brand.colours),
-        brand.colours,
-        "light",
+    # The swatch sheet's numbers: every role in each mode, as drawn.
+    swatches = result["swatches"]
+    ink = next(
+        each for each in swatches if each["mode"] == "dark" and each["role"] == "ink"
     )
-    assert number in svg and money in svg
+    assert ink["group"] == "Ink"
+    assert all(pair["passed"] and pair["minimum"] == 4.5 for pair in ink["contrast"])
+    assert {each["mode"] for each in swatches} == {"light", "dark"}
 
 
 def test_apply_sets_a_key_to_null_to_return_it_to_its_default(project: Path) -> None:
@@ -403,27 +386,10 @@ def test_the_screenshots_cover_every_icon_and_the_social_image(
 
     for mode in ("light", "dark"):
         image = read((shots / f"preview-{mode}.png").read_bytes())
-        # The 512 px icons and the 1200 x 630 social image sit below the cards.
-        assert (image.width, image.height) == (WIDTH, HEIGHT)
-        assert HEIGHT > 2000
-
-
-def test_the_sign_in_card_shows_a_line_only_when_the_project_sets_one() -> None:
-    brand = {"name": "Acme"}
-    files = effective({})
-    icons = render_icons(files, HARBOR)
-
-    plain = scene(brand, files, icons, HARBOR, "light")
-    lined = scene(
-        {**brand, "sign_in_line": "Use your Acme login."},
-        files,
-        icons,
-        HARBOR,
-        "light",
-    )
-
-    assert plain.count("Sign in to Acme") == 1
-    assert "Use your Acme login." not in plain and "Use your Acme login." in lined
+        # The scene is as tall as it draws: the swatches, the icons and the social
+        # image at its shown size end it, with no empty band after.
+        assert image.width == WIDTH
+        assert 1500 + SOCIAL_SHOWN[1] < image.height < 2600
 
 
 def test_the_dark_scene_draws_the_dark_mark_in_the_favicon_sizes() -> None:

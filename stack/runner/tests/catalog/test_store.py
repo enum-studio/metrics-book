@@ -20,7 +20,7 @@ from metrics_book.project.labels import Label
 from metrics_book.project.model_folders import FolderReadme
 from metrics_book.secrets import redact
 from metrics_book_runner import records
-from metrics_book_runner.catalog import store
+from metrics_book_runner.catalog import model_sql, store
 from metrics_book_runner.catalog.dbt import DbtTest
 from metrics_book_runner.catalog.graph import (
     Edge,
@@ -46,7 +46,8 @@ def connection(database: Database) -> Iterator[psycopg.Connection[Any]]:
     with psycopg.connect(database.url("migrator")) as owner:
         owner.execute(
             "truncate catalog_demo_profile_binding,catalog_model_preview,"
-            "catalog_model_sql,catalog_node,catalog_edge,catalog_dbt_test,"
+            "catalog_model_sql,catalog_dbt_test_sql,catalog_node,catalog_edge,"
+            "catalog_dbt_test,"
             "catalog_model_test_scope,catalog_label,catalog_model_folder"
         )
     with psycopg.connect(database.url("jobs_rw"), autocommit=True) as writer:
@@ -704,6 +705,66 @@ def test_a_relationships_target_is_stored_as_the_manifest_resolved_it(
                 "'error', %s, %s)",
                 (test_name, model, column),
             )
+
+
+def test_a_tests_description_and_sql_are_stored_with_it(
+    connection: psycopg.Connection[Any],
+    reader: psycopg.Connection[Any],
+    run_id: str,
+) -> None:
+    """A description is redacted, then cut to the column's 2000 characters,
+    so no start of a secret is left at the cut. A test's SQL is stored only
+    for a test the sync writes, and leaves with it."""
+    secret = "s3cr3t-value"
+    tests = [
+        replace(dbt_test("a"), description=f"Checks {secret} rows."),
+        replace(dbt_test("b"), description="x" * 1995 + secret + " tail"),
+        dbt_test("c"),
+    ]
+    sql = model_sql.TestSql("select 1", None, ("sales",), False, False)
+
+    def sync_tests(
+        hash: str, found: list[DbtTest], published: dict[str, model_sql.TestSql]
+    ) -> store.SyncResult:
+        return replace_graph(
+            connection,
+            graph_of("net"),
+            run_id=run_id,
+            git_sha=GIT_SHA,
+            input_hash=hash,
+            embeddings={},
+            unresolved_columns={},
+            warnings={},
+            redact=lambda text: redact(text, [secret]),
+            dbt_tests=found,
+            test_sql=published,
+        )
+
+    def stored_sql() -> list[tuple[object, ...]]:
+        return reader.execute(
+            "select test_id, git_sha, required_datasets, public_demo, "
+            "compiled_reviewed, raw_code, compiled_code "
+            "from catalog_dbt_test_sql order by test_id"
+        ).fetchall()
+
+    sync_tests("a" * 64, tests, {"test.proj.a": sql, "test.proj.gone": sql})
+    assert reader.execute(
+        "select id, description from catalog_dbt_test order by id"
+    ).fetchall() == [
+        ("test.proj.a", "Checks [redacted] rows."),
+        ("test.proj.b", "x" * 1995 + "[reda"),
+        ("test.proj.c", None),
+    ]
+    assert stored_sql() == [
+        ("test.proj.a", GIT_SHA, ["sales"], False, False, "select 1", None)
+    ]
+    # Compiled SQL nobody reviewed is refused, and the graph rolls back.
+    unreviewed = model_sql.TestSql("select 1", "select 1", ("sales",), False, False)
+    with pytest.raises(StoreError, match="test source publication"):
+        sync_tests("b" * 64, tests, {"test.proj.a": unreviewed})
+    assert len(stored_sql()) == 1
+    sync_tests("c" * 64, tests[1:], {})
+    assert stored_sql() == []
 
 
 def test_a_failed_sync_does_not_stop_the_next_one_from_running(

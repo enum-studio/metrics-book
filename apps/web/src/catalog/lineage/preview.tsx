@@ -241,7 +241,7 @@ export const DockedPreview = forwardRef<
           {readable && (
             <button
               type="button"
-              className="button"
+              className="mb-button"
               onClick={() => {
                 onRows(target, node);
               }}

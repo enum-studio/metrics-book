@@ -407,7 +407,7 @@ export function WarehouseResourceForm({
             <div className="resource-actions">
               <button
                 type="submit"
-                className="button"
+                className="mb-button primary"
                 disabled={saving || !changed}
               >
                 {saving

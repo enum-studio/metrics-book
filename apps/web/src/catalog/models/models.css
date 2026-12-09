@@ -162,3 +162,82 @@ a.md-pill:hover {
 .md-group-link:hover code {
   text-decoration: underline;
 }
+
+/* A dbt test's row folds out to what it checks, its latest result and its SQL. */
+.test-toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.test-chevron {
+  flex: none;
+  align-self: center;
+  color: var(--mb-ink-muted);
+  transition: transform 120ms ease;
+}
+
+.test-toggle[aria-expanded="true"] .test-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .test-chevron {
+    transition: none;
+  }
+}
+
+.test-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: var(--space-3);
+  font-size: var(--type-ui);
+  color: var(--mb-ink);
+  cursor: auto;
+}
+
+.test-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.test-facts dt {
+  color: var(--mb-ink-secondary);
+}
+
+.test-facts dd {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .test-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .test-facts dd + dt {
+    margin-block-start: var(--space-2);
+  }
+}
+
+.test-sql pre {
+  max-inline-size: 100%;
+  overflow: auto;
+  margin-block-end: 0;
+  background: var(--mb-surface);
+}

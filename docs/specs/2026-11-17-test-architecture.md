@@ -349,6 +349,33 @@ With the per-worker containers counted it puts the run at 9,616 seconds on 8 slo
 With the four suites as area shards (D8 D) it puts the run at 14,811 seconds on 12 slots and 24 CPUs, against 9,798 before: the shards carry the time the suites need, measured or estimated, where the ledger held kills at 1,800 seconds, and each shard borrowing the API test stack counts all of it. Split into shards with the same seconds as before, the run is 9,243 seconds.
 It stops being right when a VM run shows the queued suites leave the engine idle; then count the shared stack once across its borrowers instead.
 
+### D14. A full run replays a green result whose inputs are byte-identical (8 December 2026)
+
+`mb check --all` in the core keeps each passed result under a key over everything that can change it (`checks/result_cache.py`), in the user's cache folder (`MB_CHECK_CACHE_DIR` moves it).
+A later full run replays a check whose key matches: it is not started, `--json` shows `cache.status: hit` with the key and the run it came from, and the summary table says `cached`.
+The key holds the check's name, argv, deadline and run environment, every file of the checkout (tracked, or untracked and not ignored) by content and executable bit, which files Git tracks, the commit and change base, the process environment (`PATH` included, since a test runs the binary it finds) but for session noise, the maintainer's private-terms list, which a guard reads from outside the checkout, the UTC date, the tool versions and installed packages, the test images' ids and the checkout's path.
+It is an HMAC under a random salt kept in the store, so the store holds no environment value and no hash of one.
+Only a clean pass is kept: exit 0, no deadline or cleanup finding and, for a test suite, counts with nothing failed, errored or skipped.
+A result is stored only if no input changed while the run went on, counting a file written and put back (the key holds contents, and a stat signature of every file is compared before and after).
+A stopped run (Ctrl-C, SIGTERM, SIGHUP) stores what had already passed.
+A check that a waiting check reads the output of, such as `astro sync` for `tsc`, runs whenever the waiting check runs, because the output is an ignored file the key does not cover.
+Never replayed: the image stage, scanners (they read advisory data, rules or history that change without a file changing), checks that feed the conventions review, and a check named with `--only`, which runs and refreshes its entry.
+A release (`MB_TEST_ROTATION=all`), `--no-cache`, the light set, `--area` and projects neither read nor write the store.
+A store that cannot be opened turns the cache off; every check runs and `result_cache.code` says why.
+So does a checkout the key cannot cover: a repository inside it, or an ignored path hidden by a `.gitignore` that Git does not track.
+The store is trusted the way the checkout is: by the user who owns it. The salt sits beside the entries, so the HMAC keeps values out of the store and does not prove who wrote an entry; a process running as the same user can forge one, as it could edit the checkout or the tests. A store folder that is a link, belongs to another user or can be written by another user is refused, a stored entry whose counts do not show a clean pass is a miss, and a release (`MB_TEST_ROTATION=all`) never reads the store, so what ships is always run fresh.
+A link to a folder turns the cache off, since the files behind it are not in the listing.
+Not covered, and the reason a replay is never older than a day: a tracked `.gitignore` edited in the working tree to hide a file (the edit itself is in the key and shows in the diff, but a rerun with a further change to the hidden file would replay), and the content of tools found on `PATH` beyond the versions of node, uv, pnpm, git, docker and its compose plugin.
+
+The key covers the whole checkout, not the folders a suite names, because the references between areas run both ways.
+A scan of the files that can run in each suite (every file that is not Markdown) finds that every suite reaches every other area: the runner's tests read the API's migrations, the API's tests run `mb`, which ships every template and example, `stack/testkit` names every folder, and the CLI's release and asset scripts list the rest.
+The case that decides it happened on 8 December 2026: migration 0115 in `apps/api` made `restore_test_security_test` in `stack/runner` fail on main, and a key over `stack/runner` alone would have replayed its green result.
+A narrower key needs a declared read set for each shard, proven by running the shard in a checkout that holds only that set, as a hermetic build does.
+That proof is a separate piece of work, and soundness beats hit rate (rule 13), so no check narrows its key here.
+
+What a whole-checkout key saves is a run on the same tree: after a stopped or failed run, a rerun of what already passed, and a second run of a gate.
+It saves nothing across two different trees; the predicted figures are in `docs/build/full-run-plan.md`.
+
 ## Recorded durations and targets
 
 [The build guide's duration ledger](../build/README.md#check-duration-ledger) owns the recorded durations, counts and their sources.

@@ -202,6 +202,7 @@ const tags = [
   "0113_password_sign_in",
   "0114_catalog_model_folders",
   "0115_kit_preview_args",
+  "0116_dbt_test_details",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);
