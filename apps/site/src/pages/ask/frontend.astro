@@ -13,7 +13,10 @@
 //   web app names them; `mb shell sections off catalog` is commands/shell.py;
 // - links resolve to our screen, the project's template or none (D5);
 // - the row caps are ROW_CAP in apps/api/src/semantic/engine.ts;
-// - Apache 2.0 with no paid tier: LICENSE and the website spec's facts table.
+// - Apache 2.0 with no paid tier: LICENSE and the website spec's facts table;
+// - an app's own tables load like any other source, through dlt's
+//   sql_database source (src/data/integrations.json); the app keeps what it
+//   writes, since the stack only reads it.
 // Not shipped, so the page says it is coming and claims nothing more:
 // per-person sign-in for apps you build, with browser calls from declared
 // origins (D9). npm packages (D10) are left out. Until D9 an app calls as a
@@ -63,6 +66,17 @@ const ways = [
     rows: ["Any design you want", "The definitions your team agreed", "The access rules you already have"],
   },
 ] as const;
+
+const keeps = [
+  "Its pages, and the way they look",
+  "Everything it writes: forms, records, workflows",
+  "Its own users and its own assistant",
+];
+const adds = [
+  "Loads your sources, your app's own tables included",
+  "Defines each metric once, and tests it",
+  "Answers your pages and your assistant through one API",
+];
 
 const request = `<b>POST</b> /api/v1/query
 <span class="p">Authorization: Bearer …</span>
@@ -132,6 +146,10 @@ const faq = [
     a: "Any that can send an HTTP request. The API describes itself in an OpenAPI document, so you can generate a typed client for TypeScript, Python and most other languages.",
   },
   {
+    q: "Do I have to rebuild the app we already have?",
+    a: "No. Keep its pages, their look and everything it writes. Point the parts that show numbers at the API, one page at a time, and leave the rest as it is.",
+  },
+  {
     q: "Do I have to stop using your web app?",
     a: "No. Keep all of it, switch off the parts your interface replaces, or switch it off and use only yours. A project that changes nothing keeps the whole web app.",
   },
@@ -198,6 +216,20 @@ const faq = [
           </div>
         ))
       }
+    </div>
+  </Lead>
+
+  <Lead id="fit" title="Add only the parts you need to the app you already have">
+    If your team already works in an app of its own, keep it. Metrics Book becomes the part that computes the numbers, and your app keeps the rest.
+    <div class="ways two" slot="show">
+      <div class="card way">
+        <p class="file-name">Your app keeps</p>
+        <ul>{keeps.map((row) => <li>{row}</li>)}</ul>
+      </div>
+      <div class="card way ours">
+        <p class="file-name">Metrics Book adds</p>
+        <ul>{adds.map((row) => <li>{row}</li>)}</ul>
+      </div>
     </div>
   </Lead>
 
@@ -336,6 +368,9 @@ const faq = [
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-4);
   }
+  .ways.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .way ul {
     margin: 0 var(--space-4) var(--space-2);
   }
@@ -351,7 +386,8 @@ const faq = [
   }
   @media (max-width: 767px) {
     .apps,
-    .ways {
+    .ways,
+    .ways.two {
       grid-template-columns: minmax(0, 1fr);
     }
   }
