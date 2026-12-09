@@ -195,6 +195,38 @@ describe("the pivot grid", () => {
     );
   });
 
+  it("says the totals cover every row when the grid is cut, and only then", () => {
+    const rows: PivotCell[] = Array.from({ length: 205 }, (_, row) => ({
+      r: `Row ${String(row)}`,
+      c: "Retail",
+      v: row,
+    }));
+    const totals = {
+      rows: rows.map((cell) => ({ ...cell, v: 1 })),
+      columns: [{ r: "", c: "Retail", v: 2 }],
+      grand: [{ r: "", c: "", v: 3 }],
+    };
+    const draw = (cells: PivotCell[], withTotals: boolean) =>
+      renderToStaticMarkup(
+        <PivotGrid
+          pivot={pivot}
+          metric="total_visits"
+          cells={cells}
+          partial={false}
+          truncated={false}
+          totals={withTotals ? totals : null}
+          format={plain}
+        />,
+      );
+    expect(draw(rows, true)).toContain(
+      "The grid shows the first 200 of 205 rows; the CSV has every cell. Totals cover every row.",
+    );
+    expect(draw(rows, false)).not.toContain("Totals cover every row");
+    expect(draw(rows.slice(0, 3), true)).not.toContain(
+      "Totals cover every row",
+    );
+  });
+
   it("names the cells the CSV has when the answer stopped at its limit", () => {
     const html = renderToStaticMarkup(
       <PivotGrid

@@ -1,20 +1,57 @@
 /* The pivot's grid. It scrolls sideways inside its card at every width, its
    row headings held at the left edge, so a wide grid never widens the page.
-   Colour comes only from the palette's roles: a cell's heat is the accent
-   mixed into the surface, in seven steps from the lowest number shown to
-   the highest. The strongest step stays under half accent, so the ink keeps
-   its contrast on the light and the dark surface alike. */
-.mb-pivot {
+   Colour comes only from the palette's roles: a cell's heat runs in seven
+   even steps from a low ground to a high one, mixed in OKLab. Light mode runs
+   from the lightest sequential step to the fourth; dark mode from the page
+   colour to the third, because the sequential ramp turns light in dark mode
+   and the ink could not read on it. Adjacent steps differ by at least 0.04
+   in OKLCH lightness and the ink keeps 4.5:1 on all of them, on every core
+   palette (pivot-heat.test.ts). */
+.mb-pivot-frame {
   max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  overflow: hidden;
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-card, 0.5rem);
   background: var(--mb-surface);
 }
+.mb-pivot {
+  --mb-pivot-low: var(--mb-seq-1);
+  --mb-pivot-high: color-mix(in oklab, var(--mb-seq-4) 96%, var(--mb-surface));
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  background: var(--mb-surface);
+}
+.dark .mb-pivot {
+  --mb-pivot-low: var(--mb-page);
+  --mb-pivot-high: color-mix(in oklab, var(--mb-seq-3) 85%, var(--mb-surface));
+}
+/* A fade at the right edge while more grid lies that way, as the phone's
+   strips do (.edge-strip). It follows the scroll, so a grid that fits, or a
+   browser without scroll timelines, draws none. */
+@keyframes mb-pivot-edge {
+  0%,
+  90% {
+    --edge-end: var(--space-6);
+  }
+  100% {
+    --edge-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .mb-pivot {
+    mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - var(--edge-end)),
+      transparent
+    );
+    animation: mb-pivot-edge linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
 .mb-pivot:focus-visible {
   outline: var(--mb-focus-width) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset);
+  outline-offset: calc(var(--mb-focus-width) * -1);
 }
 .mb-pivot table {
   border-collapse: separate;
@@ -84,34 +121,36 @@
 .mb-pivot [data-heat="on"] td[data-step] {
   background: color-mix(
     in oklab,
-    var(--mb-accent) var(--mb-pivot-heat),
-    var(--mb-surface)
+    var(--mb-pivot-high) var(--mb-pivot-heat),
+    var(--mb-pivot-low)
   );
 }
 .mb-pivot td[data-step="0"] {
-  --mb-pivot-heat: 4%;
+  --mb-pivot-heat: 0%;
 }
 .mb-pivot td[data-step="1"] {
-  --mb-pivot-heat: 10%;
+  --mb-pivot-heat: 16.667%;
 }
 .mb-pivot td[data-step="2"] {
-  --mb-pivot-heat: 16%;
+  --mb-pivot-heat: 33.333%;
 }
 .mb-pivot td[data-step="3"] {
-  --mb-pivot-heat: 22%;
+  --mb-pivot-heat: 50%;
 }
 .mb-pivot td[data-step="4"] {
-  --mb-pivot-heat: 29%;
+  --mb-pivot-heat: 66.667%;
 }
 .mb-pivot td[data-step="5"] {
-  --mb-pivot-heat: 36%;
+  --mb-pivot-heat: 83.333%;
 }
 .mb-pivot td[data-step="6"] {
-  --mb-pivot-heat: 44%;
+  --mb-pivot-heat: 100%;
 }
 @media print {
   .mb-pivot {
     overflow: visible;
+    mask-image: none;
+    animation: none;
   }
   .mb-pivot th[scope="row"],
   .mb-pivot .mb-pivot-corner {

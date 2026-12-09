@@ -1,4 +1,11 @@
 import {
+  formatValue,
+  isDecimal,
+  sentence,
+  DEFAULT_NUMBER_BRAND,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import {
   guideRanges,
   pageFilters,
   rangeFilter,
@@ -227,6 +234,8 @@ type Deps = {
   now?: () => Date;
   /** What the project serves; the page link follows it. */
   ui: Ui;
+  /** The locale and currency a formatted number is written in. */
+  brand?: NumberBrand;
 };
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -241,6 +250,25 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
 };
 
 const ANONYMOUS_EXPORT_WORK = 256;
+
+/**
+ * A pivot value as the screen writes it: a number through the metric's format,
+ * anything else, such as text or a date, as its text, and nothing as empty.
+ */
+const pivotText = (
+  value: unknown,
+  format: string | null,
+  brand: NumberBrand,
+): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number" && Number.isFinite(value))
+    return formatValue(value, format, brand);
+  if (typeof value === "string" && isDecimal(value))
+    return formatValue(value, format, brand);
+  return pivotLabel(value);
+};
+/** A field's last name part in words, the heading the screen gives it. */
+const fieldHeading = (name: string) => sentence(name.split(".").at(-1) ?? name);
 
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
@@ -675,8 +703,10 @@ export function createPageMarkdown(deps: Deps) {
         if (pivot === null || dataset === null) return null;
         const grids: string[] = [];
         for (const ref of pivot.metrics) {
-          const date = (await metric({ dataset, metric: ref.metric })).values
-            ?.date;
+          const detail = await metric({ dataset, metric: ref.metric });
+          const date = detail.values?.date;
+          const write = (value: unknown) =>
+            pivotText(value, detail.format, deps.brand ?? DEFAULT_NUMBER_BRAND);
           const alias = pivotAliases(pivot, ref.metric);
           const read = async (part: PivotPart) => {
             const answer = await query({
@@ -739,13 +769,13 @@ export function createPageMarkdown(deps: Deps) {
           const body = shownRows.map((row) => [
             row,
             ...shownColumns.map((column) =>
-              values.get(`${row}\u0000${column}`),
+              write(values.get(`${row}\u0000${column}`)),
             ),
-            ...(totals === null ? [] : [totals.rows.get(row)]),
+            ...(totals === null ? [] : [write(totals.rows.get(row))]),
           ]);
           const grid = `### ${ref.metric}\n\n${markdownTable(
             [
-              pivot.rows,
+              fieldHeading(pivot.rows),
               ...shownColumns,
               ...(totals === null ? [] : ["Total"]),
             ],
@@ -755,11 +785,13 @@ export function createPageMarkdown(deps: Deps) {
                   ...body,
                   [
                     "Total",
-                    ...shownColumns.map((column) => totals.columns.get(column)),
-                    totals.grand,
+                    ...shownColumns.map((column) =>
+                      write(totals.columns.get(column)),
+                    ),
+                    write(totals.grand),
                   ],
                 ],
-          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row." : ""}${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }

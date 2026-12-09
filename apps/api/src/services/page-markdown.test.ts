@@ -1276,10 +1276,10 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
     [
       "### net_sales",
       "",
-      "| markets.market | Brand | Retail |",
+      "| Market | Brand | Retail |",
       "| --- | --- | --- |",
-      "| Denmark | 2.5 | 0 |",
-      "| Sweden |  | 4 |",
+      "| Denmark | 2.50 | 0.00 |",
+      "| Sweden |  | 4.00 |",
     ].join("\n"),
   );
   expect(text).toContain(
@@ -1326,9 +1326,9 @@ it("writes a pivot's labels with one escape, and no value as its own label", asy
       },
     ],
   });
-  expect(text).toContain("| A\\|B | 4 |");
+  expect(text).toContain("| A\\|B | 4.00 |");
   expect(text).not.toContain("\\\\|");
-  expect(text).toContain("| No value | 1 |");
+  expect(text).toContain("| No value | 1.00 |");
 });
 
 it("writes a pivot's row, column and grand totals from their own queries", async () => {
@@ -1384,12 +1384,99 @@ it("writes a pivot's row, column and grand totals from their own queries", async
   expect(reads).toHaveLength(4);
   expect(text).toContain(
     [
-      "| markets.market | Retail | Total |",
+      "| Market | Retail | Total |",
       "| --- | --- | --- |",
-      "| Denmark | 6 | 7 |",
-      "| Total | 8 | 9 |",
+      "| Denmark | 6.00 | 7.00 |",
+      "| Total | 8.00 | 9.00 |",
     ].join("\n"),
   );
+});
+
+it("writes a pivot's values and totals in the metric's format, under the field's own words", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.catalog.getMetric = () =>
+    Promise.resolve({ ...detail, format: "€#,##0.00" });
+  dependencies.queries.queryDataset = (_as, input) => {
+    const fields = input.aql.includes("partner_category: partners")
+      ? input.aql.includes("shipping_country_code: markets")
+        ? ["shipping_country_code", "partner_category", "net_sales"]
+        : ["partner_category", "net_sales"]
+      : input.aql.includes("shipping_country_code: markets")
+        ? ["shipping_country_code", "net_sales"]
+        : ["net_sales"];
+    const records = {
+      3: [["DK", "Retail", "1644.9157"]],
+      2: input.aql.includes("shipping_country_code: markets")
+        ? [["DK", "2927.5000"]]
+        : [["Retail", "1644.9157"]],
+      1: [["2927.5000"]],
+    }[fields.length] as unknown[][];
+    return cutAnswer(fields, records, records.length);
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.shipping_country_code",
+              columns: "partners.partner_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain(
+    [
+      "| Shipping country code | Retail | Total |",
+      "| --- | --- | --- |",
+      "| DK | €1,644.92 | €2,927.50 |",
+      "| Total | €1,644.92 | €2,927.50 |",
+    ].join("\n"),
+  );
+  expect(text).not.toContain("1644.9157");
+  expect(text).not.toContain("Totals cover every row");
+});
+
+it("says a cut pivot's totals cover every row", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = (_as, input) =>
+    input.aql.includes("partner_category: partners")
+      ? input.aql.includes("market: markets")
+        ? cutAnswer(
+            ["market", "partner_category", "net_sales"],
+            [
+              ["Denmark", "Retail", "3"],
+              ["Sweden", "Retail", "4"],
+            ],
+            9,
+          )
+        : cutAnswer(["partner_category", "net_sales"], [["Retail", "9"]], 1)
+      : input.aql.includes("market: markets")
+        ? cutAnswer(["market", "net_sales"], [["Denmark", "3"]], 1)
+        : cutAnswer(["net_sales"], [["9"]], 1);
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("is left out. Totals cover every row.");
 });
 
 const cutAnswer = (fields: string[], records: unknown[][], total: number) =>
@@ -1436,7 +1523,7 @@ it("leaves a cut pivot's last row out of the grid", async () => {
       },
     ],
   });
-  expect(text).toContain("| Denmark | 2 | 3 |");
+  expect(text).toContain("| Denmark | 2.00 | 3.00 |");
   expect(text).not.toContain("Sweden");
   expect(text).toContain(
     "1 of 1 rows and 2 of 2 columns from the first 3 of 9 cells; the last row, which may be cut partway, is left out.",
@@ -1470,7 +1557,7 @@ it("does not say a row was left out when a cut pivot has only one", async () => 
       },
     ],
   });
-  expect(text).toContain("| Denmark | 2 | 3 |");
+  expect(text).toContain("| Denmark | 2.00 | 3.00 |");
   expect(text).toContain("from the first 2 of 9 cells.");
   expect(text).not.toContain("left out");
 });
@@ -1523,9 +1610,9 @@ it("leaves a cut pivot's last row and its total out", async () => {
       },
     ],
   });
-  expect(text).toContain("| Denmark | 3 | 30 |");
+  expect(text).toContain("| Denmark | 3.00 | 30.00 |");
   expect(text).not.toContain("Sweden");
   expect(text).not.toContain("40");
-  expect(text).toContain("| Total | 70 | 70 |");
+  expect(text).toContain("| Total | 70.00 | 70.00 |");
   expect(text).toContain("which may be cut partway, is left out.");
 });

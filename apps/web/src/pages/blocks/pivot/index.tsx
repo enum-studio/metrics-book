@@ -268,81 +268,85 @@ export function PivotGrid({
               : truncated
                 ? `the first ${limit.toLocaleString("en-US")} cells`
                 : "every cell"
-          }.`}
+          }.${totals ? " Totals cover every row." : ""}`}
         </p>
       )}
-      <div
-        className="mb-pivot"
-        // The grid scrolls; a keyboard reaches it to scroll it.
-        tabIndex={0}
-        role="region"
-        aria-label={caption}
-      >
-        <table data-heat={pivot.heat ? "on" : "off"}>
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="mb-pivot-corner">
-                <span className="mb-pivot-axis" title={pivot.rows}>
-                  {label(pivot.rows)}
-                </span>
-                <span className="mb-pivot-axis" title={pivot.columns}>
-                  {label(pivot.columns)}
-                </span>
-              </th>
-              {grid.columns.map((column) => (
-                <th key={column} scope="col">
-                  {column}
+      <div className="mb-pivot-frame">
+        <div
+          className="mb-pivot"
+          // The grid scrolls; a keyboard reaches it to scroll it.
+          tabIndex={0}
+          role="region"
+          aria-label={caption}
+        >
+          <table data-heat={pivot.heat ? "on" : "off"}>
+            <caption className="sr-only">{caption}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="mb-pivot-corner">
+                  <span className="mb-pivot-axis" title={pivot.rows}>
+                    {label(pivot.rows)}
+                  </span>
+                  <span className="mb-pivot-axis" title={pivot.columns}>
+                    {label(pivot.columns)}
+                  </span>
                 </th>
-              ))}
-              {totals && (
-                <th scope="col" className="mb-pivot-total">
-                  Total
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {grid.rows.map((row) => (
-              <tr key={row}>
-                <th scope="row">{row}</th>
-                {grid.columns.map((column) => {
-                  const value = grid.value(row, column);
-                  const step = pivot.heat ? grid.heat(value) : null;
-                  return (
-                    <td
-                      key={column}
-                      data-step={step ?? undefined}
-                      data-text={
-                        grid.has(row, column) && pivotNumber(value) === null
-                          ? ""
-                          : undefined
-                      }
-                    >
-                      {grid.has(row, column) ? format(value) : ""}
-                    </td>
-                  );
-                })}
+                {grid.columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column}
+                  </th>
+                ))}
                 {totals && (
-                  <td className="mb-pivot-total">{format(byRow.get(row))}</td>
+                  <th scope="col" className="mb-pivot-total">
+                    Total
+                  </th>
                 )}
               </tr>
-            ))}
-          </tbody>
-          {totals && (
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                {grid.columns.map((column) => (
-                  <td key={column} className="mb-pivot-total">
-                    {format(byColumn.get(column))}
+            </thead>
+            <tbody>
+              {grid.rows.map((row) => (
+                <tr key={row}>
+                  <th scope="row">{row}</th>
+                  {grid.columns.map((column) => {
+                    const value = grid.value(row, column);
+                    const step = pivot.heat ? grid.heat(value) : null;
+                    return (
+                      <td
+                        key={column}
+                        data-step={step ?? undefined}
+                        data-text={
+                          grid.has(row, column) && pivotNumber(value) === null
+                            ? ""
+                            : undefined
+                        }
+                      >
+                        {grid.has(row, column) ? format(value) : ""}
+                      </td>
+                    );
+                  })}
+                  {totals && (
+                    <td className="mb-pivot-total">{format(byRow.get(row))}</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+            {totals && (
+              <tfoot>
+                <tr>
+                  <th scope="row">Total</th>
+                  {grid.columns.map((column) => (
+                    <td key={column} className="mb-pivot-total">
+                      {format(byColumn.get(column))}
+                    </td>
+                  ))}
+                  <td className="mb-pivot-total">
+                    {format(totals.grand[0]?.v)}
                   </td>
-                ))}
-                <td className="mb-pivot-total">{format(totals.grand[0]?.v)}</td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
       </div>
     </div>
   );
