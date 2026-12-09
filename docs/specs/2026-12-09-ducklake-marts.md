@@ -118,7 +118,10 @@ abandoned builds become orphans, and `lake_prepare` deletes them
    - `ducklake_rewrite_data_files` with `rewrite_delete_threshold` 0;
    - `ducklake_merge_adjacent_files` on small files only (`max_file_size`), so
      it never rewrites a large file that is already sealed;
-   - a checkpoint, then close.
+   - close. Closing checkpoints the catalog file. No `CHECKPOINT` runs on the
+     lake: with `auto_compact` on it would merge every adjacent file under
+     `target_file_size`, sealed ones included (combined review, 9 December
+     2026).
 
    After it, no mart has a delete file or an inlined row.
 3. `publish`, at uid 1001 under `serving_lock`. The catalog is input a step
@@ -405,9 +408,12 @@ volume. So:
   publish refuses with `publish.lake_refused` naming the size and the
   setting.
 - `LAKE_URI` names the lake's folder: the catalog and its data path. It
-  defaults to `file:///data/build/lake`, on the build volume. An operator can
-  give the lake a disk of its own, so a load's scratch never competes with
-  marts (rule 10: every location is a URI from config). The runner refuses a
+  defaults to `file:///data/build/lake`, on the build volume. An operator who
+  wants the lake on a disk of its own, so a load's scratch never competes with
+  marts, mounts that disk at the lake's folder in the jobs container through a
+  compose override and keeps `LAKE_URI`. Changing `LAKE_URI` after a
+  publish is refused: the served catalog records its data path, and publish
+  requires it to match. The runner refuses a
   scheme other than `file`, and a path equal to, inside or containing
   `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`
   or the backups folder (`lake.location_refused`). The lake's folder holds
