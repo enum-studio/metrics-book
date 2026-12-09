@@ -40,3 +40,33 @@ def test_a_check_started_from_a_commit_hook_leaves_the_hooks_index_alone(
     assert index.read_bytes() == before
     assert (work / "dbt_packages/package/macros/package_macro.sql").is_file()
     assert (work / "dbt_packages/package/.git/index").is_file()
+
+
+def test_a_check_starts_without_git_on_path_and_still_drops_the_hooks_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from metrics_book import dbt_packages
+    from metrics_book.checks.runner import child_environment
+    from metrics_book.output.refusal import RefusalError
+
+    python = Path(shutil.which("python3") or "")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/python3").symlink_to(python)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "hook-index"))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+    dbt_packages._git_repository_environment.cache_clear()
+    try:
+        # A formatter needs no Git; a Git command of mb's own still refuses.
+        environment = child_environment()
+        with pytest.raises(RefusalError):
+            dbt_packages.package_git_environment()
+    finally:
+        dbt_packages._git_repository_environment.cache_clear()
+
+    assert "GIT_INDEX_FILE" not in environment
+    assert "GIT_DIR" not in environment
+    assert environment["PATH"] == str(tmp_path / "bin")
+    outcome = subprocess_runner(["python3", "-c", "print('formatted')"], tmp_path)
+    assert outcome.exit_code == 0, outcome.output + outcome.stderr
+    assert "formatted" in outcome.output
