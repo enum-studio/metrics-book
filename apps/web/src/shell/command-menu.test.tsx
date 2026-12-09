@@ -79,6 +79,29 @@ it("opens on ⌘K with Go to and Actions, the field focused", async () => {
   expect(field().getAttribute("aria-activedescendant")).toBe(options()[0]?.id);
 });
 
+it("offers no page or place of a section the project turned off", async () => {
+  await openAt("/", (client) => {
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      ui: {
+        enabled: true,
+        sections: { off: ["catalog", "reports", "inbox", "pages"] },
+        links: {},
+      },
+    });
+  });
+  openMenu();
+  expect(labels()).toContain("Search");
+  for (const label of [
+    "Catalog",
+    "Reports",
+    "Alerts",
+    "Sales overview",
+    "How it works",
+  ])
+    expect(labels()).not.toContain(label);
+});
+
 it("filters pages and actions, marks the matching letters, and ends with search everything", async () => {
   await openAt("/catalog");
   openMenu();

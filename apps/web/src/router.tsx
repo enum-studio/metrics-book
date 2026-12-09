@@ -6,7 +6,7 @@ import {
   lazyRouteComponent,
   Link,
   Outlet,
-  useLocation,
+  useRouterState,
 } from "@tanstack/react-router";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
 import { goalsSearch } from "./goals/data";
@@ -92,11 +92,14 @@ function NotFound() {
  * A screen of a section the project turned off is not found. The api already
  * refuses a direct load; in the app the check runs as the screen draws, so
  * navigation never waits for the shell and the answer follows it when it
- * arrives or changes.
+ * arrives or changes. It judges the location the outlet draws, not the one
+ * still loading, so leaving the not-found screen never shows the off screen.
  */
 function ShellScreen() {
   const ui = uiOf(useQuery(shellQuery).data);
-  const { pathname } = useLocation();
+  const pathname = useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
   return pathOn(ui, pathname) ? (
     <Shell />
   ) : (
@@ -116,10 +119,16 @@ const shellRoute = createRoute({
 const treeRoute = createRoute({
   getParentRoute: () => shellRoute,
   id: "tree",
-  loader: ({ context, preload }) => {
-    // Skip hover and leave any failure in the cache for the catalog to show.
-    if (!preload)
-      void context.queryClient.query(treeQuery).catch(() => undefined);
+  loader: ({ context, preload, location }) => {
+    // Skip hover, a catalog the project turned off, and leave any failure in
+    // the cache for the catalog to show.
+    const shell = context.queryClient.getQueryData(shellQuery.queryKey);
+    if (
+      preload ||
+      (shell !== undefined && !pathOn(uiOf(shell), location.pathname))
+    )
+      return;
+    void context.queryClient.query(treeQuery).catch(() => undefined);
   },
   component: PageLayout,
 });

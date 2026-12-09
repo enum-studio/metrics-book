@@ -71,6 +71,42 @@ it("shows the not-found screen on navigation into an off section", async () => {
   expect(document.body.textContent).toContain("Page not found");
 });
 
+it("leaves the not-found screen without drawing the off screen behind it", async () => {
+  const { router, client } = await openAt("/", withUi(ui(["saved"])));
+  await act(async () => {
+    await router.navigate({ to: "/saved" });
+  });
+  expect(document.body.textContent).toContain("Page not found");
+  const added: string[] = [];
+  const stop = client.getQueryCache().subscribe((event) => {
+    if (event.type === "added")
+      added.push(JSON.stringify(event.query.queryKey));
+  });
+  await act(async () => {
+    await router.navigate({ to: "/" });
+  });
+  stop();
+  expect(added).not.toContain(JSON.stringify(["saved", "list"]));
+  expect(document.body.textContent).not.toContain("Page not found");
+});
+
+it("follows the shell when it arrives after the screen, and when it changes", async () => {
+  const { client } = await openAt("/catalog/terms", (seeded) => {
+    seeded.removeQueries({ queryKey: shellQuery.queryKey });
+  });
+  expect(document.body.textContent).not.toContain("Page not found");
+  await act(async () => {
+    client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: ui(["catalog"]) });
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(document.body.textContent).toContain("Page not found");
+  await act(async () => {
+    client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: ui([]) });
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(document.body.textContent).not.toContain("Page not found");
+});
+
 function metricLink(value: Ui) {
   const client = new QueryClient();
   client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: value });
