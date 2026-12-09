@@ -914,6 +914,12 @@ metrics. `mb check` refuses an unknown or hidden metric
 (`shell.home_metric_unknown`, with the nearest name), a repeat
 (`shell.home_metric_repeated`) and more than 8
 (`shell.home_metrics_too_many`).
+`shell.yml`'s `ui` block says which web app sections are served. Edit it with
+`mb shell ui on|off`, `mb shell sections off|on <section>...` and
+`mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`
+shows the diff and `--json` the before and after. A refusal
+(`shell.section_off`, `shell.link_missing`, `shell.link_placeholder`) names what
+to change. `mb shell --help` lists the sections and link kinds.
 `query_together` on a `kpi_tiles` block is kept for compatibility: an
 existing page with it stays valid, and a new page leaves it out. The page read
 (`POST /api/v1/pages/{path}/read`) merges the numbers one query can answer on
