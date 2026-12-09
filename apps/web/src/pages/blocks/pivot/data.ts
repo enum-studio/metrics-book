@@ -7,6 +7,7 @@ import {
   pivotAliases,
   pivotDataset,
   pivotLabel,
+  pivotWholeRows,
   pivotOf,
   pivotQuery,
   type PivotPart,
@@ -177,9 +178,9 @@ export const pivotPartQuery = (
           : cells;
         if (whole.length > 0) cells.splice(0, cells.length, ...whole);
       } else if (limited && !partial && cells.length > 0) {
-        const last = pivotLabel(cells[cells.length - 1]?.r);
-        const whole = cells.filter((cell) => pivotLabel(cell.r) !== last);
-        if (whole.length > 0) cells.splice(0, cells.length, ...whole);
+        // An answer of exactly the limit that ends on a complete row loses
+        // that row too: a cut and a fit look the same at the limit.
+        cells.splice(0, cells.length, ...pivotWholeRows(cells));
       }
       return {
         cells,
@@ -189,7 +190,8 @@ export const pivotPartQuery = (
         // The answer itself stopped at its limit, and so does its CSV.
         truncated: answer.total_rows >= built.limit,
         // The cells the answer and its CSV stop at.
-        limit: built.limit,
+        // The anonymous limit counts one detection cell more than it shows.
+        limit: anonymous ? ANONYMOUS_PIVOT_CELLS : built.limit,
         format: definition.format ?? null,
         csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
       };

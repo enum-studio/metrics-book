@@ -383,7 +383,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     expect(answer.capped).toBe(true);
     // The CSV stops at the request's limit too, and the notice says so.
     expect(answer.truncated).toBe(true);
-    expect(answer.limit).toBe(ANONYMOUS_PIVOT_CELLS + 1);
+    expect(answer.limit).toBe(ANONYMOUS_PIVOT_CELLS);
     expect(answer.cells).toHaveLength(181 * 11);
     const html = renderToStaticMarkup(
       <PivotGrid
@@ -402,7 +402,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     expect(html).toContain("The public demo shows the first 2,000 cells");
     // Rows keep the answer's order and the columns are not a count.
     expect(html).toContain(
-      "the first 181 rows; the CSV has the first 2,001 cells.",
+      "the first 181 rows; the CSV has the first 2,000 cells.",
     );
     expect(html).not.toContain("every cell");
     // A signed-in reader's pivot says nothing of the demo.

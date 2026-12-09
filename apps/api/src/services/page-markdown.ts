@@ -24,6 +24,7 @@ import {
   pivotAliases,
   pivotDataset,
   pivotLabel,
+  pivotWholeRows,
   pivotOf,
   pivotQuery,
   type PivotPart,
@@ -702,7 +703,11 @@ export function createPageMarkdown(deps: Deps) {
               })),
             };
           };
-          const { answer, cells } = await read("cells");
+          const { answer, cells: first } = await read("cells");
+          // Only the first page is read. When the answer holds more cells, its
+          // last row may be cut through, so it is left out like the browser does.
+          const cut = answer.result.records.length < answer.total_rows;
+          const cells = cut ? pivotWholeRows(first) : first;
           const byLabel = (left: string, right: string) =>
             left.localeCompare(right, undefined, { numeric: true });
           const rows = [...new Set(cells.map((entry) => entry.r))].sort(
@@ -754,7 +759,7 @@ export function createPageMarkdown(deps: Deps) {
                     totals.grand,
                   ],
                 ],
-          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cut ? "; the last row, cut partway, is left out" : ""}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }

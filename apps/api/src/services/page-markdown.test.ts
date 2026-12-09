@@ -1391,3 +1391,109 @@ it("writes a pivot's row, column and grand totals from their own queries", async
     ].join("\n"),
   );
 });
+
+const cutAnswer = (fields: string[], records: unknown[][], total: number) =>
+  Promise.resolve({
+    result_id: "result",
+    request_id: "request",
+    total_rows: total,
+    next_cursor: "more",
+    columns: [],
+    result: { fields, records: records as never },
+    has_more: true,
+    timings: { steps: [], end_ms: 0 },
+    sql_hash: "hash",
+    link: null,
+    link_target: { kind: "dataset" as const, key: { name: "sales" } },
+    warnings: [],
+  });
+
+it("leaves a cut pivot's last row out of the grid", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["market", "partner_category", "net_sales"],
+      [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+        ["Sweden", "Brand", "4"],
+      ],
+      9,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 2 | 3 |");
+  expect(text).not.toContain("Sweden");
+  expect(text).toContain(
+    "1 of 1 rows and 2 of 2 columns from the first 3 of 9 cells; the last row, cut partway, is left out.",
+  );
+});
+
+it("leaves a cut pivot's last row and its total out", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = (_as, input) => {
+    const both = input.aql.includes("partner_category: partners");
+    const byRow = input.aql.includes("market: markets");
+    if (both && byRow)
+      return cutAnswer(
+        ["market", "partner_category", "net_sales"],
+        [
+          ["Denmark", "Retail", "3"],
+          ["Sweden", "Retail", "4"],
+        ],
+        9,
+      );
+    if (byRow)
+      return cutAnswer(
+        ["market", "net_sales"],
+        [
+          ["Denmark", "30"],
+          ["Sweden", "40"],
+        ],
+        2,
+      );
+    if (both)
+      return cutAnswer(
+        ["partner_category", "net_sales"],
+        [["Retail", "70"]],
+        1,
+      );
+    return cutAnswer(["net_sales"], [["70"]], 1);
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 3 | 30 |");
+  expect(text).not.toContain("Sweden");
+  expect(text).not.toContain("40");
+  expect(text).toContain("| Total | 70 | 70 |");
+  expect(text).toContain("cut partway, is left out.");
+});
