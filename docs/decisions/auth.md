@@ -239,10 +239,24 @@ one of them, and a client is linked only to `/api/mcp`.
   keeps a connector for up to 30 days. Removing them in People, or revoking
   the connection, ends it at once. Better Auth's `revoke-sessions` and
   `revoke-other-sessions` end browser sessions only; Sign out everywhere is
-  what ends connectors. Writes over MCP that the database checks against a
-  live session (`record_apply`, `team_alert_apply`) are still refused once
-  the approving session has ended. It stops being right if 30 days of IdP
-  lag is too long for an organisation; then shorten `CONNECTOR_SECONDS`. The CLI is unchanged: its refresh tokens end with the session
+  what ends connectors. Writes the database checks (`record_apply`,
+  `alert_follow_up_explain`, `team_alert_apply`, `team_alert_mute_apply`)
+  take a connector's live grant as the credential, named by its client, in
+  place of the session it no longer has (`connector_grant_live`, migration
+  0118): the person is not suspended, the client is enabled, the consent
+  stands, and an unrevoked, unexpired refresh token of that person and client
+  comes from a sign-in under 30 days old and not from an impersonation. A
+  revoke and Sign out everywhere delete the consent and the refresh tokens,
+  so they end it in the database too. Like the session check, it proves only
+  that such a grant exists now: the api checks the token's own issue time
+  against a revocation (`connectionEnded`), and the database is not passed
+  it, since `api_rw` chooses every argument and can read those rows anyway.
+  A grant writes over MCP only: a connector is linked to `/api/mcp` alone.
+  A connector with no refresh token writes nothing to these functions; every
+  MCP grant carries `offline_access`, so none lacks one today. The audit row
+  of a connector's write names its client and request, not the sign-in
+  behind it. The browser and the CLI still write only on their live session. It stops being right if 30 days of IdP
+  lag is too long for an organisation; then shorten `CONNECTOR_SECONDS` and, in a new migration, the interval in `connector_grant_live`. The CLI is unchanged: its refresh tokens end with the session
   that approved them, a day at most.
 - **The metadata says only what runs.** No `openid` scope (MCP needs no ID
   token; with it Better Auth adds its userinfo URL as a second audience and
