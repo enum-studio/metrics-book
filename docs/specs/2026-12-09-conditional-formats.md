@@ -39,8 +39,32 @@ A negative section receives the number without its sign, as Excel does, and
 shows the `-` or `+` its body writes, in place: `#,##0;-#,##0` shows -5 as
 `-5`, `0.0%;-0.0%` shows -0.5 as `-50.0%`, `[$€]#,##0.00;-[$€]#,##0.00`
 shows -5 as `-€5.00`, and `#,##0;(#,##0)` shows `(5)`. A sign inside a
-currency bracket, an exponent or `_` and `*` spacing is no literal. A
-single-section format shows a negative number with its own sign.
+currency bracket, an exponent or `_` and `*` spacing is no literal. Every
+other section, a single-section format's included, shows the number with its
+own sign.
+
+A number never shows two signs. Excel puts a negative number's minus in
+front of a section's whole text, so it can show two: measured on LibreOffice
+26.8, which follows Excel's rules here, `+0.0%` shows -0.05 as `-+5.0%`, `-0`
+shows -5 as `--5` and `[<5]-0.0` shows -3 as `--3.0`. A section whose
+condition admits only negatives, `[<0]-0.0;0.0`, already shows -5 as `-5.0`
+there. A reader takes a doubled sign for a typo, so Metrics Book writes one,
+decided by the sign written nearest before the number:
+
+- `+` shows the value's sign always, in its place: `+0.0%` shows 0.05 as
+  `+5.0%`, -0.05 as `-5.0%` and 0, which has no sign, as `0.0%` (Excel
+  `+0.0%`).
+- `-` is the sign itself, so the number shows without its own: `[<0]-0.0;0.0`
+  shows -5 as `-5.0`, and `-0` shows -5 as `-5`. A section that writes `-`
+  shows a positive value with it too, as Excel does.
+- With neither, a negative number's own minus leads the section's text, as
+  in Excel: `"€"#,##0` shows -5 as `-€5`.
+- Signs and spaces written together before the number count as one, the
+  nearest; a sign after the number stays after it (`0-`).
+
+Quoted text and escaped characters before the number stay before it, as in
+Excel: `#,##0;"minus "#,##0` shows -5 as `minus 5` and `#,##0;\-#,##0` as
+`-5`. Text after the number follows it after a space, as before.
 
 With a condition in any section, the first section whose condition matches
 wins and shows the signed number. A section without a condition matches
@@ -51,7 +75,12 @@ A difference between two values, such as a KPI tile's change, its biggest
 gap, a sheet's change, a chart's variance and a budget's variance, is no
 level, so a label such as "Watch" would misread it. `formatDifference`
 writes it through the first number section with no condition and not text
-alone, or as a plain number when there is none. Null stays
+alone, or as a plain number when there is none, with that section's sign
+rules: `+0.0%;-0.0%;0.0%` shows ±0.05 as `+5.0%` and `-5.0%`, and 0 as
+`0.0%`. A caller that shows the direction itself passes `signDisplay`, which
+then owns the sign and drops the format's: a KPI tile's pill, its hint and a
+sheet's change sit beside an arrow or Up and Down and pass `never`; a tile's
+inline change and its biggest gap pass `exceptZero`. Null stays
 "No value". A format a renderer cannot read renders as if the metric had no
 format: the number, never a wrong label. A section no value reaches is
 refused by `mb check` but stops no renderer.

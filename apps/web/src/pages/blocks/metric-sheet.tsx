@@ -197,7 +197,10 @@ function SheetValue({
             className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
           >
             {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatDifference(Math.abs(delta), format, brand.data)}
+            {formatDifference(delta, format, {
+              ...brand.data,
+              signDisplay: "never",
+            })}
             {comparison !== null &&
               comparison !== 0 &&
               ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}

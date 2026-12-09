@@ -2,12 +2,12 @@ import type { EChartsOption } from "echarts";
 import {
   bodyParts,
   bodyText,
-  literalSigns,
   numberSections,
   parenthesised,
   parseFormat,
   sectionFor,
   textSection,
+  trailingSigns,
   type FormatStatus,
 } from "./number-format.js";
 
@@ -206,14 +206,47 @@ const CURRENCY_SYMBOLS = new Map([
 
 type FormatOptions = Intl.NumberFormatOptions & NumberBrand;
 
+type SignDisplay = Intl.NumberFormatOptions["signDisplay"];
+
+/**
+ * What a section writes before its number, and the sign the number then
+ * shows. The sign written nearest the number is the only one: a `+` shows
+ * the value's own sign there, `+5` and `-5`, and zero without one; a `-` is
+ * the sign itself, so the number shows without its own. With neither, the
+ * number's own sign leads the text, as Excel writes `"€"0` -5 as `-€5`. A
+ * caller's signDisplay, as a change written beside an arrow, owns the sign
+ * and drops the format's.
+ */
+const leading = (
+  prefix: string,
+  caller: SignDisplay,
+): { text: string; signDisplay: SignDisplay; first: boolean } => {
+  const run = /[\s+-]*$/.exec(prefix)?.[0] ?? "";
+  const at = run.search(/[+-]/);
+  if (at < 0) return { text: prefix, signDisplay: caller, first: true };
+  const head = prefix.slice(0, prefix.length - run.length) + run.slice(0, at);
+  if (caller !== undefined)
+    return { text: head, signDisplay: caller, first: true };
+  if (run.replace(/[^+-]/g, "").endsWith("+"))
+    return { text: head, signDisplay: "exceptZero", first: false };
+  return {
+    text: `${head}-${run.slice(run.lastIndexOf("-") + 1)}`,
+    signDisplay: "never",
+    first: false,
+  };
+};
+
 /** A number through one section's body, or with no format when body is null. */
 const numberText = (
   value: `${number}` | number,
   body: string | null,
   options: FormatOptions,
 ) => {
-  const { pattern, suffix } =
-    body === null ? { pattern: undefined, suffix: "" } : bodyParts(body);
+  const { pattern, prefix, suffix } =
+    body === null
+      ? { pattern: undefined, prefix: "", suffix: "" }
+      : bodyParts(body);
+  const lead = leading(prefix, options.signDisplay);
   const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
   const marker =
     pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
@@ -246,12 +279,23 @@ const numberText = (
           : "decimal",
     ...options,
     currency,
+    signDisplay: lead.signDisplay,
   }).format(value);
-  const { before, after } =
-    pattern === undefined ? { before: "", after: "" } : literalSigns(pattern);
-  return [`${before}${formatted}${after}`, literal, suffix]
+  const after =
+    pattern === undefined || options.signDisplay !== undefined
+      ? ""
+      : trailingSigns(pattern);
+  const sign = /^[+-]/.exec(formatted)?.[0] ?? "";
+  const number =
+    lead.first && sign !== "" && lead.text.trim() !== ""
+      ? `${sign}${lead.text}${formatted.slice(1)}`
+      : `${lead.text}${formatted}`;
+  // However a format's text and signs fall, no number shows two signs.
+  return [`${number}${after}`, literal, suffix]
     .filter(Boolean)
-    .join(" ");
+    .join(" ")
+    .replace(/[+-](?:\s*[+-])+/g, (signs) => signs.at(-1) ?? "")
+    .trim();
 };
 
 const readable = (format: string | null) => {
@@ -279,7 +323,9 @@ export const formatValue = (
   }
   const chosen = parsed === null ? null : sectionFor(parsed, Number(value));
   if (chosen === null) return numberText(value, null, options);
-  const { section, unsigned } = chosen;
+  const { section } = chosen;
+  // A caller's signDisplay owns the sign: the number keeps it, unbracketed.
+  const unsigned = chosen.unsigned && options.signDisplay === undefined;
   if (section.text) return bodyText(section.body);
   if (section.body.trim() === "") return "";
   const shown = !unsigned

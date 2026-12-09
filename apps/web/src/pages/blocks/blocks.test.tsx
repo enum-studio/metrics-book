@@ -278,6 +278,77 @@ it("reads an inline change as the arrow, the signed share and what it is against
   expect(change?.getAttribute("data-outcome")).toBe("better");
 });
 
+it.each([
+  [
+    "+#,##0",
+    800,
+    1000,
+    "↓ 200 (20.0%) worse",
+    -5,
+    "↓ -5 vs prior period worse",
+  ],
+  [
+    "+0.0%",
+    0.8,
+    1,
+    "↓ 20.0% (20.0%) worse",
+    -0.05,
+    "↓ -5.0% vs prior period worse",
+  ],
+])(
+  "writes a tile's change with one sign when its format %s writes its own",
+  async (format, value, comparison, pill, fromZero, inline) => {
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        format,
+        value,
+        comparison,
+        spark: [],
+      });
+    });
+    expect(
+      block("kpi_tiles").querySelector("[data-kpi-change]")?.textContent,
+    ).toBe(pill);
+    close();
+    // With nothing to compare a share against, the inline change is the
+    // difference itself, signed once.
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      const brand = client.getQueryData<Brand>(brandQuery.queryKey);
+      if (brand === undefined) throw new Error("No brand");
+      client.setQueryData(brandQuery.queryKey, {
+        ...brand,
+        components: {
+          ...brand.components,
+          kpi_tiles: { layout: "cards", change: "inline", label: "dotted" },
+        },
+      });
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        format,
+        value: fromZero,
+        comparison: 0,
+        spark: [],
+      });
+    });
+    expect(
+      block("kpi_tiles").querySelector("[data-kpi-change]")?.textContent,
+    ).toBe(inline);
+    const hint = changeHint({
+      value,
+      comparison,
+      compare: "prior_period",
+      format,
+      brand: BRAND,
+      spark: [{ date: "2026-11-09", value }],
+      previousSpark: [{ date: "2026-10-12", value: comparison }],
+    });
+    expect(hint).not.toMatch(/[+-]{2}|[+-]\s*[+-]/);
+    expect(hint).toMatch(/^Down [^+-]/);
+    expect(hint).toMatch(/, -[^+-]*\.$/);
+  },
+);
+
 it("marks a fall in a higher-is-better metric worse and draws no sparkline without the input", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
     client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {

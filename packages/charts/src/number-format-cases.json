@@ -561,6 +561,148 @@
     ]
   },
   {
+    "format": "+0.0%",
+    "sections": 1,
+    "note": "A + before the number shows the value's own sign, never a second one; zero has none.",
+    "values": [
+      {
+        "value": 0.05,
+        "text": "+5.0%",
+        "status": null
+      },
+      {
+        "value": -0.05,
+        "text": "-5.0%",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "0.0%",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "[<0]-0.0;0.0",
+    "sections": 2,
+    "note": "A - before the number is its sign, so the signed value shows without its own.",
+    "values": [
+      {
+        "value": -5,
+        "text": "-5.0",
+        "status": null
+      },
+      {
+        "value": 5,
+        "text": "5.0",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "0.0",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "+0.0%;-0.0%;0.0%",
+    "sections": 3,
+    "values": [
+      {
+        "value": 0.05,
+        "text": "+5.0%",
+        "status": null
+      },
+      {
+        "value": -0.05,
+        "text": "-5.0%",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "0.0%",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "#,##0;\"minus \"#,##0",
+    "sections": 2,
+    "note": "Quoted text before the number stays before it, as in Excel.",
+    "values": [
+      {
+        "value": 5,
+        "text": "5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "minus 5",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "#,##0;\\-#,##0",
+    "sections": 2,
+    "note": "An escaped character before the number stays before it, as in Excel.",
+    "values": [
+      {
+        "value": 5,
+        "text": "5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "[<0]\\-0;\"about \"0",
+    "sections": 2,
+    "values": [
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      },
+      {
+        "value": 5,
+        "text": "about 5",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "about 0",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "\"€\"#,##0",
+    "sections": 1,
+    "note": "With no sign written, the number's own sign leads its text, as in Excel.",
+    "values": [
+      {
+        "value": 5,
+        "text": "€5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-€5",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "€0",
+        "status": null
+      }
+    ]
+  },
+  {
     "format": "\"Healthy",
     "problem": "unclosed_quote",
     "section": 1

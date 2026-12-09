@@ -74,3 +74,51 @@ it("writes a difference through the first plain number section, never a label", 
   expect(difference(2.5, "[Red]0")).toBe("2.5");
   expect(difference(2.5, null)).toBe("2.5");
 });
+
+it("writes a signed difference with one sign, the format's or the caller's", () => {
+  const difference = (
+    value: number,
+    format: string,
+    signDisplay?: "never" | "exceptZero",
+  ) =>
+    formatDifference(
+      value,
+      format,
+      signDisplay === undefined
+        ? DEFAULT_NUMBER_BRAND
+        : { ...DEFAULT_NUMBER_BRAND, signDisplay },
+    );
+  const signed = "+0.0%;-0.0%;0.0%";
+  expect(difference(0.05, signed)).toBe("+5.0%");
+  expect(difference(-0.05, signed)).toBe("-5.0%");
+  expect(difference(0, signed)).toBe("0.0%");
+  // Beside an arrow the caller owns the sign: the format writes none.
+  expect(difference(-0.05, signed, "never")).toBe("5.0%");
+  expect(difference(-5, "+#,##0", "never")).toBe("5");
+  expect(difference(-5, "0;-0", "never")).toBe("5");
+  expect(difference(-5, "+#,##0", "exceptZero")).toBe("-5");
+  expect(difference(5, "-#,##0", "exceptZero")).toBe("+5");
+});
+
+const ADJACENT_SIGNS = /[+-]{2}|[+-]\s*[+-]/;
+
+it("never writes two signs together, for any shared format and value", () => {
+  const formats = (cases as Case[])
+    .filter((each) => each.problem === undefined)
+    .map((each) => each.format);
+  const shown: string[] = [];
+  for (const format of formats)
+    for (const value of [-5, -0.05, 0, 0.05, 5])
+      for (const options of [
+        DEFAULT_NUMBER_BRAND,
+        { ...DEFAULT_NUMBER_BRAND, notation: "compact" as const },
+        { ...DEFAULT_NUMBER_BRAND, signDisplay: "never" as const },
+        { ...DEFAULT_NUMBER_BRAND, signDisplay: "exceptZero" as const },
+      ])
+        shown.push(
+          formatValue(value, format, options),
+          formatValue(String(value), format, options),
+          formatDifference(value, format, options),
+        );
+  expect(shown.filter((text) => ADJACENT_SIGNS.test(text))).toEqual([]);
+});

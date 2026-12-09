@@ -268,29 +268,54 @@ export const bodyText = (body: string, value?: string) => {
   return shown.trim();
 };
 
-/** A body's pattern without its quoted text, and the quoted text and escapes. */
+/**
+ * A body's pattern, what it writes before its number and its text after.
+ * Before the first digit, quoted text, escapes, spaces and the pattern's own
+ * `+` and `-` stay in place, as Excel shows them: `"minus "#,##0` and
+ * `\-#,##0`. Quoted text and escapes after it follow the number. A currency
+ * bracket and `_` or `*` spacing write nothing here.
+ */
 export const bodyParts = (body: string) => {
   let pattern = "";
+  let prefix = "";
   const literals: string[] = [];
   let quoted: string | null = null;
+  let number = false;
+  const write = (text: string) => {
+    if (number) literals.push(text);
+    else prefix += text;
+  };
   for (let at = 0; at < body.length; at++) {
     const character = body[at] ?? "";
+    const next = body[at + 1] ?? "";
     if (character === "\\") {
-      const next = body[at + 1] ?? "";
-      if (quoted === null) literals.push(next);
+      if (quoted === null) write(next);
       else quoted += next;
       at++;
     } else if (character === '"') {
       if (quoted === null) quoted = "";
       else {
-        literals.push(quoted);
+        write(quoted);
         quoted = null;
       }
-    } else if (quoted === null) pattern += character;
-    else quoted += character;
+    } else if (quoted !== null) quoted += character;
+    else if (character === "[") {
+      const end = body.indexOf("]", at);
+      const close = end < 0 ? body.length : end + 1;
+      pattern += body.slice(at, close);
+      at = close - 1;
+    } else if (character === "_" || character === "*") {
+      pattern += character + next;
+      at++;
+    } else {
+      if (/[0#?]/.test(character)) number = true;
+      if (!number && /[\s+-]/.test(character)) prefix += character;
+      pattern += character;
+    }
   }
   return {
     pattern,
+    prefix,
     suffix: literals
       .map((each) => each.trim())
       .filter(Boolean)
@@ -299,23 +324,17 @@ export const bodyParts = (body: string) => {
 };
 
 /**
- * The `+` and `-` a pattern writes before and after its number, as in
- * `-#,##0` or `0-`, shown in place as Excel shows them. A currency bracket,
- * an exponent and `_` or `*` spacing carry no sign.
+ * The `+` and `-` a pattern writes after its number, as in `0-`, shown in
+ * place as Excel shows them. A currency bracket, an exponent and `_` or `*`
+ * spacing carry no sign.
  */
-export const literalSigns = (pattern: string) => {
+export const trailingSigns = (pattern: string) => {
   const plain = pattern
     .replace(/\[[^\]]*\]/g, "")
     .replace(/[_*]./g, "")
     .replace(/[eE][+-][0#]+/g, "");
-  const digits = [...plain.matchAll(/[0#?]/g)].map((each) => each.index);
-  const first = digits[0] ?? plain.length;
-  const last = digits.at(-1) ?? plain.length;
-  const signs = (part: string) => part.replace(/[^+-]/g, "");
-  return {
-    before: signs(plain.slice(0, first)),
-    after: signs(plain.slice(last + 1)),
-  };
+  const last = [...plain.matchAll(/[0#?]/g)].at(-1)?.index;
+  return last === undefined ? "" : plain.slice(last + 1).replace(/[^+-]/g, "");
 };
 
 /** True when a negative section's body asks for parentheses, as `(#,##0)`. */
