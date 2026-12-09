@@ -5,6 +5,7 @@ import { bookNavQuery, readingTime } from "../book/data";
 import { ErrorState, Loading } from "../shell/states";
 import { KindLink } from "../shell/ui";
 import { shellQuery } from "../pages/data";
+import { TreeLink, useGuideTree } from "./nav";
 import { shownSections, useGuidesPlace } from "./place";
 import "./guides.css";
 
@@ -63,6 +64,13 @@ function Rows({ rows }: { rows: Row[] }) {
 export default function GuidesOverview() {
   const shell = useQuery(shellQuery);
   const { sections, book, selected } = useGuidesPlace();
+  const { tree } = useGuideTree();
+  // The first two guides of the first section the reader has, the overview
+  // itself left out.
+  const starts = (tree[0]?.rows ?? [])
+    .filter((row) => row.address !== "/guides")
+    .slice(0, 2);
+  const jobs = shell.data?.guide_jobs ?? [];
   // The book's guides with their descriptions, read without values.
   const nav = useQuery({
     ...bookNavQuery(selected),
@@ -115,6 +123,19 @@ export default function GuidesOverview() {
           How to read and use every screen, and how the business fits together
           in the Metrics Book.
         </p>
+        {starts.length > 0 && (
+          <div className="guides-start" data-guides-start>
+            {starts.map((row, index) => (
+              <TreeLink
+                key={row.address}
+                row={row}
+                className={index === 0 ? "mb-button primary" : "mb-button"}
+              >
+                {row.title}
+              </TreeLink>
+            ))}
+          </div>
+        )}
       </header>
       {shownSections(sections, book).map((section) => (
         <section
@@ -140,6 +161,41 @@ export default function GuidesOverview() {
           />
         </section>
       ))}
+      {jobs.length > 0 && (
+        <section
+          aria-labelledby="guides-jobs"
+          data-guides-jobs
+          className="guides-section"
+        >
+          <h2 id="guides-jobs" className="guides-heading">
+            Common jobs
+          </h2>
+          <ul className="guides-jobs">
+            {jobs.map((job) => (
+              <li key={`${job.path}#${job.anchor}:${job.title}`}>
+                <KindLink
+                  kind="page"
+                  values={{ path: job.path }}
+                  className="guides-job-link"
+                  render={(content) => (
+                    <Link
+                      to="/pages/$"
+                      params={{ _splat: job.path }}
+                      hash={job.anchor}
+                      className="guides-job-link"
+                    >
+                      {content}
+                    </Link>
+                  )}
+                >
+                  {job.title}
+                </KindLink>
+                <p className="guides-job-line">{job.line}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

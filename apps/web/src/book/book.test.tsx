@@ -191,46 +191,88 @@ const rail = () => {
   if (found === null) throw new Error("no rail");
   return found;
 };
+/** The links of the Guides tree, in the sheet's own left column. */
 const hrefs = () =>
-  [...rail().querySelectorAll("a")].map((link) => link.getAttribute("href"));
+  [
+    ...document.querySelectorAll(
+      "main .guides-layout-tree nav[aria-label=Guides] a",
+    ),
+  ].map((link) => link.getAttribute("href"));
 
-it("puts Guides in Resources after Catalog, and swaps the column for Guides' own while in Guides", async () => {
+it("puts Guides in Resources after Catalog, and the Guides tree in the page while in Guides", async () => {
   chooseTeam("finance");
   await openAt("/book/areas/sales", seedBook);
-  // In Guides the column is the docs' sidebar: back, the overview, the tree.
-  expect(rail().querySelector("nav[aria-label=Main]")).toBeNull();
-  expect(
-    [...rail().querySelectorAll("a[href='/']")].map((link) => link.textContent),
-  ).toContain("Back to workspace");
-  expect(rail().querySelector("a[href='/guides']")).not.toBeNull();
-  // The Metrics Book: Overview, the start guide, the team's areas, the other guides.
-  const guides = rail().querySelector("nav[aria-label=Guides]");
+  const resources = rail().querySelector("nav[aria-label=Main]");
+  const links = [...(resources?.querySelectorAll("a") ?? [])].map((link) =>
+    link.getAttribute("href"),
+  );
+  // One entry, no sub links under it: the column stays the workspace's.
+  expect(links.slice(0, 3)).toEqual([
+    "/catalog",
+    "/guides",
+    "/catalog/datasets",
+  ]);
+  expect(rail().querySelector("nav[aria-label=Guides]")).toBeNull();
+  // The tree in the sheet: Overview, then the Metrics Book's Overview, the
+  // start guide, the team's areas and the other guides.
+  const guides = document.querySelector(
+    "main .guides-layout-tree nav[aria-label=Guides]",
+  );
   expect(
     [...(guides?.querySelectorAll("a") ?? [])].map((link) =>
       link.getAttribute("href"),
     ),
   ).toEqual([
+    "/guides",
     "/book",
     "/pages/book/money",
     "/book/areas/profit",
     "/book/areas/sales",
     "/pages/book/names",
   ]);
-  expect(guides?.querySelector("section h2")?.textContent).toBe("Metrics Book");
+  expect(guides?.querySelector("section")?.getAttribute("aria-label")).toBe(
+    "Metrics Book",
+  );
+  // The entry is the parent, the tree's row the current page.
+  expect(
+    resources?.querySelector("a[href='/guides']")?.getAttribute("aria-current"),
+  ).toBe("true");
   expect(
     guides
       ?.querySelector("a[href='/book/areas/sales']")
       ?.getAttribute("aria-current"),
   ).toBe("page");
-  close();
+  // An area page takes part in Previous and Next like any row.
+  expect(
+    [
+      ...document.querySelectorAll(
+        "main nav[aria-label='Previous and next'] a",
+      ),
+    ].map((link) => link.getAttribute("href")),
+  ).toEqual(["/book/areas/profit", "/pages/book/names"]);
+  // The first screen of the file loads the routes: allow for a busy machine.
+}, 30_000);
+
+it("marks /book current in the tree, between the Guides overview and the start guide", async () => {
+  chooseTeam("finance");
   await openAt("/book", seedBook);
   expect(
-    rail()
-      .querySelector("nav[aria-label=Guides] a[href='/book']")
+    document
+      .querySelector("main nav[aria-label=Guides] a[href='/book']")
       ?.getAttribute("aria-current"),
   ).toBe("page");
-  close();
-  // Outside Guides only the entry shows.
+  // /book has Previous and Next too: the Guides overview, then the start guide.
+  expect(
+    [
+      ...document.querySelectorAll(
+        "main nav[aria-label='Previous and next'] a",
+      ),
+    ].map((link) => link.getAttribute("href")),
+  ).toEqual(["/guides", "/pages/book/money"]);
+});
+
+it("shows only the Guides entry, and no tree, outside Guides", async () => {
+  chooseTeam("finance");
   await openAt("/pages/sales/overview", seedBook);
   const outside = [...rail().querySelectorAll("nav[aria-label=Main] a")].map(
     (link) => link.getAttribute("href"),
@@ -240,7 +282,7 @@ it("puts Guides in Resources after Catalog, and swaps the column for Guides' own
     "/guides",
     "/catalog/datasets",
   ]);
-  expect(rail().querySelector("nav[aria-label=Guides]")).toBeNull();
+  expect(document.querySelector("nav[aria-label=Guides]")).toBeNull();
   expect(
     rail().querySelector("a[href='/guides']")?.getAttribute("aria-current"),
   ).toBeNull();
@@ -339,7 +381,11 @@ it("shows the team's areas on Overview before the other guides and areas", async
   chooseTeam("finance");
   await openAt("/book", seedBook);
   const main = document.querySelector("main");
-  const sections = [...(main?.querySelectorAll("section[aria-label]") ?? [])];
+  // The page's own sections, not the Guides tree's beside it.
+  const sections = [
+    ...(main?.querySelectorAll(".guides-layout-page section[aria-label]") ??
+      []),
+  ];
   expect(sections.map((each) => each.getAttribute("aria-label"))).toEqual([
     "For Finance",
     "Guides",

@@ -1,6 +1,6 @@
 /* A guide's frame inside the app shell, as the docs site frames a page: one
    column at the reading measure, centred, with "On this page" on the right
-   at 1280 and wider and folded under the lede below. The reading look
+   from 64rem of the Guides sheet and folded under the lede below. The reading look
    itself is `.prose` (@enum-studio/tokens/prose.css); this file only places
    it and gives its colours the project's palette roles. */
 .guide-reading {
@@ -167,7 +167,10 @@
   padding: 0 var(--space-4) var(--space-4);
 }
 
-@media (min-width: 1280px) {
+/* "On this page" stands right of the text once the Guides layout's sheet
+   (guides.css, the `guides` container) is 64rem wide; below, it folds under
+   the lede. A guide outside that layout keeps the folded form. */
+@container guides (min-width: 64rem) {
   .guide-reading {
     grid-template-columns: minmax(0, var(--measure)) var(--guide-toc-width);
   }
@@ -184,4 +187,16 @@
   .guide-toc-folded {
     display: none;
   }
+}
+
+/* The section in view: its link lit with the accent's left border. */
+.guide-toc a {
+  display: block;
+  padding-left: var(--space-3);
+  border-left: 2px solid transparent;
+}
+
+.guide-toc a[aria-current="location"] {
+  border-left-color: var(--mb-accent);
+  color: var(--mb-ink);
 }

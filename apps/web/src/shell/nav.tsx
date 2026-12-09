@@ -52,7 +52,6 @@ import {
   type ThemeChoice,
   useShownTheme,
 } from "./theme";
-import { GuidesNav } from "../guides/nav";
 import { HelpLink } from "../guides/help-link";
 import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
 import { ShellPages, useRailPreference } from "../pages/rail";
@@ -544,51 +543,6 @@ function SettingsRail({ compact }: { compact: boolean }) {
   );
 }
 
-/**
- * Inside Guides the column is the docs' sidebar: back to the workspace, the
- * Guides overview, then every section with its guides, as Settings swaps the
- * column for its own menu. The collapsed rail keeps the workspace's icons.
- */
-function GuidesRail({ compact }: { compact: boolean }) {
-  const guides = useGuidesPlace();
-  return (
-    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-      <NavItem
-        icon={ArrowLeft}
-        label="Back to workspace"
-        compact={compact}
-        current={false}
-      >
-        {({ content, ...props }) => (
-          <Link to="/" {...props}>
-            {content}
-          </Link>
-        )}
-      </NavItem>
-      <div className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-        <NavItem
-          icon={Book}
-          label={GUIDES_TITLE}
-          compact={compact}
-          current={guides.path === "/guides"}
-        >
-          {({ content, ...props }) => (
-            <Link
-              to="/guides"
-              activeOptions={{ exact: true, includeSearch: false }}
-              activeProps={{}}
-              {...props}
-            >
-              {content}
-            </Link>
-          )}
-        </NavItem>
-        <GuidesNav />
-      </div>
-    </div>
-  );
-}
-
 /** On a narrow screen the Settings menu is a page picker at the top. */
 function PhoneSettingsNav() {
   const navigation = useSettingsLinks();
@@ -654,15 +608,21 @@ export function useThemeChoice({
   return { me, loadError, save, viewingOther, choose };
 }
 
-/** The person's name opens Settings; the theme toggle sits beside it. */
+/**
+ * The person's name opens Settings; the theme toggle sits beside it, and
+ * from 1024 px "Help for this page" on a screen a guide names.
+ */
 function Account({
   compact,
   brand,
   inSettings,
+  desktop,
 }: {
   compact: boolean;
   brand: Brand;
   inSettings: boolean;
+  /** From 1024 px "Help for this page" sits here; below, the top bar has it. */
+  desktop: boolean;
 }) {
   const { me, loadError, save, choose } = useThemeChoice();
   const settingsOn = useSectionOn("settings");
@@ -721,6 +681,12 @@ function Account({
             )}
           </Link>
         )}
+        {desktop && (
+          <HelpLink
+            className={`${ITEM} ${ICON_ONLY} shrink-0 cursor-pointer`}
+            size={16}
+          />
+        )}
         <ThemeChoiceControl
           modes={brand.modes}
           dark={dark}
@@ -761,8 +727,6 @@ function NavContent({
     select: (location) => location.pathname.split("/")[1],
   });
   const ui = useUi();
-  const inGuides =
-    useGuidesPlace().inGuides && !compact && pathOn(ui, "/guides");
   return (
     <div
       className={`flex h-full min-h-0 flex-col ${compact ? "items-center" : ""}`}
@@ -784,8 +748,6 @@ function NavContent({
       </div>
       {desktop && inSettings ? (
         <SettingsRail compact={compact} />
-      ) : inGuides ? (
-        <GuidesRail compact={compact} />
       ) : (
         <>
           {sectionOn(ui, "search") && (
@@ -850,7 +812,12 @@ function NavContent({
         </>
       )}
       <div className="shrink-0 border-t border-border px-2 pt-2 pb-[calc(var(--space-2)+var(--safe-bottom))]">
-        <Account compact={compact} brand={brand} inSettings={inSettings} />
+        <Account
+          compact={compact}
+          brand={brand}
+          inSettings={inSettings}
+          desktop={desktop}
+        />
         <DemoNotice placement={compact ? "compact" : "rail"} />
       </div>
     </div>

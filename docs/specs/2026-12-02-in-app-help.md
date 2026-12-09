@@ -35,12 +35,24 @@ one of its sections.
 - **The left column.** Under Resources, the "Metrics Book" entry becomes
   "Guides", at `/guides`. It shows in every project, because the core's
   guides always exist.
-- **Inside Guides**, the left column becomes the docs' sidebar, as Settings
-  swaps the column for its own menu: "Back to workspace", the Guides
-  overview, then a heading per section with its guides as links under it.
-  It shows on `/guides`, on `/book` and its area pages, and on every guide
-  listed in it, business or app. The collapsed rail keeps the workspace's
-  icons.
+- **Inside Guides**, the page reads like a docs site; the app's left column
+  stays the workspace's, with Guides current under Resources (round 3,
+  9 December 2026). Inside the sheet stand three columns:
+  - the Guides tree on the left, about 15rem, sticky at the top of the
+    sheet and scrolling on its own when taller than the viewport;
+  - the page in the middle at the reading measure, with "Previous" and
+    "Next" cards at its foot in the tree's flat order;
+  - "On this page" on the right, about 13rem and sticky, only on a guide
+    with section headings. The link of the section in view is lit.
+
+  The sheet's own width decides, not the window's: the tree shows from
+  about 48rem of sheet and "On this page" from about 64rem. Below 48rem a
+  "Guide contents" button above the page opens the same tree inline, and
+  choosing a page closes it; "On this page" keeps its folded form. The tree
+  starts with Overview (`/guides`) in the first section, then a heading per
+  section that folds; the section holding the open page is always open. It
+  shows on `/guides`, on `/book` and its area pages, and on every guide
+  listed in it, business or app.
 - **The sections, in this order**, each with a stable key. The core ships
   thirteen guides, written for the people who sign in to a setup, connect
   Claude or ChatGPT, read its pages and set alerts, never for whoever builds
@@ -72,8 +84,17 @@ one of its sections.
   the start guide "Start guide" (A9).
 - **The top bar** below 1024 says "Guides", or "Guides / Read a dashboard"
   on a guide, with no repeated large heading.
-- **Each screen's help link** is unchanged from A3: an icon button,
-  "Help for this page", opening the guide whose `screens` match.
+- **Each screen's help link** is A3's icon button, "Help for this page",
+  opening the guide whose `screens` match. It sits where A3 now says: in
+  the account row from 1024 px, in the top bar below.
+- **The Guides overview** has the first two guides of the reader's first
+  section as two buttons under its title, then the sections, then "Common
+  jobs": short jobs in two columns (one on a phone), each a link to the
+  guide and section that covers it, with one line under it. A core guide's
+  frontmatter names its jobs (`jobs:`, each a title, a line and the exact
+  H2 that covers it); `GET /api/v1/shell` carries them as `guide_jobs` for
+  the guides in the reader's tree only, and `get_page("guides")` lists them
+  under "Common jobs".
 
 ### R2. The app guides live at `help/<slug>`
 
@@ -356,7 +377,12 @@ the two kinds apart by grouping, not by a second section.
   this page" icon button in its header actions. It opens the guide whose
   `screens` match the route. A replacement carries the screens of the core
   guide it replaces, so it takes that link. A project's added app guide has
-  no screens. A screen with no guide shows no button.
+  no screens. A screen with no guide shows no button. Where it sits
+  (amended 9 December 2026): from 1024 px it is an icon button in the
+  account row at the foot of the left column, beside the settings and theme
+  buttons, shown only when a guide names the screen; below 1024 px it stays
+  in the top bar. It is no longer in the page's own header row, so no page
+  title moves between screens with and without a guide.
 - **Hidden features.** An app guide whose `feature:` the project has off is
   left out everywhere, its replacement too. For example, the Goals guide is
   gone when no plan is deployed.
@@ -525,9 +551,9 @@ pages themselves.
 
 | Width | Overview and `/book/using` | An app guide | A screen's help link |
 |---|---|---|---|
-| 1920, 1280 | G1's Overview, with "Using Metrics Book" as the last group: rows of title and description at the reading measure. | The guide frame from the guides spec, with the "Using Metrics Book" eyebrow and minutes. | An icon button in the page header, beside its other actions, with the tooltip "Help for this page". |
-| 768 | The same, with the left column folded to the rail. | The same. | The same. |
-| 375 | The top bar says "Metrics Book". Each row is a card: title over description. | The top bar says "Metrics Book / Read a dashboard", with no repeated large heading. | The button keeps a 44 px tap target in the header row. |
+| 1920, 1280 | G1's Overview, with "Using Metrics Book" as the last group: rows of title and description at the reading measure. | The guide frame from the guides spec, with the "Using Metrics Book" eyebrow and minutes. | An icon button in the account row at the foot of the left column, beside the settings and theme buttons, with the tooltip "Help for this page" (amended 9 December 2026). |
+| 768 | The same, with the left column folded to the rail. | The same. | In the top bar, beside its other buttons. |
+| 375 | The top bar says "Metrics Book". Each row is a card: title over description. | The top bar says "Metrics Book / Read a dashboard", with no repeated large heading. | In the top bar, with a 44 px tap target. |
 
 ### A9. Guides read in the docs' look
 

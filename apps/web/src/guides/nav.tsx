@@ -1,66 +1,50 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { bookNavQuery } from "../book/data";
 import { pageAddress } from "../shell/sub-pages";
-import { NAV_HEADING, NAV_ROW } from "../shell/tree";
+import { NAV_ROW } from "../shell/tree";
 import { KindLink } from "../shell/ui";
 import { GUIDES_TITLE, shownSections, useGuidesPlace } from "./place";
-import type { GuideSection } from "./types";
+import type { GuideSectionKey } from "./types";
 
-/** One guide in the column: a project page, opened at `/pages/<path>`. */
-function GuideRow({
-  path,
-  title,
-  here,
-}: {
-  path: string;
+/** Where a row of the tree opens: a screen of Guides, a book area, or a page. */
+export type TreeTarget =
+  { to: "/guides" | "/book" } | { area: string } | { page: string };
+
+/** One row of the Guides tree, as the tree and Previous and Next read it. */
+export type TreeRow = {
+  /** The row's app address, such as `/book` or `/pages/help/goals`. */
+  address: string;
   title: string;
-  here: string;
-}) {
-  return (
-    <li>
-      <KindLink
-        kind="page"
-        values={{ path }}
-        className={NAV_ROW}
-        render={(content) => (
-          <Link
-            to="/pages/$"
-            params={{ _splat: path }}
-            activeOptions={{ exact: true }}
-            activeProps={{}}
-            title={title}
-            className={NAV_ROW}
-            aria-current={pageAddress(path) === here ? "page" : undefined}
-          >
-            {content}
-          </Link>
-        )}
-      >
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-      </KindLink>
-    </li>
-  );
-}
+  target: TreeTarget;
+};
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} data-guides-section={title}>
-      <h2 className={NAV_HEADING}>{title}</h2>
-      <ul className="flex flex-col gap-px">{children}</ul>
-    </section>
-  );
-}
+export type TreeSection = {
+  key: GuideSectionKey;
+  title: string;
+  rows: TreeRow[];
+};
+
+const trim = (path: string) => path.replace(/(.)\/$/u, "$1");
+
+const pageRow = (path: string, title: string): TreeRow => ({
+  address: pageAddress(path),
+  title,
+  target: { page: path },
+});
 
 /**
- * The Metrics Book's rows: Overview, the start guide, the areas of the team
- * the switcher shows, the other business guides, then the section's app
- * guides. The areas come from the book read without values, so the column
- * reads no metric.
+ * The Guides tree in its order: Overview first in the first section, then
+ * each section's guides. The Metrics Book holds its Overview, the start
+ * guide, the areas of the team the switcher shows, the other business
+ * guides, then its app guides; the areas come from the book read without
+ * values, so the tree reads no metric. `flat` is the same rows in one list,
+ * and `here` the row open now.
  */
-function BookRows({ section }: { section: GuideSection | undefined }) {
-  const { book, path, selected, inGuides } = useGuidesPlace();
+export function useGuideTree() {
+  const { sections, book, path, selected, inGuides } = useGuidesPlace();
   const nav = useQuery({
     ...bookNavQuery(selected),
     enabled: inGuides && book !== undefined,
@@ -69,87 +53,203 @@ function BookRows({ section }: { section: GuideSection | undefined }) {
   const labels = new Map(
     (nav.data?.areas ?? []).map((area) => [area.name, area.label]),
   );
-  const areas = (nav.data?.team?.areas ?? []).flatMap((name) => {
+  const areas = (nav.data?.team?.areas ?? []).flatMap((name): TreeRow[] => {
     const label = labels.get(name);
-    return label === undefined ? [] : [{ name, label }];
+    return label === undefined
+      ? []
+      : [
+          {
+            address: `/book/areas/${name}`,
+            title: label,
+            target: { area: name },
+          },
+        ];
   });
-  return (
-    <>
-      {book !== undefined && (
-        <li>
+  const tree: TreeSection[] = shownSections(sections, book).map(
+    (section, index) => ({
+      key: section.key,
+      title: section.title,
+      rows: [
+        ...(index === 0
+          ? [
+              {
+                address: "/guides",
+                title: "Overview",
+                target: { to: "/guides" },
+              } satisfies TreeRow,
+            ]
+          : []),
+        ...(section.key === "book"
+          ? [
+              ...(book === undefined
+                ? []
+                : [
+                    {
+                      address: "/book",
+                      title: "Overview",
+                      target: { to: "/book" },
+                    } satisfies TreeRow,
+                  ]),
+              ...(start === undefined
+                ? []
+                : [pageRow(start.path, start.title)]),
+              ...areas,
+              ...rest.map((page) => pageRow(page.path, page.title)),
+            ]
+          : []),
+        ...section.pages.map((page) => pageRow(page.path, page.title)),
+      ],
+    }),
+  );
+  const flat = tree.flatMap((section) => section.rows);
+  const here = trim(path);
+  return {
+    tree,
+    flat,
+    here,
+    current: flat.find((row) => row.address === here),
+  };
+}
+
+/** A row's link: the in-app route, or a page link that follows the shell's link rules. */
+export function TreeLink({
+  row,
+  className,
+  current,
+  children,
+  rel,
+}: {
+  row: TreeRow;
+  className: string;
+  current?: boolean;
+  children: ReactNode;
+  rel?: string;
+}) {
+  const ariaCurrent = current === true ? "page" : undefined;
+  const { target } = row;
+  if ("page" in target)
+    return (
+      <KindLink
+        kind="page"
+        values={{ path: target.page }}
+        className={className}
+        render={(content) => (
           <Link
-            to="/book"
-            activeOptions={{ exact: true, includeSearch: false }}
-            activeProps={{}}
-            className={NAV_ROW}
-            aria-current={path === "/book" ? "page" : undefined}
-          >
-            <span className="min-w-0 flex-1 truncate">Overview</span>
-          </Link>
-        </li>
-      )}
-      {start !== undefined && (
-        <GuideRow path={start.path} title={start.title} here={path} />
-      )}
-      {areas.map(({ name, label }) => (
-        <li key={`area:${name}`}>
-          <Link
-            to="/book/areas/$area"
-            params={{ area: name }}
+            to="/pages/$"
+            params={{ _splat: target.page }}
             activeOptions={{ exact: true }}
             activeProps={{}}
-            title={label}
-            className={NAV_ROW}
-            aria-current={path === `/book/areas/${name}` ? "page" : undefined}
+            title={row.title}
+            rel={rel}
+            className={className}
+            aria-current={ariaCurrent}
           >
-            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {content}
           </Link>
-        </li>
-      ))}
-      {rest.map((page) => (
-        <GuideRow
-          key={page.path}
-          path={page.path}
-          title={page.title}
-          here={path}
+        )}
+      >
+        {children}
+      </KindLink>
+    );
+  if ("area" in target)
+    return (
+      <Link
+        to="/book/areas/$area"
+        params={{ area: target.area }}
+        activeOptions={{ exact: true }}
+        activeProps={{}}
+        title={row.title}
+        rel={rel}
+        className={className}
+        aria-current={ariaCurrent}
+      >
+        {children}
+      </Link>
+    );
+  return (
+    <Link
+      to={target.to}
+      activeOptions={{ exact: true, includeSearch: false }}
+      activeProps={{}}
+      rel={rel}
+      className={className}
+      aria-current={ariaCurrent}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function Section({
+  section,
+  holdsCurrent,
+  here,
+}: {
+  section: TreeSection;
+  holdsCurrent: boolean;
+  here: string;
+}) {
+  const [folded, setFolded] = useState(false);
+  const list = useId();
+  // The section of the open page never folds.
+  const open = holdsCurrent || !folded;
+  return (
+    <section
+      aria-label={section.title}
+      data-guides-section={section.title}
+      className="guides-tree-section"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={list}
+        className="guides-tree-heading"
+        onClick={() => {
+          setFolded(open);
+        }}
+      >
+        <span className="min-w-0 flex-1 truncate">{section.title}</span>
+        <ChevronDown
+          size={14}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="guides-tree-chevron"
         />
-      ))}
-      {(section?.pages ?? []).map((page) => (
-        <GuideRow
-          key={page.path}
-          path={page.path}
-          title={page.title}
-          here={path}
-        />
-      ))}
-    </>
+      </button>
+      <ul id={list} hidden={!open} className="flex flex-col gap-px">
+        {section.rows.map((row) => (
+          <li key={row.address}>
+            <TreeLink
+              row={row}
+              className={NAV_ROW}
+              current={row.address === here}
+            >
+              <span className="min-w-0 flex-1 truncate">{row.title}</span>
+            </TreeLink>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 /**
- * The column inside Guides, in the docs sidebar's look: a heading per
- * section in the shell's order, its guides as links under it. The Metrics
- * Book shows when the project has a book group or the tree has its section.
+ * The Guides tree, in the docs sidebar's look: a folding heading per section
+ * in the shell's order, its rows as links under it. The section holding the
+ * open page is always open; the rest fold on their heading, and the fold
+ * lives in this component only.
  */
-export function GuidesNav() {
-  const { sections, book, path } = useGuidesPlace();
+export function GuidesTree() {
+  const { tree, here } = useGuideTree();
   return (
-    <nav aria-label={GUIDES_TITLE} className="flex flex-col gap-1">
-      {shownSections(sections, book).map((section) => (
-        <Group key={section.key} title={section.title}>
-          {section.key === "book" ? (
-            <BookRows section={section} />
-          ) : (
-            section.pages.map((page) => (
-              <GuideRow
-                key={page.path}
-                path={page.path}
-                title={page.title}
-                here={path}
-              />
-            ))
-          )}
-        </Group>
+    <nav aria-label={GUIDES_TITLE} className="guides-tree">
+      {tree.map((section) => (
+        <Section
+          key={section.key}
+          section={section}
+          here={here}
+          holdsCurrent={section.rows.some((row) => row.address === here)}
+        />
       ))}
     </nav>
   );

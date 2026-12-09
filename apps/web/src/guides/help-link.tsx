@@ -4,10 +4,6 @@ import { guideForScreen, useGuidesPlace } from "./place";
 
 export const HELP_LABEL = "Help for this page";
 
-/** Beside a header's buttons: an icon only, a thumb's size on touch. */
-export const HELP_BUTTON =
-  "mb-button px-2 pointer-coarse:min-h-(--tap) pointer-coarse:min-w-(--tap) pointer-coarse:justify-center";
-
 /**
  * "Help for this page": an icon button opening the guide whose `screens`
  * name the route. A screen no guide explains shows no button, and neither

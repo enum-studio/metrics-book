@@ -98,3 +98,169 @@
     align-items: center;
   }
 }
+
+/* Every screen of Guides inside the sheet, as the docs lay out a page: the
+   tree, the page, and a guide's "On this page" (guide.css). The sheet's own
+   width decides, not the window's: the tree from 48rem of sheet, "On this
+   page" from 64rem. Below 48rem the tree folds into "Guide contents". */
+.guides-layout {
+  container: guides / inline-size;
+  max-width: var(--page-max);
+  margin-inline: auto;
+}
+
+.guides-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-8);
+}
+
+.guides-layout-tree {
+  display: none;
+}
+
+.guides-layout-page {
+  min-width: 0;
+}
+
+.guides-layout-contents {
+  margin-bottom: var(--space-5);
+}
+
+.guides-layout-contents-panel {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--mb-sunken);
+}
+
+@container guides (min-width: 48rem) {
+  .guides-layout-grid {
+    grid-template-columns: 15rem minmax(0, 1fr);
+  }
+
+  /* Sticky at the top of the sheet, with its own scroll when taller than
+     the viewport. */
+  .guides-layout-tree {
+    display: block;
+    position: sticky;
+    top: var(--space-6);
+    align-self: start;
+    max-height: calc(100dvh - 2 * var(--space-6));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .guides-layout-contents {
+    display: none;
+  }
+}
+
+/* The tree: a folding heading per section, the nav rows under it. */
+.guides-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.guides-tree-heading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--mb-ink);
+  font-size: var(--type-meta);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.guides-tree-heading:hover {
+  color: var(--mb-ink);
+}
+
+.guides-tree-chevron {
+  flex-shrink: 0;
+  color: var(--mb-ink-muted);
+  transition: transform var(--mb-duration-short) var(--mb-ease);
+}
+
+.guides-tree-heading[aria-expanded="false"] .guides-tree-chevron {
+  transform: rotate(-90deg);
+}
+
+/* Previous and Next: two cards at the foot, as the docs end a page. */
+.guides-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: calc(2 * var(--space-6));
+}
+
+.guides-pager-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  color: var(--mb-ink);
+}
+
+.guides-pager-card:hover {
+  border-color: var(--mb-accent);
+}
+
+.guides-pager-next {
+  grid-column: 2;
+  align-items: flex-end;
+  text-align: end;
+}
+
+.guides-pager-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}
+
+.guides-pager-title {
+  font-weight: 500;
+}
+
+/* The overview's two first guides, under its title. */
+.guides-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* "Common jobs": two columns, one on a phone. */
+.guides-jobs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3) var(--space-6);
+}
+
+@container guides (min-width: 40rem) {
+  .guides-jobs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.guides-job-link {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.guides-job-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.guides-job-line {
+  color: var(--mb-ink-secondary);
+}

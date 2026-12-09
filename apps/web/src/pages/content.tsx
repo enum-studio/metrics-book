@@ -12,6 +12,7 @@ import { readable, sentence } from "../shell/text";
 import { brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
+import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
@@ -530,8 +531,9 @@ export function PageContent({
 }
 
 /**
- * "On this page": a guide's section titles, as the docs list them. At 1280
- * and wider it stands right of the text; below, a folded bar under the lede.
+ * "On this page": a guide's section titles, as the docs list them. From
+ * 64rem of the Guides sheet it stands right of the text, the section in view
+ * lit; below, a folded bar under the lede.
  */
 function OnThisPage({
   entries,
@@ -540,12 +542,21 @@ function OnThisPage({
   entries: readonly { title: string; anchor: string }[];
   folded: boolean;
 }) {
-  if (entries.length < 2) return null;
+  const shown = entries.length < 2 ? [] : entries;
+  const lit = useSectionInView(
+    folded ? [] : shown.map((entry) => entry.anchor),
+  );
+  if (shown.length === 0) return null;
   const list = (
     <ul>
-      {entries.map((entry) => (
+      {shown.map((entry) => (
         <li key={entry.anchor}>
-          <a href={`#${entry.anchor}`}>{entry.title}</a>
+          <a
+            href={`#${entry.anchor}`}
+            aria-current={lit === entry.anchor ? "location" : undefined}
+          >
+            {entry.title}
+          </a>
         </li>
       ))}
     </ul>
