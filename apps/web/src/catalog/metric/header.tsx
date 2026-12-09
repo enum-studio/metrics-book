@@ -84,7 +84,7 @@ export function MetricHeader({
                 to="/settings/alerts"
                 hash="draft-alert"
                 search={{ metric: qualifiedMetricName(dataset, metric.name) }}
-                className="button"
+                className="mb-button"
                 aria-label={`Set up an alert for ${label}`}
               >
                 <Bell size={15} strokeWidth={1.75} aria-hidden="true" />

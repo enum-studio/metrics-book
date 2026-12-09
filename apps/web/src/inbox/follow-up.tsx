@@ -113,7 +113,7 @@ export function FollowUp({
               </p>
               <button
                 type="submit"
-                className="button"
+                className="mb-button primary"
                 disabled={!explanation.trim() || write.isPending}
               >
                 {write.isPending ? "Saving…" : action.label}

@@ -96,7 +96,7 @@ export function Present({
         )}
         <button
           type="button"
-          className="button self-start"
+          className="mb-button self-start"
           onClick={props.leave}
         >
           Leave presentation
@@ -215,7 +215,7 @@ function Presentation({
         aria-label="Presentation controls"
         className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
       >
-        <button type="button" className="button" onClick={leave}>
+        <button type="button" className="mb-button" onClick={leave}>
           Leave presentation
         </button>
         <span aria-live="polite">
@@ -226,7 +226,7 @@ function Presentation({
         <div className="flex gap-2">
           <button
             type="button"
-            className="button"
+            className="mb-button"
             disabled={current <= 1}
             onClick={() => {
               changeStep(current - 1);
@@ -236,7 +236,7 @@ function Presentation({
           </button>
           <button
             type="button"
-            className="button"
+            className="mb-button"
             disabled={current >= steps.length}
             onClick={() => {
               changeStep(current + 1);

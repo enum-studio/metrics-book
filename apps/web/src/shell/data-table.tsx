@@ -35,9 +35,10 @@ function useHead() {
 }
 
 /*
- * One table, which the stylesheet lays out as a card per row when the list
- * is narrower than 56rem (`.data-table` in styles.css). The roles are
- * spelled out because a table shown as blocks loses them in some browsers.
+ * One table, the kit's (`mb-table`), which the stylesheet lays out as a card
+ * per row below 1024 or where the list is narrower than 56rem (`.data-table`
+ * in styles.css). The roles are spelled out because a table shown as blocks
+ * loses them in some browsers.
  */
 
 /**
@@ -67,7 +68,7 @@ export function DataTable({
     <Head value={head}>
       <div className="data-table">
         <div
-          className="table-frame"
+          className="table-frame mb-table"
           tabIndex={0}
           role="region"
           aria-label={label}
@@ -96,9 +97,17 @@ export function DataTable({
                     }
                     className={classOf(column)}
                   >
-                    {typeof column === "object" && column.heading !== undefined
-                      ? column.heading
-                      : labelOf(column)}
+                    {typeof column === "object" &&
+                    column.heading !== undefined ? (
+                      <>
+                        <span className="data-heading">{column.heading}</span>
+                        <span className="data-heading-text">
+                          {column.label}
+                        </span>
+                      </>
+                    ) : (
+                      labelOf(column)
+                    )}
                   </th>
                 ))}
               </tr>
@@ -183,10 +192,7 @@ export function DataRow({
         <th
           role="rowheader"
           scope="row"
-          className={joined(
-            "data-title break-words primary-cell",
-            classOf(head[0]),
-          )}
+          className={joined("data-title break-words", classOf(head[0]))}
         >
           {title}
         </th>

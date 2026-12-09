@@ -277,7 +277,7 @@ function ResourceFacts({
       {!raw && <ModelTestsBadge name={tableName} />}
       <button
         type="button"
-        className="button resource-copy"
+        className="mb-button resource-copy"
         title={qualifiedName}
         onClick={() => {
           copyText(qualifiedName).then(
@@ -377,7 +377,7 @@ function RawTableHeader({
             from the last good load until the next load succeeds.
           </p>
           <Link
-            className="button"
+            className="mb-button"
             to="/catalog/lineage/$node"
             params={{ node }}
             search={(previous) => ({

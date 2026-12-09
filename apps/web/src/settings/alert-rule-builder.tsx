@@ -619,7 +619,7 @@ export function AlertRuleBuilder({
               {onCancel && (
                 <button
                   type="button"
-                  className="button"
+                  className="mb-button"
                   disabled={saving}
                   onClick={onCancel}
                 >
@@ -628,7 +628,7 @@ export function AlertRuleBuilder({
               )}
               <button
                 type="submit"
-                className="button"
+                className="mb-button primary"
                 disabled={demo || !definition}
               >
                 <Download size={16} aria-hidden="true" /> Download YAML
@@ -652,7 +652,7 @@ export function AlertRuleBuilder({
               {onCancel && (
                 <button
                   type="button"
-                  className="button"
+                  className="mb-button"
                   disabled={saving}
                   onClick={onCancel}
                 >
@@ -661,7 +661,7 @@ export function AlertRuleBuilder({
               )}
               <button
                 type="submit"
-                className="button"
+                className="mb-button primary"
                 disabled={demo || !canCreate || saving}
               >
                 <Bell size={16} aria-hidden="true" />

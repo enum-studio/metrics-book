@@ -505,7 +505,7 @@ export function FilterBar({
           {page.title}
         </span>
         {page.parameter !== null && (
-          <span className="chip cursor-default hover:bg-surface">
+          <span className="chip cursor-default hover:bg-state-hover">
             <span className="chip-k">{sentence(page.parameter.name)}</span>
             <span
               className="chip-v"

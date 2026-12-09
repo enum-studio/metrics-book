@@ -3,6 +3,24 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { ExternalLink } from "lucide-react";
 import remarkGfm from "remark-gfm";
 
+type Hast = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  children?: Hast[];
+};
+
+/** True when a list item holds one link and nothing else, bare or in its one paragraph. */
+function linkOnly(node: Hast | undefined): boolean {
+  const content = (node?.children ?? []).filter(
+    (child) => child.type !== "text" || (child.value ?? "").trim() !== "",
+  );
+  const [only] = content;
+  if (content.length !== 1 || only === undefined) return false;
+  if (only.tagName === "a") return true;
+  return only.tagName === "p" && linkOnly(only);
+}
+
 type Node = {
   type: string;
   value?: string;
@@ -145,6 +163,10 @@ export function MarkdownContent<T extends { to?: string }>({
               internalLink(reference, href, children)
             );
           },
+          // Keeps what the item came with: a footnote's id is where its link jumps.
+          li: ({ node, ...props }) => (
+            <li {...props} data-link-only={linkOnly(node) ? "" : undefined} />
+          ),
           table: ({ children }) => (
             <div
               role="region"

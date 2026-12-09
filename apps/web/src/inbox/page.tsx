@@ -232,7 +232,7 @@ export default function Alerts() {
                     {item.read_at === null && (
                       <button
                         type="button"
-                        className="button w-full"
+                        className="mb-button w-full"
                         disabled={mark.isPending}
                         onClick={() => {
                           mark.mutate(item.id);
@@ -252,7 +252,7 @@ export default function Alerts() {
         <Link
           to="/inbox"
           search={{ cursor: data.next_cursor }}
-          className="button mt-4"
+          className="mb-button mt-4"
         >
           Older alerts
         </Link>

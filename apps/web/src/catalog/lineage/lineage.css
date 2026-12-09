@@ -338,12 +338,16 @@ details > .lineage-fields {
 .lineage-card {
   cursor: pointer;
   transition:
-    opacity 180ms,
-    border-color 150ms,
-    box-shadow 150ms;
+    opacity var(--mb-duration-short),
+    border-color var(--mb-duration-short),
+    box-shadow var(--mb-duration-short);
 }
 .lineage-card:hover {
-  border-color: var(--control-edge-hover);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 .lineage .lineage-picked .lineage-card {
   border-color: var(--mb-accent);
@@ -380,7 +384,7 @@ details > .lineage-fields {
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity 120ms;
+  transition: opacity var(--mb-duration-short);
 }
 .lineage-edge-label[data-shown],
 .lineage-edge-label:focus-visible {
@@ -493,7 +497,7 @@ details > .lineage-fields {
   color: var(--mb-ink);
   box-shadow: var(--shadow);
   cursor: auto;
-  animation: lineage-preview-in 160ms ease-out;
+  animation: lineage-preview-in var(--mb-duration-short) var(--mb-ease);
 }
 @keyframes lineage-preview-in {
   from {
@@ -605,8 +609,11 @@ details > .lineage-fields {
   cursor: pointer;
 }
 .lineage-pv-node:hover {
-  border-color: var(--control-edge-hover);
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 .lineage-pv-layer {
   grid-column: 1;
@@ -651,7 +658,7 @@ details > .lineage-fields {
   gap: var(--space-1);
   overflow-wrap: anywhere;
 }
-.lineage-step .button {
+.lineage-step .mb-button {
   justify-self: start;
 }
 .lineage-legend {

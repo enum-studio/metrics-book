@@ -53,7 +53,7 @@ function ResourceGroup({
       open
       className="group min-w-0 rounded-card border border-border"
     >
-      <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 marker:hidden hover:bg-surface-raised sm:px-5 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 marker:hidden hover:bg-state-hover sm:px-5 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={14}
           aria-hidden="true"

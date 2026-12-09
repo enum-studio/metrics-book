@@ -364,6 +364,72 @@ def test_a_link_inside_a_sentence_is_not_a_tap_target(browser: Browser) -> None:
     assert codes_of(measured(browser, alone, 375, 812)) == ["kit.render.tap"]
 
 
+def test_a_stretched_link_is_measured_by_the_card_it_covers(browser: Browser) -> None:
+    card = (
+        '<div style="position:relative;height:80px;border:1px solid">'
+        '<a href="#m" style="font-size:14px" class="s">Net sales</a></div>'
+    )
+    stretched = "<style>.s::after{content:'';position:absolute;inset:0}</style>"
+    assert measured(browser, stretched + card, 375, 812) == []
+    assert codes_of(measured(browser, card, 375, 812)) == ["kit.render.tap"]
+
+
+def test_a_link_whose_after_covers_nothing_is_measured_by_its_own_box(
+    browser: Browser,
+) -> None:
+    card = (
+        '<div style="position:relative;height:80px;border:1px solid">'
+        '<a href="#m" style="font-size:14px" class="s">Net sales</a></div>'
+    )
+    icon = (
+        "<style>.s::after{content:'';position:absolute;top:0;right:0;"
+        "width:8px;height:8px}</style>"
+    )
+    inline = "<style>.s::after{content:' >'}</style>"
+    assert codes_of(measured(browser, card, 375, 812)) == ["kit.render.tap"]
+    assert codes_of(measured(browser, icon + card, 375, 812)) == ["kit.render.tap"]
+    assert codes_of(measured(browser, inline + card, 375, 812)) == ["kit.render.tap"]
+
+
+def test_an_after_that_takes_no_pointer_or_is_hidden_leaves_the_own_box(
+    browser: Browser,
+) -> None:
+    card = (
+        '<div style="position:relative;height:80px;border:1px solid">'
+        '<a href="#m" style="font-size:14px" class="s">Net sales</a></div>'
+    )
+    cover = "content:'';position:absolute;inset:0;"
+    for extra in ("pointer-events:none", "visibility:hidden"):
+        css = f"<style>.s::after{{{cover}{extra}}}</style>"
+        assert codes_of(measured(browser, css + card, 375, 812)) == ["kit.render.tap"]
+
+
+def test_a_decorative_after_on_a_small_button_still_reports_it(
+    browser: Browser,
+) -> None:
+    button = (
+        '<div style="position:relative;height:80px">'
+        '<button style="font-size:14px;padding:0" class="b">Go</button></div>'
+    )
+    css = "<style>.b::after{content:'';position:absolute;inset:0}</style>"
+    assert codes_of(measured(browser, css + button, 375, 812)) == ["kit.render.tap"]
+
+
+def test_a_select_is_measured_as_one_control_with_its_own_button(
+    browser: Browser,
+) -> None:
+    select = (
+        "<style>select,::picker(select){appearance:base-select}"
+        "select>button{all:unset;display:block}</style>"
+        '<select aria-label="Sort" style="min-height:44px;min-width:160px">'
+        "<button><selectedcontent></selectedcontent></button>"
+        "<option>Net sales</option></select>"
+    )
+    small = select.replace("min-height:44px", "height:20px")
+    assert measured(browser, select, 375, 812) == []
+    assert codes_of(measured(browser, small, 375, 812)) == ["kit.render.tap"]
+
+
 def test_a_link_in_a_sentence_of_a_list_cell_or_quote_is_not_a_tap_target(
     browser: Browser,
 ) -> None:

@@ -495,3 +495,23 @@ it("takes no tab stop when the sparkline sits inside a link", () => {
   const { element } = renderSparkline(false);
   expect(element.hasAttribute("tabindex")).toBe(false);
 });
+
+it("names a full chart and says what it shows in one visible line above it", () => {
+  renderedAxis("#,##0");
+  const chartElement = document.querySelector("[data-line-chart]");
+  expect(chartElement?.getAttribute("role")).toBe("img");
+  expect(chartElement?.getAttribute("aria-label")).toBe("Sales trend");
+  const summary = document.querySelector("[data-mb-summary]");
+  expect(summary?.textContent).toMatch(/^Sales: .+, from 14,000 to 14,000/u);
+  if (summary === null || chartElement === null)
+    throw new Error("No chart or summary");
+  expect(
+    summary.compareDocumentPosition(chartElement) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+});
+
+it("gives a sparkline no visible summary: its tile says it", () => {
+  renderSparkline();
+  expect(document.querySelector("[data-mb-summary]")).toBeNull();
+});

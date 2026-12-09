@@ -104,7 +104,7 @@ export default function ReportPage() {
         <p className="page-note">
           This report does not exist, or you do not have access to it.
         </p>
-        <Link to="/" className="button mt-4">
+        <Link to="/" className="mb-button mt-4">
           Go to home
         </Link>
       </Sheet>

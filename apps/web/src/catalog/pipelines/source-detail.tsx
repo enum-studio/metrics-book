@@ -409,7 +409,7 @@ function LoadHistory({
     );
   return (
     <>
-      <nav aria-label="Which runs" className="segmented">
+      <nav aria-label="Which runs" className="mb-segmented">
         {(["all", "failed"] as const).map((which) => (
           <Link
             key={which}
@@ -483,7 +483,7 @@ function FailedRun({ run }: { run: Run }) {
   const steps = failedSteps(run);
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 marker:hidden hover:bg-surface-raised [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 marker:hidden hover:bg-state-hover [&::-webkit-details-marker]:hidden">
         <RunSummary run={run} />
         <span className="flex items-center gap-2">
           <StatusPill status="failed" />

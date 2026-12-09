@@ -171,7 +171,7 @@ export function LineageControls({
             key={state.compare}
           />
         </label>
-        <button className="button" type="submit">
+        <button className="mb-button primary" type="submit">
           Show path
         </button>
       </form>
@@ -325,7 +325,7 @@ export function Explorer({
           Path from <ReadableName value={node.replace(/^[a-z_]+:/u, "")} /> to{" "}
           <ReadableName value={state.compare.replace(/^[a-z_]+:/u, "")} />{" "}
           <button
-            className="button"
+            className="mb-button"
             type="button"
             onClick={() => {
               change({ compare: undefined });

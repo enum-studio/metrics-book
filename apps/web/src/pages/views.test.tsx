@@ -341,9 +341,10 @@ it("keeps the remove control out of the tab and 44px on touch", () => {
   );
   expect(css).not.toMatch(/\.view-del\s*\{[^}]*position:\s*absolute/u);
   expect(css).not.toMatch(/\.view-group:has\(\.view-del\)/u);
-  const touch = /@media \(pointer: coarse\) \{\s*\.view-del \{([^}]*)\}/u.exec(
-    css,
-  );
+  const touch =
+    /@media \(pointer: coarse\), \(width < 640px\) \{\s*\.view-del \{([^}]*)\}/u.exec(
+      css,
+    );
   expect(touch?.[1]).toContain("inline-size: 2.75rem");
   expect(touch?.[1]).toContain("block-size: 2.75rem");
 });

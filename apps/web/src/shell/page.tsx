@@ -8,6 +8,7 @@ import {
 import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import {
   type ComponentProps,
+  createElement,
   Fragment,
   type ReactNode,
   useEffect,
@@ -124,10 +125,18 @@ export function DetailColumns({
   );
 }
 
+/** Whether the browser draws a select's own trigger and picker (base-select). */
+const STYLED_SELECT =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("appearance", "base-select") &&
+  CSS.supports("selector(select::picker(select))");
+
 /** A native control with a styled picker where the browser supports it. */
 export function Select({
   className = "",
   triggerIcon,
+  children,
   ...props
 }: ComponentProps<"select"> & { triggerIcon?: ReactNode }) {
   return (
@@ -149,7 +158,17 @@ export function Select({
         className={
           triggerIcon ? "select-input select-input-icon" : "field select-input"
         }
-      />
+      >
+        {/* A styled trigger shows the chosen option in a box of its own, so a
+            label too long for the field ends in an ellipsis before the
+            chevron, as a native pop-up button does. */}
+        {STYLED_SELECT && !triggerIcon && (
+          <button type="button" className="select-value">
+            {createElement("selectedcontent")}
+          </button>
+        )}
+        {children}
+      </select>
       {triggerIcon ? (
         <span className="select-trigger-icon" aria-hidden="true">
           {triggerIcon}
