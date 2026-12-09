@@ -876,11 +876,7 @@ function oauthGuards(
               );
             // A declared app (access/apps.yml) keeps to its declaration.
             refuseApp(
-              appAuthorizeRefusal(
-                access,
-                { ...context.query },
-                resources.api,
-              ),
+              appAuthorizeRefusal(access, { ...context.query }, resources.api),
             );
             // A URL client_id is resolved by fetching what it points at, and
             // the client is stored. Before anyone is signed in that is a fetch

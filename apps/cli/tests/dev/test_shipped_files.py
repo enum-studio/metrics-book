@@ -113,6 +113,7 @@ COPIED = {
         ("terms", "/project/terms"),
         ("access/assignments.ym[l]", "/project/access/assignments.yml"),
         ("access/service_accounts.yml", "/project/access/service_accounts.yml"),
+        ("access/apps.ym[l]", "/project/access/apps.yml"),
         ("stack.yml", "/project/stack.yml"),
         ("secrets", "/project/secrets"),
     ],

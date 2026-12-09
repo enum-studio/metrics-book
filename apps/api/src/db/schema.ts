@@ -1170,6 +1170,12 @@ export const policyTagLineageColumn = pgTable(
     nodeId: text("node_id").notNull(),
     tags: jsonb("tags").notNull(),
     unfit: jsonb("unfit").notNull(),
+    /*
+     * The relation publish serves a mart column's model as: its dbt alias,
+     * the name a compiled plan reads. Null for a raw column, a column of a
+     * model that is not a mart, and a run recorded before it was kept.
+     */
+    relation: text("relation"),
   },
   (table) => [
     primaryKey({
@@ -1187,6 +1193,10 @@ export const policyTagLineageColumn = pgTable(
     check(
       "policy_tag_lineage_column_unfit_check",
       sql`jsonb_typeof(${table.unfit}) = 'array' and ${table.unfit} <@ ${table.tags}`,
+    ),
+    check(
+      "policy_tag_lineage_column_relation_check",
+      sql`${table.relation} is null or (${table.nodeId} like 'dbt_column:%' and char_length(${table.relation}) between 1 and 1024)`,
     ),
   ],
 );

@@ -48,7 +48,8 @@ FILE_CHECKS = (
     "conventions ruff_check ruff_format sqlfmt yamllint cerbos_compile "
     "dbt_project_layout dbt_rules project_files definition_files semantic_rules "
     "anfra_validate anfra_config metric_values palettes brand kit "
-    "assignments_retired access_admin_guard anonymous_access preview_attributes "
+    "assignments_retired access_admin_guard anonymous_access declared_apps "
+    "preview_attributes "
     "agent_readonly_access labels domains_groups model_folder_readmes "
     "monitoring_config perf_rules sync_definitions python_packages "
     "gitleaks_tree gitleaks_history osv_scanner osv_python_packages "
@@ -270,14 +271,12 @@ def check_phases(root: Path) -> bool:
         with tempfile.TemporaryDirectory(prefix="mb-phase-") as directory:
             work = Path(directory)
             project, home = work / "project", work / "home"
-            if agent_code:
-                shutil.copytree(root, project)
-            else:
-                project = Path("/work")
+            # Each phase checks a copy with its own .git, the seed committed and
+            # the agent's tree on top. mb check strips GIT_DIR and GIT_WORK_TREE
+            # from every check, so a check finds its repository from its folder.
+            shutil.copytree(root, project)
             environment = grader_environment(home)
             environment.update(
-                GIT_DIR=str(root / ".git"),
-                GIT_WORK_TREE=str(project),
                 ANFRA_NO_UPDATE_NOTIFIER="1",
                 MB_CHECK_STATE_DIR=str(work / "check-state"),
             )

@@ -155,10 +155,9 @@ export async function syncDeclaredApps(
         "oauth_refresh_token",
         "oauth_access_token",
       ])
-        await client.query(
-          `delete from ${table} where client_id = any($1)`,
-          [removed],
-        );
+        await client.query(`delete from ${table} where client_id = any($1)`, [
+          removed,
+        ]);
       // A code is a verification row whose JSON names the client
       // (src/services/connections.ts reads it the same way).
       await client.query(

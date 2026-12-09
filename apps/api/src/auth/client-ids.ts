@@ -22,7 +22,7 @@ export function accountOfClient(clientId: string): string | null {
 /**
  * The OAuth client of an app the project declares in access/apps.yml:
  * app:<name>, public, PKCE, linked to /api/v1 only. The database holds the
- * shape and refuses the prefix to any other client (drizzle/0119), so neither
+ * shape and refuses the prefix to any other client (drizzle/0120), so neither
  * registration nor a metadata document can take one.
  */
 export const appClientIdOf = (name: string) => `${APP_PREFIX}${name}`;
