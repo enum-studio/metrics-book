@@ -921,6 +921,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.subpage_entity` narrowed. An entity page may now list
+  sub pages, read for its entity at `/pages/partners/P-1/usage`. The code
+  refuses only a sub page with an entity parameter of its own, such as
+  `pages/partners/[partner]/[country].yml` or `pages/sales/overview/[order].yml`,
+  and suggests the path outside the family.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

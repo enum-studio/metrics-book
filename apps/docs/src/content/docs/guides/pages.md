@@ -50,6 +50,14 @@ Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, co
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 
+## Add tabs with sub pages
+
+A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
+
+An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
+
+`mb check` refuses a listed sub page with no file (`pages.subpage_missing`), a file the parent does not list (`pages.subpage_unlisted`), a sub page with sub pages of its own (`pages.subpage_nested`), a sub page with an entity parameter of its own, such as `pages/partners/[partner]/[country].yml` (`pages.subpage_entity`), and a sub page listed in `shell.yml` (`pages.subpage_in_shell`). The shell lists the parent, and the sub pages show under it.
+
 ## Add a sidebar group
 
 Add a group under the existing `groups` key in `shell.yml`. In the ecommerce example, append `{name: Sales, teams: [sales_viewer], pages: [sales/overview]}` after the template's closing comment and before the closing bracket of the list. In a fresh project, replace `groups: []` with the following.

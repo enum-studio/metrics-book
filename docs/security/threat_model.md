@@ -407,7 +407,12 @@ file and grants no read or write operation.
   its `group` is its parent's shell group. A sub page whose parent is hidden
   answers like a missing page on every path that decides a page: the page,
   the shell, the family tabs, the page list, labels, previews, exports and
-  MCP `get_page`. The shell and the family list only the sub pages the
+  MCP `get_page`. A sub page of an entity page takes its parent's parameter
+  and dimension (the api refuses a catalog where they differ), is reached by
+  the same value (`customers/C-1042/notes` resolves to
+  `customers/[customer]/notes`) and every block query carries the same entity
+  filter as its parent's; its family tabs carry the value the page was read
+  for and grant nothing. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
   shared between pages stay in the browser's `localStorage` with the id of

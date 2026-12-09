@@ -293,6 +293,73 @@ it("shows the family's title, the page's own lede and a tab per page", async () 
   ).toBe(true);
 });
 
+it("keeps an entity page's key and the filters on every tab", async () => {
+  const partner = "partners/a@b.com";
+  const parameter = {
+    name: "partner",
+    dimension: "partners.partner",
+    value: "a@b.com",
+  };
+  const family = {
+    title: "Partner",
+    tabs: [
+      { path: partner, tab: "Overview" },
+      { path: `${partner}/usage`, tab: "Usage" },
+    ],
+  };
+  const { router } = await openAt(
+    "/pages/partners/a%40b.com/usage?period=last_30_days",
+    (client) => {
+      seedFamily(client);
+      client.setQueryData(pageQuery(partner).queryKey, {
+        ...PAGE,
+        path: "partners/[partner]",
+        title: "Partner",
+        filters: ["period"],
+        parameter,
+        family,
+      });
+      client.setQueryData(pageQuery(`${partner}/usage`).queryKey, {
+        ...PAGE,
+        path: "partners/[partner]/usage",
+        title: "Partner usage",
+        filters: ["period"],
+        parameter,
+        family,
+      });
+    },
+  );
+  await settle();
+  const tabs = () => [
+    ...(document
+      .querySelector("nav[aria-label='Pages in Partner']")
+      ?.querySelectorAll("a") ?? []),
+  ];
+  expect(
+    tabs().map((tab) => [
+      tab.textContent,
+      decodeURIComponent(tab.getAttribute("href") ?? ""),
+      tab.getAttribute("aria-current"),
+    ]),
+  ).toEqual([
+    ["Overview", "/pages/partners/a@b.com", null],
+    ["Usage", "/pages/partners/a@b.com/usage", "page"],
+  ]);
+  await act(() => {
+    tabs()[0]?.click();
+    return Promise.resolve();
+  });
+  await settle();
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(
+    "/pages/partners/a@b.com",
+  );
+  expect(router.state.location.search).toEqual({ period: "last_30_days" });
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([
+    "page",
+    null,
+  ]);
+});
+
 it("lists the sub pages under their parent, which reads as current", async () => {
   await openAt("/pages/management/profit/by-market", seedFamily);
   await settle();

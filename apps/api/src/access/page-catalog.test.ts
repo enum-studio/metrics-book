@@ -316,6 +316,8 @@ const familyPage = (
 const profit = "management/profit";
 const byMarket = `${profit}/by-market`;
 const bridge = `${profit}/margin-bridge`;
+const customer = "sales/[customer]";
+const usage = `${customer}/usage`;
 
 /** Writes a catalog of these pages and loads it the way the api starts. */
 function loadPages(pages: unknown[], shellPages: unknown[] = [profit]) {
@@ -387,6 +389,19 @@ it("loads a parent with its sub pages in tab order", () => {
   expect(catalog.pages[0]?.subpages).toEqual([byMarket, bridge]);
 });
 
+it("loads an entity page whose sub pages take its parameter", () => {
+  const catalog = loadPages(
+    [
+      familyPage(profit),
+      familyPage(customer, { parameter: "customer", subpages: [usage] }),
+      familyPage(usage, { parent: customer, parameter: "customer" }),
+    ],
+    [profit],
+  );
+  expect(catalog.pages[1]?.subpages).toEqual([usage]);
+  expect(catalog.pages[2]?.parameter).toBe("customer");
+});
+
 it.each([
   {
     case: "a listed sub page that is not a page",
@@ -431,13 +446,27 @@ it.each([
     ],
   },
   {
-    case: "an entity page with sub pages",
+    case: "an entity page's sub page without its parameter",
     pages: [
-      familyPage(profit, {
-        parameter: "customer",
-        subpages: [byMarket],
-      }),
-      familyPage(byMarket, { parent: profit }),
+      familyPage(customer, { parameter: "customer", subpages: [usage] }),
+      familyPage(usage, { parent: customer }),
+    ],
+  },
+  {
+    case: "an entity page's sub page with another parameter",
+    pages: [
+      familyPage(customer, { parameter: "customer", subpages: [usage] }),
+      familyPage(usage, { parent: customer, parameter: "partner" }),
+    ],
+  },
+  {
+    case: "an entity page's sub page on another dimension",
+    pages: [
+      familyPage(customer, { parameter: "customer", subpages: [usage] }),
+      {
+        ...familyPage(usage, { parent: customer, parameter: "customer" }),
+        dimension: "partners.customer",
+      },
     ],
   },
   {

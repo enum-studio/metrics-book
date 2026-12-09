@@ -117,7 +117,9 @@ const pageAnswer = z.object({
   /**
    * The page's family, the same on every page of it: the parent's title, then
    * the parent's tab and the tabs of the sub pages the person may view. Null
-   * when the person sees no sub page in it.
+   * when the person sees no sub page in it. An entity page's tabs are read for
+   * the same entity, so each tab path carries the open page's value, such as
+   * `partners/P-1/usage`.
    */
   family: z
     .object({

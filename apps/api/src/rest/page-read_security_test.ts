@@ -97,6 +97,7 @@ const GROSS = {
   metric: "total_gross_sales_excl_vat",
 };
 const METRIC = `metric:${SALES.dataset}.${SALES.metric}`;
+const COUNTRY_FIELD = "fct_orders_base__orders.shipping_country_code";
 const page = (
   path: string,
   audience: PageCatalog["pages"][number]["audience"],
@@ -138,6 +139,14 @@ const NAMING_GUIDE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// An entity page for one market, finance's, with a tab open to everyone:
+// the tab is read for the same market and decided with its parent.
+const MARKET = "markets/[market]";
+const MARKET_GROSS = `${MARKET}/gross`;
+const BY_MARKET = {
+  parameter: "market",
+  dimension: COUNTRY_FIELD,
+} as const;
 const pages: PageCatalog = {
   shell: {
     groups: [
@@ -160,6 +169,18 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    {
+      ...page(MARKET, ["finance_viewer"], [SALES]),
+      ...BY_MARKET,
+      subpages: [MARKET_GROSS],
+      tab: "Overview",
+    },
+    {
+      ...page(MARKET_GROSS, "everyone", [SALES]),
+      ...BY_MARKET,
+      parent: MARKET,
+      tab: "Gross",
+    },
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
     {
@@ -175,7 +196,7 @@ const pages: PageCatalog = {
   alert_rules: [],
 };
 const COUNTRY: RowRule = {
-  field: "fct_orders_base__orders.shipping_country_code",
+  field: COUNTRY_FIELD,
   attribute: "markets",
   table: "marts.fct_orders_base__orders",
   column: "shipping_country_code",
@@ -619,6 +640,48 @@ describe("each planned query", () => {
       [requestId],
     );
     expect(decided.rows).toHaveLength(1);
+  });
+
+  it("decides and scopes an entity page's tab exactly as its parent, for the same entity", async () => {
+    const finance = person(["viewer", "finance_viewer"]);
+    const requestId = randomUUID();
+    const tab = await readLines(finance, "markets/DK/gross", requestId);
+    const parent = await readLines(finance, "markets/DK");
+    // The tab's queries are its parent's: the same market filter on each.
+    expect(tab.plan.queries.map((query) => query.aql)).toEqual(
+      parent.plan.queries.map((query) => query.aql),
+    );
+    expect(tab.plan.queries.length).toBeGreaterThan(0);
+    for (const query of tab.plan.queries) {
+      expect(query.aql).toContain("shipping_country_code");
+      expect(query.aql).toContain("DK");
+    }
+    const other = await readLines(finance, "markets/SE/gross");
+    for (const query of other.plan.queries) {
+      expect(query.aql).toContain("SE");
+      expect(query.aql).not.toContain("DK");
+    }
+    const decided = await migrator.query(
+      "select resource_id from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toEqual([{ resource_id: `page:${MARKET_GROSS}` }]);
+    // The tab's own audience is everyone; its parent is finance's, so a
+    // viewer is refused the tab like a missing page, and the refusal is audited.
+    const refusedId = randomUUID();
+    await expect(
+      readLines(person(["viewer"]), "markets/DK/gross", refusedId),
+    ).rejects.toMatchObject({ code: "page_not_found" });
+    await expect(
+      readLines(person(["viewer"]), "markets/DK"),
+    ).rejects.toMatchObject({ code: "page_not_found" });
+    const denied = await migrator.query(
+      "select resource_id, decision from audit_event where request_id=$1 and resource_kind='page'",
+      [refusedId],
+    );
+    expect(denied.rows).toEqual([
+      { resource_id: `page:${MARKET_GROSS}`, decision: "deny" },
+    ]);
   });
 
   it("stays a plain filtered select on a row-ruled dataset, which the row-plan proof accepts", async () => {
