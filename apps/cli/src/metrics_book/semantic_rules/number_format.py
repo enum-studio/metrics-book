@@ -66,6 +66,9 @@ RULES: Final = {
     "two_conditions": "A section has at most one condition",
     "two_statuses": "A section has at most one status",
     "text_condition": "The fourth section is for text and has no condition",
+    "sign_with_parentheses": (
+        "A negative section writes a sign or parentheses, not both"
+    ),
     "unreachable_section": "Some value reaches every section",
 }
 SUGGESTIONS: Final = {
@@ -80,6 +83,9 @@ SUGGESTIONS: Final = {
     "two_statuses": "Keep one status in the section",
     "text_condition": (
         'Drop the condition, as in [>=2]"At risk";[>=1]"Watch";"Healthy";@'
+    ),
+    "sign_with_parentheses": (
+        "Drop the sign, as in #,##0;(#,##0), or the parentheses, as in #,##0;-#,##0"
     ),
     "unreachable_section": (
         "Order conditions from narrowest to widest and end with one fallback "
@@ -162,6 +168,45 @@ def _section(raw: str, index: int) -> Section | FormatProblem:
     return Section(condition, status, rest)
 
 
+def _writes_sign_and_parentheses(body: str) -> bool:
+    """Whether a negative section's body writes a `+` or `-` before its number
+    and parentheses, the twin of bodyParts and parenthesised in the web."""
+    pattern = ""
+    sign = False
+    number = False
+    quoted = False
+    at = 0
+    while at < len(body):
+        character = body[at]
+        following = body[at + 1] if at + 1 < len(body) else ""
+        if character == "\\":
+            if quoted:
+                pass
+            elif not number and following in ("+", "-"):
+                sign = True
+            at += 1
+        elif character == '"':
+            quoted = not quoted
+        elif quoted:
+            pass
+        elif character == "[":
+            end = body.find("]", at)
+            close = len(body) if end < 0 else end + 1
+            pattern += body[at:close]
+            at = close - 1
+        elif character in "_*":
+            pattern += character + following
+            at += 1
+        else:
+            if character in "0#?":
+                number = True
+            if not number and character in "+-":
+                sign = True
+            pattern += character
+        at += 1
+    return sign and "(" in re.sub(r"[_*].", "", pattern, flags=re.DOTALL)
+
+
 def _unreachable(sections: list[Section]) -> int | None:
     """The first section no value reaches, 1-based. Every condition is constant
     between two of their numbers, so the numbers, the midpoints and one past
@@ -205,7 +250,14 @@ def parse_format(text: str) -> list[Section] | FormatProblem:
     if len(sections) == MAX_SECTIONS and sections[-1].condition is not None:
         return FormatProblem("text_condition", MAX_SECTIONS)
     numbers = sections[: MAX_SECTIONS - 1]
-    if any(each.condition is not None for each in numbers):
+    conditional = any(each.condition is not None for each in numbers)
+    if (
+        not conditional
+        and len(numbers) > 1
+        and _writes_sign_and_parentheses(numbers[1].body)
+    ):
+        return FormatProblem("sign_with_parentheses", 2)
+    if conditional:
         at = _unreachable(numbers)
         if at is not None:
             return FormatProblem("unreachable_section", at)

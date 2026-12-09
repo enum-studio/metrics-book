@@ -83,6 +83,16 @@ Every other section, a single-section format's included, shows the number
 with its own sign. A section with a condition shows the signed number:
 `[<0]-"€"0.0;0.0` shows -5 as `-€5.0`.
 
+A negative section writes a sign or parentheses, never both: `0;-(0)` and
+`0;(-0)` would drop the written minus, so `mb check` refuses them with
+`semantic.format_invalid` (`sign_with_parentheses`, section 2) and suggests
+`#,##0;(#,##0)` or `#,##0;-#,##0`. Both parsers refuse it, and the shared
+cases hold it. A sign written after the number (`0-`) is the format's own
+text and shows as written, but a caller's `signDisplay` owns the sign: under
+`never` the trailing sign is dropped, and under `exceptZero` or `always` it is
+not added beside the number's own, so a pill beside an arrow shows `5`, never
+`5-`. Text after the number stays.
+
 Quoted text and escaped characters before the number stay before it, as in
 Excel: `#,##0;"minus "#,##0` shows -5 as `minus 5`. Text after the number
 follows it after a space and stays whole: `0" - -"` shows -5 as `-5 - -`.

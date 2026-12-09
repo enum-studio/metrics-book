@@ -19,6 +19,7 @@ export type FormatProblem =
   | "two_conditions"
   | "two_statuses"
   | "text_condition"
+  | "sign_with_parentheses"
   | "unreachable_section";
 
 type Operator = "=" | "<>" | "<" | "<=" | ">" | ">=";
@@ -205,6 +206,14 @@ export const parseFormat = (format: string): ParsedFormat => {
     };
   const numbers = numberSections(sections);
   const conditional = numbers.some((each) => each.condition !== null);
+  // Without conditions, the second section is the negative one: it may write a
+  // sign or parentheses, not both (docs/specs/2026-12-09-conditional-formats.md, Signs).
+  const negative = conditional ? undefined : numbers[1];
+  if (negative !== undefined && !negative.text) {
+    const parts = bodyParts(negative.body);
+    if (parts.sign !== null && parenthesised(parts.pattern))
+      return { ok: false, problem: "sign_with_parentheses", section: 2 };
+  }
   return {
     ok: true,
     sections,

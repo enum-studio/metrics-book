@@ -328,7 +328,13 @@ const numberText = (
       : between.trim() === "" && !parentheses
         ? `${between}${shown.all}`
         : `${mark}${between}${shown.rest}`;
-  const after = pattern === undefined ? "" : trailingSigns(pattern);
+  // The caller's signDisplay owns the sign: the format's trailing one would
+  // show a second beside the number's own, or one under `never`.
+  const after =
+    pattern === undefined ||
+    (options.signDisplay !== undefined && options.signDisplay !== "auto")
+      ? ""
+      : trailingSigns(pattern);
   const text = [`${number}${after}`, literal, suffix]
     .filter(Boolean)
     .join(" ")
@@ -443,9 +449,12 @@ export const relativeChange = (value: number | null, base: number | null) =>
     ? null
     : (value - base) / Math.abs(base);
 
-/** A relative change as people read it: signed, one decimal, "+20.0%". */
+/**
+ * A relative change as people read it: signed, one decimal, "+20.0%". The sign
+ * is Intl's, in the locale's own symbols; a change that rounds to zero has none.
+ */
 export const changeText = (change: number, brand: NumberBrand) =>
-  `${change > 0 ? "+" : ""}${formatValue(change, "0.0%", brand)}`;
+  formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
 
 /** The one chart of a metric's values: the screen and the api's SVG and PNG draw this. */
 export function valuesOption(

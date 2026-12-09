@@ -90,15 +90,20 @@ const SIGNS = /[+\-\u2212]/gu;
 const NONZERO = /[1-9\u0661-\u0669\u06f1-\u06f9]/u;
 
 /** A text without its format's literals, each taken out once, from the end. */
-const outside = (text: string, format: string) => {
+const outside = (text: string, format: string, display: Display) => {
   let rest = text;
   const read = sections(format).map(literals);
   for (const literal of read.flatMap((each) => each.texts)) {
     const at = rest.lastIndexOf(literal);
     if (at >= 0) rest = rest.slice(0, at) + rest.slice(at + literal.length);
   }
-  // A sign written after the number, as `0-`, follows the number's last character.
-  const after = Math.max(...read.map((each) => each.after.length));
+  // A sign written after the number, as `0-`, follows the number's last
+  // character. It shows as written only when the caller sets no signDisplay;
+  // with one, the number's own sign is the only sign.
+  const after =
+    display === undefined
+      ? Math.max(...read.map((each) => each.after.length))
+      : 0;
   return after === 0
     ? rest
     : rest.replace(
@@ -122,6 +127,8 @@ const kept = (format: string) => {
   );
 };
 
+// A sign written after the number: with a signDisplay it must not add a second.
+const TRAILING = ["0-", "0+", "0.0%+", "#,##0;0-", "0+;0-"];
 const LISTED = [...new Set(signCases.map((each) => each.format))];
 const SHARED = (cases as { format: string; problem?: string }[])
   .filter(
@@ -146,7 +153,7 @@ const VALUES = [-1234.5, -5, -0.05, -0.0049, 0, 0.0049, 0.05, 5, 1234.5];
 it("shows at most one sign, the value's, and keeps the format's literals", () => {
   const broken: string[] = [];
   let checked = 0;
-  for (const format of new Set([...LISTED, ...SHARED])) {
+  for (const format of new Set([...LISTED, ...SHARED, ...TRAILING])) {
     const listed = LISTED.includes(format);
     const conditional = /\[[<>=]/.test(format);
     for (const locale of LOCALES)
@@ -159,7 +166,7 @@ it("shows at most one sign, the value's, and keeps the format's literals", () =>
                 notation,
               });
               checked++;
-              const rest = outside(text, format);
+              const rest = outside(text, format, display);
               const signs = rest.match(SIGNS) ?? [];
               const sign = signs[0];
               const wrapped = /^\(.*\)$/u.test(text);
@@ -174,7 +181,8 @@ it("shows at most one sign, the value's, and keeps the format's literals", () =>
                 if (display === "never") problem("sign under never");
                 else if (value > 0 && sign !== "+") problem("wrong sign");
                 else if (value < 0 && sign === "+") problem("wrong sign");
-                else if (value === 0 && sign !== "+") problem("wrong sign");
+                else if (value === 0 && (display !== "always" || sign !== "+"))
+                  problem("sign on zero");
               }
               if (display === "never" && wrapped)
                 problem("parentheses under never");

@@ -758,6 +758,26 @@
     "section": 3
   },
   {
+    "format": "0;-(0)",
+    "problem": "sign_with_parentheses",
+    "section": 2
+  },
+  {
+    "format": "0;(-0)",
+    "problem": "sign_with_parentheses",
+    "section": 2
+  },
+  {
+    "format": "#,##0;\\-(#,##0)",
+    "problem": "sign_with_parentheses",
+    "section": 2
+  },
+  {
+    "format": "0.0%;(+0.0%)",
+    "problem": "sign_with_parentheses",
+    "section": 2
+  },
+  {
     "format": "[>=2]\"At risk\";\"Healthy\";;[=1]@",
     "problem": "text_condition",
     "section": 4
