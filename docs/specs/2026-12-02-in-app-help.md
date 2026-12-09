@@ -1,7 +1,9 @@
-# App guides: how to use Metrics Book, in the Metrics Book
+# App guides: a Guides section that holds the Metrics Book
 
 Proposed 2 December 2026. Martin settled its open questions the same day
-("Decided", below). No code yet.
+("Decided", below). Revised 9 December 2026: the app gets one Guides
+section, and the Metrics Book is a section inside it (R1 to R6, below).
+Where R1 to R6 and A1 to A9 disagree, R1 to R6 win.
 
 The core ships guides on how to use the app. They sit in the Metrics Book
 beside the business guides, and the reader reads them the same way. A
@@ -11,6 +13,126 @@ learn a screen.
 
 This extends `docs/specs/2026-11-30-metrics-book-guides.md` (G1 to G8). It
 adds no second system next to guides.
+
+## Revised 9 December 2026: Guides holds the Metrics Book
+
+Wave A shipped the twelve guides on the docs site and their compiled pages.
+Before waves B to D started, Martin turned the layout around:
+
+> inside of every MetricsBook, there are certain user guides that you
+> probably always want to ship with as a standard. Obviously, you can turn
+> specific things off and replace them with your own guides [...] You have a
+> guides section. You have this getting started. [...] You have a proper
+> structure on the left side where you can navigate between the different
+> pages. The MetricsBook is just a section inside of the guide.
+
+So the app guides do not sit inside the Metrics Book as one group. The app
+gets a Guides section that reads like the docs site, and the Metrics Book is
+one of its sections.
+
+### R1. One Guides section, with the docs' left column
+
+- **The left column.** Under Resources, the "Metrics Book" entry becomes
+  "Guides", at `/guides`. It shows in every project, because the core's
+  guides always exist.
+- **Inside Guides**, the section column shows a tree in the docs sidebar's
+  look: a heading per section, its guides as links under it. It is current
+  on `/guides`, on `/book` and its area pages, and on every guide listed in
+  it, business or app.
+- **The sections, in this order**, each with a stable key:
+
+  | Key | Title | Core guides, in `order:` |
+  |---|---|---|
+  | `start` | Get started | find-your-way, your-agent |
+  | `book` | Metrics Book | metrics-book |
+  | `read` | Read the numbers | dashboards, metrics, notes, hidden-values |
+  | `plan` | Plan ahead | goals, budgets |
+  | `follow` | Keep track | saved, questions, alerts |
+
+  A `use/` page names its section in frontmatter, `section: <key>`, and the
+  docs test refuses a page without a known one. The docs site's "Using
+  Metrics Book" sidebar group gains the same sections as sub groups, so both
+  read alike.
+- **The Metrics Book section** lists, in G1's order: Overview (`/book`), the
+  start guide, the team's areas, the other business guides, then the core's
+  "Read the Metrics Book". A project with no book group has no Metrics Book
+  section at all: the core guide `metrics-book` carries `feature: book` and
+  is left out with it.
+- **`/guides`** is the Guides overview, in the docs index's look: each
+  section as a heading with its guides as rows of title and one-line
+  description. The Metrics Book section starts with the start guide, marked
+  "Start here", and a link to the Overview.
+- **The guide header's eyebrow** names the guide's section: "Get started",
+  "Read the numbers", and so on. A business guide says "Metrics Book", and
+  the start guide "Start guide" (A9).
+- **The top bar** below 1024 says "Guides", or "Guides / Read a dashboard"
+  on a guide, with no repeated large heading.
+- **Each screen's help link** is unchanged from A3: an icon button,
+  "Help for this page", opening the guide whose `screens` match.
+
+### R2. The app guides live at `help/<slug>`
+
+The reserved page path is `help/`, not `metrics-book/`: the address
+`/pages/help/goals` says what the page is, and no longer suggests it sits in
+the Metrics Book. `app_guides.py` compiles to `help/<slug>`, and
+`pages.reserved_path` refuses a project page under `pages/help/`. Nothing
+reads the old prefix yet, so nothing migrates. Slugs stay as A2 says.
+
+### R3. A project changes its guides with one top-level key
+
+The key moves off the book group, because Guides is not part of it:
+
+```yaml
+guides:
+  hide: [budgets]
+  pages:
+    - guides/asking-for-access
+    - { page: guides/our-goals, replaces: goals, reviewed: 3f0c9a1e2b4d5c6f }
+    - { page: guides/month-end, section: plan }
+```
+
+- A plain entry is the project's own guide, first in "Get started", in the
+  order written. `section:` places it first in another section instead.
+- `replaces:`, `reviewed:` and `hide:` work as A4 says.
+- The book group keeps its `pages` and holds the business guides, as G1 says.
+- The check codes become `shell.guide_not_guide`, `shell.guide_unknown`,
+  `shell.guide_replaced_twice`, `shell.guide_replaced_changed` (a note),
+  `shell.guide_listed_twice` (a page in both the book group and
+  `guides.pages`) and the new `shell.guide_section_unknown`, with the
+  suggestions of A7. `shell.using_outside_book` goes: there is no `using:`.
+- The template's `how-we-work-here.yml` sits in `guides.pages`. Removing the
+  template removes the key with its groups, and the project falls back to
+  the core's guides.
+
+### R4. The shell carries the Guides tree
+
+`GET /api/v1/shell` gains `guides`: the sections in R1's order, each
+`{ key, title, pages: [{ path, title, subtitle, screens, reading_minutes,
+core }] }`. It holds what remains after `hide:`, `replaces:`, the feature
+rule and the reader's page decisions. A section with no page is left out.
+The `book` section holds only its app guides; the web app puts the book
+group's Overview, guides and areas before them. The book group and its
+`using` list of A3 do not exist.
+
+### R5. Agents read Guides through `get_page("guides")`
+
+- `get_page("guides")` answers the Guides overview as Markdown: each
+  section with its guides' titles, descriptions and paths, and the Metrics
+  Book section pointing at `get_page("book")`. It reads the same tree as
+  the shell, with the same decisions, and audits the read. It is a path,
+  not a new tool or route.
+- `get_page("book")` and `GET /api/v1/book` stay about the business, as G7
+  says: they do not list the app guides.
+- The `get_page` description line of A5 becomes: before you explain to a
+  person how to do something in the app, read that screen's guide; the
+  list is at `get_page("guides")`.
+
+### R6. What stays
+
+A1, A2's compiling and listing (under `help/`), A4's replace, hide and
+`reviewed:` behaviour, A6, A7's other checks and tests, A8's widths, A9's
+look and the security section stand. A7's app coverage test stays; its
+order test becomes: on `/guides`, the sections come in R1's order.
 
 ## What Martin asked for
 
