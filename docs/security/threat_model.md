@@ -418,26 +418,45 @@ file and grants no read or write operation.
   replaces it, but that person's pages never read it. Sign-out and the start
   or end of a view remove the entry. The SPA keeps the answers it read in
   the tab's `sessionStorage` so a reload shows them at once
-  (`apps/web/src/api/kept-answers.ts`). They are the answers the api already
-  decided, audited and masked for that account, plain JSON only. Never kept:
-  whom the tab views as, the admin screens' people, access, service accounts,
-  recipients and audit, and a query read as `staleTime: "static"`, which
-  would not be asked again. A reload puts them back only after a fresh
+  (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
+  filter values and reader included. They are the answers the api already
+  decided, audited and masked for that account, as JSON (a page read's Maps
+  as entry lists). Never kept: whom the tab views as, the admin screens'
+  people, access, service accounts, recipients and audit, a page read that
+  has not finished, and a query read as `staleTime: "static"`, which would
+  not be asked again. A reload puts them back only after a fresh
   `/api/v1/me` names the same account, before anything renders; a different
   account, an ended session or a failed check drops them all. An answer read
   more than an hour before is not put back, and a new release drops them.
-  Each one put back is stale, so a screen that shows it asks the api again;
-  if that ask fails, a 403 included, the answer put back is dropped rather
-  than shown beside the error. Sign-out, an ended session's redirect and the
-  start or end of a view remove the entry and keep nothing more on that page.
+  Inside the project's fresh window (`shell.yml` `cache.fresh_seconds`, 0 to
+  3600, default 300) an answer is shown again without asking the api, so no
+  Cerbos decision or audit row is made for that showing: the answer was
+  decided and audited when it was read, and only that tab shows it again.
+  The window also applies to in-memory answers as the 30 s default did
+  before. It ends early when `GET /api/v1/cache` answers another version:
+  a digest of the served run and its time, the newest passed catalog sync,
+  the api process and the reader's own kind, id, roles and row rule values.
+  The route needs a credential, reads no data, writes no audit row, names
+  none of those values, and is open to a view as someone else like the
+  shell. The tab asks it every minute while visible and on returning to it,
+  so a publish or a change to the reader's access shows within a minute; a
+  revocation through Cerbos policy alone reaches the tab with the deploy
+  that ships it. Outside the window, or under another version, a kept answer
+  is shown and asked again; if that ask fails, a 403 included, the answer
+  put back is dropped rather than shown beside the error. Sign-out, an ended
+  session's redirect and the start or end of a view remove the entry and
+  keep nothing more on that page.
   Accepted by Martin on 9 December 2026: the api marks these answers
   `no-store`, but the kept copy sits unencrypted in the browser profile,
   which browsers write to disk to restore a session or a closed tab. Until
   sign-out it is readable by script on this origin (the CSP allows scripts
   from self only) and by anyone who can open the profile. The hour limits
   only what a reload puts back: the bytes stay in the profile until the tab
-  writes over them, signs out, or is closed and no longer restorable. A second tab of the same browser shares the session
-  cookie: when that tab signs in as someone else or starts a view, this tab
+  writes over them, signs out, or is closed and no longer restorable.
+  Showing an answer again inside the fresh window without a new decision
+  was asked for by Martin the same day: a revocation is bounded by the
+  minute's version check, not by the window. A second tab of the same
+  browser shares the session cookie: when that tab signs in as someone else or starts a view, this tab
   can read the new account's answers into memory before its own `/me` is
   asked again, and keep them under the old account's name. That mix existed
   in memory before; kept answers carry it across a reload, where the fresh

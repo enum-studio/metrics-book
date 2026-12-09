@@ -8,15 +8,20 @@ import {
 } from "@tanstack/react-query";
 import { meQuery } from "./account";
 import type { Account } from "./account-reference";
+import { applyFreshWindow, cacheQuery } from "./answer-cache";
 
 /**
- * A tab keeps its answers across a reload: the page shows what it showed
- * before at once and asks the api again behind it. The answers sit in this
- * tab's sessionStorage, so no other tab reads them. They come back only for
- * the account that kept them, checked against a fresh `/api/v1/me` before
- * anything renders, so another person's sign-in or a view as someone else
- * never shows a previous account's answers. Sign-out, an ended session and
- * the start or end of a view remove them (`forgetKept`).
+ * A tab keeps its answers across a reload. Each answer is keyed as its screen
+ * asked it, filter values included, so every page and filter combination is
+ * kept on its own. The answers sit in this tab's sessionStorage, so no other
+ * tab reads them. They come back only for the account that kept them,
+ * checked against a fresh `/api/v1/me` before anything renders, so another
+ * person's sign-in or a view as someone else never shows a previous
+ * account's answers. When the version (`/api/v1/cache`) is the one they were
+ * read under, an answer inside the project's fresh window is shown without
+ * asking the api; otherwise every answer is shown and asked again. Sign-out,
+ * an ended session and the start or end of a view remove them
+ * (`forgetKept`).
  */
 export const KEPT_KEY = "mb-kept-answers";
 
@@ -27,10 +32,12 @@ export const KEPT_FOR_MS = 60 * 60 * 1000;
 const WRITE_AFTER_MS = 1000;
 
 /**
- * Queries never kept: whom the tab views as must always be asked afresh, and
- * the admin screens' people, access and audit are not worth a reload's speed.
+ * Queries never kept: whom the tab views as and the version must always be
+ * asked afresh, and the admin screens' people, access and audit are not
+ * worth a reload's speed.
  */
 const NEVER_KEPT = new Set([
+  "answer-cache",
   "viewing-as",
   "access",
   "alert-recipient-directory",
@@ -45,6 +52,8 @@ let forgotten = false;
 type Kept = {
   owner: string;
   build: string;
+  /** The version the answers were read under; null when it was not known. */
+  version: string | null;
   saved_at: number;
   state: DehydratedState;
 };
@@ -61,26 +70,69 @@ export function ownerOf(me: Account) {
  */
 const BUILD = import.meta.url;
 
-/** Only plain JSON survives sessionStorage: no Map, Set, Date or class. */
-function isPlain(value: unknown, depth = 0): boolean {
-  if (depth > 64) return false;
-  if (value === null) return true;
-  switch (typeof value) {
-    case "string":
-    case "boolean":
-      return true;
-    case "number":
-      return Number.isFinite(value);
-    case "object": {
-      if (Array.isArray(value))
-        return value.every((item) => isPlain(item, depth + 1));
-      const proto: unknown = Object.getPrototypeOf(value);
-      if (proto !== Object.prototype && proto !== null) return false;
-      return Object.values(value).every((item) => isPlain(item, depth + 1));
-    }
-    default:
-      return false;
+/** The one wrapper the stored JSON uses: a Map's entries. */
+const MAP = "__mb_map__";
+
+class NotKeepable extends Error {}
+
+/**
+ * The answer as JSON can carry it: plain values, arrays, plain objects and
+ * Maps, which a page read holds. An object property that is undefined is
+ * left out, as JSON does. Anything else (a Date, a class, an error) throws:
+ * that answer is not kept.
+ */
+export function encode(value: unknown, depth = 0): unknown {
+  if (depth > 64) throw new NotKeepable();
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new NotKeepable();
+    return value;
   }
+  if (Array.isArray(value)) return value.map((item) => encode(item, depth + 1));
+  if (value instanceof Map)
+    return {
+      [MAP]: [...(value as Map<unknown, unknown>)].map(([key, item]) => [
+        encode(key, depth + 1),
+        encode(item, depth + 1),
+      ]),
+    };
+  if (typeof value !== "object") throw new NotKeepable();
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) throw new NotKeepable();
+  if (Object.hasOwn(value, MAP)) throw new NotKeepable();
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => [key, encode(item, depth + 1)]),
+  );
+}
+
+/** The answer back from its stored JSON; throws on anything encode never writes. */
+export function decode(value: unknown, depth = 0): unknown {
+  if (depth > 64) throw new NotKeepable();
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new NotKeepable();
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((item) => decode(item, depth + 1));
+  if (typeof value !== "object") throw new NotKeepable();
+  const entries = Object.entries(value);
+  if (Object.hasOwn(value, MAP)) {
+    const pairs: unknown = Reflect.get(value, MAP);
+    if (entries.length !== 1 || !Array.isArray(pairs)) throw new NotKeepable();
+    return new Map(
+      pairs.map((pair: unknown) => {
+        if (!Array.isArray(pair) || pair.length !== 2) throw new NotKeepable();
+        return [decode(pair[0], depth + 1), decode(pair[1], depth + 1)];
+      }),
+    );
+  }
+  return Object.fromEntries(
+    entries.map(([key, item]) => [key, decode(item, depth + 1)]),
+  );
 }
 
 function neverKept(key: readonly unknown[]) {
@@ -89,19 +141,29 @@ function neverKept(key: readonly unknown[]) {
 }
 
 /**
- * A query worth keeping: answered, plain JSON and not one of NEVER_KEPT. A
- * query read with `staleTime: "static"` is never asked again once it has
- * data, so putting it back would skip the api's check; it is not kept.
+ * The answer's stored form, or undefined when it is not kept. A query has its
+ * own say as `meta: { keep: (data) => boolean }`: a page read is kept only
+ * once it has read everything.
  */
-function keepable(query: Query) {
-  return (
-    query.state.status === "success" &&
-    // client.query() leaves its staleTime on the query, though not in its type.
-    Reflect.get(query.options, "staleTime") !== "static" &&
-    !query.isStatic() &&
-    !neverKept(query.queryKey) &&
-    isPlain(query.state.data)
-  );
+function storedForm(query: Query): unknown {
+  if (
+    query.state.status !== "success" ||
+    // A query read with staleTime "static" is never asked again once it has
+    // data, so putting it back would skip the api. client.query() leaves its
+    // staleTime on the query, though not in its type.
+    Reflect.get(query.options, "staleTime") === "static" ||
+    query.isStatic() ||
+    neverKept(query.queryKey)
+  )
+    return undefined;
+  const keep = query.meta?.keep as ((data: unknown) => unknown) | undefined;
+  if (typeof keep === "function" && keep(query.state.data) !== true)
+    return undefined;
+  try {
+    return encode(query.state.data);
+  } catch {
+    return undefined;
+  }
 }
 
 function read(storage: Storage, now: number): Kept | null {
@@ -116,6 +178,7 @@ function read(storage: Storage, now: number): Kept | null {
   if (
     typeof kept?.owner === "string" &&
     kept.build === BUILD &&
+    (typeof kept.version === "string" || kept.version === null) &&
     typeof kept.saved_at === "number" &&
     now - kept.saved_at <= KEPT_FOR_MS &&
     Array.isArray(kept.state?.queries)
@@ -125,49 +188,68 @@ function read(storage: Storage, now: number): Kept | null {
   return null;
 }
 
+type Restored = DehydratedState["queries"][number];
+
+/** A stored query as it was kept, checked again: storage is not trusted. */
+function restorable(query: Restored, now: number): Restored | null {
+  if (
+    !Array.isArray(query.queryKey) ||
+    query.queryHash !== hashKey(query.queryKey) ||
+    query.queryHash === hashKey(meQuery.queryKey) ||
+    neverKept(query.queryKey) ||
+    query.state.status !== "success" ||
+    !(now - query.state.dataUpdatedAt <= KEPT_FOR_MS)
+  )
+    return null;
+  try {
+    return {
+      ...query,
+      state: { ...query.state, data: decode(query.state.data) },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Puts the tab's kept answers back into `client` when the signed-in account
- * is the one that kept them. Asks `/api/v1/me` first, and only when there is
- * something to put back, so a tab with nothing kept renders as before. Each
- * answer put back is marked stale, so the screen that shows it asks again;
- * when that ask fails, the answer put back is dropped rather than shown
- * beside the error.
+ * is the one that kept them. Asks `/api/v1/me` and `/api/v1/cache` first,
+ * and only when there is something to put back, so a tab with nothing kept
+ * renders as before. Under the same version, an answer read inside the fresh
+ * window is shown without asking; under another or an unknown version,
+ * every answer put back is marked stale, so its screen asks again. When an
+ * ask fails, the answer put back is dropped rather than shown beside the
+ * error. Returns the version the tab now reads under.
  */
 export async function restoreKept(
   client: QueryClient,
   storage: Storage = sessionStorage,
   now = Date.now(),
-) {
+): Promise<string | null> {
   const kept = read(storage, now);
-  if (kept === null) return;
-  let me: Account;
-  try {
-    me = await client.query(meQuery);
-  } catch {
+  if (kept === null) return null;
+  const [me, cache] = await Promise.allSettled([
+    client.query(meQuery),
+    client.query(cacheQuery),
+  ]);
+  if (me.status === "rejected" || ownerOf(me.value) !== kept.owner) {
     storage.removeItem(KEPT_KEY);
-    return;
+    return null;
   }
-  if (ownerOf(me) !== kept.owner) {
-    storage.removeItem(KEPT_KEY);
-    return;
-  }
-  // The same rules as when kept: storage is checked, not trusted.
-  const restored = kept.state.queries.filter(
-    (query) =>
-      Array.isArray(query.queryKey) &&
-      query.queryHash === hashKey(query.queryKey) &&
-      query.queryHash !== hashKey(meQuery.queryKey) &&
-      !neverKept(query.queryKey) &&
-      query.state.status === "success" &&
-      now - query.state.dataUpdatedAt <= KEPT_FOR_MS &&
-      isPlain(query.state.data),
-  );
+  const version = cache.status === "fulfilled" ? cache.value.version : null;
+  if (cache.status === "fulfilled")
+    applyFreshWindow(client, cache.value.fresh_seconds);
+  const restored = kept.state.queries.flatMap((query) => {
+    const checked = restorable(query, now);
+    return checked === null ? [] : [checked];
+  });
   hydrate(client, { mutations: [], queries: restored });
   const unasked = new Set(restored.map((query) => query.queryHash));
-  await client.invalidateQueries({
-    predicate: (query) => unasked.has(query.queryHash),
-    refetchType: "none",
-  });
+  if (version === null || version !== kept.version)
+    await client.invalidateQueries({
+      predicate: (query) => unasked.has(query.queryHash),
+      refetchType: "none",
+    });
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || !unasked.has(event.query.queryHash)) return;
     if (event.action.type === "success") unasked.delete(event.query.queryHash);
@@ -177,6 +259,7 @@ export async function restoreKept(
     event.query.setState({ data: undefined, dataUpdatedAt: 0 });
   });
   if (unasked.size === 0) unsubscribe();
+  return version;
 }
 
 /**
@@ -196,15 +279,28 @@ function write(client: QueryClient, storage: Storage, now: number) {
     storage.removeItem(KEPT_KEY);
     return;
   }
+  const stored = new Map<string, unknown>();
   const queries = dehydrate(client, {
-    shouldDehydrateQuery: keepable,
+    shouldDehydrateQuery: (query) => {
+      const form = storedForm(query);
+      if (form === undefined) return false;
+      stored.set(query.queryHash, form);
+      return true;
+    },
     shouldDehydrateMutation: () => false,
-  }).queries.sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  })
+    .queries.map((query) => ({
+      ...query,
+      state: { ...query.state, data: stored.get(query.queryHash) },
+    }))
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  const version = client.getQueryData(cacheQuery.queryKey)?.version ?? null;
   // When the tab's storage is full, the oldest answers go first.
   while (queries.length > 0) {
     const kept: Kept = {
       owner: ownerOf(me),
       build: BUILD,
+      version,
       saved_at: now,
       state: { mutations: [], queries },
     };

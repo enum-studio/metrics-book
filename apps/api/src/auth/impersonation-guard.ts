@@ -23,6 +23,8 @@ function readOperation(method: string, path: string) {
       "/api/v1/me/home",
       // The sidebar's and the home's pages, as the person viewed sees them.
       "/api/v1/shell",
+      // Whether the tab's kept answers still hold: a digest, no data.
+      "/api/v1/cache",
       "/api/v1/curation/teams",
       "/api/auth/impersonation/context",
       "/api/v1/catalog/tree",

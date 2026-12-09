@@ -2,7 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it } from "vitest";
 import { finishSignOut } from "../settings/connections";
 import type { Account } from "./account-reference";
+import { cacheQuery, freshWindow, watchVersion } from "./answer-cache";
 import {
+  decode,
+  encode,
   forgetKept,
   KEPT_FOR_MS,
   KEPT_KEY,
@@ -27,18 +30,22 @@ function leave(client: QueryClient, storage: Storage = sessionStorage) {
   stop();
 }
 
-/** Fills the tab's storage as `me` reading net sales would leave it. */
-function keptBy(me: Account) {
+/** Fills the tab's storage as `me` reading net sales under `version` would leave it. */
+function keptBy(me: Account, version?: string) {
   const client = new QueryClient();
   client.setQueryData(["me"], me);
+  if (version !== undefined)
+    client.setQueryData(cacheQuery.queryKey, { version, fresh_seconds: 300 });
   client.setQueryData(["values", "net_sales"], { rows: [[1, 2]] });
   leave(client);
 }
 
-/** A reloaded tab whose `/api/v1/me` answered `me`. */
-function reloadedAs(me: Account) {
+/** A reloaded tab whose `/api/v1/me` answered `me`, and `/api/v1/cache` `version`. */
+function reloadedAs(me: Account, version?: string, fresh_seconds = 300) {
   const client = new QueryClient();
   client.setQueryData(["me"], me);
+  if (version !== undefined)
+    client.setQueryData(cacheQuery.queryKey, { version, fresh_seconds });
   return client;
 }
 
@@ -46,7 +53,7 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-it("puts a tab's answers back for the account that kept them, marked stale", async () => {
+it("puts a tab's answers back for the account that kept them, stale when the version is unknown", async () => {
   keptBy(ada);
   const client = reloadedAs(ada);
   await restoreKept(client);
@@ -88,7 +95,7 @@ it("never keeps whom the tab views as, or data JSON cannot carry", () => {
   const client = new QueryClient();
   client.setQueryData(["me"], ada);
   client.setQueryData(["viewing-as"], null);
-  client.setQueryData(["budget"], new Map([["a", 1]]));
+  client.setQueryData(["budget"], { at: new Date() });
   client.setQueryData(["catalog"], { names: ["net_sales"] });
   leave(client);
   const kept = JSON.parse(sessionStorage.getItem(KEPT_KEY) ?? "null") as {
@@ -230,4 +237,123 @@ it("drops an answer put back once asking again fails", async () => {
     .find({ queryKey: ["values", "net_sales"] });
   expect(query?.state.status).toBe("error");
   expect(query?.state.data).toBeUndefined();
+});
+
+it("shows an answer inside the fresh window without asking, under the same version", async () => {
+  keptBy(ada, "v1");
+  const client = reloadedAs(ada, "v1", 600);
+  expect(await restoreKept(client)).toBe("v1");
+  expect(freshWindow()).toBe(600_000);
+  const query = client
+    .getQueryCache()
+    .find({ queryKey: ["values", "net_sales"] });
+  expect(query?.state.data).toEqual({ rows: [[1, 2]] });
+  expect(query?.state.isInvalidated).toBe(false);
+  expect(query?.isStaleByTime(freshWindow())).toBe(false);
+  // Outside the window it asks again, version or not.
+  expect(query?.isStaleByTime(0)).toBe(true);
+});
+
+it("asks every answer again when the version changed since it was kept", async () => {
+  keptBy(ada, "v1");
+  const client = reloadedAs(ada, "v2");
+  expect(await restoreKept(client)).toBe("v2");
+  const query = client
+    .getQueryCache()
+    .find({ queryKey: ["values", "net_sales"] });
+  expect(query?.state.data).toEqual({ rows: [[1, 2]] });
+  expect(query?.state.isInvalidated).toBe(true);
+});
+
+it("keeps each filter combination of a page read on its own, once it read everything", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  client.setQueryData(cacheQuery.queryKey, {
+    version: "v1",
+    fresh_seconds: 300,
+  });
+  const done = (rows: number) => ({
+    generation: 7,
+    phase: "done",
+    parts: new Map([["kpi net", { status: "answer", answer: { rows } }]]),
+    stop: null,
+    queries: 1,
+  });
+  const keep = (snapshot: { phase: string }) => snapshot.phase === "done";
+  const read = (channel: string) => ["pages", "read", "overview", { channel }];
+  for (const [channel, snapshot] of [
+    ["web", done(1)],
+    ["shop", done(2)],
+    ["app", { ...done(3), phase: "reading" }],
+  ] as const)
+    await client.query({
+      queryKey: read(channel),
+      queryFn: () => snapshot,
+      meta: { keep },
+    });
+  leave(client);
+  const reloaded = reloadedAs(ada, "v1");
+  await restoreKept(reloaded);
+  const web = reloaded.getQueryData<{ parts: Map<string, unknown> }>(
+    read("web"),
+  );
+  expect(web?.parts).toBeInstanceOf(Map);
+  expect(web?.parts.get("kpi net")).toEqual({
+    status: "answer",
+    answer: { rows: 1 },
+  });
+  expect(
+    reloaded
+      .getQueryData<{ parts: Map<string, unknown> }>(read("shop"))
+      ?.parts.get("kpi net"),
+  ).toEqual({ status: "answer", answer: { rows: 2 } });
+  expect(reloaded.getQueryData(read("app"))).toBeUndefined();
+});
+
+it("stores only what JSON can carry back exactly", () => {
+  const value = {
+    a: 1,
+    b: undefined,
+    c: [null, "x"],
+    d: new Map([["k", { e: true }]]),
+  };
+  expect(decode(JSON.parse(JSON.stringify(encode(value))))).toEqual({
+    a: 1,
+    c: [null, "x"],
+    d: new Map([["k", { e: true }]]),
+  });
+  for (const value of [
+    new Date(),
+    new Error("x"),
+    Number.NaN,
+    [undefined],
+    { __mb_map__: [] },
+  ])
+    expect(() => encode(value)).toThrow();
+});
+
+it("asks every answer again once the version changes, but not the session", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["me"], ada);
+  client.setQueryData(cacheQuery.queryKey, {
+    version: "v1",
+    fresh_seconds: 120,
+  });
+  client.setQueryData(["values", "net_sales"], { rows: [[1, 2]] });
+  const stop = watchVersion(client, "v1");
+  expect(freshWindow()).toBe(120_000);
+  const answer = () =>
+    client.getQueryCache().find({ queryKey: ["values", "net_sales"] })?.state
+      .isInvalidated;
+  expect(answer()).toBe(false);
+  client.setQueryData(cacheQuery.queryKey, {
+    version: "v2",
+    fresh_seconds: 120,
+  });
+  await Promise.resolve();
+  expect(answer()).toBe(true);
+  expect(
+    client.getQueryCache().find({ queryKey: ["me"] })?.state.isInvalidated,
+  ).toBe(false);
+  stop();
 });

@@ -12,9 +12,33 @@ description: Find settings for a running workspace and set DuckDB profiling limi
 | Who can sign in and what they can read | Use **Settings > Access > People** for assignments. Review changes to the Cerbos policies in `access/policies/` in git. [Access policies](/docs/guides/access-policies/) |
 | What readers can see in the catalog | Set the SQL publishing switches and preview column lists in `stack.yml`. [Document metrics and models](/docs/guides/catalog/) |
 | Where alerts go | Operators enable delivery providers for the deployment. Each person chooses their channels, quiet hours and digest in **Settings > Notifications**. [Alerts and notifications](/docs/guides/notifications/) |
+| How long the web app shows an answer again without asking | Set `cache: {fresh_seconds: 300}` in `shell.yml`, from 0 to 3600. A publish, a catalog sync, a deploy or a change to the reader's access ends it at once. [Keep answers between page loads](#keep-answers-between-page-loads) |
 | Job schedules and performance alerts | Edit `schedules` in `stack.yml` and thresholds in `perf/budgets.yml`. The ecommerce project's chain runs at the start of each hour. [Operating the stack](/docs/guides/operating/) |
 
 The anonymous demo shows example settings. Use a signed-in deployment to change account preferences or administer the workspace.
+
+## Keep answers between page loads
+
+The web app keeps each answer it reads in the browser tab, keyed by the page,
+its filter values and the reader. A reload or a return to the page shows it at
+once. Inside the fresh window it does not ask the API again; after it, the
+page shows the kept answer and asks again behind it.
+
+```yaml
+# shell.yml
+cache:
+  fresh_seconds: 300 # 0 to 3600; 0 asks every time
+```
+
+The tab checks `GET /api/v1/cache` every minute and when it comes back into
+view. Its `version` changes on a publish, a catalog sync, a deploy or a change
+to the reader's own roles or row rule values, and every kept answer is then
+asked again, inside the window or not. An answer read more than an hour ago
+is never put back. Sign-out, the end of a session and the start or end of a
+view as someone else clear what the tab kept.
+
+Lower the window for numbers people watch move during the day. The inbox,
+usage counts and the Metrics Book keep shorter windows of their own.
 
 ## Limit the resources DuckDB uses for profiling
 

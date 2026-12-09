@@ -51,17 +51,30 @@ alone is not a reason to change the boundary.
 ## Keep a tab's answers across a reload
 
 A reload used to start the SPA with an empty TanStack Query cache, so every
-screen waited on the api again. The SPA now keeps its answers in the tab's
-`sessionStorage` (`apps/web/src/api/kept-answers.ts`) and puts them back on a
-reload, marked stale, so the screen shows what it showed and asks again
-behind it. `sessionStorage` rather than `localStorage` or IndexedDB: it
-answers the reload and is never shared with another tab, though a browser
-restores it with a closed tab. Sign-out and the start or end of a view
-remove it. The answers come back only once a fresh `/api/v1/me` names the account
-that kept them, at most an hour later and from the same build. The api's own
-answer cache (`docs/standards/performance.md`, Caching) is unchanged; this
-saves the round trip, not the query.
+screen waited on the api again, and an answer stayed fresh for 30 s. The SPA
+now keeps its answers in the tab's `sessionStorage`
+(`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
+filter values included, so each page and filter combination is kept on its
+own. A project sets how long an answer is shown again without asking the api
+in `shell.yml` (`cache.fresh_seconds`, 0 to 3600, default 300), which also
+replaces the 30 s default in memory. `GET /api/v1/cache` returns that window
+and a version: a digest of the served run, the catalog sync, the api process
+and the reader's own access. The tab checks it on load, every minute while
+visible and on returning; another version asks every answer again at once.
 
-This stops being right when a new tab should open instantly too, or the
-answers a screen reads outgrow the tab's storage. A wider store must keep the
-same account check and add a clear on sign-out.
+Why these choices:
+- `sessionStorage` rather than `localStorage` or IndexedDB: it answers the
+  reload and is never shared with another tab, though a browser restores it
+  with a closed tab. Sign-out and the start or end of a view remove it.
+- A version route rather than ETags: inside the window nothing is asked at
+  all, and a publish still shows within a minute. An ETag would save the
+  body of an unchanged answer after the window, but not the query, since
+  the api must decide and audit each read before it knows the answer.
+- A window in the project's files, not per person: agents set it with the
+  project, `mb check` refuses a value outside the range, and it reaches the
+  SPA through the same build as the rest of the shell.
+
+This stops being right when a new tab should open instantly too, when a
+person needs a window of their own, or when the answers a screen reads
+outgrow the tab's storage. A wider store must keep the same account and
+version checks and a clear on sign-out.

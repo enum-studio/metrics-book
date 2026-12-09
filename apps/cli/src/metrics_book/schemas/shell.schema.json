@@ -89,6 +89,19 @@
       "items": { "enum": ["present", "markdown", "pdf", "pptx"] },
       "default": ["present", "markdown", "pdf", "pptx"]
     },
-    "csv": { "type": "boolean", "default": true }
+    "csv": { "type": "boolean", "default": true },
+    "cache": {
+      "type": "object",
+      "description": "How long the web app shows an answer it already read, after a reload or a return to the page, without asking the api again. A publish or a catalog sync ends that at once. 0 asks every time.",
+      "additionalProperties": false,
+      "properties": {
+        "fresh_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 300
+        }
+      }
+    }
   }
 }
