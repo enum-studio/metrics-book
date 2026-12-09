@@ -10,8 +10,8 @@ and `tests/` equal to it, and `test_assets.py` fails while they differ. `mb
 check` compiles and tests a project's copy (`cerbos_compile`,
 `apps/cli/src/metrics_book/checks/cerbos.py`).
 
-Found 2026-10-26 with Cerbos 0.57.0. Holds until the next Cerbos bump; the
-policy tests and `apps/cli/tests/check/test_cerbos_check.py` check it.
+Found 2026-10-26 with Cerbos 0.57.0, rechecked 2026-12-09 on 0.58.0. Holds until
+the next Cerbos bump; the policy tests and `apps/cli/tests/check/test_cerbos_check.py` check it.
 
 ## The roles
 
