@@ -34,6 +34,7 @@ import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { ROOT_ICON_PATHS } from "../brand/paths.js";
 import {
   warmAnfraFixture,
   type AnfraFixture,
@@ -1181,6 +1182,7 @@ it("walks every registered route and refuses every non-allowlisted route before 
       route.path.startsWith("/api/auth") ||
       ["/sign-in", "/consent", "/device", "/health"].includes(route.path) ||
       route.path.startsWith("/brand/") ||
+      ROOT_ICON_PATHS.includes(route.path) ||
       (["GET", "HEAD"].includes(route.method) &&
         (route.path === "/docs" || route.path.startsWith("/docs/"))) ||
       route.path.startsWith("/.well-known/")

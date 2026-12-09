@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { ACCESS_CSS } from "./access-css.js";
 import type { Brand } from "./load.js";
 import {
@@ -7,6 +7,7 @@ import {
   BRAND_FILE_TYPES,
   BRAND_PREFIX,
   CSS,
+  ROOT_ICONS,
   SIGN_IN_VIDEO,
 } from "./paths.js";
 
@@ -38,8 +39,9 @@ const FONT_HEADERS = {
  * One route for each name in the map, whether or not the project has the file,
  * so the public-paths list and the route table agree whatever is baked. A name
  * the project lacks is a 404. No route takes a parameter: nothing a request
- * says reaches a file system. The access pages' stylesheet is the core's, so it
- * answers from the code whatever the project has.
+ * says reaches a file system. The favicons answer at the root as well
+ * (ROOT_ICONS). The access pages' stylesheet is the core's, so it answers from
+ * the code whatever the project has.
  */
 export function brandRoutes(brand: Brand): Hono {
   const routes = new Hono();
@@ -57,7 +59,7 @@ export function brandRoutes(brand: Brand): Hono {
       ...(name.startsWith("fonts/") && FONT_HEADERS),
       ETag: etag,
     };
-    routes.get(`${BRAND_PREFIX}${name}`, (c) => {
+    const serve = (c: Context) => {
       if (file === undefined) return c.json({ error: "not_found" }, 404);
       if (c.req.header("if-none-match") === etag)
         return c.body(null, 304, headers);
@@ -87,7 +89,9 @@ export function brandRoutes(brand: Brand): Hono {
         ...headers,
         "Content-Type": file.type,
       });
-    });
+    };
+    routes.get(`${BRAND_PREFIX}${name}`, serve);
+    if (ROOT_ICONS.includes(name)) routes.get(`/${name}`, serve);
   }
   routes.get(`${BRAND_PREFIX}${ACCESS_STYLESHEET}`, (c) =>
     c.body(ACCESS_CSS, 200, { ...FILE_HEADERS, "Content-Type": CSS }),
