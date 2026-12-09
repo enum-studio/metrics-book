@@ -21,7 +21,7 @@ def semantic(tmp_path: Path, repo_root: Path) -> Path:
     root = tmp_path / "semantic"
     (root / "models").mkdir(parents=True)
     (root / "datasets").mkdir()
-    (tmp_path / "stack.yml").write_text("format: 2\n")
+    (tmp_path / "stack.yml").write_text("format: 3\n")
     (tmp_path / "compose.yml").write_bytes(
         (repo_root / "stack/compose.yml").read_bytes()
     )

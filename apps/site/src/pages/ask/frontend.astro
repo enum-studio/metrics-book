@@ -1,0 +1,203 @@
+---
+// /ask/frontend/: building your own frontend on the published contract. Every
+// claim here is the headless spec (docs/specs/2026-12-09-headless-contract.md)
+// and its docs guide (apps/docs guides/build-your-own-frontend.md, with
+// guides/pages.md "Choose what the web app serves"):
+// - the ui block, the section names, the link kinds and what stays served
+//   (spa.ts, D3 and D4); the commands are apps/cli commands/shell.py;
+// - the refusal codes are apps/cli/src/metrics_book/output/codes.py;
+// - the routes are apps/api/openapi.json (GET /api/v1/openapi.json,
+//   /api/v1/brand.schema.json, /api/v1/shell, POST /api/v1/query);
+// - the row caps are ROW_CAP in apps/api/src/semantic/engine.ts.
+// Not shipped, so the page says it is coming and claims nothing more:
+// per-person sign-in for third-party apps (D9) and npm packages (D10, left
+// out). Until D9 lands a custom frontend calls as a service account.
+// Examples use portal.example.com. test_ask_pages.py holds these against the
+// code.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Own frontend: build on the governed contract | Metrics Book";
+const description =
+  "Our web app is one client of the published /api/v1 contract. Serve it whole, turn off sections of it, or turn it off and build your own frontend, with access, masking and audit still in the API.";
+
+const shell = `<span class="p"># shell.yml</span>
+<b>ui</b>:
+  enabled: true
+  sections:
+    off: [catalog, goals]
+  links:
+    metric: https://portal.example.com/metrics/{dataset}/{name}`;
+
+const routes = [
+  ["GET /api/v1/openapi.json", "the contract of the version that is running"],
+  ["GET /api/v1/brand.schema.json", "the shape of /brand/brand.json, the brand as data"],
+  ["GET /api/v1/shell", "the navigation, and which sections and links the project set"],
+  ["POST /api/v1/query", "run AQL on a dataset, as the caller"],
+] as const;
+
+const commands = `<span class="p">$</span> mb shell sections off catalog goals
+<span class="p">$</span> mb shell sections on goals
+<span class="p">$</span> mb shell ui off
+<span class="p"># no screens at all; the API, MCP and docs stay</span>
+<span class="p">$</span> mb shell links set metric \\
+    "https://portal.example.com/metrics/{dataset}/{name}" \\
+    --dry-run --json`;
+
+const resolve = [
+  ["Our screen", "while the catalog section is on"],
+  ["Your template", "the address you declared, once it is off"],
+  ["No link", "when it is off and you declared no template"],
+] as const;
+
+const served = [
+  ["/sign-in", "sign-in for MCP and the CLI"],
+  ["/consent", "consent for a connector"],
+  ["/device", "device approval for the CLI"],
+  ["/brand", "the brand as data"],
+  ["/docs", "the docs"],
+  ["/api", "every route of the contract"],
+] as const;
+
+const refusals = [
+  ["shell.section_unknown", "a name in sections.off is not a section"],
+  ["shell.sections_without_ui", "sections listed while enabled is false"],
+  ["shell.link_kind_unknown", "a links key is not a link kind"],
+  ["shell.link_placeholder", "a template with the wrong placeholders"],
+  ["shell.link_not_https", "a template that is not one https address"],
+] as const;
+
+const reads = [
+  ["Numbers", "any metric by any dimension the person may see"],
+  ["Meaning", "definitions, terms, lineage, quality and goals"],
+  ["Pages", "blocks with their data, and each answer's freshness"],
+  ["Format", "each column's format and semantic type, to label money and dates"],
+  ["Brand", "read from /brand/brand.json, or ignored"],
+] as const;
+
+const limits = [
+  ["Data", "through the semantic layer only, never raw SQL"],
+  ["Rows", "1,000 by default and 50,000 at most, paged"],
+  ["Freshness", "changes when the project's jobs run; nothing is pushed"],
+  ["Definitions", "change in git; no route writes one"],
+  ["Who asks", "a service account today; each person's own access is coming"],
+] as const;
+
+const faq = [
+  {
+    q: "Do I have to turn off the web app?",
+    a: "No. A project without a <code>ui</code> block serves everything, as before. Turn off one section, several or all of them, and nothing else changes.",
+  },
+  {
+    q: "Can each person see their own numbers in my frontend?",
+    a: "Not yet. Until per-person sign-in for third-party apps ships, your frontend calls the API as a service account, so every viewer sees what that account may see. It is coming.",
+  },
+  {
+    q: "Can a page in a browser call the API directly?",
+    a: "Not yet. Today the API serves no cross-origin calls, and the web app's session cookie works on the stack's own origin only, so run a small server of your own that holds the service account. Browser calls from a project's own declared origins come with per-person sign-in.",
+  },
+  {
+    q: "Does turning a section off turn off the API?",
+    a: "No. The <code>ui</code> block decides only what the web app serves. Every /api route and the MCP connector stay on, and who may call each is still decided by your access files and Cerbos.",
+  },
+  {
+    q: "Can my frontend change a metric?",
+    a: "No. No route writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a reviewed pull request, whichever frontend you use.",
+  },
+  {
+    q: "Will the contract change?",
+    a: "Until 1.0 it can change in any release, and the release notes list every removed or changed operation. From 1.0, removing or changing one is a major version.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/frontend/">
+  <ProductHero
+    eyebrow="Own frontend"
+    title="Build your own frontend on governed metrics"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the frontend guide", href: LINKS.buildFrontend }}
+  >
+    Our web app is one client of the API. Turn off what you replace, and your screens get the same governed numbers.
+    <Fragment slot="show">
+      <Code name="shell.yml, what the web app serves" html={shell} />
+      <p class="cap">Every key is optional, and a project without the block serves everything.</p>
+    </Fragment>
+  </ProductHero>
+
+  <Lead id="contract" title="Call the routes our web app calls">
+    A running stack serves the OpenAPI document of its own version, so your client is generated from what is deployed.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> drawn by your own screen, with the number our web app shows</Follow>
+    <KeyRows slot="show" name="Routes a frontend starts with" rows={routes} />
+  </Lead>
+
+  <FeatureRows id="features" title="Keep as much of our web app as you like">
+    <Fragment slot="intro">The shell.yml file says what it serves, and mb check refuses a setting that cannot work.</Fragment>
+    <FeatureRow id="sections" title="Turn off the screens you replace">
+      A section that is off answers as a path that does not exist. Every section is served unless you list it.
+      <Code slot="show" terminal name="Choosing what the web app serves" html={commands} exit="exit 0">
+        The sections are home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings and admin. Each command runs the same checks as mb check before it writes.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="links" title="Send each link to your own screen">
+      Alerts and answers link to your address for a resource once our screen for it is off, and carry no link when you declared none.
+      <KeyRows slot="show" name="A link to a metric, in this order" code="none" rows={resolve}>
+        <Fragment slot="foot">With <code>metric: https://portal.example.com/metrics/&#123;dataset&#125;/&#123;name&#125;</code>, a link to <code>total_net_sales_excl_vat</code> goes to <span class="url">https://portal.example.com/metrics/ecommerce_sales/total_net_sales_excl_vat</span>. Every answer with a link also names the resource, as a kind and a key, so your frontend can build its own. Email and Slack carry only a link you declared.</Fragment>
+      </KeyRows>
+    </FeatureRow>
+    <FeatureRow id="access" title="Leave every rule in the API">
+      Turning a section off changes no access. Cerbos decides each request, row rules and masking apply, and each one is audited, whichever frontend asks.
+      <KeyRows slot="show" name="Served whatever you turn off" rows={served} code="first">
+        <Fragment slot="foot">Sign-in and consent stay, because MCP and the CLI need them even when no screen is served.</Fragment>
+      </KeyRows>
+    </FeatureRow>
+    <FeatureRow id="refusals" title="Fix a bad setting from its refusal">
+      Each refusal names the field and the rule, and suggests the nearest section or link kind that would pass.
+      <KeyRows slot="show" name="What mb check refuses in the ui block" rows={refusals} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <FeatureRows id="limits" title="Know what your frontend can and cannot do">
+    <Fragment slot="intro">The limits are the same for every frontend, ours included.</Fragment>
+    <FeatureRow id="reads" title="Read what the web app reads">
+      Any way of showing data is in scope: a dashboard in another framework, a wall display or a voice assistant. How it looks is yours, and what the numbers are stays ours.
+      <KeyRows slot="show" name="What a frontend can read" code="none" rows={reads} />
+    </FeatureRow>
+    <FeatureRow id="plan" title="Plan around five limits">
+      Aggregate before you draw, and poll on the schedule of the project's jobs. For bulk, use the CSV download.
+      <KeyRows slot="show" name="What holds for every frontend" code="none" rows={limits} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Compiles and runs each query" },
+      { name: "Cerbos", role: "Decides every request, whichever frontend asks" },
+      { name: "Postgres", role: "Stores the audit log" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .url,
+  code {
+    overflow-wrap: anywhere;
+  }
+</style>

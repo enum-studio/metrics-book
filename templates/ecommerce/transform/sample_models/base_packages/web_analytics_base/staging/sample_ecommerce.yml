@@ -9,7 +9,7 @@ anchors:
     tags: ["template:ecommerce"]
 
 models:
-  - name: stg_web_analytics_base__sample_ecommerce_web_sessions
+  - name: stg_web_analytics_base__sample_ecommerce_sessions
     description: |
       ### Description
       One row per day, marketing channel and device from the sample_ecommerce source, with the visits to the web shop and how many of them added to cart, started checkout, bought and stayed engaged. The first stop for web analytics, before any business rule is applied.
@@ -32,7 +32,6 @@ models:
     config:
       <<: *layer
       contract: { enforced: true }
-      alias: stg_web_analytics_base__sample_ecommerce_sessions
       meta:
         <<: *layer_meta
         labels: [site]

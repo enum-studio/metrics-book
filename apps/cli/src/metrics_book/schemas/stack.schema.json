@@ -53,7 +53,7 @@
       "additionalProperties": false,
       "properties": { "previews": { "type": "boolean", "default": true } }
     },
-    "format": { "type": "integer", "const": 2 },
+    "format": { "type": "integer", "const": 3 },
     "name": {
       "description": "The project's name, independent of the folder a checkout sits in. Names the project's images and its secrets keys.",
       "type": "string",

@@ -152,8 +152,9 @@ def test_default_install_records_all_eighteen_contract_fills(tmp_path: Path) -> 
     expected = {
         f"fill:stg_{package}__{entity}=stg_{package}__sample_ecommerce_"
         + {
-            "order_discount_codes": "orders_discount_codes",
-            "refund_lines": "refunds_refund_lines",
+            "order_discount_codes": "discount_codes",
+            "inventory_snapshots": "snapshots",
+            "web_sessions": "sessions",
         }.get(entity, entity)
         for package, entities in contracts.items()
         for entity in entities

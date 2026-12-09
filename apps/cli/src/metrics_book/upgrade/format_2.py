@@ -50,10 +50,9 @@ from metrics_book.palettes.colour import contrast, over
 from metrics_book.palettes.reports import reports_of
 from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve_project, with_modes
 from metrics_book.palettes.rules import check
-from metrics_book.project import STACK_FILE, ProjectError, parse_stack
-from metrics_book.upgrade.stack_file import set_top_level
+from metrics_book.project import STACK_FILE, parse_stack
+from metrics_book.upgrade.stack_file import write_core_format
 
-FORMAT = 2
 LENGTH = re.compile(r"(\d*\.?\d+)(px|rem|em)", re.IGNORECASE)
 SIZE_PROPERTIES = ("font-size",)
 SPACE_PROPERTIES = LITERAL[codes.KIT_LITERAL_SPACE]
@@ -61,7 +60,7 @@ SPACE_PROPERTIES = LITERAL[codes.KIT_LITERAL_SPACE]
 
 def migrate(root: Path) -> dict[str, object]:
     """Moves the project at root to format 2 and says what it did and left."""
-    _set_format(root)
+    write_core_format(root)
     moved = _move_input(root)
     rewritten = [found for path in _kit_files(root) for found in _rewrite(root, path)]
     _write_blocks(root)
@@ -123,17 +122,6 @@ def describe(report: Mapping[str, object]) -> list[str]:
 def _list(report: Mapping[str, object], key: str) -> list[dict[str, object]]:
     found = report.get(key)
     return found if isinstance(found, list) else []
-
-
-def _set_format(root: Path) -> None:
-    """The migration writes its own format first, so what follows reads the
-    project as format 2 does."""
-    stack = root / STACK_FILE
-    ensure_inside(root, stack)
-    text = set_top_level(stack.read_text(newline=""), "format", str(FORMAT))
-    if text is None:
-        raise ProjectError(f"{STACK_FILE}: cannot rewrite the format line")
-    stack.write_text(text, newline="")
 
 
 def _stack(root: Path) -> tuple[str, dict[str, object]]:

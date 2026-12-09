@@ -58,7 +58,7 @@ def test_column_rules_use_one_value_and_report_ids() -> None:
     assert column_problem("created", "date", conventions=off) is None
     node = dict(
         name="fact_orders__orders",
-        alias="orders",
+        alias="fact_orders__orders",
         unique_id="orders",
         package_name="acme",
         resource_type="model",

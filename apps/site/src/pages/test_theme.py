@@ -39,6 +39,7 @@ PAGES = [
     "/ask/cli/",
     "/ask/api/",
     "/ask/apps/",
+    "/ask/frontend/",
     "/ask/syncs/",
     "/plan/",
     "/plan/budgets/",

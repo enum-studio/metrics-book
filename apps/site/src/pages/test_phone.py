@@ -45,6 +45,7 @@ PAGES = [
     "/ask/cli/",
     "/ask/api/",
     "/ask/apps/",
+    "/ask/frontend/",
     "/ask/syncs/",
 ]
 PHONE = {
@@ -262,6 +263,7 @@ SAMPLED = {
     "/ask/mcp/": 2,
     "/ask/api/": 2,
     "/ask/apps/": 2,
+    "/ask/frontend/": 1,
 }
 
 
