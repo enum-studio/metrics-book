@@ -169,6 +169,7 @@ the rule and a suggestion that passes:
 - a condition on the fourth section, which is for text;
 - a status other than better, warning or worse;
 - two conditions or two statuses in one section;
+- a negative section that writes both a sign and parentheses (`0;-(0)`);
 - a section no value can reach: after a fallback, or covered by the
   conditions before it (`[>=1]` then `[>=2]`).
 

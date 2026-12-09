@@ -64,6 +64,20 @@ def test_refuses_a_format_no_renderer_reads() -> None:
     assert "section 2" in problem.what
 
 
+def test_refuses_a_sign_with_parentheses_and_suggests_formats_that_pass() -> None:
+    root = write_files(Path("semantic"), formatted("#,##0;-(#,##0)"))
+    found = [
+        p
+        for p in check_aml(root, read_repo(root))
+        if p.code == codes.SEMANTIC_FORMAT_INVALID
+    ]
+    assert len(found) == 1
+    suggestion = found[0].suggestion
+    for example in ("#,##0;(#,##0)", "#,##0;-#,##0"):
+        assert example in suggestion
+        assert not isinstance(parse_format(example), FormatProblem)
+
+
 @pytest.mark.parametrize("value", [HEALTH, "[$€]#,##0.00", "0.0%", "#,##0"])
 def test_passes_a_format_the_renderers_read(value: str) -> None:
     root = write_files(Path("semantic"), formatted(value))
