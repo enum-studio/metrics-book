@@ -26,7 +26,15 @@ const INPUTS = {
     metrics: [{ metric: "sales", dataset: "shop" }],
   },
   inputs: [
-    { name: "share", label: "Share kept", format: "0%", default: 0.5 },
+    {
+      name: "share",
+      label: "Share kept",
+      format: "0%",
+      default: 0.5,
+      min: 0,
+      max: 1,
+      step: 0.05,
+    },
     {
       name: "fee",
       label: "Fee",
@@ -45,14 +53,14 @@ const INPUTS = {
   ],
   chart: { lines: ["sales"], scenario_line: "kept" },
 };
-const data = (overCap = false): ScenarioData => ({
+const data = (overCap = false, rowCap = 5000): ScenarioData => ({
   model: scenarioModel(INPUTS),
   rows: [100, 300].map((sales, index) => ({
     by: `2026-11-0${String(index + 1)}`,
     values: new Map<string, Value>([["sales", sales]]),
   })),
   defaults: new Map<string, Value>([["fee", 0]]),
-  totalRows: overCap ? 9000 : 2,
+  rowCap,
   overCap,
 });
 
@@ -67,6 +75,7 @@ const show = (search = "", answer = data()) =>
       scenarioDataQuery(
         { inputs: INPUTS, filters: FILTERS, parameter: null },
         part,
+        false,
       ).queryKey,
       answer,
     );
@@ -121,9 +130,76 @@ it("keeps a reader's edit in the address under the block's key and works it out 
 it("draws nothing over its row cap and says what fits", async () => {
   await show("", data(true));
   expect(document.querySelector("[data-scenario]")?.textContent).toContain(
-    "The page range holds 9000 rows by shop.day, more than this block's 5000. A shorter range or a coarser by fits.",
+    "The page range holds more than 5,000 rows by shop.day, the most this block works out. A shorter range or a coarser by fits.",
   );
   expect(cells("kept_sales")).toEqual([]);
+});
+
+it("says the public demo works out fewer rows when its cap is the anonymous one", async () => {
+  await show("", data(true, 2000));
+  expect(document.querySelector("[data-scenario]")?.textContent).toContain(
+    "The page range holds more than 2,000 rows by shop.day, the most the public demo works out.",
+  );
+});
+
+/** Types into a field as a reader does, then lets the address settle. */
+const typeInto = async (
+  router: { invalidate: () => Promise<void> },
+  field: HTMLInputElement,
+  text: string,
+) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await router.invalidate();
+  });
+};
+const leave = async (
+  router: { invalidate: () => Promise<void> },
+  field: HTMLInputElement,
+) => {
+  await act(async () => {
+    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await router.invalidate();
+  });
+};
+
+it("keeps a cleared or half-typed field as typed and writes the address only with a number", async () => {
+  const { router } = await show("?scenario.0.0.base.share=1");
+  const field = document.querySelectorAll<HTMLInputElement>(
+    ".mb-scenario-card input",
+  )[2];
+  if (field === undefined) throw new Error("no share field");
+  await typeInto(router, field, "");
+  // Cleared, the field stays empty and the edit stays until the reader leaves.
+  expect(field.value).toBe("");
+  expect(router.state.location.search).toHaveProperty(
+    "scenario.0.0.base.share",
+  );
+  expect(cells("kept_sales")).toEqual(["100", "400"]);
+  await typeInto(router, field, "0.75");
+  expect(cells("kept_sales")).toEqual(["100", "300"]);
+  await typeInto(router, field, "");
+  await leave(router, field);
+  // Leaving an empty field drops the edit, so the default comes back.
+  expect(router.state.location.search).not.toHaveProperty(
+    "scenario.0.0.base.share",
+  );
+  expect(cells("kept_sales")).toEqual(["100", "200"]);
+  expect(field.value).toBe("0.5");
+  await typeInto(router, field, "3");
+  // Out of bounds while typing writes nothing; leaving keeps the nearest allowed.
+  expect(cells("kept_sales")).toEqual(["100", "200"]);
+  await leave(router, field);
+  expect(cells("kept_sales")).toEqual(["100", "400"]);
+});
+
+it("brings a link's values within each input's min, max and step", async () => {
+  await show("?scenario.0.0.base.share=9&scenario.0.0.low.share=0.33");
+  expect(cells("kept_sales")).toEqual(["140", "400"]);
 });
 
 it("reads only numeric edits of its own block from the address", () => {
@@ -133,16 +209,22 @@ it("reads only numeric edits of its own block from the address", () => {
         "scenario.0.0.low.share": "0.3",
         "scenario.0.0.base.fee": 12,
         "scenario.0.0.base.share": "lots",
+        "scenario.0.0.base.unknown": "4",
         "scenario.0.1.low.share": "0.9",
         "scenario.0.0.low": "1",
+        "scenario.0.0.calm.share": "-2",
+        "scenario.0.0.rough.share": "0.33",
         period: "last_month",
       },
       "scenario.0.0.",
+      scenarioModel(INPUTS).inputs,
     ),
   ).toEqual(
     new Map([
       ["low", { share: 0.3 }],
       ["base", { fee: 12 }],
+      ["calm", { share: 0 }],
+      ["rough", { share: 0.35 }],
     ]),
   );
 });

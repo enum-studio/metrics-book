@@ -457,6 +457,90 @@ it("shows no badge or section that names a dataset the person may not describe",
   ).toContain('"dataset":"margins"');
 });
 
+// A scenario block as mb build writes it: the series dataset in `dataset` and
+// every governed metric it reads, metric defaults included, in `metrics`.
+const scenarioBlock = (
+  series: { dataset: string; metric: string },
+  defaults: { dataset: string; metric: string }[] = [],
+) => ({
+  series: {
+    by: "orders.day",
+    dataset: series.dataset,
+    metrics: [series],
+  },
+  inputs: [
+    { name: "share", label: "Share", default: 0.5 },
+    ...defaults.map((ref, index) => ({
+      name: `default_${String(index)}`,
+      label: "Default",
+      default: { metric: ref },
+    })),
+  ],
+  rows: { kept: `${series.metric} * share` },
+  outputs: [{ name: "total", label: "Kept", formula: "sum(kept)" }],
+  dataset: series.dataset,
+  metrics: [series, ...defaults],
+});
+
+it("hides a scenario block whose series dataset the person may not describe", async () => {
+  const built = build([]);
+  const scenarios = page("scenarios", "Scenarios", "everyone");
+  scenarios.sections = [
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        { scenario: scenarioBlock(hiddenMetric) },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, {
+    ...catalog,
+    pages: [...catalog.pages, scenarios],
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/scenarios", viewer));
+  expect(answer.sections).toEqual([{ blocks: [{ prose: { text: "Intro" } }] }]);
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  const admin = await signIn(built, ["admin"]);
+  expect(
+    JSON.stringify(await body(await get(app, "/pages/scenarios", admin))),
+  ).toContain('"dataset":"margins"');
+});
+
+it("hides a scenario block whose metric default names a dataset the person may not describe", async () => {
+  const built = build([]);
+  const scenarios = page("scenarios", "Scenarios", "everyone");
+  scenarios.sections = [
+    {
+      blocks: [
+        { scenario: scenarioBlock(metric) },
+        { scenario: scenarioBlock(metric, [hiddenMetric]) },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, {
+    ...catalog,
+    pages: [...catalog.pages, scenarios],
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/scenarios", viewer));
+  // The block over orders alone stays, so only the hidden default hides one.
+  expect(answer.sections).toEqual([
+    { blocks: [{ scenario: scenarioBlock(metric) }] },
+  ]);
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  const admin = await signIn(built, ["admin"]);
+  const opened = await body(await get(app, "/pages/scenarios", admin));
+  expect(opened.sections).toEqual([
+    {
+      blocks: [
+        { scenario: scenarioBlock(metric) },
+        { scenario: scenarioBlock(metric, [hiddenMetric]) },
+      ],
+    },
+  ]);
+});
+
 it("answers a hidden exact page like any other value of its entity page", async () => {
   const built = build([]);
   const app = application(built.auth, real, sibling);
@@ -559,6 +643,50 @@ it("drops custom code when a person may describe its dataset but may not query i
       { blocks: [{ table: { rows: "orders.id", dataset: "orders" } }] },
     ]);
     expect(JSON.stringify(answer)).not.toContain(code.text);
+  } finally {
+    policy.close();
+  }
+});
+
+it("drops a drawn scenario's code when its dataset is describable but not queryable", async () => {
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+      condition:
+        match:
+          expr: R.id == "orders"
+`,
+  });
+  try {
+    const built = build([]);
+    const code = { text: "Private scenario drawing", sha256: "b".repeat(64) };
+    const drawing = page("drawing", "Drawing", "everyone");
+    drawing.sections = [
+      {
+        blocks: [
+          { scenario: scenarioBlock(metric) },
+          { scenario: { ...scenarioBlock(metric), draw: "drawing", code } },
+        ],
+      },
+    ];
+    const app = application(built.auth, createAuthorizer(new URL(policy.url)), {
+      ...catalog,
+      pages: [drawing],
+    });
+    const viewer = await signIn(built, ["viewer"]);
+    const answer = await body(await get(app, "/pages/drawing", viewer));
+    // The plain scenario proves describe passed; a drawn one also requires
+    // query, so the page drops the whole block and its code with it.
+    expect(answer.sections).toEqual([
+      { blocks: [{ scenario: scenarioBlock(metric) }] },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain(code.text);
+    const admin = await signIn(built, ["admin"]);
+    expect(
+      JSON.stringify(await body(await get(app, "/pages/drawing", admin))),
+    ).toContain(code.text);
   } finally {
     policy.close();
   }

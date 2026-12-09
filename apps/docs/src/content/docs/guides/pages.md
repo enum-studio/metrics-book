@@ -42,32 +42,36 @@ A `scenario` block keeps a what-if on the page instead of in a spreadsheet. It r
 ```yaml
 - scenario:
     series:
-      by: partners.country          # one row per value, ascending
-      metrics: [number_of_partners] # bare metrics of one dataset
+      by: dim_ecommerce_high_level__dates.calendar_date      # one row per day, ascending
+      metrics: [total_net_sales_excl_vat, number_of_orders]  # bare metrics of one dataset
     inputs:
-      - {name: churn, label: Partners lost, format: "0%", default: 0.1, min: 0, max: 1, step: 0.05}
-      - {name: fee, label: Fee per partner, format: currency, default: {metric: average_fee}}
+      - {name: price_change, label: Price change, format: "0%", default: 0, min: -0.5, max: 0.5, step: 0.01}
+      - {name: elasticity, label: Orders lost per point of price, format: "0.0", default: 1.5, min: 0, step: 0.1}
+      - {name: order_value, label: Average order value, format: currency, default: {metric: average_order_value_excl_vat}}
     scenarios:
-      - {name: calm, label: Calm, inputs: {churn: 0.05}}
+      - {name: cut, label: Five percent off, inputs: {price_change: -0.05}}
       - {name: base, label: Base}
+      - {name: rise, label: Five percent up, inputs: {price_change: 0.05}}
     rows:
-      kept: number_of_partners * (1 - churn)
-      revenue: kept * fee
+      orders_modelled: number_of_orders * max(0, 1 - price_change * elasticity)
+      net_sales_modelled: orders_modelled * order_value * (1 + price_change)
     outputs:
-      - {name: total_revenue, label: Revenue, format: currency, formula: "sum(revenue)"}
-      - {name: per_country, label: Revenue per country, format: currency, formula: "total_revenue / count()"}
-    chart: {lines: [number_of_partners], scenario_line: kept}
+      - {name: modelled_net_sales, label: Modelled net sales, format: currency, formula: "sum(net_sales_modelled)"}
+      - {name: modelled_orders, label: Modelled orders, format: "#,##0", formula: "sum(orders_modelled)"}
+      - {name: net_sales_change, label: Change in net sales, format: currency, formula: "modelled_net_sales - sum(total_net_sales_excl_vat)"}
+    chart: {lines: [total_net_sales_excl_vat], scenario_line: net_sales_modelled}
 ```
 
-- A formula uses numbers, declared names, `+ - * /`, parentheses, unary minus and comparisons (`< <= > >= == !=`) that give 1 or 0. Row functions are `min(a, b, ...)`, `max(a, b, ...)`, `abs(x)`, `round(x, n)` and `if(condition, then, else)`.
-- Outputs alone aggregate a row or series metric: `sum(x)`, `avg(x)`, `min(x)`, `max(x)` and `count()`. An aggregate leaves out rows with no value, as SQL does.
+- A formula uses numbers, declared names, `+ - * /`, parentheses, unary minus and comparisons (`< <= > >= == !=`) that give 1 or 0. Row functions are `min(a, b, ...)`, `max(a, b, ...)`, `abs(x)`, `round(x, n)` and `if(condition, then, else)`. `round` rounds halves away from zero, so `round(-2.5, 0)` is -3.
+- Outputs alone aggregate a row or series metric: `sum(x)`, `avg(x)`, `min(x)`, `max(x)` and `count()`. `sum`, `avg`, `min` and `max` leave out rows with no value, as SQL does. `count()` counts every row, including rows with no value, so `sum(x) / count()` differs from `avg(x)` when values are missing.
 - A row reads series metrics, inputs and the rows above it. An output reads inputs and the outputs above it. Inputs, rows and outputs share one namespace and never reuse a series metric's name.
 - Division by zero or a missing value shows **No value**, never an error or infinity. A formula is at most 500 characters and nests at most 32 levels.
-- A reader's edits stay in the page address under `scenario.<section>.<block>.<scenario>.<input>`, so a link shares them. **Reset** puts the declared values back. Nothing is written: a scenario to keep goes in the page file.
-- `series.max_rows` defaults to 5,000 and accepts 1 to 20,000. Above it the block draws nothing and says how many rows the range holds.
-- The Markdown export and the MCP tool `get_page` show the inputs, the formulas and every output for each scenario at the defaults.
+- A reader's edits stay in the page address under `scenario.<section>.<block>.<scenario>.<input>`, so a link shares them. A value from a link is brought within the input's `min`, `max` and `step`. **Reset** puts the declared values back. Nothing is written: a scenario to keep goes in the page file.
+- `series.max_rows` defaults to 5,000 and accepts 1 to 20,000. An anonymous reader of a public demo gets at most 2,000 rows, as a table does. Above the cap the block draws nothing and says the range holds more rows than it works out.
+- `max_steps` bounds the block's work: `series.max_rows` × scenarios × the steps of one row, which are the nodes of every row formula plus one for each aggregate an output works over the rows. It defaults to 5,000,000 and accepts 1 to 20,000,000. The browser and the API refuse a block over it instead of working it out.
+- The Markdown export and the MCP tool `get_page` show the inputs, the formulas and every output for each scenario at the defaults, each value in its declared format.
 
-`mb check` refuses a formula that does not parse or reads an undeclared name with `pages.scenario_formula`, naming the nearest declared name, and a series that no single dataset answers with `pages.scenario_dataset`.
+`mb check` refuses a formula that does not parse or reads an undeclared name with `pages.scenario_formula`, naming the nearest declared name or a formula that parses. It refuses a series that no single dataset answers with `pages.scenario_dataset`, and a block that may take more steps than `max_steps` with `pages.scenario_steps`, naming the `series.max_rows` that fits.
 
 ## Arrange sections, filters and exports
 

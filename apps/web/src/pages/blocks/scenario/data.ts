@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   partNames,
   scenarioQuery as scenarioAql,
+  scenarioRowCap,
   scenarioRows,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -35,21 +36,24 @@ export type ScenarioData = {
   rows: SeriesRow[];
   /** Each metric default's value over the page range, by input name. */
   defaults: Map<string, Value>;
-  /** The rows the page range holds. */
-  totalRows: number;
-  /** The range holds more rows than `series.max_rows`, so nothing is worked out. */
+  /** The most rows this reader works out: `series.max_rows`, or fewer for an anonymous reader. */
+  rowCap: number;
+  /** The range holds more rows than `rowCap`, so nothing is worked out. */
   overCap: boolean;
 };
 
 /**
  * The series and metric defaults through the query service, or through the
  * page read's `scenario` and `scenario_input:<name>` parts when `source` names
- * the block. The model is checked first: a formula that cannot work fails
- * the block before any query.
+ * the block. The model is checked first: a formula that cannot work, or a
+ * block that may take more steps than it allows, fails before any query. An
+ * anonymous reader's series stops at a table's anonymous rows, as the page
+ * read plans it.
  */
 export const scenarioDataQuery = (
   props: Pick<BlockProps, "inputs" | "filters" | "parameter">,
-  source?: BlockRead,
+  source: BlockRead | undefined,
+  anonymous: boolean,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -60,6 +64,7 @@ export const scenarioDataQuery = (
         props.filters.range,
         props.filters.input,
         props.parameter,
+        anonymous,
       ],
       source === undefined
         ? undefined
@@ -116,11 +121,13 @@ export const scenarioDataQuery = (
         { by: series.by, metrics: names, maxRows: series.maxRows },
         date,
         props.filters.range,
+        { anonymous },
       );
+      const rowCap = scenarioRowCap(series.maxRows, anonymous);
       /** Every record of the answer: its first page, then each next one. */
       const collect = async (answer: QueryAnswer) => {
         const records = [...answer.result.records];
-        if (answer.total_rows > series.maxRows) return { answer, records };
+        if (answer.total_rows > rowCap) return { answer, records };
         for (let cursor = answer.next_cursor; cursor !== null;) {
           const next = await read(
             api.GET("/api/v1/query-results/{id}", {
@@ -156,7 +163,7 @@ export const scenarioDataQuery = (
             ),
         ...reads,
       ]);
-      const overCap = answer.total_rows > series.maxRows;
+      const overCap = answer.total_rows > rowCap;
       return {
         model,
         rows: overCap
@@ -173,7 +180,7 @@ export const scenarioDataQuery = (
               }),
             ),
         defaults,
-        totalRows: answer.total_rows,
+        rowCap,
         overCap,
       };
     },
@@ -190,7 +197,7 @@ export function scenarioDrawing(data: ScenarioData) {
       by: row.by,
       ...Object.fromEntries(row.values),
     })),
-    total_rows: data.totalRows,
+    row_cap: data.rowCap,
     over_cap: data.overCap,
     inputs: data.model.inputs.map((entry) => ({
       name: entry.name,

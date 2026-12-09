@@ -7,13 +7,17 @@ import pytest
 import yaml
 
 from metrics_book.output import codes
+from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project.pages import block_catalog
 from metrics_book.scenario_formula import (
+    SCENARIO_STEPS_DEFAULT,
+    SCENARIO_STEPS_MAX,
     FormulaError,
     Scope,
     formula_problem,
     parse,
+    steps_per_row,
 )
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages
@@ -63,6 +67,17 @@ def test_the_python_name_check_agrees_with_the_typescript_one(
     problem = formula_problem(parse(entry["formula"]), entry["place"], scope)
     found = None if problem is None else {"kind": problem.kind, "name": problem.subject}
     assert found == entry["problem"]
+
+
+@pytest.mark.parametrize(
+    "entry", CASES["steps"], ids=[str(entry["per_row"]) for entry in CASES["steps"]]
+)
+def test_the_python_step_count_agrees_with_the_typescript_one(
+    entry: dict[str, Any],
+) -> None:
+    rows = [parse(formula) for formula in entry["rows"].values()]
+    outputs = [parse(formula) for formula in entry["outputs"]]
+    assert steps_per_row(rows, outputs) == entry["per_row"]
 
 
 EXAMPLE = block_catalog()["scenario"]["examples"][0]
@@ -137,7 +152,25 @@ def test_a_metric_default_resolves_on_the_series_dataset(page_project: Path) -> 
             {"rows": {"kept": "number_of_partners *", **REVENUE}},
             "rows.kept",
             "number_of_partners *",
-            "Write numbers, declared names",
+            "number_of_partners",
+        ),
+        (
+            {"rows": {"kept": "number_of_partners * $ churn", **REVENUE}},
+            "rows.kept",
+            "number_of_partners * $ churn",
+            "number_of_partners * churn",
+        ),
+        (
+            {"rows": {"kept": "sqrt(number_of_partners)", **REVENUE}},
+            "rows.kept",
+            "sqrt(number_of_partners)",
+            "(number_of_partners)",
+        ),
+        (
+            {"rows": {"kept": "((", **REVENUE}},
+            "rows.kept",
+            "((",
+            "number_of_partners * churn",
         ),
         (
             {"rows": {"kept": "sum(number_of_partners)", **REVENUE}},
@@ -209,6 +242,19 @@ def test_a_formula_or_name_that_cannot_work_is_refused(
     assert problem.suggestion.startswith(suggestion)
 
 
+@pytest.mark.parametrize(
+    "formula",
+    ["number_of_partners *", "number_of_partners * $ churn", "round(churn)", "(("],
+)
+def test_a_syntax_error_suggests_a_formula_that_passes(
+    page_project: Path, formula: str
+) -> None:
+    write_scenario(page_project, changed(rows={"kept": formula, **REVENUE}))
+    [problem] = scenario_findings(page_project)
+    write_scenario(page_project, changed(rows={"kept": problem.suggestion, **REVENUE}))
+    assert scenario_findings(page_project) == []
+
+
 def test_a_suggested_fix_passes(page_project: Path) -> None:
     write_scenario(
         page_project,
@@ -246,3 +292,46 @@ def test_the_row_cap_is_a_bounded_setting() -> None:
         "default": 5000,
         "description": "",
     }
+    assert CASES["limits"]["max_rows"] == {"default": 5000, "min": 1, "max": 20000}
+
+
+def test_the_step_cap_is_a_bounded_setting() -> None:
+    schema = block_catalog()["scenario"]["properties"]["max_steps"]
+    assert schema | {"description": ""} == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": SCENARIO_STEPS_MAX,
+        "default": SCENARIO_STEPS_DEFAULT,
+        "description": "",
+    }
+    # The TypeScript model clamps to the same bounds (scenario.ts SCENARIO_STEPS).
+    assert CASES["limits"]["max_steps"] == {
+        "default": SCENARIO_STEPS_DEFAULT,
+        "min": 1,
+        "max": SCENARIO_STEPS_MAX,
+    }
+
+
+def test_a_block_over_its_steps_is_refused_with_rows_that_fit(
+    page_project: Path,
+) -> None:
+    # kept: 5 nodes, revenue: 3, and two outputs that sum over the rows: 10.
+    heavy = changed(series={**EXAMPLE["series"], "max_rows": 20000}, max_steps=100000)
+    write_scenario(page_project, heavy)
+    [problem] = scenario_findings(page_project)
+    assert problem.code == codes.PAGES_SCENARIO_STEPS
+    assert problem.field.endswith("scenario.max_steps")
+    scenarios = len(EXAMPLE["scenarios"])
+    assert problem.value == 20000 * scenarios * 10
+    assert "max_steps" in problem.rule
+    fits = 100000 // (scenarios * 10)
+    assert problem.suggestion == f"Set series.max_rows to {fits}"
+    write_scenario(
+        page_project,
+        changed(series={**EXAMPLE["series"], "max_rows": fits}, max_steps=100000),
+    )
+    assert scenario_findings(page_project) == []
+    with pytest.raises(RefusalError) as refused:
+        write_scenario(page_project, heavy)
+        page_catalog_json(page_project)
+    assert refused.value.refusals[0].code == codes.PAGES_SCENARIO_STEPS

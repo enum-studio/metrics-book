@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import cases from "./scenario-cases.json" with { type: "json" };
 import {
+  declaredSteps,
   evaluateOutput,
   evaluateRow,
   evaluateScenario,
@@ -12,6 +13,9 @@ import {
   scenarioInputs,
   scenarioModel,
   ScenarioError,
+  SCENARIO_ROWS,
+  SCENARIO_STEPS,
+  stepsPerRow,
   type Value,
 } from "./scenario.js";
 
@@ -65,6 +69,26 @@ describe("the shared cases, which the Python twin reads too", () => {
       expect(
         problem === null ? null : { kind: problem.kind, name: problem.subject },
       ).toEqual(entry.problem);
+    },
+  );
+
+  it("holds the same row and step bounds as the page schema", () => {
+    expect(cases.limits).toEqual({
+      max_rows: SCENARIO_ROWS,
+      max_steps: SCENARIO_STEPS,
+    });
+  });
+
+  it.each(cases.steps.map((entry) => [entry.per_row, entry] as const))(
+    "counts %d steps a row",
+    (_, entry) => {
+      const parsed = (formula: string) => ({ node: parseFormula(formula) });
+      expect(
+        stepsPerRow(
+          Object.values(entry.rows).map(parsed),
+          entry.outputs.map(parsed),
+        ),
+      ).toBe(entry.per_row);
     },
   );
 });
@@ -174,132 +198,168 @@ describe("evaluation", () => {
 
 const block = {
   series: {
-    by: "visits.visit_date",
-    dataset: "venue_days",
+    by: "dim_ecommerce_high_level__dates.calendar_date",
+    dataset: "ecommerce_sales",
     metrics: [
-      { metric: "peak_visitors", dataset: "venue_days" },
-      { metric: "contracted_capacity", dataset: "venue_days" },
-      { metric: "excess_rate", dataset: "venue_days" },
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+      { metric: "number_of_orders", dataset: "ecommerce_sales" },
     ],
   },
   inputs: [
-    { name: "capacity", label: "Capacity", format: "0%", default: 1, min: 0 },
     {
-      name: "price_per_place",
-      label: "Price per place per year",
+      name: "price_change",
+      label: "Price change",
+      format: "0%",
+      default: 0,
+      min: -0.5,
+      max: 0.5,
+    },
+    { name: "elasticity", label: "Orders lost per point", default: 2 },
+    {
+      name: "order_value",
+      label: "Average order value",
       format: "currency",
-      default: { metric: { metric: "price_per_place_year", dataset: "plans" } },
+      default: {
+        metric: {
+          metric: "average_order_value_excl_vat",
+          dataset: "ecommerce_sales",
+        },
+      },
     },
   ],
   scenarios: [
-    { name: "low", label: "Low", inputs: { capacity: 0.5 } },
+    { name: "cut", label: "Price cut", inputs: { price_change: -0.1 } },
     { name: "base", label: "Base" },
   ],
   rows: {
-    capacity_in_force: "contracted_capacity * capacity",
-    excess: "max(0, peak_visitors - capacity_in_force)",
-    excess_cost: "excess * excess_rate",
+    orders_modelled: "number_of_orders * max(0, 1 - price_change * elasticity)",
+    net_sales_modelled: "orders_modelled * order_value * (1 + price_change)",
+    net_sales_change: "net_sales_modelled - total_net_sales_excl_vat",
   },
   outputs: [
     {
-      name: "capacity_cost",
-      label: "Capacity cost",
+      name: "modelled_net_sales",
+      label: "Modelled net sales",
       format: "currency",
-      formula: "max(capacity_in_force) * price_per_place * count() / 365",
+      formula: "sum(net_sales_modelled)",
     },
-    { name: "excess_cost", label: "Excess cost", formula: "sum(excess_cost)" },
-    { name: "total", label: "Total", formula: "capacity_cost + excess_cost" },
+    {
+      name: "best_day",
+      label: "Best day",
+      formula: "max(net_sales_modelled)",
+    },
+    {
+      name: "change_per_day",
+      label: "Change per day",
+      formula: "sum(net_sales_change) / count()",
+    },
+    {
+      name: "net_sales_per_order",
+      label: "Net sales per order",
+      formula: "modelled_net_sales / sum(orders_modelled)",
+    },
   ],
-  chart: { lines: ["peak_visitors"], scenario_line: "capacity_in_force" },
+  chart: {
+    lines: ["total_net_sales_excl_vat"],
+    scenario_line: "net_sales_modelled",
+  },
 };
 
 describe("the block's model", () => {
   const model = scenarioModel(block);
   const series = [
-    [120, 100, 2],
-    [80, 100, 2],
-    [150, 100, null],
-  ].map(([peak, contracted, rate], index) => ({
+    [1000, 10],
+    [500, 5],
+    [800, null],
+  ].map(([sales, orders], index) => ({
     by: `2026-11-0${String(index + 1)}`,
     values: new Map<string, Value>([
-      ["peak_visitors", peak ?? null],
-      ["contracted_capacity", contracted ?? null],
-      ["excess_rate", rate ?? null],
+      ["total_net_sales_excl_vat", sales ?? null],
+      ["number_of_orders", orders ?? null],
     ]),
   }));
 
   it("reads the declarations in order", () => {
     expect(model.series).toEqual({
-      by: "visits.visit_date",
-      dataset: "venue_days",
+      by: "dim_ecommerce_high_level__dates.calendar_date",
+      dataset: "ecommerce_sales",
       metrics: block.series.metrics,
       maxRows: 5000,
     });
     expect(model.rows.map((each) => each.name)).toEqual([
-      "capacity_in_force",
-      "excess",
-      "excess_cost",
+      "orders_modelled",
+      "net_sales_modelled",
+      "net_sales_change",
     ]);
     expect(model.outputs.map((each) => [each.name, each.format])).toEqual([
-      ["capacity_cost", "currency"],
-      ["excess_cost", null],
-      ["total", null],
+      ["modelled_net_sales", "currency"],
+      ["best_day", null],
+      ["change_per_day", null],
+      ["net_sales_per_order", null],
     ]);
     expect(model.chart).toEqual({
-      lines: ["peak_visitors"],
-      scenarioLine: "capacity_in_force",
+      lines: ["total_net_sales_excl_vat"],
+      scenarioLine: "net_sales_modelled",
     });
-    expect(model.inputs[1]?.default).toEqual({
-      metric: { metric: "price_per_place_year", dataset: "plans" },
+    expect(model.inputs[2]?.default).toEqual({
+      metric: {
+        metric: "average_order_value_excl_vat",
+        dataset: "ecommerce_sales",
+      },
     });
   });
 
   it("starts each scenario from the defaults, then its own values, then the reader's", () => {
-    const defaults = new Map<string, Value>([["price_per_place", 365]]);
-    const [low, base] = model.scenarios;
-    if (low === undefined || base === undefined) throw new Error("scenarios");
-    expect([...scenarioInputs(model, low, defaults)]).toEqual([
-      ["capacity", 0.5],
-      ["price_per_place", 365],
+    const defaults = new Map<string, Value>([["order_value", 100]]);
+    const [cut, base] = model.scenarios;
+    if (cut === undefined || base === undefined) throw new Error("scenarios");
+    expect([...scenarioInputs(model, cut, defaults)]).toEqual([
+      ["price_change", -0.1],
+      ["elasticity", 2],
+      ["order_value", 100],
     ]);
-    expect([...scenarioInputs(model, base, defaults, { capacity: 2 })]).toEqual(
-      [
-        ["capacity", 2],
-        ["price_per_place", 365],
-      ],
-    );
-    expect(scenarioInputs(model, base, new Map()).get("price_per_place")).toBe(
+    expect([
+      ...scenarioInputs(model, base, defaults, { price_change: 0.05 }),
+    ]).toEqual([
+      ["price_change", 0.05],
+      ["elasticity", 2],
+      ["order_value", 100],
+    ]);
+    expect(scenarioInputs(model, base, new Map()).get("order_value")).toBe(
       null,
     );
   });
 
   it("works each row and output out", () => {
     const inputs = new Map<string, Value>([
-      ["capacity", 1],
-      ["price_per_place", 365],
+      ["price_change", 0],
+      ["elasticity", 2],
+      ["order_value", 100],
     ]);
     const result = evaluateScenario(model, series, inputs);
-    expect(result.columns.get("capacity_in_force")).toEqual([100, 100, 100]);
-    expect(result.columns.get("excess")).toEqual([20, 0, 50]);
-    expect(result.columns.get("excess_cost")).toEqual([40, 0, null]);
+    expect(result.columns.get("orders_modelled")).toEqual([10, 5, null]);
+    expect(result.columns.get("net_sales_modelled")).toEqual([1000, 500, null]);
+    expect(result.columns.get("net_sales_change")).toEqual([0, 0, null]);
     expect([...result.outputs]).toEqual([
-      ["capacity_cost", 300],
-      ["excess_cost", 40],
-      ["total", 340],
+      ["modelled_net_sales", 1500],
+      ["best_day", 1000],
+      ["change_per_day", 0],
+      ["net_sales_per_order", 100],
     ]);
-    const low = evaluateScenario(
+    const cut = evaluateScenario(
       model,
       series,
-      new Map([...inputs, ["capacity", 0.5]]),
+      new Map([...inputs, ["price_change", -0.1]]),
     );
-    expect(low.outputs.get("excess_cost")).toBe(200);
+    expect(cut.outputs.get("modelled_net_sales")).toBeCloseTo(1620);
+    expect(cut.outputs.get("net_sales_per_order")).toBeCloseTo(90);
     const missing = evaluateScenario(
       model,
       series,
-      new Map([...inputs, ["price_per_place", null]]),
+      new Map([...inputs, ["order_value", null]]),
     );
-    expect(missing.outputs.get("capacity_cost")).toBeNull();
-    expect(missing.outputs.get("total")).toBeNull();
+    expect(missing.outputs.get("modelled_net_sales")).toBeNull();
+    expect(missing.outputs.get("net_sales_per_order")).toBeNull();
   });
 
   it("gives one Base scenario when it declares none, and caps the rows it reads", () => {
@@ -318,7 +378,7 @@ describe("the block's model", () => {
     expect(() =>
       scenarioModel({
         ...block,
-        rows: { ...block.rows, total: "sum(excess)" },
+        rows: { ...block.rows, total: "sum(orders_modelled)" },
       }),
     ).toThrow(
       expect.objectContaining({
@@ -332,6 +392,78 @@ describe("the block's model", () => {
         outputs: [{ name: "x", formula: "total +" }],
       }),
     ).toThrow(ScenarioError);
+  });
+
+  it("counts the steps one scenario takes on one row", () => {
+    // Row nodes 9 + 7 + 3, and one per aggregate an output works over the rows.
+    expect(model.steps).toEqual({ perRow: 23, max: SCENARIO_STEPS.default });
+    expect(declaredSteps(model)).toBe(5000 * 2 * 23);
+    expect(scenarioModel({ ...block, max_steps: 10 ** 12 }).steps.max).toBe(
+      SCENARIO_STEPS.max,
+    );
+  });
+
+  it("refuses a block that may take more steps than max_steps, with a fix", () => {
+    const heavy = {
+      ...block,
+      series: { ...block.series, max_rows: 20_000 },
+      max_steps: 100_000,
+    };
+    expect(() => scenarioModel(heavy)).toThrow(
+      expect.objectContaining({
+        field: "max_steps",
+        cause: expect.objectContaining({ kind: "too_many_steps" }),
+        detail: expect.objectContaining({
+          value: 20_000 * 2 * 23,
+          suggestion: expect.stringContaining("series.max_rows to 2173"),
+        }),
+      }),
+    );
+    expect(() =>
+      scenarioModel({
+        ...heavy,
+        series: { ...heavy.series, max_rows: 2173 },
+      }),
+    ).not.toThrow();
+  });
+
+  it("refuses a series too long for max_steps before working any row out", () => {
+    const tight = scenarioModel({
+      ...block,
+      series: { ...block.series, max_rows: 3 },
+      max_steps: 3 * 2 * 23,
+    });
+    const inputs = new Map<string, Value>([["order_value", 100]]);
+    expect(() => evaluateScenario(tight, series, inputs)).not.toThrow();
+    expect(() =>
+      evaluateScenario(tight, [...series, ...series], inputs),
+    ).toThrow(
+      expect.objectContaining({
+        field: "max_steps",
+        cause: expect.objectContaining({ kind: "too_many_steps" }),
+      }),
+    );
+  });
+
+  it("keeps the schema maxima within the ceiling unless the block sets fewer rows", () => {
+    // Six scenarios over 20,000 rows of 24 long row formulas was about 41
+    // seconds of one core; the default allows a few hundred milliseconds.
+    const long = Array.from({ length: 60 }, () => "a * b").join(" + ");
+    const formulas = Object.fromEntries(
+      Array.from({ length: 24 }, (_, index) => [`r${String(index)}`, long]),
+    );
+    expect(() =>
+      scenarioModel({
+        series: { by: "a.b", metrics: ["a", "b"], max_rows: 20_000 },
+        rows: formulas,
+        outputs: [{ name: "total", formula: "sum(r0)" }],
+        scenarios: Array.from({ length: 6 }, (_, index) => ({
+          name: `s${String(index)}`,
+          label: "S",
+        })),
+        max_steps: SCENARIO_STEPS.max,
+      }),
+    ).toThrow(expect.objectContaining({ field: "max_steps" }));
   });
 
   it("resolves names only through the block, never an object's prototype", () => {

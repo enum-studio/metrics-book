@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANONYMOUS_TABLE_ROWS,
   partNames,
   scalarAql,
   seriesAql,
@@ -427,6 +428,7 @@ describe("a page's blocks as asks", () => {
           },
           DATE,
           range,
+          { anonymous: false },
         ),
       },
     ]);
@@ -445,6 +447,53 @@ describe("a page's blocks as asks", () => {
         part: "scenario",
         error: { code: "invalid_query", field: "rows.kept" },
       },
+    ]);
+    const heavy = {
+      scenario: {
+        ...scenario.scenario,
+        series: { ...scenario.scenario.series, max_rows: 20_000 },
+        max_steps: 10_000,
+      },
+    };
+    expect((await pageAsks(context([heavy]), lookups)).refused).toMatchObject([
+      {
+        part: "scenario",
+        error: {
+          code: "invalid_query",
+          field: "max_steps",
+          value: 20_000 * 4,
+          suggestion: expect.stringContaining(
+            "series.max_rows to 2500",
+          ) as unknown,
+        },
+      },
+    ]);
+  });
+
+  it("caps an anonymous reader's scenario series at a table's anonymous rows", async () => {
+    const { asks } = await pageAsks(
+      context(
+        [
+          {
+            scenario: {
+              series: {
+                by: "orders.channel",
+                dataset: "sales",
+                metrics: [SALES],
+                max_rows: 20_000,
+              },
+              outputs: [
+                { name: "total", label: "Total", formula: "sum(net_sales)" },
+              ],
+            },
+          },
+        ],
+        { anonymous: true },
+      ),
+      lookups,
+    );
+    expect(asks).toMatchObject([
+      { part: "scenario", limit: ANONYMOUS_TABLE_ROWS + 1 },
     ]);
   });
 

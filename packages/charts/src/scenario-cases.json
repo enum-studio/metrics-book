@@ -108,15 +108,15 @@
       "tree": { "op": ">", "left": { "name": "a" }, "right": { "name": "b" } }
     },
     {
-      "formula": "max(0, peak - capacity)",
+      "formula": "max(0, orders - order_change)",
       "tree": {
         "call": "max",
         "arguments": [
           { "number": 0 },
           {
             "op": "-",
-            "left": { "name": "peak" },
-            "right": { "name": "capacity" }
+            "left": { "name": "orders" },
+            "right": { "name": "order_change" }
           }
         ]
       }
@@ -140,8 +140,8 @@
       "tree": { "call": "count", "arguments": [] }
     },
     {
-      "formula": " sum( excess )\n",
-      "tree": { "call": "sum", "arguments": [{ "name": "excess" }] }
+      "formula": " sum( lost_sales )\n",
+      "tree": { "call": "sum", "arguments": [{ "name": "lost_sales" }] }
     },
     {
       "formula": "min(a)",
@@ -235,32 +235,32 @@
   ],
   "check": [
     {
-      "formula": "contracted_capacity * capacity",
+      "formula": "number_of_orders * order_change",
       "place": "row",
       "scope": {
-        "series": ["contracted_capacity"],
-        "inputs": ["capacity"],
+        "series": ["number_of_orders"],
+        "inputs": ["order_change"],
         "rows": [],
         "outputs": []
       },
       "problem": null
     },
     {
-      "formula": "max(0, peak_visitors - capacity_in_force)",
+      "formula": "max(0, total_net_sales_excl_vat - orders_modelled)",
       "place": "row",
       "scope": {
-        "series": ["peak_visitors"],
+        "series": ["total_net_sales_excl_vat"],
         "inputs": [],
-        "rows": ["capacity_in_force"],
+        "rows": ["orders_modelled"],
         "outputs": []
       },
       "problem": null
     },
     {
-      "formula": "excess * rate",
+      "formula": "lost_sales * rate",
       "place": "row",
       "scope": { "series": ["rate"], "inputs": [], "rows": [], "outputs": [] },
-      "problem": { "kind": "unknown_name", "name": "excess" }
+      "problem": { "kind": "unknown_name", "name": "lost_sales" }
     },
     {
       "formula": "total * 2",
@@ -269,23 +269,23 @@
       "problem": { "kind": "unknown_name", "name": "total" }
     },
     {
-      "formula": "sum(excess)",
+      "formula": "sum(lost_sales)",
       "place": "row",
       "scope": {
         "series": [],
         "inputs": [],
-        "rows": ["excess"],
+        "rows": ["lost_sales"],
         "outputs": []
       },
       "problem": { "kind": "aggregate_in_row", "name": "sum" }
     },
     {
-      "formula": "max(excess)",
+      "formula": "max(lost_sales)",
       "place": "row",
       "scope": {
         "series": [],
         "inputs": [],
-        "rows": ["excess"],
+        "rows": ["lost_sales"],
         "outputs": []
       },
       "problem": { "kind": "aggregate_in_row", "name": "max" }
@@ -297,49 +297,59 @@
       "problem": { "kind": "aggregate_in_row", "name": "count" }
     },
     {
-      "formula": "max(capacity_in_force) * price * count() / 365",
+      "formula": "max(orders_modelled) * price * count() / 365",
       "place": "output",
       "scope": {
         "series": [],
         "inputs": ["price"],
-        "rows": ["capacity_in_force"],
+        "rows": ["orders_modelled"],
         "outputs": []
       },
       "problem": null
     },
     {
-      "formula": "capacity_cost + excess_cost",
+      "formula": "modelled_net_sales + lost_net_sales",
       "place": "output",
       "scope": {
         "series": [],
         "inputs": [],
         "rows": [],
-        "outputs": ["capacity_cost", "excess_cost"]
+        "outputs": ["modelled_net_sales", "lost_net_sales"]
       },
       "problem": null
     },
     {
-      "formula": "sum(peak) / max(1, count())",
+      "formula": "sum(orders) / max(1, count())",
       "place": "output",
-      "scope": { "series": ["peak"], "inputs": [], "rows": [], "outputs": [] },
+      "scope": {
+        "series": ["orders"],
+        "inputs": [],
+        "rows": [],
+        "outputs": []
+      },
       "problem": null
     },
     {
-      "formula": "excess * 2",
+      "formula": "lost_sales * 2",
       "place": "output",
       "scope": {
         "series": [],
         "inputs": [],
-        "rows": ["excess"],
+        "rows": ["lost_sales"],
         "outputs": []
       },
-      "problem": { "kind": "row_in_output", "name": "excess" }
+      "problem": { "kind": "row_in_output", "name": "lost_sales" }
     },
     {
-      "formula": "peak + 1",
+      "formula": "orders + 1",
       "place": "output",
-      "scope": { "series": ["peak"], "inputs": [], "rows": [], "outputs": [] },
-      "problem": { "kind": "row_in_output", "name": "peak" }
+      "scope": {
+        "series": ["orders"],
+        "inputs": [],
+        "rows": [],
+        "outputs": []
+      },
+      "problem": { "kind": "row_in_output", "name": "orders" }
     },
     {
       "formula": "sum(price)",
@@ -348,12 +358,12 @@
       "problem": { "kind": "aggregate_argument", "name": "price" }
     },
     {
-      "formula": "sum(excess * 2)",
+      "formula": "sum(lost_sales * 2)",
       "place": "output",
       "scope": {
         "series": [],
         "inputs": [],
-        "rows": ["excess"],
+        "rows": ["lost_sales"],
         "outputs": []
       },
       "problem": { "kind": "aggregate_argument", "name": "sum" }
@@ -388,5 +398,22 @@
       "scope": { "series": ["b"], "inputs": ["a"], "rows": [], "outputs": [] },
       "problem": null
     }
-  ]
+  ],
+  "steps": [
+    { "rows": { "a": "x * 2" }, "outputs": ["sum(a)"], "per_row": 4 },
+    {
+      "rows": {},
+      "outputs": ["count()", "sum(x) / count()", "min(x) + max(x, 1)"],
+      "per_row": 2
+    },
+    {
+      "rows": { "a": "-x", "b": "if(a > 0, round(a, 2), abs(a))" },
+      "outputs": ["avg(b)"],
+      "per_row": 12
+    }
+  ],
+  "limits": {
+    "max_rows": { "default": 5000, "min": 1, "max": 20000 },
+    "max_steps": { "default": 5000000, "min": 1, "max": 20000000 }
+  }
 }

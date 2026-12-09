@@ -915,14 +915,20 @@ or `{metric: name}` read over the page range. `scenarios` set their own input
 values; `rows` are formulas per series row; `outputs` are one modelled value per
 scenario; `chart` draws series `lines` and one `scenario_line` row per scenario.
 Formulas know numbers, declared names, `+ - * /`, comparisons giving 1 or 0,
-`min`, `max`, `abs`, `round(x, n)` and `if(c, a, b)`; outputs alone aggregate a
-row or series metric with `sum`, `avg`, `min`, `max` (one argument) or `count()`,
-skipping rows with no value. Each formula reads only names declared above it.
-Division by zero or a missing value gives "No value". A reader's edits stay in
-the page address and nothing is written; Markdown and `get_page` show every
-output at the defaults. `series.max_rows` (default 5000, at most 20000) caps
-the rows. `mb check` refuses a broken formula with `pages.scenario_formula` and
-a series no single dataset answers with `pages.scenario_dataset`.
+`min`, `max`, `abs`, `round(x, n)` (halves away from zero) and `if(c, a, b)`;
+outputs alone aggregate a row or series metric with `sum`, `avg`, `min` or
+`max` (one argument), which skip rows with no value, or `count()`, which counts
+every row, so `sum(x) / count()` differs from `avg(x)` when values are missing.
+Each formula reads only names declared above it. Division by zero or a missing
+value gives "No value". A reader's edits stay in the page address, within each
+input's `min`, `max` and `step`, and nothing is written; Markdown and
+`get_page` show every output at the defaults in its format.
+`series.max_rows` (default 5000, at most 20000; 2000 for an anonymous reader)
+caps the rows. `max_steps` (default 5000000, at most 20000000) caps
+`max_rows` x scenarios x the nodes of every row formula plus each output
+aggregate. `mb check` refuses a broken formula with `pages.scenario_formula`, a
+series no single dataset answers with `pages.scenario_dataset` and a block over
+`max_steps` with `pages.scenario_steps`, suggesting the `max_rows` that fits.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

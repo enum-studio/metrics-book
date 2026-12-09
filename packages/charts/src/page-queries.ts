@@ -357,19 +357,27 @@ export function readPlansTable(
 }
 
 /**
+ * The most series rows a scenario works out for a reader (D5): the block's
+ * `max_rows`, and for an anonymous reader no more than a table shows one.
+ */
+export const scenarioRowCap = (maxRows: number, anonymous: boolean) =>
+  anonymous ? Math.min(maxRows, ANONYMOUS_TABLE_ROWS) : maxRows;
+
+/**
  * A scenario block's series (docs/specs/2026-12-09-scenario-block.md, D1 and
  * D5): one row per `by` value in ascending order, each series metric as
  * `value_0` onwards, under the page range on the first metric's date field
- * when it has one. One row past the cap tells a series that fits from one
- * that does not.
+ * when it has one. One row past the reader's cap tells a series that fits
+ * from one that does not.
  */
 export const scenarioQuery = (
   series: { by: string; metrics: readonly string[]; maxRows: number },
   date: string | null,
   range: Range,
+  options: { anonymous: boolean },
 ) => ({
   aql: `explore { dimensions { scenario_by: ${series.by} } measures { ${series.metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } ${date === null ? "" : `filters { ${rangeFilter(date, range)} } `}sorts { scenario_by asc } }`,
-  limit: series.maxRows + 1,
+  limit: scenarioRowCap(series.maxRows, options.anonymous) + 1,
   page_size: 1000,
 });
 

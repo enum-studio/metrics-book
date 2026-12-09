@@ -31,7 +31,8 @@ export type FormulaErrorKind =
   | "unknown_name"
   | "aggregate_in_row"
   | "row_in_output"
-  | "aggregate_argument";
+  | "aggregate_argument"
+  | "too_many_steps";
 
 /** Why a formula cannot work, with where in its text it went wrong. */
 export class FormulaError extends Error {
@@ -497,6 +498,50 @@ export type ScenarioOutput = ScenarioFormula & {
 /** The series' row cap when the block sets none, and the most it may set (D5). */
 export const SCENARIO_ROWS = { default: 5_000, min: 1, max: 20_000 } as const;
 
+/**
+ * The formula steps a block may take when it sets no `max_steps`, and the
+ * bounds it may set (D8). A step is about 20 ns of one core, so the ceiling
+ * keeps one block's export or reading under half a second of CPU.
+ */
+export const SCENARIO_STEPS = {
+  default: 5_000_000,
+  min: 1,
+  max: 20_000_000,
+} as const;
+
+/** A formula's nodes: the steps a row formula takes on each series row. */
+export const formulaNodes = (node: Node): number => {
+  if ("neg" in node) return 1 + formulaNodes(node.neg);
+  if ("op" in node)
+    return 1 + formulaNodes(node.left) + formulaNodes(node.right);
+  if ("call" in node)
+    return node.arguments.reduce((sum, each) => sum + formulaNodes(each), 1);
+  return 1;
+};
+
+/** The aggregates of an output that read every row: each takes a step per row. `count()` reads none. */
+export const columnReads = (node: Node): number => {
+  if ("neg" in node) return columnReads(node.neg);
+  if ("op" in node) return columnReads(node.left) + columnReads(node.right);
+  if ("call" in node)
+    return node.arguments.reduce(
+      (sum, each) => sum + columnReads(each),
+      isAggregate(node) && node.call !== "count" ? 1 : 0,
+    );
+  return 0;
+};
+
+/**
+ * The steps one scenario takes on one series row (D8): every row formula's
+ * nodes, and one for each aggregate an output works over the rows.
+ */
+export const stepsPerRow = (
+  rows: readonly Pick<ScenarioFormula, "node">[],
+  outputs: readonly Pick<ScenarioFormula, "node">[],
+) =>
+  rows.reduce((sum, row) => sum + formulaNodes(row.node), 0) +
+  outputs.reduce((sum, output) => sum + columnReads(output.node), 0);
+
 export type ScenarioModel = {
   series: {
     by: string;
@@ -509,7 +554,14 @@ export type ScenarioModel = {
   rows: ScenarioFormula[];
   outputs: ScenarioOutput[];
   chart: { lines: string[]; scenarioLine: string } | null;
+  /** The steps one scenario takes on one row, and the most the block may take (D8). */
+  steps: { perRow: number; max: number };
 };
+
+/** The most steps a block can take: every scenario over `max_rows` rows (D8). */
+export const declaredSteps = (
+  model: Pick<ScenarioModel, "series" | "scenarios" | "steps">,
+) => model.series.maxRows * model.scenarios.length * model.steps.perRow;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -536,10 +588,41 @@ export class ScenarioError extends Error {
   constructor(
     readonly field: string,
     override readonly cause: FormulaError,
+    /** The measured value, the rule and a fix, for a limit the block passes. */
+    readonly detail?: { value: number; rule: string; suggestion: string },
   ) {
     super(`${field}: ${cause.message}`);
     this.name = "ScenarioError";
   }
+}
+
+const count = (value: number) => value.toLocaleString("en-GB");
+
+/** The refusal of a block that may take more steps than it allows (D8). */
+function tooManySteps(
+  model: Pick<ScenarioModel, "series" | "scenarios" | "steps">,
+  rowCount: number,
+) {
+  const { perRow, max } = model.steps;
+  const scenarios = model.scenarios.length;
+  const steps = rowCount * scenarios * perRow;
+  const fits = Math.floor(max / Math.max(1, scenarios * perRow));
+  return new ScenarioError(
+    "max_steps",
+    new FormulaError(
+      "too_many_steps",
+      `${count(rowCount)} rows × ${String(scenarios)} scenarios × ${String(perRow)} steps a row is ${count(steps)} formula steps, more than max_steps ${count(max)}.`,
+      0,
+    ),
+    {
+      value: steps,
+      rule: `A scenario block takes at most max_steps formula steps (default ${count(SCENARIO_STEPS.default)}, at most ${count(SCENARIO_STEPS.max)}): series.max_rows × scenarios × the nodes of every row formula and each aggregate of an output.`,
+      suggestion:
+        fits >= SCENARIO_ROWS.min
+          ? `Set series.max_rows to ${String(fits)}, or take fewer scenarios or shorter row formulas.`
+          : "Take fewer scenarios or shorter row formulas.",
+    },
+  );
 }
 
 /**
@@ -647,7 +730,8 @@ export function scenarioModel(
   const chart = recordOf(inputs.chart);
   const scenarioLine = text(chart.scenario_line);
   const maxRows = numeric(series.max_rows);
-  return {
+  const maxSteps = numeric(inputs.max_steps);
+  const model: ScenarioModel = {
     series: {
       by: text(series.by) ?? "",
       dataset: text(series.dataset),
@@ -670,8 +754,27 @@ export function scenarioModel(
             lines: listOf(chart.lines).flatMap((each) => text(each) ?? []),
             scenarioLine,
           },
+    steps: {
+      perRow: stepsPerRow(rows, outputs),
+      max:
+        maxSteps === undefined
+          ? SCENARIO_STEPS.default
+          : Math.max(
+              SCENARIO_STEPS.min,
+              Math.min(SCENARIO_STEPS.max, maxSteps),
+            ),
+    },
   };
+  // mb check refuses the same block first (pages.scenario_steps); this keeps
+  // a page that skipped it from blocking a process for seconds.
+  if (declaredSteps(model) > model.steps.max)
+    throw tooManySteps(model, model.series.maxRows);
+  return model;
 }
+
+/** A declared format as `formatValue` reads it: `currency` is the brand's currency. */
+export const scenarioFormat = (format: string | null) =>
+  format === "currency" ? "[$]#,##0.00" : format;
 
 /** One row of the series: its `by` value and each metric's value. */
 export type SeriesRow = {
@@ -713,12 +816,24 @@ export type ScenarioResult = {
   outputs: Map<string, Value>;
 };
 
-/** Works one scenario out over the series' rows with its input values. */
+/**
+ * Works one scenario out over the series' rows with its input values. A
+ * series too long for `max_steps` across every scenario is refused before
+ * any step (D8).
+ */
 export function evaluateScenario(
-  model: Pick<ScenarioModel, "series" | "rows" | "outputs">,
+  model: Pick<
+    ScenarioModel,
+    "series" | "scenarios" | "rows" | "outputs" | "steps"
+  >,
   series: readonly SeriesRow[],
   inputs: ReadonlyMap<string, Value>,
 ): ScenarioResult {
+  if (
+    series.length * model.scenarios.length * model.steps.perRow >
+    model.steps.max
+  )
+    throw tooManySteps(model, series.length);
   const columns = new Map<string, Value[]>();
   for (const metric of model.series.metrics)
     columns.set(

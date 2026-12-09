@@ -1,6 +1,7 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import {
   evaluateScenario,
+  scenarioFormat,
   scenarioInputs,
   type ScenarioInput,
   type ScenarioResult,
@@ -8,38 +9,60 @@ import {
 } from "@metrics-book/charts/scenario";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable } from "../../../shell/data-table";
 import { Loading } from "../../../shell/states";
 import { pagesSearch } from "../../../url-state";
 import { useBlockRead } from "../../page-read";
+import { usePageViewer } from "../../viewer";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import { ScenarioChart } from "./chart";
 import { scenarioDataQuery, type ScenarioData } from "./data";
 import "./scenario.css";
 
-/** `currency` names the brand's currency; any other format is a number format. */
-const numberFormat = (format: string | null) =>
-  format === "currency" ? "[$]#,##0.00" : format;
-
 /** A value as the block shows it: "No value" where a formula has no answer. */
 export const shown = (
   value: Value,
   format: string | null,
   brand: NumberBrand,
-) => formatValue(value, numberFormat(format), brand);
+) => formatValue(value, scenarioFormat(format), brand);
+
+/**
+ * A value as the input declares it may be: on its step from `min` (or 0),
+ * then within `min` and `max`. A link cannot carry a value the field refuses.
+ */
+export function withinInput(
+  input: Pick<ScenarioInput, "min" | "max" | "step">,
+  value: number,
+): number {
+  let within = value;
+  if (input.step !== undefined) {
+    const base = input.min ?? 0;
+    within = base + Math.round((within - base) / input.step) * input.step;
+    // Keep a step such as 0.05 from leaving 0.15000000000000002.
+    within = Number(within.toPrecision(12));
+  }
+  if (input.min !== undefined) within = Math.max(input.min, within);
+  if (input.max !== undefined) within = Math.min(input.max, within);
+  return within;
+}
 
 /** Where a scenario's edits live in the address (D4): `scenario.<section>.<block>.`. */
 export const scenarioKey = (place: BlockProps["place"]) =>
   `scenario.${String(place?.section ?? 0)}.${String(place?.block ?? 0)}.`;
 
-/** A reader's edits from the address, by scenario and input: only numbers count. */
+/**
+ * A reader's edits from the address, by scenario and input: only numbers of
+ * declared inputs count, each brought within its `min`, `max` and `step`.
+ */
 export function scenarioEdits(
   search: Readonly<Record<string, unknown>>,
   prefix: string,
+  inputs: readonly ScenarioInput[],
 ): Map<string, Record<string, number>> {
+  const declared = new Map(inputs.map((input) => [input.name, input]));
   const edits = new Map<string, Record<string, number>>();
   for (const [key, raw] of Object.entries(search)) {
     if (!key.startsWith(prefix)) continue;
@@ -50,8 +73,13 @@ export function scenarioEdits(
         : typeof raw === "string" && raw.trim() !== ""
           ? Number(raw)
           : Number.NaN;
-    if (!scenario || !input || rest.length || !Number.isFinite(value)) continue;
-    edits.set(scenario, { ...edits.get(scenario), [input]: value });
+    const entry = input === undefined ? undefined : declared.get(input);
+    if (!scenario || !input || !entry || rest.length || !Number.isFinite(value))
+      continue;
+    edits.set(scenario, {
+      ...edits.get(scenario),
+      [input]: withinInput(entry, value),
+    });
   }
   return edits;
 }
@@ -67,20 +95,40 @@ function InputField({
   value: Value;
   edited: boolean;
   brand: NumberBrand;
-  onChange: (value: string) => void;
+  /** A number to keep in the address, or undefined to drop the edit. */
+  onChange: (value: number | undefined) => void;
 }) {
+  // What the reader is typing, such as "" or "-", until it is a number the
+  // field takes; the address holds only numbers, so a half-typed value never
+  // snaps back to the default.
+  const [typed, setTyped] = useState<string | null>(null);
+  const parsed = (text: string) => {
+    const number = text.trim() === "" ? Number.NaN : Number(text);
+    return Number.isFinite(number) ? number : null;
+  };
   return (
     <label className="mb-scenario-input" data-edited={edited || undefined}>
       <span className="mb-scenario-input-label">{input.label}</span>
       <input
         type="number"
         inputMode="decimal"
-        value={value ?? ""}
+        value={typed ?? value ?? ""}
         min={input.min}
         max={input.max}
         step={input.step ?? "any"}
         onChange={(event) => {
-          onChange(event.target.value);
+          const text = event.target.value;
+          setTyped(text);
+          const number = parsed(text);
+          if (number !== null && withinInput(input, number) === number)
+            onChange(number);
+        }}
+        onBlur={() => {
+          if (typed === null) return;
+          const number = parsed(typed);
+          if (typed.trim() === "") onChange(undefined);
+          else if (number !== null) onChange(withinInput(input, number));
+          setTyped(null);
         }}
       />
       <span className="mb-scenario-input-shown">
@@ -103,10 +151,10 @@ function Model({
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
   const edits = useMemo(
-    () => scenarioEdits(inputsOf(search), prefix),
-    [search, prefix],
+    () => scenarioEdits(inputsOf(search), prefix, model.inputs),
+    [search, prefix, model.inputs],
   );
-  const set = (values: Record<string, string | undefined>) => {
+  const set = (values: Record<string, string | number | undefined>) => {
     void navigate({
       replace: true,
       search: (previous) => pagesSearch({ ...previous, ...values }),
@@ -172,7 +220,7 @@ function Model({
                   onChange={(value) => {
                     set({
                       [`${prefix}${scenario.name}.${input.name}`]:
-                        value.trim() === "" ? undefined : value,
+                        value === undefined ? undefined : String(value),
                     });
                   }}
                 />
@@ -240,8 +288,17 @@ const lineOf = (result: ScenarioResult, name: string) =>
  */
 export default function Scenario(props: BlockProps) {
   const read = useBlockRead();
-  const query = scenarioDataQuery(props, read ?? undefined);
-  const answer = useQuery(read === null ? { ...query, enabled: false } : query);
+  const viewer = usePageViewer(true);
+  const query = scenarioDataQuery(
+    props,
+    read ?? undefined,
+    viewer === "anonymous",
+  );
+  const answer = useQuery(
+    read === null || viewer === undefined
+      ? { ...query, enabled: false }
+      : query,
+  );
   const brand = useQuery(brandQuery);
   if (answer.error !== null) return <BlockFailure error={answer.error} />;
   if (brand.error !== null) return <BlockFailure error={brand.error} />;
@@ -252,7 +309,7 @@ export default function Scenario(props: BlockProps) {
     <section data-scenario className="mb-scenario">
       {data.overCap ? (
         <BlockEmpty>
-          {`The page range holds ${String(data.totalRows)} rows by ${data.model.series.by}, more than this block's ${String(data.model.series.maxRows)}. A shorter range or a coarser by fits.`}
+          {`The page range holds more than ${data.rowCap.toLocaleString()} rows by ${data.model.series.by}, the most ${data.rowCap < data.model.series.maxRows ? "the public demo" : "this block"} works out. A shorter range or a coarser by fits.`}
         </BlockEmpty>
       ) : (
         <Model

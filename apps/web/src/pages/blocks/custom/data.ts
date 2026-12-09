@@ -147,7 +147,7 @@ export const customDataQuery = (
             data: scenarioDrawing(
               await queryPart(
                 client,
-                scenarioDataQuery(props, read),
+                scenarioDataQuery(props, read, viewer === "anonymous"),
                 read,
                 signal,
               ),

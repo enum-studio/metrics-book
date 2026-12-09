@@ -3782,6 +3782,20 @@ Spec: `docs/specs/2026-11-28-column-policy-tags-and-masking.md`, decisions
   a catalog that places tags differently, or answers decided on different
   catalogs, make every tag of the catalog, which spans every pinned and alert
   dataset, count as shown in the clear.
+- **Scenario blocks.** A scenario block's formulas are parsed by one
+  hand-written parser in `packages/charts/src/scenario.ts` and walked as a
+  tree: no `eval`, no `Function`, and a name resolves only in the block's own
+  maps of series metrics, inputs, rows and outputs, never through an object's
+  prototype. Its governed numbers come through the page read or
+  `queryDataset` under the reader's principal, so the Cerbos decision, row
+  rules, masking and audit of any block apply. Because the Markdown export and
+  MCP `get_page` work the outputs out in the api, each formula is at most 500
+  characters and 32 levels deep, and a block's work is capped by `max_steps`
+  (default 5,000,000 formula steps, at most 20,000,000, about half a second):
+  `mb check` refuses a block over it, and the model and evaluator refuse it
+  before any query or row. An anonymous reader's series stops at the table
+  cap, `ANONYMOUS_TABLE_ROWS` (2,000). A reader's inputs live only in the page
+  address, brought within each input's bounds, and nothing is written.
 - **Alerts and notifications (phase 3b).** An alert is evaluated per
   principal through `queryDataset`. A metric masked for that principal, or a
   query the masking refuses, evaluates to null and the alert carries

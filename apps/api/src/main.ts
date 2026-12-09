@@ -764,6 +764,7 @@ const app = createApp({
       records: recordService,
       alerts: alertService,
       ui,
+      brand: { locale: brand.locale, currency: brand.currency },
     }),
   }),
   recordService,

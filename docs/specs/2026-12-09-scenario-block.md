@@ -5,11 +5,11 @@ that adds this note; this design comes first so the reviewer can agree it.
 
 ## The problem
 
-A renewal talk needs a what-if: "if we cut capacity by a quarter at this
-price, what do we pay in excess?" Today a page can only show governed
-numbers. People copy the numbers into a spreadsheet, change a few cells and
-read the result. The spreadsheet holds no definitions, drifts from the
-warehouse and is never reviewed.
+A pricing review needs a what-if: "if we take five percent off, how many more
+orders do we need to keep net sales where they are?" Today a page can only
+show governed numbers. People copy the numbers into a spreadsheet, change a
+few cells and read the result. The spreadsheet holds no definitions, drifts
+from the warehouse and is never reviewed.
 
 A scenario block keeps the model on the page. A reader edits a few declared
 inputs. The block reads governed series from a dataset, works out declared
@@ -20,39 +20,50 @@ scenario. It writes nothing back.
 
 ### D1. Everything is declared in the page file
 
+The example uses the ecommerce template's sales dataset.
+
 ```yaml
 - scenario:
     series:                              # one query, under the page filters and range
-      by: visits.visit_date              # one row per value
-      metrics: [peak_visitors, contracted_capacity, excess_rate]
-      dataset: venue_days                # optional when one dataset answers
+      by: dim_ecommerce_high_level__dates.calendar_date   # one row per value
+      metrics: [total_net_sales_excl_vat, number_of_orders]
+      dataset: ecommerce_sales           # optional when one dataset answers
     inputs:
-      - name: capacity
-        label: Capacity
+      - name: price_change
+        label: Price change
         format: "0%"
-        default: 1
+        default: 0
+        min: -0.5
+        max: 0.5
+        step: 0.01
+      - name: elasticity
+        label: Orders lost per point of price
+        format: "0.0"
+        default: 1.5
         min: 0
-        step: 0.05
-      - name: price_per_place
-        label: Price per place per year
+        step: 0.1
+      - name: order_value
+        label: Average order value
         format: currency
-        default: {metric: price_per_place_year}   # a governed number over the page range
+        default: {metric: average_order_value_excl_vat}   # a governed number over the page range
     scenarios:                           # optional; default one scenario, Base
-      - {name: low, label: Low, inputs: {capacity: 0.75}}
+      - {name: cut, label: Five percent off, inputs: {price_change: -0.05}}
       - {name: base, label: Base}
-      - {name: high, label: High, inputs: {capacity: 1.25}}
+      - {name: rise, label: Five percent up, inputs: {price_change: 0.05}}
     rows:                                # worked out for each series row
-      capacity_in_force: contracted_capacity * capacity
-      excess: max(0, peak_visitors - capacity_in_force)
-      excess_cost: excess * excess_rate
+      orders_modelled: number_of_orders * max(0, 1 - price_change * elasticity)
+      net_sales_modelled: orders_modelled * order_value * (1 + price_change)
     outputs:                             # one value per scenario
-      - {name: capacity_cost, label: Capacity cost, format: currency,
-         formula: "max(capacity_in_force) * price_per_place * count() / 365"}
-      - {name: excess_cost, label: Excess cost, format: currency, formula: "sum(excess_cost)"}
-      - {name: total, label: Total, format: currency, formula: "capacity_cost + excess_cost"}
+      - {name: modelled_net_sales, label: Modelled net sales, format: currency,
+         formula: "sum(net_sales_modelled)"}
+      - {name: modelled_orders, label: Modelled orders, format: "#,##0",
+         formula: "sum(orders_modelled)"}
+      - {name: net_sales_change, label: Change in net sales, format: currency,
+         formula: "modelled_net_sales - sum(total_net_sales_excl_vat)"}
     chart:                               # optional: the series against each scenario
-      lines: [peak_visitors]
-      scenario_line: capacity_in_force
+      lines: [total_net_sales_excl_vat]
+      scenario_line: net_sales_modelled
+    max_steps: 5000000                   # optional: the work cap (D8)
 ```
 
 Each scenario starts from the declared defaults and its own overrides. A
@@ -70,7 +81,10 @@ by the browser and the API, and checked by a Python twin in `mb check`. No
 - Row functions: `min(a, b, ...)`, `max(a, b, ...)`, `abs(x)`, `round(x, n)`,
   `if(condition, then, else)`.
 - In outputs only, aggregates over a row column or a series metric:
-  `sum(x)`, `avg(x)`, `min(x)`, `max(x)` with one argument, and `count()`.
+  `sum(x)`, `avg(x)`, `min(x)`, `max(x)` with one argument, which leave out
+  rows with no value, and `count()`, which counts every row. So
+  `sum(x) / count()` differs from `avg(x)` when values are missing.
+- `round(x, n)` rounds halves away from zero.
 - Names: series metrics, inputs, row formulas declared above, outputs
   declared above. Order matters, so there are no cycles to resolve.
 - Division by zero, or a missing series value, gives an empty result
@@ -88,21 +102,28 @@ every block does, under the same filters, row rules and Cerbos decision.
 
 A changed input is kept in the page address under the block's key
 (`scenario.<section>.<block>.<scenario>.<input>`), so a link shares a
-scenario. No route, table or file is written. A scenario a team wants to
-keep goes in the page file, through a pull request.
+scenario. A value from a link is brought within the input's `min`, `max`
+and `step`, and an edit of an input the block does not declare is ignored.
+A field keeps what the reader types, such as an empty field or a lone minus
+sign, and writes the address only once it holds a number; leaving an empty
+field drops the edit. No route, table or file is written. A scenario a team
+wants to keep goes in the page file, through a pull request.
 
 ### D5. The series has a row cap that is a setting
 
-`series.max_rows` defaults to 5,000 and accepts 1 to 20,000. Above it the
-block draws nothing and says how many rows the page range holds and that a
-shorter range or a coarser `by` fits.
+`series.max_rows` defaults to 5,000 and accepts 1 to 20,000. An anonymous
+reader, on a public demo, gets at most 2,000 rows, the cap a table has for
+them (`ANONYMOUS_TABLE_ROWS`). The query reads one row past the cap, so above
+it the block knows only that there are more: it draws nothing and says the
+page range holds more than the cap's rows and that a shorter range or a
+coarser `by` fits.
 
 ### D6. Exports and agents get the defaults worked out
 
 The Markdown export and MCP `get_page` show the inputs with their defaults,
 the formulas, and each output for each scenario at those defaults, worked out
-on the server with the same parser. An agent can read the model and its
-result without a browser.
+on the server with the same parser and shown in each value's declared
+format. An agent can read the model and its result without a browser.
 
 ### D7. `mb check` refuses what cannot work
 
@@ -115,10 +136,35 @@ result without a browser.
   `pages.scenario_dataset`, naming a dataset that would answer.
 - Names in `inputs`, `rows` and `outputs` share one namespace and must not
   shadow a series metric.
+- A syntax error, an unknown function or a wrong argument count suggests the
+  formula without the bad token when that works, or else the simplest formula
+  the declared names allow.
+- A block that may take more steps than its `max_steps`:
+  `pages.scenario_steps`, with the steps measured and the `series.max_rows`
+  that fits (D8).
+
+### D8. The work has a cap that is a setting
+
+The evaluator runs on the server for every Markdown export and MCP
+`get_page`, so a block's work is bounded before any row is read. The work is
+counted in formula steps: `series.max_rows` × scenarios × the steps of one
+row, which are the nodes of every row formula plus one for each aggregate an
+output works over the rows (`count()` reads none). At the schema's maxima, six
+scenarios over 20,000 rows of 24 long row formulas, it took about 41 seconds
+of one core.
+
+`max_steps` on the block defaults to 5,000,000 and accepts 1 to 20,000,000.
+One step is about 20 nanoseconds, so the ceiling keeps one block under half a
+second. The page file owns it, as it owns `series.max_rows`: a page reaches
+production through a reviewed pull request, and the core's bounds hold
+whatever a page sets. `mb check` refuses a block whose declared maximum
+passes it (D7). `scenarioModel` refuses the same block before any query, and
+`evaluateScenario` refuses a series too long for it before any step, so a page
+that skipped `mb check` fails with a refusal instead of blocking the api.
 
 ## What it leaves out
 
-- Optimising (finding the best capacity) and forecasting. A reader moves
+- Optimising (finding the best price) and forecasting. A reader moves
   inputs and compares; the block does not search.
 - Writing a chosen scenario anywhere. D4.
 - Inputs that are dimensions or dates. Inputs are numbers.

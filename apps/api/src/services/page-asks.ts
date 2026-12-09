@@ -389,8 +389,12 @@ export async function pageAsks(
         partNames.scenario,
         new ServiceError(400, "invalid_query", error.message, undefined, {
           field: error.field,
-          rule: "A scenario formula reads only names declared above it.",
-          suggestion: "Run mb check to see the formula's fix.",
+          ...(error.detail
+            ? error.detail
+            : {
+                rule: "A scenario formula reads only names declared above it.",
+                suggestion: "Run mb check to see the formula's fix.",
+              }),
         }),
       );
     }
@@ -457,6 +461,7 @@ export async function pageAsks(
         },
         date,
         range,
+        { anonymous: context.anonymous },
       ),
     });
   }

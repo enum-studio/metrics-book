@@ -17,6 +17,10 @@ from metrics_book.output import codes
 MAX_FORMULA_LENGTH = 500
 MAX_FORMULA_DEPTH = 32
 SCENARIO_ROWS_DEFAULT = 5_000
+# The formula steps a block may take without `max_steps`, and the most it may
+# set (D8): SCENARIO_STEPS in scenario.ts, and the page schema's bounds.
+SCENARIO_STEPS_DEFAULT = 5_000_000
+SCENARIO_STEPS_MAX = 20_000_000
 
 # Each function with the fewest and most arguments it takes.
 FUNCTIONS: dict[str, tuple[int, float]] = {
@@ -315,6 +319,63 @@ def formula_problem(node: Node, place: Place, scope: Scope) -> FormulaError | No
     return walk(node)
 
 
+def formula_nodes(node: Node) -> int:
+    """A formula's nodes: the steps a row formula takes on each series row."""
+    if "neg" in node:
+        return 1 + formula_nodes(node["neg"])
+    if "op" in node:
+        return 1 + formula_nodes(node["left"]) + formula_nodes(node["right"])
+    if "call" in node:
+        return 1 + sum(formula_nodes(each) for each in node["arguments"])
+    return 1
+
+
+def column_reads(node: Node) -> int:
+    """The aggregates of an output that read every row; `count()` reads none."""
+    if "neg" in node:
+        return column_reads(node["neg"])
+    if "op" in node:
+        return column_reads(node["left"]) + column_reads(node["right"])
+    if "call" in node:
+        own = 1 if is_aggregate(node) and node["call"] != "count" else 0
+        return own + sum(column_reads(each) for each in node["arguments"])
+    return 0
+
+
+def steps_per_row(rows: Iterable[Node], outputs: Iterable[Node]) -> int:
+    """The steps one scenario takes on one series row (D8): every row
+    formula's nodes, and one for each aggregate an output works over the rows."""
+    return sum(map(formula_nodes, rows)) + sum(map(column_reads, outputs))
+
+
+def _repaired(formula: str, at: int, valid: Callable[[str], bool]) -> str | None:
+    """The formula without the token a syntax error points at, or without its
+    last token when the error is at the end, when that formula works."""
+    try:
+        tokens = [t for t in _tokens(formula) if t.kind != "end"]
+    except FormulaError:
+        tokens = []
+    bad = next((t for t in tokens if t.at == at), tokens[-1] if tokens else None)
+    if bad is None:
+        candidate = formula[:at] + formula[at + 1 :]
+    else:
+        candidate = formula[: bad.at] + formula[bad.at + len(bad.text) :]
+    candidate = " ".join(candidate.split())
+    return candidate if candidate and valid(candidate) else None
+
+
+def _simplest(place: Place, scope: Scope) -> str:
+    """A minimal formula that works in this place, from the declared names."""
+    if place == "row":
+        names = sorted(scope.series) + sorted(scope.inputs) + sorted(scope.rows)
+        return " * ".join(names[:2]) if names else "1"
+    columns = sorted(scope.rows) + sorted(scope.series)
+    if columns:
+        return f"sum({columns[-1] if scope.rows else columns[0]})"
+    names = sorted(scope.inputs) + sorted(scope.outputs)
+    return names[0] if names else "count()"
+
+
 @dataclass(frozen=True)
 class ScenarioProblem:
     """One refusal of a scenario block, `where` relative to the block's inputs."""
@@ -440,15 +501,27 @@ def scenario_problems(
         input_names.append(entry["name"])
     scope = Scope(series_names, frozenset(input_names), frozenset(), frozenset())
 
+    def works(formula: str, place: Place, now: Scope) -> bool:
+        try:
+            return formula_problem(parse(formula), place, now) is None
+        except FormulaError:
+            return False
+
+    whole = True
+
     def check(
         where: Sequence[str | int], formula: str, place: Place, now: Scope
-    ) -> None:
+    ) -> Node | None:
+        nonlocal whole
+        node: Node | None = None
         try:
-            problem = formula_problem(parse(formula), place, now)
+            node = parse(formula)
+            problem = formula_problem(node, place, now)
         except FormulaError as error:
             problem = error
         if problem is None:
-            return
+            return node
+        whole = False
         rule = (
             "A row reads series metrics, inputs and rows above it, and no aggregate"
             if place == "row"
@@ -471,9 +544,12 @@ def scenario_problems(
         elif problem.kind == "aggregate_argument":
             suggestion = "Declare a row for the expression and aggregate its name"
         else:
-            suggestion = "Write numbers, declared names, + - * /, comparisons " + (
-                "and " + ", ".join(FUNCTIONS)
-            )
+            # A syntax error, an unknown function or a wrong argument count:
+            # the formula without the bad token when that works, else the
+            # simplest formula the declared names allow.
+            suggestion = _repaired(
+                formula, problem.at, lambda text: works(text, place, now)
+            ) or _simplest(place, now)
         refuse(
             where,
             codes.PAGES_SCENARIO_FORMULA,
@@ -481,27 +557,58 @@ def scenario_problems(
             f"{problem.message} {rule}",
             suggestion,
         )
+        return None
 
     rows: list[str] = []
+    row_nodes: list[Node] = []
     for name, formula in inputs.get("rows", {}).items():
         declare(("rows", name), name)
-        check(
+        node = check(
             ("rows", name),
             formula,
             "row",
             Scope(series_names, scope.inputs, frozenset(rows), frozenset()),
         )
+        if node is not None:
+            row_nodes.append(node)
         rows.append(name)
     outputs: list[str] = []
+    output_nodes: list[Node] = []
     for index, entry in enumerate(inputs.get("outputs", [])):
         declare(("outputs", index, "name"), entry["name"])
-        check(
+        node = check(
             ("outputs", index, "formula"),
             entry["formula"],
             "output",
             Scope(series_names, scope.inputs, frozenset(rows), frozenset(outputs)),
         )
+        if node is not None:
+            output_nodes.append(node)
         outputs.append(entry["name"])
+
+    # D8: the most formula steps the block can take stays within max_steps.
+    # Counted only when every formula parses, so a broken one is refused once.
+    if whole:
+        per_row = steps_per_row(row_nodes, output_nodes)
+        max_rows = int(series.get("max_rows", SCENARIO_ROWS_DEFAULT))
+        scenario_count = max(1, len(inputs.get("scenarios", [])))
+        max_steps = int(inputs.get("max_steps", SCENARIO_STEPS_DEFAULT))
+        steps = max_rows * scenario_count * per_row
+        if steps > max_steps:
+            fits = max_steps // max(1, scenario_count * per_row)
+            refuse(
+                ("max_steps",),
+                codes.PAGES_SCENARIO_STEPS,
+                steps,
+                f"A scenario block takes at most max_steps formula steps "
+                f"(default {SCENARIO_STEPS_DEFAULT:,}, at most "
+                f"{SCENARIO_STEPS_MAX:,}): series.max_rows {max_rows:,} x "
+                f"{scenario_count} scenarios x {per_row} steps a row, the nodes "
+                "of every row formula and each aggregate of an output",
+                f"Set series.max_rows to {fits}"
+                if fits >= 1
+                else "Take fewer scenarios or shorter row formulas",
+            )
 
     scenario_names: set[str] = set()
     for index, entry in enumerate(inputs.get("scenarios", [])):

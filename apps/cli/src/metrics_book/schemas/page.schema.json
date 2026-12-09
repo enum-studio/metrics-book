@@ -873,11 +873,18 @@
               "minimum": 1,
               "maximum": 20000,
               "default": 5000,
-              "description": "The most series rows the block works out. Above it the block draws nothing and says how many rows the page range holds."
+              "description": "The most series rows the block works out; an anonymous reader gets at most 2000. Above it the block draws nothing and says the page range holds more rows than that."
             }
           },
           "required": ["by", "metrics"],
           "description": "One query under the page's filters and range: one row per by value."
+        },
+        "max_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000000,
+          "default": 5000000,
+          "description": "The most formula steps the block may take: series.max_rows x scenarios x (the nodes of every row formula + each aggregate of an output). mb check refuses a block over it with pages.scenario_steps; lower series.max_rows to fit."
         },
         "inputs": {
           "type": "array",

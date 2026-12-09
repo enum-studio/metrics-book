@@ -12,10 +12,21 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
-import { scenarioQuery, scenarioRows } from "@metrics-book/charts/page-queries";
+import {
+  DEFAULT_NUMBER_BRAND,
+  formatValue,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import {
+  scenarioQuery,
+  scenarioRowCap,
+  scenarioRows,
+} from "@metrics-book/charts/page-queries";
 import {
   evaluateScenario,
   numberOf,
+  ScenarioError,
+  scenarioFormat,
   scenarioInputs,
   scenarioModel,
   type Value,
@@ -218,6 +229,8 @@ type Deps = {
   now?: () => Date;
   /** What the project serves; the page link follows it. */
   ui: Ui;
+  /** The brand's locale and currency, for a scenario's formatted values. */
+  brand?: NumberBrand;
 };
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -362,13 +375,28 @@ export function createPageMarkdown(deps: Deps) {
         null
       );
     }
+    /** A scenario's model or evaluation, its ScenarioError as a refusal with the field and fix. */
+    function scenarioWork<T>(work: () => T): T {
+      try {
+        return work();
+      } catch (error) {
+        if (!(error instanceof ScenarioError)) throw error;
+        throw new ServiceError(400, "invalid_query", error.message, undefined, {
+          field: error.field,
+          ...(error.detail ?? {
+            rule: "A scenario formula reads only names declared above it.",
+            suggestion: "Run mb check to see the formula's fix.",
+          }),
+        });
+      }
+    }
     /**
      * A scenario block (docs/specs/2026-12-09-scenario-block.md, D6): its
      * inputs and defaults, its formulas, and each output for each scenario
      * at those defaults, worked out with the browser's own evaluator.
      */
     async function scenarioText(inputs: CatalogBlock[string]) {
-      const model = scenarioModel(inputs);
+      const model = scenarioWork(() => scenarioModel(inputs));
       const { series } = model;
       const first = series.metrics[0];
       if (series.dataset === null || first === undefined) return null;
@@ -382,6 +410,7 @@ export function createPageMarkdown(deps: Deps) {
           { by: series.by, metrics: names, maxRows: series.maxRows },
           date,
           applied.range,
+          { anonymous },
         ),
         input,
       });
@@ -400,7 +429,12 @@ export function createPageMarkdown(deps: Deps) {
               ),
             ),
           );
-      const shown = (value: Value) => (value === null ? "No value" : value);
+      const shown = (value: Value, format: string | null) =>
+        formatValue(
+          value,
+          scenarioFormat(format),
+          deps.brand ?? DEFAULT_NUMBER_BRAND,
+        );
       const lines = [
         `Modelled: a what-if worked out from ${series.by} and ${names.join(", ")}, not a governed number.`,
         markdownTable(
@@ -410,6 +444,7 @@ export function createPageMarkdown(deps: Deps) {
             ...model.scenarios.map((each) =>
               shown(
                 scenarioInputs(model, each, defaults).get(entry.name) ?? null,
+                entry.format,
               ),
             ),
           ]),
@@ -423,9 +458,11 @@ export function createPageMarkdown(deps: Deps) {
             ]
           : []),
       ];
-      if (answer.total_rows > series.maxRows) {
+      const cap = scenarioRowCap(series.maxRows, anonymous);
+      if (answer.total_rows > cap) {
+        // The query reads one row past the cap, so it knows only "more".
         lines.push(
-          `The page range holds ${String(answer.total_rows)} rows by ${series.by}, above this block's ${String(series.maxRows)}: a shorter range or a coarser by fits.`,
+          `The page range holds more than ${cap.toLocaleString("en-GB")} rows by ${series.by}, the most ${cap < series.maxRows ? "the public demo" : "this block"} works out: a shorter range or a coarser by fits.`,
         );
         return lines.join("\n\n");
       }
@@ -452,8 +489,13 @@ export function createPageMarkdown(deps: Deps) {
       }));
       const results = model.scenarios.map(
         (each) =>
-          evaluateScenario(model, rows, scenarioInputs(model, each, defaults))
-            .outputs,
+          scenarioWork(() =>
+            evaluateScenario(
+              model,
+              rows,
+              scenarioInputs(model, each, defaults),
+            ),
+          ).outputs,
       );
       lines.push(
         markdownTable(
@@ -462,7 +504,7 @@ export function createPageMarkdown(deps: Deps) {
             output.label,
             `\`${output.formula}\``,
             ...results.map((outputs) =>
-              shown(outputs.get(output.name) ?? null),
+              shown(outputs.get(output.name) ?? null, output.format),
             ),
           ]),
         ),

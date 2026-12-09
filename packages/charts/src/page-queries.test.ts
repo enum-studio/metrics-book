@@ -7,6 +7,7 @@ import {
   readPlansTable,
   scalarAql,
   scalarsAql,
+  scenarioQuery,
   segmentDimension,
   seriesAql,
   statementLabel,
@@ -211,5 +212,27 @@ describe("table queries", () => {
       reference: "a.page_segment_x",
       declaration: "dimension a.page_segment_x = coalesce(a.b, '');",
     });
+  });
+
+  it("caps a scenario series at the block's rows, and an anonymous reader's at a table's", () => {
+    const series = {
+      by: DATE,
+      metrics: ["total_net_sales_excl_vat", "number_of_orders"],
+      maxRows: 5_000,
+    };
+    const signedIn = scenarioQuery(series, DATE, RANGE, { anonymous: false });
+    expect(signedIn).toEqual({
+      aql: "explore { dimensions { scenario_by: dim_ecommerce_high_level__dates.calendar_date } measures { value_0: total_net_sales_excl_vat, value_1: number_of_orders } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { scenario_by asc } }",
+      limit: 5_001,
+      page_size: 1000,
+    });
+    expect(scenarioQuery(series, DATE, RANGE, { anonymous: true }).limit).toBe(
+      ANONYMOUS_TABLE_ROWS + 1,
+    );
+    expect(
+      scenarioQuery({ ...series, maxRows: 30 }, DATE, RANGE, {
+        anonymous: true,
+      }).limit,
+    ).toBe(31);
   });
 });

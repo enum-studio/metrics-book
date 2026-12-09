@@ -47,6 +47,7 @@ it("escapes table cells without changing decimal strings", () => {
   );
 });
 
+import { ANONYMOUS_TABLE_ROWS } from "@metrics-book/charts/page-queries";
 import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
@@ -1111,7 +1112,7 @@ const series = {
 const scenario: CatalogBlock[string] = {
   series,
   inputs: [
-    { name: "share", label: "Share", default: 0.5 },
+    { name: "share", label: "Share", format: "0%", default: 0.5 },
     {
       name: "price",
       label: "Price",
@@ -1124,8 +1125,14 @@ const scenario: CatalogBlock[string] = {
   ],
   rows: { kept: "net_sales * share" },
   outputs: [
-    { name: "total", label: "Kept sales", formula: "sum(kept)" },
+    {
+      name: "total",
+      label: "Kept sales",
+      format: "currency",
+      formula: "sum(kept)",
+    },
     { name: "twice", label: "Twice price", formula: "price * 2" },
+    { name: "seventh", label: "A seventh", formula: "price / 7" },
     { name: "none", label: "Nothing", formula: "total / 0" },
   ],
 };
@@ -1139,11 +1146,14 @@ it("writes a scenario's inputs, formulas and each output worked out at the defau
   expect(output).toContain(
     "Modelled: a what-if worked out from orders.date and net_sales, not a governed number.",
   );
-  expect(output).toContain("| Share (`share`) | 0.25 | 0.5 |");
+  expect(output).toContain("| Share (`share`) | 25% | 50% |");
   expect(output).toContain("| Price (`price`) | 123.45 | 123.45 |");
   expect(output).toContain("- `kept = net_sales * share`");
-  expect(output).toContain("| Kept sales | `sum(kept)` | 37.5 | 75 |");
+  expect(output).toContain("| Kept sales | `sum(kept)` | €37.50 | €75.00 |");
   expect(output).toContain("| Twice price | `price * 2` | 246.9 | 246.9 |");
+  // Each value in its declared format, never a raw double.
+  expect(output).toContain("| A seventh | `price / 7` | 17.64 | 17.64 |");
+  expect(output).not.toContain("17.6357");
   expect(output).toContain("| Nothing | `total / 0` | No value | No value |");
   expect(output).toContain("Worked out over 3 rows.");
   expect(reads.map((read) => read.input.aql)).toContain("page page-2");
@@ -1178,8 +1188,65 @@ it("says how many rows a scenario's range holds when they pass its cap", async (
     ],
   });
   expect(output).toContain(
-    "The page range holds 3 rows by orders.date, above this block's 2: a shorter range or a coarser by fits.",
+    "The page range holds more than 2 rows by orders.date, the most this block works out: a shorter range or a coarser by fits.",
   );
   expect(output).not.toContain("Kept sales");
   expect(reads.map((read) => read.input.aql)).not.toContain("page page-2");
+});
+
+it("caps an anonymous reader's scenario series at a table's anonymous rows", async () => {
+  const { markdown, reads } = reader();
+  const output = await markdown(
+    { ...principal, kind: "anonymous", id: "anonymous" },
+    {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              scenario: {
+                ...scenario,
+                series: { ...series, max_rows: 20_000 },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  expect(
+    reads.find((read) => read.input.aql.includes("scenario_by"))?.input.limit,
+  ).toBe(ANONYMOUS_TABLE_ROWS + 1);
+  expect(output).toContain("Worked out over 3 rows.");
+});
+
+it("refuses a scenario that may take more steps than it allows, before any query", async () => {
+  const { markdown, reads } = reader();
+  await expect(
+    markdown(principal, {
+      ...page,
+      sections: [
+        {
+          blocks: [
+            {
+              scenario: {
+                ...scenario,
+                series: { ...series, max_rows: 20_000 },
+                max_steps: 1_000,
+              },
+            },
+          ],
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({
+    status: 400,
+    code: "invalid_query",
+    field: "max_steps",
+    value: 20_000 * 2 * 4,
+    suggestion: expect.stringContaining("series.max_rows to 125") as unknown,
+  });
+  expect(reads.some((read) => read.input.aql.includes("scenario_by"))).toBe(
+    false,
+  );
 });

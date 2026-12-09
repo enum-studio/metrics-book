@@ -41,6 +41,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_DRIVERS_NEEDS_PRODUCT,
             codes.PAGES_SCENARIO_FORMULA,
             codes.PAGES_SCENARIO_DATASET,
+            codes.PAGES_SCENARIO_STEPS,
             codes.SHELL_HOME_METRIC_UNKNOWN,
             codes.SHELL_HOME_METRIC_REPEATED,
             codes.SHELL_HOME_METRICS_TOO_MANY,

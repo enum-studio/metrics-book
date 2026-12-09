@@ -38,7 +38,10 @@ import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { streamedQueryResponse } from "../http/query-response.js";
 import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { SemanticEngine } from "../semantic/engine.js";
-import { scalarAql } from "@metrics-book/charts/page-queries";
+import {
+  ANONYMOUS_TABLE_ROWS,
+  scalarAql,
+} from "@metrics-book/charts/page-queries";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
 import {
@@ -138,12 +141,43 @@ const NAMING_GUIDE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// A scenario over a day series, with a metric default: its series is its own
+// query and its default a scalar, as mb build writes the block.
+const SCENARIO: PageCatalog["pages"][number] = {
+  ...page("sales/scenario", "everyone", []),
+  sections: [
+    {
+      blocks: [
+        {
+          scenario: {
+            series: {
+              by: "dim_ecommerce_high_level__dates.calendar_date",
+              dataset: SALES.dataset,
+              metrics: [SALES],
+              max_rows: 20_000,
+            },
+            inputs: [
+              { name: "change", label: "Change", default: 0.1 },
+              { name: "gross", label: "Gross", default: { metric: GROSS } },
+            ],
+            rows: { modelled: `${SALES.metric} * (1 + change)` },
+            outputs: [
+              { name: "total", label: "Total", formula: "sum(modelled)" },
+            ],
+            dataset: SALES.dataset,
+            metrics: [SALES, GROSS],
+          },
+        },
+      ],
+    },
+  ],
+};
 const pages: PageCatalog = {
   shell: {
     groups: [
       {
         name: "Sales",
-        pages: ["sales/overview", "sales/gross", "sales/long"],
+        pages: ["sales/overview", "sales/gross", "sales/long", SCENARIO.path],
       },
       { name: "Finance", pages: ["finance/costs"] },
       { name: "Metrics Book", book: true, pages: [NAMING_GUIDE.path] },
@@ -160,6 +194,7 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    SCENARIO,
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
     {
@@ -285,6 +320,8 @@ function services(
     rowJoins: () => JOINS,
   };
   const sql: string[] = [];
+  // Each query anfra runs, with the row limit it was asked for.
+  const asked: { aql: string; limit: number }[] = [];
   let calls = 0;
   const queries = createQueryService({
     ui: DEFAULT_UI,
@@ -298,6 +335,7 @@ function services(
       queryRows: async (
         ...request: Parameters<SemanticEngine["queryRows"]>
       ) => {
+        asked.push({ aql: request[1].aql, limit: request[1].limit });
         const held = before?.(calls++);
         if (held !== undefined) {
           const { signal } = request[1];
@@ -368,7 +406,7 @@ function services(
       pageService,
       pageRead: routed,
     });
-  return { pageRead, app, sql };
+  return { pageRead, app, sql, asked };
 }
 
 /** Reads a page through the service, as the route runs it: its plan and every line. */
@@ -378,13 +416,13 @@ async function readLines(
   requestId = randomUUID(),
   rules: readonly RowRule[] = [],
 ) {
-  const { pageRead, sql } = services(rules);
+  const { pageRead, sql, asked } = services(rules);
   const started = await pageRead.start(principal, path, {}, requestId);
   const lines: PageReadLine[] = [];
   await started.run((line) => {
     lines.push(line);
   });
-  return { plan: started.plan, lines, sql };
+  return { plan: started.plan, lines, sql, asked };
 }
 const parts = (lines: readonly PageReadLine[]) =>
   lines.filter((line): line is PagePartLine => "block" in line);
@@ -621,6 +659,45 @@ describe("each planned query", () => {
     expect(decided.rows).toHaveLength(1);
   });
 
+  it("decides and audits a scenario's series and default asks on their own", async () => {
+    const requestId = randomUUID();
+    const { plan, lines } = await readLines(
+      person(["viewer"]),
+      SCENARIO.path,
+      requestId,
+    );
+    // The series and the metric default are two queries, each with one part.
+    expect(
+      plan.queries.map((query) => query.parts.map((part) => part.part)),
+    ).toEqual(
+      expect.arrayContaining([["scenario"], ["scenario_input:gross:current"]]),
+    );
+    expect(plan.queries).toHaveLength(2);
+    expect(parts(lines).map((line) => [line.part, "answer" in line])).toEqual(
+      expect.arrayContaining([
+        ["scenario", true],
+        ["scenario_input:gross:current", true],
+      ]),
+    );
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(plan.queries.length);
+    for (const { resource_id } of linked.rows) {
+      const own = await migrator.query<{ status: string }>(
+        "select status from audit_event where request_id::text=$1 and action='query' order by at",
+        [resource_id],
+      );
+      expect(own.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    }
+    const decided = await migrator.query(
+      "select 1 from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toHaveLength(1);
+  });
+
   it("stays a plain filtered select on a row-ruled dataset, which the row-plan proof accepts", async () => {
     await migrator.query(
       "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
@@ -830,6 +907,27 @@ describe("an anonymous visitor's read", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
+
+  it("caps a scenario series at the anonymous row cap", async () => {
+    const visitor = anonymousPrincipal(
+      { version: 1, roles: ["viewer"] },
+      "api",
+    );
+    const series = (asked: readonly { aql: string; limit: number }[]) =>
+      asked.filter((each) => each.aql.includes("scenario_by"));
+    const anonymous = await readLines(visitor, SCENARIO.path);
+    expect(series(anonymous.asked)).toEqual([
+      expect.objectContaining({ limit: ANONYMOUS_TABLE_ROWS + 1 }),
+    ]);
+    expect(
+      parts(anonymous.lines).find((line) => line.part === "scenario"),
+    ).toHaveProperty("answer");
+    // A signed-in reader gets the block's own cap, so only the visitor is cut.
+    const signedIn = await readLines(person(["viewer"]), SCENARIO.path);
+    expect(series(signedIn.asked)).toEqual([
+      expect.objectContaining({ limit: 20_001 }),
+    ]);
+  });
 
   it("streams the top of the page before the last query ends and holds admission until the done line", async () => {
     const last = Promise.withResolvers<undefined>();

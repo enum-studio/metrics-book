@@ -62,9 +62,53 @@ const alertRule: CatalogAlertRule = {
   name: "export_total",
   by: undefined,
 };
+// A scenario page as mb build writes it, its series by `by` over net sales.
+const SALES = { dataset, metric: "total_net_sales_excl_vat" };
+const scenarioPage = (
+  path: string,
+  by: string,
+): PageCatalog["pages"][number] => ({
+  path,
+  title: "Scenario",
+  subtitle: "",
+  parent: null,
+  subpages: [],
+  tab: "Scenario",
+  kind: "dashboard",
+  audience: "everyone",
+  parameter: null,
+  dimension: null,
+  filters: [],
+  exports: ["markdown"],
+  csv: true,
+  sections: [
+    {
+      blocks: [
+        {
+          scenario: {
+            series: { by, dataset, metrics: [SALES], max_rows: 20_000 },
+            inputs: [{ name: "share", label: "Share", default: 0.5 }],
+            rows: { kept: `${SALES.metric} * share` },
+            outputs: [
+              { name: "kept_sales", label: "Kept sales", formula: "sum(kept)" },
+              { name: "rows", label: "Rows read", formula: "count()" },
+            ],
+            dataset,
+            metrics: [SALES],
+          },
+        },
+      ],
+    },
+  ],
+});
 const pages: PageCatalog = {
   shell: { groups: [], filters: [], exports: ["markdown", "pdf"], csv: true },
   pages: [
+    scenarioPage(
+      "sales/scenario",
+      "dim_ecommerce_high_level__dates.calendar_date",
+    ),
+    scenarioPage("sales/customer_scenario", customer),
     {
       path: "sales/customers",
       title: "Customers",
@@ -686,5 +730,96 @@ describe("a page export", () => {
         [METRIC],
       );
     }
+  });
+
+  it("refuses a scenario over a count_only series metric for a masked requester and prints no output", async () => {
+    await migrator.query(
+      `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,
+      [METRIC],
+    );
+    try {
+      const { pageExports } = exports();
+      const scenario = async (principal: Principal) => {
+        const answer = await pageExports.export(principal, "sales/scenario", {
+          format: "markdown",
+        });
+        if (!("markdown" in answer)) throw new Error("Expected Markdown");
+        return answer.markdown;
+      };
+      // Both may unmask pii, which the dataset's customer column carries, so
+      // only fin, count_only on the series metric, tells them apart.
+      const viewer = person(`scenario-viewer-${randomUUID()}`, [
+        "viewer",
+        "pii_reader",
+      ]);
+      const masked = await scenario(viewer);
+      // The sum over a count_only metric is refused, so the block leaves no
+      // trace: no model, no output and no row count.
+      expect(masked).not.toMatch(/Modelled|Kept sales|Worked out over/);
+      // Its series query was asked as the requester's own and never answered.
+      const asked = await migrator.query<{ status: string }>(
+        "select status from audit_event where principal_id = $1 and action = 'query' order by id",
+        [viewer.id],
+      );
+      expect(asked.rows.length).toBeGreaterThan(0);
+      expect(asked.rows.map((row) => row.status)).not.toContain("ok");
+      const reader = person(`scenario-reader-${randomUUID()}`, [
+        "viewer",
+        "pii_reader",
+        "fin_reader",
+      ]);
+      const opened = await scenario(reader);
+      expect(opened).toContain("| Kept sales | `sum(kept)` |");
+      expect(opened).toMatch(/Worked out over [1-9][0-9]* rows\./);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = attrs - 'policy_tags' - 'policy_tags_own' where id = $1",
+        [METRIC],
+      );
+    }
+  });
+
+  it("refuses a scenario whose `by` is sha256-masked rather than work it out on keyed hashes, with no real value in the file", async () => {
+    // The series sorts by `by`, and a sort does not hold a keyed hash's mask,
+    // so the masked requester's series query is refused (masked_field_use)
+    // and the block leaves no trace; a requester who may unmask works it out.
+    const { pageExports, queries } = exports();
+    const scenario = async (principal: Principal) => {
+      const answer = await pageExports.export(
+        principal,
+        "sales/customer_scenario",
+        { format: "markdown" },
+      );
+      if (!("markdown" in answer)) throw new Error("Expected Markdown");
+      return answer.markdown;
+    };
+    const viewer = person(`scenario-hash-${randomUUID()}`, ["viewer"]);
+    const reader = person(`scenario-pii-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+    ]);
+    const masked = await scenario(viewer);
+    expect(masked).not.toMatch(/Modelled|Kept sales|Worked out over/);
+    const asked = await migrator.query<{ status: string }>(
+      "select status from audit_event where principal_id = $1 and action = 'query' order by id",
+      [viewer.id],
+    );
+    expect(asked.rows.length).toBeGreaterThan(0);
+    expect(asked.rows.map((row) => row.status)).not.toContain("ok");
+    const real = await scenario(reader);
+    expect(real).toMatch(/Worked out over [1-9][0-9]* rows\./);
+    for (const after of await queryMasking(reader.id))
+      expect(after).toEqual({ unmasked: ["pii"], masked: [] });
+    // No real customer of the series reaches the masked requester's file.
+    const customers = await queries.queryDataset(reader, {
+      dataset,
+      aql: byCustomerAql,
+      limit: 50,
+    });
+    const ids = customers.result.records.flatMap(([id]) =>
+      typeof id === "string" && id.length > 3 ? [id] : [],
+    );
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) expect(masked).not.toContain(id);
   });
 });
