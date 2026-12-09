@@ -70,14 +70,16 @@
 {#
     Ends a fact mart's final select, so the warehouse stores its rows in the order
     of the date the semantic layer filters on and can skip what a window misses
-    (docs/standards/performance.md, Storage). BigQuery and Snowflake prune by
-    partition and cluster, not by the order rows were written, and Snowflake's
-    contract wraps the select with no promise to keep its order, so there it
-    adds nothing.
+    (docs/standards/performance.md, Storage). On duckdb the mart's `sorted_by`
+    sets that order, and DuckLake keeps it when it merges files, so the macro adds
+    nothing there. BigQuery and Snowflake prune by partition and cluster, not by
+    the order rows were written, and Snowflake's contract wraps the select with no
+    promise to keep its order, so there it adds nothing either.
 #}
 {% macro order_by_date(column) -%}
     {{ return(adapter.dispatch("order_by_date")(column)) }}
 {%- endmacro %}
 {% macro default__order_by_date(column) -%} order by {{ column }}{%- endmacro %}
+{% macro duckdb__order_by_date(column) -%} {%- endmacro %}
 {% macro bigquery__order_by_date(column) -%} {%- endmacro %}
 {% macro snowflake__order_by_date(column) -%} {%- endmacro %}

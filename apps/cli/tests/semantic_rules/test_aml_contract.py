@@ -74,7 +74,7 @@ def test_dollar_format_and_unusual_filename_agree_with_anfra(
 def test_unsupported_forms_have_one_actionable_refusal(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, form: str, field: str
 ) -> None:
-    (tmp_path / "stack.yml").write_text("format: 3")
+    (tmp_path / "stack.yml").write_text("format: 4")
     root = write_files(tmp_path / "semantic", {"forms.aml": text})
     assert main([str(root / "forms.aml")]) == 1
     findings, rest = split_findings(capsys.readouterr().out)

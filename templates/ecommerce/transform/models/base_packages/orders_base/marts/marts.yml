@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -43,6 +41,7 @@ models:
       - **Caveats**: Amounts are in EUR and never rounded. Sales amounts are on the order lines, not here
     config:
       <<: *layer
+      sorted_by: order_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -232,6 +231,7 @@ models:
       - **Caveats**: Amounts are in EUR and never rounded. Net sales less refunds is the sales figure; refunds are not subtracted on these rows
     config:
       <<: *layer
+      sorted_by: order_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -359,6 +359,7 @@ models:
       - **Caveats**: Amounts are excl VAT, in EUR. Store orders have only a payment fee
     config:
       <<: *layer
+      sorted_by: order_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -420,6 +421,7 @@ models:
       - **Caveats**: Amounts are in EUR. Refunds are already in the order lines mart as refunds_excl_vat_eur; do not add them twice
     config:
       <<: *layer
+      sorted_by: refund_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -511,6 +513,7 @@ models:
       - **Caveats**: The value is at list price, not what the customer paid, and not the money refunded
     config:
       <<: *layer
+      sorted_by: order_created_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external
@@ -635,6 +638,7 @@ models:
       - **Caveats**: Count active customers in the latest month of the period; adding months together counts the same customer many times
     config:
       <<: *layer
+      sorted_by: month_start_date
       contract:
         enforced: true
       # The date the semantic layer filters on; DuckDB's marts are external

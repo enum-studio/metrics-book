@@ -210,16 +210,19 @@ def test_models_compile_portably_with_existing_targets_unchanged(
     }
     assert len(facts) == 20
     for name, node in facts.items():
-        # The stored order serves the date filter where rows are read in order;
+        # The stored order serves the date filter where rows are read in order.
+        # On duckdb the mart's sorted_by keeps it, so the SQL ends without one;
         # BigQuery and Snowflake prune by partition or cluster instead.
         ending = re.search(
             r"\border\s+by\s+(\w+)\s*$", node["compiled_code"], re.IGNORECASE
         )
         indexes = node["config"].get("indexes") or []
-        if kind in ("bigquery", "snowflake"):
+        if kind in ("duckdb", "bigquery", "snowflake"):
             assert ending is None, name
         else:
             assert ending, name
+        if kind == "duckdb":
+            assert node["config"].get("sorted_by") in node["columns"], name
         if kind == "postgres":
             assert ending and {"columns": [ending[1]]} in [
                 {"columns": index["columns"]} for index in indexes

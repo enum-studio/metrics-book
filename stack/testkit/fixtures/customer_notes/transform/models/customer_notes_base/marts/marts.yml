@@ -1,6 +1,6 @@
 anchors:
   - &layer
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
+    materialized: table
     tags: [no_logic]
     contract: { enforced: true }
 models:

@@ -402,7 +402,7 @@ def test_a_dataset_model_in_another_case_is_refused(tmp_path: Path) -> None:
 def test_the_refusal_reaches_mb_check_with_code_field_value_and_suggestion(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "stack.yml").write_text("format: 3")
+    (tmp_path / "stack.yml").write_text("format: 4")
     root = folder_project(
         tmp_path,
         "target",

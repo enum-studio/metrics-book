@@ -158,7 +158,7 @@ def test_a_block_with_two_primary_buttons_refuses() -> None:
 
 
 def project(root: Path, pages: dict[str, str], blocks: dict[str, str]) -> Path:
-    (root / "stack.yml").write_text("format: 3\n")
+    (root / "stack.yml").write_text("format: 4\n")
     for name, text in pages.items():
         (root / "pages" / name).parent.mkdir(parents=True, exist_ok=True)
         (root / "pages" / name).write_text(text)

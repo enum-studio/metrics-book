@@ -87,6 +87,8 @@ comes in more than one currency.
   logical CTEs, one unit of work each; then `select * from final`. A fact
   mart ends `select * from final {{ order_by_date("<date>") }}`, with the
   date its dataset joins to the date dimension (`performance.md`, Storage).
+  On duckdb the macro adds nothing: the model's `sorted_by` in `marts.yml`
+  names the same date and sets the order.
 - `as` on every alias; `inner join` and `left join`, never a bare `join`;
   the left table first in join conditions; full table names as prefixes,
   no initialisms.

@@ -7,8 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Project format 3: a model has one name, and `mb check` refuses a dbt
-`alias:`.
+Project format 4: marts are tables in DuckLake. Project format 3: a model has
+one name, and `mb check` refuses a dbt `alias:`.
 
 ### Before you upgrade
 
@@ -21,6 +21,17 @@ leaves: an alias set in a model's SQL or `dbt_project.yml`, or one it cannot
 apply safely, and each template whose copies carry an alias. For each
 template it lists, run `mb templates install <id>`, which replaces every copy
 you have not edited. The ecommerce template renames eight models this way.
+
+This core refuses a format 3 project until `mb upgrade` moves it to format 4.
+The migration rewrites each `materialized:` that was `"{{ 'external' if
+target.type == 'duckdb' else 'table' }}"` to `table`, drops the zstd `options`
+line the lake no longer needs, renames `partition_by` to `partitioned_by`, and
+replaces `transform/macros/generate_schema_name.sql` when it is still the
+shipped format 3 text. It rewrites template copies too, and a copy you had not
+edited still counts as unedited. It lists a mart whose materialization it does
+not recognise, and a schema macro you edited, rather than guess. The first run
+after the upgrade rebuilds every mart, and no rollback reaches a run published
+before it.
 
 ### dbt models
 
