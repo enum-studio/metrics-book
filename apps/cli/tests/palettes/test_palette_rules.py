@@ -5,6 +5,7 @@ from xml.etree import ElementTree
 import pytest
 
 from metrics_book.assets import ASSETS
+from metrics_book.brand.theme import status_warning
 from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import resolve
@@ -52,6 +53,31 @@ def test_bottles_dark_comparison_uses_the_visible_control_grey() -> None:
 
     assert dark["previous"] == dark["input"]
     assert contrast(dark["previous"], dark["surface"]) >= 3
+
+
+@pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_every_core_warning_is_an_amber_that_reads_as_a_chip(
+    name: str, mode: str
+) -> None:
+    colours = resolve(name)[mode]
+    warning, soft = colours["warning"], colours["warning-soft"]
+    chroma, hue = oklch(warning)[1], oklch(warning)[2] * 180 / 3.141592653589793
+
+    assert 55 <= hue <= 85
+    assert chroma >= 0.06
+    assert contrast(warning, soft) >= 4.5
+    assert contrast(warning, colours["surface"]) >= 4.5
+    assert contrast(warning, colours["page"]) >= 4.5
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_bottles_warning_comes_from_its_better_and_worse(mode: str) -> None:
+    colours = resolve("bottle")[mode]
+
+    assert (colours["warning"], colours["warning-soft"]) == status_warning(
+        colours["better"], colours["better-soft"], colours["worse"]
+    )
 
 
 def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
