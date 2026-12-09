@@ -169,16 +169,20 @@ Every file follows these conventions:
   always names its entity in front and the currency after:
   `int_orders_base__orders_convert_to_eur`. A number in a file or
   subfolder name can make a required sequence clear.
-- **Length**: limit relation names to 51 characters. Postgres truncates at
+- **Length**: limit model names to 51 characters. Postgres truncates at
   63, and dbt adds the 12-character `__dbt__cte__` prefix to unit-test
-  inputs. If a file's patterned name exceeds 51, retain the file name and
-  give it a yml `alias:` within the limit. Keep the layer prefix, package
-  and whole words. For example,
-  `stg_orders_base__sample_ecommerce_refunds_refund_lines` uses
-  `alias: stg_orders_base__sample_ecommerce_refund_lines`. `mb check`
-  rejects longer relation names. All other identifiers dbt sends to the
-  warehouse, including unit tests, columns and a data test's `name:`, must
-  fit within 63 UTF-8 bytes; `mb check` rejects those that do not.
+  inputs. Follow the pattern and choose a short, precise name that fits:
+  keep the layer prefix, package and whole words, and drop words the package
+  or folder already says, rather than adding abbreviations or a cut-off
+  suffix. For example, `stg_orders_base__sample_ecommerce_refunds_refund_lines`
+  becomes `stg_orders_base__sample_ecommerce_refund_lines`. Then keep that one
+  name: do not set a yml `alias:`. An alias gives one model two names: the
+  catalog, lineage and `mb check` use the model's name, while the warehouse,
+  an AML `table_name` and every query use the alias, so a reader of one
+  cannot find the other. `mb check` rejects longer relation names. All other
+  identifiers dbt sends to the warehouse, including unit tests, columns and a
+  data test's `name:`, must fit within 63 UTF-8 bytes; `mb check` rejects
+  those that do not.
 - **Marts**: use the plural name of the thing a row represents. When no
   package owns a mart, omit `<package>__` and use `models/marts/`, as in
   `models/marts/fct_orders.sql`.
