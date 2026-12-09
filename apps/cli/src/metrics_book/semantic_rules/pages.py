@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import unquote
 
 import yaml
+from jsonschema import Draft202012Validator
 
 from metrics_book import reading_time
 from metrics_book.assets import ASSETS
@@ -26,7 +27,7 @@ from metrics_book.page_plan import (
 )
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
-from metrics_book.project.metric_values import read_metric_values, resolve
+from metrics_book.project.metric_values import SCHEMA, read_metric_values, resolve
 from metrics_book.project.pages import (
     COMPARISONS,
     HOME_METRICS,
@@ -854,6 +855,10 @@ class PlannerFacts:
         try:
             values = read_metric_values(root)
         except ProjectError:
+            values = {}
+        # A file the metric_values check refuses has no dates for the planner,
+        # which would otherwise resolve a value the schema never allowed.
+        if not Draft202012Validator(json.loads(SCHEMA.read_text())).is_valid(values):
             values = {}
         compare_default = next(
             (

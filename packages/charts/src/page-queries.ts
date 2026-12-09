@@ -265,6 +265,26 @@ export function tableHolds(
   );
 }
 
+/**
+ * The order a table that names no dataset tries the catalog's datasets in:
+ * the first one holding everything the table reads, then the rest in catalog
+ * order; when none does, the catalog's own order, so the first holding its
+ * rows answers. A dataset whose schema cannot be read is passed over.
+ */
+export async function tableDatasetOrder(
+  inputs: Readonly<Record<string, unknown>>,
+  datasets: readonly string[],
+  schemaOf: (dataset: string) => Promise<TableSchema>,
+  filterFields: readonly string[] = [],
+): Promise<string[]> {
+  for (const dataset of datasets) {
+    const schema = await schemaOf(dataset).catch(() => undefined);
+    if (schema !== undefined && tableHolds(inputs, schema, filterFields))
+      return [dataset, ...datasets.filter((name) => name !== dataset)];
+  }
+  return [...datasets];
+}
+
 export type TableField = {
   name: string;
   alias: string;

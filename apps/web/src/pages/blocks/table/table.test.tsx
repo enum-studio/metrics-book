@@ -388,7 +388,7 @@ it("draws text and date metrics as text instead of failing the page", async () =
     rows: "shop.name",
     columns: [
       { metric: "latest_status", dataset: "shop" },
-      { metric: "latest_renewal_date", dataset: "shop", bar: true },
+      { metric: "latest_order_date", dataset: "shop", bar: true },
       { metric: "sales", dataset: "shop" },
     ],
   };
@@ -398,11 +398,11 @@ it("draws text and date metrics as text instead of failing the page", async () =
         {
           "shop.name": "Amber",
           latest_status: "In contract",
-          latest_renewal_date: "2027-03-31T00:00:00.000Z",
+          latest_order_date: "2027-03-31T00:00:00.000Z",
           sales: "1200",
         },
       ],
-      { latest_renewal_date: "date" },
+      { latest_order_date: "date" },
     ),
     formats: { latest_status: "#,##0", sales: "#,##0" },
   }));
@@ -449,6 +449,24 @@ it("opens on the declared sort and direction, and keeps each table's sort its ow
   expect(router.state.location.search).toMatchObject({
     "table.0.0.sort": "shop.name",
   });
+});
+
+it("sorts by the row key when the declared sort names it, even with a label", async () => {
+  const labelled = {
+    ...PLAIN,
+    rows: "shop.id",
+    label: "shop.trading_name",
+    sort: "shop.id",
+    direction: "asc",
+  };
+  await showTables([labelled], () => ({
+    ...answerOf([
+      { "shop.id": "p-2", "shop.trading_name": "Amber", sales: 5 },
+      { "shop.id": "p-1", "shop.trading_name": "Zest", sales: 9 },
+    ]),
+    key: "shop.id",
+  }));
+  expect(titles()).toEqual(["Zest", "Amber"]);
 });
 
 it("shows the declared label in the first column while the key links the row", async () => {

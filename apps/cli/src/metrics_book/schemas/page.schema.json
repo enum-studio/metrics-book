@@ -288,7 +288,7 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
           "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row.",
-          "examples": ["partners.partner_name"]
+          "examples": ["orders.order_number"]
         },
         "dataset": {
           "type": "string",
@@ -299,7 +299,7 @@
           "type": "string",
           "minLength": 1,
           "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns. The reader can still sort another way.",
-          "examples": ["total_partner_contribution_excl_vat_aed"]
+          "examples": ["net_sales"]
         },
         "direction": {
           "enum": ["asc", "desc"],

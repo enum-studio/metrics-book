@@ -6,7 +6,11 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
-import { tableLabel } from "@metrics-book/charts/page-queries";
+import {
+  tableDataset,
+  tableDatasetOrder,
+  tableLabel,
+} from "@metrics-book/charts/page-queries";
 import {
   ANONYMOUS_ANSWER_BYTES,
   ANONYMOUS_PAGE_DEADLINE_MS,
@@ -23,7 +27,7 @@ import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
 import type { createAlertService } from "./alerts.js";
-import type { MetricAnswer } from "./catalog-shapes.js";
+import type { DatasetAnswer, MetricAnswer } from "./catalog-shapes.js";
 import type { AreaAnswer, BookAnswer } from "./book.js";
 import {
   explainBridge,
@@ -440,19 +444,41 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "table") {
         if (typeof inputs.rows !== "string") return null;
         const first = named[0];
-        const detail = first ? await metric(first) : null;
-        const date = detail?.values?.date;
-        const declaredDataset =
-          typeof inputs.dataset === "string" ? inputs.dataset : first?.dataset;
-        const candidates = declaredDataset
-          ? [declaredDataset]
-          : (
-              await read(() => deps.catalog.catalogTree(principal))
-            ).datasets.map((entry) => entry.name);
+        const declared = tableDataset(inputs);
+        const catalog =
+          declared === undefined
+            ? (
+                await read(() => deps.catalog.catalogTree(principal))
+              ).datasets.map((entry) => entry.name)
+            : [declared];
+        const schemas = new Map<string, Promise<DatasetAnswer>>();
+        const schemaOf = (dataset: string) => {
+          let schema = schemas.get(dataset);
+          if (schema === undefined) {
+            schema = read(() =>
+              deps.catalog.getDataset(principal, { name: dataset }),
+            );
+            schemas.set(dataset, schema);
+          }
+          return schema;
+        };
+        // The dataset the screen and the API read choose: the first holding
+        // everything the table reads, its filtered fields too.
+        const candidates =
+          declared === undefined
+            ? await tableDatasetOrder(
+                inputs,
+                catalog,
+                schemaOf,
+                input.filters.map((filter) => filter.field),
+              )
+            : catalog;
         for (const dataset of candidates) {
-          const schema = await read(() =>
-            deps.catalog.getDataset(principal, { name: dataset }),
-          );
+          const schema = await schemaOf(dataset).catch((error: unknown) => {
+            if (declared !== undefined) throw error;
+            return null;
+          });
+          if (schema === null) continue;
           const model = schema.models.find((entry) =>
             entry.fields.some(
               (field) => `${entry.name}.${field.name}` === inputs.rows,
@@ -463,6 +489,10 @@ export function createPageMarkdown(deps: Deps) {
             !schema.dimensions.some((field) => field.name === inputs.rows)
           )
             continue;
+          const detail = first
+            ? await metric({ dataset, metric: first.metric })
+            : null;
+          const date = detail?.values?.date;
           const qualify = (field: string) =>
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =

@@ -81,3 +81,35 @@ def test_check_refuses_a_page_over_the_read_bound(page_project: Path) -> None:
         for p in check_pages(semantic, read_repo(semantic))
         if p.code == "page.too_many_queries"
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "defaults:\n  periods: []\n",
+        "metrics:\n  sales.net_sales:\n    expected:\n      min: '1'\n",
+    ],
+    ids=["empty periods", "expected without max"],
+)
+def test_check_survives_a_metric_values_file_the_schema_refuses(
+    page_project: Path, text: str
+) -> None:
+    """The metric_values check reports the file; the page check counts as if
+    it gave no dates instead of raising."""
+    (page_project / "semantic/metric_values.yml").write_text(text)
+    trends = [{"trend": {"metrics": ["number_of_partners"]}} for _ in range(21)]
+    (page_project / "pages/partners/overview.yml").write_text(
+        yaml.safe_dump(
+            {
+                "page": "Partners overview",
+                "filters": ["period"],
+                "sections": [{"blocks": trends[:20]}, {"blocks": trends[20:]}],
+            },
+            sort_keys=False,
+        )
+    )
+    semantic = page_project / "semantic"
+    problems = check_pages(semantic, read_repo(semantic))
+    assert isinstance(problems, list)
+    # No dates, so no trend plans a query: the page is within the bound.
+    assert not [p for p in problems if p.code == "page.too_many_queries"]

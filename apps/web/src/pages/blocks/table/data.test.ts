@@ -324,6 +324,64 @@ it.each([
   },
 );
 
+it("reads an unnamed table from the first dataset holding its label, passing over one whose schema fails", async () => {
+  const requests: Request[] = [];
+  const fields = (extra: string[]) => ({
+    models: [
+      {
+        name: "orders",
+        fields: [
+          { name: "id", primary_key: true },
+          ...extra.map((name) => ({ name })),
+        ],
+      },
+    ],
+    dimensions: [],
+  });
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/catalog/tree"))
+      return Promise.resolve(
+        Response.json({
+          datasets: [
+            { name: "broken" },
+            { name: "plain" },
+            { name: "named" },
+            { name: "later" },
+          ],
+        }),
+      );
+    if (path.endsWith("/datasets/broken"))
+      return Promise.resolve(new Response("{}", { status: 403 }));
+    if (path.endsWith("/datasets/plain"))
+      return Promise.resolve(Response.json(fields([])));
+    if (path.includes("/datasets/"))
+      return Promise.resolve(Response.json(fields(["title"])));
+    return Promise.resolve(
+      Response.json({
+        result_id: "orders",
+        columns: [],
+        result: { fields: ["id"], records: [] },
+        next_cursor: null,
+      }),
+    );
+  });
+  await new QueryClient().query(
+    tableQuery(
+      { rows: "orders.id", label: "orders.title", columns: [] },
+      pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+      null,
+      undefined,
+      "person:p-1",
+    ),
+  );
+  const paths = requests.map((request) => new URL(request.url).pathname);
+  expect(paths.some((path) => path.endsWith("/datasets/later"))).toBe(false);
+  const post = requests.find((request) => request.method === "POST");
+  expect(((await post?.json()) as { dataset: string }).dataset).toBe("named");
+});
+
 it("breaks ties on every other dimension when an anonymous table is cut", async () => {
   const requests: Request[] = [];
   vi.stubGlobal("fetch", (request: Request) => {

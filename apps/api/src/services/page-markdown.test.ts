@@ -799,6 +799,83 @@ it("does not leak table contents or definitions when its record read is refused"
   expect(text).not.toContain("CSV:");
 });
 
+function labelledTable(sort?: string) {
+  const result = reader();
+  const { dependencies } = result;
+  const dataset = dependencies.catalog.getDataset;
+  const tree = dependencies.catalog.catalogTree;
+  dependencies.catalog.catalogTree = async (...args) => ({
+    ...(await tree(...args)),
+    datasets: [{ name: "first" }, { name: "second" }] as never,
+  });
+  dependencies.catalog.getDataset = async (as, input) => {
+    const field = (name: string, primary_key: boolean) => ({
+      name,
+      type: "text",
+      label: name,
+      hidden: false,
+      primary_key,
+    });
+    return {
+      ...(await dataset(as, input)),
+      name: input.name,
+      models: [
+        {
+          id: "model:partners",
+          name: "partners",
+          label: "Partners",
+          kind: "model" as const,
+          summary: "Partners",
+          aliases: [],
+          from_template: false,
+          fields:
+            input.name === "second"
+              ? [
+                  field("id", true),
+                  field("name", false),
+                  field("partner_id", false),
+                ]
+              : [field("id", true), field("partner_id", false)],
+        },
+      ],
+    };
+  };
+  const table: PageAnswer = {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "partners.id",
+              label: "partners.name",
+              columns: [],
+              ...(sort === undefined ? {} : { sort }),
+            },
+          },
+        ],
+      },
+    ],
+  };
+  return { ...result, table };
+}
+
+it("reads a table that names no dataset from the first one holding its label", async () => {
+  const { markdown, reads, table } = labelledTable();
+  await markdown(principal, table);
+  expect(reads.map((read) => read.input.dataset)).toEqual(["second"]);
+  expect(reads[0]?.input.aql).toContain("row_label: partners.name");
+});
+
+it("sorts a labelled table by its key when the declared sort names the key", async () => {
+  const { markdown, reads, table } = labelledTable("partners.id");
+  await markdown(principal, table);
+  expect(reads[0]?.input.aql).toContain("sorts { column_0 asc }");
+  const byLabel = labelledTable("partners.name");
+  await byLabel.markdown(principal, byLabel.table);
+  expect(byLabel.reads[0]?.input.aql).toContain("sorts { row_label asc }");
+});
+
 it("limits an areas block's metrics and definitions to its declared areas", async () => {
   const { markdown, dependencies } = reader();
   const tree = dependencies.catalog.catalogTree;

@@ -12,7 +12,7 @@ import {
   partNames,
   readPlansTable,
   tableDataset,
-  tableHolds,
+  tableDatasetOrder,
   tableQuery as tableAql,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
@@ -84,17 +84,17 @@ export const tableQuery = (
       const filterFields = scopedInput(filters.input, parameter).filters.map(
         (filter) => filter.field,
       );
-      const holding: string[] = [];
-      if (named === undefined)
-        for (const dataset of all)
-          if (tableHolds(inputs, await detailOf(dataset), filterFields))
-            holding.push(dataset);
-      const names = [
-        ...holding,
-        ...all.filter((name) => !holding.includes(name)),
-      ];
+      const names =
+        named === undefined
+          ? await tableDatasetOrder(inputs, all, detailOf, filterFields)
+          : all;
       for (const dataset of names) {
-        const detail = await detailOf(dataset);
+        // A dataset of an unnamed table whose schema cannot be read is passed over.
+        const detail = await detailOf(dataset).catch((error: unknown) => {
+          if (named !== undefined || signal.aborted) throw error;
+          return null;
+        });
+        if (detail === null) continue;
         const anonymous = viewer === "anonymous";
         const options = {
           entity: parameter !== null,

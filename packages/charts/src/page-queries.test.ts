@@ -12,11 +12,13 @@ import {
   statementLabel,
   statementQuery,
   tableDataset,
+  tableDatasetOrder,
   tableHolds,
   tableLabel,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
+  type TableSchema,
 } from "./page-queries.js";
 
 // Each text below is what apps/web built inline before the builders moved
@@ -224,7 +226,7 @@ describe("a table's dataset and label", () => {
         name: "partners",
         fields: [
           { name: "partner", primary_key: true },
-          { name: "partner_name" },
+          { name: "channel" },
           { name: "manager" },
         ],
       },
@@ -235,7 +237,7 @@ describe("a table's dataset and label", () => {
   };
   const table = {
     rows: "partners.partner",
-    label: "partners.partner_name",
+    label: "partners.channel",
     columns: ["manager", { metric: "total_cost" }],
   };
 
@@ -244,9 +246,9 @@ describe("a table's dataset and label", () => {
     expect(
       tableDataset({
         rows: "partners.partner",
-        columns: [{ metric: "total_cost", dataset: "partner_costs" }],
+        columns: [{ metric: "total_cost", dataset: "sales" }],
       }),
-    ).toBe("partner_costs");
+    ).toBe("sales");
     expect(tableDataset(table)).toBeUndefined();
   });
 
@@ -264,8 +266,46 @@ describe("a table's dataset and label", () => {
     ).toBe(false);
   });
 
+  it("tries the first dataset holding everything first, skipping one whose schema fails", async () => {
+    const rowsOnly = {
+      ...partners,
+      models: [
+        {
+          ...partners.models[0],
+          fields: [{ name: "partner", primary_key: true }],
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const schemas: Record<string, TableSchema | Error> = {
+      broken: new Error("refused"),
+      rows: rowsOnly as TableSchema,
+      full: partners,
+      later: partners,
+    };
+    const schemaOf = (name: string) => {
+      asked.push(name);
+      const schema = schemas[name];
+      return schema instanceof Error
+        ? Promise.reject(schema)
+        : Promise.resolve(schema as TableSchema);
+    };
+    expect(
+      await tableDatasetOrder(
+        table,
+        ["broken", "rows", "full", "later"],
+        schemaOf,
+      ),
+    ).toEqual(["full", "broken", "rows", "later"]);
+    // It stops at the first dataset holding all, never reading `later`.
+    expect(asked).toEqual(["broken", "rows", "full"]);
+    expect(
+      await tableDatasetOrder(table, ["rows", "broken"], schemaOf),
+    ).toEqual(["rows", "broken"]);
+  });
+
   it("reads the label beside the key, and keeps a table without one as it was", () => {
-    expect(tableLabel(table)).toBe("partners.partner_name");
+    expect(tableLabel(table)).toBe("partners.channel");
     expect(tableLabel({ ...table, label: "name; drop" })).toBeUndefined();
     const options = {
       entity: false,
@@ -274,7 +314,7 @@ describe("a table's dataset and label", () => {
       range: RANGE,
     };
     expect(tableQuery(table, partners, options)?.aql).toBe(
-      "explore { dimensions { partner: partners.partner, manager: partners.manager, partner_name: partners.partner_name } measures { total_cost: total_cost }  }",
+      "explore { dimensions { partner: partners.partner, manager: partners.manager, channel: partners.channel } measures { total_cost: total_cost }  }",
     );
     const { label: _label, ...plain } = table;
     expect(tableQuery(plain, partners, options)?.aql).toBe(

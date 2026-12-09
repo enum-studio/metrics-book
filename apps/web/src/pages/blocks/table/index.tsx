@@ -86,7 +86,8 @@ export default function Table(props: BlockProps) {
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
-  // The first column shows the label when there is one, and sorts by it.
+  // The first column shows the label when there is one, and sorts by it; a
+  // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
     index === 0 && shownLabel !== undefined ? shownLabel : column.name;
   const sortable = declared.map(sortName);
@@ -94,7 +95,8 @@ export default function Table(props: BlockProps) {
   const requestedSort =
     privateViewer === null && requested.startsWith("record:") ? "" : requested;
   const declaredSort =
-    typeof inputs.sort === "string" && sortable.includes(inputs.sort)
+    typeof inputs.sort === "string" &&
+    (sortable.includes(inputs.sort) || inputs.sort === inputs.rows)
       ? inputs.sort
       : "";
   const sort =
@@ -274,7 +276,7 @@ export default function Table(props: BlockProps) {
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
         : row[column.name];
-    // A text or date metric, such as a status or a renewal date, reads as
+    // A text or date metric, such as a status or a latest order date, reads as
     // text: only a number takes the metric's number format.
     const asText =
       column.kind === "metric" && value !== null && value !== undefined

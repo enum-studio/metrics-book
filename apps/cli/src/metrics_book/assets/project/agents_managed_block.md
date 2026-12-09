@@ -908,13 +908,13 @@ Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
 A `table` reads every column from one dataset that holds its rows. Set
-`dataset: partner_costs` when several datasets hold them; otherwise the table
+`dataset: sales` when several datasets hold them; otherwise the table
 reads from the first dataset holding its rows, label, columns and the page's
-active filter fields. `label: partners.partner_name` shows a display dimension
+active filter fields. `label: orders.order_number` shows a display dimension
 of the rows' model in the first column while the stable key still links the
-row. `sort: total_cost` with `direction: asc` or `desc` sets the order the
+row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
-dimension A to Z. A text or date metric, such as a status or renewal date,
+dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. Each table keeps its own search, sort and page in the address,
 so two tables with the same rows never share them. `mb check` refuses a
 `dataset` that lacks a column and a table no one dataset can answer

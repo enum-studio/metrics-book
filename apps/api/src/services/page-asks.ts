@@ -13,7 +13,7 @@ import {
   statementLabel,
   statementQuery,
   tableDataset,
-  tableHolds,
+  tableDatasetOrder,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
@@ -372,7 +372,7 @@ export async function pageAsks(
   /**
    * A table's own query, on the dataset it names, else the first that holds
    * all it reads, else the first that holds its rows, as the browser finds
-   * it; null when the browser reads the table itself.
+   * it, passing over a dataset whose schema cannot be read; null when the browser reads the table itself.
    */
   async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
     const metrics = columnsOf(inputs).filter(
@@ -391,17 +391,17 @@ export async function pageAsks(
       }
       return schema;
     };
-    const holding: string[] = [];
-    if (named === undefined)
-      for (const dataset of all)
-        if (tableHolds(inputs, await schemaOf(dataset), filterFields))
-          holding.push(dataset);
-    const names = [
-      ...holding,
-      ...all.filter((name) => !holding.includes(name)),
-    ];
+    const names =
+      named === undefined
+        ? await tableDatasetOrder(inputs, all, schemaOf, filterFields)
+        : all;
     for (const dataset of names) {
-      const schema = await schemaOf(dataset);
+      // A dataset of an unnamed table whose schema cannot be read is passed over.
+      const schema = await schemaOf(dataset).catch((error: unknown) => {
+        if (named !== undefined) throw error;
+        return null;
+      });
+      if (schema === null) continue;
       const options = {
         entity: context.parameter !== null,
         anonymous: context.anonymous,

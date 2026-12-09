@@ -358,6 +358,37 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("passes over a dataset whose schema cannot be read, and stops at the first that holds everything", async () => {
+    const orders = {
+      name: "orders",
+      fields: [{ name: "id", primary_key: true }, { name: "channel" }],
+    };
+    const asked: string[] = [];
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["broken", "profit", "sales", "later"]),
+      schema: (dataset) => {
+        asked.push(dataset);
+        if (dataset === "broken")
+          return Promise.reject(new ServiceError(403, "forbidden", "Hidden."));
+        return Promise.resolve({
+          models:
+            dataset === "profit"
+              ? [orders]
+              : [orders, { name: "sales", fields: [{ name: "country" }] }],
+          dimensions: [],
+        });
+      },
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel" } }]),
+      lookup,
+    );
+    expect(refused).toEqual([]);
+    expect(asks.map((ask) => ask.dataset)).toEqual(["sales"]);
+    expect(asked).not.toContain("later");
+  });
+
   it("refuses a table whose rows no dataset holds", async () => {
     const { refused } = await pageAsks(
       context([{ table: { rows: "nowhere.thing" } }]),
