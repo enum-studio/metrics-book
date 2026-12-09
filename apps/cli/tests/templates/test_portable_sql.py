@@ -338,7 +338,9 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
     # upgrade makes them, so both builds read from the lake.
     for path in (tmp_path / "base").rglob("*"):
         if path.suffix in (".yml", ".sql"):
-            path.write_text(format_4._rewrite(path.name, path.read_text()).text)
+            path.write_text(
+                format_4._rewrite(path.name, path.read_text(), duckdb=True).text
+            )
     project = tmp_path / "transform"
     shutil.copytree(PROJECT, project, ignore=shutil.ignore_patterns("logs", "target"))
     with dev_harness(project) as harness:
