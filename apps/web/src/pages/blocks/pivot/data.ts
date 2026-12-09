@@ -190,17 +190,32 @@ export const pivotNumber = (value: unknown): number | null => {
 export const HEAT_STEPS = 6;
 
 /**
- * The grid the block draws: row and column headings sorted by label and cut
- * at their caps, each shown cell's value by `row column`, and each number's
- * heat step against the lowest and highest number shown.
+ * The grid the block draws: row and column headings cut at their caps, each
+ * shown cell's value by `row column`, and each number's heat step against
+ * the lowest and highest number shown.
+ *
+ * A complete read sorts both headings by label. A `partial` read holds only
+ * the first rows of an answer sorted by row, so its rows keep the answer's
+ * order (re-sorting would show a set that is not the first rows). Its columns
+ * come from `columnLabels` when the pivot's column totals give them in full;
+ * without them the grid knows only the columns of the rows it read
+ * (`columnsKnown` is false).
  */
-export function pivotGrid(cells: readonly PivotCell[]) {
-  const rowsAll = [...new Set(cells.map((cell) => pivotLabel(cell.r)))].sort(
-    byLabel,
-  );
-  const columnsAll = [...new Set(cells.map((cell) => pivotLabel(cell.c)))].sort(
-    byLabel,
-  );
+export function pivotGrid(
+  cells: readonly PivotCell[],
+  options: { partial?: boolean; columnLabels?: readonly string[] } = {},
+) {
+  const partial = options.partial === true;
+  const rowLabels = [...new Set(cells.map((cell) => pivotLabel(cell.r)))];
+  const rowsAll = partial ? rowLabels : rowLabels.sort(byLabel);
+  const columnsFull = partial && options.columnLabels !== undefined;
+  const columnsAll = [
+    ...new Set(
+      columnsFull
+        ? (options.columnLabels ?? [])
+        : cells.map((cell) => pivotLabel(cell.c)),
+    ),
+  ].sort(byLabel);
   const rows = rowsAll.slice(0, PIVOT_MAX_ROWS);
   const columns = columnsAll.slice(0, PIVOT_MAX_COLUMNS);
   const shownRows = new Set(rows);
@@ -227,6 +242,8 @@ export function pivotGrid(cells: readonly PivotCell[]) {
     rows,
     columns,
     cut: { rows: rowsAll.length, columns: columnsAll.length },
+    /** Whether `cut.columns` counts every column of the answer. */
+    columnsKnown: !partial || columnsFull,
     value: (row: string, column: string) => values.get(key(row, column)),
     has: (row: string, column: string) => values.has(key(row, column)),
     heat,

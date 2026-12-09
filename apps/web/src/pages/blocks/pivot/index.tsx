@@ -212,14 +212,19 @@ export function PivotGrid({
   } | null;
   format: (value: unknown) => string;
 }) {
-  const grid = pivotGrid(cells);
+  const grid = pivotGrid(cells, {
+    partial,
+    // The column totals are read in full, so they name every column.
+    columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
+  });
   const byRow = new Map(
     (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell.v]),
   );
   const byColumn = new Map(
     (totals?.columns ?? []).map((cell) => [pivotLabel(cell.c), cell.v]),
   );
-  const cutRows = grid.cut.rows > grid.rows.length;
+  // A partial read stopped at a row past the cap, so rows are cut.
+  const cutRows = partial || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
   const caption = `${readable(metric)} by ${label(pivot.rows).toLowerCase()} and ${label(pivot.columns).toLowerCase()}`;
   return (
@@ -233,7 +238,9 @@ export function PivotGrid({
                 : `the first ${String(grid.rows.length)} of ${String(grid.cut.rows)} rows`
               : "",
             cutColumns
-              ? `the first ${String(grid.columns.length)} of ${String(grid.cut.columns)} columns`
+              ? grid.columnsKnown
+                ? `the first ${String(grid.columns.length)} of ${String(grid.cut.columns)} columns`
+                : `the first ${String(grid.columns.length)} columns`
               : "",
           ]
             .filter(Boolean)

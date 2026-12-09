@@ -125,12 +125,79 @@ describe("the pivot grid", () => {
     expect(html.match(/<th scope="col">/g)).toHaveLength(30);
   });
 
+  it("keeps the answer's row order on a partial read, not a label sort", () => {
+    const grid = pivotGrid(
+      [
+        { r: "Row 10", c: "A", v: 1 },
+        { r: "Row 9", c: "A", v: 2 },
+        { r: "Row 100", c: "A", v: 3 },
+      ],
+      { partial: true },
+    );
+    expect(grid.rows).toEqual(["Row 10", "Row 9", "Row 100"]);
+    expect(
+      pivotGrid([
+        { r: "Row 9", c: "A", v: 1 },
+        { r: "Row 10", c: "A", v: 1 },
+      ]).rows,
+    ).toEqual(["Row 9", "Row 10"]);
+  });
+
+  it("counts columns from the column totals on a partial read, and drops the count without them", () => {
+    const wide = Array.from({ length: 200 }, (_, row) => ({
+      r: `Row ${String(row)}`,
+      c: `Column ${String(row % 5)}`,
+      v: row,
+    }));
+    const columns = Array.from({ length: 40 }, (_, column) => ({
+      c: `Column ${String(column)}`,
+      v: column,
+    }));
+    const render = (withTotals: boolean) =>
+      renderToStaticMarkup(
+        <PivotGrid
+          pivot={pivot}
+          metric="total_visits"
+          cells={wide}
+          partial
+          truncated={false}
+          totals={withTotals ? { rows: [], columns, grand: [{ v: 1 }] } : null}
+          format={plain}
+        />,
+      );
+    const withTotals = render(true);
+    expect(withTotals).toContain(
+      "the first 200 rows and the first 30 of 40 columns;",
+    );
+    expect(withTotals.match(/<th scope="col">/g)).toHaveLength(30);
+    // Five columns appear in the rows read and no total says more: no count.
+    expect(render(false)).toContain("The grid shows the first 200 rows;");
+    const manyColumns = renderToStaticMarkup(
+      <PivotGrid
+        pivot={pivot}
+        metric="total_visits"
+        cells={Array.from({ length: 200 }, (_, row) => ({
+          r: `Row ${String(row)}`,
+          c: `Column ${String(row % 35)}`,
+          v: row,
+        }))}
+        partial
+        truncated={false}
+        totals={null}
+        format={plain}
+      />,
+    );
+    expect(manyColumns).toContain(
+      "the first 200 rows and the first 30 columns;",
+    );
+  });
+
   it("names the cells the CSV has when the answer stopped at its limit", () => {
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
         metric="total_visits"
-        cells={Array.from({ length: 201 }, (_, row) => ({
+        cells={Array.from({ length: 200 }, (_, row) => ({
           r: `Row ${String(row)}`,
           c: "Retail",
           v: row,
