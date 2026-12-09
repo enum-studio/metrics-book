@@ -2,16 +2,19 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeoOption } from "./geo";
-import MapChart, { categoryColours, mapOption } from "./map";
+import MapChart, { basemapColours, categoryColours, mapOption } from "./map";
 import {
   clusterPoints,
   fitBounds,
+  inSentence,
+  MOST_PX_PER_DEGREE,
   pointsInView,
   radiusOf,
   rampStep,
   RADIUS,
   topPoints,
   valueRange,
+  zoomLimit,
   type MapPoint,
 } from "./map-layout";
 import type { ChartTheme } from "./theme";
@@ -43,6 +46,8 @@ const theme = vi.hoisted(
         surface: "surface-role",
         "surface-raised": "raised-role",
         "chart-grid": "grid-role",
+        "chart-axis": "axis-role",
+        "chart-text": "text-role",
       },
       categorical: ["cat-1", "cat-2"],
       echarts: {},
@@ -172,6 +177,66 @@ describe("the map's arithmetic", () => {
       [90, 90, ["c"]],
     ]);
   });
+
+  it("merges clusters whose circles would overlap, so no two cover each other", () => {
+    // 600 places crowd a 600 by 400 px map, densest in one corner.
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const points = Array.from({ length: 600 }, (_, index) =>
+      point(String(index), 600 * random() ** 2, 400 * random() ** 2, index),
+    );
+    const clusters = clusterPoints(
+      points,
+      (each) => [each.longitude, each.latitude],
+      48,
+      { width: 600, height: 400 },
+    );
+    expect(clusters.flatMap((cluster) => cluster.points)).toHaveLength(600);
+    for (const [index, one] of clusters.entries()) {
+      // A count's circle fits inside its 48 px cell.
+      expect(2 * one.radius).toBeLessThan(48);
+      for (const other of clusters.slice(index + 1))
+        expect(
+          Math.hypot(one.x - other.x, one.y - other.y),
+        ).toBeGreaterThanOrEqual(one.radius + other.radius);
+    }
+  });
+
+  it("gathers only the points on screen and a cell around it", () => {
+    const clusters = clusterPoints(
+      [
+        point("in", 10, 10, 1),
+        point("near", 230, 10, 1),
+        point("far", 900, 10, 1),
+      ],
+      (each) => [each.longitude, each.latitude],
+      48,
+      { width: 200, height: 100 },
+    );
+    expect(clusters.map((cluster) => cluster.points[0]?.key)).toEqual([
+      "in",
+      "near",
+    ]);
+  });
+
+  it("stops zooming where the basemap has no more detail, and out at the world", () => {
+    // A 312 px map of Europe, 23 degrees across, takes 13.5 px a degree.
+    const europe = zoomLimit(312 / 23, 312);
+    expect(europe?.max).toBeCloseTo(MOST_PX_PER_DEGREE / (312 / 23), 5);
+    expect(europe?.max).toBeGreaterThan(38);
+    expect(europe?.max).toBeLessThan(43);
+    expect(europe?.min).toBeCloseTo(23 / 360, 5);
+    expect(zoomLimit(0, 312)).toBeNull();
+  });
+
+  it("lowers a metric's first letter inside a sentence, but not an acronym's", () => {
+    expect(inSentence("Number of store visits")).toBe("number of store visits");
+    expect(inSentence("AOV")).toBe("AOV");
+    expect(inSentence("ROAS by store")).toBe("ROAS by store");
+  });
 });
 
 describe("the map's option", () => {
@@ -185,10 +250,19 @@ describe("the map's option", () => {
     expect(option.geo).toMatchObject({
       map: "world",
       roam: true,
+      // The whole map area zooms and pans.
+      roamTrigger: "global",
       boundingCoords: [
         [9.5, 56.6],
         [12.5, 49.4],
       ],
+      // Land, water and borders are the palette's chart roles.
+      itemStyle: { areaColor: "axis-role", borderColor: "text-role" },
+    });
+    expect(basemapColours(theme)).toEqual({
+      water: "surface-role",
+      land: "axis-role",
+      border: "text-role",
     });
     const [scatter] = series(option);
     expect(scatter?.type).toBe("scatter");
@@ -300,7 +374,50 @@ describe("the map's option", () => {
       [10, 50, 40],
       [12, 56, 1],
     ]);
-    expect(option.visualMap).toMatchObject({ min: 0, max: 40 });
+    // Both halves of a split map colour by the scale they share.
+    expect(option.visualMap).toMatchObject({ min: 0, max: 400 });
+    // An unseen circle on each place carries its tooltip.
+    const [, places] = series(option);
+    expect(places?.type).toBe("scatter");
+    expect(places?.data.map((datum) => datum.point?.key)).toEqual(["a", "b"]);
+  });
+
+  it("turns each series' tooltip on, while the countries stay silent", () => {
+    const points = [point("a", 10, 50, 1, "Outlet")];
+    for (const shape of [
+      { view: "points" as const },
+      { view: "heatmap" as const },
+      { view: "clusters" as const },
+      { view: "points" as const, colour: "category" as const },
+    ]) {
+      const option = mapOption(
+        { ...base, ...shape, categories: ["Outlet"], points },
+        theme,
+        RAMP,
+        [{ longitude: 10, latitude: 50, points, x: 0, y: 0, radius: 6 }],
+      );
+      expect(option.geo).toMatchObject({ tooltip: { show: false } });
+      const tipped = (
+        series(option) as unknown as { type: string; tooltip?: unknown }[]
+      ).filter((each) => each.type === "scatter");
+      expect(tipped.length).toBeGreaterThan(0);
+      for (const each of tipped) expect(each.tooltip).toEqual({ show: true });
+    }
+  });
+
+  it("opens where the reader left the map, within the zoom limit", () => {
+    const option = mapOption(
+      { ...base, points: [point("a", 10, 50, 1)] },
+      theme,
+      RAMP,
+      [],
+      { roam: { center: [12, 55], zoom: 6 }, limit: { min: 0.1, max: 40 } },
+    );
+    expect(option.geo).toMatchObject({
+      center: [12, 55],
+      zoom: 6,
+      scaleLimit: { min: 0.1, max: 40 },
+    });
   });
 
   it("draws clusters sized by their count, with the count and the highest point in the tooltip", () => {
@@ -309,15 +426,16 @@ describe("the map's option", () => {
       { ...base, view: "clusters", points },
       theme,
       RAMP,
-      [{ longitude: 1, latitude: 1, points }],
+      [{ longitude: 1, latitude: 1, points, x: 10, y: 10, radius: 15 }],
     );
     const [scatter] = series(option);
     expect(scatter?.data[0]?.value).toEqual([1, 1, 2]);
+    expect(scatter?.data[0]?.symbolSize).toBe(30);
     const formatter = (
       option.tooltip as { formatter: (hovered: unknown) => string }
     ).formatter;
     expect(formatter({ data: scatter?.data[0] })).toBe(
-      "2 points\nHighest Number of store visits: 70 (Store b)",
+      "2 points\nHighest number of store visits: 70 (Store b)",
     );
   });
 });
@@ -330,8 +448,11 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
       disconnect = vi.fn();
     },
   );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
   const onBounds = vi.fn();
   const onSelect = vi.fn();
+  const onRoam = vi.fn();
   const points = [point("a", 10, 50, 1)];
   act(() => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -343,6 +464,7 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
         label="Number of store visits by place"
         onBounds={onBounds}
         onSelect={onSelect}
+        onRoam={onRoam}
       />,
     );
   });
@@ -355,6 +477,8 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
   const drawn = chart.setOption.mock.calls.length;
   handler("georoam")?.({});
   expect(chart.setOption.mock.calls.length).toBe(drawn + 1);
+  // The block hears where the reader left the map, to keep it.
+  expect(onRoam).toHaveBeenCalledWith({ center: [10, 55], zoom: 1 });
   // The redraw sets only the series, merged, so the reader's zoom stays.
   const [redraw, mode] = chart.setOption.mock.calls.at(-1) ?? [];
   expect(Object.keys(redraw ?? {})).toEqual(["series"]);

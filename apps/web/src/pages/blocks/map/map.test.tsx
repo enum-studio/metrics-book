@@ -305,6 +305,8 @@ it("says so when no point has a place in the period", async () => {
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
     "1 point has no usable latitude or longitude and is not on the map.",
   );
+  // There are no rows to download.
+  expect(document.querySelector("a[download]")).toBeNull();
 });
 
 it("reads rows into points, leaving out and counting those without a place", () => {
@@ -451,6 +453,13 @@ it("tells an anonymous reader the map holds only the points a table gives them",
     );
   });
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
-    "The public demo shows the 2 points with the highest Number of store visits. Narrow the period or a filter to see the rest.",
+    "The public demo shows the 2 points with the highest number of store visits. Narrow the period or a filter to see the rest.",
+  );
+  // The count is a lower bound, since the answer was cut.
+  expect(document.querySelector("[data-map-list] p")?.textContent).toBe(
+    "At least 2 points in view",
+  );
+  expect(document.querySelector("[data-map-list] h4")?.textContent).toBe(
+    "Top 2 by number of store visits",
   );
 });

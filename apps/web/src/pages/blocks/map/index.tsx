@@ -8,9 +8,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import type { MapRoam } from "../../../charts/map";
 import {
   categoryNames,
   fitBounds,
+  inSentence,
   numeric,
   pointsInView,
   topPoints,
@@ -82,17 +84,21 @@ function PointName({ link, point }: { link: unknown; point: MapPoint }) {
 /** The points in view, highest first, each opening its page as the map's point does. */
 function PointList({
   points,
+  capped,
   link,
   metric,
   text,
 }: {
   points: readonly MapPoint[];
+  /** The answer was cut at the cap, so there are more points than these. */
+  capped: boolean;
   link: unknown;
   metric: string;
   text: (value: MapPoint["value"]) => string;
 }) {
   const [all, setAll] = useState(false);
   const listed = topPoints(points, all ? points.length : LIST_POINTS);
+  const count = `${points.length.toLocaleString()} ${points.length === 1 ? "point" : "points"} in view`;
   return (
     <section
       aria-label="Points in view"
@@ -100,15 +106,13 @@ function PointList({
       className="flex min-w-0 flex-col gap-2"
     >
       <p className="text-meta text-ink-secondary tabular-nums">
-        {points.length === 1
-          ? "1 point in view"
-          : `${points.length.toLocaleString()} points in view`}
+        {capped ? `At least ${count}` : count}
       </p>
       {listed.length > 0 && (
         <>
           <h4 className="text-meta font-medium text-ink-secondary">
             {all ? "Every point in view" : `Top ${String(listed.length)}`} by{" "}
-            {metric}
+            {inSentence(metric)}
           </h4>
           <ol className="flex min-w-0 flex-col gap-1 text-meta text-ink">
             {listed.map((point) => (
@@ -169,6 +173,12 @@ export default function MapBlock(props: BlockProps) {
   const [choice, setChoice] = useState<number | "category">(0);
   const [view, setView] = useState<MapView>(views[0] ?? "points");
   const [bounds, setBounds] = useState<Bounds | null>(null);
+  // Where the reader zoomed, for the fit it was zoomed from: a new view or
+  // metric keeps it, and a split map's two halves share it.
+  const [roamed, setRoamed] = useState<{
+    fit: string;
+    roam: MapRoam;
+  } | null>(null);
   const index =
     choice === "category" || metrics[choice] === undefined ? 0 : choice;
   const metric = metrics[index];
@@ -231,6 +241,14 @@ export default function MapBlock(props: BlockProps) {
       categories: categoryNames(everyPoint),
     };
   }, [answer, other]);
+  const fitKey = JSON.stringify(fit);
+  const roam = roamed?.fit === fitKey ? roamed.roam : null;
+  const onRoam = useCallback(
+    (next: MapRoam) => {
+      setRoamed({ fit: fitKey, roam: next });
+    },
+    [fitKey],
+  );
   const select = useCallback(
     (point: MapPoint) => {
       const target = pointPage(inputs.link, point);
@@ -289,8 +307,12 @@ export default function MapBlock(props: BlockProps) {
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
       <div className="flex flex-wrap items-center gap-3">
-        {choices.length > 3 && (
-          <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
+        {choices.length > 1 && (
+          // A metric's name is long, so on a phone the choice is a select
+          // rather than a row that scrolls out of sight.
+          <label
+            className={`flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary ${choices.length > 3 ? "" : "sm:hidden"}`}
+          >
             Show
             <Select
               className="min-w-0 max-w-full"
@@ -311,7 +333,7 @@ export default function MapBlock(props: BlockProps) {
           <div
             role="group"
             aria-label="Show"
-            className="mb-segmented max-w-full flex-wrap"
+            className="mb-segmented max-w-full flex-wrap max-sm:hidden"
           >
             {choices.map((entry) => (
               <button
@@ -347,7 +369,7 @@ export default function MapBlock(props: BlockProps) {
             ))}
           </div>
         )}
-        {csv && answer.csv !== null && (
+        {csv && answer.csv !== null && answer.points.length > 0 && (
           <a className="mb-button" href={answer.csv} download>
             Download CSV
           </a>
@@ -390,6 +412,8 @@ export default function MapBlock(props: BlockProps) {
                     label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
                     onBounds={half.onBounds}
                     onSelect={select}
+                    roam={roam}
+                    onRoam={onRoam}
                   />
                 </Suspense>
               </figure>
@@ -397,6 +421,7 @@ export default function MapBlock(props: BlockProps) {
           </div>
           <PointList
             points={inView}
+            capped={answer.capped}
             link={inputs.link}
             metric={answer.label}
             text={text}
@@ -414,7 +439,7 @@ export default function MapBlock(props: BlockProps) {
               ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no usable latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
               : "",
             answer.capped
-              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
+              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${inSentence(answer.label)}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
               : "",
             inputs.compare === true &&
             filters.comparison !== null &&

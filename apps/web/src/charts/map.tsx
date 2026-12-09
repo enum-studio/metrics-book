@@ -2,9 +2,11 @@ import { useEffect, useRef } from "react";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
   clusterPoints,
+  inSentence,
   numeric,
   radiusOf,
   rampStep,
+  zoomLimit,
   type Bounds,
   type Cluster,
   type MapPoint,
@@ -12,6 +14,9 @@ import {
 import { useChartTheme, type ChartTheme } from "./theme";
 
 export type MapChartView = "points" | "heatmap" | "clusters";
+
+/** Where the reader has zoomed and panned: the place at the map's middle, in degrees, and the zoom from the fitted view. */
+export type MapRoam = { center: readonly [number, number]; zoom: number };
 
 export type MapChartProps = {
   points: readonly MapPoint[];
@@ -32,6 +37,10 @@ export type MapChartProps = {
   onBounds?: (bounds: Bounds | null) => void;
   /** A point the reader clicked, when points link somewhere. */
   onSelect?: (point: MapPoint) => void;
+  /** Where the map is zoomed and panned; null opens on the fit. A new view, and a split map's other half, keep it. */
+  roam?: MapRoam | null;
+  /** The reader zoomed or panned this map. */
+  onRoam?: (roam: MapRoam) => void;
 };
 
 /** A cluster gathers the points within this many px of each other. */
@@ -84,16 +93,36 @@ const clusterText = (
     .filter((point) => numeric(point.value))
     .sort((left, right) => Number(right.value) - Number(left.value))[0];
   return [
-    `${String(cluster.points.length)} points`,
+    `${cluster.points.length.toLocaleString()} points`,
     ...(highest === undefined
       ? []
       : [
           plain(
-            `Highest ${metric}: ${format(highest.value)} (${highest.label})`,
+            `Highest ${inSentence(metric)}: ${format(highest.value)} (${highest.label})`,
           ),
         ]),
   ].join("\n");
 };
+
+/** How the geo component opens: where the reader left it, and how far it may zoom. */
+export type MapPlace = {
+  roam: MapRoam | null;
+  limit: { min: number; max: number } | null;
+};
+
+/**
+ * The basemap's water, land and borders, from the palette's chart roles. The
+ * map area is the surface; land takes the axis line's tone, at least 1.3:1
+ * from the surface in either theme, and borders the chart text, 3:1 on land.
+ */
+export function basemapColours(theme: ChartTheme) {
+  const { roles } = theme;
+  return {
+    water: roles.surface,
+    land: roles["chart-axis"],
+    border: roles["chart-text"],
+  };
+}
 
 /** The option for one view of the points, on the basemap fitted to `fit`. */
 export function mapOption(
@@ -111,6 +140,7 @@ export function mapOption(
   theme: ChartTheme,
   ramp: readonly string[],
   clusters: readonly Cluster[],
+  place: MapPlace = { roam: null, limit: null },
 ): GeoOption {
   const { points, view, colour, scale, fit, categories, metric, format } =
     props;
@@ -120,9 +150,12 @@ export function mapOption(
     const step = scale === null ? null : rampStep(value, scale, ramp.length);
     return step === null ? roles.current : (ramp[step] ?? roles.current);
   };
+  const basemap = basemapColours(theme);
   const geo: GeoOption["geo"] = {
     map: BASEMAP,
     roam: true,
+    // The whole map area zooms and pans, not only the box around the points.
+    roamTrigger: "global",
     ...(fit === null
       ? {}
       : {
@@ -131,15 +164,22 @@ export function mapOption(
             [fit.east, fit.south],
           ],
         }),
+    ...(place.roam === null
+      ? {}
+      : { center: [...place.roam.center], zoom: place.roam.zoom }),
+    ...(place.limit === null ? {} : { scaleLimit: place.limit }),
     itemStyle: {
-      areaColor: roles["surface-raised"],
-      borderColor: roles["chart-grid"],
+      areaColor: basemap.land,
+      borderColor: basemap.border,
       borderWidth: 0.5,
     },
     emphasis: { disabled: true },
     select: { disabled: true },
+    // The countries stay silent. A series on this geo takes the geo's
+    // tooltip, so each series turns its own back on.
     tooltip: { show: false },
   };
+  const tipped = { tooltip: { show: true } };
   const pointData = (list: readonly MapPoint[]) =>
     list.map((point) => ({
       name: point.label,
@@ -174,11 +214,12 @@ export function mapOption(
     );
     return {
       geo,
-      tooltip: { show: false },
+      tooltip,
+      // One scale for both halves of a split map, as their points share one.
       visualMap: {
         show: false,
         min: 0,
-        max: Math.max(1, ...weights),
+        max: scale !== null && scale.max > 0 ? scale.max : 1,
         inRange: { color: [...ramp] },
         seriesIndex: 0,
       },
@@ -194,11 +235,25 @@ export function mapOption(
             weights[index] ?? 1,
           ]),
         },
+        {
+          // The heatmap is one picture with nothing to hover, so each place
+          // has an unseen circle that carries its tooltip and its link.
+          type: "scatter",
+          coordinateSystem: "geo",
+          ...tipped,
+          symbolSize: 12,
+          itemStyle: { opacity: 0 },
+          emphasis: { disabled: true },
+          data: points.map((point) => ({
+            name: point.label,
+            value: [point.longitude, point.latitude],
+            point,
+          })),
+        },
       ],
     };
   }
   if (view === "clusters") {
-    const most = Math.max(1, ...clusters.map((each) => each.points.length));
     return {
       geo,
       tooltip,
@@ -206,18 +261,19 @@ export function mapOption(
         {
           type: "scatter",
           coordinateSystem: "geo",
+          ...tipped,
           data: clusters.map((cluster) => ({
             value: [cluster.longitude, cluster.latitude, cluster.points.length],
             cluster,
             ...(cluster.points.length === 1 && cluster.points[0] !== undefined
               ? { point: cluster.points[0] }
               : {}),
-            symbolSize:
-              2 * Math.max(8, 24 * Math.sqrt(cluster.points.length / most)),
+            symbolSize: 2 * cluster.radius,
             label: {
               show: cluster.points.length > 1,
-              formatter: String(cluster.points.length),
+              formatter: cluster.points.length.toLocaleString(),
               color: roles.surface,
+              fontSize: 11,
             },
             itemStyle: {
               color: roles.current,
@@ -236,10 +292,10 @@ export function mapOption(
       theme.categorical,
       roles.previous,
     );
+    // The legend is drawn under the map, so it hides no point.
     return {
       geo,
       tooltip,
-      legend: { bottom: 0, type: "scroll" },
       series: [...colours]
         .filter(([name]) =>
           points.some((point) => (point.category ?? "") === name),
@@ -247,6 +303,7 @@ export function mapOption(
         .map(([name, fill]) => ({
           type: "scatter" as const,
           coordinateSystem: "geo" as const,
+          ...tipped,
           name: name === "" ? "No category" : name,
           itemStyle: { color: fill },
           data: pointData(
@@ -265,103 +322,208 @@ export function mapOption(
       {
         type: "scatter",
         coordinateSystem: "geo",
+        ...tipped,
         data: pointData(points),
       },
     ],
   };
 }
 
+type Chart = ReturnType<typeof echarts.init>;
+
+/** A place as two finite numbers, or null when the map cannot place it. */
+function pair(at: unknown): readonly [number, number] | null {
+  return Array.isArray(at) &&
+    typeof at[0] === "number" &&
+    typeof at[1] === "number" &&
+    Number.isFinite(at[0]) &&
+    Number.isFinite(at[1])
+    ? [at[0], at[1]]
+    : null;
+}
+
+/** The categories the points hold, each with its colour, under the map. */
+function Legend({
+  points,
+  categories,
+  theme,
+}: {
+  points: readonly MapPoint[];
+  categories: readonly string[];
+  theme: ChartTheme;
+}) {
+  const colours = [
+    ...categoryColours(categories, theme.categorical, theme.roles.previous),
+  ].filter(([name]) => points.some((point) => (point.category ?? "") === name));
+  return (
+    <ul
+      aria-label="Colours"
+      data-map-legend
+      className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary"
+    >
+      {colours.map(([name, fill]) => (
+        <li key={name} className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className="size-2.5 shrink-0 rounded-full"
+            style={{ background: fill }}
+          />
+          <span className="truncate">{name === "" ? "No category" : name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Points on a world basemap drawn from Natural Earth, which the reader zooms
- * and pans. It opens fitted to `fit`; there is no street-level detail.
+ * and pans. It opens fitted to `fit`, or where `roam` says. The basemap has
+ * no street-level detail, so zoom stops where it has no more.
  */
 export default function MapChart(props: MapChartProps) {
   const target = useRef<HTMLDivElement>(null);
   const theme = useChartTheme();
   const { points, view, colour, scale, fit, categories } = props;
   const { label, metric, format } = props;
-  const { onBounds, onSelect } = props;
-  const callbacks = useRef({ onBounds, onSelect });
-  callbacks.current = { onBounds, onSelect };
+  const { onBounds, onSelect, onRoam, roam = null } = props;
+  const callbacks = useRef({ onBounds, onSelect, onRoam });
+  callbacks.current = { onBounds, onSelect, onRoam };
+  // Where the map opens when it draws again, as on a new view.
+  const opening = useRef(roam);
+  opening.current = roam;
+  const follow = useRef<((roam: MapRoam) => void) | null>(null);
   useEffect(() => {
     const element = target.current;
     if (!element) return;
-    const chart = echarts.init(element, theme.echarts, { renderer: "svg" });
     const ramp = sequentialRamp(theme);
-    const pixel = (point: MapPoint) => {
-      const at: unknown = chart.convertToPixel({ geoIndex: 0 }, [
-        point.longitude,
-        point.latitude,
-      ]);
-      return Array.isArray(at) &&
-        typeof at[0] === "number" &&
-        typeof at[1] === "number"
-        ? ([at[0], at[1]] as const)
-        : null;
+    let chart: Chart | null = null;
+    // The px a degree of longitude takes at zoom 1, read once laid out.
+    let perDegree = 0;
+    const toPixel = (longitude: number, latitude: number) =>
+      pair(chart?.convertToPixel({ geoIndex: 0 }, [longitude, latitude]));
+    const pixel = (point: MapPoint) => toPixel(point.longitude, point.latitude);
+    const degreeWidth = () => {
+      const west = toPixel(0, 0);
+      const east = toPixel(1, 0);
+      return west === null || east === null ? 0 : Math.abs(east[0] - west[0]);
     };
-    const option = (clusters: readonly Cluster[]) =>
+    const option = (clusters: readonly Cluster[], place?: MapPlace) =>
       mapOption(
         { points, view, colour, scale, fit, categories, metric, format },
         theme,
         ramp,
         clusters,
+        place,
       );
-    // Clusters gather in screen space, so they need the map laid out first.
-    chart.setOption(option([]), { notMerge: true });
-    if (view === "clusters")
-      chart.setOption(option(clusterPoints(points, pixel, CLUSTER_CELL)), {
-        notMerge: true,
-      });
+    const toPlace = (x: number, y: number) =>
+      pair(chart?.convertFromPixel({ geoIndex: 0 }, [x, y]));
     const bounds = (): Bounds | null => {
-      const corner = (x: number, y: number) => {
-        const at: unknown = chart.convertFromPixel({ geoIndex: 0 }, [x, y]);
-        return Array.isArray(at) &&
-          typeof at[0] === "number" &&
-          typeof at[1] === "number"
-          ? [at[0], at[1]]
-          : null;
-      };
-      const topLeft = corner(0, 0);
-      const bottomRight = corner(chart.getWidth(), chart.getHeight());
+      if (chart === null) return null;
+      const topLeft = toPlace(0, 0);
+      const bottomRight = toPlace(chart.getWidth(), chart.getHeight());
       if (topLeft === null || bottomRight === null) return null;
-      const [west = 0, north = 0] = topLeft;
-      const [east = 0, south = 0] = bottomRight;
-      return [west, east, north, south].every(Number.isFinite)
-        ? { west, east, north, south }
-        : null;
+      const [west, north] = topLeft;
+      const [east, south] = bottomRight;
+      return { west, east, north, south };
+    };
+    /** Where the map is now: the place at its middle and the zoom from the fit. */
+    const here = (): MapRoam | null => {
+      if (chart === null || perDegree === 0) return null;
+      const center = toPlace(chart.getWidth() / 2, chart.getHeight() / 2);
+      return center === null
+        ? null
+        : { center, zoom: degreeWidth() / perDegree };
+    };
+    // Only the series change: the geo component carries the fit and the
+    // reader's zoom, and setting it again would snap them back.
+    const regroup = () => {
+      if (chart === null || view !== "clusters") return;
+      const area = { width: chart.getWidth(), height: chart.getHeight() };
+      chart.setOption({
+        series: option(clusterPoints(points, pixel, CLUSTER_CELL, area)).series,
+      });
+    };
+    const limit = () => {
+      if (chart === null) return;
+      const scaleLimit = zoomLimit(perDegree, chart.getWidth());
+      if (scaleLimit !== null) chart.setOption({ geo: { scaleLimit } });
     };
     const moved = () => {
-      // Only the series change: the geo component carries the fit, and
-      // setting it again would snap the reader's zoom and pan back to it.
-      if (view === "clusters")
-        chart.setOption({
-          series: option(clusterPoints(points, pixel, CLUSTER_CELL)).series,
-        });
+      regroup();
       callbacks.current.onBounds?.(bounds());
     };
-    // A redraw opens on the fit again, so the list follows it from the start.
-    callbacks.current.onBounds?.(bounds());
-    chart.on("georoam", moved);
-    chart.on("click", (clicked: unknown) => {
-      const data = (clicked as { data?: { point?: MapPoint } }).data;
-      if (data?.point !== undefined) callbacks.current.onSelect?.(data.point);
-    });
+    const draw = () => {
+      const drawn = echarts.init(element, theme.echarts, { renderer: "svg" });
+      chart = drawn;
+      const place = { roam: opening.current, limit: null };
+      drawn.setOption(option([], place), { notMerge: true });
+      perDegree = degreeWidth() / (place.roam?.zoom ?? 1);
+      limit();
+      // Clusters gather in screen space, so they need the map laid out first.
+      moved();
+      drawn.on("georoam", () => {
+        const now = here();
+        if (now !== null) callbacks.current.onRoam?.(now);
+        moved();
+      });
+      drawn.on("click", (clicked: unknown) => {
+        const data = (clicked as { data?: { point?: MapPoint } }).data;
+        if (data?.point !== undefined) callbacks.current.onSelect?.(data.point);
+      });
+    };
+    // A box without a width or height has no layout, before the page lays
+    // it out or while it reflows. ECharts' geo cannot invert a view of no
+    // size and throws, so the map draws and resizes only with a size.
+    const sized = () => element.clientWidth > 0 && element.clientHeight > 0;
+    if (sized()) draw();
+    follow.current = (next) => {
+      const now = here();
+      if (chart === null || now === null) return;
+      const same =
+        Math.abs(now.zoom - next.zoom) <= 1e-6 * next.zoom &&
+        Math.abs(now.center[0] - next.center[0]) <= 1e-6 &&
+        Math.abs(now.center[1] - next.center[1]) <= 1e-6;
+      if (same) return;
+      chart.setOption({ geo: { center: [...next.center], zoom: next.zoom } });
+      moved();
+    };
     const observer = new ResizeObserver(() => {
+      if (!sized()) return;
+      if (chart === null) {
+        draw();
+        return;
+      }
+      // The fit fills the new size, so a degree's width at zoom 1 changes
+      // while the reader's zoom stays.
+      const zoom = here()?.zoom ?? 1;
       chart.resize();
+      perDegree = degreeWidth() / zoom;
+      limit();
+      moved();
     });
     observer.observe(element);
     return () => {
+      follow.current = null;
       observer.disconnect();
-      chart.dispose();
+      chart?.dispose();
     };
   }, [points, view, colour, scale, fit, categories, metric, format, theme]);
+  // The other half of a split map, or the block, moved the map: follow it.
+  useEffect(() => {
+    if (roam !== null) follow.current?.(roam);
+  }, [roam]);
   return (
-    <div
-      ref={target}
-      role="img"
-      aria-label={label}
-      data-map-chart={view}
-      className="h-80 w-full min-w-0 sm:h-96"
-    />
+    <div className="flex min-w-0 flex-col gap-2">
+      <div
+        ref={target}
+        role="img"
+        aria-label={label}
+        data-map-chart={view}
+        className="h-80 w-full min-w-0 overflow-hidden rounded-card border border-border bg-surface sm:h-96"
+      />
+      {colour === "category" && view === "points" && (
+        <Legend points={points} categories={categories} theme={theme} />
+      )}
+    </div>
   );
 }

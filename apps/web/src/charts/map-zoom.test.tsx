@@ -1,9 +1,10 @@
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { echarts } from "./echarts";
 import { GeoComponent } from "echarts/components";
 import { ScatterChart } from "echarts/charts";
+import type { MapChartProps, MapRoam } from "./map";
 import { fitBounds, type MapPoint } from "./map-layout";
 import type { ChartTheme } from "./theme";
 
@@ -34,8 +35,9 @@ vi.mock("./geo", () => {
   } as unknown as Parameters<typeof echarts.registerMap>[1]);
   return { BASEMAP: "world", echarts };
 });
-vi.mock("./theme", () => ({
-  useChartTheme: () =>
+// One theme object, as the app's hook keeps it until the theme changes.
+const theme = vi.hoisted(
+  () =>
     ({
       roles: {
         current: "#123456",
@@ -43,11 +45,14 @@ vi.mock("./theme", () => ({
         surface: "#ffffff",
         "surface-raised": "#eeeeee",
         "chart-grid": "#cccccc",
+        "chart-axis": "#cdd3d7",
+        "chart-text": "#59636b",
       },
       categorical: ["#111111"],
       echarts: {},
     }) as unknown as ChartTheme,
-}));
+);
+vi.mock("./theme", () => ({ useChartTheme: () => theme }));
 
 import MapChart from "./map";
 
@@ -122,4 +127,196 @@ it("keeps the reader's zoom and pan when clusters regroup", () => {
   // The georoam handler has regrouped the clusters, and the zoom stayed.
   expect(clusters()).not.toBe(grouped);
   expect(geo()?.zoom).toBeCloseTo(zoomed, 5);
+});
+
+/** The ResizeObserver the map makes, so a test can say the box changed size. */
+function observe() {
+  const observed: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        observed.push(callback);
+      }
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  return () => {
+    act(() => {
+      for (const callback of observed) callback();
+    });
+  };
+}
+
+/** The map's box is `size.width` by `size.height` px. */
+function sizeBox(size: { width: number; height: number }) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+    () => size.width,
+  );
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    () => size.height,
+  );
+}
+
+const points = [place("a", 5, 5), place("b", 5.5, 5.5), place("c", 25, 25)];
+const props = {
+  points,
+  colour: "value",
+  scale: { min: 0, max: 1 },
+  fit: fitBounds(points),
+  categories: [""],
+  label: "Visits",
+  metric: "Visits",
+  format: String,
+} satisfies Omit<MapChartProps, "view">;
+
+/** One or two maps that share one roam, as the block holds it. */
+function Held({
+  view,
+  halves = 1,
+  format = String,
+}: {
+  view: MapChartProps["view"];
+  halves?: number;
+  format?: MapChartProps["format"];
+}) {
+  const [roam, setRoam] = useState<MapRoam | null>(null);
+  return (
+    <>
+      {Array.from({ length: halves }, (_, index) => (
+        <MapChart
+          key={index}
+          {...props}
+          format={format}
+          view={view}
+          roam={roam}
+          onRoam={setRoam}
+        />
+      ))}
+    </>
+  );
+}
+
+const charts = () =>
+  [...document.querySelectorAll<HTMLElement>("[role=img]")].map((element) => {
+    const chart = echarts.getInstanceByDom(element);
+    if (chart === undefined) throw new Error("the map drew no chart");
+    return chart;
+  });
+const geoOf = (chart: ReturnType<typeof charts>[number]) =>
+  (chart.getOption().geo as { zoom?: number; center?: number[] }[])[0];
+const zoomIn = (chart: ReturnType<typeof charts>[number]) => {
+  act(() => {
+    chart.dispatchAction({
+      type: "geoRoam",
+      componentType: "geo",
+      geoIndex: 0,
+      zoom: 4,
+      originX: 200,
+      originY: 100,
+    });
+  });
+};
+
+it("shows a point's tooltip, though the countries under it have none", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const format = vi.fn(String);
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" format={format} />);
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  expect(format).not.toHaveBeenCalled();
+  act(() => {
+    chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: 0 });
+  });
+  // The tooltip's formatter wrote the point's value.
+  expect(format).toHaveBeenCalledWith(1);
+});
+
+it("keeps the reader's zoom when the view changes", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="clusters" />);
+  });
+  const [before] = charts();
+  if (before === undefined) throw new Error("the map drew no chart");
+  zoomIn(before);
+  const zoomed = geoOf(before)?.zoom ?? 0;
+  expect(zoomed).toBeGreaterThan(1);
+  const center = before.convertFromPixel({ geoIndex: 0 }, [300, 200]);
+  act(() => {
+    root?.render(<Held view="points" />);
+  });
+  const [after] = charts();
+  if (after === undefined) throw new Error("the map drew no chart");
+  expect(geoOf(after)?.zoom).toBeCloseTo(zoomed, 5);
+  const moved = after.convertFromPixel({ geoIndex: 0 }, [300, 200]);
+  expect(moved[0]).toBeCloseTo(center[0] ?? 0, 5);
+  expect(moved[1]).toBeCloseTo(center[1] ?? 0, 5);
+});
+
+it("zooms both halves of a split map together", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" halves={2} />);
+  });
+  const [left, right] = charts();
+  if (left === undefined || right === undefined)
+    throw new Error("the map drew no halves");
+  zoomIn(left);
+  expect(geoOf(right)?.zoom).toBeCloseTo(geoOf(left)?.zoom ?? 0, 5);
+  const [x, y] = left.convertFromPixel({ geoIndex: 0 }, [100, 100]);
+  const [otherX, otherY] = right.convertFromPixel({ geoIndex: 0 }, [100, 100]);
+  expect(otherX).toBeCloseTo(x ?? 0, 6);
+  expect(otherY).toBeCloseTo(y ?? 0, 6);
+});
+
+it("draws once its box has a size, and survives the box losing it", () => {
+  const resized = observe();
+  const size = { width: 0, height: 320 };
+  sizeBox(size);
+  const errors: unknown[] = [];
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="clusters" />);
+  });
+  // Before its first layout the box has no width, so nothing is drawn yet.
+  const element = container.querySelector<HTMLElement>("[role=img]");
+  if (element === null) throw new Error("no map box");
+  expect(echarts.getInstanceByDom(element)).toBeUndefined();
+  try {
+    resized();
+  } catch (error) {
+    errors.push(error);
+  }
+  size.width = 600;
+  resized();
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  zoomIn(chart);
+  const zoomed = geoOf(chart)?.zoom ?? 0;
+  // A reflow takes the width away and gives it back.
+  size.width = 0;
+  try {
+    resized();
+  } catch (error) {
+    errors.push(error);
+  }
+  size.width = 500;
+  resized();
+  expect(errors).toEqual([]);
+  expect(chart.getWidth()).toBe(500);
+  expect(geoOf(chart)?.zoom).toBeCloseTo(zoomed, 5);
 });

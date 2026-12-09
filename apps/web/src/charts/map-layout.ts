@@ -123,37 +123,145 @@ export type Cluster = {
   longitude: number;
   latitude: number;
   points: MapPoint[];
+  /** Where it sits on screen, in px, as the map is zoomed now. */
+  x: number;
+  y: number;
+  /** Its circle's radius in px. */
+  radius: number;
 };
+
+/** The space in px between two cluster circles, so neither covers the other. */
+export const CLUSTER_GAP = 2;
+
+/**
+ * A cluster's radius: a single point is a small dot, and a cluster's area
+ * follows its count up to a circle that fits its grid cell with a gap, so a
+ * count stays inside its own circle.
+ */
+export function clusterRadius(count: number, most: number, cell: number) {
+  if (count <= 1) return 6;
+  const largest = cell / 2 - 2 * CLUSTER_GAP;
+  return Math.max(11, largest * Math.sqrt(count / Math.max(count, most)));
+}
 
 /**
  * Points within one grid cell of `cell` px on screen gather into one
  * cluster. `pixel` places a point on screen as the map is zoomed now, so the
- * clusters change as the reader zooms. Cells keep the order points first
- * reach them, so the same view always gathers the same clusters.
+ * clusters change as the reader zooms. Two clusters whose circles would
+ * overlap merge, until no two overlap. With `area`, only the points on
+ * screen and one cell around it are gathered. Cells keep the order points
+ * first reach them, so the same view always gathers the same clusters.
  */
 export function clusterPoints(
   points: readonly MapPoint[],
   pixel: (point: MapPoint) => readonly [number, number] | null,
   cell: number,
+  area: { width: number; height: number } | null = null,
 ): Cluster[] {
-  const cells = new Map<string, MapPoint[]>();
+  type Group = { members: MapPoint[]; x: number; y: number };
+  const cells = new Map<string, Group>();
   for (const point of points) {
     const at = pixel(point);
     if (at === null || !Number.isFinite(at[0]) || !Number.isFinite(at[1]))
       continue;
-    const key = `${String(Math.floor(at[0] / cell))}:${String(Math.floor(at[1] / cell))}`;
-    const members = cells.get(key) ?? [];
-    members.push(point);
-    cells.set(key, members);
+    const [x, y] = at;
+    if (
+      area !== null &&
+      (x < -cell ||
+        y < -cell ||
+        x > area.width + cell ||
+        y > area.height + cell)
+    )
+      continue;
+    const key = `${String(Math.floor(x / cell))}:${String(Math.floor(y / cell))}`;
+    const group = cells.get(key);
+    if (group === undefined) cells.set(key, { members: [point], x, y });
+    else {
+      const count = group.members.length;
+      group.x = (group.x * count + x) / (count + 1);
+      group.y = (group.y * count + y) / (count + 1);
+      group.members.push(point);
+    }
   }
-  return [...cells.values()].map((members) => ({
+  const groups = [...cells.values()];
+  // A merge can grow the largest count, which shrinks every other circle, so
+  // the passes go on until one merges nothing.
+  for (let merged = true; merged;) {
+    merged = false;
+    const most = Math.max(1, ...groups.map((group) => group.members.length));
+    const radius = (group: Group) =>
+      clusterRadius(group.members.length, most, cell);
+    for (let first = 0; first < groups.length; first++) {
+      const one = groups[first];
+      if (one === undefined) continue;
+      for (let second = first + 1; second < groups.length; second++) {
+        const other = groups[second];
+        if (other === undefined) continue;
+        const apart = Math.hypot(one.x - other.x, one.y - other.y);
+        if (apart >= radius(one) + radius(other) + CLUSTER_GAP) continue;
+        const [a, b] = [one.members.length, other.members.length];
+        one.x = (one.x * a + other.x * b) / (a + b);
+        one.y = (one.y * a + other.y * b) / (a + b);
+        one.members.push(...other.members);
+        groups.splice(second, 1);
+        second = first;
+        merged = true;
+      }
+    }
+  }
+  const most = Math.max(1, ...groups.map((group) => group.members.length));
+  return groups.map(({ members, x, y }) => ({
     longitude:
       members.reduce((sum, point) => sum + point.longitude, 0) / members.length,
     latitude:
       members.reduce((sum, point) => sum + point.latitude, 0) / members.length,
     points: members,
+    x,
+    y,
+    radius: clusterRadius(members.length, most, cell),
   }));
 }
+
+/**
+ * The basemap's grid step in degrees of longitude: world-atlas quantizes
+ * Natural Earth's 1:50m countries to 100,000 steps around the globe, so no
+ * border bends between two steps.
+ */
+export const BASEMAP_STEP = 360 / 100_000;
+
+/**
+ * The most px one degree of longitude takes: zoomed past two px for each of
+ * the basemap's grid steps, the map draws no more detail, only larger
+ * straight lines. A 312 px wide map of Europe stops at about zoom 40.
+ */
+export const MOST_PX_PER_DEGREE = 2 / BASEMAP_STEP;
+
+/**
+ * How far the reader may zoom from the fitted view: in until the basemap has
+ * no more detail, and out until the map is the world's width. `perDegree` is
+ * the px a degree of longitude takes at zoom 1, and `width` the map's width.
+ */
+export function zoomLimit(
+  perDegree: number,
+  width: number,
+): { min: number; max: number } | null {
+  if (!(perDegree > 0) || !(width > 0) || !Number.isFinite(perDegree))
+    return null;
+  return {
+    min: Math.min(1, width / (360 * perDegree)),
+    max: Math.max(1, MOST_PX_PER_DEGREE / perDegree),
+  };
+}
+
+/**
+ * A metric's name inside a sentence: "highest number of store visits". A
+ * name that starts with an acronym, such as "AOV" or "ROAS by store", keeps
+ * its case.
+ */
+export const inSentence = (name: string) =>
+  /^[A-Z][a-z]/u.test(name)
+    ? `${name.charAt(0).toLowerCase()}${name.slice(1)}`
+    : name;
 
 /** The categories of the points in name order, "" for a point with none. */
 export function categoryNames(points: readonly MapPoint[]): string[] {
