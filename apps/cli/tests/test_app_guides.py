@@ -82,7 +82,7 @@ def test_a_page_becomes_a_guide_with_one_prose_block_per_section() -> None:
         ("## A\n\nRead [[total_net_sales]].\n", r"\[\[...\]\]"),
         ("## A\n\nSee [the CLI](/docs/features/cli/).\n", "links only"),
         ("## A\n\nSee [a site](https://example.com).\n", "links only"),
-        ("## A\n\nSee [a host](app://example.com).\n", "links only"),
+        ("## A\n\nSee [a host](app://example/x).\n", "links only"),
         ("## A\n\nSee [b](/docs/use/nowhere/).\n", "not a use/ page"),
         ("Intro.\n\n## A\n\nText.\n", "before its first"),
         ("## A\n\n## B\n\nText.\n", "is empty"),

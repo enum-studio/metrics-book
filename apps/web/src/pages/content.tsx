@@ -70,29 +70,23 @@ export function sectionAnchor(title: string) {
 }
 
 /**
- * The anchor of each section of a guide, by its index. Titles that repeat in
- * one guide get their index too, so no two sections share an id or a key.
+ * The anchor of each section of a guide, by its index. A title that repeats
+ * gets the first free number after it, so no two sections share an id or a key.
  */
 export function sectionAnchors(
   sections: readonly { title?: string; index: number }[],
 ): Map<number, string> {
-  const counts = new Map<string, number>();
-  for (const { title } of sections)
-    if (title) counts.set(title, (counts.get(title) ?? 0) + 1);
-  return new Map(
-    sections.flatMap(({ title, index }) =>
-      title
-        ? [
-            [
-              index,
-              (counts.get(title) ?? 0) > 1
-                ? `${sectionAnchor(title)}-${String(index)}`
-                : sectionAnchor(title),
-            ] as const,
-          ]
-        : [],
-    ),
-  );
+  const anchors = new Map<number, string>();
+  const taken = new Set<string>();
+  for (const { title, index } of sections) {
+    if (!title) continue;
+    const base = sectionAnchor(title);
+    let anchor = base;
+    for (let n = 2; taken.has(anchor); n += 1) anchor = `${base}-${String(n)}`;
+    taken.add(anchor);
+    anchors.set(index, anchor);
+  }
+  return anchors;
 }
 
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */

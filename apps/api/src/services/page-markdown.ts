@@ -143,7 +143,7 @@ export function renderGuidesMarkdown(sections: readonly GuideSection[]) {
         `## ${section.title}`,
         ...(section.key === "book"
           ? [
-              `The business guides and areas are read with ${fetchPath("book")}; these guides explain how to read the Metrics Book.`,
+              `The business guides and areas are read with ${fetchPath("book")}${section.pages.length > 0 ? "; these guides explain how to read the Metrics Book" : ""}.`,
             ]
           : []),
         section.pages

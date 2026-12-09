@@ -1142,6 +1142,31 @@ it("answers get_page(guides) with the shell's tree as Markdown, audited, and lin
   });
 });
 
+it("points get_page(guides) at the book alone when the Metrics Book section lists no guide", async () => {
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () =>
+        Promise.resolve({
+          groups: [],
+          guides: [{ key: "book", title: "Metrics Book", pages: [] }],
+        }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.markdown).toBe(
+    [
+      "# Guides",
+      "Guides show a person how to use this app, screen by screen. Before you explain to a person how to do something in the app, read the guide for that screen.",
+      "## Metrics Book",
+      'The business guides and areas are read with get_page("book").',
+    ].join("\n\n") + "\n",
+  );
+});
+
 it("answers get_page(guides) with a plain line when no guide is listed for the caller", async () => {
   const book = createBookService({
     pages: catalog,

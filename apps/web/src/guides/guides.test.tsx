@@ -217,6 +217,53 @@ describe("Guides with the book screens off", () => {
 });
 
 describe("the Guides column", () => {
+  const seedGoals = (client: QueryClient) => {
+    client.setQueryData(shellQuery.queryKey, withTree());
+    client.setQueryData(pageQuery("help/goals").queryKey, {
+      ...PAGE,
+      path: "help/goals",
+      title: "Guide goals",
+      kind: "guide",
+    });
+  };
+
+  it("swaps the phone drawer for Guides' own column, with the way back", async () => {
+    await openAt("/pages/help/goals", seedGoals);
+    const header = document.querySelector("header");
+    const open = header?.querySelector<HTMLButtonElement>(
+      "button[aria-label='Open the navigation']",
+    );
+    const drawer = header?.querySelector("dialog");
+    if (!open || !drawer) throw new Error("no drawer");
+    // jsdom does not implement the native dialog.
+    Object.defineProperty(drawer, "showModal", {
+      value: () => {
+        drawer.setAttribute("open", "");
+      },
+    });
+    act(() => {
+      open.click();
+    });
+    expect(drawer.querySelector("nav[aria-label=Main]")).toBeNull();
+    expect(
+      [...drawer.querySelectorAll("a[href='/']")].map(
+        (link) => link.textContent,
+      ),
+    ).toContain("Back to workspace");
+    expect(
+      drawer
+        .querySelector("nav[aria-label=Guides] a[href='/pages/help/goals']")
+        ?.getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("keeps the workspace's icons in the collapsed rail", async () => {
+    localStorage.setItem("mb-nav-collapsed", "1");
+    await openAt("/pages/help/goals", seedGoals);
+    expect(rail().querySelector("nav[aria-label=Main]")).not.toBeNull();
+    expect(rail().querySelector("nav[aria-label=Guides]")).toBeNull();
+  });
+
   it("lists every section's guides and marks the open one current", async () => {
     await openAt("/pages/help/goals", (client) => {
       client.setQueryData(shellQuery.queryKey, withTree());
@@ -291,6 +338,7 @@ describe("On this page", () => {
           { title: "Pick a period", blocks: [] },
           { title: "Compare", blocks: [] },
           { title: "Compare", blocks: [] },
+          { title: "Compare 2", blocks: [] },
         ],
       });
     });
@@ -298,15 +346,22 @@ describe("On this page", () => {
       (heading) => heading.id,
     );
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.slice(0, 3)).toEqual([
+    // A title that slugs to an anchor already taken gets the next number.
+    expect(ids.slice(0, 4)).toEqual([
       "pick-a-period",
-      "compare-1",
+      "compare",
       "compare-2",
+      "compare-2-2",
     ]);
     const links = [
       ...document.querySelectorAll("[data-on-this-page='folded'] a"),
     ].map((link) => link.getAttribute("href"));
-    expect(links).toEqual(["#pick-a-period", "#compare-1", "#compare-2"]);
+    expect(links).toEqual([
+      "#pick-a-period",
+      "#compare",
+      "#compare-2",
+      "#compare-2-2",
+    ]);
   });
 });
 
