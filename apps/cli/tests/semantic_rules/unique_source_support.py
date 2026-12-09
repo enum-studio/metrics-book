@@ -1,5 +1,5 @@
-"""Datasets where unique() over dates, broken down by channel, can list the rows of
-ad spend, orders, targets or order lines: the cases of
+"""Datasets where unique() over dates, broken down by channel or fiscal period, can
+list the rows of ad spend, orders, targets, order lines or a dimension: the cases of
 docs/specs/2026-12-09-unique-over-shared-dimension.md, read by the check without
 Docker and compiled by the pinned anfra."""
 
@@ -12,6 +12,8 @@ SPEND = "fct_marketing_base__ad_spend"
 ORDERS = "fct_orders_base__orders"
 LINES = "fct_orders_base__order_lines"
 TARGETS = "fct_planning_base__daily_targets"
+FISCAL = "dim_ecommerce_high_level__fiscal_dates"
+PERIODS = "dim_ecommerce_high_level__fiscal_periods"
 
 SPEND_CHANNEL = f"{SPEND}.channel > {CHANNELS}.channel"
 SPEND_DATE = f"{SPEND}.ad_spend_date > {DATES}.calendar_date"
@@ -23,6 +25,10 @@ TARGETS_DATE_GE = f"{TARGETS}.target_date >= {DATES}.calendar_date"
 TARGETS_DATE_LE = f"{TARGETS}.target_date <= {DATES}.calendar_date"
 TARGETS_DATE_NE = f"{TARGETS}.target_date != {DATES}.calendar_date"
 TARGETS_DATE_ONE = f"{TARGETS}.target_date - {DATES}.calendar_date"
+DATES_TARGETS_ONE = f"{DATES}.calendar_date - {TARGETS}.target_date"
+FISCAL_DATES_ONE = f"{FISCAL}.calendar_date - {DATES}.calendar_date"
+DATES_FISCAL_ONE = f"{DATES}.calendar_date - {FISCAL}.calendar_date"
+FISCAL_PERIOD = f"{FISCAL}.period > {PERIODS}.period"
 DATES_MONTH = f"{DATES}.month_start > {MONTHS}.month_start"
 SPEND_MONTH = f"{SPEND}.ad_spend_date > {MONTHS}.month_start"
 LINES_ORDER = f"{LINES}.order_id > {ORDERS}.order_id"
@@ -32,11 +38,12 @@ LISTED = (
     f"{SPEND}.marketing_spend_excl_vat_eur), 0))"
 )
 AVERAGE = f"{LISTED} | avg(x)"
-PIN = (
-    f"with_relationships(relationship({ORDERS_CHANNEL}, false), "
-    f"relationship({ORDERS_DATE}, false))"
+# The check's suggested pins: each competing fact loses its join to the dates.
+PINNED = f"{AVERAGE} | with_relationships(relationship({ORDERS_DATE}, false))"
+PINNED_TWICE = (
+    f"{AVERAGE} | with_relationships(relationship({ORDERS_DATE}, false), "
+    f"relationship({TARGETS_DATE}, false))"
 )
-PINNED = f"{AVERAGE} | {PIN}"
 # unique() of the fact's own column: the fact reaches the breakdown itself.
 OWN_DAYS = (
     f"unique({SPEND}.ad_spend_date) | select(x: sum("
@@ -73,31 +80,32 @@ def model(name: str, *columns: tuple[str, str]) -> str:
     )
 
 
-MODELS = {
-    DATES: model(DATES, ("calendar_date", "date"), ("month_start", "date")),
-    MONTHS: model(MONTHS, ("month_start", "date")),
-    CHANNELS: model(CHANNELS, ("channel", "text")),
-    SPEND: model(
-        SPEND,
+# Each model's columns, its primary key first.
+COLUMNS = {
+    DATES: (("calendar_date", "date"), ("month_start", "date")),
+    MONTHS: (("month_start", "date"),),
+    CHANNELS: (("channel", "text"),),
+    FISCAL: (("calendar_date", "date"), ("period", "text")),
+    PERIODS: (("period", "text"),),
+    SPEND: (
         ("ad_spend_sk", "text"),
         ("ad_spend_date", "date"),
         ("channel", "text"),
         ("marketing_spend_excl_vat_eur", "number"),
     ),
-    ORDERS: model(
-        ORDERS,
+    ORDERS: (
         ("order_id", "text"),
         ("order_created_date", "date"),
         ("channel", "text"),
     ),
-    LINES: model(LINES, ("order_line_id", "text"), ("order_id", "text")),
-    TARGETS: model(
-        TARGETS,
+    LINES: (("order_line_id", "text"), ("order_id", "text")),
+    TARGETS: (
         ("daily_target_sk", "text"),
         ("target_date", "date"),
         ("channel", "text"),
     ),
 }
+MODELS = {name: model(name, *columns) for name, columns in COLUMNS.items()}
 
 
 def join(text: str, *, active: bool = True, one_way: bool = True) -> str:
@@ -124,8 +132,9 @@ def dataset(
 class Case(NamedTuple):
     models: list[str]
     joins: list[str]
-    source: str  # the fact anfra lists the days of, by channel
+    source: str  # the model anfra lists the days of, by the breakdown
     metrics: dict[str, str]
+    breakdown: str = CHANNELS
 
 
 SPEND_JOINS = [join(SPEND_CHANNEL), join(SPEND_DATE)]
@@ -221,6 +230,53 @@ CASES = {
         [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_ONE)],
         TARGETS,
         {"average_daily_spend": AVERAGE},
+    ),
+    # A one_to_one joins both ways whichever side is written first: the same
+    # join written from the dates still lists the targets.
+    "targets_with_dates_one_dates_first": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(DATES_TARGETS_ONE)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    # The dates compete too: listed before the facts, they reach the channels
+    # through the targets in as few joins and list every calendar day.
+    "dates_listed_before_targets_one": Case(
+        [CHANNELS, DATES, TARGETS, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(DATES_TARGETS_ONE)],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+    ),
+    # Fiscal dates join the dates one_to_one and roll up to fiscal periods. By
+    # period the dates list their own rows, whichever side the join is written
+    # from, and the fiscal dates do when listed first.
+    "fiscal_dates_one_fiscal_written_first": Case(
+        [DATES, FISCAL, PERIODS, SPEND],
+        [join(FISCAL_DATES_ONE), join(FISCAL_PERIOD), join(SPEND_DATE)],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+        PERIODS,
+    ),
+    "fiscal_dates_one_dates_written_first": Case(
+        [DATES, FISCAL, PERIODS, SPEND],
+        [join(DATES_FISCAL_ONE), join(FISCAL_PERIOD), join(SPEND_DATE)],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+        PERIODS,
+    ),
+    "fiscal_dates_listed_first": Case(
+        [FISCAL, DATES, PERIODS, SPEND],
+        [join(DATES_FISCAL_ONE), join(FISCAL_PERIOD), join(SPEND_DATE)],
+        FISCAL,
+        {"average_daily_spend": AVERAGE},
+        PERIODS,
+    ),
+    # Two facts ranked before ad spend: the pin switches off each one's dates.
+    "two_facts_listed_first": Case(
+        [CHANNELS, DATES, ORDERS, TARGETS, SPEND],
+        [*ORDER_JOINS, join(TARGETS_CHANNEL), join(TARGETS_DATE), *SPEND_JOINS],
+        ORDERS,
+        {"average_daily_spend": AVERAGE, "pinned_daily_spend": PINNED_TWICE},
     ),
     # Orders reach the dates and the months through the dates: three joins, four
     # counted per path. Ad spend joins both directly: three joins, three per path.

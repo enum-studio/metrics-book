@@ -1,9 +1,11 @@
 """unique() broken down by a dimension several facts share lists another fact's rows.
 
 anfra 0.25.0 lists the rows of `unique(<model>.<field>)` broken down by a second
-one-side model through a fact that reaches both: the fewest joins, then the
-first in the dataset's `models:`. The fact the metric aggregates plays no part,
-so the metric can average over another fact's days without a sign
+one-side model through the model of the dataset that reaches both: the fewest
+joins, then the first in the dataset's `models:`. A one_to_one join counts both
+ways, whichever side it is written from, and the two models themselves compete.
+The fact the metric aggregates plays no part, so the metric can average over
+another fact's days without a sign
 (docs/specs/2026-12-09-unique-over-shared-dimension.md). The prediction is
 proved against the pinned image in test_unique_source_against_anfra.py.
 """
@@ -47,8 +49,10 @@ class UniqueReading:
     dataset: AmlBlock
     breakdown: str
     unique: tuple[str, ...]  # the fields unique() lists, as written
-    ranked: tuple[str, ...]  # the facts that reach them all, anfra's pick first
-    reads: tuple[str, ...]  # the ranked facts the metric reads, in rank order
+    wanted: tuple[str, ...]  # their models and the breakdown, in models: order
+    ranked: tuple[str, ...]  # the models that reach them all, anfra's pick first
+    reads: tuple[str, ...]  # the ranked models the metric reads, in rank
+    # order, the wanted ones left out
     pin: tuple[str, ...]  # relationship(..., false) entries that make it read its own
 
 
@@ -63,10 +67,13 @@ def unique_source_warnings(
 ) -> Iterator[Problem]:
     """A metric or measure whose unique() lists another fact's rows under some
     breakdown. A warning: `mb check` shows it and still passes."""
-    # One finding per metric and dataset: every breakdown that lists the same fact.
+    # One finding per metric or measure, dataset, unique() fields and listed
+    # model: it names every breakdown under which anfra lists that model. Its
+    # `own` and `candidates` are those of the first breakdown it names.
     groups: dict[tuple[int, str, tuple[str, ...], str], list[UniqueReading]] = {}
     for reading in unique_readings(blocks):
-        if not reading.reads or reading.ranked[0] in reading.reads:
+        pick = reading.ranked[0]
+        if not reading.reads or pick in reading.reads or pick in reading.wanted:
             continue
         key = (
             id(reading.field),
@@ -80,13 +87,13 @@ def unique_source_warnings(
         field, source, own = first.field, first.ranked[0], first.reads[0]
         breakdowns = [reading.breakdown for reading in readings]
         listed = ", ".join(first.unique)
-        fixes = [f"start it with {own} | group({listed}) to list the fact's own rows"]
+        # The group form first: it is short and always lists the fact's own rows.
+        suggestion = (
+            f"Start it with {own} | group({listed}) to list the fact's own rows"
+        )
         pin = list(dict.fromkeys(entry for r in readings for entry in r.pin))
         if pin:
-            fixes.insert(
-                0, f"Add | with_relationships({', '.join(pin)}) to the definition"
-            )
-        suggestion = ", or ".join(fixes)
+            suggestion += f", or add | with_relationships({', '.join(pin)})"
         yield Problem(
             field.path,
             field.start_line,
@@ -103,7 +110,7 @@ def unique_source_warnings(
                 "candidates": list(first.ranked),
             },
             RULE,
-            suggestion[0].upper() + suggestion[1:],
+            suggestion,
             name=f"{field.owner}.{field.name}",
             severity="warning",
         )
@@ -158,54 +165,53 @@ def _by_breakdown(
         if (join[4] or index in on) and index not in off
     }
     arrows = _arrows(dataset, active)
-    forward = {
-        model: [
-            (onward, i) for onward, i in steps if dataset.relationships[i][0] == model
-        ]
-        for model, steps in arrows.items()
-    }
     for breakdown in _one_sides(dataset, arrows):
         if breakdown in targets:
             continue
         wanted = {*targets, breakdown}
-        # A dimension that reaches the others by joins written from it lists the
-        # rows itself; the way back of a one_to_one through a fact does not count.
-        if any(_paths(forward, model, wanted) is not None for model in wanted):
-            continue
         ranked = _ranked(dataset, arrows, wanted)
         if not ranked:
             continue
-        own = tuple(model for model in ranked if model in reads)
+        # The metric's own facts: unique() names its own dimensions too.
+        facts = reads - wanted
+        own = tuple(model for model in ranked if model in facts)
         yield UniqueReading(
             field,
             dataset,
             breakdown,
             unique,
+            tuple(model for model in dataset.models if model in wanted),
             ranked,
             own,
-            _pin(dataset, active, wanted, reads) if own else (),
+            _pin(dataset, active, targets, wanted, facts) if own else (),
         )
 
 
 def _ranked(
     dataset: AmlBlock, arrows: dict[str, list[tuple[str, int]]], wanted: set[str]
 ) -> tuple[str, ...]:
-    """The models that reach every wanted model, fewest joins first, then in the
-    order of `models:`."""
+    """The models that reach every wanted model, the wanted ones included, fewest
+    joins first, then in the order of `models:`."""
     joins = {
         model: len(edges)
         for model in dataset.models
-        if model not in wanted and (edges := _paths(arrows, model, wanted)) is not None
+        if (edges := _paths(arrows, model, wanted)) is not None
     }
     return tuple(sorted(joins, key=lambda m: (joins[m], dataset.models.index(m))))
 
 
 def _pin(
-    dataset: AmlBlock, active: set[int], wanted: set[str], reads: set[str]
+    dataset: AmlBlock,
+    active: set[int],
+    targets: set[str],
+    wanted: set[str],
+    reads: set[str],
 ) -> tuple[str, ...]:
     """The relationship(..., false) entries that leave a fact the metric reads
-    first: each fact ranked before it loses the joins its own fact does not use.
-    Empty when a fact ranked first shares every join with it."""
+    first, or a wanted model, which the check accepts. Each model ranked before
+    it loses the joins its own fact does not use on its way to the unique()
+    models, which takes it out under every breakdown, else on its way to the
+    breakdown. Empty when a model ranked first shares every join with it."""
     switched: list[int] = []
     while True:
         arrows = _arrows(dataset, active - set(switched))
@@ -213,10 +219,12 @@ def _pin(
         own = next((model for model in ranked if model in reads), None)
         if own is None:
             return ()
-        if ranked[0] == own:
+        if ranked[0] == own or ranked[0] in wanted:
             return tuple(_entry(dataset, index) for index in sorted(switched))
         kept = _paths(arrows, own, wanted) or set()
-        first = (_paths(arrows, ranked[0], wanted) or set()) - kept
+        first = (_paths(arrows, ranked[0], targets) or set()) - kept
+        if not first:
+            first = (_paths(arrows, ranked[0], wanted) or set()) - kept
         if not first:
             return ()
         switched.extend(first)
@@ -322,8 +330,12 @@ def _reads(
         current = pending.pop()
         source = _source(current.definition or "")
         for wrapper in NOT_READ:
-            for inside in _calls(source, wrapper):
-                source = source.replace(inside, "")
+            # Cut each outermost call where it stands: its text may also be part
+            # of a name elsewhere.
+            spans = _spans(source, wrapper)
+            for start, end in reversed(spans):
+                if not any(s < start and end <= e for s, e in spans):
+                    source = source[:start] + source[end:]
         for word in _words(source):
             model = word.split(".")[0]
             if "." in word and model in dataset.models:
@@ -347,16 +359,24 @@ def _source(definition: str) -> str:
 
 def _calls(source: str, name: str) -> list[str]:
     """What is between the brackets of each call of name in a _source text."""
-    found = []
+    return [
+        source[start:end].split(" (", 1)[1][:-1].strip()
+        for start, end in _spans(source, name)
+    ]
+
+
+def _spans(source: str, name: str) -> list[tuple[int, int]]:
+    """Where each call of name starts and ends in a _source text."""
+    found: list[tuple[int, int]] = []
     for match in re.finditer(rf"(?<![\w.]){name} \(", source):
-        depth, start = 1, match.end()
-        for position in range(start, len(source)):
+        depth = 1
+        for position in range(match.end(), len(source)):
             if source[position] == "(":
                 depth += 1
             elif source[position] == ")":
                 depth -= 1
                 if not depth:
-                    found.append(source[start:position].strip())
+                    found.append((match.start(), position + 1))
                     break
     return found
 

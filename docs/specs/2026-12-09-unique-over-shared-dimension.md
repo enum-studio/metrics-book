@@ -93,11 +93,13 @@ kind of scan `metricSources` in the API already runs for query warnings.
 1. `mb check` gains a warning, `semantic.unique_source_other_fact`. For a
    metric or measure that calls `unique()` on fields of model U, it looks at
    each other one-side model B of every dataset that serves the metric, as a
-   possible breakdown. The candidates are the many-side models that reach U
-   and B through active relationships the metric does not switch off. If
-   anfra's pick (fewest joins, then first in `models:`) is not a model the
-   metric reads, the check warns, once per metric and dataset, listing every
-   such B.
+   possible breakdown. The candidates are the models that reach U and B
+   through active relationships the metric does not switch off, U and B
+   included; a one_to_one join counts both ways. If anfra's pick (fewest
+   joins, then first in `models:`) is neither a fact the metric reads nor U
+   or B, the check warns. It gives one finding per metric or measure,
+   dataset, `unique()` fields and listed model, listing every such B; its
+   `own` and `candidates` are those of the first B.
 2. An upstream issue asks anfra to document the rule, or to refuse the tie as
    path ambiguity does, and to let a positive `with_relationships` choose the
    source. It is
@@ -140,15 +142,22 @@ write `unique()` in ad hoc queries (`audit_event` shows it), add the warning.
     "candidates": ["fct_orders_base__orders", "fct_marketing_base__ad_spend"]
   },
   "rule": "Broken down by a dimension several facts share, unique() lists the rows of the fact anfra reaches first: fewest joins, then first in the dataset's models. A metric must read that fact or switch the others off",
-  "suggestion": "Add | with_relationships(relationship(fct_orders_base__orders.channel > dim_ecommerce_high_level__channels.channel, false), relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, false)) to the definition, or start it with fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) to list the fact's own rows"
+  "suggestion": "Start it with fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) to list the fact's own rows, or add | with_relationships(relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, false))"
 }
 ```
 
 The text line reads:
 `metric average_daily_marketing_spend_excl_vat: by dim_ecommerce_high_level__channels, unique(dim_ecommerce_high_level__dates.calendar_date) lists the rows of fct_orders_base__orders, not fct_marketing_base__ad_spend`.
-The suggestion switches off every candidate ranked before the metric's fact,
-so applying it passes the check. With several breakdowns the text line names
-them all, `by a, b,`, and the pin entries of each are joined.
+The suggestion puts the `group` form first: it is short and always lists
+the fact's own rows. The pin second switches off, for every candidate ranked
+before the metric's fact, the joins that lead it to the `unique()` model and
+that the metric's fact does not use; only when there are none, its joins to
+the breakdown. Cut from the dates, a fact drops out under every breakdown, so
+the pin stays one entry per competing fact. Applying either passes the check,
+and the contract test compiles both pins of its cases to the metric's fact.
+When a dimension ranked first shares every join with the metric's fact, no
+pin can move it and the suggestion holds the `group` form alone. With several
+breakdowns the text line names them all, `by a, b,`.
 
 ## What the contract test settled
 
@@ -160,9 +169,26 @@ Each was run on the pinned image, and the check follows the result.
   also counts three, and the first in `models:` wins. The `chain_union` case
   fails if the count is changed to a sum.
 - **`>=`, `<=`, `!=` and `-` join like `>`.** A fact joined to a dimension by
-  any of them is listed, and a dimension does not list rows on the strength of
-  a one_to_one join written from a fact to it, so the way back of such a join
-  does not count as the dimension reaching the others.
+  any of them is listed.
+- **A one_to_one counts both ways, whichever side it is written from, and
+  every model competes.** The direction a one_to_one is written in never
+  changed what anfra read:
+  - Fact to dimension, written from the fact (`targets - dates`) or from the
+    dimension (`dates - targets`): the targets are listed when they come
+    first in `models:`. With the dates listed before every fact, anfra reads
+    the dates themselves in both directions, since they reach the channels
+    through the targets in as few joins.
+  - Dimension to dimension (`fiscal_dates - dates` or `dates -
+    fiscal_dates`, with `fiscal_dates > fiscal_periods` and
+    `ad_spend > dates`), by fiscal period: anfra reads the dates in both
+    directions when they come first in `models:`, and the fiscal dates in
+    both directions when those come first, ahead of ad spend's three joins.
+  So the check ranks the `unique()` model and the breakdown beside the
+  facts. When one of them comes first the dimension lists its own rows and
+  the check is silent; when another dimension comes first, as the fiscal
+  dates do, the check names it, because that is the model anfra reads.
+  The contract test compiles every breakdown the check reads, the silent
+  ones too, and fails if anfra reads another model.
 - **A `where()` changes nothing.** Filtering on the other fact's column lists
   the same fact as without the filter, so a name inside `where(...)` is not
   the metric reading that fact and does not silence the warning.

@@ -17,14 +17,16 @@ from .unique_source_support import (
     CASES,
     CHANNELS,
     DATES,
+    FISCAL,
     LINES,
     MODELS,
     ORDERS,
-    ORDERS_CHANNEL,
     ORDERS_DATE,
+    PERIODS,
     SPEND,
     SPEND_DATE,
     TARGETS,
+    TARGETS_DATE,
     Case,
     files,
     join,
@@ -50,6 +52,7 @@ def test_each_shape_predicts_the_fact_anfra_lists(tmp_path: Path) -> None:
         reading.dataset.name: reading.ranked[0]
         for reading in unique_readings(blocks(tmp_path))
         if reading.field.name == "average_daily_spend"
+        and reading.breakdown == CASES[reading.dataset.name].breakdown
     }
     assert predicted == {name: case.source for name, case in CASES.items()}
 
@@ -77,11 +80,10 @@ def test_a_tie_is_broken_by_models_order_and_warns(tmp_path: Path) -> None:
         "candidates": [ORDERS, SPEND],
     }
     assert found.rule.startswith("Broken down by a dimension several facts share")
+    # The group form first, then the pin: only the other fact's join to the dates.
     assert found.suggestion == (
-        "Add | with_relationships(relationship("
-        f"{ORDERS_CHANNEL}, false), relationship({ORDERS_DATE}, false)) to the "
-        f"definition, or start it with {SPEND} | group({DATES}.calendar_date) "
-        "to list the fact's own rows"
+        f"Start it with {SPEND} | group({DATES}.calendar_date) to list the fact's "
+        f"own rows, or add | with_relationships(relationship({ORDERS_DATE}, false))"
     )
 
 
@@ -90,6 +92,7 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         (value(w)["dataset"], value(w)["lists"]) for w in warnings(tmp_path)
     ) == [
         ("chain_union", ORDERS),
+        ("fiscal_dates_listed_first", FISCAL),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first_two_way", ORDERS),
@@ -98,14 +101,59 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("targets_with_dates_le", TARGETS),
         ("targets_with_dates_ne", TARGETS),
         ("targets_with_dates_one", TARGETS),
+        ("targets_with_dates_one_dates_first", TARGETS),
+        ("two_facts_listed_first", ORDERS),
     ]
+
+
+def test_a_one_to_one_joins_both_ways_whichever_side_is_written_first(
+    tmp_path: Path,
+) -> None:
+    """Proved on the image: the targets list the days whether their one_to_one is
+    written from them or from the dates, and a dimension that reaches the
+    breakdown through a one_to_one lists its own rows either way."""
+    ranked = {
+        reading.dataset.name: reading.ranked
+        for reading in unique_readings(blocks(tmp_path))
+        if reading.breakdown == CASES[reading.dataset.name].breakdown
+    }
+    assert ranked["targets_with_dates_one"] == (TARGETS, DATES, SPEND)
+    assert ranked["targets_with_dates_one_dates_first"] == (TARGETS, DATES, SPEND)
+    assert ranked["fiscal_dates_one_fiscal_written_first"] == (DATES, FISCAL, SPEND)
+    assert ranked["fiscal_dates_one_dates_written_first"] == (DATES, FISCAL, SPEND)
+    assert ranked["dates_listed_before_targets_one"] == (DATES, TARGETS, SPEND)
+    # A wanted model listing its own rows is not another fact's: silent.
+    silent = {
+        "dates_listed_before_targets_one",
+        "fiscal_dates_one_fiscal_written_first",
+        "fiscal_dates_one_dates_written_first",
+    }
+    assert not [w for w in warnings(tmp_path) if value(w)["dataset"] in silent]
+
+
+def test_a_dimension_anfra_reads_first_is_named_as_the_source(tmp_path: Path) -> None:
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "fiscal_dates_listed_first"
+    ]
+    assert found.what == (
+        f"metric average_daily_spend: by {PERIODS}, unique({DATES}.calendar_date) "
+        f"lists the rows of {FISCAL}, not {SPEND}"
+    )
+    # Ad spend reaches the periods only through the fiscal dates' own joins: no pin
+    # can switch them off, so the group form is the one fix.
+    assert found.suggestion == (
+        f"Start it with {SPEND} | group({DATES}.calendar_date) to list the fact's "
+        "own rows"
+    )
 
 
 def test_a_closer_fact_wins_over_one_listed_first(tmp_path: Path) -> None:
     (reading,) = [
         r
         for r in unique_readings(blocks(tmp_path))
-        if r.dataset.name == "lines_listed_first"
+        if r.dataset.name == "lines_listed_first" and r.breakdown == CHANNELS
     ]
     assert reading.ranked == (SPEND, ORDERS, LINES)
     assert reading.reads == (SPEND,)
@@ -118,10 +166,10 @@ def test_the_suggested_pin_and_group_form_silence_it(tmp_path: Path) -> None:
         if r.dataset.name == "orders_listed_first"
     }
     # The pinned metric is the warning's own suggestion applied.
-    assert readings["pinned_daily_spend"].ranked == (SPEND,)
+    assert readings["pinned_daily_spend"].ranked[0] == SPEND
     assert "grouped_daily_spend" not in readings
     # A fact's own column lists the fact's own rows.
-    assert "own_days_spend" not in readings
+    assert readings["own_days_spend"].ranked[0] == SPEND
     assert {
         w.name
         for w in warnings(tmp_path)
@@ -130,6 +178,19 @@ def test_the_suggested_pin_and_group_form_silence_it(tmp_path: Path) -> None:
         "orders_listed_first.average_daily_spend",
         "orders_listed_first.filtered_daily_spend",
     }
+
+
+def test_the_pin_switches_off_each_fact_ranked_first(tmp_path: Path) -> None:
+    found = {
+        w.name: w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "two_facts_listed_first"
+    }
+    assert list(found) == ["two_facts_listed_first.average_daily_spend"]
+    assert found["two_facts_listed_first.average_daily_spend"].suggestion.endswith(
+        f"with_relationships(relationship({ORDERS_DATE}, false), "
+        f"relationship({TARGETS_DATE}, false))"
+    )
 
 
 def test_a_filter_naming_the_other_fact_does_not_silence_it(tmp_path: Path) -> None:
@@ -141,6 +202,21 @@ def test_a_filter_naming_the_other_fact_does_not_silence_it(tmp_path: Path) -> N
         if r.dataset.name == "orders_listed_first"
     }
     assert readings["filtered_daily_spend"].reads == (SPEND,)
+
+
+def test_a_filter_is_cut_where_it_stands_not_wherever_its_text_appears(
+    tmp_path: Path,
+) -> None:
+    """where(x.marketing_spend) once also erased the start of
+    x.marketing_spend_excl_vat_eur, so the metric seemed to read nothing."""
+    base = CASES["orders_listed_first"]
+    metric = (
+        f"unique({DATES}.calendar_date) | where({SPEND}.marketing_spend) | "
+        f"select(x: sum({SPEND}.marketing_spend_excl_vat_eur)) | avg(x)"
+    )
+    case = Case(base.models, base.joins, base.source, {"prefixed": metric})
+    (reading,) = unique_readings(blocks(tmp_path, {"prefixed": case}))
+    assert reading.reads == (SPEND,)
 
 
 def test_a_chain_counts_each_shared_join_once(tmp_path: Path) -> None:
@@ -177,6 +253,10 @@ def test_one_finding_lists_every_breakdown(tmp_path: Path) -> None:
     ]
     assert len(found) == 1
     assert value(found[0])["breakdowns"] == [regions, CHANNELS]
+    # Switching off the other fact's dates takes it out under every breakdown.
+    assert found[0].suggestion.endswith(
+        f"with_relationships(relationship({ORDERS_DATE}, false))"
+    )
     assert found[0].what.startswith(
         f"metric average_daily_spend: by {regions}, {CHANNELS}, unique("
     )
