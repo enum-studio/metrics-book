@@ -1,8 +1,8 @@
 # A self-hosted vector basemap for city-scale maps, 9 December 2026
 
-Status: draft, nothing built. The choices D1 to D9 are the spec writer's
-recommendations; the open questions at the end are the coordinator's to
-decide.
+Status: approved, build after the map block merges. The choices D1 to D9 and
+the six decisions at the end (settled 9 December 2026) are the plan; nothing is
+built yet.
 
 ## The goal
 
@@ -51,15 +51,27 @@ Sizes, published:
 - The planet, z0 to z15, is roughly 120 GB
   ([Protomaps downloads](https://docs.protomaps.com/basemaps/downloads)).
 
-Sizes, estimated from those at Berlin's density of about 49 kB per km2:
-- one city with a 40 km radius, an 80 by 80 km box at z0 to z15: 150 to 300 MB
-  (estimate; the fringe is sparser than Berlin's box);
-- five such cities: 0.75 to 1.5 GB (estimate);
-- at z0 to z14, about half of each (estimate: Protomaps says only that
-  `--maxzoom` shrinks the file).
+Sizes, measured on 9 December 2026 with `pmtiles extract --dry-run` (go-pmtiles
+1.31.2) against the Protomaps daily build of that date, without downloading the
+planet. Sizes are the CLI's decimal MB:
+- a 40 km radius metro area (an 80 by 80 km box, desert fringe included): 14 MB
+  at z0 to z14, 33 MB at z0 to z15;
+- a metro box of about 65 by 50 km around a dense urban core: 13 MB at
+  z14, 29 MB at z15;
+- single city boxes of 20 to 45 km a side: 3.3 to 22 MB at z14, the largest
+  being a dense city with a large water frontage;
+- eight city areas, cut as one extract from a MultiPolygon
+  region: 65 MB at z14 (3,715 tiles) and 139 MB at z15 (12,586 tiles). Eight
+  separate extracts at z14 sum to 69 MB, so one extract saves little.
+- z15 is about 2.1 to 2.4 times z14 in every measured area.
 
-The budget is a setting (`max_bytes` in `basemap.yml`), 512 MiB by default,
-bounded at 2 GiB.
+The estimates of the first draft (150 to 300 MB per metro area) were about five to
+nine times too high at z15: a 40 km radius area outside a dense core is mostly sparse
+at street level. The Berlin figure above is the dense upper end.
+
+The budget is a setting (`max_bytes` in `basemap.yml`): 512 MiB by default,
+with a hard cap of 1 GiB that no setting raises. Eight city areas at z14 use
+about 12 percent of the default; the same at z15 use about 26 percent.
 
 | Option | For | Against |
 |---|---|---|
@@ -68,12 +80,18 @@ bounded at 2 GiB.
 | Image layer (chosen) | Deploys, rolls back and lives in the registry with the image; no new mount (rule 10) | The api image grows by the file |
 | Operator volume | Image stays small | A manual step per host; a deployment can drift from git |
 
-Reproducible and pinned: Protomaps keeps daily builds for a week and the
-latest build of each patch version
-([downloads](https://docs.protomaps.com/basemaps/downloads)). `basemap.yml`
-names the patch version, and the SHA-256 pins the bytes. A daily build that has
-gone cannot be cut again, so the registry image is the durable copy. A refresh
-is a new extract, a new digest and a reviewed pull request.
+Reproducible and pinned: Protomaps keeps daily builds for a week
+([downloads](https://docs.protomaps.com/basemaps/downloads)); a build is a
+dated URL, `https://build.protomaps.com/YYYYMMDD.pmtiles`. `basemap.yml` holds
+that dated URL and the SHA-256 of the extract. `mb basemap extract` refuses an
+extract whose digest differs from the declared one, and never follows "latest".
+A daily build that has gone cannot be cut again, so the registry image is the
+durable copy. A refresh is a new URL, a new extract, a new digest and a
+reviewed pull request.
+
+The zoom default is z14: the need is street and district level, not
+buildings. A region in `basemap.yml` may allow z15, and `mb check` reports the
+cost.
 
 `mb basemap extract` runs `pmtiles extract <build> <out> --region=<regions>
 --maxzoom=<z>` ([CLI](https://docs.protomaps.com/pmtiles/cli)) in the
@@ -83,8 +101,9 @@ one file. It has `--dry-run` and `--json` like every command, and writes
 `basemap.yml` and the file together or neither. It runs on the developer's
 machine; the stack gains no egress.
 
-Stops being right when files pass 2 GiB, or several projects on one host share
-one extract: then an operator volume with a digest check at start.
+Stops being right when a project needs more than the 1 GiB cap, or several
+projects on one host share one extract: then an operator volume with a digest
+check at start, decided anew.
 
 ### D2. The API serves byte ranges of one content-addressed file
 
@@ -95,12 +114,14 @@ range, with several ranges, or over 1 MiB (a setting) gets `416`. Any other
 name is `404`. The PMTiles client reads only ranges
 ([spec v3](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md)).
 
-The route checks its own credential (rule 2): a session, the anonymous
-principal when `ALLOW_ANONYMOUS_ACCESS=1`, or the page renderer's one-role
-bearer, which gains this path in its allowlist (`docs/decisions/pages.md`).
-The public demo's readers therefore get it, under the demo's caps. The path
-stays off the public-paths list, so no one outside can use the host as free
-OSM hosting. It carries no warehouse data, so it is not a data request under
+The route goes through the same session and principal checks as other reads
+(rule 2): a session, the anonymous principal only when `ALLOW_ANONYMOUS_ACCESS=1`,
+or the page renderer's one-role bearer, which gains this path in its allowlist
+(`docs/decisions/pages.md`). Without a credential it answers `401`, and a test
+proves it, alongside tests for a valid session, the anonymous principal with
+anonymous access on and off, and the bounded range. The path stays off the
+public-paths list, so no one outside can use the host as free OSM hosting.
+The public demo has no basemap (decision 4), so it never serves the route. It carries no warehouse data, so it is not a data request under
 rule 5: no Cerbos decision and no `audit_event` row. The API reads the 127-byte
 header at start and refuses to serve a file whose size or header disagrees with
 `basemap.yml`.
@@ -120,7 +141,7 @@ when a CDN must cache tiles by URL.
 from the hashed same-origin worker module MapLibre ships, set with
 `setWorkerUrl`, so `worker-src` stays `'self'` and no `blob:` worker is
 admitted. `connect-src 'self'` and `worker-src 'self'` are written out for
-clarity; they change nothing. Every host stays `'self'`.
+clarity; they change nothing, and a test pins `connect-src` to `'self'`. Every host stays `'self'`.
 
 Stops being right when MapLibre cannot run its worker from a URL.
 
@@ -159,7 +180,9 @@ mode with no JSON to edit:
 Points of interest and icons are left out, so no sprite is fetched. Glyphs
 are Noto Sans Regular and Medium from `protomaps/basemaps-assets` (SIL OFL)
 ([assets](https://github.com/protomaps/basemaps-assets)), vendored at a
-pinned commit into the web image and served from `'self'`. A test refuses any
+pinned commit into the web image and served from `'self'`. Noto is the
+decision over the brand font: coverage of place names in every script,
+Arabic and CJK included, matters more than the brand's look on a map label. A test refuses any
 `http` URL in the generated style.
 
 ### D6. MapLibre GL JS draws a project's basemap; ECharts stays the fallback
@@ -187,8 +210,8 @@ Exports: since Chromium 139, WebGL no longer falls back to SwiftShader without
 [blink-dev](https://groups.google.com/a/chromium.org/g/blink-dev/c/yhFguWS_3pM)),
 and our renderer has no GPU. With no WebGL the block draws the ECharts
 Natural Earth map and one sentence saying street detail needs a browser. So
-PDF, PowerPoint and PNG keep working today. Enabling SwiftShader in the render
-child is an open question.
+PDF, PowerPoint and PNG keep working today. SwiftShader stays off (decision 2):
+exports keep Natural Earth, and the docs say so.
 
 Accessibility: the canvas carries the block's label; the list of the top 10
 in view stays the accessible equivalent, as now. MapLibre's keyboard pan and
@@ -210,8 +233,9 @@ refusal carries `code`, `field`, the measured value, the rule and a
 | `basemap.digest_mismatch` | `sha256` | the file hashes to the declared digest | extract again, or commit the measured digest |
 | `basemap.not_pmtiles_v3` | `file` | magic `PMTiles`, version 3, a clustered archive whose directories parse | extract with the pinned `go-pmtiles` |
 | `basemap.not_vector` | `file` | tile type MVT (`0x01`) | use the Protomaps vector build |
-| `basemap.too_large` | `bytes` | at most `max_bytes` | `--maxzoom 14`, or fewer regions |
-| `basemap.zoom_range` | `minzoom`, `maxzoom` | the header's range equals the declared one, at most z15 | the header's range |
+| `basemap.too_large` | `bytes` | at most `max_bytes`, and never over 1 GiB | `--maxzoom 14`, or fewer regions |
+| `basemap.build_digest_mismatch` | `source` | the extract's source is the dated build URL declared, never "latest" | the declared URL, or a reviewed new one |
+| `basemap.zoom_range` | `minzoom`, `maxzoom` | the header's range equals the declared one, at most z14 unless the region allows z15 | the header's range |
 | `basemap.attribution_missing` | `attribution` | it names OpenStreetMap | `© OpenStreetMap` |
 | `basemap.bounds_miss_points` | `regions` | the header's bounds hold every point a map block can show | a region around the points outside, with their count and one example |
 
@@ -247,13 +271,28 @@ images. No viewport, zoom or point leaves the origin, and map text reaches the
 DOM only as text. The route is credential-checked, so it is no open download.
 `docs/security/threat_model.md` gains the project basemap as an input.
 
-## Open questions
+## Decisions settled by the coordinator, 9 December 2026
 
-1. Default zoom: z14 (about half the size, streets but fewer buildings) or z15?
-2. Export street detail: enable SwiftShader in the render child after a
-   security review, or keep the Natural Earth fallback in PDFs?
-3. Glyphs: Noto Sans as vendored, or SDF glyphs generated from the brand font?
-4. Does the public demo get a basemap for its sample places, within its caps?
-5. The URL pattern of Protomaps' kept patch-version builds was not verified;
-   `mb basemap extract` needs it pinned.
-6. Image layer by default, or the operator volume once a project passes 1 GiB?
+1. **Zoom.** z14 by default. A region in `basemap.yml` may allow z15. The need
+   is street and district level, not buildings. Measured, z15 costs about 2.2
+   times z14.
+2. **No SwiftShader.** The export renderer has no GPU, and enabling a software
+   WebGL fallback in a browser that opens pages is not worth street detail in a
+   PDF. Exports keep Natural Earth, and the docs say so.
+3. **Fonts.** Noto for map labels. Coverage, including Arabic and CJK place
+   names, matters more than the brand font.
+4. **Public demo.** It gets no basemap, because its sample has no coordinates.
+5. **Pinned builds.** `basemap.yml` holds a dated Protomaps build URL and its
+   SHA-256. `mb basemap extract` refuses a mismatch and never follows "latest".
+   Daily builds sit at `https://build.protomaps.com/YYYYMMDD.pmtiles`, which
+   was verified on 9 December 2026.
+6. **Storage.** No volume for now. The basemap ships as an image layer: 512 MiB
+   by default, with a hard cap of 1 GiB.
+
+Security points for the build, each with a test:
+- The tile route goes through the same session and principal checks as other
+  reads, with a test that proves it.
+- Range requests are bounded.
+- The route is not reachable without a credential. The anonymous demo reaches
+  it only when anonymous access is on.
+- `connect-src` stays `'self'`.
