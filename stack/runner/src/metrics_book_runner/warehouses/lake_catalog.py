@@ -44,7 +44,12 @@ WAL_FILE = lake.CATALOG_FILE + ".wal"
 COPY_MODE = 0o600
 CHUNK_BYTES = 1024 * 1024
 # What the worker holds of the parser's reply, whatever the catalog cap allows.
-REPLY_MAX_BYTES = 128 * 1024 * 1024
+# Parsed rows take 8 to 22 times their size on the wire, so the bytes, the rows
+# and a row's width are bounded together: a reply of empty rows still stays under
+# a gigabyte of the jobs container's memory.
+REPLY_MAX_BYTES = 64 * 1024 * 1024
+REPLY_MAX_ROWS = 500_000
+ROW_MAX_WIDTH = 8
 # The parser answers within this many seconds of the last byte moved either way.
 STALL_SECONDS = 300
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -227,7 +232,19 @@ def take_lines(
                 or not isinstance(rows, list)
             ):
                 raise lake.lake_refused("catalog.parse", "malformed", "A page of rows.")
+            if any(
+                not isinstance(row, list) or len(row) > ROW_MAX_WIDTH for row in rows
+            ):
+                raise lake.lake_refused(
+                    "catalog.parse", "malformed", "A row is a short list."
+                )
             catalog.setdefault(message["key"], []).extend(rows)
+            if sum(len(held) for held in catalog.values()) > REPLY_MAX_ROWS:
+                raise lake.lake_refused(
+                    "catalog.reply",
+                    REPLY_MAX_ROWS,
+                    "A catalog has no more rows than the supervisor holds.",
+                )
         elif set(message) == {"error"}:
             raise lake.lake_refused(
                 "catalog.parse",

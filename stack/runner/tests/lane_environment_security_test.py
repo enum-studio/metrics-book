@@ -1093,7 +1093,12 @@ def test_the_build_lane_alone_keeps_the_loads_settings_and_pseudonymize_key(
         "LAKE_URI",
         "LAKE_CATALOG_MAX_BYTES",
     } <= settings
-    names = settings | {PSEUDONYMIZE_KEY}
+    # Where the jobs image bakes the pinned DuckLake extension. The lane dropping it
+    # would let dbt-duckdb fetch the extension while a build runs (D9).
+    extension = "MB_DUCKDB_EXTENSION_DIR"
+    dockerfile = (REPOSITORY / "stack/runner/Dockerfile").read_text()
+    assert f"ENV {extension}=/opt/duckdb/extensions\n" in dockerfile
+    names = settings | {PSEUDONYMIZE_KEY, extension}
     project = load_project(lane_project(tmp_path / "project"))
     source = dict.fromkeys(names, "synthetic")
 

@@ -108,6 +108,8 @@ def mart_node(
         "package_name": package,
         "name": name,
         "alias": name,
+        "database": "lake",
+        "schema": "marts",
         "fqn": [package, "orders_base", folder, name],
         "config": {"materialized": materialized},
         "columns": {

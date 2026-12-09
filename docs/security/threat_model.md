@@ -4673,8 +4673,10 @@ sealed copies of its files. The boundary moved in five places
   and external access off, and returns them as data. It decides nothing. The
   supervisor checks every field against an allowlist and refuses the rest with
   `publish.lake_refused`: table names, versions, paths, file names, column types
-  and defaults, and no delete file or inlined row. The views' schema map is bound
-  as a value, never interpolated. A step-written type or default that reached the
+  and defaults, and no delete file or inlined row. The views' schema map is a SQL
+  literal rendered from allowlisted names, the supervisor's own type names and a
+  default that already cast as a bound `CAST(? AS type)`, then proved equal to the
+  bound value by DuckDB before it is used. A step-written type or default that reached the
   views would be SQL anfra runs with file access, which reads anything anfra can,
   its credential tmpfs included.
 - **A build never increments on what a step left.** `lake_prepare` replaces the
@@ -4695,8 +4697,10 @@ sealed copies of its files. The boundary moved in five places
 
   The build's own settings are hardened the same way: the supervisor never
   resolves `LAKE_URI` through a link (it compares the path as written and the
-  walk to the folder refuses every link), and the parser's reply is bounded below
-  the catalog cap so a step cannot make the worker hold a gigabyte of rows.
+  walk to the folder refuses every link), and the parser's reply is bounded in bytes
+  (64 MiB), in rows (500,000) and in a row's width, checked as each page arrives,
+  so rows that take ten to twenty times their size in Python stay well under the
+  jobs container's memory.
 
 #### Approved sync reads, not enabled
 

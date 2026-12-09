@@ -22,6 +22,7 @@ import errno
 import hashlib
 import json
 import os
+import resource
 import stat
 import sys
 from collections.abc import Callable, Sequence
@@ -34,6 +35,7 @@ PARQUET_MODE = 0o640
 FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 SOURCE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 TARGET_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+OPEN_FILE_LIMIT = 65536
 MODES = ("copy", "hash")
 
 
@@ -259,11 +261,27 @@ def answer(request: str, progress: Callable[[], None]) -> dict[str, object]:
         }
 
 
+def raise_open_file_limit() -> None:
+    """Capture opens every source before the first byte moves, so a first publish
+    of a large lake holds one descriptor per file; the soft limit is 1024 by
+    default in a container."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = (
+        min(hard, OPEN_FILE_LIMIT)
+        if hard != resource.RLIM_INFINITY
+        else OPEN_FILE_LIMIT
+    )
+    if soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+
+
 def main() -> None:
+    raise_open_file_limit()
+
     def progress() -> None:
         os.write(1, b".")
 
-    result = answer(sys.argv[1], progress)
+    result = answer(sys.stdin.read(), progress)
     os.write(1, b"\n" + json.dumps(result).encode() + b"\n")
 
 

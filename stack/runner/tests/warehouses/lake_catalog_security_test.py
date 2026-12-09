@@ -176,3 +176,25 @@ def test_a_catalog_with_a_second_name_is_refused(tmp_path: Path) -> None:
     ):
         lake_catalog.open_catalog(descriptor, settings(folder))
     assert refusal.value.code == "publish.lake_refused"
+
+
+def test_empty_rows_cannot_exhaust_the_workers_memory() -> None:
+    # Each parsed `[]` costs about twenty times its bytes on the wire, so rows are
+    # counted as pages arrive, not only the bytes.
+    page = line({"key": "files", "rows": [[]] * 100_000})
+    catalog: dict[str, Any] = {}
+    pending = bytearray()
+    with pytest.raises(WarehouseRefusal) as refusal:
+        for _ in range(6):
+            pending.extend(page)
+            lake_catalog.take_lines(pending, catalog, None)
+    assert refusal.value.code == "publish.lake_refused"
+    assert sum(len(rows) for rows in catalog.values()) <= (
+        lake_catalog.REPLY_MAX_ROWS + 100_000
+    )
+
+
+def test_a_row_that_is_not_a_short_list_is_refused() -> None:
+    for row in ("text", {"a": 1}, list(range(lake_catalog.ROW_MAX_WIDTH + 1))):
+        with pytest.raises(WarehouseRefusal):
+            take(line({"key": "files", "rows": [row]}))

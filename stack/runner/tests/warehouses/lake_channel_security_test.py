@@ -173,3 +173,10 @@ def test_an_unreadable_served_generation_never_becomes_an_empty_lake(
         ):
             pass
         assert refusal.value.code == "publish.lake_refused", name
+
+
+def test_the_marts_op_names_only_what_the_record_serves(
+    generation: Served, tmp_path: Path
+) -> None:
+    received = conversation(generation, tmp_path, b'{"op": "marts"}\n')
+    assert json.loads(received[8:]) == ["fct_orders"]

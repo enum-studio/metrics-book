@@ -17,7 +17,13 @@ from typing import Any
 
 import duckdb
 
-from metrics_book.output.codes import PARTIAL_BUILD_MART_UNSERVED
+from metrics_book.output.codes import (
+    LAKE_LOCATION_REFUSED,
+    LAKE_OPTION_REFUSED,
+    LAKE_SETTING_OUT_OF_RANGE,
+    PARTIAL_BUILD_MART_UNSERVED,
+    PUBLISH_LAKE_REFUSED,
+)
 from metrics_book_runner.warehouses import (
     ServingDirectoryError,
     WarehouseRefusal,
@@ -33,10 +39,10 @@ MARTS_SCHEMA = "marts"
 # The DuckLake catalog version publish understands. A DuckDB bump that changes it
 # is a change of this module and of the rows the child reads, with its own test.
 CATALOG_VERSION = "1.0"
-LAKE_REFUSED = "publish.lake_refused"
-SETTING_OUT_OF_RANGE = "lake.setting_out_of_range"
-LOCATION_REFUSED = "lake.location_refused"
-OPTION_REFUSED = "lake.option_refused"
+LAKE_REFUSED = PUBLISH_LAKE_REFUSED
+SETTING_OUT_OF_RANGE = LAKE_SETTING_OUT_OF_RANGE
+LOCATION_REFUSED = LAKE_LOCATION_REFUSED
+OPTION_REFUSED = LAKE_OPTION_REFUSED
 
 CATALOG_MAX_SETTING = "LAKE_CATALOG_MAX_BYTES"
 LOCATION_SETTING = "LAKE_URI"
@@ -49,6 +55,7 @@ PROTECTED_LOCATIONS = (
     "BUILD_ARTIFACTS_URI",
     "LOAD_SCRATCH_URI",
     "BACKUP_URI",
+    "SYNC_STATE_URI",
 )
 
 # DuckLake's own names for a column's type, to the canonical DuckDB type the
@@ -142,10 +149,23 @@ class LakeSettings:
 EXTENSION_DIRECTORY = "MB_DUCKDB_EXTENSION_DIR"
 
 
-def extension_directory() -> str | None:
-    """The jobs image's read-only folder of the pinned extension, where it is baked."""
+def extension_directory() -> str:
+    """The jobs image's read-only folder of the pinned extension, where it is baked.
+
+    A lake step or a dbt build without it would let DuckDB fetch the extension
+    over the network into the step's home, so its absence refuses."""
     folder = os.environ.get(EXTENSION_DIRECTORY)
-    return folder or None
+    if not folder or not os.path.isabs(folder):
+        raise WarehouseRefusal(
+            OPTION_REFUSED,
+            field=EXTENSION_DIRECTORY,
+            value=folder or "",
+            rule="The pinned DuckLake extension is read from the jobs image's own "
+            "folder, never fetched while a build runs.",
+            suggestion="Run the build in the jobs image, which sets "
+            f"{EXTENSION_DIRECTORY}=/opt/duckdb/extensions.",
+        )
+    return folder
 
 
 def lake_refused(field: str, value: object, rule: str) -> WarehouseRefusal:
@@ -336,6 +356,14 @@ def validate_catalog(
     caster = cast_default or DefaultCaster()
     try:
         return validate(catalog, marts, settings, caster)
+    except (TypeError, ValueError, KeyError, AttributeError) as error:
+        # A row of the wrong shape, such as two live `marts` schemas or a list
+        # where a name belongs, is still the catalog's fault, not the runner's.
+        raise lake_refused(
+            "catalog.shape",
+            type(error).__name__,
+            "The catalog's rows have the shape DuckLake writes.",
+        ) from None
     finally:
         if cast_default is None:
             caster.close()

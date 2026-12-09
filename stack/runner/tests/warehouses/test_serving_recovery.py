@@ -3,7 +3,6 @@ import os
 import random
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import time
@@ -24,7 +23,12 @@ from warehouses_support import (
 
 from metrics_book_runner import artifacts
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import WarehouseError, ddl, replace_file
+from metrics_book_runner.warehouses import (
+    WarehouseError,
+    WarehouseRefusal,
+    ddl,
+    replace_file,
+)
 from metrics_book_runner.warehouses import duckdb as module
 from metrics_book_runner.warehouses.duckdb import (
     READER_GRACE_SECONDS,
@@ -778,12 +782,12 @@ def test_a_step_planted_unpublished_folder_is_ignored_by_retention(
 
 
 @pytest.mark.parametrize("kind", ["fifo", "link"])
-def test_rollback_never_opens_a_file_swapped_in_after_the_seal_check(
+def test_rollback_refuses_a_file_swapped_in_after_the_seal_check(
     published_pair: tuple[DuckdbWarehouse, str, str],
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    warehouse, first, _ = published_pair
+    warehouse, first, second = published_pair
     parquet = mart_file(warehouse, first)
     moved = warehouse.marts / "moved.parquet"
     check = warehouse._require_sealed_generation
@@ -797,14 +801,13 @@ def test_rollback_never_opens_a_file_swapped_in_after_the_seal_check(
             parquet.symlink_to(moved)
 
     monkeypatch.setattr(warehouse, "_require_sealed_generation", check_then_swap)
-    # Rollback no longer opens the files it serves: the seal check vouched for them
-    # and the views read them lazily. So the swapped-in FIFO is never opened (the
-    # call cannot block on it) and a link is never followed.
-    assert finishes(warehouse.rollback, parquet) is None
+    # The sync before the swap opens each file without following a link and
+    # without blocking on a FIFO, and refuses what is no longer the sealed file.
+    refused = finishes(warehouse.rollback, parquet)
+    assert isinstance(refused, WarehouseError)
+    assert str(refused) == "rollback_empty_target"
     monkeypatch.undo()
-    assert warehouse.current_run() == first
-    assert stat.S_ISFIFO(parquet.lstat().st_mode) == (kind == "fifo")
-    assert moved.read_bytes()
+    assert warehouse.current_run() == second
 
 
 def plant_in_unpublished(warehouse: DuckdbWarehouse, kind: str, outside: Path) -> Path:
@@ -1210,7 +1213,11 @@ def test_a_removed_run_folder_after_the_handoff_cannot_stop_a_start(
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
         assert reader.execute(QUERY).fetchall() == []
-    write_duckdb_run(warehouse, run, 7)
+    # The lake still holds the mart the removed generation served, so the next
+    # build refuses rather than start from an empty lake (D15); a start never does.
+    with pytest.raises(WarehouseRefusal) as refusal:
+        write_duckdb_run(warehouse, run, 7)
+    assert refusal.value.code == "publish.lake_refused"
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
         assert reader.execute(QUERY).fetchall() == []
