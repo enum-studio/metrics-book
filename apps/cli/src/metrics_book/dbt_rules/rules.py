@@ -391,9 +391,9 @@ def layout_failures(
     default_style: frozenset[str] = frozenset(),
     exceptions: Exceptions | None = None,
 ) -> list[Failure]:
-    """A fact mart a build wrote in more than one row group, with none of its date
-    columns in row group order: the rows reached the warehouse unsorted, whatever
-    its SQL says (docs/standards/performance.md, Storage)."""
+    """A fact mart a build wrote in more than one row group, with every date
+    column's row group ranges overlapping: the rows reached the warehouse
+    unsorted, whatever its SQL says (docs/standards/performance.md, Storage)."""
     project = conventions_root(root)
     exceptions = exceptions or Exceptions()
     failures = []
@@ -419,12 +419,12 @@ def layout_failures(
                 (root / node["original_file_path"]).as_posix(),
                 node["name"],
                 f"was built as {layout.rows} rows in {layout.row_groups} row "
-                "groups with no date column in row group order "
+                "groups whose dates overlap in every date column "
                 f"({closest.column}: {closest.overlapping_row_groups} of "
-                f"{layout.row_groups - 1} row groups start before the one before "
-                "ends); set `sorted_by: <date>` in its config, or end its final "
-                "select with `order by <date>`, last, so nothing reorders the "
-                "rows after it "
+                f"{layout.row_groups} row groups start before another ends, so a "
+                "date filter reads them all); set `sorted_by: <date>` in its "
+                "config, or end its final select with `order by <date>`, last, "
+                "so nothing reorders the rows after it "
                 "(docs/standards/performance.md, Storage)",
                 DATE_ORDER_RULE,
             )

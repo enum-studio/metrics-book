@@ -96,7 +96,7 @@ def test_a_built_fact_mart_out_of_date_order_is_refused(tmp_path: Path) -> None:
     assert failure.subject == "fct_orders__unsorted"
     assert failure.rule_id == "models.date_ordered_prefixes"
     assert "10000 rows in 5 row groups" in failure.message
-    assert "order_created_date: 4 of 4" in failure.message
+    assert "order_created_date: 4 of 5" in failure.message
 
 
 def test_two_builds_differ_only_where_rows_or_columns_do(tmp_path: Path) -> None:
@@ -542,3 +542,36 @@ def test_build_loads_the_seeds_a_mart_reads(
     assert [(m["name"], m["rows"]) for m in document["marts"]] == [
         ("dim_orders__markets", 2)
     ]
+
+
+def test_a_mart_s_date_ranges_count_across_its_files_in_any_order(
+    tmp_path: Path,
+) -> None:
+    """DuckLake's parallel writer lays sorted row groups out of order, and a mart
+    may span files: a date filter skips a row group by its range, so only
+    overlapping ranges count."""
+    days = (
+        "select date '{start}' + (i // 100)::int as order_created_date "
+        "from range(5000) t(i)"
+    )
+    for mart, starts in (
+        ("fct_x__apart", ("2024-01-01", "2023-01-01")),
+        ("fct_x__overlap", ("2024-01-01", "2024-01-20")),
+    ):
+        for index, start in enumerate(starts):
+            path = tmp_path / mart / f"{index}.parquet"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with duckdb.connect() as connection:
+                connection.execute(
+                    f"copy ({days.format(start=start)}) to '{path}' "
+                    "(format parquet, row_group_size 2048)"
+                )
+    layouts = {layout.name: layout for layout in mart_layouts(tmp_path)}
+    apart, overlap = layouts["fct_x__apart"], layouts["fct_x__overlap"]
+    assert (apart.files, apart.row_groups, apart.sorted_by) == (
+        2,
+        6,
+        "order_created_date",
+    )
+    assert overlap.sorted_by is None
+    assert overlap.dates[0].overlapping_row_groups > 0

@@ -14,7 +14,6 @@ own output, as mb check --all does, which can quote a value.
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from itertools import pairwise
 from pathlib import Path
 from statistics import median_low
 
@@ -31,8 +30,10 @@ FILE_NAME = "{index}.parquet"
 @dataclass(frozen=True)
 class DateOrder:
     column: str
-    # Row groups whose dates start before the previous row group's end. Zero means
-    # the file is in this column's order, so a date filter skips row groups.
+    # Row groups, across the mart's files, whose date range starts before the end
+    # of the range below it. Zero means the ranges do not overlap, so a date
+    # filter skips row groups. Their order in a file does not matter: DuckLake's
+    # parallel writer lays sorted row groups out of order.
     overlapping_row_groups: int
 
     @property
@@ -55,8 +56,8 @@ class MartLayout:
 
     @property
     def sorted_by(self) -> str | None:
-        """The first date column the row groups are in order of, when there is
-        more than one row group to skip."""
+        """The first date column whose row groups' ranges do not overlap, when
+        there is more than one row group to skip."""
         if self.row_groups < 2:
             return None
         return next((date.column for date in self.dates if date.ordered), None)
@@ -134,8 +135,8 @@ def mart_layout(
     name: str, files: Sequence[Path], connection: duckdb.DuckDBPyConnection
 ) -> MartLayout:
     """The mart's rows, row groups, bytes and files, and for each date column how
-    many row groups start before the one before them ends, counted within each
-    file: a reader skips row groups file by file."""
+    many of its row groups, across every file, have a range that overlaps
+    another's: a date filter skips a row group by its range, wherever it lies."""
     if not files:
         return MartLayout(name, 0, 0, 0, (), 0, 0)
     paths = [str(file) for file in files]
@@ -156,18 +157,22 @@ def mart_layout(
     ]
     dates = []
     for column in columns:
-        overlapping = 0
-        for path in paths:
-            ranges = connection.execute(
+        ranges = sorted(
+            tuple(row)
+            for path in paths
+            for row in connection.execute(
                 "select stats_min, stats_max from parquet_metadata(?) "
-                "where path_in_schema = ? and stats_min is not null "
-                "order by row_group_id",
+                "where path_in_schema = ? and stats_min is not null",
                 [path, column],
             ).fetchall()
-            # ISO dates compare as text in date order.
-            overlapping += sum(
-                1 for previous, current in pairwise(ranges) if current[0] < previous[1]
-            )
+        )
+        # ISO dates compare as text in date order. A range overlaps when it
+        # starts before the furthest end of the ranges that start before it.
+        overlapping, end = 0, None
+        for start, stop in ranges:
+            if end is not None and start < end:
+                overlapping += 1
+            end = stop if end is None else max(end, stop)
         dates.append(DateOrder(column, overlapping))
     sizes = [file.stat().st_size for file in files]
     return MartLayout(
