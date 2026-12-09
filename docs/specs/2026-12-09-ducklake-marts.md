@@ -1,7 +1,7 @@
 # DuckLake marts on the duckdb warehouse, 9 December 2026
 
 Status: draft. Martin asked for it on 9 December 2026 ("let's start on the
-ducklake spec then"). The choices D1 to D16 are the spec writer's
+ducklake spec then"). The choices D1 to D17 are the spec writer's
 recommendations, which he takes unless he overturns one. Evidence:
 `docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
 
@@ -341,8 +341,8 @@ operator's choice, named in `docs/operations/serving-state.md`.
 
 ### D16. Write and read settings
 
-The warehouse module sets the lake's options once, when `lake_prepare` makes
-the lake. Projects set none of them.
+The warehouse module sets the lake's options when `lake_prepare` makes the
+lake. A project sets two things per mart, and nothing in this table (D17).
 
 | Option | Value | Why |
 |---|---|---|
@@ -383,6 +383,71 @@ Writing from dbt keeps today's settings: `threads` and `memory_limit` from
 fact uses `delete+insert` on its date with a look-back. dbt-duckdb's
 `microbatch`, one batch a day, matches day partitions, and the e2e test
 proves one mart with it. dlt writes nothing to the lake in this spec (D1).
+
+### D17. Who sets what
+
+A setting is adjustable only where the person who adjusts it can see what it
+costs, and only where no other part of the stack relies on its value. Three
+owners, as for dlt (`docs/decisions/runner.md`, "dlt in production": the core
+decides how dlt runs, the operator sets disk and memory, a package tunes four
+settings).
+
+**The project, per mart, in the model's dbt config.** These are dbt-duckdb's
+own config keys for a DuckLake relation, so an agent sets them as it would in
+any dbt project, in the model's `config()` or its YAML.
+
+| Key | Default | What it changes | What guards it |
+|---|---|---|---|
+| `partitioned_by` | none | which files a mart is split into, and so its file count | the D16 perf rule on measured files; a key on a model outside `marts/` is refused (`dbt_rules.partition_outside_marts`) |
+| `sorted_by` | none | the order DuckLake keeps rows in, on insert and when it merges files | the date-order rule, which reads row group order from the built files, as today |
+
+The date-order rule accepts either `sorted_by` or today's final `order by`.
+The template's fact marts move to `sorted_by`, because DuckLake keeps that
+order when `lake_maintain` merges files and a final `order by` sorts only the
+rows of one insert. The `order_by_date` macro stays for the other
+warehouses. Today's `partition_by` in the external config goes with the
+external materialization (D13); the format 3 migration rewrites it to
+`partitioned_by`.
+
+**The operator, on the host** (`docs/deploy/vm.md`): `LAKE_URI` and
+`BUILD_DISK_FLOOR_BYTES` (D14), and `MB_JOBS_MEMORY`, from which the dbt
+profile's `memory_limit` and `threads` follow as today. Disk encryption is
+the operator's too, at the volume. DuckLake's own `encrypted` option stays
+off: the views would have to carry each file's key, and anfra would read keys.
+
+**The core, and no one else.** Each of these is fixed because another part
+relies on it.
+
+| Option | Fixed at | What relies on it |
+|---|---|---|
+| `rewrite_delete_threshold` | `0` | the views: a served file has no deletes (D4) |
+| `data_inlining_row_limit` | `0` | the views: no served row lives in the catalog (D4) |
+| `write_deletion_vectors` | `false` | the views cannot apply deletion vectors |
+| `per_thread_output` | `false` | the file count (D16) |
+| `hive_file_pattern` | `true` | the views' explicit schema, tested with these folder names |
+| `expire_older_than`, `delete_older_than`, `auto_compact` | unset, unset, `true` | retention follows the kept generations (D6), and `lake_maintain` alone compacts |
+| `parquet_compression`, `parquet_version` | `zstd`, `1` | the disk sizing rule and the sealed copies' readers |
+| `target_file_size`, `parquet_row_group_size` | DuckLake's defaults | DuckDB's guidance, files of 100 MB to 10 GB and row groups of 100,000 to 1,000,000 rows, which today's standard also leaves at the default |
+| `sort_on_insert`, `skip_stats_columns` | `true`, none | `sorted_by` and DuckLake's own file pruning for marts that read marts |
+| `encrypted`, `data_path`, `version`, `require_commit_message` | off, `LAKE_URI`, the pinned one, off | the views, D14, D9 |
+
+How it holds:
+- `dbt_rules` refuses project SQL, a hook included, that calls `set_option`,
+  any `ducklake_` function, `attach` or `detach`, or sets a table option with
+  `alter table ... set (` (`dbt_rules.lake_option`). The suggestion names the
+  per-mart key that does what the option would, or says the option is the
+  core's.
+- `lake_maintain` reads `lake.options()` and refuses a global, schema or table
+  value that differs from this table (`lake.option_refused`, with the option,
+  its scope, the value found and the core's value). It never resets one
+  silently: a value it did not set means something ran that should not have.
+- Publish's own refusals, deletes and inlined rows (D4), still hold whatever
+  the options say.
+
+Not adjustable now, and when that stops being right: `target_file_size` and
+`parquet_row_group_size` per mart, once a measured mart on the VM reads
+faster with another value. They would then be per-mart dbt config with
+bounds, refused outside them, like a package's four settings.
 
 ## Other reads of marts
 
@@ -456,6 +521,11 @@ No security test is loosened. Each one that names `<mart>.parquet`,
   generation, and the next build increments as if nothing was lost.
 - `mb marts layout` reports files per mart, and the perf rule flags a mart
   over 200 files.
+- A model that calls `set_option` in a post-hook fails `mb check` with
+  `dbt_rules.lake_option`. A table option set by hand in the lake stops the
+  next `lake_maintain` with `lake.option_refused`, and nothing publishes.
+- A fact mart with `sorted_by` and no final `order by` passes the date-order
+  rule, and its row groups stay in order after `lake_maintain` merges files.
 - The VM repeats `bench.py`, `scale.py`, `views.py scale` and `views.py files`
   before release.
 
@@ -466,8 +536,8 @@ files are the warehouse module. No other task touches them.
 
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
-| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
-| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
+| A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
+| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, the D17 rules and the `partition_by` rewrite in the format 3 migration, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
 | C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
 Then the end-to-end test on `duckdb` and `postgres` on the merged branch, one
