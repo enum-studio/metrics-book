@@ -187,7 +187,14 @@ rolled-back generation's catalog (D3). Rolling forward is not offered, as
 today. A generation with no `.lake.ducklake` is not a rollback target: rollback
 refuses it with `rollback_before_upgrade`, so no code serves the old layout.
 
-### D8. Project format 3
+### D8. The next project format
+
+The no-model-alias change (branch `claude/no-model-alias`) also takes the
+project format to 3 and lands first. This change then takes format 4, with
+its migration chained after that one (`from_format=3`), and both may ship in
+the same minor release. Below, "format 4" assumes that order; whichever
+lands second takes the next number.
+
 
 - `marts.yml`'s `materialized: "{{ 'external' if target.type == 'duckdb' else
   'table' }}"` becomes `materialized: table`. A mart may be `incremental`.
@@ -195,9 +202,9 @@ refuses it with `rollback_before_upgrade`, so no code serves the old layout.
   `generate_database_name`, which puts a `marts/` model in the lake on
   `duckdb` (`duckdb__marts_database_name`) and changes nothing elsewhere.
   Projects never name the lake.
-- `mb upgrade` migration `from_format=2` rewrites that exact expression and
+- `mb upgrade` migration `from_format=3` rewrites that exact expression and
   replaces the asset. It lists any mart whose materialization it does not
-  recognise rather than guessing. 0.2 becomes 0.3 (rule 16). The upgrade note
+  recognise rather than guessing. The release is the next minor one (rule 16). The upgrade note
   says the first run after it rebuilds every mart, and that no rollback reaches
   a run published before it (D13).
 - `docs/standards/modeling.md`, Incremental or full: a mart on `duckdb` may be
@@ -426,7 +433,7 @@ The template's fact marts move to `sorted_by`, because DuckLake keeps that
 order when `lake_maintain` merges files and a final `order by` sorts only the
 rows of one insert. The `order_by_date` macro stays for the other
 warehouses. Today's `partition_by` in the external config goes with the
-external materialization (D13); the format 3 migration rewrites it to
+external materialization (D13); the format 4 migration rewrites it to
 `partitioned_by`.
 
 **The operator, on the host** (`docs/deploy/vm.md`): `LAKE_URI` and
@@ -529,7 +536,7 @@ No security test is loosened. Each one that names `<mart>.parquet`,
 - A sync reads a captured mart as today, from copied inodes with per-file
   fingerprints.
 - The end-to-end test passes on `duckdb` and `postgres` (rule 11).
-- `mb upgrade` takes the example and a format-2 fixture to format 3, and
+- `mb upgrade` takes the example and a format-2 fixture to format 4, through both migrations, and
   `mb check --all` passes on the result. An upgraded project's first run
   rebuilds every mart.
 - The D13 grep test passes: nothing outside the migration names the old path.
@@ -561,7 +568,7 @@ files are the warehouse module. No other task touches them.
 | Task | Files | Depends | Verify | Budget |
 |---|---|---|---|---|
 | A. Lake build and publish | `warehouses/duckdb.py`, `warehouses/__init__.py` where shared, `jobs/` build steps for `lake_prepare` and `lake_maintain`, `jobs/transform.py`, `warehouses/pruning.py`, `stack/project/jobs.Dockerfile`, `stack/compose.yml` (`LAKE_URI`, `BUILD_DISK_FLOOR_BYTES`), `jobs/load.py` and the floor watch (D14), the D17 options check in `lake_maintain`, the `stack/e2e` and `stack/runner/tests/jobs` helpers in D13, `stack/runner/Dockerfile` (D9), tests beside them | spec approved, security design reviewed | `pytest stack/runner: warehouses`, `serving`, `publish`, `syncs`; the ported security tests; the acceptance tests above | 3 days, a 60-minute run budget per dispatch |
-| B. Project format 3 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_3.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, the D17 rules and the `partition_by` rewrite in the format 3 migration, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
+| B. Project format 4 and CLI | the shipped `generate_schema_name.sql`, `upgrade/format_4.py` and `migrations.py`, templates, `examples/ecommerce`, test fixtures, `commands/marts.py`, `marts/`, `dbt_profile.py`, `dbt_rules/`, `model_domains_catalog.py`, `secrets/manifest.py`, the shipped `jobs.Dockerfile`, `template_semantics/check.py`, the agent-eval grader, `dev_anfra.py`, `apps/api/test/cli/ops_jobs_fixture.py`, the D13 grep test, `mb marts layout`'s file counts and the D16 perf rule, the D17 rules and the `partition_by` rewrite in the format 4 migration, `docs/standards/modeling.md`, `performance.md`, the project `AGENTS.md` block | spec approved | `pytest apps/cli: templates`, `project`, `checks`; the upgrade test; `mb check --all` on the upgraded example | 1.5 days |
 | C. Docs and threat model | this spec's status, `docs/decisions/ducklake.md`, the open-data-stack spec's Data path, `threat_model.md` B5 and B8, the remaining D13 docs (`serving-state.md`, `apps/docs` pages, `stack/AGENTS.md`, `stack/runner/AGENTS.md`) | A's design settled | review | 0.5 day, by the coordinator |
 
 Then the end-to-end test on `duckdb` and `postgres` on the merged branch, one
