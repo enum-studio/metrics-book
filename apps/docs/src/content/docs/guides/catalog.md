@@ -19,6 +19,18 @@ If the change moves a number for a closed period, name that metric in the pull r
 
 To add a glossary entry for a field such as `is_cancelled_order`, tag the AML dimension with `@tag('term')` and document its meaning on the dimension. For a concept such as Cohort, use `terms/<term_key>.md` with `name`, `aliases`, `related` and `owner` in frontmatter and the definition in the body. `related` uses `dataset.field` references. `owner` is an email address for the glossary entry. The optional `group` sets its glossary group. The template's `terms/templates/ecommerce/cohort.md` is a complete example.
 
+### Format a metric's values
+
+A metric's `format` is a subset of Excel's number format. `#,##0`, `0.0%` and `[$€]#,##0.00` show a number. Separate up to 4 sections with `;`. Without conditions they keep Excel's meaning: positive, negative, zero and text, where `@` stands for the text.
+
+A section can start with one condition, `[<op><number>]` with `=`, `<>`, `<`, `<=`, `>` or `>=`. The first section whose condition matches shows the value, and a last section without a condition catches the rest. A quoted body shows only its text, so a health level 0, 1 or 2 reads as words:
+
+```
+format: '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"'
+```
+
+A status tag, `[status:better]`, `[status:warning]` or `[status:worse]`, shows the section's text as a chip in that kit colour on KPI tiles and in tables. Put a quote or a `;` inside text with `\`, as in `"say \"hi\""`. `mb check` refuses a format no renderer reads (`semantic.format_invalid`): an unclosed quote, more than 4 sections, a bracket that is no condition, status or currency (Excel colours such as `[Red]` included), or a section no value reaches. The Markdown and MCP exports return raw values with the format beside them.
+
 ### Write an introduction to an area
 
 On a Page that uses an `areas` block, edit `semantic/areas/<area>.yml` to customize the card. The file stem matches the first part of a metric domain, such as `sales` in `sales.revenue`. Here is the card used by the sample **How the business works** Page.

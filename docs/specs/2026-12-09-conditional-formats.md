@@ -40,7 +40,8 @@ wins and shows the signed number. A section without a condition matches
 everything, so it belongs last as the fallback. A value no section matches
 shows as a plain number, never another section's label. Null stays
 "No value". A format a renderer cannot read renders as if the metric had no
-format: the number, never a wrong label.
+format: the number, never a wrong label. A section no value reaches is
+refused by `mb check` but stops no renderer.
 
 ## One parser, two languages
 

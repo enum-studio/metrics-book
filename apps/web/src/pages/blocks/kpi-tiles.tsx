@@ -1,6 +1,7 @@
 import { KindLink } from "../../shell/ui";
 import {
   changeText,
+  formatStatus,
   formatValue,
   type NumberBrand,
 } from "@metrics-book/charts";
@@ -26,6 +27,7 @@ import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Loading } from "../../shell/states";
+import { StatusChip } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -294,16 +296,18 @@ function TileView({
           title={compact === null ? undefined : full}
           className="mb-kpi-value"
         >
-          {compact === null ? (
-            full
-          ) : (
-            <>
-              <span data-value-full>{full}</span>
-              <span data-value-compact aria-hidden="true">
-                {compact}
-              </span>
-            </>
-          )}
+          <StatusChip status={formatStatus(value, format)}>
+            {compact === null ? (
+              full
+            ) : (
+              <>
+                <span data-value-full>{full}</span>
+                <span data-value-compact aria-hidden="true">
+                  {compact}
+                </span>
+              </>
+            )}
+          </StatusChip>
         </p>
         {delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
           // The brand's inline change: the arrow and the figure in the

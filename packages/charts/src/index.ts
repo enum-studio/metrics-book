@@ -1,4 +1,20 @@
 import type { EChartsOption } from "echarts";
+import {
+  bodyParts,
+  bodyText,
+  parenthesised,
+  parseFormat,
+  sectionFor,
+  textSection,
+  type FormatStatus,
+} from "./number-format.js";
+
+export {
+  FORMAT_STATUSES,
+  formatProblem,
+  type FormatProblem,
+  type FormatStatus,
+} from "./number-format.js";
 
 export type CalendarGrain = "day" | "month" | "year";
 
@@ -185,19 +201,16 @@ const CURRENCY_SYMBOLS = new Map([
   ["¥", "JPY"],
 ]);
 
-export const formatValue = (
-  value: string | number | null,
-  format: string | null,
-  options: Intl.NumberFormatOptions & NumberBrand,
+type FormatOptions = Intl.NumberFormatOptions & NumberBrand;
+
+/** A number through one section's body, or with no format when body is null. */
+const numberText = (
+  value: `${number}` | number,
+  body: string | null,
+  options: FormatOptions,
 ) => {
-  if (value === null) return "No value";
-  if (typeof value === "string" && !isDecimal(value))
-    throw new Error("A metric value is not decimal text");
-  const section = format?.match(/^(?:"[^"]*"|[^";])*/)?.[0];
-  const pattern = section?.replace(/"[^"]*"/g, "");
-  const suffix = (section?.match(/"[^"]*"/g) ?? [])
-    .map((text) => text.slice(1, -1))
-    .join(" ");
+  const { pattern, suffix } =
+    body === null ? { pattern: undefined, suffix: "" } : bodyParts(body);
   const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
   const marker =
     pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
@@ -216,10 +229,10 @@ export const formatValue = (
     maximumFractionDigits:
       options.notation === "compact"
         ? currency !== undefined ||
-          (format !== null && fractions === "" && !pattern?.includes("%"))
+          (body !== null && fractions === "" && !pattern?.includes("%"))
           ? 0
           : 12
-        : format === null
+        : body === null
           ? 2
           : Math.min(100, fractions.length),
     style:
@@ -232,6 +245,57 @@ export const formatValue = (
     currency,
   }).format(value);
   return [formatted, literal, suffix].filter(Boolean).join(" ");
+};
+
+const readable = (format: string | null) => {
+  if (format === null) return null;
+  const parsed = parseFormat(format);
+  return parsed.ok ? parsed : null;
+};
+
+/**
+ * A metric value through its format's sections
+ * (docs/specs/2026-12-09-conditional-formats.md). A format no renderer reads
+ * shows the plain number, never a wrong label.
+ */
+export const formatValue = (
+  value: string | number | null,
+  format: string | null,
+  options: FormatOptions,
+) => {
+  if (value === null) return "No value";
+  const parsed = readable(format);
+  if (typeof value === "string" && !isDecimal(value)) {
+    const text = parsed === null ? null : textSection(parsed);
+    if (text === null) throw new Error("A metric value is not decimal text");
+    return bodyText(text.body, value);
+  }
+  const chosen = parsed === null ? null : sectionFor(parsed, Number(value));
+  if (chosen === null) return numberText(value, null, options);
+  const { section, unsigned } = chosen;
+  if (section.text) return bodyText(section.body);
+  if (section.body.trim() === "") return "";
+  const shown = !unsigned
+    ? value
+    : typeof value === "string"
+      ? (value.replace(/^[+-]/, "") as `${number}`)
+      : Math.abs(value);
+  const text = numberText(shown, section.body, options);
+  return unsigned && parenthesised(bodyParts(section.body).pattern)
+    ? `(${text})`
+    : text;
+};
+
+/** The kit status of the section a value shows through, or null for plain text. */
+export const formatStatus = (
+  value: string | number | null,
+  format: string | null,
+): FormatStatus | null => {
+  const parsed = value === null ? null : readable(format);
+  if (parsed === null || value === null) return null;
+  if (typeof value === "string" && !isDecimal(value))
+    return textSection(parsed)?.status ?? null;
+  return sectionFor(parsed, Number(value))?.section.status ?? null;
 };
 
 const ACRONYMS =

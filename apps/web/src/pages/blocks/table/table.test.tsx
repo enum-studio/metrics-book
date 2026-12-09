@@ -271,6 +271,38 @@ it("formats currency cells and aligns the metric header and values", async () =>
   ).toContain("whitespace-nowrap");
 });
 
+it("shows a conditional format's label as a chip in its section's kit status", async () => {
+  const { client } = await show();
+  await act(async () => {
+    client.setQueryData(
+      tableQuery(INPUTS, FILTERS, null, undefined, "person:viewer").queryKey,
+      {
+        rows: [
+          { ...ROWS[0], sales: "2" },
+          { ...ROWS[1], sales: "0" },
+        ],
+        key: "shop.id",
+        data: { columns: [], rows: [] },
+        formats: {
+          sales: '[>=2][status:worse]"At risk";[>=1]"Watch";"Healthy"',
+        },
+        csv: "/api/v1/query-results/result.csv",
+        capped: false,
+      },
+    );
+    await new Promise<void>((resolve) => {
+      notifyManager.schedule(resolve);
+    });
+  });
+  const rows = document.querySelectorAll(".data-row");
+  expect(rows[0]?.textContent).toContain("At risk");
+  expect(rows[1]?.textContent).toContain("Healthy");
+  expect(rows[0]?.querySelector("[data-status=worse]")?.className).toContain(
+    "bg-worse-soft text-worse",
+  );
+  expect(rows[1]?.querySelector("[data-status]")).toBeNull();
+});
+
 it("reverses the default metric order with the phone direction control", async () => {
   await show();
   await click("Descending");

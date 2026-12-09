@@ -169,6 +169,21 @@ it("shows a tile's value, its absolute and percent change with a verdict, and a 
   ).toBe("yes");
 });
 
+it("shows a conditional format's label as a chip in its section's kit status", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      format:
+        '[>=2000][status:worse]"At risk";[>=1000][status:warning]"Watch";[status:better]"Healthy"',
+    });
+  });
+  const value = block("kpi_tiles").querySelector("[data-kpi-value]");
+  expect(value?.textContent).toBe("Watch");
+  const chip = value?.querySelector("[data-status]");
+  expect(chip?.getAttribute("data-status")).toBe("warning");
+  expect(chip?.className).toContain("bg-warning-soft text-warning");
+});
+
 it("draws the tiles with the kit's markup, the change a pill in a dashboard's grid", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
     client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
