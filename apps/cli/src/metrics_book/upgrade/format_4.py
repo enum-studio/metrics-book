@@ -27,8 +27,10 @@ unedited; an edited copy stays edited.
 
 It never guesses. It lists, for the agent:
 
-- a mart whose materialization is anything but `table`, `incremental`, `view`
-  or `ephemeral`;
+- a mart whose materialization is anything but `table` or `incremental` on a
+  duckdb project, where a view or an ephemeral mart leaves nothing in the lake
+  to publish and `mb check` refuses it (`dbt_rules.mart_materialization`), or
+  anything but those, `view` or `ephemeral` on another warehouse;
 - a schema macro that is neither the format 3 text nor the shipped one.
 
 The first run after the upgrade builds every mart into the lake, and no
@@ -60,6 +62,9 @@ FORMAT_3_SCHEMA_MACRO_SHA256 = (
 )
 """The SHA-256 of the format 3 asset, which a project holds unless it edited it."""
 KNOWN = frozenset({"table", "incremental", "view", "ephemeral"})
+"""The marts' materializations the migration passes on a warehouse but duckdb."""
+LAKE_KNOWN = frozenset({"table", "incremental"})
+"""A duckdb mart is a table of the lake: dbt_rules.mart_materialization."""
 LAYERS = frozenset({"staging", "intermediate"})
 
 EXTERNAL = "{{ 'external' if target.type == 'duckdb' else 'table' }}"
@@ -134,7 +139,7 @@ def migrate(root: Path) -> dict[str, object] | None:
             ):
                 new_hashes.setdefault(template_id, {})[file] = file_digest(file, after)
                 relocked.append(file)
-        left.extend(_unrecognised(root, path, done.text))
+        left.extend(_unrecognised(root, path, done.text, duckdb=duckdb))
     if new_hashes:
         write_lock(
             root,
@@ -328,12 +333,20 @@ def _config_spans(text: str) -> Iterator[tuple[int, int]]:
         position = index
 
 
-def _unrecognised(root: Path, path: Path, text: str) -> Iterator[dict[str, object]]:
+def _unrecognised(
+    root: Path, path: Path, text: str, *, duckdb: bool
+) -> Iterator[dict[str, object]]:
     """The marts' materializations in a rewritten file that the migration does
-    not know."""
+    not know, or that a duckdb mart cannot have."""
     file = path.relative_to(root).as_posix()
+    known = LAKE_KNOWN if duckdb else KNOWN
+
+    def left(field: str, value: str) -> dict[str, object]:
+        return _left(file, field, value, duckdb=duckdb)
+
     if file == DBT_PROJECT:
-        yield from _project_values(file, text)
+        for field, value in _project_values(text, known):
+            yield left(field, value)
         return
     folder = next(
         (f for f in _model_folders(root) if path.is_relative_to(f)), root / "transform"
@@ -344,8 +357,8 @@ def _unrecognised(root: Path, path: Path, text: str) -> Iterator[dict[str, objec
         for start, end in _config_spans(text):
             for found in SQL_MATERIALIZED.finditer(text[start:end]):
                 value = found.group(1).strip()
-                if value.strip("'\"") not in KNOWN:
-                    yield _left(file, f"{path.stem}.config.materialized", value)
+                if value.strip("'\"") not in known:
+                    yield left(f"{path.stem}.config.materialized", value)
         return
     try:
         document = yaml.safe_load(text)
@@ -355,11 +368,11 @@ def _unrecognised(root: Path, path: Path, text: str) -> Iterator[dict[str, objec
     for model in models if isinstance(models, list) else []:
         config = model.get("config") if isinstance(model, dict) else None
         value = config.get("materialized") if isinstance(config, dict) else None
-        if value is not None and str(value) not in KNOWN:
-            yield _left(file, f"{model.get('name')}.config.materialized", str(value))
+        if value is not None and str(value) not in known:
+            yield left(f"{model.get('name')}.config.materialized", str(value))
 
 
-def _project_values(file: str, text: str) -> Iterator[dict[str, object]]:
+def _project_values(text: str, known: frozenset[str]) -> Iterator[tuple[str, str]]:
     """The `+materialized` values in dbt_project.yml that reach the marts: set in
     a marts folder or on a node above the layer folders."""
     try:
@@ -374,23 +387,26 @@ def _project_values(file: str, text: str) -> Iterator[dict[str, object]]:
         for key, value in node.items():
             if key in ("+materialized", "materialized"):
                 reaches = "marts" in path or not LAYERS & set(path)
-                if reaches and str(value) not in KNOWN:
+                if reaches and str(value) not in known:
                     yield (*path, str(key), str(value))
             elif isinstance(key, str) and not key.startswith("+"):
                 yield from walk(value, (*path, key))
 
     for *path, key, value in walk(models, ()):
-        yield _left(file, ".".join(["models", *path, key]), value)
+        yield ".".join(["models", *path, key]), value
 
 
-def _left(file: str, field: str, value: str) -> dict[str, object]:
+def _left(file: str, field: str, value: str, *, duckdb: bool) -> dict[str, object]:
     return {
         "file": file,
         "code": MATERIALIZATION_RULE,
         "field": field,
         "value": value,
-        "reason": "a mart is built as a table in the lake, and the migration "
-        "knows only table, incremental, view and ephemeral",
+        "reason": "a duckdb mart is a table in the lake, and a view or an "
+        "ephemeral mart leaves nothing there to publish; the migration passes "
+        "only table and incremental"
+        if duckdb
+        else "the migration knows only table, incremental, view and ephemeral",
         "suggestion": "set the mart's materialized to table, or incremental "
         "for a large fact, then run mb check",
     }

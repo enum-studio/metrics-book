@@ -256,6 +256,43 @@ def test_a_materialization_it_does_not_know_is_listed_not_guessed(root: Path) ->
     assert any(line.startswith(f"left for you: {MARTS}/odd.yml") for line in lines)
 
 
+def test_a_view_or_ephemeral_mart_is_listed_on_duckdb_only(root: Path) -> None:
+    files = {
+        f"{MARTS}/views.yml": (
+            "models:\n  - name: fct_a\n    config: { materialized: view }\n"
+        ),
+        f"{MARTS}/fct_b.sql": "{{ config(materialized='ephemeral') }}\nselect 1\n",
+        "transform/models/shop/staging/staging.yml": (
+            "models:\n  - name: stg_a\n    config: { materialized: view }\n"
+        ),
+        "transform/dbt_project.yml": (
+            "name: acme\nmodels:\n  acme:\n    marts:\n      +materialized: view\n"
+        ),
+    }
+    write(root, files)
+
+    report = migrate(root)
+
+    assert report is not None
+    left = report["materializations_left"]
+    assert isinstance(left, list)
+    # mb check refuses these on duckdb (dbt_rules.mart_materialization).
+    assert {(m["file"], m["field"], m["value"]) for m in left} == {
+        (f"{MARTS}/views.yml", "fct_a.config.materialized", "view"),
+        (f"{MARTS}/fct_b.sql", "fct_b.config.materialized", "'ephemeral'"),
+        ("transform/dbt_project.yml", "models.acme.marts.+materialized", "view"),
+    }
+    assert all("lake" in m["reason"] for m in left)
+
+    stack = root / "stack.yml"
+    stack.write_text(
+        re.sub(r"(?m)^(warehouse:\n  type:) duckdb$", r"\1 bigquery", stack.read_text())
+    )
+    assert "type: bigquery" in stack.read_text()
+    write(root, files)
+    assert migrate(root) is None
+
+
 def test_an_unedited_template_copy_keeps_matching_the_lock(root: Path) -> None:
     copy = "transform/models/templates/shop/marts/marts.yml"
     edited = "transform/models/templates/shop/marts/edited.yml"

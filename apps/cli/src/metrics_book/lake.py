@@ -78,6 +78,12 @@ def data_of(folder: Path) -> Path:
     return folder / DATA_FOLDER
 
 
+def data_path(folder: Path) -> str:
+    """The lake's data path as DuckLake records it and the runner's publish
+    compares it: absolute, with a trailing slash."""
+    return f"{data_of(folder)}/"
+
+
 def _default_directory() -> Path:
     cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(cache) / "metrics-book" / "duckdb_extensions"
@@ -218,7 +224,7 @@ def attach(
     with; read_only, or moved for a lake copied there to write in, reads its
     files where they now are."""
     connection.execute(f"load {EXTENSION}")
-    options = f"data_path {_literal(str(data_of(folder)))}"
+    options = f"data_path {_literal(data_path(folder))}"
     if read_only:
         options += ", read_only"
     if read_only or moved:
@@ -297,7 +303,7 @@ def profile_target(build_file: Path, *, moved: bool = False) -> dict[str, object
     """The part of a dbt-duckdb target that attaches the lake beside build_file;
     moved for a lake copied there from where it was made."""
     folder = folder_of(build_file)
-    options: dict[str, object] = {"data_path": str(data_of(folder))}
+    options: dict[str, object] = {"data_path": data_path(folder)}
     if moved:
         options["override_data_path"] = True
     return {
