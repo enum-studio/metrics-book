@@ -16,4 +16,8 @@ class Migration:
     describe: Callable[[Mapping[str, object]], list[str]] = lambda _: []
 
 
-MIGRATIONS: tuple[Migration, ...] = (Migration(1, format_2.migrate, format_2.describe),)
+# Each from_format is written as a keyword: release.py check-tag reads this file
+# for "from_format=N" to prove a format change ships with its migration.
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(from_format=1, apply=format_2.migrate, describe=format_2.describe),
+)
