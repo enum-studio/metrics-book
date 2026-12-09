@@ -134,7 +134,7 @@ COPY --from=docs /repo/apps/docs/dist docs
 # Both launchers run plain `node dist/main.js`, so no flag has to pick it.
 COPY --from=build /repo/packages/charts/dist packages/charts/dist
 COPY <<EOF packages/charts/package.json
-{ "name": "@metrics-book/charts", "type": "module", "exports": { ".": "./dist/index.js", "./page-filters": "./dist/page-filters.js", "./page-queries": "./dist/page-queries.js" } }
+{ "name": "@metrics-book/charts", "type": "module", "exports": { ".": "./dist/index.js", "./page-filters": "./dist/page-filters.js", "./page-queries": "./dist/page-queries.js", "./scenario": "./dist/scenario.js" } }
 EOF
 
 COPY apps/api/package.json apps/api/

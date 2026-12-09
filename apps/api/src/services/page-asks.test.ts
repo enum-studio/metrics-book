@@ -3,6 +3,7 @@ import {
   partNames,
   scalarAql,
   seriesAql,
+  scenarioQuery,
   statementQuery,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -377,6 +378,74 @@ describe("a page's blocks as asks", () => {
         )
       ).refused,
     ).toMatchObject([{ part: "statement", error: { code: "invalid_query" } }]);
+  });
+
+  it("asks a scenario's series as its own query and its metric defaults as scalars", async () => {
+    const scenario = {
+      scenario: {
+        series: {
+          by: "orders.channel",
+          dataset: "sales",
+          metrics: [SALES, ORDERS],
+          max_rows: 100,
+        },
+        inputs: [
+          { name: "share", label: "Share", default: 0.5 },
+          { name: "cost", label: "Cost", default: { metric: COST } },
+          { name: "hidden", label: "Hidden", default: { metric: HIDDEN } },
+          { name: "stock", label: "Stock", default: { metric: NODATE } },
+        ],
+        rows: { kept: "net_sales * share" },
+        outputs: [{ name: "total", label: "Total", formula: "sum(kept)" }],
+      },
+    };
+    const { asks, refused } = await pageAsks(context([scenario]), lookups);
+    expect(asks).toEqual([
+      {
+        kind: "scalar",
+        block: "0.0",
+        part: "scenario_input:cost:current",
+        priority: 0,
+        dataset: "profit",
+        date: DATE,
+        metric: "cost",
+        range,
+        input,
+      },
+      {
+        kind: "own",
+        block: "0.0",
+        part: "scenario",
+        priority: 0,
+        input,
+        dataset: "sales",
+        ...scenarioQuery(
+          {
+            by: "orders.channel",
+            metrics: ["net_sales", "orders"],
+            maxRows: 100,
+          },
+          DATE,
+          range,
+        ),
+      },
+    ]);
+    expect(asks[1]).toMatchObject({ limit: 101, page_size: 1000 });
+    expect(refused).toMatchObject([
+      { part: "scenario_input:hidden:current", error: { status: 403 } },
+    ]);
+    const broken = {
+      scenario: {
+        ...scenario.scenario,
+        rows: { kept: "sum(net_sales)" },
+      },
+    };
+    expect((await pageAsks(context([broken]), lookups)).refused).toMatchObject([
+      {
+        part: "scenario",
+        error: { code: "invalid_query", field: "rows.kept" },
+      },
+    ]);
   });
 
   it("asks an equation's terms and its sum as guide figures over the figure period", async () => {

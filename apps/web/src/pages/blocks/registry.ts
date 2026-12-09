@@ -15,6 +15,7 @@ import Records from "./records";
 import Table from "./table";
 import Trend from "./trend";
 import Statement from "./statement";
+import Scenario from "./scenario";
 import type { Block } from "./types";
 
 /**
@@ -41,4 +42,5 @@ export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   table: Table,
   records: Records,
   statement: Statement,
+  scenario: Scenario,
 });

@@ -35,6 +35,40 @@ sections:
 
 The page path is `sales/overview`. A signed-in reader can open it at `/pages/sales/overview` after deploying it. Run `mb page list --json` to list your local page paths, kinds, entity parameters and export formats. Run `mb check` to validate definitions and references.
 
+## Model a what-if
+
+A `scenario` block keeps a what-if on the page instead of in a spreadsheet. It reads governed numbers through the page read, under the page's filters and row rules, and works its formulas out in the browser. Its outputs are labelled **Modelled**, and each output's formula opens on demand.
+
+```yaml
+- scenario:
+    series:
+      by: partners.country          # one row per value, ascending
+      metrics: [number_of_partners] # bare metrics of one dataset
+    inputs:
+      - {name: churn, label: Partners lost, format: "0%", default: 0.1, min: 0, max: 1, step: 0.05}
+      - {name: fee, label: Fee per partner, format: currency, default: {metric: average_fee}}
+    scenarios:
+      - {name: calm, label: Calm, inputs: {churn: 0.05}}
+      - {name: base, label: Base}
+    rows:
+      kept: number_of_partners * (1 - churn)
+      revenue: kept * fee
+    outputs:
+      - {name: total_revenue, label: Revenue, format: currency, formula: "sum(revenue)"}
+      - {name: per_country, label: Revenue per country, format: currency, formula: "total_revenue / count()"}
+    chart: {lines: [number_of_partners], scenario_line: kept}
+```
+
+- A formula uses numbers, declared names, `+ - * /`, parentheses, unary minus and comparisons (`< <= > >= == !=`) that give 1 or 0. Row functions are `min(a, b, ...)`, `max(a, b, ...)`, `abs(x)`, `round(x, n)` and `if(condition, then, else)`.
+- Outputs alone aggregate a row or series metric: `sum(x)`, `avg(x)`, `min(x)`, `max(x)` and `count()`. An aggregate leaves out rows with no value, as SQL does.
+- A row reads series metrics, inputs and the rows above it. An output reads inputs and the outputs above it. Inputs, rows and outputs share one namespace and never reuse a series metric's name.
+- Division by zero or a missing value shows **No value**, never an error or infinity. A formula is at most 500 characters and nests at most 32 levels.
+- A reader's edits stay in the page address under `scenario.<section>.<block>.<scenario>.<input>`, so a link shares them. **Reset** puts the declared values back. Nothing is written: a scenario to keep goes in the page file.
+- `series.max_rows` defaults to 5,000 and accepts 1 to 20,000. Above it the block draws nothing and says how many rows the range holds.
+- The Markdown export and the MCP tool `get_page` show the inputs, the formulas and every output for each scenario at the defaults.
+
+`mb check` refuses a formula that does not parse or reads an undeclared name with `pages.scenario_formula`, naming the nearest declared name, and a series that no single dataset answers with `pages.scenario_dataset`.
+
 ## Arrange sections, filters and exports
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
@@ -42,6 +76,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count.
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
+- For a what-if, use `scenario`: a reader edits declared inputs and the block works declared formulas out over a governed series, side by side for each scenario. See [Model a what-if](#model-a-what-if).
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
 
 Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/management/overview.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.

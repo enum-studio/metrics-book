@@ -39,6 +39,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_BOOK_GROUP_REPEATED,
             codes.PAGES_BRIDGE_NEEDS_SUM,
             codes.PAGES_DRIVERS_NEEDS_PRODUCT,
+            codes.PAGES_SCENARIO_FORMULA,
+            codes.PAGES_SCENARIO_DATASET,
             codes.SHELL_HOME_METRIC_UNKNOWN,
             codes.SHELL_HOME_METRIC_REPEATED,
             codes.SHELL_HOME_METRICS_TOO_MANY,
@@ -82,6 +84,52 @@ def page_catalog_json(project_root: Path) -> str:
             raise ProjectError(f"{name}: a metric must name exactly one dataset")
         return {"metric": name, "dataset": datasets[0]}
 
+    def scenario(inputs: dict[str, Any]) -> dict[str, Any]:
+        """A scenario's series metrics on the one dataset that answers them,
+        and each metric default as a metric of that dataset where it has one.
+        The block's own `dataset` and `metrics` repeat the series dataset and
+        every governed metric it reads, so the page's access filters and metric
+        descriptors see them as they see any block's."""
+        series = inputs["series"]
+        owner = series["by"].split(".")[0]
+        answering = sorted(
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and (owner in b.models or b.name == owner)
+            and all(b.name in metrics.get(name, []) for name in series["metrics"])
+        )
+        dataset = series.get("dataset", answering[0] if len(answering) == 1 else None)
+        if dataset not in answering:
+            raise ProjectError(
+                f"{series['by']}: one dataset must answer the scenario series; "
+                "set series.dataset to one of " + ", ".join(answering)
+            )
+        refs = [{"metric": name, "dataset": dataset} for name in series["metrics"]]
+        governed = list(refs)
+        declared = []
+        for entry in inputs.get("inputs", []):
+            default = entry["default"]
+            if not isinstance(default, dict):
+                declared.append(entry)
+                continue
+            name = default["metric"]
+            ref = (
+                {"metric": name, "dataset": dataset}
+                if dataset in metrics.get(name, [])
+                else metric(name)
+            )
+            declared.append({**entry, "default": {"metric": ref}})
+            if ref not in governed:
+                governed.append(ref)
+        return {
+            **inputs,
+            "series": {**series, "dataset": dataset, "metrics": refs},
+            **({"inputs": declared} if "inputs" in inputs else {}),
+            "dataset": dataset,
+            "metrics": governed,
+        }
+
     def resolve(value: Any) -> Any:
         if isinstance(value, list):
             return [resolve(item) for item in value]
@@ -89,7 +137,9 @@ def page_catalog_json(project_root: Path) -> str:
             return value
         resolved: dict[str, Any] = {}
         for key, item in value.items():
-            if key in ("metric", "badge") and isinstance(item, str):
+            if key == "scenario" and isinstance(item, dict):
+                resolved[key] = scenario(item)
+            elif key in ("metric", "badge") and isinstance(item, str):
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [metric(name) for name in item]

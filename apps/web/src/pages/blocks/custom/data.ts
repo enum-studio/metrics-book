@@ -19,6 +19,7 @@ import {
 import { ownersQuery } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
+import { scenarioDataQuery, scenarioDrawing } from "../scenario/data";
 import { trendAnnotations } from "../data";
 import { trendRanges } from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
@@ -140,6 +141,18 @@ export const customDataQuery = (
         };
       }
       switch (inputs.block) {
+        case "scenario":
+          return {
+            datasets: {},
+            data: scenarioDrawing(
+              await queryPart(
+                client,
+                scenarioDataQuery(props, read),
+                read,
+                signal,
+              ),
+            ),
+          };
         case "statement":
           return {
             datasets: {},

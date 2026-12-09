@@ -1,0 +1,95 @@
+/* The scenario block: tokens only, so it takes the brand and both themes. */
+.mb-scenario {
+  display: grid;
+  gap: var(--space-3);
+}
+.mb-scenario-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mb-scenario-modelled {
+  border: 1px solid var(--mb-border-strong);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-1);
+  font: var(--type-meta);
+  color: var(--mb-ink-secondary);
+}
+.mb-scenario-note {
+  flex: 1 1 16rem;
+  margin: 0;
+  font: var(--type-meta);
+  color: var(--mb-ink-secondary);
+}
+.mb-scenario-reset:disabled {
+  color: var(--mb-ink-secondary);
+}
+/* Scenarios side by side; below 768 they stack as cards. */
+.mb-scenario-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-2);
+}
+.mb-scenario-card {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface-raised);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  min-width: 0;
+}
+.mb-scenario-card legend {
+  font: var(--type-title);
+  color: var(--mb-ink);
+  padding: 0 var(--space-1);
+}
+.mb-scenario-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 8rem);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.mb-scenario-input-label {
+  color: var(--mb-ink);
+}
+.mb-scenario-input input {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.mb-scenario-input-shown {
+  grid-column: 2;
+  font: var(--type-meta);
+  color: var(--mb-ink-secondary);
+  text-align: end;
+}
+.mb-scenario-input[data-edited] .mb-scenario-input-label::after {
+  content: " (changed)";
+  color: var(--mb-ink-secondary);
+}
+.mb-scenario-formula summary {
+  cursor: pointer;
+}
+.mb-scenario-formula code {
+  display: block;
+  margin-top: var(--space-1);
+  font: var(--type-meta);
+  color: var(--mb-ink-secondary);
+  overflow-wrap: anywhere;
+}
+.mb-scenario-chart {
+  width: 100%;
+  height: 18rem;
+}
+@media (max-width: 767px) {
+  .mb-scenario-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mb-scenario-chart {
+    height: 14rem;
+  }
+}

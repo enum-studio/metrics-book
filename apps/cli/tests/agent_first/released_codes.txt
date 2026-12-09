@@ -343,6 +343,8 @@ pages.export_off
 pages.link_parameter
 pages.notice_value
 pages.reserved_path
+pages.scenario_dataset
+pages.scenario_formula
 pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing

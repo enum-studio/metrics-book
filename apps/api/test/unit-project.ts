@@ -37,6 +37,7 @@ const BARE = new Set([
   "@metrics-book/charts",
   "@metrics-book/charts/page-filters",
   "@metrics-book/charts/page-queries",
+  "@metrics-book/charts/scenario",
   "node:fs",
   "node:crypto",
   "node:os",

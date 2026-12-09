@@ -18,6 +18,10 @@
     "./page-queries": {
       "types": "./src/page-queries.ts",
       "default": "./src/page-queries.ts"
+    },
+    "./scenario": {
+      "types": "./src/scenario.ts",
+      "default": "./src/scenario.ts"
     }
   },
   "scripts": {

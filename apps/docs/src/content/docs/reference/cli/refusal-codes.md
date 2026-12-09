@@ -417,6 +417,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.link_parameter` | current |
 | `pages.notice_value` | current |
 | `pages.reserved_path` | current |
+| `pages.scenario_dataset` | current |
+| `pages.scenario_formula` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
 | `pages.subpage_missing` | current |
@@ -921,6 +923,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.scenario_formula` and `pages.scenario_dataset` added for
+  the scenario block: a formula that does not parse or reads a name not
+  declared above it, and a series no single dataset answers.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

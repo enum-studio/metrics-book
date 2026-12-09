@@ -75,6 +75,10 @@ export const partNames = {
   notice: "notice",
   table: "table",
   statement: "statement",
+  /** A scenario block's series. */
+  scenario: "scenario",
+  /** A scenario input's metric default, a scalar over the page range. */
+  scenarioInput: (name: string) => `scenario_input:${name}`,
   /**
    * A guide block's own refusal, when the catalog refuses the list its
    * figures come from: every figure of that block fails with it.
@@ -351,3 +355,38 @@ export function readPlansTable(
   });
   return keyed?.aql === plain?.aql;
 }
+
+/**
+ * A scenario block's series (docs/specs/2026-12-09-scenario-block.md, D1 and
+ * D5): one row per `by` value in ascending order, each series metric as
+ * `value_0` onwards, under the page range on the first metric's date field
+ * when it has one. One row past the cap tells a series that fits from one
+ * that does not.
+ */
+export const scenarioQuery = (
+  series: { by: string; metrics: readonly string[]; maxRows: number },
+  date: string | null,
+  range: Range,
+) => ({
+  aql: `explore { dimensions { scenario_by: ${series.by} } measures { ${series.metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } ${date === null ? "" : `filters { ${rangeFilter(date, range)} } `}sorts { scenario_by asc } }`,
+  limit: series.maxRows + 1,
+  page_size: 1000,
+});
+
+/** A scenario series answer's records as rows: the `by` value and each metric's cell. */
+export const scenarioRows = (
+  result: {
+    fields: readonly string[];
+    records: readonly (readonly unknown[])[];
+  },
+  metrics: readonly string[],
+) => {
+  const by = result.fields.indexOf("scenario_by");
+  const columns = metrics.map((_, index) =>
+    result.fields.indexOf(`value_${String(index)}`),
+  );
+  return result.records.map((record) => ({
+    by: record[by],
+    cells: columns.map((column) => record[column]),
+  }));
+};

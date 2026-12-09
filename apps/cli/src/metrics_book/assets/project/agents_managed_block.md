@@ -907,6 +907,22 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `scenario` block is a what-if over governed numbers. `series` reads one
+query under the page filters: `by: model.field` gives one row per value and
+`metrics` names bare metrics of one dataset (`dataset:` picks one when several
+answer). `inputs` are numbers a reader may edit, each with a `default` number
+or `{metric: name}` read over the page range. `scenarios` set their own input
+values; `rows` are formulas per series row; `outputs` are one modelled value per
+scenario; `chart` draws series `lines` and one `scenario_line` row per scenario.
+Formulas know numbers, declared names, `+ - * /`, comparisons giving 1 or 0,
+`min`, `max`, `abs`, `round(x, n)` and `if(c, a, b)`; outputs alone aggregate a
+row or series metric with `sum`, `avg`, `min`, `max` (one argument) or `count()`,
+skipping rows with no value. Each formula reads only names declared above it.
+Division by zero or a missing value gives "No value". A reader's edits stay in
+the page address and nothing is written; Markdown and `get_page` show every
+output at the defaults. `series.max_rows` (default 5000, at most 20000) caps
+the rows. `mb check` refuses a broken formula with `pages.scenario_formula` and
+a series no single dataset answers with `pages.scenario_dataset`.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

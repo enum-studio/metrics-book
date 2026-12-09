@@ -1,0 +1,392 @@
+{
+  "parse": [
+    { "formula": "1", "tree": { "number": 1 } },
+    { "formula": "2.50", "tree": { "number": 2.5 } },
+    { "formula": "price", "tree": { "name": "price" } },
+    {
+      "formula": "1 + 2 * 3",
+      "tree": {
+        "op": "+",
+        "left": { "number": 1 },
+        "right": {
+          "op": "*",
+          "left": { "number": 2 },
+          "right": { "number": 3 }
+        }
+      }
+    },
+    {
+      "formula": "(1 + 2) * 3",
+      "tree": {
+        "op": "*",
+        "left": {
+          "op": "+",
+          "left": { "number": 1 },
+          "right": { "number": 2 }
+        },
+        "right": { "number": 3 }
+      }
+    },
+    {
+      "formula": "8 - 4 - 2",
+      "tree": {
+        "op": "-",
+        "left": {
+          "op": "-",
+          "left": { "number": 8 },
+          "right": { "number": 4 }
+        },
+        "right": { "number": 2 }
+      }
+    },
+    {
+      "formula": "8 / 4 / 2",
+      "tree": {
+        "op": "/",
+        "left": {
+          "op": "/",
+          "left": { "number": 8 },
+          "right": { "number": 4 }
+        },
+        "right": { "number": 2 }
+      }
+    },
+    {
+      "formula": "-a * b",
+      "tree": {
+        "op": "*",
+        "left": { "neg": { "name": "a" } },
+        "right": { "name": "b" }
+      }
+    },
+    {
+      "formula": "--a",
+      "tree": { "neg": { "neg": { "name": "a" } } }
+    },
+    {
+      "formula": "a - -1",
+      "tree": {
+        "op": "-",
+        "left": { "name": "a" },
+        "right": { "neg": { "number": 1 } }
+      }
+    },
+    {
+      "formula": "a + 1 >= b * 2",
+      "tree": {
+        "op": ">=",
+        "left": {
+          "op": "+",
+          "left": { "name": "a" },
+          "right": { "number": 1 }
+        },
+        "right": {
+          "op": "*",
+          "left": { "name": "b" },
+          "right": { "number": 2 }
+        }
+      }
+    },
+    {
+      "formula": "a != b",
+      "tree": { "op": "!=", "left": { "name": "a" }, "right": { "name": "b" } }
+    },
+    {
+      "formula": "a == b",
+      "tree": { "op": "==", "left": { "name": "a" }, "right": { "name": "b" } }
+    },
+    {
+      "formula": "a<b",
+      "tree": { "op": "<", "left": { "name": "a" }, "right": { "name": "b" } }
+    },
+    {
+      "formula": "a <= b",
+      "tree": { "op": "<=", "left": { "name": "a" }, "right": { "name": "b" } }
+    },
+    {
+      "formula": "a > b",
+      "tree": { "op": ">", "left": { "name": "a" }, "right": { "name": "b" } }
+    },
+    {
+      "formula": "max(0, peak - capacity)",
+      "tree": {
+        "call": "max",
+        "arguments": [
+          { "number": 0 },
+          {
+            "op": "-",
+            "left": { "name": "peak" },
+            "right": { "name": "capacity" }
+          }
+        ]
+      }
+    },
+    {
+      "formula": "if(a > 1, round(a, 2), abs(b))",
+      "tree": {
+        "call": "if",
+        "arguments": [
+          { "op": ">", "left": { "name": "a" }, "right": { "number": 1 } },
+          {
+            "call": "round",
+            "arguments": [{ "name": "a" }, { "number": 2 }]
+          },
+          { "call": "abs", "arguments": [{ "name": "b" }] }
+        ]
+      }
+    },
+    {
+      "formula": "count()",
+      "tree": { "call": "count", "arguments": [] }
+    },
+    {
+      "formula": " sum( excess )\n",
+      "tree": { "call": "sum", "arguments": [{ "name": "excess" }] }
+    },
+    {
+      "formula": "min(a)",
+      "tree": { "call": "min", "arguments": [{ "name": "a" }] }
+    },
+    { "formula": "constructor", "tree": { "name": "constructor" } },
+    { "formula": "__proto__", "tree": { "name": "__proto__" } },
+    { "formula": "", "error": "syntax" },
+    { "formula": "   ", "error": "syntax" },
+    { "formula": "1 +", "error": "syntax" },
+    { "formula": "(1 + 2", "error": "syntax" },
+    { "formula": "1 + 2)", "error": "syntax" },
+    { "formula": "a b", "error": "syntax" },
+    { "formula": "1.", "error": "syntax" },
+    { "formula": ".5", "error": "syntax" },
+    { "formula": "1e3", "error": "syntax" },
+    { "formula": "a ^ 2", "error": "syntax" },
+    { "formula": "a = 1", "error": "syntax" },
+    { "formula": "a < b < c", "error": "syntax" },
+    { "formula": "max(a,)", "error": "syntax" },
+    { "formula": "max(,a)", "error": "syntax" },
+    { "formula": "a.b", "error": "syntax" },
+    { "formula": "\"text\"", "error": "syntax" },
+    { "formula": "a; b", "error": "syntax" },
+    { "formula": "+a", "error": "syntax" },
+    { "formula": "eval(a)", "error": "unknown_function" },
+    { "formula": "constructor(a)", "error": "unknown_function" },
+    { "formula": "Max(a, b)", "error": "unknown_function" },
+    { "formula": "max()", "error": "arity" },
+    { "formula": "abs(a, b)", "error": "arity" },
+    { "formula": "round(a)", "error": "arity" },
+    { "formula": "if(a, b)", "error": "arity" },
+    { "formula": "sum(a, b)", "error": "arity" },
+    { "formula": "count(a)", "error": "arity" },
+    {
+      "formula": "repeat:(:32",
+      "repeat": "(",
+      "times": 32,
+      "suffix": "1",
+      "close": ")",
+      "error": null
+    },
+    {
+      "formula": "repeat:(:33",
+      "repeat": "(",
+      "times": 33,
+      "suffix": "1",
+      "close": ")",
+      "error": "too_deep"
+    },
+    {
+      "formula": "repeat:-:32",
+      "repeat": "-",
+      "times": 32,
+      "suffix": "1",
+      "close": "",
+      "error": null
+    },
+    {
+      "formula": "repeat:-:33",
+      "repeat": "-",
+      "times": 33,
+      "suffix": "1",
+      "close": "",
+      "error": "too_deep"
+    },
+    {
+      "formula": "repeat:abs(:33",
+      "repeat": "abs(",
+      "times": 33,
+      "suffix": "1",
+      "close": ")",
+      "error": "too_deep"
+    },
+    {
+      "formula": "repeat:1+:249",
+      "repeat": "1+",
+      "times": 249,
+      "suffix": "1",
+      "close": "",
+      "error": null
+    },
+    {
+      "formula": "repeat:1+:250",
+      "repeat": "1+",
+      "times": 250,
+      "suffix": "1",
+      "close": "",
+      "error": "too_long"
+    }
+  ],
+  "check": [
+    {
+      "formula": "contracted_capacity * capacity",
+      "place": "row",
+      "scope": {
+        "series": ["contracted_capacity"],
+        "inputs": ["capacity"],
+        "rows": [],
+        "outputs": []
+      },
+      "problem": null
+    },
+    {
+      "formula": "max(0, peak_visitors - capacity_in_force)",
+      "place": "row",
+      "scope": {
+        "series": ["peak_visitors"],
+        "inputs": [],
+        "rows": ["capacity_in_force"],
+        "outputs": []
+      },
+      "problem": null
+    },
+    {
+      "formula": "excess * rate",
+      "place": "row",
+      "scope": { "series": ["rate"], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "unknown_name", "name": "excess" }
+    },
+    {
+      "formula": "total * 2",
+      "place": "row",
+      "scope": { "series": [], "inputs": [], "rows": [], "outputs": ["total"] },
+      "problem": { "kind": "unknown_name", "name": "total" }
+    },
+    {
+      "formula": "sum(excess)",
+      "place": "row",
+      "scope": {
+        "series": [],
+        "inputs": [],
+        "rows": ["excess"],
+        "outputs": []
+      },
+      "problem": { "kind": "aggregate_in_row", "name": "sum" }
+    },
+    {
+      "formula": "max(excess)",
+      "place": "row",
+      "scope": {
+        "series": [],
+        "inputs": [],
+        "rows": ["excess"],
+        "outputs": []
+      },
+      "problem": { "kind": "aggregate_in_row", "name": "max" }
+    },
+    {
+      "formula": "count() + 1",
+      "place": "row",
+      "scope": { "series": [], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "aggregate_in_row", "name": "count" }
+    },
+    {
+      "formula": "max(capacity_in_force) * price * count() / 365",
+      "place": "output",
+      "scope": {
+        "series": [],
+        "inputs": ["price"],
+        "rows": ["capacity_in_force"],
+        "outputs": []
+      },
+      "problem": null
+    },
+    {
+      "formula": "capacity_cost + excess_cost",
+      "place": "output",
+      "scope": {
+        "series": [],
+        "inputs": [],
+        "rows": [],
+        "outputs": ["capacity_cost", "excess_cost"]
+      },
+      "problem": null
+    },
+    {
+      "formula": "sum(peak) / max(1, count())",
+      "place": "output",
+      "scope": { "series": ["peak"], "inputs": [], "rows": [], "outputs": [] },
+      "problem": null
+    },
+    {
+      "formula": "excess * 2",
+      "place": "output",
+      "scope": {
+        "series": [],
+        "inputs": [],
+        "rows": ["excess"],
+        "outputs": []
+      },
+      "problem": { "kind": "row_in_output", "name": "excess" }
+    },
+    {
+      "formula": "peak + 1",
+      "place": "output",
+      "scope": { "series": ["peak"], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "row_in_output", "name": "peak" }
+    },
+    {
+      "formula": "sum(price)",
+      "place": "output",
+      "scope": { "series": [], "inputs": ["price"], "rows": [], "outputs": [] },
+      "problem": { "kind": "aggregate_argument", "name": "price" }
+    },
+    {
+      "formula": "sum(excess * 2)",
+      "place": "output",
+      "scope": {
+        "series": [],
+        "inputs": [],
+        "rows": ["excess"],
+        "outputs": []
+      },
+      "problem": { "kind": "aggregate_argument", "name": "sum" }
+    },
+    {
+      "formula": "avg(missing)",
+      "place": "output",
+      "scope": { "series": [], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "unknown_name", "name": "missing" }
+    },
+    {
+      "formula": "later + 1",
+      "place": "output",
+      "scope": { "series": [], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "unknown_name", "name": "later" }
+    },
+    {
+      "formula": "constructor + __proto__",
+      "place": "row",
+      "scope": { "series": [], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "unknown_name", "name": "constructor" }
+    },
+    {
+      "formula": "a + unknown + sum(b)",
+      "place": "row",
+      "scope": { "series": ["a"], "inputs": [], "rows": [], "outputs": [] },
+      "problem": { "kind": "unknown_name", "name": "unknown" }
+    },
+    {
+      "formula": "if(a > 0, sum(b), 0)",
+      "place": "output",
+      "scope": { "series": ["b"], "inputs": ["a"], "rows": [], "outputs": [] },
+      "problem": null
+    }
+  ]
+}

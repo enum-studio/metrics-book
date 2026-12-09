@@ -12,6 +12,14 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
+import { scenarioQuery, scenarioRows } from "@metrics-book/charts/page-queries";
+import {
+  evaluateScenario,
+  numberOf,
+  scenarioInputs,
+  scenarioModel,
+  type Value,
+} from "@metrics-book/charts/scenario";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
@@ -200,7 +208,7 @@ export function renderPageMarkdown(
 }
 
 type Deps = {
-  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  queries: Pick<QueryService, "queryDataset" | "readQueryPage" | "weekStarts">;
   catalog: Pick<
     CatalogService,
     "getMetric" | "catalogTree" | "getTerm" | "getDataset" | "metricEdges"
@@ -353,6 +361,114 @@ export function createPageMarkdown(deps: Deps) {
         answer.result.records[0]?.[answer.result.fields.indexOf("value")] ??
         null
       );
+    }
+    /**
+     * A scenario block (docs/specs/2026-12-09-scenario-block.md, D6): its
+     * inputs and defaults, its formulas, and each output for each scenario
+     * at those defaults, worked out with the browser's own evaluator.
+     */
+    async function scenarioText(inputs: CatalogBlock[string]) {
+      const model = scenarioModel(inputs);
+      const { series } = model;
+      const first = series.metrics[0];
+      if (series.dataset === null || first === undefined) return null;
+      const dataset = series.dataset;
+      const names = series.metrics.map((each) => each.metric);
+      const date =
+        (await metric({ dataset, metric: first.metric })).values?.date ?? null;
+      const answer = await query({
+        dataset,
+        ...scenarioQuery(
+          { by: series.by, metrics: names, maxRows: series.maxRows },
+          date,
+          applied.range,
+        ),
+        input,
+      });
+      const defaults = new Map<string, Value>();
+      for (const entry of model.inputs)
+        if (typeof entry.default !== "number" && entry.default.metric.dataset)
+          defaults.set(
+            entry.name,
+            numberOf(
+              await value(
+                {
+                  dataset: entry.default.metric.dataset,
+                  metric: entry.default.metric.metric,
+                },
+                applied.range,
+              ),
+            ),
+          );
+      const shown = (value: Value) => (value === null ? "No value" : value);
+      const lines = [
+        `Modelled: a what-if worked out from ${series.by} and ${names.join(", ")}, not a governed number.`,
+        markdownTable(
+          ["Input", ...model.scenarios.map((each) => each.label)],
+          model.inputs.map((entry) => [
+            `${entry.label} (\`${entry.name}\`)`,
+            ...model.scenarios.map((each) =>
+              shown(
+                scenarioInputs(model, each, defaults).get(entry.name) ?? null,
+              ),
+            ),
+          ]),
+        ),
+        ...(model.rows.length
+          ? [
+              "Worked out for each row:\n\n" +
+                model.rows
+                  .map((row) => `- \`${row.name} = ${row.formula}\``)
+                  .join("\n"),
+            ]
+          : []),
+      ];
+      if (answer.total_rows > series.maxRows) {
+        lines.push(
+          `The page range holds ${String(answer.total_rows)} rows by ${series.by}, above this block's ${String(series.maxRows)}: a shorter range or a coarser by fits.`,
+        );
+        return lines.join("\n\n");
+      }
+      const records = [...answer.result.records];
+      for (let cursor = answer.next_cursor; cursor !== null;) {
+        reserve();
+        const next = await deps.queries.readQueryPage(
+          principal,
+          answer.result_id,
+          { cursor, page_size: 1000 },
+          deadline ? { responseSignal: deadline } : undefined,
+        );
+        records.push(...next.result.records);
+        cursor = next.next_cursor;
+      }
+      const rows = scenarioRows(
+        { fields: answer.result.fields, records },
+        names,
+      ).map((row) => ({
+        by: row.by,
+        values: new Map(
+          names.map((name, index) => [name, numberOf(row.cells[index])]),
+        ),
+      }));
+      const results = model.scenarios.map(
+        (each) =>
+          evaluateScenario(model, rows, scenarioInputs(model, each, defaults))
+            .outputs,
+      );
+      lines.push(
+        markdownTable(
+          ["Output", "Formula", ...model.scenarios.map((each) => each.label)],
+          model.outputs.map((output) => [
+            output.label,
+            `\`${output.formula}\``,
+            ...results.map((outputs) =>
+              shown(outputs.get(output.name) ?? null),
+            ),
+          ]),
+        ),
+        `Worked out over ${String(rows.length)} rows.`,
+      );
+      return lines.join("\n\n");
     }
     /** The bridge and drivers read through this page's own reserved, deadlined readers. */
     const explainReaders: ExplainReaders = {
@@ -613,6 +729,11 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ])
           .join("\n");
+      } else if (kind === "scenario") {
+        const scenario = await scenarioText(inputs);
+        if (scenario === null) return null;
+        checkPending(scenario);
+        text = scenario;
       } else if (kind === "statement") {
         let title = parameter ?? entity?.value ?? "Statement";
         if (entity && inputs.label !== undefined) {

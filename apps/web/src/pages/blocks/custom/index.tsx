@@ -169,7 +169,10 @@ export default function CustomBlock(props: BlockProps) {
   // the block itself would; a custom block reads its own datasets.
   const blockRead = useBlockRead();
   const read =
-    metrics || block === "statement" || block === "table"
+    metrics ||
+    block === "statement" ||
+    block === "table" ||
+    block === "scenario"
       ? blockRead
       : undefined;
   const query = customDataQuery(

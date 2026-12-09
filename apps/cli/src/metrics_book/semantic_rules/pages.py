@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import yaml
@@ -29,6 +30,7 @@ from metrics_book.project.pages import (
     parent_page,
 )
 from metrics_book.project.ui import ui_problems
+from metrics_book.scenario_formula import DatasetParts, scenario_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.rules import (
@@ -154,6 +156,54 @@ def check_pages(
             else {f.name for f in dimensions if model is None or f.owner == model}
         )
         reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    scenario_datasets = {
+        block.name: DatasetParts(
+            frozenset(f.name for f in block.fields if f.kind == "metric"),
+            frozenset({*block.models, block.name}),
+        )
+        for block in blocks
+        if block.kind == "dataset"
+    }
+
+    def scenario_checks(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, Any]
+    ) -> None:
+        """A scenario's metrics and dimension exist and its model works (D7)."""
+        series = inputs["series"]
+        dimension(document, (*where, "series", "by"), series["by"])
+        for k, metric in enumerate(series["metrics"]):
+            reference(
+                document,
+                (*where, "series", "metrics", k),
+                metric,
+                metrics,
+                codes.PAGES_UNKNOWN_METRIC,
+            )
+        for k, entry in enumerate(inputs.get("inputs", [])):
+            if isinstance(entry.get("default"), dict):
+                reference(
+                    document,
+                    (*where, "inputs", k, "default", "metric"),
+                    entry["default"]["metric"],
+                    metrics,
+                    codes.PAGES_UNKNOWN_METRIC,
+                )
+        for problem in scenario_problems(
+            inputs,
+            scenario_datasets,
+            lambda by: {
+                f.owner for f in dimensions if by in (f.name, f"{f.owner}.{f.name}")
+            },
+        ):
+            refuse_at(
+                document,
+                (*where, *problem.where),
+                problem.code,
+                problem.value,
+                problem.rule,
+                problem.suggestion,
+            )
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
@@ -669,6 +719,8 @@ def check_pages(
                             "The statement label must be a dimension "
                             "of the page's entity model",
                         )
+                if name == "scenario":
+                    scenario_checks(document, where, inputs)
                 if name != "table":
                     continue
                 rows = inputs["rows"]

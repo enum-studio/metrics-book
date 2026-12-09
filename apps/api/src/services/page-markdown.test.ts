@@ -51,6 +51,7 @@ import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { PageAnswer } from "./pages.js";
+import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { QueryInput, QueryAnswer } from "./query.js";
 import type { RecordAnswer } from "./records.js";
@@ -207,6 +208,16 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
           link_target: { kind: "dataset", key: { name: "sales" } },
           warnings: [],
         };
+        if (input.aql.includes("scenario_by")) {
+          answer.next_cursor = "page-2";
+          answer.result = {
+            fields: ["scenario_by", "value_0"],
+            records: [
+              ["2026-10-01", "100.0000"],
+              ["2026-10-02", "50.0000"],
+            ],
+          };
+        }
         if (input.aql.includes("entity_name")) {
           answer.total_rows = statementNames.length;
           answer.result = {
@@ -215,6 +226,22 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
           };
         }
         return Promise.resolve(answer);
+      },
+      readQueryPage: (as, id, input) => {
+        reads.push({
+          principal: as,
+          input: { dataset: id, aql: `page ${String(input.cursor)}` },
+        });
+        return Promise.resolve({
+          result_id: id,
+          total_rows: 3,
+          next_cursor: null,
+          columns: [],
+          result: {
+            fields: ["scenario_by", "value_0"],
+            records: [["2026-10-03", null]],
+          },
+        });
       },
     },
     catalog: {
@@ -1074,4 +1101,85 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
   expect(text.indexOf("What it aims at")).toBeLessThan(
     text.indexOf("What must not break"),
   );
+});
+
+const series = {
+  by: "orders.date",
+  dataset: "sales",
+  metrics: [{ metric: "net_sales", dataset: "sales" }],
+};
+const scenario: CatalogBlock[string] = {
+  series,
+  inputs: [
+    { name: "share", label: "Share", default: 0.5 },
+    {
+      name: "price",
+      label: "Price",
+      default: { metric: { metric: "net_sales", dataset: "sales" } },
+    },
+  ],
+  scenarios: [
+    { name: "low", label: "Low", inputs: { share: 0.25 } },
+    { name: "base", label: "Base", inputs: {} },
+  ],
+  rows: { kept: "net_sales * share" },
+  outputs: [
+    { name: "total", label: "Kept sales", formula: "sum(kept)" },
+    { name: "twice", label: "Twice price", formula: "price * 2" },
+    { name: "none", label: "Nothing", formula: "total / 0" },
+  ],
+};
+
+it("writes a scenario's inputs, formulas and each output worked out at the defaults", async () => {
+  const { markdown, reads } = reader();
+  const output = await markdown(principal, {
+    ...page,
+    sections: [{ blocks: [{ scenario }] }],
+  });
+  expect(output).toContain(
+    "Modelled: a what-if worked out from orders.date and net_sales, not a governed number.",
+  );
+  expect(output).toContain("| Share (`share`) | 0.25 | 0.5 |");
+  expect(output).toContain("| Price (`price`) | 123.45 | 123.45 |");
+  expect(output).toContain("- `kept = net_sales * share`");
+  expect(output).toContain("| Kept sales | `sum(kept)` | 37.5 | 75 |");
+  expect(output).toContain("| Twice price | `price * 2` | 246.9 | 246.9 |");
+  expect(output).toContain("| Nothing | `total / 0` | No value | No value |");
+  expect(output).toContain("Worked out over 3 rows.");
+  expect(reads.map((read) => read.input.aql)).toContain("page page-2");
+  expect(
+    reads.find((read) => read.input.aql.includes("scenario_by")),
+  ).toMatchObject({
+    principal,
+    input: {
+      dataset: "sales",
+      aql: "explore { dimensions { scenario_by: orders.date } measures { value_0: net_sales } filters { orders.date >= @2026-10-01, orders.date <= @2026-10-31 } sorts { scenario_by asc } }",
+      limit: 5001,
+      page_size: 1000,
+    },
+  });
+});
+
+it("says how many rows a scenario's range holds when they pass its cap", async () => {
+  const { markdown, reads } = reader();
+  const output = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            scenario: {
+              ...scenario,
+              series: { ...series, max_rows: 2 },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(output).toContain(
+    "The page range holds 3 rows by orders.date, above this block's 2: a shorter range or a coarser by fits.",
+  );
+  expect(output).not.toContain("Kept sales");
+  expect(reads.map((read) => read.input.aql)).not.toContain("page page-2");
 });

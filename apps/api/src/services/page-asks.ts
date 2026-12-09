@@ -9,6 +9,7 @@ import {
   drawnByScript,
   partNames,
   readPlansTable,
+  scenarioQuery,
   seriesAql,
   statementLabel,
   statementQuery,
@@ -18,6 +19,7 @@ import {
   type PartPeriod,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
+import { ScenarioError, scenarioModel } from "@metrics-book/charts/scenario";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
 
@@ -320,6 +322,8 @@ export async function pageAsks(
       asks.push(
         own(partNames.statement, { dataset, ...statementQuery(label) }),
       );
+    } else if (kind === "scenario") {
+      await scenarioAsks(inputs, at);
     } else if (
       drawnByScript(inputs) &&
       (kind === "equation" || kind === "areas" || kind === "metrics")
@@ -365,6 +369,96 @@ export async function pageAsks(
         )
           await figure(metric);
     }
+  }
+
+  /**
+   * A scenario's series, its own query on the series dataset, and each
+   * metric default as a scalar over the page range, merged with the page's
+   * other scalars. A default's refusal is its own; the series still reads.
+   */
+  async function scenarioAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    at: { block: string; priority: number },
+  ) {
+    let model;
+    try {
+      model = scenarioModel(inputs);
+    } catch (error) {
+      if (!(error instanceof ScenarioError)) throw error;
+      throw new RefusedAsk(
+        partNames.scenario,
+        new ServiceError(400, "invalid_query", error.message, undefined, {
+          field: error.field,
+          rule: "A scenario formula reads only names declared above it.",
+          suggestion: "Run mb check to see the formula's fix.",
+        }),
+      );
+    }
+    const { series } = model;
+    const first = series.metrics[0];
+    if (series.dataset === null || first === undefined)
+      throw new RefusedAsk(
+        partNames.scenario,
+        new ServiceError(
+          400,
+          "invalid_query",
+          "The scenario series needs its metrics and the dataset that answers them.",
+          undefined,
+          {
+            field: "series.dataset",
+            rule: "One dataset answers a scenario's series.",
+            suggestion:
+              "Build the page with mb build so its series names its dataset.",
+          },
+        ),
+      );
+    for (const entry of model.inputs) {
+      if (typeof entry.default === "number") continue;
+      const { metric, dataset } = entry.default.metric;
+      if (dataset === undefined) continue;
+      const ref = { metric, dataset };
+      const part = partNames.period(
+        partNames.scenarioInput(entry.name),
+        "current",
+      );
+      try {
+        const date = await refusing(part, dateOf(ref));
+        if (date !== null)
+          asks.push({
+            ...at,
+            kind: "scalar",
+            part,
+            dataset,
+            date,
+            metric,
+            range,
+            input,
+          });
+      } catch (error) {
+        if (!(error instanceof RefusedAsk)) throw error;
+        refused.push({ ...at, part: error.part, error: error.cause });
+      }
+    }
+    const date = await refusing(
+      partNames.scenario,
+      dateOf({ dataset: series.dataset, metric: first.metric }),
+    );
+    asks.push({
+      ...at,
+      kind: "own",
+      part: partNames.scenario,
+      input,
+      dataset: series.dataset,
+      ...scenarioQuery(
+        {
+          by: series.by,
+          metrics: series.metrics.map((each) => each.metric),
+          maxRows: series.maxRows,
+        },
+        date,
+        range,
+      ),
+    });
   }
 
   /**
