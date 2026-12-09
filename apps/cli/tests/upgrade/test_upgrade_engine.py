@@ -12,6 +12,9 @@ from metrics_book.upgrade import apply_upgrade, plan_upgrade
 from metrics_book.upgrade.changelog import entries_between
 from metrics_book.upgrade.migrations import Migration
 
+# A release above the running core, so planning to it is always an upgrade.
+NEXT = f"{int(CORE.split('.')[0]) + 1}.0.0"
+
 
 def test_failed_migration_leaves_real_project_untouched(tmp_path: Path) -> None:
     root = testkit.project(tmp_path / "project", "upgrade_test")
@@ -23,11 +26,11 @@ def test_failed_migration_leaves_real_project_untouched(tmp_path: Path) -> None:
     migrations = (Migration(2, fail),)
     plan = plan_upgrade(
         root,
-        "0.2.0",
-        installed="0.2.0",
+        NEXT,
+        installed=NEXT,
         current_format=3,
         migrations=migrations,
-        changelog_text="## 0.2.0 (2026-11-03)\nNew\n",
+        changelog_text=f"## {NEXT} (2026-11-03)\nNew\n",
     )
     before = snapshot(root)
     with pytest.raises(RefusalError) as caught:
@@ -48,11 +51,11 @@ def test_migrations_run_in_order_without_git_in_copy(
     )
     plan = plan_upgrade(
         root,
-        "0.2.0",
-        installed="0.2.0",
+        NEXT,
+        installed=NEXT,
         current_format=4,
         migrations=migrations,
-        changelog_text="## 0.2.0 (2026-11-03)\nNew\n",
+        changelog_text=f"## {NEXT} (2026-11-03)\nNew\n",
     )
     monkeypatch.setattr("metrics_book.project.FORMAT", 4)
     monkeypatch.setitem(
@@ -104,7 +107,7 @@ def test_gap_names_missing_format(tmp_path: Path) -> None:
     migrations = (Migration(2, lambda _: None), Migration(4, lambda _: None))
     with pytest.raises(RefusalError) as caught:
         plan_upgrade(
-            root, "0.2.0", installed="0.2.0", current_format=5, migrations=migrations
+            root, NEXT, installed=NEXT, current_format=5, migrations=migrations
         )
     assert caught.value.refusals[0].code == "upgrade.no_migration"
     assert caught.value.refusals[0].value == 3
