@@ -3,7 +3,8 @@
 -- December 2026). Its credential is the client: the grant is live while the
 -- person is not suspended, the client is enabled, the consent stands, and an
 -- unrevoked, unexpired refresh token of that person and client comes from a
--- sign-in less than 30 days old (oauth.ts, CONNECTOR_SECONDS). A revoke and
+-- sign-in less than 30 days old: oauth.ts CONNECTOR_SECONDS, which must match
+-- (connector-grant_security_test proves it). A revoke and
 -- Sign out everywhere delete the consent and the refresh tokens, so they end
 -- it at once. A token issued under an impersonation does not count while its
 -- session row stands; the impersonation guard refuses consent and token

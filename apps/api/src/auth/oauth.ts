@@ -95,7 +95,13 @@ const CODE_SECONDS = 60;
  * session that approved them, so a day at most.
  */
 const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
-const CONNECTOR_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * The database bounds a connector's writes by the same 30 days, in
+ * connector_grant_live (drizzle/0118): change both together, the database in
+ * a new migration. src/db/connector-grant_security_test.ts fails while they
+ * differ.
+ */
+export const CONNECTOR_SECONDS = 30 * 24 * 60 * 60;
 
 /**
  * Whether tokens of this client rest on a consent a person gave. The CLI's

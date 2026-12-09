@@ -256,7 +256,7 @@ one of them, and a client is linked only to `/api/mcp`.
   MCP grant carries `offline_access`, so none lacks one today. The audit row
   of a connector's write names its client and request, not the sign-in
   behind it. The browser and the CLI still write only on their live session. It stops being right if 30 days of IdP
-  lag is too long for an organisation; then shorten `CONNECTOR_SECONDS`. The CLI is unchanged: its refresh tokens end with the session
+  lag is too long for an organisation; then shorten `CONNECTOR_SECONDS` and, in a new migration, the interval in `connector_grant_live`. The CLI is unchanged: its refresh tokens end with the session
   that approved them, a day at most.
 - **The metadata says only what runs.** No `openid` scope (MCP needs no ID
   token; with it Better Auth adds its userinfo URL as a second audience and

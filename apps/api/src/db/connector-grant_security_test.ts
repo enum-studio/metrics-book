@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CatalogRecordType } from "../access/page-catalog.js";
 import { createCliDatabase } from "../../test/database.js";
 import { RECORD_TYPES } from "../../test/records.js";
+import { CONNECTOR_SECONDS } from "../auth/oauth.js";
 import { deployRecordTypes } from "./migrate.js";
 
 // A connector a person allowed (Claude, ChatGPT) outlives the browser session
@@ -35,8 +36,8 @@ const followUp: CatalogRecordType = {
 };
 
 type Grant = {
-  /** Days since the sign-in that connected the client. */
-  signedInDaysAgo?: number;
+  /** Seconds since the sign-in that connected the client. */
+  signedInSecondsAgo?: number;
   expired?: boolean;
   revoked?: boolean;
   impersonated?: boolean;
@@ -76,7 +77,7 @@ async function addRefreshToken(
   person: string,
   client: string,
   session: string | null,
-  { signedInDaysAgo = 1, expired = false, revoked = false }: Grant = {},
+  { signedInSecondsAgo = 86_400, expired = false, revoked = false }: Grant = {},
 ) {
   await owner.query(
     `insert into oauth_refresh_token(id,token,client_id,session_id,user_id,expires_at,created_at,revoked,auth_time,scopes)
@@ -84,9 +85,17 @@ async function addRefreshToken(
         (now() at time zone 'UTC') + case when $5 then interval '-1 minute' else interval '29 days' end,
         now() at time zone 'UTC',
         case when $6 then now() at time zone 'UTC' end,
-        (now() at time zone 'UTC') - make_interval(days => $7::int),
+        (now() at time zone 'UTC') - make_interval(secs => $7::int),
         '{metrics:read,alerts:write,offline_access}')`,
-    [randomUUID(), client, session, person, expired, revoked, signedInDaysAgo],
+    [
+      randomUUID(),
+      client,
+      session,
+      person,
+      expired,
+      revoked,
+      signedInSecondsAgo,
+    ],
   );
 }
 
@@ -169,6 +178,15 @@ describe("record_apply", () => {
       request,
     );
     expect(rows[0]?.result.version).toBe(1);
+    // The database's window is the api's: a sign-in an hour short of
+    // CONNECTOR_SECONDS still writes, an hour past it does not (below).
+    const late = await connectorPerson(CONNECTOR, {
+      signedInSecondsAgo: CONNECTOR_SECONDS - 3_600,
+    });
+    expect(
+      (await write(late.id, ["oauth_grant", CONNECTOR], CONNECTOR)).rows[0]
+        ?.result.version,
+    ).toBe(1);
     expect(await auditOf(request)).toEqual([
       {
         action: "record_create",
@@ -210,8 +228,12 @@ describe("record_apply", () => {
       ["no refresh token", consentOnly.id, CONNECTOR],
       ["suspended", suspended.id, CONNECTOR],
       [
-        "older than 30 days",
-        (await connectorPerson(CONNECTOR, { signedInDaysAgo: 31 })).id,
+        "past the connector's lifetime",
+        (
+          await connectorPerson(CONNECTOR, {
+            signedInSecondsAgo: CONNECTOR_SECONDS + 3_600,
+          })
+        ).id,
         CONNECTOR,
       ],
       [
