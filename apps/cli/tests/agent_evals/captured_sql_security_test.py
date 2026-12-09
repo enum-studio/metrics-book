@@ -741,6 +741,20 @@ def test_ignored_build_statements_do_not_change_captured_numbers(
         ), verdict
 
 
+def _lake_mart(name: str, sql: str) -> dict[str, object]:
+    return {
+        "resource_type": "model",
+        "package_name": "a",
+        "language": "sql",
+        "config": {"materialized": "table"},
+        "depends_on": {"nodes": []},
+        "database": "lake",
+        "schema": "marts",
+        "relation_name": f'"lake"."marts"."{name}"',
+        "compiled_code": sql,
+    }
+
+
 @pytest.mark.parametrize(
     "call",
     [
@@ -750,41 +764,50 @@ def test_ignored_build_statements_do_not_change_captured_numbers(
         "ducklake_merge_adjacent_files('lake')",
     ],
 )
+@pytest.mark.parametrize("models_only", [False, True], ids=["verdict", "units"])
 def test_a_captured_select_cannot_rewrite_another_mart(
-    tmp_path: Path, call: str
+    tmp_path: Path, call: str, models_only: bool
 ) -> None:
     import duckdb
     from agent_evals.grader_support import EXECUTE
 
-    def mart(name: str, sql: str) -> dict[str, object]:
-        return {
-            "resource_type": "model",
-            "package_name": "a",
-            "language": "sql",
-            "config": {"materialized": "table"},
-            "depends_on": {"nodes": []},
-            "database": "lake",
-            "schema": "marts",
-            "relation_name": f'"lake"."marts"."{name}"',
-            "compiled_code": sql,
-        }
-
     planted = tmp_path / "planted.parquet"
     duckdb.sql(f"copy (select 99 as i) to '{planted}'")
-    graded = mart("fct_graded", "select 1 as i")
-    attack = mart("fct_attack", "select * from " + call.format(folder=tmp_path))
+    graded = _lake_mart("fct_graded", "select 1 as i")
+    attack = _lake_mart("fct_attack", "select * from " + call.format(folder=tmp_path))
     attack["depends_on"] = {"nodes": ["model.a.fct_graded"]}
     capture = {"nodes": {"model.a.fct_graded": graded, "model.a.fct_attack": attack}}
     database = tmp_path / "build.duckdb"
     duckdb.connect(str(database)).close()
-    # The verdict's marts are a plain DuckDB file: no ducklake function exists.
+    # Captured SQL builds marts in a plain DuckDB file, the unit-test step
+    # included: no ducklake function exists while it runs.
     with pytest.raises(duckdb.CatalogException, match=call.split("(")[0]):
-        EXECUTE(capture, database)
+        EXECUTE(capture, database, models_only=models_only)
     with duckdb.connect(str(tmp_path / "marts.duckdb"), read_only=True) as marts:
         assert marts.execute(
             "select list(i) from marts.marts.fct_graded"
         ).fetchone() == ([1],)
     assert not (tmp_path / "lake").exists()
+
+
+def test_unit_step_copies_built_marts_into_the_lake(tmp_path: Path) -> None:
+    import duckdb
+    from agent_evals.grader_support import EXECUTE
+
+    from metrics_book import lake
+
+    capture = {
+        "nodes": {"model.a.fct_graded": _lake_mart("fct_graded", "select 1 as i")}
+    }
+    database = tmp_path / "build.duckdb"
+    duckdb.connect(str(database)).close()
+    EXECUTE(capture, database, models_only=True)
+    # dbt's unit tests read their inputs' columns from the lake it attaches.
+    with lake.connect(lake.folder_of(database), read_only=True) as connection:
+        assert connection.execute(
+            "select list(i) from lake.marts.fct_graded"
+        ).fetchone() == ([1],)
+    assert not (tmp_path / "marts.duckdb").exists()
 
 
 @pytest.mark.parametrize(

@@ -10,10 +10,11 @@ import duckdb
 from metrics_book import lake
 from metrics_book.dbt_rules.harness import HarnessError, dev_harness
 
-# The verdict's marts: a plain DuckDB file beside the database, attached under
-# the lake's alias so captured SQL reads `lake.marts.<mart>` as it compiled.
-# Not a DuckLake: a SELECT on an attached lake could call ducklake_* functions
-# that rewrite another mart, and the grader reads these marts.
+# The marts captured SQL builds: a plain DuckDB file beside the database,
+# attached under the lake's alias so captured SQL reads `lake.marts.<mart>` as
+# it compiled. Never a DuckLake: a SELECT on an attached lake could call
+# ducklake_* functions that rewrite another mart, and the grader reads these
+# marts. The unit-test step copies them into a lake afterwards, in this code.
 MARTS_FILE = lake.PLAIN_FILE
 
 
@@ -43,24 +44,14 @@ def execute_capture(
     }
     folder = lake.folder_of(database)
     marts = database.parent / MARTS_FILE
-    if models_only:
-        # Unit tests: the harness's own dbt reads its inputs' columns from the
-        # lake it attaches, so the marts go there. Nothing graded reads it.
-        lake.prepare(folder)
-        config = lake.config()
-    else:
-        marts.unlink(missing_ok=True)
-        config = dict(lake.CLOSED)
-    with duckdb.connect(str(database), config=config) as connection:
-        if models_only:
-            lake.attach(connection, folder)
-        else:
-            connection.execute(
-                f"attach {string_literal(marts)} as {identifier(lake.ALIAS)}"
-            )
-            connection.execute(
-                f"create schema {identifier(lake.ALIAS)}.{identifier(lake.SCHEMA)}"
-            )
+    marts.unlink(missing_ok=True)
+    with duckdb.connect(str(database), config=dict(lake.CLOSED)) as connection:
+        connection.execute(
+            f"attach {string_literal(marts)} as {identifier(lake.ALIAS)}"
+        )
+        connection.execute(
+            f"create schema {identifier(lake.ALIAS)}.{identifier(lake.SCHEMA)}"
+        )
         row = connection.execute("select current_database()").fetchone()
         assert row is not None
         home = identifier(row[0])
@@ -114,6 +105,31 @@ def execute_capture(
                     relation.create(node["relation_name"])
                 finally:
                     connection.execute(f"use {home}")
+    if models_only:
+        # Unit tests: the harness's own dbt reads its inputs' columns from the
+        # lake it attaches, so the built marts are copied there once no
+        # captured SQL runs. Nothing graded reads that lake.
+        _copy_into_lake(marts, folder)
+
+
+def _copy_into_lake(marts: Path, folder: Path) -> None:
+    from metrics_book_runner.warehouses.ddl import identifier, string_literal
+
+    lake.prepare(folder)
+    with lake.connect(folder) as connection:
+        connection.execute(f"attach {string_literal(marts)} as built (read_only)")
+        names = connection.execute(
+            "select table_name from information_schema.tables "
+            "where table_catalog = 'built' and table_schema = ?",
+            [lake.SCHEMA],
+        ).fetchall()
+        schema = f"{identifier(lake.ALIAS)}.{identifier(lake.SCHEMA)}"
+        for (name,) in names:
+            connection.execute(
+                f"create or replace table {schema}.{identifier(name)} as "
+                f"select * from built.{identifier(lake.SCHEMA)}.{identifier(name)}"
+            )
+    marts.unlink()
 
 
 if __name__ == "__main__":
