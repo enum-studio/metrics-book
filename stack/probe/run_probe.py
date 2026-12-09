@@ -568,10 +568,11 @@ def run_probe(probe: Probe, anfra_image: str, postgres_image: str) -> None:
         logins["in_file"] == logins["from_environment"] == "answered",
         logins={name: logins[name] for name in ("from_environment", "in_file")},
     )  # fmt: skip
+    # From 0.25.0; up to 0.24.0 anfra sent the reference as it is.
     probe.answer(
-        "expands_no_variables",
-        "anfra sends ${PROBE_PG_PASSWORD} in the file as it is, so postgres refuses it",
-        logins["in_file"] == "answered" and "SQLSTATE 28P01" in logins["reference"],
+        "expands_variables",
+        "anfra reads ${PROBE_PG_PASSWORD} in the file from its own environment",
+        logins["in_file"] == logins["reference"] == "answered",
         login_with_reference=logins["reference"],
     )  # fmt: skip
 

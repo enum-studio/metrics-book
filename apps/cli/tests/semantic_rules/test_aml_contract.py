@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 from metrics_book.checks.findings import split_findings
 from metrics_book.semantic_rules.__main__ import main
 from metrics_book.semantic_rules.aml import read_repo
@@ -37,7 +38,7 @@ def test_dollar_format_and_unusual_filename_agree_with_anfra(
     root = write_files(
         tmp_path / "semantic",
         {
-            ".anfra/config.yml": "{}",
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
             ".anfra/data_sources.yml": DATA_SOURCES,
             "datasets/sneaky.aml": r"""Dataset sales { label: 'Sales'
               data_source_name: 'serve' models: [] relationships: []

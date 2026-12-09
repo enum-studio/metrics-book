@@ -1,7 +1,7 @@
-// What anfra 0.24.0's core API answers, written from the answers the probe
+// What anfra 0.25.0's core API answers, written from the answers the probe
 // recorded (docs/decisions/anfra/answers/). Field names are anfra's own, on the
 // wire, so keep them as they are. A field marked "OpenAPI only" is in no
-// recorded answer: its only source is anfra's api/openapi.yaml at v0.24.0.
+// recorded answer: its only source is anfra's api/openapi.yaml at v0.25.0.
 // A field is optional where the OpenAPI says so, though every answer had it.
 //
 // anfra 0.23.0 added three fields the api leaves out on purpose, so the
@@ -9,6 +9,8 @@
 // echoed back) and `models` (anfra's description of what a measure reads,
 // which masking must not trust over the compiled plan), and a dataset's
 // `relationships`, which no reader uses (docs/decisions/anfra/upgrade_0_24.md).
+// anfra 0.25.0 adds a dataset's and a model's `location` and `@tags` in
+// core.show, dropped the same way (docs/decisions/anfra/upgrade_0_25.md).
 
 /** A file that does not compile, from core.validate.broken.json. */
 export type CompileError = {

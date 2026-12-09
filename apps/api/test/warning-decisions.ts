@@ -23,8 +23,8 @@ function python(source: string, input?: string) {
   });
 }
 
-/** The anfra version whose compiles the pinned decision digests record. */
-export const RECORDED_ANFRA = "0.24.0";
+/** The anfra version whose compiles, on AQL compiler v2, the pinned decision digests record. */
+export const RECORDED_ANFRA = "0.25.0";
 const RECORD = process.env.MB_RECORD_WARNING_DECISIONS === "1";
 
 /** anfra's own answer to whether a filter on `field` changes `metric`'s SQL. */

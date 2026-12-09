@@ -2560,6 +2560,22 @@ into `/run/anfra_credentials/data_sources.yml`, mode 0600, on a 1 MiB tmpfs
 owned by uid 1000 with mode 0700 that only anfra mounts.
 The rendered file holds only the selected reader credential, never another
 process variable such as PGPASSWORD or a warehouse owner's credential.
+From anfra 0.25.0 the file is a template: anfra replaces `${NAME}` in any value
+with its own environment variable, or one from `.env` at the repo's root, and
+turns `$${` into `${`. The renderer refuses a credential holding `${`
+(`value=environment_reference`), the template grammar admits no brace, and the
+anfra image's `.dockerignore` keeps every `.env` out of `/repo`. The runner's
+`write_data_sources` and `write_credentialed_data_source`, which write every
+other file the runner serves (the served file, the template and the image's
+baked file), refuse any value holding `${` with
+`data_source_environment_reference`, naming the field and never the value.
+`mb check`'s own staging (`stage()` and `dialect.py`) writes stand-in
+constants and database paths the core picks, which may lie under the checkout;
+that container has no network and holds no secret. So no value the runner
+writes there can name another variable. Since 0.25.0 a writer of `/data/anfra_config/data_sources.yml` also
+reads anfra's environment, `PGPASSWORD` included; only the worker uid can
+write there, under `refuse_unsafe_serving_directory`. Nothing here proves that
+anfra leaves a bare `$NAME` alone: the probe proves only `${NAME}`.
 Only paired WAREHOUSE_<NAME>_READER_CREDENTIALS_JSON and
 WAREHOUSE_<NAME>_READER_PRIVATE_KEY names can supply it.
 Any read of this file is a read of the reader's credential.
@@ -2779,10 +2795,14 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   of guesses is an oracle), and never under row rules; a value counts as
   sent only from the caller's own dataset, AQL and input, never from anfra's
   body, which also holds the row rules. anfra's refusals are classified only
-  by its own shape (status 500, `internal_server_error`, and a message
-  anchored at `compile AQL for dataset ...: rpc aql.compile_to_sql error`),
-  so a data source error quoting a stored value that holds anfra's words is
-  never read as `unrelated_dimensions`. `AnfraError` keeps anfra's fields,
+  by its own shape: on AQL compiler v2, which the core serves, status 422,
+  `query_invalid`, and a message anchored at `compile AQL for dataset ...:
+  Relationship not found`; on the legacy compiler, status 500,
+  `internal_server_error`, and a message anchored at
+  `compile AQL for dataset ...: rpc aql.compile_to_sql error`. So a data
+  source error quoting a stored value that holds anfra's words is never read
+  as `unrelated_dimensions`, and `query_invalid` is a compile refusal that read
+  no row (2026-12-08). `AnfraError` keeps anfra's fields,
   diagnostics and the withheld values private and its JSON names none.
   Boundary (2026-12-06): under row rules caller AQL and query input may not
   call a passthrough (`sql_*`, `agg_*`, `ai_*`), anywhere in a filter,

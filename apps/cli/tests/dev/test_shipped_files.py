@@ -49,6 +49,25 @@ def test_package_builder_uses_a_signed_fixed_debian_snapshot(
     assert "trusted=yes" not in builder and "AllowUnauthenticated" not in builder
 
 
+def test_project_anfra_image_serves_the_settings_mb_check_stages(
+    repo_root: Path,
+) -> None:
+    from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
+
+    text = (repo_root / "stack/project/anfra.Dockerfile").read_text()
+    written = re.findall(r"printf '([^']*)' > /repo/\.anfra/config\.yml", text)
+    assert [each.replace("\\n", "\n") for each in written] == [CORE_ANFRA_SETTINGS]
+    # The API's anfra test fixture serves the same settings.
+    fixture = (repo_root / "apps/api/test/anfra-fixture.ts").read_text()
+    shown = re.findall(
+        r'^export const CORE_ANFRA_SETTINGS = "([^"]*)";$', fixture, re.M
+    )
+    assert [each.replace("\\n", "\n") for each in shown] == [CORE_ANFRA_SETTINGS]
+    # So does the probe that measures each anfra release.
+    probe = (repo_root / "stack/probe/project/.anfra/config.yml").read_text()
+    assert yaml.safe_load(probe) == yaml.safe_load(CORE_ANFRA_SETTINGS)
+
+
 def test_anfra_security_pins_use_signed_immutable_sources(repo_root: Path) -> None:
     text = (repo_root / "stack/project/anfra.Dockerfile").read_text()
     main = "https://snapshot.debian.org/archive/debian/20261119T000000Z/"
@@ -169,7 +188,7 @@ def test_each_project_image_takes_its_base_from_an_argument(
         assert stages[-1].startswith(
             "project AS compose\nCOPY --from=sidecars --chown=0:0 --chmod=0555 "
         )
-        assert "\nUSER 0\nRUN mkdir " in stages[-1]
+        assert "\nUSER 0\nRUN ln -s " in stages[-1]
     else:
         assert stages[-1].startswith("${BASE_IMAGE}\n")
     assert "@sha256" not in "\n".join(re.findall(r"^FROM .*$", text, re.M))
@@ -204,10 +223,13 @@ def test_each_project_image_builds_as_a_non_root_user(
             "openssl-provider-legacy=3.5.10-1~deb13u1 \\\n"
             "  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb"
             " /var/cache/apt/*.bin \\\n"
+            "  && mkdir /repo/.anfra \\\n"
+            "  && printf 'aql:\\n  compiler:\\n    version: v2\\n'"
+            " > /repo/.anfra/config.yml \\\n"
             "  && chown -R 0:0 /repo && chmod -R a-w /repo\nUSER 1000:1000\n" in text
         )
         assert (
-            "USER 0\nRUN mkdir /repo/.anfra && ln -s "
+            "USER 0\nRUN ln -s "
             "/data/anfra_config/data_sources.yml /repo/.anfra/data_sources.yml\n"
             "USER 1000:1000\n" in text
         )

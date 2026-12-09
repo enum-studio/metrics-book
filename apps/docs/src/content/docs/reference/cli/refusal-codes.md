@@ -318,6 +318,7 @@ and add a line under Changes. Do not delete the row.
 | `curation.item_replaced` | current |
 | `curation.target_unavailable` | current |
 | `currency_unknown` | current |
+| `data_source_environment_reference` | current |
 | `dev.chain_running` | current |
 | `dev.pipeline_unknown` | current |
 | `dev.refused` | current |

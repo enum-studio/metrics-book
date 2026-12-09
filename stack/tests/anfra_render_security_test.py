@@ -693,6 +693,20 @@ def test_escaped_scalar_round_trips(
     assert connection == {"user": "reader", "private_key": value}
 
 
+@pytest.mark.parametrize("value", ["a${PGPASSWORD}b", "a$${HOME}b", "${READER"])
+def test_environment_reference_in_credential_is_refused(
+    renderer: tuple[Path, Path, Path], value: str
+) -> None:
+    """anfra 0.25.0 expands ${NAME} and $${ in data_sources.yml values."""
+    script, config, output = renderer
+    (config / "data_sources.credential").write_text(f"private_key {READER}\n")
+    result = render_process(script, {READER: value})
+    assert result.returncode == 1
+    assert "value=environment_reference" in result.stderr
+    assert value not in result.stdout + result.stderr
+    assert not (output / "data_sources.yml").exists()
+
+
 def test_destination_directory_link_is_not_followed(
     renderer: tuple[Path, Path, Path], tmp_path: Path
 ) -> None:

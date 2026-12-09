@@ -124,6 +124,9 @@ value=${value//$'\302\205'/\\u0085}
 value=${value//$'\342\200\250'/\\u2028}
 value=${value//$'\342\200\251'/\\u2029}
 [[ -z $(printf '%s' "$value" | LC_ALL=C tr -d '\40-\176') ]] || refuse 'value=unsupported_bytes'
+# anfra 0.25.0 reads ${NAME} in any value from its environment and turns $${
+# into ${, so a credential holding either would not reach the warehouse as is.
+[[ $value != *"\${"* ]] || refuse 'value=environment_reference'
 {
   cat "$work/template"
   printf '      %s: "%s"\n' "$key" "$value"

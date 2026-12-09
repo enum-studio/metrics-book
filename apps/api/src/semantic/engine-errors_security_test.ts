@@ -83,6 +83,14 @@ const CAPTURED = {
     message:
       'compile AQL for dataset "ecommerce_customers": rpc aql.compile_to_sql error -32603: Relationship not found. Cannot resolve relationship between selected fields ',
   },
+  // anfra 0.25.0 on compiler v2, captured on 2026-12-08 with `anfra query
+  // compile` on a two-model dataset; only the dataset's name is swapped.
+  relationshipV2: {
+    code: "query_invalid",
+    status: 422,
+    message:
+      'compile AQL for dataset "ecommerce_customers": Relationship not found. Cannot resolve relationship between selected fields ',
+  },
   invalidCondition: {
     code: "validation_failed",
     status: 422,
@@ -613,6 +621,29 @@ describe("what a caller reads of anfra's refusal", () => {
     ).toBe("relationship_not_found");
     expect(
       refusalReason(422, "query_failed", CAPTURED.relationship.message),
+    ).toBeUndefined();
+    // Compiler v2: the same refusal as a 422 query_invalid, classified only
+    // with that code and anchored at anfra's own prefix.
+    expect(
+      refusalReason(422, "query_invalid", CAPTURED.relationshipV2.message),
+    ).toBe("relationship_not_found");
+    for (const [status, code] of [
+      [422, "query_failed"],
+      [500, "internal_server_error"],
+      [400, "query_invalid"],
+    ] as const)
+      expect(
+        refusalReason(status, code, CAPTURED.relationshipV2.message),
+      ).toBeUndefined();
+    expect(
+      refusalReason(
+        422,
+        "query_invalid",
+        `run query: Invalid Input Error: ${CAPTURED.relationshipV2.message}`,
+      ),
+    ).toBeUndefined();
+    expect(
+      refusalReason(422, "query_invalid", CAPTURED.unknownField.message),
     ).toBeUndefined();
     expect(
       refusalReason(

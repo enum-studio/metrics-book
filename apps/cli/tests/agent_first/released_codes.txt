@@ -193,6 +193,7 @@ curation.invalid_home
 curation.item_replaced
 curation.target_unavailable
 currency_unknown
+data_source_environment_reference
 dbt_child_timeout
 dbt_lint
 dbt_lint_compile

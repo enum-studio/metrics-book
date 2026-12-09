@@ -6,7 +6,24 @@ import {
   prepareAnfraFixture,
   STATE,
   startAnfraFixture,
+  warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
+
+test("serves the core's AQL compiler v2, as the project image does", async () => {
+  const { engine } = await warmAnfraFixture();
+  // Compiler v1 names a constant itself; v2 refuses it unnamed.
+  await expect(
+    engine.compile({
+      dataset: "ecommerce_sales",
+      aql: "explore { measures { 1 } }",
+    }),
+  ).rejects.toMatchObject({ status: 422, code: "query_invalid" });
+  const named = await engine.compile({
+    dataset: "ecommerce_sales",
+    aql: "explore { measures { one: 1 } }",
+  });
+  expect(named.sql).not.toBe("");
+});
 
 test("replaces an inherited semantic state before assigning workers", () => {
   const result = spawnSync(

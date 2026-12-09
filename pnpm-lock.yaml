@@ -69,8 +69,8 @@ importers:
         specifier: 0.4.2
         version: 0.4.2
       '@holistics/anfra-sdk':
-        specifier: 0.24.0
-        version: 0.24.0(esbuild@0.28.2)
+        specifier: 0.25.0
+        version: 0.25.0(esbuild@0.28.2)
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
@@ -234,8 +234,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/tokens
       '@holistics/anfra-sdk':
-        specifier: 0.24.0
-        version: 0.24.0(esbuild@0.28.2)
+        specifier: 0.25.0
+        version: 0.25.0(esbuild@0.28.2)
       '@metrics-book/charts':
         specifier: workspace:*
         version: link:../../packages/charts
@@ -1381,8 +1381,8 @@ packages:
   '@fontsource/ibm-plex-mono@5.3.0':
     resolution: {integrity: sha512-eTgnZjZEGk1QtD3ZstF+Vclo2HLAni8YMy34/DxllwZvyz1lR/1RF/xTiAquOBO7MvqBx8D2Ig2WCPMVfdZu7Q==}
 
-  '@holistics/anfra-sdk@0.24.0':
-    resolution: {integrity: sha512-ZrX9OGyY1q2TTZiIHqe4S+g12rGqUlBiVLbJ/517E+ApIzBx5ucI6FfJS0yDxzTmeErrnFwCGSwHm0Z7RPBosA==}
+  '@holistics/anfra-sdk@0.25.0':
+    resolution: {integrity: sha512-K8zvIJ8gPWSX9HJQVXU87+LZhQutnf0m5oPdYhzA9WDe7Xswih4nzRHQmbBimww/0uHgjsk/euLIXPSHl4FhCg==}
     peerDependencies:
       esbuild: '>=0.20'
     peerDependenciesMeta:
@@ -6051,7 +6051,7 @@ snapshots:
 
   '@fontsource/ibm-plex-mono@5.3.0': {}
 
-  '@holistics/anfra-sdk@0.24.0(esbuild@0.28.2)':
+  '@holistics/anfra-sdk@0.25.0(esbuild@0.28.2)':
     dependencies:
       openapi-fetch: 0.17.0
     optionalDependencies:

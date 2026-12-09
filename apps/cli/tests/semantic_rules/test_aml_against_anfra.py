@@ -6,6 +6,7 @@ Needs docker and the pinned image; the test fails, never skips, without them.
 from pathlib import Path
 from typing import Any
 
+from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, read_repo
 
 from .semantic_rules_support import (
@@ -161,7 +162,7 @@ def test_the_reader_and_anfra_agree_on_every_dataset(
     repo = write_files(
         tmp_path / "repo",
         {
-            ".anfra/config.yml": "{}\n",
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
             ".anfra/data_sources.yml": DATA_SOURCES,
             "models/orders.model.aml": ORDERS,
             "models/customers.model.aml": CUSTOMERS,
@@ -222,7 +223,7 @@ def test_anfra_compiles_an_interval_overlap_and_a_composite_key_join(
     repo = write_files(
         tmp_path / "repo",
         {
-            ".anfra/config.yml": "{}\n",
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
             ".anfra/data_sources.yml": DATA_SOURCES,
             "models/orders.model.aml": joinable_model(
                 "orders", "order_id", "warehouse_id", "order_date"
@@ -297,7 +298,7 @@ def test_anfra_reads_each_inline_join_as_the_reader_does(
     repo = write_files(
         tmp_path / "repo",
         {
-            ".anfra/config.yml": "{}\n",
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
             ".anfra/data_sources.yml": DATA_SOURCES,
             "models/orders.model.aml": joinable_model("orders", "order_id"),
             "models/shipments.model.aml": joinable_model("shipments", "order_id"),
