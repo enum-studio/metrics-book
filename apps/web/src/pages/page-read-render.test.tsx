@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { freshWindow } from "../api/answer-cache";
 import { act } from "react";
 import { treeQuery, type Tree } from "../api/catalog";
 import { afterEach, expect, it, vi } from "vitest";
@@ -434,7 +435,8 @@ it.each([
       expect(read()?.fetchStatus).toBe("idle");
     });
     expect(read()?.status).toBe(state === "failed" ? "error" : "success");
-    if (state === "stale") vi.setSystemTime(new Date(Date.now() + 31_000));
+    if (state === "stale")
+      vi.setSystemTime(new Date(Date.now() + freshWindow() + 1_000));
     await act(async () => {
       await router.navigate({
         to: "/pages/$",
