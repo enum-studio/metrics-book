@@ -17,6 +17,8 @@ import {
   guideExplainRanges,
 } from "./metric-explain.js";
 import { renderAreaMarkdown, renderBookMarkdown } from "./page-markdown.js";
+import { served } from "./links.js";
+import { DEFAULT_UI } from "./ui.js";
 import type { createPageService } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { notFound, ServiceError } from "./service-error.js";
@@ -510,7 +512,13 @@ export function createBookService(deps: {
               throw demoResultTooLarge(length);
           }
           return {
-            answer: { markdown, link: `/${path}` },
+            // The book has no link kind: ours while the section is served.
+            answer: {
+              markdown,
+              link: served(deps.pages.shell.ui ?? DEFAULT_UI, "book")
+                ? `/${path}`
+                : null,
+            },
             rows: 1,
           };
         },

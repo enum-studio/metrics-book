@@ -94,6 +94,15 @@ export function linkTo<K extends LinkKind>(
   );
 }
 
+/** The link to a resource with its target, for an answer that carries both. */
+export function linked<K extends LinkKind>(
+  ui: Ui,
+  kind: K,
+  key: LinkKey<K>,
+): { link: string | null; link_target: LinkTarget } {
+  return { link: linkTo(ui, kind, key), link_target: { kind, key } };
+}
+
 /** The inbox screen, which has no template: ours while it is served, else none. */
 export function inboxLink(ui: Ui): string | null {
   return served(ui, "inbox") ? "/inbox" : null;

@@ -24,6 +24,7 @@ import { askQuestion } from "../mcp/tools/ask-question.js";
 import type { ToolContext, ToolServices } from "../mcp/result.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { ServiceError } from "../services/service-error.js";
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { clientLabel, createQuestions } from "../services/questions.js";
 import { verifiedAnswersMatching } from "../services/question-visibility.js";
 import { createSearchService } from "../services/search.js";
@@ -44,7 +45,7 @@ const page = `q${tag}/overview`;
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const jobs = new pg.Pool({ connectionString: roleUrl("jobs_rw") });
 const audit = createAuditLog(auditPool, pool);
-const questions = createQuestions({
+const questionDeps: Parameters<typeof createQuestions>[0] = {
   pool,
   audit,
   authorizer: createAuthorizer(cerbosUrl()),
@@ -61,7 +62,8 @@ const questions = createQuestions({
   limiter: createRateLimiter(pool),
   linkPages: () => Promise.resolve([{ path: page, title: "Sales overview" }]),
   mayViewPage: (_who, path) => Promise.resolve(path === page),
-});
+};
+const questions = createQuestions(questionDeps);
 const built = build([]);
 const app = createApp({
   pool,
@@ -705,6 +707,38 @@ it("refuses every write during impersonation and from a service account", async 
     (await questions.get(service, randomUUID(), { id: question.id }))
       .permissions.can_answer,
   ).toBe(false);
+});
+
+it("links a question's resource to our screen, the project's template or nothing", async () => {
+  const viewer = await person(["viewer"]);
+  const asked = await ask(viewer, "page", page);
+  const resourceWith = async (ui: Ui) =>
+    (
+      await createQuestions({ ...questionDeps, ui }).get(
+        viewer.principal,
+        randomUUID(),
+        { id: asked.id },
+      )
+    ).resource;
+  const target = { kind: "page", key: { path: page } };
+  expect(await resourceWith(DEFAULT_UI)).toMatchObject({
+    href: `/pages/${page}`,
+    href_target: target,
+  });
+  const off = { ...DEFAULT_UI, sections: { off: ["pages" as const] } };
+  expect(
+    await resourceWith({
+      ...off,
+      links: { page: "https://app.example.com/p/{path}" },
+    }),
+  ).toMatchObject({
+    href: `https://app.example.com/p/${page}`,
+    href_target: target,
+  });
+  expect(await resourceWith(off)).toMatchObject({
+    href: null,
+    href_target: target,
+  });
 });
 
 it("files an MCP question for the signed-in person, names the agent, and rate limits it", async () => {

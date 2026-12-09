@@ -70,6 +70,7 @@ const pageOf = (page: Page) => ({
   has_more: page.has_more ?? false,
   timings: { steps: [], end_ms: 0 },
   link: null,
+  link_target: { kind: "dataset" as const, key: { name: "sales" } },
   warnings: [],
 });
 

@@ -12,7 +12,9 @@ import {
   TREE_STATEMENT,
   type TreeRow,
 } from "./catalog-tree.js";
+import { linked, linkTarget, served } from "./links.js";
 import { createRateLimiter } from "./rate-limit.js";
+import { DEFAULT_UI, type Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 import { visibleReportIds } from "./reports.js";
 import {
@@ -54,13 +56,15 @@ const storedHome = z.object({
 const metricLink = z.object({
   target_name: z.string(),
   label: z.string(),
-  link: z.string(),
+  link: z.string().nullable(),
+  link_target: linkTarget.nullable(),
 });
 const slot = z
   .union([
     storedItem.extend({
       label: z.string(),
-      link: z.string(),
+      link: z.string().nullable(),
+      link_target: linkTarget.nullable(),
       metric_count: z.number().optional(),
       metrics: z.array(metricLink).optional(),
     }),
@@ -114,7 +118,10 @@ export function createTeamCuration(deps: {
   linkPages?: (
     principal: Principal,
   ) => Promise<readonly { path: string; title: string }[]>;
+  /** What the project serves; links follow it. */
+  ui?: Ui;
 }) {
+  const ui = deps.ui ?? DEFAULT_UI;
   const run = createPersonAccess(deps);
   const limiter = createRateLimiter(deps.pool);
   async function visibility(principal: Principal) {
@@ -168,7 +175,7 @@ export function createTeamCuration(deps: {
       .map((row) => ({
         target_name: `${row.dataset}.${row.name}`,
         label: row.label ?? row.name,
-        link: `/catalog/metrics/${encodeURIComponent(row.dataset)}/${encodeURIComponent(row.name)}`,
+        ...linked(ui, "metric", { dataset: row.dataset, name: row.name }),
         domain: catalogTag(row.attrs, "domain") ?? undefined,
         tier: catalogTag(row.attrs, "tier"),
       }));
@@ -188,7 +195,7 @@ export function createTeamCuration(deps: {
           : {
               ...item,
               label: title,
-              link: `/pages/${item.target_name.split("/").map(encodeURIComponent).join("/")}`,
+              ...linked(ui, "page", { path: item.target_name }),
             };
       }
       if (item.kind === "report") {
@@ -197,7 +204,7 @@ export function createTeamCuration(deps: {
           ? {
               ...item,
               label: report.label,
-              link: `/reports/${item.target_name.split("/").map(encodeURIComponent).join("/")}`,
+              ...linked(ui, "report", { path: item.target_name }),
             }
           : undefined;
       }
@@ -211,7 +218,11 @@ export function createTeamCuration(deps: {
         : {
             ...item,
             label: item.target_name,
-            link: `/catalog?area=${encodeURIComponent(item.target_name)}`,
+            // An area has no link kind: ours while the catalog is served.
+            link: served(ui, "catalog")
+              ? `/catalog?area=${encodeURIComponent(item.target_name)}`
+              : null,
+            link_target: null,
             metric_count: visible.length,
             metrics: byTier(
               visible.toSorted((left, right) =>

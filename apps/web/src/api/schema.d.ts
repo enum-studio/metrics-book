@@ -2650,11 +2650,41 @@ export interface components {
           /** @enum {string} */
           kind: "area" | "metric" | "report" | "page";
           label: string;
-          link: string;
+          link: string | null;
+          link_target: {
+            key: {
+              [key: string]: string;
+            };
+            /** @enum {string} */
+            kind:
+              | "metric"
+              | "dataset"
+              | "term"
+              | "model"
+              | "report"
+              | "page"
+              | "question"
+              | "inbox";
+          } | null;
           metric_count?: number;
           metrics?: {
             label: string;
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            } | null;
             target_name: string;
           }[];
           position: number;
@@ -2781,7 +2811,22 @@ export interface components {
     };
     HomeHealthItem: {
       behind: boolean;
-      href: string;
+      href: string | null;
+      href_target: {
+        key: {
+          [key: string]: string;
+        };
+        /** @enum {string} */
+        kind:
+          | "metric"
+          | "dataset"
+          | "term"
+          | "model"
+          | "report"
+          | "page"
+          | "question"
+          | "inbox";
+      } | null;
       label: string;
       metric: string;
       tests_failing: boolean;
@@ -3236,7 +3281,22 @@ export interface components {
         can_verify: boolean;
       };
       resource: {
-        href: string;
+        href: string | null;
+        href_target: {
+          key: {
+            [key: string]: string;
+          };
+          /** @enum {string} */
+          kind:
+            | "metric"
+            | "dataset"
+            | "term"
+            | "model"
+            | "report"
+            | "page"
+            | "question"
+            | "inbox";
+        } | null;
         key: string;
         /** @enum {string} */
         kind: "metric" | "dataset" | "page" | "report";
@@ -3267,7 +3327,22 @@ export interface components {
       /** Format: uuid */
       id: string;
       resource: {
-        href: string;
+        href: string | null;
+        href_target: {
+          key: {
+            [key: string]: string;
+          };
+          /** @enum {string} */
+          kind:
+            | "metric"
+            | "dataset"
+            | "term"
+            | "model"
+            | "report"
+            | "page"
+            | "question"
+            | "inbox";
+        } | null;
         key: string;
         /** @enum {string} */
         kind: "metric" | "dataset" | "page" | "report";
@@ -3286,7 +3361,22 @@ export interface components {
     };
     RecentItem: {
       at: string;
-      href: string;
+      href: string | null;
+      href_target: {
+        key: {
+          [key: string]: string;
+        };
+        /** @enum {string} */
+        kind:
+          | "metric"
+          | "dataset"
+          | "term"
+          | "model"
+          | "report"
+          | "page"
+          | "question"
+          | "inbox";
+      } | null;
       /** @enum {string} */
       kind:
         "metric" | "page" | "report" | "dataset" | "model" | "term" | "source";
@@ -15495,6 +15585,21 @@ export interface operations {
           "application/json": {
             items: {
               href: string | null;
+              href_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              } | null;
               /** @enum {string} */
               kind:
                 | "metric"
@@ -16385,6 +16490,21 @@ export interface operations {
               created_at: string;
               folder_id: string | null;
               href: string | null;
+              href_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              } | null;
               /** @enum {string} */
               kind:
                 | "metric"
@@ -23371,6 +23491,21 @@ export interface operations {
             csv_url: string;
             has_more: boolean;
             link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             /** @description Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked. */
             masked_fields?: {
               field: string;
@@ -24306,7 +24441,22 @@ export interface operations {
               /** Format: date-time */
               requested_at: string;
               resource: {
-                href: string;
+                href: string | null;
+                href_target: {
+                  key: {
+                    [key: string]: string;
+                  };
+                  /** @enum {string} */
+                  kind:
+                    | "metric"
+                    | "dataset"
+                    | "term"
+                    | "model"
+                    | "report"
+                    | "page"
+                    | "question"
+                    | "inbox";
+                } | null;
                 key: string;
                 /** @enum {string} */
                 kind: "metric" | "dataset" | "page" | "report";
@@ -25699,7 +25849,22 @@ export interface operations {
             };
             label: string;
             labels?: string[];
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             metrics: string[];
             og_image: string | null;
             order?: number | null;
@@ -25848,7 +26013,22 @@ export interface operations {
             };
             label: string;
             labels?: string[];
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             metrics: string[];
             og_image: string | null;
             order?: number | null;

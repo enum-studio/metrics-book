@@ -1,3 +1,4 @@
+import { linkTarget } from "./links.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Principal } from "../access/principal.js";
@@ -39,7 +40,8 @@ export const recentItem = z
     kind: z.enum(RECENT_KINDS),
     target: z.string(),
     label: z.string(),
-    href: z.string(),
+    href: z.string().nullable(),
+    href_target: linkTarget.nullable(),
     at: z.string(),
   })
   .meta({ id: "RecentItem" });
@@ -155,13 +157,14 @@ export function createRecents(deps: {
       return rows
         .flatMap((row) => {
           const resolved = found.get(targetKey(row.kind, row.target));
-          return resolved?.state === "ok" && resolved.href !== null
+          return resolved?.state === "ok"
             ? [
                 recentItem.parse({
                   kind: row.kind,
                   target: row.target,
                   label: resolved.label,
                   href: resolved.href,
+                  href_target: resolved.href_target,
                   at: row.at.toISOString(),
                 }),
               ]

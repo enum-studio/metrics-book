@@ -7,7 +7,9 @@ import type { ReportCatalog } from "../access/report-catalog.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { visibleReportIds } from "./reports.js";
+import { linked, linkTarget, served, type LinkTarget } from "./links.js";
 import { ServiceError } from "./service-error.js";
+import { DEFAULT_UI, type Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 
 /**
@@ -46,6 +48,8 @@ export const pinItemShape = z.object({
   position: z.number().int(),
   label: z.string(),
   href: z.string().nullable(),
+  /** The resource the link names, so a custom frontend can build its own. */
+  href_target: linkTarget.nullable(),
   state: pinState,
 });
 export const pinsShape = z.object({
@@ -62,6 +66,7 @@ export type Target = z.infer<typeof pinTarget>;
 export type Resolved = {
   label: string;
   href: string | null;
+  href_target: LinkTarget | null;
   state: z.infer<typeof pinState>;
 };
 export const targetKey = (kind: string, target: string) =>
@@ -207,7 +212,6 @@ export function createGate(deps: { pool: pg.Pool; audit: AuditLog }) {
 export type Gate = ReturnType<typeof createGate>;
 
 const encode = encodeURIComponent;
-const pathOf = (path: string) => path.split("/").map(encode).join("/");
 
 type NodeRow = {
   id: string;
@@ -240,8 +244,16 @@ export function createTargetResolver(deps: {
     principal: Principal,
     requestId?: string,
   ) => Promise<readonly { path: string; title: string }[]>;
+  /** What the project serves; links follow it. */
+  ui?: Ui;
 }) {
   const { pool, authorizer, catalog, reports } = deps;
+  const ui = deps.ui ?? DEFAULT_UI;
+  /** The link and its target as a pin carries them. */
+  const hrefOf = (answer: ReturnType<typeof linked>) => ({
+    href: answer.link,
+    href_target: answer.link_target,
+  });
   return async function resolve(
     principal: Principal,
     items: readonly Target[],
@@ -256,6 +268,7 @@ export function createTargetResolver(deps: {
       put(kind, target, {
         label: target,
         href: null,
+        href_target: null,
         state: "moved_or_removed",
       });
     const wantsDatasets = items.some((item) =>
@@ -299,7 +312,7 @@ export function createTargetResolver(deps: {
       if (datasets.includes(target))
         put("dataset", target, {
           label: target,
-          href: `/catalog/datasets/${encode(target)}`,
+          ...hrefOf(linked(ui, "dataset", { name: target })),
           state: "ok",
         });
       else if (!catalog.names().includes(target)) gone("dataset", target);
@@ -310,7 +323,7 @@ export function createTargetResolver(deps: {
       else if (visibleReports.includes(`report:${target}`))
         put("report", target, {
           label: report.label,
-          href: `/reports/${pathOf(target)}`,
+          ...hrefOf(linked(ui, "report", { path: target })),
           state: "ok",
         });
     }
@@ -319,7 +332,7 @@ export function createTargetResolver(deps: {
       if (title !== undefined)
         put("page", target, {
           label: title,
-          href: `/pages/${pathOf(target)}`,
+          ...hrefOf(linked(ui, "page", { path: target })),
           state: "ok",
         });
       else if (!deps.pagePaths().includes(target)) gone("page", target);
@@ -370,14 +383,24 @@ export function createTargetResolver(deps: {
         const kind = kindOf(row);
         put(kind, keyOf(row).slice(kind.length + 1), {
           label: row.label ?? row.name,
-          href:
-            kind === "metric"
-              ? `/catalog/metrics/${encode(row.dataset ?? "")}/${encode(row.name)}`
-              : kind === "term"
-                ? `/catalog/terms/${encode(row.name)}`
-                : kind === "source"
-                  ? `/catalog/data-sources/${encode(row.id)}`
-                  : `/catalog/lineage/${encode(row.id)}`,
+          ...(kind === "metric"
+            ? hrefOf(
+                linked(ui, "metric", {
+                  dataset: row.dataset ?? "",
+                  name: row.name,
+                }),
+              )
+            : kind === "term"
+              ? hrefOf(linked(ui, "term", { name: row.name }))
+              : kind === "source"
+                ? // A data source has no link kind: ours while the catalog is served.
+                  {
+                    href: served(ui, "catalog")
+                      ? `/catalog/data-sources/${encode(row.id)}`
+                      : null,
+                    href_target: null,
+                  }
+                : hrefOf(linked(ui, "model", { name: row.name }))),
           state: "ok",
         });
       }
@@ -405,6 +428,7 @@ export function createTargetResolver(deps: {
           put("view", row.id, {
             label: row.name,
             href: null,
+            href_target: null,
             state: "moved_or_removed",
           });
         } else if (visiblePages.has(row.page_path)) {
@@ -413,9 +437,16 @@ export function createTargetResolver(deps: {
             for (const one of Array.isArray(value) ? value : [value])
               search.append(key, one);
           const query = search.toString();
+          // A saved view's parameters ride on our page only; a template link
+          // is the page's own address and carries none.
+          const page = linked(ui, "page", { path: row.page_path });
           put("view", row.id, {
             label: row.name,
-            href: `/pages/${pathOf(row.page_path)}${query ? `?${query}` : ""}`,
+            href:
+              page.link?.startsWith("/") && query
+                ? `${page.link}?${query}`
+                : page.link,
+            href_target: page.link_target,
             state: "ok",
           });
         }

@@ -1603,7 +1603,43 @@
                 "type": "string"
               },
               "link": {
-                "type": "string"
+                "type": ["string", "null"]
+              },
+              "link_target": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "metric",
+                          "dataset",
+                          "term",
+                          "model",
+                          "report",
+                          "page",
+                          "question",
+                          "inbox"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind", "key"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "metric_count": {
                 "type": "number"
@@ -1616,13 +1652,49 @@
                       "type": "string"
                     },
                     "link": {
-                      "type": "string"
+                      "type": ["string", "null"]
+                    },
+                    "link_target": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "key": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "kind": {
+                              "enum": [
+                                "metric",
+                                "dataset",
+                                "term",
+                                "model",
+                                "report",
+                                "page",
+                                "question",
+                                "inbox"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["kind", "key"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "target_name": {
                       "type": "string"
                     }
                   },
-                  "required": ["target_name", "label", "link"],
+                  "required": ["target_name", "label", "link", "link_target"],
                   "type": "object"
                 },
                 "type": "array"
@@ -1642,7 +1714,8 @@
               "id",
               "position",
               "label",
-              "link"
+              "link",
+              "link_target"
             ],
             "type": "object"
           },
@@ -2258,7 +2331,43 @@
             "type": "boolean"
           },
           "href": {
-            "type": "string"
+            "type": ["string", "null"]
+          },
+          "href_target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "metric",
+                      "dataset",
+                      "term",
+                      "model",
+                      "report",
+                      "page",
+                      "question",
+                      "inbox"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "key"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "label": {
             "type": "string"
@@ -2270,7 +2379,14 @@
             "type": "boolean"
           }
         },
-        "required": ["metric", "label", "href", "behind", "tests_failing"],
+        "required": [
+          "metric",
+          "label",
+          "href",
+          "href_target",
+          "behind",
+          "tests_failing"
+        ],
         "type": "object"
       },
       "HomePreferences": {
@@ -4053,7 +4169,43 @@
             "additionalProperties": false,
             "properties": {
               "href": {
-                "type": "string"
+                "type": ["string", "null"]
+              },
+              "href_target": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "metric",
+                          "dataset",
+                          "term",
+                          "model",
+                          "report",
+                          "page",
+                          "question",
+                          "inbox"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind", "key"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "key": {
                 "type": "string"
@@ -4066,7 +4218,7 @@
                 "type": "string"
               }
             },
-            "required": ["kind", "key", "label", "href"],
+            "required": ["kind", "key", "label", "href", "href_target"],
             "type": "object"
           },
           "routed_to": {
@@ -4156,7 +4308,43 @@
             "additionalProperties": false,
             "properties": {
               "href": {
-                "type": "string"
+                "type": ["string", "null"]
+              },
+              "href_target": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "metric",
+                          "dataset",
+                          "term",
+                          "model",
+                          "report",
+                          "page",
+                          "question",
+                          "inbox"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind", "key"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "key": {
                 "type": "string"
@@ -4169,7 +4357,7 @@
                 "type": "string"
               }
             },
-            "required": ["kind", "key", "label", "href"],
+            "required": ["kind", "key", "label", "href", "href_target"],
             "type": "object"
           },
           "routed_to": {
@@ -4222,7 +4410,43 @@
             "type": "string"
           },
           "href": {
-            "type": "string"
+            "type": ["string", "null"]
+          },
+          "href_target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "metric",
+                      "dataset",
+                      "term",
+                      "model",
+                      "report",
+                      "page",
+                      "question",
+                      "inbox"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "key"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "enum": [
@@ -4243,7 +4467,7 @@
             "type": "string"
           }
         },
-        "required": ["kind", "target", "label", "href", "at"],
+        "required": ["kind", "target", "label", "href", "href_target", "at"],
         "type": "object"
       },
       "RecentRecorded": {
@@ -27447,6 +27671,42 @@
                           "href": {
                             "type": ["string", "null"]
                           },
+                          "href_target": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "kind": {
                             "enum": [
                               "metric",
@@ -27482,6 +27742,7 @@
                           "position",
                           "label",
                           "href",
+                          "href_target",
                           "state"
                         ],
                         "type": "object"
@@ -28557,6 +28818,42 @@
                           "href": {
                             "type": ["string", "null"]
                           },
+                          "href_target": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "kind": {
                             "enum": [
                               "metric",
@@ -28587,6 +28884,7 @@
                           "created_at",
                           "label",
                           "href",
+                          "href_target",
                           "state"
                         ],
                         "type": "object"
@@ -41312,6 +41610,35 @@
                     "link": {
                       "type": ["string", "null"]
                     },
+                    "link_target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "kind": {
+                          "enum": [
+                            "metric",
+                            "dataset",
+                            "term",
+                            "model",
+                            "report",
+                            "page",
+                            "question",
+                            "inbox"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind", "key"],
+                      "type": "object"
+                    },
                     "masked_fields": {
                       "description": "Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked.",
                       "items": {
@@ -41544,6 +41871,7 @@
                     "has_more",
                     "timings",
                     "link",
+                    "link_target",
                     "warnings"
                   ],
                   "type": "object"
@@ -42873,7 +43201,43 @@
                             "additionalProperties": false,
                             "properties": {
                               "href": {
-                                "type": "string"
+                                "type": ["string", "null"]
+                              },
+                              "href_target": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "key": {
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        },
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "type": "object"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "metric",
+                                          "dataset",
+                                          "term",
+                                          "model",
+                                          "report",
+                                          "page",
+                                          "question",
+                                          "inbox"
+                                        ],
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["kind", "key"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "key": {
                                 "type": "string"
@@ -42886,7 +43250,13 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["kind", "key", "label", "href"],
+                            "required": [
+                              "kind",
+                              "key",
+                              "label",
+                              "href",
+                              "href_target"
+                            ],
                             "type": "object"
                           },
                           "suggested_section": {
@@ -44947,7 +45317,36 @@
                         "type": "array"
                       },
                       "link": {
-                        "type": "string"
+                        "type": ["string", "null"]
+                      },
+                      "link_target": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "kind": {
+                            "enum": [
+                              "metric",
+                              "dataset",
+                              "term",
+                              "model",
+                              "report",
+                              "page",
+                              "question",
+                              "inbox"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["kind", "key"],
+                        "type": "object"
                       },
                       "metrics": {
                         "items": {
@@ -44973,6 +45372,7 @@
                       "label",
                       "description",
                       "link",
+                      "link_target",
                       "answers",
                       "datasets",
                       "metrics",
@@ -45203,7 +45603,36 @@
                       "type": "array"
                     },
                     "link": {
-                      "type": "string"
+                      "type": ["string", "null"]
+                    },
+                    "link_target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "kind": {
+                          "enum": [
+                            "metric",
+                            "dataset",
+                            "term",
+                            "model",
+                            "report",
+                            "page",
+                            "question",
+                            "inbox"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["kind", "key"],
+                      "type": "object"
                     },
                     "metrics": {
                       "items": {
@@ -45229,6 +45658,7 @@
                     "label",
                     "description",
                     "link",
+                    "link_target",
                     "answers",
                     "datasets",
                     "metrics",

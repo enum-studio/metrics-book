@@ -70,6 +70,8 @@ import {
   DuplicateResource,
 } from "../access/authorize.js";
 import { NAME } from "../access/catalog.js";
+import { linkTo, type LinkTarget } from "./links.js";
+import { DEFAULT_UI, type Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
 import {
   type AuditEvent,
@@ -157,6 +159,8 @@ export type QueryDeps = {
   limiter: RateLimiter;
   /** PUBLIC_BASE_URL, for the link an answer carries. */
   publicBaseUrl: URL;
+  /** What the project serves; the answer's link follows it. */
+  ui?: Ui;
   /** The HMAC key of sha256 masks, from AUTH_SECRET; without it they refuse. */
   maskingKey?: Buffer;
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
@@ -243,6 +247,8 @@ export type QueryAnswer = Omit<QueryResult, "sql"> &
     sql_hash: string;
     /** The catalog page that reruns the query, or null past MAX_LINK characters. */
     link: string | null;
+    /** The dataset the link names, for a frontend that builds its own. */
+    link_target: LinkTarget;
     warnings: QueryWarning[];
   };
 
@@ -1182,6 +1188,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     pool,
     maskingKey,
   } = deps;
+  const ui = deps.ui ?? DEFAULT_UI;
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also
@@ -2777,8 +2784,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 timings: streamed.timings,
                 link:
                   input === undefined
-                    ? queryLink(publicBaseUrl, dataset, aql)
+                    ? queryLink(ui, publicBaseUrl, dataset, aql)
                     : null,
+                link_target: {
+                  kind: "dataset" as const,
+                  key: { name: dataset },
+                },
                 warnings,
               });
               let answer = build();
@@ -2892,10 +2903,23 @@ function reservedSourceName(
   return undefined;
 }
 
-/** Where the catalog page for this query lives, or null past MAX_LINK characters. */
-function queryLink(base: URL, dataset: string, aql: string): string | null {
-  const link = `${base.origin}/catalog/datasets/${encodeURIComponent(dataset)}?aql=${encodeURIComponent(aql)}`;
-  return link.length > MAX_LINK ? null : link;
+/**
+ * Where the catalog page for this query lives, or null past MAX_LINK
+ * characters. Our screen carries the query; a project's own template for the
+ * dataset is the dataset's address alone.
+ */
+export function queryLink(
+  ui: Ui,
+  base: URL,
+  dataset: string,
+  aql: string,
+): string | null {
+  const screen = linkTo(ui, "dataset", { name: dataset });
+  const link =
+    screen?.startsWith("/") === true
+      ? `${base.origin}${screen}?aql=${encodeURIComponent(aql)}`
+      : screen;
+  return link === null || link.length > MAX_LINK ? null : link;
 }
 
 /**

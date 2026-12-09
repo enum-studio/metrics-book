@@ -35,6 +35,7 @@ import { deadlinedPool } from "./deadlined-pool.js";
 import { createQueryService, ServiceError } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createReportService } from "./reports.js";
+import { DEFAULT_UI, type Ui } from "./ui.js";
 
 let fixture: Awaited<ReturnType<typeof warmAnfraFixture>>;
 beforeAll(async () => {
@@ -282,6 +283,41 @@ it("carries a report's explicit order to its authorized answer", async () => {
     projectRoot: root,
   }).getReport(person(["viewer"]), first.path);
   expect(answer.order).toBe(42);
+});
+
+it("links a report to our screen, the project's template or nothing", async () => {
+  const first = loadReportCatalog(root).values().next().value;
+  if (!first) throw new Error("No sample report");
+  const answerWith = async (ui: Ui) =>
+    createReportService({
+      pool: api,
+      reports: loadReportCatalog(root),
+      catalog: loadDatasetCatalog(root),
+      authorizer,
+      audit,
+      projectRoot: root,
+      ui,
+    }).getReport(person(["viewer"]), first.path);
+  const target = { kind: "report", key: { path: first.path } };
+  expect(await answerWith(DEFAULT_UI)).toMatchObject({
+    link: `/reports/${first.path.split("/").map(encodeURIComponent).join("/")}`,
+    link_target: target,
+  });
+  const off = { ...DEFAULT_UI, sections: { off: ["reports" as const] } };
+  expect(
+    (
+      await answerWith({
+        ...off,
+        links: { report: "https://app.example.com/r/{path}" },
+      })
+    ).link,
+  ).toBe(
+    `https://app.example.com/r/${first.path.split("/").map(encodeURIComponent).join("/")}`,
+  );
+  expect(await answerWith(off)).toMatchObject({
+    link: null,
+    link_target: target,
+  });
 });
 
 function reportsWith(count: number): Map<string, Report> {

@@ -231,6 +231,7 @@ it("lists and opens only entity keys visible through the declared stable key", a
         request_id: randomUUID(),
         sql_hash: "test",
         link: null,
+        link_target: { kind: "dataset", key: { name: "sales" } },
         warnings: [],
         timings: { steps: [], end_ms: 0 },
         has_more: false,
