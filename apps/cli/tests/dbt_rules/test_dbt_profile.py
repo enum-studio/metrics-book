@@ -36,6 +36,7 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
         "config_options": {
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
+            "allow_community_extensions": False,
             "extension_directory": os.environ["MB_DUCKDB_EXTENSION_DIR"],
         },
         "settings": {"memory_limit": "1536MiB"},

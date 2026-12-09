@@ -88,13 +88,14 @@ def _index(path: Path) -> int:
 
 def mart_files(directory: Path) -> dict[str, list[Path]]:
     """Each mart of a folder mb marts build wrote, with its files in order: every
-    folder whose files are all `<n>.parquet`."""
+    folder whose files are all `<n>.parquet`. An empty folder is a mart with no
+    rows, which the lake keeps as no file."""
     found: dict[str, list[Path]] = {}
     for folder in sorted(directory.iterdir() if directory.is_dir() else ()):
         if not folder.is_dir() or folder.is_symlink():
             continue
         files = sorted(folder.glob(PARQUET), key=_index)
-        if all(_index(file) >= 0 for file in files) and any(folder.iterdir()):
+        if all(_index(file) >= 0 for file in files):
             found[folder.name] = files
     return found
 

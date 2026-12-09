@@ -10,12 +10,13 @@ import testkit
 from cli_support import assert_result
 from typer.testing import CliRunner
 
+from metrics_book import lake
 from metrics_book.cli import app
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.load import ExceptionRecord
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.dbt_rules.rules import layout_failures
-from metrics_book.marts import compare_marts, mart_layouts
+from metrics_book.marts import compare_marts, export, mart_layouts
 
 ROWS = 10_000
 # Small row groups, so a few thousand rows show what 122,880-row groups do at scale.
@@ -126,6 +127,28 @@ def test_two_builds_differ_only_where_rows_or_columns_do(tmp_path: Path) -> None
     assert column["sum_relative_difference"] == pytest.approx(1 / 479_808, rel=1e-3)
     assert found["fct_orders__gone"]["rows_b"] is None
     assert found["fct_orders__new"]["rows_a"] is None
+
+
+def test_an_emptied_mart_is_present_with_no_rows(tmp_path: Path) -> None:
+    # DuckLake writes no file for a table with no rows, so its export folder is
+    # empty: the mart is still there, with 0 files and 0 rows.
+    folder = tmp_path / "lake"
+    lake.prepare(folder)
+    with lake.connect(folder) as connection:
+        connection.execute("create table lake.marts.fct_x__empty (id integer)")
+    built = tmp_path / "after"
+    assert export(folder, built) == {"fct_x__empty": []}
+    write(tmp_path / "before/fct_x__empty.parquet", "select 1 as id")
+
+    (layout,) = mart_layouts(built)
+    assert (layout.name, layout.rows, layout.files) == ("fct_x__empty", 0, 0)
+    (difference,) = compare_marts(tmp_path / "before", built)
+    assert (difference.name, difference.rows_a, difference.rows_b) == (
+        "fct_x__empty",
+        1,
+        0,
+    )
+    assert difference.verdict == "differs"
 
 
 def test_a_comparison_names_no_value(tmp_path: Path) -> None:

@@ -129,6 +129,45 @@ def test_sorted_by_passes_the_date_order_rule_without_a_final_order_by() -> None
     assert rule(manifest(code=UNORDERED, config=config), rule_id) == []
 
 
+def test_sorted_by_counts_only_on_duckdb() -> None:
+    # Postgres ignores the key, so the rows stay unordered there.
+    rule_id = "models.date_ordered_prefixes"
+    config = {"sorted_by": "order_created_date"}
+    found = manifest(code=UNORDERED, config=config, adapter="postgres")
+    assert rule(found, rule_id) != []
+
+
+def test_each_file_rule_names_the_setting_that_would_pass() -> None:
+    (too_many,) = files_rule(201)
+    assert "raise marts.max_files" in too_many
+    (too_small,) = files_rule(17, MIB)
+    assert "lower marts.min_median_file_bytes" in too_small
+    assert "raise marts.small_file_count" in too_small
+    assert "raise marts.min_median_file_bytes" not in too_small
+
+
+@pytest.mark.parametrize("materialized", ["view", "ephemeral", "external"])
+def test_a_mart_on_duckdb_that_is_not_a_table_is_refused(materialized: str) -> None:
+    found = manifest(config={"materialized": materialized})
+    (message,) = rule(found, "dbt_rules.mart_materialization")
+    assert f"materialized is '{materialized}'" in message
+    assert "set `materialized: table`" in message
+
+
+@pytest.mark.parametrize("materialized", ["table", "incremental"])
+def test_a_table_or_incremental_mart_passes(materialized: str) -> None:
+    found = manifest(config={"materialized": materialized})
+    assert rule(found, "dbt_rules.mart_materialization") == []
+
+
+def test_a_view_outside_marts_or_off_duckdb_passes() -> None:
+    view = {"materialized": "view"}
+    inside = manifest("int_orders__lines", folder="intermediate", config=view)
+    assert rule(inside, "dbt_rules.mart_materialization") == []
+    postgres = manifest(config=view, adapter="postgres")
+    assert rule(postgres, "dbt_rules.mart_materialization") == []
+
+
 def test_the_date_order_refusal_offers_sorted_by_first() -> None:
     (message,) = rule(manifest(code=UNORDERED), "models.date_ordered_prefixes")
     assert message.index("sorted_by: <date>") < message.index("order by <date>")

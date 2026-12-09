@@ -103,11 +103,16 @@ def manifest_failures(
                 ),
                 *_contract_failures(node, root, conventions=style, excepted=excepted),
                 *_date_order_failures(
-                    node, root, conventions=style, exceptions=model_exceptions
+                    node,
+                    root,
+                    conventions=style,
+                    exceptions=model_exceptions,
+                    adapter=manifest["metadata"].get("adapter_type"),
                 ),
                 *_relation_name_failures(node, root),
                 *_alias_failures(node, root),
                 *_partition_failures(node, manifest, root),
+                *_mart_materialization_failures(node, manifest, root),
                 *layout,
             )
         )
@@ -349,9 +354,11 @@ def _date_order_failures(
     *,
     conventions: Conventions = DEFAULTS,
     exceptions: Exceptions | None = None,
+    adapter: str | None = None,
 ) -> list[Failure]:
     """A fact mart ends its final select ordered by its date, so the warehouse can
-    skip the rows a date window misses (docs/standards/performance.md, Storage)."""
+    skip the rows a date window misses (docs/standards/performance.md, Storage).
+    On duckdb, `sorted_by` orders it instead; another adapter ignores that key."""
     if (
         DATE_ORDER_RULE in conventions.off
         or not node["name"].startswith(conventions.date_ordered_prefixes)
@@ -362,7 +369,7 @@ def _date_order_failures(
         or not isinstance(node.get("raw_code"), str)
         or _final_select_is_ordered(node["raw_code"])
         # DuckLake keeps the order `sorted_by` names, on insert and on merge.
-        or node.get("config", {}).get("sorted_by")
+        or (adapter == "duckdb" and node.get("config", {}).get("sorted_by"))
         or (exceptions is not None and exceptions.waives(DATE_ORDER_RULE, node["name"]))
     ):
         return []
@@ -466,20 +473,21 @@ def file_layout_failures(
             f"was built as {layout.files} files with a median of "
             f"{layout.median_file_bytes} bytes ({settings})"
         )
-        fix = (
-            "partition by a coarser grain (the month of its date, or none) or "
-            "raise the setting in conventions.yml "
-            "(docs/standards/performance.md, Storage: file count is read cost)"
-        )
-        for rule, broken in (
+        coarser = "partition by a coarser grain (the month of its date, or none)"
+        source = "(docs/standards/performance.md, Storage: file count is read cost)"
+        for rule, broken, fix in (
             (
                 FILE_COUNT_RULE,
                 FILE_COUNT_RULE not in style.off and layout.files > style.max_files,
+                f"{coarser}, or raise marts.max_files in conventions.yml {source}",
             ),
             (
                 FILE_SIZE_RULE,
                 layout.files > style.small_file_count
                 and layout.median_file_bytes < style.min_median_file_bytes,
+                f"{coarser}, or in conventions.yml lower "
+                "marts.min_median_file_bytes or raise marts.small_file_count "
+                f"{source}",
             ),
         ):
             if broken and not (waivable and exceptions.waives(rule, node["name"])):
@@ -516,6 +524,36 @@ def _partition_failures(
             f"nothing; remove {key}, or move the model to marts/ "
             "(docs/standards/modeling.md, Incremental or full)",
             "dbt_rules.partition_outside_marts",
+        )
+    ]
+
+
+MART_MATERIALIZATION_RULE = "dbt_rules.mart_materialization"
+MART_MATERIALIZATIONS = ("table", "incremental")
+
+
+def _mart_materialization_failures(
+    node: Document, manifest: Document, root: Path
+) -> list[Failure]:
+    """On duckdb a mart is a table of the lake, which publish serves as files:
+    a view or an ephemeral model there leaves nothing to serve, and `external`
+    is gone (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13)."""
+    materialized = node.get("config", {}).get("materialized")
+    if (
+        manifest["metadata"].get("adapter_type") != "duckdb"
+        or model_layer(node["fqn"]) != "marts"
+        or materialized in MART_MATERIALIZATIONS
+    ):
+        return []
+    return [
+        Failure(
+            (root / node["original_file_path"]).as_posix(),
+            node["name"],
+            f"{MART_MATERIALIZATION_RULE}: materialized is {materialized!r}; on "
+            "duckdb a mart is a table of the lake, built as `table` or "
+            "`incremental`; set `materialized: table` in its config, or move the "
+            "model out of marts/ (docs/standards/modeling.md, Incremental or full)",
+            MART_MATERIALIZATION_RULE,
         )
     ]
 

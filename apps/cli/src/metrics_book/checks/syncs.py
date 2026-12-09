@@ -254,13 +254,34 @@ def declared_fields(
             node["resource_type"] != "model"
             or node["package_name"] != manifest["metadata"]["project_name"]
             or model_layer(node["fqn"]) != "marts"
-            or node["config"]["materialized"] != "table"
-            or (
-                materialization is not None
-                and node["config"]["materialized"] != materialization
-            )
             or node["config"]["contract"].get("enforced") is not True
         ):
+            raise ProjectError(
+                "syncs.yml: select a contracted materialized mart the warehouse "
+                "can publish",
+                field="model",
+                value=sync.model,
+                suggestion=(f"Use a contracted {materialization or 'table'} mart."),
+            )
+        if node["config"]["materialized"] != "table" or (
+            materialization is not None
+            and node["config"]["materialized"] != materialization
+        ):
+            # A sync's input is copied whole into every generation, never linked,
+            # so its grants stay per inode (docs/specs/2026-12-09-ducklake-marts.md,
+            # D11): a large incremental fact would be copied on every publish.
+            raise ProjectError(
+                "syncs.yml: a sync reads a contracted materialized mart built as "
+                f"a table, not {node['config']['materialized']!r}: publish copies "
+                "a synced mart whole into every generation, so it stays small",
+                field="model",
+                value=sync.model,
+                suggestion=(
+                    f"Sync a small contracted {materialization or 'table'} mart "
+                    "built over the fact, holding only the rows and columns the "
+                    "sync sends."
+                ),
+            )
             raise ProjectError(
                 "syncs.yml: select a contracted materialized mart the warehouse "
                 "can publish",

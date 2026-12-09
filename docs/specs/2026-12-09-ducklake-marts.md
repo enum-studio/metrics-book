@@ -305,6 +305,8 @@ files per mart instead of one. `export_max_bytes` limits the bytes one publish
 copies, not the bytes it serves. `read_published` reads with the sealed
 schema from `.publication.json` (D4 3.5), so renamed columns read correctly,
 and applies the per-file checks below.
+A sync reads only a `table` mart, never an `incremental` one: the copy is whole
+on every publish, so a synced mart is a small table built over the fact.
 
 Today a sealed inode always has `st_nlink` 1. A sync-read mart's files are
 copies, so they keep that check exactly. A linked file is checked instead as a
