@@ -201,7 +201,7 @@ def write_project(
     """A project with one secret named in secrets.yml and the given schedules."""
     root.mkdir(parents=True, exist_ok=True)
     stack = {
-        "format": 1,
+        "format": 2,
         "name": "runner_test",
         "core": "0.1.0",
         "warehouse": {"type": "duckdb", "settings": {}},

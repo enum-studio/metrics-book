@@ -1,0 +1,9 @@
+# Who may sign in, and with which roles. Each rule matches one email address,
+# one domain or one group from the identity provider; a person no rule
+# matches is refused at sign-in.
+#
+# - email: you@example.com
+#   roles: [admin]
+# - domain: example.com
+#   roles: [viewer]
+[]

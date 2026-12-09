@@ -364,7 +364,7 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
             palette_files={**brand.palette_files, file: _yaml(document).encode()},
             derived={
                 "theme": derived | {"contrast": _contrasts(colours)},
-                # The kit's palette rules warn and never refuse (design kit,
+                # ink at 7:1 warns and never refuses (design kit,
                 # Compatibility).
                 "warnings": [finding.to_json() for finding in warnings(colours)],
             },

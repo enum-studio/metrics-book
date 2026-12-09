@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from metrics_book.project import ProjectError, load_project, parse_stack
+from metrics_book.project import FORMAT, ProjectError, load_project, parse_stack
 
 EXAMPLE = Path(__file__).parents[4] / "examples/ecommerce"
 STACK = (EXAMPLE / "stack.yml").read_text()
@@ -23,7 +23,7 @@ def test_https_url_is_recorded(url: str) -> None:
 
 def test_project_without_the_field_loads_unchanged() -> None:
     assert load_project(EXAMPLE).stack.monitoring == {}
-    assert parse_stack(STACK).format == 1
+    assert parse_stack(STACK).format == FORMAT
 
 
 @pytest.mark.parametrize("url", CASES["refused"])

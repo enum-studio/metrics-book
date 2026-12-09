@@ -1,0 +1,9 @@
+# Credentials, connections and the audit log.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  resource: admin
+  version: default
+  rules:
+    - actions: [manage_credentials, revoke_connection, read_audit]
+      effect: EFFECT_ALLOW
+      roles: [admin]

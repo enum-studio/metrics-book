@@ -1,6 +1,6 @@
 """The kit's composition checks (docs/specs/2026-12-07-design-kit.md, K6): how a
-page or a report puts kit parts together, not what a declaration says. Each is a
-warning until the next major version.
+page or a report puts kit parts together, not what a declaration says. Each
+refuses.
 
 kit.compose.kpi_row reads a dashboard page file and counts tiles as the SPA does
 (sectionRows in apps/web/src/pages/content.tsx): adjacent full-width kpi_tiles
@@ -44,7 +44,7 @@ MAPPING = yaml.nodes.MappingNode
 SEQUENCE = yaml.nodes.SequenceNode
 
 
-def _warn(
+def _refuse(
     code: str,
     file: str,
     line: int,
@@ -55,7 +55,7 @@ def _warn(
     what: str,
 ) -> Finding:
     refusal = Refusal(code, f"{file}:{line} {where}", value, rule, fix)
-    return Finding(what, refusal, file=file, line=line, warning=True)
+    return Finding(what, refusal, file=file, line=line)
 
 
 def _classes(text: str) -> Iterator[tuple[int, set[str]]]:
@@ -109,7 +109,7 @@ def check_script(text: str, name: str, *, report: bool) -> list[Finding]:
     found: list[Finding] = []
     if len(glows) > 1:
         found.append(
-            _warn(
+            _refuse(
                 codes.KIT_COMPOSE_GLOW,
                 name,
                 glows[1],
@@ -123,7 +123,7 @@ def check_script(text: str, name: str, *, report: bool) -> list[Finding]:
         )
     if len(primaries) > 1:
         found.append(
-            _warn(
+            _refuse(
                 codes.KIT_COMPOSE_PRIMARY,
                 name,
                 primaries[1],
@@ -192,7 +192,7 @@ def _rows(root: yaml.nodes.Node | None, name: str) -> list[Finding]:
             b, key, _ = row[next(i for i, run in enumerate(sums) if run > MAX_TILES)]
             where = f"sections[{s}].blocks[{b}] kpi_tiles"
             found.append(
-                _warn(
+                _refuse(
                     codes.KIT_COMPOSE_KPI_ROW,
                     name,
                     key.start_mark.line + 1,
@@ -239,7 +239,7 @@ def _glows(root: yaml.nodes.Node | None, name: str, read: Reader) -> list[Findin
         return []
     key, where, draw = second
     return [
-        _warn(
+        _refuse(
             codes.KIT_COMPOSE_GLOW,
             name,
             key.start_mark.line + 1,

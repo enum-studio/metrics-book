@@ -26,7 +26,7 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 if TYPE_CHECKING:
     from metrics_book.project.syncs import SyncDefinition
 
-FORMAT = 1
+FORMAT = 2
 DEFAULT_PALETTE = "bottle"
 STACK_FILE = "stack.yml"
 TERMS = "terms"

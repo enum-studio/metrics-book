@@ -227,7 +227,7 @@ def test_the_sign_in_panel_under_light_only_is_measured_in_dark_by_apply_and_che
         assert "dark.ink-muted" in {r["field"] for r in result["refusals"]}
 
 
-def test_check_warns_on_a_weak_dark_rail_colour_under_light_only(
+def test_check_refuses_a_weak_dark_rail_colour_under_light_only(
     project: Path,
 ) -> None:
     light_only = STACK + "palette: acme\nbrand:\n  modes: [light]\n"
@@ -239,15 +239,15 @@ def test_check_warns_on_a_weak_dark_rail_colour_under_light_only(
 
     # A light rail draws no dark, so its weak dark input goes unremarked.
     assert "dark.input" not in {
-        w["field"] for w in document("brand", "check")["warnings"]
+        r["field"] for r in document("brand", "check")["refusals"]
     }
 
     (project / "stack.yml").write_text(
         light_only + "  components:\n    rail:\n      style: dark\n"
     )
-    warned = document("brand", "check")["warnings"]
+    refused = document("brand", "check")["refusals"]
 
-    assert "dark.input" in {w["field"] for w in warned}
+    assert "dark.input" in {r["field"] for r in refused}
 
 
 def test_apply_sets_everything_from_one_document(project: Path) -> None:

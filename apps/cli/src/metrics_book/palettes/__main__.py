@@ -85,7 +85,11 @@ def _look_block(root: Path, name: str) -> str | None:
 def _report(
     path: Path, name: str, palette: Palette, write: bool, look: str | None
 ) -> list[Finding]:
-    text = path.read_text()
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        # The kit's check refuses it as kit.file.encoding; nothing here can read it.
+        return []
     if write:
         stamped = reports.stamp(text, name, palette, look, kit=True)
         if stamped is not None and stamped != text:

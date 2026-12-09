@@ -1,0 +1,39 @@
+# Who may read a dataset: describe it and query it. Each "unless" is a `none`
+# inside an allowing condition, and Cerbos runs with strict evaluation, so a
+# condition that errors refuses. Tags must be a list that is not empty: a
+# dataset without one is read by no one here, and admin reads it through its
+# own rule.
+apiVersion: api.cerbos.dev/v1
+derivedRoles:
+  name: dataset_readers
+  definitions:
+    # viewer reads every tagged dataset unless a tag restricts it. A tag
+    # restricts when it holds a character outside printable ASCII (a lookalike
+    # spelling), or, lowercased, "sensitiv" or "restricted".
+    - name: open_reader
+      parentRoles: [viewer]
+      condition:
+        match:
+          all:
+            of:
+              - expr: type(R.attr.tags) == list && size(R.attr.tags) > 0
+              - none:
+                  of:
+                    - expr: >-
+                        R.attr.tags.exists(tag,
+                        !tag.matches("^[ -~]*$")
+                        || tag.lowerAscii().contains("sensitiv")
+                        || tag.lowerAscii().contains("restricted"))
+    # <domain>_viewer reads every dataset tagged exactly domain:<domain>,
+    # restricted or not.
+    - name: domain_reader
+      parentRoles: ["*"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: has(R.attr.tags)
+              - expr: type(R.attr.tags) == list && size(R.attr.tags) > 0
+              - expr: >-
+                  R.attr.tags.exists(tag, tag.startsWith("domain:")
+                  && size(tag) > 7 && tag.substring(7) + "_viewer" in P.roles)

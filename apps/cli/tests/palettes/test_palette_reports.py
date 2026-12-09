@@ -302,7 +302,7 @@ def test_a_dark_rail_under_light_only_is_held_to_the_dark_rules_and_reports_stay
     assert ".dark {" not in (acme / "semantic/apps/flash.html").read_text()
 
 
-def test_a_weak_dark_rail_colour_under_light_only_warns(
+def test_a_weak_dark_rail_colour_under_light_only_refuses(
     acme: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (acme / "stack.yml").write_text(
@@ -317,9 +317,12 @@ def test_a_weak_dark_rail_colour_under_light_only_warns(
     code = main(["--write", "--json", "stack.yml"])
 
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    warned = [f["field"] for f in found if f.get("severity") == "warning"]
-    assert "dark.input" in warned
-    assert code == 0
+    refused = [f for f in found if f.get("severity") != "warning"]
+    assert [(f["code"], f["field"]) for f in refused] == [
+        ("palette.contrast.input", "dark.input")
+    ]
+    assert refused[0]["suggestion"].startswith("#")
+    assert code == 1
 
 
 def test_an_unrelated_invalid_file_never_makes_light_only_draw_dark(

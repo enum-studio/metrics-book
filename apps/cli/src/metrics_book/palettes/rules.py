@@ -20,7 +20,8 @@ TEXT_ON_PAGE = ("ink", "ink-secondary", "ink-muted")
 CHANGES = ("better", "worse", "warning")
 MARKS = ("current", "previous", "plan")
 TEXT_CONTRAST, MARK_CONTRAST = 4.5, 3.0
-# The design kit's rules (K6, Compatibility): warnings until the next major version.
+# The design kit's rules (Compatibility): a control's edge at 3:1 and lighter raised
+# grounds in dark refuse; ink at 7:1 is an aim, so it warns.
 INPUT_CONTRAST, INK_CONTRAST = 3.0, 7.0
 DARK_GROUNDS = ("page", "surface", "surface-raised")
 LIGHTNESS = {"light": (0.43, 0.77), "dark": (0.48, 0.67)}
@@ -90,39 +91,51 @@ def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
     yield from pairs(MARKS, "mark", MARK_CONTRAST, "surface")
     yield from _categorical(mode, colours)
     yield from _sequential(mode, colours)
+    yield from _on_surface(mode, colours, "input", INPUT_CONTRAST)
+    yield from _dark_grounds(mode, colours)
 
 
 def warnings(palette: Palette) -> list[Finding]:
-    """The design kit's palette rules, each finding a warning that never fails a
-    check until the next major version: input at 3:1 and ink at 7:1 on the surface,
-    and in dark mode the page, surface and raised surface each lighter than the
-    one before."""
+    """The palette rules that warn and never fail a check: ink at 7:1 on the
+    surface, an aim rather than a minimum (design kit, Compatibility)."""
     return [
-        finding for mode in palette for finding in _kit_findings(mode, palette[mode])
+        finding
+        for mode in palette
+        for finding in _on_surface(mode, palette[mode], "ink", INK_CONTRAST)
     ]
 
 
-def _kit_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+ON_SURFACE_CODES = {
+    "input": codes.PALETTE_CONTRAST_INPUT,
+    "ink": codes.PALETTE_CONTRAST_INK,
+}
+
+
+def _on_surface(
+    mode: str, colours: Mapping[str, str], role: str, minimum: float
+) -> Iterator[Finding]:
+    """role on the surface below minimum: input at 3:1 refuses, ink at 7:1 warns."""
     surface = colours["surface"]
-    for role, minimum, code in (
-        ("input", INPUT_CONTRAST, codes.PALETTE_CONTRAST_INPUT),
-        ("ink", INK_CONTRAST, codes.PALETTE_CONTRAST_INK),
-    ):
-        solid = over(colours[role], surface)
-        ratio = contrast(solid, surface)
-        if ratio < minimum:
-            shown = math.floor(ratio * 100) / 100
-            yield Finding(
-                f"{mode}: {role} is {shown:.2f}:1 on surface, below {minimum:g}:1",
-                Refusal(
-                    code,
-                    f"{mode}.{role}",
-                    shown,
-                    f">= {minimum:g}:1 on surface",
-                    nearest_passing(solid, minimum, surface),
-                ),
-                warning=True,
-            )
+    solid = over(colours[role], surface)
+    ratio = contrast(solid, surface)
+    if ratio < minimum:
+        shown = math.floor(ratio * 100) / 100
+        yield Finding(
+            f"{mode}: {role} is {shown:.2f}:1 on surface, below {minimum:g}:1",
+            Refusal(
+                ON_SURFACE_CODES[role],
+                f"{mode}.{role}",
+                shown,
+                f">= {minimum:g}:1 on surface",
+                nearest_passing(solid, minimum, surface),
+            ),
+            warning=role == "ink",
+        )
+
+
+def _dark_grounds(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
+    """In dark mode the page, surface and raised surface each lighter than the one
+    before: shadows vanish on dark grounds, so a raised thing is lighter."""
     if mode != "dark":
         return
     for before, now in pairwise(DARK_GROUNDS):
@@ -140,7 +153,6 @@ def _kit_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
                     f"OKLCH L strictly lighter than {before}",
                     nearest(colour, "lightness", _lighter_than(below)),
                 ),
-                warning=True,
             )
 
 
