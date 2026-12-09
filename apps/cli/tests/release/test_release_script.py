@@ -216,6 +216,9 @@ def test_verify_refuses_mismatched_version_before_proofs(tmp_path, capsys, path)
         ("v1.2.2", 0, True, "1.2.3", "from_format=0", release.FORMAT_NEEDS_MAJOR),
         ("v1.2.2", 0, True, "2.0.0", "", release.FORMAT_NEEDS_MIGRATION),
         ("v1.2.2", 0, True, "2.0.0", "from_format=0", None),
+        ("v0.1.3", 0, True, "0.1.4", "from_format=0", release.FORMAT_NEEDS_MAJOR),
+        ("v0.1.3", 0, True, "0.2.0", "from_format=0", None),
+        ("v0.9.0", 0, True, "1.0.0", "from_format=0", None),
     ],
 )
 def test_tag_rules(tmp_path, previous, old, ancestor, version, migration, code):

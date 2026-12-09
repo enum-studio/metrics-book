@@ -88,7 +88,10 @@ RULES = {
     NO_UNRELEASED_ENTRY: ("An Unreleased heading is required.", "Add ## Unreleased."),
     CHANGELOG_MISSING: ("The release needs an entry.", "Run prepare and merge it."),
     NOT_ON_MAIN: ("The commit must be on main.", "Tag a merge commit on main."),
-    FORMAT_NEEDS_MAJOR: ("A format change needs a major bump.", "Increase the major."),
+    FORMAT_NEEDS_MAJOR: (
+        "A format change needs a major bump, or a minor one below 1.0.",
+        "Increase the major, or below 1.0 the minor.",
+    ),
     FORMAT_NEEDS_MIGRATION: ("A format change needs a migration.", "Add from_format."),
     DOCS_BUILD_MISSING: ("Docs build or manifest is missing.", "Build or restore it."),
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
@@ -248,6 +251,13 @@ def check_versions(root: Path, version: str) -> None:
             raise RefusedError(VERSION_MISMATCH, path, actual)
 
 
+def breaking_part(version: str) -> tuple[int, ...]:
+    """The part of a version a breaking change raises: the major, or below 1.0
+    the minor, as semantic versioning allows (0.1.3 to 0.2.0)."""
+    major, minor = (int(part) for part in version.split(".")[:2])
+    return (major,) if major else (0, minor)
+
+
 def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
     valid(tag, tag=True)
     version = tag[1:]
@@ -264,9 +274,7 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
         old = project_format(run(["git", "show", f"{previous}:{FORMAT_FILE}"], root))
         current = project_format((root / FORMAT_FILE).read_text())
         if old != current:
-            if int(version.split(".")[0]) <= int(
-                previous.removeprefix("v").split(".")[0]
-            ):
+            if breaking_part(version) <= breaking_part(previous.removeprefix("v")):
                 raise RefusedError(FORMAT_NEEDS_MAJOR, FORMAT_FILE, current)
             if (
                 not (root / MIGRATIONS).is_file()

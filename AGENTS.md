@@ -132,8 +132,8 @@ Break one and it is a security or correctness bug, not a style issue.
 15. A closed period's number changes only when the pull request says it
     will (`expected_changes`).
 16. The core reads a project only through the project format. A change an
-    existing project would fail is a major version with an `mb upgrade`
-    migration and its test.
+    existing project would fail is a major version (below 1.0, a minor one:
+    0.1 to 0.2) with an `mb upgrade` migration and its test.
 
 ## What agents must do
 
