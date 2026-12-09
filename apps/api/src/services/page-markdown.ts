@@ -12,6 +12,13 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
+import {
+  PIVOT_MAX_COLUMNS,
+  PIVOT_MAX_ROWS,
+  pivotDataset,
+  pivotOf,
+  pivotQuery,
+} from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
@@ -477,7 +484,10 @@ export function createPageMarkdown(deps: Deps) {
                 type: string;
                 show: "latest" | "count";
               };
-          const columns = [inputs.rows, ...(inputs.columns ?? [])]
+          const columns = [
+            inputs.rows,
+            ...(Array.isArray(inputs.columns) ? inputs.columns : []),
+          ]
             .filter(
               (column) =>
                 !anonymous ||
@@ -589,6 +599,61 @@ export function createPageMarkdown(deps: Deps) {
           text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           break;
         }
+      } else if (kind === "pivot") {
+        // Each metric as its own grid, rows down and columns across, through
+        // the builder the page read and the browser send.
+        const pivot = pivotOf(inputs);
+        const dataset = pivot === null ? null : pivotDataset(pivot);
+        if (pivot === null || dataset === null) return null;
+        const grids: string[] = [];
+        for (const ref of pivot.metrics) {
+          const date = (await metric({ dataset, metric: ref.metric })).values
+            ?.date;
+          const answer = await query({
+            dataset,
+            ...pivotQuery(
+              pivot,
+              ref.metric,
+              date ?? null,
+              applied.range,
+              "cells",
+            ),
+            input,
+          });
+          const { fields, records } = answer.result;
+          const at = (row: readonly unknown[], name: string) =>
+            row[fields.indexOf(name)];
+          const labels = (name: string) =>
+            [...new Set(records.map((row) => cell(at(row, name))))].sort(
+              (left, right) =>
+                left.localeCompare(right, undefined, {
+                  numeric: true,
+                }),
+            );
+          const rows = labels("r");
+          const columns = labels("c");
+          const values = new Map(
+            records.map((row) => [
+              `${cell(at(row, "r"))}\u0000${cell(at(row, "c"))}`,
+              at(row, "v"),
+            ]),
+          );
+          const shownColumns = columns.slice(0, PIVOT_MAX_COLUMNS);
+          const grid = `### ${ref.metric}\n\n${markdownTable(
+            [pivot.rows, ...shownColumns],
+            rows
+              .slice(0, PIVOT_MAX_ROWS)
+              .map((row) => [
+                row,
+                ...shownColumns.map((column) =>
+                  values.get(`${row}\u0000${column}`),
+                ),
+              ]),
+          )}\n\n${String(Math.min(rows.length, PIVOT_MAX_ROWS))} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(records.length)} of ${String(answer.total_rows)} cells.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          checkPending(grid);
+          grids.push(grid);
+        }
+        text = grids.join("\n\n");
       } else if (kind === "alerts") {
         const rules = Array.isArray(inputs.rules)
           ? inputs.rules.filter(

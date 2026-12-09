@@ -907,6 +907,13 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `pivot` block shows one metric by two dimensions: `rows: markets.market`,
+`columns: partners.partner_category` (both `model.field`, never the same) and
+`metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must
+hold both dimensions and every metric; set `dataset:` when several do, or
+`mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
+true) colours numbers, `totals: true` adds row, column and grand totals, each
+its own query. It shows 30 columns and 200 rows; the CSV has every cell.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

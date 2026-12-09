@@ -1,0 +1,219 @@
+import { queryOptions } from "@tanstack/react-query";
+import {
+  partNames,
+  PIVOT_MAX_COLUMNS,
+  PIVOT_MAX_ROWS,
+  pivotDataset,
+  pivotOf,
+  pivotQuery,
+  type PivotPart,
+} from "@metrics-book/charts/page-queries";
+import { api, ApiError, read } from "../../../api/client";
+import {
+  metricDefinition,
+  pageRead,
+  type PageMetricDescriptors,
+} from "../../data";
+import type { PageFilters } from "../../filters";
+import {
+  pagePart,
+  readKeyed,
+  type PartSource,
+  type QueryAnswer,
+} from "../../page-read";
+import type { PageViewer } from "../../viewer";
+import { scopedInput, type Parameter } from "../types";
+
+/** One answered cell or total: its row and column labels where it has them, and its value. */
+export type PivotCell = { r?: unknown; c?: unknown; v: unknown };
+
+/**
+ * One part of a pivot's metric (`partNames.pivot`): its cells or a total,
+ * every page of the answer, with the metric's format and the CSV of the
+ * answer. The page read answers the first metric's parts (`source`); a metric
+ * the reader picks reads its own.
+ */
+export const pivotPartQuery = (
+  inputs: Readonly<Record<string, unknown>>,
+  index: number,
+  part: PivotPart,
+  filters: PageFilters,
+  parameter: Parameter,
+  viewer?: PageViewer,
+  descriptors?: PageMetricDescriptors,
+  source?: PartSource,
+) =>
+  queryOptions({
+    ...readKeyed(
+      [
+        "pages",
+        "pivot",
+        inputs,
+        index,
+        part,
+        filters.range,
+        filters.input,
+        parameter,
+        viewer,
+        descriptors,
+      ],
+      source,
+    ),
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const pivot = pivotOf(inputs);
+      const dataset = pivot === null ? null : pivotDataset(pivot);
+      const ref = pivot?.metrics[index];
+      if (pivot === null || dataset === null || ref === undefined)
+        throw new ApiError(
+          422,
+          "pages.pivot_dataset",
+          "The pivot needs two model.field dimensions, its metrics and one dataset that holds them. Run mb check.",
+        );
+      const definition =
+        descriptors?.[`${dataset}.${ref.metric}`] ??
+        (await metricDefinition(
+          client,
+          { metric: ref.metric, dataset },
+          viewer,
+        ));
+      const built = pivotQuery(
+        pivot,
+        ref.metric,
+        definition.values?.date ?? null,
+        filters.range,
+        part,
+      );
+      /** Every cell of the answer: its first page, then each next one. */
+      const collect = async (answer: QueryAnswer) => {
+        const cells: PivotCell[] = [];
+        const add = (result: QueryAnswer["result"]) => {
+          const at = (name: string) => result.fields.indexOf(name);
+          for (const row of result.records)
+            cells.push({ r: row[at("r")], c: row[at("c")], v: row[at("v")] });
+        };
+        add(answer.result);
+        let cursor = answer.next_cursor;
+        while (cursor !== null) {
+          const next = await read(
+            api.GET("/api/v1/query-results/{id}", {
+              signal,
+              params: {
+                path: { id: answer.result_id },
+                query: { cursor, page_size: built.page_size },
+              },
+            }),
+          );
+          add(next.result);
+          cursor = next.next_cursor;
+        }
+        return { answer, cells };
+      };
+      const { answer, cells } =
+        source === undefined
+          ? // The query and its pages are one page read.
+            await pageRead(client, signal, async () =>
+              collect(
+                await read(
+                  api.POST("/api/v1/query", {
+                    signal,
+                    body: {
+                      dataset,
+                      aql: built.aql,
+                      limit: built.limit,
+                      page_size: built.page_size,
+                      input: scopedInput(filters.input, parameter),
+                    },
+                  }),
+                ),
+              ),
+            )
+          : await pagePart(
+              client,
+              source,
+              partNames.pivot(index, part),
+              signal,
+            ).then((first) =>
+              first.next_cursor === null
+                ? collect(first)
+                : pageRead(client, signal, () => collect(first)),
+            );
+      return {
+        cells,
+        format: definition.format ?? null,
+        csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
+      };
+    },
+  });
+
+/** The text a row or column heading reads: its value, or "No value" when it has none. */
+export const pivotLabel = (value: unknown) =>
+  value === null || value === undefined || value === ""
+    ? "No value"
+    : typeof value === "string"
+      ? value
+      : typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value);
+
+const byLabel = (left: string, right: string) =>
+  left.localeCompare(right, undefined, { numeric: true });
+
+/** A value as a number when it is one or decimal text, else null. */
+export const pivotNumber = (value: unknown): number | null => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (
+    typeof value === "string" &&
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)
+  )
+    return Number(value);
+  return null;
+};
+
+/** The heat steps a cell's colour comes from: 0, the lowest shown, to this. */
+export const HEAT_STEPS = 6;
+
+/**
+ * The grid the block draws: row and column headings sorted by label and cut
+ * at their caps, each shown cell's value by `row column`, and each number's
+ * heat step against the lowest and highest number shown.
+ */
+export function pivotGrid(cells: readonly PivotCell[]) {
+  const rowsAll = [...new Set(cells.map((cell) => pivotLabel(cell.r)))].sort(
+    byLabel,
+  );
+  const columnsAll = [...new Set(cells.map((cell) => pivotLabel(cell.c)))].sort(
+    byLabel,
+  );
+  const rows = rowsAll.slice(0, PIVOT_MAX_ROWS);
+  const columns = columnsAll.slice(0, PIVOT_MAX_COLUMNS);
+  const shownRows = new Set(rows);
+  const shownColumns = new Set(columns);
+  const values = new Map<string, unknown>();
+  for (const cell of cells) {
+    const row = pivotLabel(cell.r);
+    const column = pivotLabel(cell.c);
+    if (shownRows.has(row) && shownColumns.has(column))
+      values.set(key(row, column), cell.v);
+  }
+  const numbers = [...values.values()].flatMap(
+    (value) => pivotNumber(value) ?? [],
+  );
+  const low = Math.min(...numbers);
+  const high = Math.max(...numbers);
+  const heat = (value: unknown): number | null => {
+    const number = pivotNumber(value);
+    if (number === null) return null;
+    if (high === low) return Math.round(HEAT_STEPS / 2);
+    return Math.round(((number - low) / (high - low)) * HEAT_STEPS);
+  };
+  return {
+    rows,
+    columns,
+    cut: { rows: rowsAll.length, columns: columnsAll.length },
+    value: (row: string, column: string) => values.get(key(row, column)),
+    has: (row: string, column: string) => values.has(key(row, column)),
+    heat,
+  };
+}
+const key = (row: string, column: string) => `${row}\u0000${column}`;

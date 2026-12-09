@@ -40,6 +40,16 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
 - For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count.
+- To compare one metric across two dimensions, use `pivot`. It puts `rows` down the side and `columns` across the top, both written as `model.field`, and colours each cell by its value. `metrics` lists one to six metrics; the first shows when the page opens and the reader picks the others. One dataset must hold both dimensions and every metric. Name it with `dataset` when several do, and `mb check` names the candidates. `totals: true` adds a total per row, per column and overall, each read as its own query because a rate or a distinct count does not add up. The grid shows 30 columns and 200 rows sorted by label and scrolls sideways; the CSV has every cell.
+
+  ```yaml
+  - pivot:
+      rows: fct_orders_base__orders.shipping_country_code
+      columns: fct_orders_base__orders.channel
+      metrics: [total_net_sales_excl_vat, number_of_orders]
+      totals: true
+  ```
+
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.

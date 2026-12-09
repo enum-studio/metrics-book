@@ -1075,3 +1075,65 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
     text.indexOf("What must not break"),
   );
 });
+
+it("writes a pivot as a grid per metric, a missing cell left empty", async () => {
+  const { markdown, reads, dependencies } = reader();
+  dependencies.queries.queryDataset = (as, input) => {
+    reads.push({ principal: as, input });
+    return Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: 3,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["r", "c", "v"],
+        records: [
+          ["Sweden", "Retail", "4"],
+          ["Denmark", "Retail", "0"],
+          ["Denmark", "Brand", "2.5"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "markets.market",
+              columns: "partners.partner_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads.map((read) => read.input.aql)).toEqual([
+    expect.stringContaining(
+      "dimensions { r: markets.market, c: partners.partner_category } measures { v: net_sales }",
+    ),
+  ]);
+  expect(text).toContain(
+    [
+      "### net_sales",
+      "",
+      "| markets.market | Brand | Retail |",
+      "| --- | --- | --- |",
+      "| Denmark | 2.5 | 0 |",
+      "| Sweden |  | 4 |",
+    ].join("\n"),
+  );
+  expect(text).toContain(
+    "2 of 2 rows and 2 of 2 columns from the first 3 of 3 cells.",
+  );
+});

@@ -84,15 +84,19 @@ const inputs = z
     datasets: z.array(name).optional(),
     metric: metric.optional(),
     metrics: z.array(metric).optional(),
+    /** A table's columns, or a pivot's one column dimension. */
     columns: z
-      .array(
-        z.union([
-          name,
-          metric.extend({ bar: z.boolean().optional() }),
-          z.strictObject({ dimension: name }),
-          z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
-        ]),
-      )
+      .union([
+        z.array(
+          z.union([
+            name,
+            metric.extend({ bar: z.boolean().optional() }),
+            z.strictObject({ dimension: name }),
+            z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
+          ]),
+        ),
+        name,
+      ])
       .optional(),
   })
   .catchall(z.json());
@@ -103,7 +107,8 @@ const block = z
     const table = value.table;
     if (!table) return;
     let dataset = typeof table.dataset === "string" ? table.dataset : undefined;
-    for (const [index, column] of (table.columns ?? []).entries()) {
+    const columns = Array.isArray(table.columns) ? table.columns : [];
+    for (const [index, column] of columns.entries()) {
       if (typeof column === "string" || !("metric" in column)) continue;
       dataset ??= column.dataset;
       if (column.dataset !== dataset)

@@ -3,6 +3,12 @@ import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
+  partNames,
+  pivotDataset,
+  pivotMetricPlanned,
+  pivotOf,
+  pivotParts,
+  pivotQuery,
   readableAliases,
   readPlansTable,
   scalarAql,
@@ -211,5 +217,70 @@ describe("table queries", () => {
       reference: "a.page_segment_x",
       declaration: "dimension a.page_segment_x = coalesce(a.b, '');",
     });
+  });
+});
+
+describe("pivot queries", () => {
+  const inputs = {
+    rows: "markets.market",
+    columns: "partners.partner_category",
+    metrics: [
+      { metric: "number_of_partners", dataset: "partners_agreements" },
+      { metric: "total_visits", dataset: "partners_agreements" },
+    ],
+  };
+
+  it("reads each part of a metric with its own query, cells by both dimensions", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    expect(pivotParts(pivot)).toEqual(["cells", "rows", "columns", "grand"]);
+    expect(pivotQuery(pivot, "total_visits", DATE, RANGE, "cells")).toEqual({
+      aql: "explore { dimensions { r: markets.market, c: partners.partner_category } measures { v: total_visits } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { r asc, c asc } }",
+      limit: 50_000,
+      page_size: 1000,
+    });
+    expect(pivotQuery(pivot, "total_visits", null, RANGE, "rows").aql).toBe(
+      "explore { dimensions { r: markets.market } measures { v: total_visits } sorts { r asc } }",
+    );
+    expect(pivotQuery(pivot, "total_visits", null, RANGE, "columns").aql).toBe(
+      "explore { dimensions { c: partners.partner_category } measures { v: total_visits } sorts { c asc } }",
+    );
+    expect(pivotQuery(pivot, "total_visits", null, RANGE, "grand")).toEqual({
+      aql: "explore { measures { v: total_visits } }",
+      limit: 1,
+      page_size: 1000,
+    });
+    expect(partNames.pivot(1, "grand")).toBe("pivot:1:grand");
+  });
+
+  it("asks for cells alone without totals and plans only the first metric", () => {
+    expect(pivotOf(inputs)?.heat).toBe(true);
+    expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
+    expect(pivotParts({ totals: false })).toEqual(["cells"]);
+    expect([0, 1, 5].map(pivotMetricPlanned)).toEqual([true, false, false]);
+  });
+
+  it("reads one dataset, never the first of several", () => {
+    const mixed = pivotOf({
+      ...inputs,
+      metrics: [
+        { metric: "number_of_partners", dataset: "partners_agreements" },
+        { metric: "total_visits", dataset: "site" },
+      ],
+    });
+    if (mixed === null) throw new Error("The pivot should parse");
+    expect(pivotDataset(mixed)).toBeNull();
+    expect(pivotDataset({ ...mixed, dataset: "site" })).toBe("site");
+    const one = pivotOf(inputs);
+    expect(one && pivotDataset(one)).toBe("partners_agreements");
+  });
+
+  it("refuses names that are not plain model.field dimensions or metrics", () => {
+    expect(pivotOf({ ...inputs, rows: "market" })).toBeNull();
+    expect(pivotOf({ ...inputs, columns: "a.b } measures { x" })).toBeNull();
+    expect(
+      pivotOf({ ...inputs, metrics: [{ metric: "v } x", dataset: "d" }] }),
+    ).toBeNull();
+    expect(pivotOf({ ...inputs, metrics: [] })).toBeNull();
   });
 });

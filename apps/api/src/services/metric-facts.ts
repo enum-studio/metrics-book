@@ -121,10 +121,11 @@ function pageReadsDataset(
           ...(inputs.datasets ?? []),
           inputs.metric?.dataset,
           ...(inputs.metrics ?? []).map((entry) => entry.dataset),
-          ...(inputs.columns ?? []).map((column) =>
-            typeof column === "object" && "dataset" in column
-              ? column.dataset
-              : undefined,
+          ...(Array.isArray(inputs.columns) ? inputs.columns : []).map(
+            (column) =>
+              typeof column === "object" && "dataset" in column
+                ? column.dataset
+                : undefined,
           ),
         ].includes(dataset),
       ),

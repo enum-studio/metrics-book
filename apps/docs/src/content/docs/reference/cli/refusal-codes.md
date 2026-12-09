@@ -416,6 +416,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.exists` | current |
 | `pages.link_parameter` | current |
 | `pages.notice_value` | current |
+| `pages.pivot_dataset` | current |
+| `pages.pivot_same_dimension` | current |
 | `pages.reserved_path` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
@@ -921,6 +923,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
+  the `pivot` block: no single dataset holds its rows, columns and metrics, or
+  its rows and columns name the same dimension.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

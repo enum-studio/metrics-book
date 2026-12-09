@@ -147,6 +147,9 @@
                 "statement": {
                   "$ref": "#/$defs/statement"
                 },
+                "pivot": {
+                  "$ref": "#/$defs/pivot"
+                },
                 "custom": {
                   "$ref": "#/$defs/custom"
                 }
@@ -821,6 +824,83 @@
       },
       "description": "A printable entity statement.",
       "examples": [{}]
+    },
+    "pivot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "rows": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The dimension down the side, model.field. Rows sort by label; the block shows the first 200.",
+          "examples": ["markets.market"]
+        },
+        "columns": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The dimension across the top, model.field, not the rows dimension. Columns sort by label; the block shows the first 30.",
+          "examples": ["partners.partner_category"]
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "description": "The metrics a reader picks between; the first shows when the page opens and one shows at a time."
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dataset holding both dimensions and every metric; required when more than one does."
+        },
+        "heat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Colour each number by its value, lowest to highest of the cells shown."
+        },
+        "totals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add a total per row, per column and overall, each its own query, never a sum of cells."
+        },
+        "csv": {
+          "type": "boolean",
+          "default": true
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["rows", "columns", "metrics"],
+      "description": "One metric by two dimensions: rows down, columns across, a value in each cell, coloured by size. Rows and columns must differ, and one dataset must hold both and every metric.",
+      "examples": [
+        {
+          "rows": "partners.country",
+          "columns": "partners.account_manager",
+          "metrics": ["number_of_partners"]
+        },
+        {
+          "rows": "markets.market",
+          "columns": "partners.partner_category",
+          "metrics": ["number_of_partners", "total_visits"],
+          "dataset": "partners_agreements",
+          "totals": true
+        }
+      ]
     },
     "custom": {
       "type": "object",

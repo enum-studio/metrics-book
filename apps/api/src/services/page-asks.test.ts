@@ -618,3 +618,74 @@ describe("the part names the browser asks for", () => {
     expect(partNames.figures).toBe("figures");
   });
 });
+
+describe("a pivot", () => {
+  const pivot = {
+    rows: "orders.country",
+    columns: "orders.channel",
+    metrics: [SALES, ORDERS],
+  };
+  const period = `filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31 }`;
+
+  it("asks only the metric it opens on, cells by both dimensions, under the page filters", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ pivot: { ...pivot, dataset: "sales" } }]),
+      lookups,
+    );
+    expect(refused).toEqual([]);
+    expect(asks).toEqual([
+      {
+        kind: "own",
+        block: "0.0",
+        part: partNames.pivot(0, "cells"),
+        priority: 0,
+        dataset: "sales",
+        aql: `explore { dimensions { r: orders.country, c: orders.channel } measures { v: net_sales } ${period} sorts { r asc, c asc } }`,
+        input,
+        limit: 50_000,
+        page_size: 1000,
+      },
+    ]);
+    // The name is the wire contract with the browser.
+    expect(asks[0]?.part).toBe("pivot:0:cells");
+  });
+
+  it("asks each total as a query of its own, never a sum of cells", async () => {
+    const { asks } = await pageAsks(
+      context([{ pivot: { ...pivot, totals: true } }]),
+      lookups,
+    );
+    expect(
+      asks.map((ask) => `${ask.part} ${ask.kind === "own" ? ask.aql : ""}`),
+    ).toEqual([
+      `pivot:0:cells explore { dimensions { r: orders.country, c: orders.channel } measures { v: net_sales } ${period} sorts { r asc, c asc } }`,
+      `pivot:0:rows explore { dimensions { r: orders.country } measures { v: net_sales } ${period} sorts { r asc } }`,
+      `pivot:0:columns explore { dimensions { c: orders.channel } measures { v: net_sales } ${period} sorts { c asc } }`,
+      `pivot:0:grand explore { measures { v: net_sales } ${period} }`,
+    ]);
+  });
+
+  it("refuses a pivot whose metrics name several datasets and which names none", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ pivot: { ...pivot, metrics: [SALES, COST] } }]),
+      lookups,
+    );
+    expect(asks).toEqual([]);
+    expect(refused).toMatchObject([
+      {
+        part: "pivot:0:cells",
+        error: { code: "invalid_query", field: "dataset" },
+      },
+    ]);
+  });
+
+  it("refuses the pivot's part when the reader may not see its metric", async () => {
+    const { refused } = await pageAsks(
+      context([{ pivot: { ...pivot, metrics: [HIDDEN] } }]),
+      lookups,
+    );
+    expect(refused).toMatchObject([
+      { part: "pivot:0:cells", error: { code: "forbidden" } },
+    ]);
+  });
+});
