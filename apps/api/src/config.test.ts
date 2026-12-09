@@ -328,6 +328,35 @@ describe("loadConfig", () => {
     ).toThrow("access/service_accounts.yml: not found in");
   });
 
+  it("reads access/apps.yml, and refuses to start when an app names the stack's own origin", () => {
+    const project = projectWith(RULE);
+    const declare = (redirect: string) => {
+      writeFileSync(
+        join(project, "access/apps.yml"),
+        `apps:\n  - name: portal\n    redirect_uris: [${redirect}]\n    scopes: [metrics:read]\n`,
+      );
+    };
+    declare("https://portal.example.com/callback");
+    expect(
+      loadConfig({ ...VALID, PROJECT_ROOT: project }).access.apps?.get("portal")
+        ?.redirect_uris,
+    ).toEqual(["https://portal.example.com/callback"]);
+    declare("https://metrics.example.com/callback");
+    expect(() => loadConfig({ ...VALID, PROJECT_ROOT: project })).toThrow(
+      /\(apps\.own_origin\)/u,
+    );
+    // Two apps of one name are refused, not folded into one.
+    writeFileSync(
+      join(project, "access/apps.yml"),
+      "apps:\n" +
+        "  - {name: portal, redirect_uris: [https://a.example.com/cb], scopes: [metrics:read]}\n" +
+        "  - {name: portal, redirect_uris: [https://b.example.com/cb], scopes: [metrics:read]}\n",
+    );
+    expect(() => loadConfig({ ...VALID, PROJECT_ROOT: project })).toThrow(
+      /\(apps\.name_repeated\)/u,
+    );
+  });
+
   it("takes a secret of 32 bytes as hex or as base64url", () => {
     const base64url = Buffer.alloc(32, 255).toString("base64url");
     expect(base64url).toMatch(/^_+8$/);

@@ -10,7 +10,9 @@ import { type Document, LineCounter, parseDocument } from "yaml";
 import assignmentsSchema from "./schemas/assignments.schema.json" with { type: "json" };
 import serviceAccountsSchema from "./schemas/service_accounts.schema.json" with { type: "json" };
 import appsSchema from "./schemas/apps.schema.json" with { type: "json" };
-import { APPS, type AppDeclaration, checkApps } from "./declared-apps.js";
+// Types only: this file runs alone under node --experimental-strip-types
+// (project-access-files_security_test.ts), so it imports no local module.
+import type { AppDeclaration } from "./declared-apps.js";
 
 type Grant = { roles: string[]; attributes?: Record<string, string[]> };
 
@@ -44,6 +46,7 @@ export type { AppDeclaration } from "./declared-apps.js";
 
 const ASSIGNMENTS = "access/assignments.yml";
 const SERVICE_ACCOUNTS = "access/service_accounts.yml";
+const APPS = "access/apps.yml";
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RANGE = /^([^/]+)\/(\d{1,3})$/;
 
@@ -134,7 +137,16 @@ function readApps(projectRoot: string): ReadonlyMap<string, AppDeclaration> {
   })
     ? readAccessFile(projectRoot, APPS, validateApps).apps
     : [];
-  checkApps(declarations);
+  // The rest of what mb check refuses is checked at start beside the
+  // deployment's own origin (config.ts, checkApps). A repeated name is caught
+  // here, before the map keeps only one of them.
+  for (const [index, app] of declarations.entries()) {
+    const first = declarations.findIndex((other) => other.name === app.name);
+    if (first < index)
+      throw new Error(
+        `${APPS}: apps[${String(index)}].name: apps[${String(first)}] already declares this name (apps.name_repeated)`,
+      );
+  }
   deepFreeze(declarations);
   const apps = new Map(declarations.map((each) => [each.name, each]));
   for (const method of ["set", "delete", "clear"]) {
