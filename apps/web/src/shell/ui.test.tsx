@@ -1,0 +1,118 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it } from "vitest";
+import { close, openAt, SHELL } from "../pages/test-open";
+import { shellQuery } from "../pages/data";
+import { KindLink, kindOfHref, pathOn, sectionOfPath, type Ui } from "./ui";
+
+afterEach(close);
+
+const ui = (off: Ui["sections"]["off"], links: Ui["links"] = {}): Ui => ({
+  enabled: true,
+  sections: { off },
+  links,
+});
+const withUi = (value: Ui) => (client: QueryClient) => {
+  client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: value });
+};
+const nav = () => document.querySelector("nav[aria-label=Main]");
+const hrefs = () =>
+  [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+it("reads a path's section from its first segment", () => {
+  expect(sectionOfPath("/")).toBe("home");
+  expect(sectionOfPath("/catalog/metrics/shop/orders")).toBe("catalog");
+  expect(sectionOfPath("/settings/following")).toBe("settings");
+  expect(sectionOfPath("/elsewhere")).toBeUndefined();
+  expect(pathOn(ui(["catalog"]), "/catalog/terms")).toBe(false);
+  expect(pathOn(ui(["catalog"]), "/goals")).toBe(true);
+  expect(kindOfHref("/catalog/metrics/shop/net%20sales")).toEqual({
+    kind: "metric",
+    values: { dataset: "shop", name: "net sales" },
+  });
+});
+
+it("shows the catalog in the navigation while it is on", async () => {
+  await openAt("/");
+  expect(nav()?.textContent).toContain("Catalog");
+  expect(hrefs()).toContain("/search");
+});
+
+it("leaves an off section out of the navigation", async () => {
+  await openAt("/", withUi(ui(["catalog", "search", "pages"])));
+  expect(nav()).toBeNull();
+  expect(hrefs()).not.toContain("/catalog");
+  expect(hrefs()).not.toContain("/search");
+  expect(hrefs().some((href) => href?.startsWith("/pages/"))).toBe(false);
+  expect(hrefs()).toContain("/");
+});
+
+it("shows the not-found screen for a route of an off section", async () => {
+  await openAt("/catalog/terms", withUi(ui(["catalog"])));
+  expect(document.body.textContent).toContain("Page not found");
+  close();
+  await openAt("/search", withUi(ui(["home"])));
+  expect(document.body.textContent).not.toContain("Page not found");
+});
+
+it("shows the not-found screen on navigation into an off section", async () => {
+  const { router } = await openAt("/", withUi(ui(["saved"])));
+  await act(async () => {
+    await router.navigate({ to: "/saved" });
+  });
+  expect(document.body.textContent).toContain("Page not found");
+});
+
+function metricLink(value: Ui) {
+  const client = new QueryClient();
+  client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: value });
+  const host = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    createRoot(host).render(
+      <QueryClientProvider client={client}>
+        <KindLink
+          kind="metric"
+          values={{ dataset: "shop", name: "net sales" }}
+          className="row"
+          render={(content) => (
+            <a href="/catalog/metrics/shop/net_sales" className="row">
+              {content}
+            </a>
+          )}
+        >
+          Net sales
+        </KindLink>
+      </QueryClientProvider>,
+    );
+  });
+  return host.firstElementChild;
+}
+
+it("links a metric in the app while the catalog is on", () => {
+  expect(metricLink(ui([]))?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/net_sales",
+  );
+});
+
+it("links a metric to the project's template when the catalog is off", () => {
+  const link = metricLink(
+    ui(["catalog"], {
+      metric: "https://docs.example.com/{dataset}/{name}",
+    }),
+  );
+  expect(link?.tagName).toBe("A");
+  expect(link?.getAttribute("href")).toBe(
+    "https://docs.example.com/shop/net%20sales",
+  );
+  expect(link?.getAttribute("target")).toBeNull();
+});
+
+it("shows a metric as plain text when the catalog is off and the link is null", () => {
+  for (const links of [{ metric: null }, {}]) {
+    const element = metricLink(ui(["catalog"], links));
+    expect(element?.tagName).toBe("SPAN");
+    expect(element?.textContent).toBe("Net sales");
+    document.body.replaceChildren();
+  }
+});

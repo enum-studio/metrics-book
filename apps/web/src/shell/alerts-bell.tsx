@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Bell } from "lucide-react";
 import { inboxCountQuery } from "../inbox/data";
 import { meQuery } from "./theme";
+import { useSectionOn } from "./ui";
 
 /**
  * The bell that opens Alerts, with the unread count. Only a signed-in person
@@ -16,7 +17,8 @@ export function AlertsBell({
   size?: number;
 }) {
   const { data: me } = useQuery(meQuery);
-  if (me?.kind !== "person") return null;
+  const inboxOn = useSectionOn("inbox");
+  if (me?.kind !== "person" || !inboxOn) return null;
   return <UnreadBell className={className} size={size} />;
 }
 

@@ -5,6 +5,7 @@ import {
   createRouter,
   lazyRouteComponent,
   Link,
+  notFound,
   Outlet,
 } from "@tanstack/react-router";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
@@ -24,6 +25,8 @@ import {
 import { meQuery } from "./api/account";
 import { treeQuery } from "./api/catalog";
 import { ErrorState, Loading } from "./shell/states";
+import { shellQuery } from "./pages/data";
+import { pathOn, uiOf } from "./shell/ui";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
 import {
   alertRulesSearch,
@@ -82,6 +85,15 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
+  // A screen of a section the project turned off is not found, as the api answers a direct load.
+  beforeLoad: async ({ context, location }) => {
+    const shell = await context.queryClient
+      .query(shellQuery)
+      .catch(() => undefined);
+    if (shell !== undefined && !pathOn(uiOf(shell), location.pathname))
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router's own signal
+      throw notFound();
+  },
   component: Shell,
 });
 
