@@ -427,3 +427,12 @@ def test_semantic_folder_symlinks_refuse_because_anfra_staging_follows_them(
 def test_money_ending_takes_a_currency_code_or_local(tmp_path: Path, name: str) -> None:
     found = check(tmp_path / "semantic", metric(name, "money"), Conventions())
     assert "metrics.money_endings" not in [p.rule_id for p in found]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["total_net_sales_excl_vat_localx", "total_net_sales_excl_vat_local_eur"],
+)
+def test_money_ending_refuses_more_after_local(tmp_path: Path, name: str) -> None:
+    found = check(tmp_path / "semantic", metric(name, "money"), Conventions())
+    assert [p.rule_id for p in found] == ["metrics.money_endings"]

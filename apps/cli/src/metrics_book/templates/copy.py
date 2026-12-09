@@ -151,7 +151,7 @@ def suggested_name(name: str, rule_id: str, conventions: Conventions) -> str | N
         if rule.kind == "suffix":
             boundary = "$"
             if rule_id == "metrics.money_endings":
-                boundary = r"(?=_[a-z]{3}$|$)"
+                boundary = r"(?=_local$|_[a-z]{3}$|$)"
             elif rule_id == "metrics.rate_suffix":
                 boundary = r"(?=_|$)"
             ending = re.search(re.escape(default) + boundary, name)

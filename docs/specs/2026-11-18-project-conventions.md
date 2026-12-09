@@ -109,7 +109,8 @@ macro, and every model using it would fail.
 **How each setting matches.** These keep today's meaning:
 
 - A money ending must end every money metric's name, optionally followed by `_`
-  and a three letter currency code. It may appear nowhere else in a metric name.
+  and a three letter currency code, or by `_local` beside a `currency_code`
+  column. It may appear nowhere else in a metric name.
 - A period word is refused as a whole word anywhere in a metric name.
 - `count_prefix`, `latest_prefix` and `opening_prefix` match the start of a name.
 - `ratio_suffix` matches the end of a name. `rate_suffix` matches the end, or
