@@ -757,7 +757,7 @@ it("walks every REST endpoint and opens only the token download and render excha
       .filter((path) => path.startsWith("/api/v1/"))
       .sort(),
   );
-  expect(paths.size).toBe(133);
+  expect(paths.size).toBe(135);
   for (const path of [
     "/api/v1/alerts",
     "/api/v1/alerts/:rule/test",
@@ -867,6 +867,7 @@ it("walks every route group mounted by app.ts", () => {
     accessManagementRoutes: "/api/v1/admin/access/changes",
     adminPeopleRoutes: "/api/v1/admin/people",
     meRoutes: "/api/v1/me",
+    contractRoutes: "/api/v1/openapi.json",
     opsUsageRoutes: "/api/v1/ops/usage",
     metricsRoutes: "/api/v1/ops/metrics",
     opsReadRoutes: "/api/v1/ops/top",

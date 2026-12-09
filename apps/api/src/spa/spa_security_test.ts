@@ -20,7 +20,17 @@ import { roleUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import { createAuth, sessionCookieName } from "../auth/auth.js";
-import { isScreenPath, loadSpa } from "./spa.js";
+import type { PageCatalog } from "../access/page-catalog.js";
+import { authorizeReturn, signInLanding } from "../auth/sign-in-page.js";
+import { DEFAULT_UI, SECTIONS, type Section, type Ui } from "../services/ui.js";
+import {
+  isScreenPath,
+  landingPath,
+  loadSpa,
+  servedPaths,
+  SPA_PATHS,
+  SPA_SECTION_OF,
+} from "./spa.js";
 
 const INDEX = `<!doctype html><script type="module" src="/assets/index-a1b2c3d4.js"></script>`;
 const SCRIPT = "console.log('the app');";
@@ -470,6 +480,190 @@ describe("loadSpa", () => {
   it("refuses a folder without index.html, naming the build to run", () => {
     expect(() => loadSpa(mkdtempSync(join(tmpdir(), "mb-spa-")))).toThrow(
       "pnpm --filter @metrics-book/web build",
+    );
+  });
+});
+
+/** A sample address under each section's paths. */
+const SECTION_SAMPLE: Record<Section, string> = {
+  home: "/",
+  catalog: "/catalog/terms",
+  search: "/search?q=net",
+  inbox: "/inbox",
+  goals: "/goals",
+  saved: "/saved",
+  questions: "/questions",
+  reports: "/reports/executive/flash",
+  pages: "/pages/executive/flash",
+  book: "/book/areas/sales",
+  settings: "/settings/connections",
+  admin: "/admin/people",
+};
+
+const off = (...sections: Section[]): Ui => ({
+  ...DEFAULT_UI,
+  sections: { off: sections },
+});
+
+/** An app whose project serves what `ui` says. Only the shell's ui block is read. */
+const appWith = (ui: Ui) =>
+  createApp({
+    ...deps,
+    spa: loadSpa(built()),
+    pages: { shell: { ui } } as unknown as PageCatalog,
+  });
+
+describe("the section of each screen path", () => {
+  it("gives every SPA_PATHS entry exactly one section, and names no other path", () => {
+    expect(Object.keys(SPA_SECTION_OF).sort()).toEqual([...SPA_PATHS].sort());
+    for (const path of SPA_PATHS)
+      expect(SECTIONS, path).toContain(SPA_SECTION_OF[path]);
+  });
+
+  it("gives every section at least one path", () => {
+    for (const section of SECTIONS)
+      expect(
+        SPA_PATHS.filter((path) => SPA_SECTION_OF[path] === section),
+        section,
+      ).not.toEqual([]);
+  });
+
+  it("serves everything by default and drops the paths of an off section only", () => {
+    expect(servedPaths()).toEqual(SPA_PATHS);
+    expect(servedPaths(off("catalog", "admin"))).toHaveLength(
+      SPA_PATHS.length - 2,
+    );
+    expect(isScreenPath("/catalog", off("catalog"))).toBe(false);
+    expect(isScreenPath("/catalog/terms", off("catalog"))).toBe(false);
+    expect(isScreenPath("/search", off("catalog"))).toBe(true);
+  });
+});
+
+describe("a section that is off", () => {
+  it.each(SECTIONS)(
+    "answers %s as an unknown path does, and the others as the app",
+    async (section) => {
+      const gated = appWith(off(section));
+      const unknown = await gated.request("/no-such-screen", {
+        headers: { cookie },
+      });
+      for (const each of SECTIONS) {
+        const response = await gated.request(SECTION_SAMPLE[each], {
+          headers: { cookie },
+        });
+        if (each === section) {
+          expect(response.status, each).toBe(unknown.status);
+          expect(await response.text(), each).toBe(
+            await unknown.clone().text(),
+          );
+        } else {
+          expect(response.status, each).toBe(200);
+          expect(await response.text(), each).toBe(INDEX);
+        }
+      }
+    },
+  );
+
+  it("sends a signed-out browser to a served section's sign-in only, and an off one answers 401", async () => {
+    const gated = appWith(off("catalog"));
+    const served = await gated.request("/goals", { headers: BROWSER });
+    expect(served.status).toBe(302);
+    const hidden = await gated.request("/catalog", { headers: BROWSER });
+    expect(hidden.status).toBe(401);
+    expect(hidden.headers.get("location")).toBeNull();
+  });
+});
+
+describe("a project that serves no screens", () => {
+  const none = { ...DEFAULT_UI, enabled: false };
+  const quiet = appWith(none);
+
+  it("answers every screen path as an unknown path", async () => {
+    const unknown = await quiet.request("/no-such-screen", {
+      headers: { cookie },
+    });
+    for (const section of SECTIONS) {
+      const response = await quiet.request(SECTION_SAMPLE[section], {
+        headers: { cookie },
+      });
+      expect(response.status, section).toBe(unknown.status);
+      expect(await response.text(), section).not.toContain("<script");
+    }
+    expect(unknown.status).toBe(404);
+  });
+
+  it("still answers sign-in, consent, device, brand, docs, assets and the api", async () => {
+    const answered = async (path: string, headers: Record<string, string>) =>
+      (await quiet.request(path, { headers })).status;
+    expect(await answered("/sign-in", {})).toBe(200);
+    expect(await answered("/device", { cookie })).toBe(200);
+    expect(await answered("/assets/index-a1b2c3d4.js", { cookie })).toBe(200);
+    expect(await answered("/api/v1/no-such-route", { cookie })).toBe(404);
+    // Public paths: a path the gate does not judge is not a 401, whatever the project baked.
+    expect(await answered("/brand/brand.json", {})).not.toBe(401);
+    expect(await answered("/api/v1/me", {})).toBe(401);
+    expect(await answered("/docs", {})).not.toBe(401);
+    expect(await answered("/consent", { cookie })).not.toBe(401);
+  });
+
+  it("ends a sign-in on a page that says no screens are served, to a signed-in person only", async () => {
+    expect((await quiet.request("/signed-in")).status).toBe(401);
+    const response = await quiet.request("/signed-in", { headers: { cookie } });
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain("You are signed in");
+    expect(body).toContain("serves no screens");
+    expect(body).not.toContain("<script");
+  });
+});
+
+describe("where a sign-in lands", () => {
+  it("keeps a return path into a served section, else / while home is served", () => {
+    expect(signInLanding("/reports/a/b", off("catalog"))).toBe("/reports/a/b");
+    expect(signInLanding(undefined)).toBe("/");
+  });
+
+  it("goes to the first served section in SECTIONS order when home is off", () => {
+    expect(landingPath(off("home"))).toBe("/catalog");
+    expect(landingPath(off("home", "catalog", "search"))).toBe("/inbox");
+  });
+
+  it("ends on the signed-in page when nothing is served, return path or not", () => {
+    const none = { ...DEFAULT_UI, enabled: false };
+    expect(landingPath(none)).toBeNull();
+    expect(signInLanding("/catalog", none)).toBe("/signed-in");
+  });
+
+  it("treats a return path into an off section as none", () => {
+    const ui = off("home", "catalog");
+    expect(authorizeReturn("/catalog/terms", ui)).toBe("");
+    expect(signInLanding("/catalog/terms", ui)).toBe("/search");
+    expect(signInLanding("/goals", ui)).toBe("/goals");
+  });
+
+  it("lands the sign-in form as the project serves", async () => {
+    const land = async (ui: Ui, returnTo: string) => {
+      await grantAccess(assignments);
+      const response = await appWith(ui).request("/sign-in", {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:3000",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          dev_email: EMAIL,
+          return_to: returnTo,
+        }).toString(),
+      });
+      expect(response.status).toBe(303);
+      return response.headers.get("location");
+    };
+    expect(await land(DEFAULT_UI, "/goals")).toBe("/goals");
+    expect(await land(DEFAULT_UI, "")).toBe("/");
+    expect(await land(off("home"), "")).toBe("/catalog");
+    expect(await land(off("catalog"), "/catalog/terms")).toBe("/");
+    expect(await land({ ...DEFAULT_UI, enabled: false }, "/goals")).toBe(
+      "/signed-in",
     );
   });
 });

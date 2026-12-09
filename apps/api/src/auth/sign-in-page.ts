@@ -1,6 +1,7 @@
 import { html } from "hono/html";
 import { joinedMarks, type Branding } from "../brand/page.js";
-import { isScreenPath } from "../spa/spa.js";
+import { isScreenPath, landingPath } from "../spa/spa.js";
+import { DEFAULT_UI, type Ui } from "../services/ui.js";
 import { CLIENT_ICON, splitAccessPage } from "./access-parts.js";
 import { MAX_PASSWORD_LENGTH } from "./password.js";
 
@@ -27,7 +28,7 @@ export const DEVICE_PAGE = "/device";
  * already be in that form, so no `..`, `.` or `%2e` segment walks it off
  * the screen it names.
  */
-export function authorizeReturn(value: unknown): string {
+export function authorizeReturn(value: unknown, ui: Ui = DEFAULT_UI): string {
   if (typeof value !== "string") return "";
   // A crafted very long address would outgrow a request line and strand the
   // person on an error page instead of sign-in.
@@ -48,7 +49,19 @@ export function authorizeReturn(value: unknown): string {
     url.pathname + url.search !== value
   )
     return "";
-  return isScreenPath(url.pathname) ? value : "";
+  return isScreenPath(url.pathname, ui) ? value : "";
+}
+
+/** Where a project that serves no screens ends a sign-in: a page of this api's own (signed-in-page.ts). */
+export const SIGNED_IN_PAGE = "/signed-in";
+
+/**
+ * Where a sign-in ends: its return path, else `/` when home is served, else the
+ * first served section, else the page that says no screens are served. A return
+ * path into a section that is off counts as none.
+ */
+export function signInLanding(value: unknown, ui: Ui = DEFAULT_UI): string {
+  return authorizeReturn(value, ui) || (landingPath(ui) ?? SIGNED_IN_PAGE);
 }
 
 /**
