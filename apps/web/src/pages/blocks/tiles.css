@@ -129,12 +129,18 @@
   display: block;
 }
 
-/* A status change line wraps between its figure and its words: each part
-   stays whole, so the line never spills past a tile. */
+/* A status change line wraps between its figure and its words. The figure
+   stays whole; the words wrap, and a long word breaks, so the line never
+   spills past a narrow tile. */
 [data-kpi-status-change] {
   white-space: normal;
 }
 
-[data-kpi-status-change] > span {
+[data-kpi-status-change] > [data-status-figure] {
   white-space: nowrap;
+}
+
+[data-kpi-status-change] > span:not([data-status-figure]) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

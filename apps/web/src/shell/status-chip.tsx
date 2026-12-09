@@ -82,8 +82,9 @@ export const statusChange = (
 };
 
 /**
- * The parts of a status change line. Each is kept whole (tiles.css), so the
- * line wraps between the figure and the words, never inside one.
+ * The parts of a status change line. The figure is kept whole (tiles.css);
+ * the words wrap, so the line breaks between the two or inside the words and
+ * never spills past a narrow tile.
  */
 export function StatusChangeLine({
   change,
@@ -94,7 +95,7 @@ export function StatusChangeLine({
     <>
       {change.figure !== null && (
         <>
-          <span>{change.figure}</span>
+          <span data-status-figure>{change.figure}</span>
           {" \u00b7 "}
         </>
       )}
