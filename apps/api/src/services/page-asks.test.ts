@@ -409,6 +409,25 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("reports a 403 from a table's named dataset instead of passing it over", async () => {
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["secret", "sales"]),
+      schema: (dataset) =>
+        dataset === "secret"
+          ? Promise.reject(new ServiceError(403, "forbidden", "Hidden."))
+          : lookups.schema(dataset),
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel", dataset: "secret" } }]),
+      lookup,
+    );
+    expect(asks).toEqual([]);
+    expect(refused).toMatchObject([
+      { part: "table", error: { status: 403, code: "forbidden" } },
+    ]);
+  });
+
   it("refuses a table whose rows no dataset holds", async () => {
     const { refused } = await pageAsks(
       context([{ table: { rows: "nowhere.thing" } }]),

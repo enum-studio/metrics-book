@@ -383,12 +383,12 @@ it("reads an unnamed table from the first dataset holding its label, passing ove
 });
 
 it.each([
-  [404, true],
-  [500, false],
-  [503, false],
+  [404, "is", true],
+  [500, "is not", false],
+  [503, "is not", false],
 ])(
-  "an unnamed table's dataset answering %i is %s passed over",
-  async (status, passedOver) => {
+  "an unnamed table's dataset answering %i %s passed over",
+  async (status, _verb, passedOver) => {
     vi.stubGlobal("fetch", (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path.endsWith("/catalog/tree"))
