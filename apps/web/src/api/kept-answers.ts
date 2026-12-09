@@ -297,8 +297,14 @@ function write(client: QueryClient, storage: Storage, now: number) {
       const form = storedForm(query);
       if (form === undefined) return false;
       stored.set(query.queryHash, form);
-      if (Reflect.get(query.options, "staleTime") !== window)
-        ownWindow.push(query.queryHash);
+      // A window given as a function, as a page read's is, counts as what it
+      // gives for this answer now.
+      const own: unknown = Reflect.get(query.options, "staleTime");
+      const resolved: unknown =
+        typeof own === "function"
+          ? (own as (query: Query) => unknown)(query)
+          : own;
+      if (resolved !== window) ownWindow.push(query.queryHash);
       return true;
     },
     shouldDehydrateMutation: () => false,

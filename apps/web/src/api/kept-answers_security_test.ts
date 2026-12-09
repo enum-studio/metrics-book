@@ -2,7 +2,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it } from "vitest";
 import { finishSignOut } from "../settings/connections";
 import type { Account } from "./account-reference";
-import { cacheQuery, freshWindow, watchVersion } from "./answer-cache";
+import {
+  applyFreshWindow,
+  cacheQuery,
+  freshWindow,
+  watchVersion,
+} from "./answer-cache";
 import {
   decode,
   encode,
@@ -267,6 +272,8 @@ it("asks every answer again when the version changed since it was kept", async (
 
 it("keeps each filter combination of a page read on its own, once it read everything", async () => {
   const client = new QueryClient();
+  // As main.tsx does: the project's window is every query's default.
+  applyFreshWindow(client, 300);
   client.setQueryData(["me"], ada);
   client.setQueryData(cacheQuery.queryKey, {
     version: "v1",
@@ -290,6 +297,11 @@ it("keeps each filter combination of a page read on its own, once it read everyt
       queryKey: read(channel),
       queryFn: () => snapshot,
       meta: { keep },
+      // As a page read's: no window while reading, the project's once done.
+      staleTime: (query) =>
+        (query.state.data as { phase: string } | undefined)?.phase === "reading"
+          ? 0
+          : freshWindow(),
     });
   leave(client);
   const reloaded = reloadedAs(ada, "v1");
@@ -298,6 +310,11 @@ it("keeps each filter combination of a page read on its own, once it read everyt
     read("web"),
   );
   expect(web?.parts).toBeInstanceOf(Map);
+  // Under the same version and inside the window, it is not asked again.
+  expect(
+    reloaded.getQueryCache().find({ queryKey: read("web") })?.state
+      .isInvalidated,
+  ).toBe(false);
   expect(web?.parts.get("kpi net")).toEqual({
     status: "answer",
     answer: { rows: 1 },
