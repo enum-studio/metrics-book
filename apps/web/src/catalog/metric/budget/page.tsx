@@ -551,7 +551,11 @@ export function BudgetView({
         </label>
         <div className="hidden items-center gap-2 md:flex">
           <span id="budget-by">By</span>
-          <div className="segmented" role="group" aria-labelledby="budget-by">
+          <div
+            className="mb-segmented"
+            role="group"
+            aria-labelledby="budget-by"
+          >
             {[null, ...dimensions].map((value) => (
               <button
                 key={value ?? "total"}
@@ -568,7 +572,7 @@ export function BudgetView({
           </div>
         </div>
         {editing && (
-          <button type="button" className="button" onClick={discard}>
+          <button type="button" className="mb-button" onClick={discard}>
             Discard changes
           </button>
         )}
@@ -664,7 +668,7 @@ export function BudgetView({
           {review === null ? (
             <button
               type="button"
-              className="button"
+              className="mb-button"
               disabled={changed.length === 0 || invalid || busy}
               onClick={() => {
                 void send(true);
@@ -676,7 +680,7 @@ export function BudgetView({
             <>
               <button
                 type="button"
-                className="button"
+                className="mb-button"
                 disabled={busy || changing === 0}
                 onClick={() => {
                   void send(false);
@@ -686,7 +690,7 @@ export function BudgetView({
               </button>
               <button
                 type="button"
-                className="button"
+                className="mb-button"
                 onClick={() => {
                   setReview(null);
                 }}

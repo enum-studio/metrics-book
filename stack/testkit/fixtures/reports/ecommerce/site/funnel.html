@@ -290,7 +290,8 @@
         }
       }
 
-      /* Card: one chart, one table or one tile. */
+      /* Card: one chart, one table or one tile; its first heading is drawn
+         with the section title. */
       .mb-card {
         min-width: 0;
         padding: var(--mb-density-pad);
@@ -298,13 +299,6 @@
         border-radius: var(--mb-radius-card);
         background: var(--mb-surface);
         box-shadow: var(--mb-shadow-card);
-      }
-
-      .mb-card > :is(h2, h3, h4):first-child {
-        margin: 0 0 var(--mb-space-3);
-        color: var(--mb-ink);
-        font: 600 var(--mb-type-body) / var(--mb-leading-body)
-          var(--mb-font-display);
       }
 
       /* Panel: one quiet grey area, no border. */
@@ -782,7 +776,12 @@
         color: var(--mb-ink);
       }
 
-      .mb-segmented > :is([aria-pressed="true"], [aria-selected="true"]) {
+      .mb-segmented
+        > :is(
+          [aria-pressed="true"],
+          [aria-selected="true"],
+          [aria-current="page"]
+        ) {
         background: var(--mb-surface);
         box-shadow: var(--mb-shadow-pane);
         color: var(--mb-ink);
@@ -805,12 +804,35 @@
         box-shadow: none;
       }
 
-      /* Section title: a section's name, a claim or a question. */
-      .mb-section-title {
+      /* A phone's target is 44 px, as kit.render.tap measures at 375. */
+      @media (max-width: 639px), (pointer: coarse) {
+        .mb-button,
+        .mb-segmented > * {
+          min-height: 44px;
+        }
+
+        /* At 44 px a button keeps its proportion: 16 px each side, and a text
+           button half as wide again as it is tall; only an icon is square. */
+        .mb-button {
+          padding-inline: var(--mb-space-4);
+        }
+
+        .mb-button:not([aria-label]) {
+          min-width: 66px;
+        }
+      }
+
+      /* Section title: a section's name, a claim or a question. A card's
+         first heading is drawn the same, without the tightened tracking. */
+      .mb-section-title,
+      .mb-card > :is(h2, h3, h4):first-child {
         margin: 0 0 var(--mb-space-3);
         color: var(--mb-ink);
         font: 600 var(--mb-type-body) / var(--mb-leading-body)
           var(--mb-font-display);
+      }
+
+      .mb-section-title {
         letter-spacing: -0.01em;
       }
 
@@ -859,11 +881,8 @@
         text-transform: var(--mb-label-case);
       }
 
-      /* Focus: one ring in the accent, on keyboard focus only. */
-      :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus {
-        outline: none;
-      }
-
+      /* Focus: one ring in the accent, on keyboard focus only; every browser
+         the kit draws in rings only on keyboard focus by itself. */
       :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
         outline: var(--mb-focus-width) solid var(--mb-accent);
         outline-offset: var(--mb-focus-offset);

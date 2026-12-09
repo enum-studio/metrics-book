@@ -2,14 +2,14 @@
    the metric header (src/charts/morph.ts names it). */
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root) {
-    animation: mb-vt-out 0.14s ease-in both;
+    animation: mb-vt-out var(--mb-duration-short) var(--mb-ease) both;
   }
   ::view-transition-new(root) {
-    animation: mb-vt-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: mb-vt-in var(--mb-duration-medium) var(--mb-ease) both;
   }
   ::view-transition-group(mb-morph-name) {
-    animation-duration: 0.4s;
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation-duration: var(--mb-duration-medium);
+    animation-timing-function: var(--mb-ease);
   }
   ::view-transition-old(mb-morph-name) {
     animation-duration: 0.2s;

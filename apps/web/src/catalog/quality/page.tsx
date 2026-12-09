@@ -184,7 +184,7 @@ function Project({
         title="Over time"
         note="Weekly, the last 13 weeks"
         action={
-          <nav aria-label="Lines" className="segmented">
+          <nav aria-label="Lines" className="mb-segmented">
             <Link
               from="/settings/quality"
               to="/settings/quality"
@@ -222,7 +222,7 @@ function Project({
         title="Fix first"
         note="What each fix adds to the project score"
         action={
-          <nav aria-label="Who fixes it" className="segmented">
+          <nav aria-label="Who fixes it" className="mb-segmented">
             {[undefined, ...QUALITY_WHO].map((each) => (
               <Link
                 key={each ?? "all"}
@@ -310,7 +310,7 @@ function Project({
         {more && (
           <button
             type="button"
-            className="button"
+            className="mb-button"
             disabled={loadingMore}
             onClick={showMore}
           >

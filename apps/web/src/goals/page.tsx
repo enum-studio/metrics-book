@@ -46,7 +46,7 @@ function Segments({
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="segmented flex-wrap" role="group" aria-label={label}>
+    <div className="mb-segmented flex-wrap" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           type="button"

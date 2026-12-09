@@ -87,7 +87,7 @@ function MetricMatches({
         choices.map((metric) => (
           <button
             type="button"
-            className="grid w-full rounded px-2 py-1.5 text-start hover:bg-sunken focus-visible:bg-sunken"
+            className="grid w-full rounded px-2 py-1.5 text-start hover:bg-state-hover focus-visible:bg-sunken"
             key={metric.name}
             onClick={() => {
               pick(metric.name);

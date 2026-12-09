@@ -17,7 +17,11 @@
 }
 
 .u-chip:hover {
-  border-color: var(--control-edge-hover);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
 }
 
 .u-chip > svg {

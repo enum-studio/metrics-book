@@ -93,7 +93,7 @@
   gap: var(--space-2);
   max-inline-size: 100%;
 }
-.ops-switches .segmented {
+.ops-switches .mb-segmented {
   max-inline-size: 100%;
   overflow-x: auto;
 }

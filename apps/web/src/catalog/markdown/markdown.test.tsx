@@ -139,3 +139,29 @@ it("uses a metric label for wiki links", async () => {
   });
   expect(document.querySelector("a")?.textContent).toBe("Stock value");
 });
+it("marks a list item that is only one link, and no item with text around it", async () => {
+  await show(
+    [
+      "- [Returns](/catalog/terms/one)",
+      "- See [returns](/catalog/terms/one) for refunds.",
+      "- [Alone](/catalog/terms/one) and [two](/catalog/terms/two)",
+      "",
+      "- [Loose item](/catalog/terms/one)",
+    ].join("\n"),
+  );
+  expect(
+    [...document.querySelectorAll("li")].map((item) =>
+      item.hasAttribute("data-link-only"),
+    ),
+  ).toEqual([true, false, false, true]);
+});
+
+it("keeps a footnote item's id, where its link jumps", async () => {
+  await show("Net of returns.[^1]\n\n[^1]: Returns within 30 days.");
+  const target = document
+    .querySelector("sup a")
+    ?.getAttribute("href")
+    ?.split("#")[1];
+  expect(target).toBeTruthy();
+  expect(document.querySelector("li")?.id).toBe(target);
+});

@@ -161,7 +161,7 @@ function TeamRow({
           </label>
           {alert.can_edit && visible ? (
             <button
-              className="button"
+              className="mb-button"
               onClick={() => {
                 setEditing(!editing);
               }}

@@ -9,7 +9,9 @@
  * quotes and parentheses in pairs, no CSS function but the ones a colour, a
  * size, a shadow or an easing needs, and `var()` only of another `--mb-` token,
  * with no fallback. A font stylesheet is linked only from its jsdelivr fontsource pin, with
- * its sha384 integrity hash.
+ * its sha384 integrity hash. A project's own font file is an @font-face whose
+ * address is a checked file name under the api's root-relative /brand/fonts/,
+ * the address a report's font block names, and nothing else.
  *
  * After the look comes the kit block: the core's kit.css (packages/kit), the
  * components a block's own HTML may use, as `mb fmt` writes it into a report.
@@ -18,11 +20,19 @@
 import kitCss from "@metrics-book/kit/kit.css?raw";
 
 export type FontLink = { readonly href: string; readonly integrity: string };
+export type FontFace = {
+  readonly family: string;
+  readonly src: string;
+  readonly weight: string;
+  readonly style: string;
+};
 export type FrameLook = {
   readonly tokens: Readonly<
     Partial<Record<"light" | "dark", Readonly<Record<string, string>>>>
   >;
   readonly fonts: readonly FontLink[];
+  /** The project's own font files; absent in a brand.json from before them. */
+  readonly faces?: readonly FontFace[];
 };
 
 /** A brand.json from before the kit: the frame gets no look. */
@@ -57,6 +67,14 @@ const FUNCTIONS = new Set([
 const FONT =
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource(?:-variable)?\/[a-z0-9]+(?:-[a-z0-9]+)*@\d+\.\d+\.\d+\/index\.css$/;
 const INTEGRITY = /^sha384-[A-Za-z0-9+/]{64}$/;
+// brand.look's FAMILY_NAME in quotes, and its FILE_NAME under /brand/fonts/.
+const FACE_FAMILY = /^"[A-Za-z0-9 _-]{1,64}"$/;
+const FACE_SRC =
+  /^\/brand\/fonts\/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)$/;
+const FACE_WEIGHT = /^[1-9]00$/;
+const FACE_STYLES = new Set(["normal", "italic"]);
+// brand.assets.FONT_MAX_FILES.
+const MAX_FACES = 16;
 const MODES = ["light", "dark"] as const;
 const MOTION = ["--mb-duration-short", "--mb-duration-medium"];
 
@@ -95,6 +113,19 @@ function declaration(name: string, value: string): string {
   )
     throw new Error(`brand.json kit has an unsafe value for ${name}`);
   return `${name}: ${value};`;
+}
+
+function fontFace(face: FontFace): string {
+  if (
+    !FACE_FAMILY.test(face.family) ||
+    !FACE_SRC.test(face.src) ||
+    !FACE_WEIGHT.test(face.weight) ||
+    !FACE_STYLES.has(face.style)
+  )
+    throw new Error(
+      "brand.json kit names a font file that is not the project's",
+    );
+  return `@font-face{font-family:${face.family};src:url("${face.src}");font-weight:${face.weight};font-style:${face.style};font-display:swap}`;
 }
 
 function link(font: FontLink): string {
@@ -136,7 +167,25 @@ export function parseLook(value: unknown): FrameLook {
     link(font);
     return font;
   });
-  return { tokens, fonts: links };
+  const own: unknown = Reflect.get(object(value), "faces") ?? [];
+  if (!Array.isArray(own) || own.length > MAX_FACES) return fail();
+  const faces = own.map((item: unknown): FontFace => {
+    const read = (key: string): string => {
+      const found: unknown = Reflect.get(object(item), key);
+      return typeof found === "string" ? found : fail();
+    };
+    const face = {
+      family: read("family"),
+      src: read("src"),
+      weight: read("weight"),
+      style: read("style"),
+    };
+    fontFace(face);
+    return face;
+  });
+  return faces.length
+    ? { tokens, fonts: links, faces }
+    : { tokens, fonts: links };
 }
 
 function rule(selector: string, entries: Readonly<Record<string, string>>) {
@@ -165,6 +214,7 @@ export function lookHead(look: FrameLook): string {
   return [
     ...look.fonts.map(link),
     "<style>",
+    ...(look.faces ?? []).map(fontFace),
     rule(":root", first),
     rule(".dark", differs),
     still.length

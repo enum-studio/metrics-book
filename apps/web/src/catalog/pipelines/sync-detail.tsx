@@ -61,7 +61,7 @@ export default function SyncDetail() {
             <p className="page-note">
               This sync does not exist, or you do not have access to it.
             </p>
-            <Link to="/catalog/reverse-etl" className="button mt-4">
+            <Link to="/catalog/reverse-etl" className="mb-button mt-4">
               Open reverse ETL
             </Link>
           </>

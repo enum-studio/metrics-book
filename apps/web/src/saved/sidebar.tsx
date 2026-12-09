@@ -148,7 +148,7 @@ export function SavedNav() {
           parent={null}
           folders={folders}
           label="New folder"
-          className="button mt-2 w-full justify-center"
+          className="mb-button mt-2 w-full justify-center"
         />
       }
     />

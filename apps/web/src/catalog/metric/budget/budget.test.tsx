@@ -499,7 +499,7 @@ it("offers only the dimensions the type splits this metric by and the metric can
     { budget: { ...BUDGET, split_by: ["country", "customer_type"] } },
   );
   expect(
-    [...container.querySelectorAll("#budget-by + .segmented button")].map(
+    [...container.querySelectorAll("#budget-by + .mb-segmented button")].map(
       (b) => b.textContent,
     ),
   ).toEqual(["Total", "Country"]);
@@ -667,7 +667,7 @@ it("holds the year, grain and level while changes are open, until they are disca
   expect(select("Year")?.disabled).toBe(true);
   expect(select("Grain")?.disabled).toBe(true);
   expect(
-    [...container.querySelectorAll("#budget-by + .segmented button")].every(
+    [...container.querySelectorAll("#budget-by + .mb-segmented button")].every(
       (b) => (b as HTMLButtonElement).disabled,
     ),
   ).toBe(true);

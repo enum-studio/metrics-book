@@ -44,7 +44,7 @@ export default function TermPage() {
         <p className="page-note">
           This term does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog/terms" className="button mt-4">
+        <Link to="/catalog/terms" className="mb-button mt-4">
           View all terms
         </Link>
       </>

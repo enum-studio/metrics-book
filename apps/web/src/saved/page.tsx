@@ -94,7 +94,7 @@ export default function SavedPage() {
       <>
         <h1 className="page-title">Folder not found</h1>
         <p className="page-note">That folder was deleted or moved.</p>
-        <Link to="/saved" className="button mt-4">
+        <Link to="/saved" className="mb-button mt-4">
           Open Saved
         </Link>
       </>
@@ -303,7 +303,7 @@ function FolderMenu({
               setName(event.target.value);
             }}
           />
-          <button type="submit" className="button">
+          <button type="submit" className="mb-button primary">
             Rename
           </button>
         </form>
@@ -389,7 +389,7 @@ function ItemRow({
           </span>
         </span>
         {!pinnedView && (
-          <button type="button" className="button" onClick={remove}>
+          <button type="button" className="mb-button" onClick={remove}>
             Remove
           </button>
         )}

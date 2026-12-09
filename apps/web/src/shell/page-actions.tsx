@@ -95,7 +95,7 @@ export function PageActions({
         if (action.kind === "link") {
           const Icon = action.icon;
           return (
-            <Link key={action.label} {...action.link} className="button">
+            <Link key={action.label} {...action.link} className="mb-button">
               <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
               {action.label}
             </Link>
@@ -109,8 +109,8 @@ export function PageActions({
             type="button"
             className={
               action.kind !== "save" && action.primary
-                ? "button button-primary"
-                : "button"
+                ? "mb-button primary"
+                : "mb-button"
             }
             {...(action.kind === "save" ? saveAttributes(action) : {})}
             disabled={action.disabled}

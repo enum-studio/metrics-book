@@ -49,7 +49,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
 | `brand.font_block_faces` | current |
-| `brand.font_report_fallback` | current |
+| `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
 | `conventions.required_section_off` | current |
 | `kit.block.duplicate` | current |
@@ -913,6 +913,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
+  custom block's frame now load a project's own font files from the api's
+  `/brand/fonts/`, so no role falls back to the `font` pin.
 - 2026-12-08: `pipelines.settings_invalid`, `pipelines.resource_unknown`,
   `pipelines.column_conflict`, `pipelines.pseudonymize_key`,
   `pipelines.pseudonymize_value`, `load.scratch_ceiling` and `load.disk_floor`

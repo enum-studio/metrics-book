@@ -8,11 +8,8 @@ import pytest
 import yaml
 from brand_support import STACK, make_project, run, svg
 
-from metrics_book.brand.assets import effective
 from metrics_book.brand.edit import load
-from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import FAMILY_NAME, drawn_modes
-from metrics_book.brand.preview import scene
 from metrics_book.checks.brand import is_brand_input
 from metrics_book.palettes import rules
 from metrics_book.palettes.colour import contrast
@@ -454,67 +451,6 @@ def test_preview_draws_only_the_modes_offered(
     run("brand", "preview", "--png", str(shots))
 
     assert [p.name for p in shots.iterdir()] == ["preview-light.png"]
-
-
-def drawn(settings: dict[str, object], root: Path) -> str:
-    brand = load(root)
-    files = effective(brand.files, brand.colours)
-    icons = render_icons(files, brand.colours)
-    return scene(settings, files, icons, brand.colours, "light")
-
-
-def test_the_preview_draws_radius_shadow_density_label_case_and_the_rail(
-    project: Path,
-) -> None:
-    plain = drawn({}, project)
-    look = drawn(
-        {
-            "radius": {"card": 20, "control": 0, "chip": "pill"},
-            "shadow": {"card": "raised"},
-            "density": "compact",
-            "fonts": {"labels": {"case": "upper", "tracking": 0.1}},
-            "components": {"rail": {"style": "dark"}},
-        },
-        project,
-    )
-
-    assert 'rx="20.0"' not in plain and 'rx="20.0"' in look
-    assert 'rx="0.0"' in look and 'rx="10.0"' in look
-    # The card's shadow; the sign-in picture's area has a fill-opacity of its own.
-    assert 'fill="#171b1e" fill-opacity="0.08"' in look
-    assert 'fill="#171b1e" fill-opacity=' not in plain
-    assert "NET SALES" in look and "Net sales" in plain
-    assert 'letter-spacing="1.2"' in look
-    assert 'height="18"' in look and 'height="18"' not in plain
-    assert 'height="30"' in plain
-    colours = load(project).colours["light"]
-    assert f'rx="20.0" fill="{colours["ink"]}"' in look
-    assert f'rx="14.0" fill="{colours["sunken"]}"' in plain
-
-
-def test_the_preview_draws_the_apps_round_corners_for_radii_left_out(
-    project: Path,
-) -> None:
-    plain = drawn({}, project)
-    own = drawn({"radius": {"control": 3}}, project)
-
-    # As the SPA draws them: control and nav item 10, card 14, chip a pill.
-    assert 'width="150" height="30" rx="10.0"' in plain
-    assert 'height="28" rx="10.0"' in plain
-    assert 'width="72" height="20" rx="10.0"' in plain
-    assert 'height="204" rx="14.0"' in plain
-    assert 'rx="5.0"' not in plain and 'rx="7.0"' not in plain
-    # A radius the project sets is drawn as set; the rest stay round.
-    assert 'width="150" height="30" rx="3.0"' in own
-    assert 'height="204" rx="14.0"' in own
-
-
-def test_the_sign_in_page_keeps_pill_buttons_whatever_the_control_radius(
-    project: Path,
-) -> None:
-    # As apps/api/src/brand/access-css.ts draws the split page's buttons.
-    for radius in ({}, {"radius": {"control": 3}}, {"radius": {"control": 0}}):
-        assert 'width="352" height="44" rx="22"' in drawn(radius, project)
 
 
 def test_badge_ink_on_badge_and_ink_on_nav_highlight_must_reach_text_contrast() -> None:

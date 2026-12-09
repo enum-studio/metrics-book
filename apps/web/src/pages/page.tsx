@@ -109,7 +109,7 @@ export default function PageScreen() {
         <p className="page-note">
           This page does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog" className="button mt-4">
+        <Link to="/catalog" className="mb-button mt-4">
           Open the catalog
         </Link>
       </>
@@ -178,15 +178,15 @@ export default function PageScreen() {
       }
     />
   );
-  const controls =
-    live && page.data.filters.length > 0 ? (
-      <>
+  // Below 640 the saved views and the filter chips share one sideways strip.
+  const controls = (
+    <div className="page-controls edge-strip">
+      {live && page.data.filters.length > 0 && (
         <ViewTabs key={path} path={path} filters={page.data.filters} />
-        {bar}
-      </>
-    ) : (
-      bar
-    );
+      )}
+      {bar}
+    </div>
+  );
   const body = (
     <PageReadContext.Provider value={reading ? readOptions : undefined}>
       <ClearFilters.Provider value={clear}>
