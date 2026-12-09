@@ -12,6 +12,7 @@ from metrics_book.dbt_rules.rules import (
     Document,
     Failure,
     catalog_failures,
+    file_layout_failures,
     layout_failures,
     manifest_failures,
 )
@@ -89,6 +90,16 @@ def catalog_failures_after_build(
             layouts = []
         found.extend(
             layout_failures(
+                manifest,
+                {layout.name: layout for layout in layouts},
+                project,
+                conventions=conventions,
+                default_style=default_style,
+                exceptions=exceptions,
+            )
+        )
+        found.extend(
+            file_layout_failures(
                 manifest,
                 {layout.name: layout for layout in layouts},
                 project,
