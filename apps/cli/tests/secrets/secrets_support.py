@@ -45,7 +45,7 @@ Mb = Callable[..., Result]
 def stack_yml(provider: str, warehouse: str = "duckdb", **settings: str) -> str:
     lines = "".join(f"\n  {key}: {value}" for key, value in settings.items())
     return f"""\
-format: 2
+format: 3
 name: {PROJECT_NAME}
 core: 0.1.0
 warehouse:

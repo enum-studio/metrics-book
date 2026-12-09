@@ -296,7 +296,7 @@ def test_a_failing_quality_job_is_recorded_and_never_fails_the_run(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    write_document(scored_context.project.root, {**document(), "format": 2})
+    write_document(scored_context.project.root, {**document(), "format": 3})
 
     quality.after_run(scored_context)
 
@@ -420,7 +420,7 @@ def test_each_outcome_is_reported_so_an_endpoint_can_recover(
     )
 
     quality.after_run(scored_context)
-    write_document(scored_context.project.root, {**document(), "format": 2})
+    write_document(scored_context.project.root, {**document(), "format": 3})
     quality.after_run(scored_context)
 
     assert sent == ["passed", "failed"]

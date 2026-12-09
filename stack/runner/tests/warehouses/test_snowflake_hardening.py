@@ -18,7 +18,7 @@ from metrics_book_runner.warehouses.snowflake import ConnectorDriver, warehouse
 def stack(settings: dict[str, Any]) -> str:
     return yaml.safe_dump(
         {
-            "format": 2,
+            "format": 3,
             "name": "sample",
             "core": "0.1.0",
             "warehouse": {"type": "snowflake", "settings": settings},
