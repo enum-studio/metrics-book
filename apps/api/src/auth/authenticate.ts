@@ -37,6 +37,7 @@ import {
 } from "./oauth.js";
 import { clientAddress } from "./client-address.js";
 import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
+import { APP_SCOPE_CEILING, appOfClient } from "./client-ids.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 import {
   accountOfClient,
@@ -363,6 +364,25 @@ export function createAuthenticate(
       azp !== "mb-cli"
     )
       throw invalid();
+    // A declared app's token is for /api/v1 alone, while the project still
+    // declares the app, and holds no scope beyond its declaration. A
+    // connector's token never reaches /api/v1 (its audience is /api/mcp).
+    const app = appOfClient(azp);
+    if (app !== null) {
+      const declared = auth.access.apps?.get(app);
+      if (
+        declared === undefined ||
+        resource.via !== "api" ||
+        scope
+          .split(" ")
+          .some(
+            (value) =>
+              !APP_SCOPE_CEILING.includes(value) ||
+              !declared.scopes.includes(value),
+          )
+      )
+        throw invalid();
+    } else if (resource.via === "api" && needsConsent(azp)) throw invalid();
     // A service account's token is its own client's: no person, so no session,
     // and 10 minutes at most. Any other token is a person's: the CLI's with
     // the session that approved it, a connector's with that session until it
@@ -429,6 +449,7 @@ export function createAuthenticate(
     }
     if (!scope.split(" ").includes(resource.scope))
       throw refuse(403, resource, "insufficient_scope");
+    if (app !== null && !readsOnly(c)) throw refuse(403, resource);
     if (connection.kind === "key_pair")
       await stamp(auth.deadlinePool, connection.id, clientIdOf(principal.id));
     return principal.kind === "person"
@@ -665,6 +686,22 @@ export async function credentialPrincipal(
   } catch (cause) {
     throw unreachable(cause);
   }
+}
+
+/**
+ * Whether a request only reads: GET and HEAD, and the two reads /api/v1 takes
+ * as a POST, a query and a page read. A declared app's token is refused
+ * anything else, so whatever a write route allows a person's token, an app
+ * holds read scopes only and writes nothing.
+ */
+function readsOnly(c: Context): boolean {
+  const { method } = c.req;
+  if (method === "GET" || method === "HEAD") return true;
+  const path = new URL(c.req.url).pathname;
+  return (
+    method === "POST" &&
+    (path === "/api/v1/query" || /^\/api\/v1\/pages\/.+\/read$/u.test(path))
+  );
 }
 
 /** Whether the address is inside one of the ranges, each written like 10.0.0.0/8 (the file format checks them). */

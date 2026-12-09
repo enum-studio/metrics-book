@@ -48,6 +48,12 @@ and add a line under Changes. Do not delete the row.
 | `actions.batch_size` | current |
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
+| `apps.name_repeated` | current |
+| `apps.not_https` | current |
+| `apps.origin_not_bare` | current |
+| `apps.redirect_invalid` | current |
+| `apps.scope_not_allowed` | current |
+| `apps.wildcard` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -921,6 +927,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
+  `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
+  added for `access/apps.yml`, a project's declared frontends.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

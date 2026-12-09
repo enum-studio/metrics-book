@@ -516,6 +516,21 @@ sessions. The link is a credential: hand it to the person, never paste it into
 a log, a pull request or the room. The development sign-in is never declared:
 it opens in development alone. In full: `mb help sign_in`.
 
+### Your own frontend as the person
+
+A frontend of your own that shows each person their own numbers is declared
+in `access/apps.yml`: a `name`, its exact `redirect_uris`, the browser
+`origins` that call the API (optional) and `scopes` among `metrics:read`,
+`profile` and `offline_access`. Each app is the public OAuth client
+`app:<name>`: sign-in with PKCE (S256) and consent on `/consent`, a token for
+`/api/v1` only, read only, with that person's access, row rules and masking.
+`mb check` refuses a redirect URI or origin that is not https (except
+`http://localhost` and `http://127.0.0.1`), a wildcard, an origin with a path,
+a repeated name and any other scope (`apps.*` codes). An app removed from the
+file stops working at its next request after deploy. A script or server that
+needs no person uses a service account instead. In full: the docs guide
+"Build your own frontend".
+
 ### Check what people see
 
 Building anything people see starts with `mb help kit`: every size, space,

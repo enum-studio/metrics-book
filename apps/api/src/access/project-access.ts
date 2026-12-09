@@ -9,6 +9,8 @@ import {
 import { type Document, LineCounter, parseDocument } from "yaml";
 import assignmentsSchema from "./schemas/assignments.schema.json" with { type: "json" };
 import serviceAccountsSchema from "./schemas/service_accounts.schema.json" with { type: "json" };
+import appsSchema from "./schemas/apps.schema.json" with { type: "json" };
+import { APPS, type AppDeclaration, checkApps } from "./declared-apps.js";
 
 type Grant = { roles: string[]; attributes?: Record<string, string[]> };
 
@@ -34,7 +36,11 @@ export type ProjectAccess = {
   peopleSource?: "database";
   assignments: readonly AssignmentRule[];
   serviceAccounts: ReadonlyMap<string, ServiceAccountDeclaration>;
+  /** access/apps.yml, by name; absent or empty when the project declares no app. */
+  apps?: ReadonlyMap<string, AppDeclaration>;
 };
+
+export type { AppDeclaration } from "./declared-apps.js";
 
 const ASSIGNMENTS = "access/assignments.yml";
 const SERVICE_ACCOUNTS = "access/service_accounts.yml";
@@ -62,6 +68,7 @@ const validateAssignments = ajv.compile<AssignmentRule[]>(assignmentsSchema);
 const validateServiceAccounts = ajv.compile<ServiceAccountDeclaration[]>(
   serviceAccountsSchema,
 );
+const validateApps = ajv.compile<{ apps: AppDeclaration[] }>(appsSchema);
 
 /** Legacy parser compatibility for retained security assertions. Startup uses the database loader. */
 export function loadProjectAccess(projectRoot: string): ProjectAccess {
@@ -114,9 +121,30 @@ function readProjectAccess(
       },
     });
   }
-  const access = { assignments, serviceAccounts };
+  const apps = readApps(projectRoot);
+  const access = { assignments, serviceAccounts, apps };
   deepFreeze(access);
   return access;
+}
+
+/** access/apps.yml by name, frozen like the rest; an empty map without the file. */
+function readApps(projectRoot: string): ReadonlyMap<string, AppDeclaration> {
+  const declarations = lstatSync(join(projectRoot, APPS), {
+    throwIfNoEntry: false,
+  })
+    ? readAccessFile(projectRoot, APPS, validateApps).apps
+    : [];
+  checkApps(declarations);
+  deepFreeze(declarations);
+  const apps = new Map(declarations.map((each) => [each.name, each]));
+  for (const method of ["set", "delete", "clear"]) {
+    Object.defineProperty(apps, method, {
+      value: () => {
+        throw new TypeError("the project's access is read once, at start");
+      },
+    });
+  }
+  return apps;
 }
 
 /** Every matching rule's roles and attributes, merged; null when no rule matches. */

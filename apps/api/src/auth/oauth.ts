@@ -32,6 +32,11 @@ import {
   signingRoleOfRequest,
 } from "./service-accounts.js";
 import { CLI_CLIENT_ID, needsConsent } from "./client-ids.js";
+import {
+  type AppRefusal,
+  appAuthorizeRefusal,
+  appTokenRefusal,
+} from "./declared-apps.js";
 import { connectionEnded } from "./revocation.js";
 import { AUTHORIZE_RETURN } from "./sign-in-page.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
@@ -256,7 +261,7 @@ export function oauthPlugins(deps: OAuthDeps) {
             },
           }),
         ]),
-    oauthGuards(resources, deps.deadlinePool),
+    oauthGuards(resources, deps.deadlinePool, deps.access),
     serviceAccountGuards(deps.pool, deps.access),
     oauthDeviceAuthorization({
       expiresIn: "10m",
@@ -665,6 +670,10 @@ function resourcesAllowed(resource: unknown, allowed: readonly string[]) {
   );
 }
 
+function refuseApp(refused: AppRefusal): void {
+  if (refused !== null) throw refusal(refused.error, refused.description);
+}
+
 function refusal(error: string, description: string): APIError {
   return new APIError("BAD_REQUEST", {
     error,
@@ -812,6 +821,7 @@ function keepConnectorConnected(
 function oauthGuards(
   resources: ReturnType<typeof oauthResources>,
   pool: Pool,
+  access: ProjectAccess,
 ): BetterAuthPlugin {
   const audiences = Object.values(resources);
   const wrongResource = refusal(
@@ -864,6 +874,14 @@ function oauthGuards(
                 "invalid_request",
                 "code_challenge is required (S256).",
               );
+            // A declared app (access/apps.yml) keeps to its declaration.
+            refuseApp(
+              appAuthorizeRefusal(
+                access,
+                { ...context.query },
+                resources.api,
+              ),
+            );
             // A URL client_id is resolved by fetching what it points at, and
             // the client is stored. Before anyone is signed in that is a fetch
             // and a row for whoever asks, so the person signs in first (they
@@ -959,6 +977,14 @@ function oauthGuards(
               throw refusal("invalid_request", "scope must not be repeated.");
             if (!resourcesAllowed(await resourcesNamed(context), audiences))
               throw wrongResource;
+            refuseApp(
+              appTokenRefusal(
+                access,
+                { ...(context.body as Record<string, unknown> | undefined) },
+                await resourcesNamed(context),
+                resources.api,
+              ),
+            );
             await requireLiveGrant(context, pool);
           }),
         },
