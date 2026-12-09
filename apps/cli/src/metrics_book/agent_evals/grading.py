@@ -270,14 +270,12 @@ def check_phases(root: Path) -> bool:
         with tempfile.TemporaryDirectory(prefix="mb-phase-") as directory:
             work = Path(directory)
             project, home = work / "project", work / "home"
-            if agent_code:
-                shutil.copytree(root, project)
-            else:
-                project = Path("/work")
+            # Each phase checks a copy with its own .git, the seed committed and
+            # the agent's tree on top. mb check strips GIT_DIR and GIT_WORK_TREE
+            # from every check, so a check finds its repository from its folder.
+            shutil.copytree(root, project)
             environment = grader_environment(home)
             environment.update(
-                GIT_DIR=str(root / ".git"),
-                GIT_WORK_TREE=str(project),
                 ANFRA_NO_UPDATE_NOTIFIER="1",
                 MB_CHECK_STATE_DIR=str(work / "check-state"),
             )
