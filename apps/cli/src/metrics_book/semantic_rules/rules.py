@@ -395,7 +395,8 @@ def metric_sentences(
             "name",
             "a money metric's name must end in "
             f"{' or '.join(conventions.money_endings)}, then an "
-            "optional currency code like _eur",
+            "optional currency code like _eur, or _local beside a "
+            "currency_code column",
             "metrics.money_endings",
         )
     elif "metrics.money_endings" not in conventions.off and len(
@@ -404,8 +405,7 @@ def metric_sentences(
         yield (
             "name",
             f"{' or '.join(conventions.money_endings)} may only end the name, "
-            "before an optional "
-            "currency code",
+            "before an optional currency code like _eur or _local",
             "metrics.money_endings",
         )
     for pattern, condition, tag, rule_id in conventions.tag_of_name:
