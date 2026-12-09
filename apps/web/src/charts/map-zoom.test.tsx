@@ -77,7 +77,8 @@ it("keeps the reader's zoom and pan when clusters regroup", () => {
       disconnect = vi.fn();
     },
   );
-  const points = [place("a", 5, 5), place("b", 25, 25)];
+  // a and b sit close enough to share a cluster until the reader zooms in.
+  const points = [place("a", 5, 5), place("b", 5.5, 5.5), place("c", 25, 25)];
   const container = document.body.appendChild(document.createElement("div"));
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
@@ -104,6 +105,8 @@ it("keeps the reader's zoom and pan when clusters regroup", () => {
   const geo = () =>
     (chart.getOption().geo as { zoom?: number; center?: number[] }[])[0];
   const fitted = geo()?.zoom ?? 1;
+  const clusters = () => JSON.stringify(chart.getOption().series);
+  const grouped = clusters();
   act(() => {
     chart.dispatchAction({
       type: "geoRoam",
@@ -116,6 +119,7 @@ it("keeps the reader's zoom and pan when clusters regroup", () => {
   });
   const zoomed = geo()?.zoom ?? 0;
   expect(zoomed).toBeGreaterThan(fitted);
-  // The georoam handler has regrouped the clusters by now; the zoom stays.
+  // The georoam handler has regrouped the clusters, and the zoom stayed.
+  expect(clusters()).not.toBe(grouped);
   expect(geo()?.zoom).toBeCloseTo(zoomed, 5);
 });

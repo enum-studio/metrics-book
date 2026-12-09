@@ -72,14 +72,14 @@ const FILTERS = pageFilters(
   { today: TODAY, weekStarts: "monday" },
 );
 const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
-const RATING = { dataset: "shop", metric: "rating" };
+const CONVERSION = { dataset: "shop", metric: "store_conversion_rate" };
 const INPUTS = {
   points: "stores.location_id",
   latitude: "stores.latitude",
   longitude: "stores.longitude",
   label: "stores.store_name",
   category: "stores.store_type",
-  metrics: [VISITS, RATING],
+  metrics: [VISITS, CONVERSION],
   views: ["points", "clusters"],
   link: "stores/[location_id]",
 };
@@ -87,7 +87,7 @@ const INPUTS = {
 const point = (
   key: string,
   value: MapPoint["value"],
-  category: string | null = "Bar",
+  category: string | null = "Flagship",
 ): MapPoint => ({
   key,
   label: `Store ${key}`,
@@ -104,7 +104,7 @@ const answer = (
   points,
   missing: 0,
   capped: false,
-  label: "Total visits",
+  label: "Number of store visits",
   format: "#,##0",
   dated: true,
   csv: "/api/v1/query-results/map.csv",
@@ -143,7 +143,7 @@ const seed =
   (client: QueryClient) => {
     for (const [name, data] of Object.entries(answers)) {
       const [metric, period] = name.split(":");
-      const ref = metric === "rating" ? RATING : VISITS;
+      const ref = metric === "store_conversion_rate" ? CONVERSION : VISITS;
       client.setQueryData(
         mapQuery(
           ref,
@@ -196,8 +196,8 @@ it("draws the first metric's points and lists the top ten in view, never a total
   expect(chart().getAttribute("data-points")).toContain("Store 12=1,200");
   expect(document.body.textContent).toContain("12 points in view");
   expect(listed()).toHaveLength(10);
-  expect(listed()[0]).toBe("Store 12Bar1,200");
-  expect(listed()[9]).toBe("Store 3Bar300");
+  expect(listed()[0]).toBe("Store 12Flagship1,200");
+  expect(listed()[9]).toBe("Store 3Flagship300");
   // Each listed point opens its entity page, as a click on the map does.
   const link = document.querySelector("[data-map-list] a");
   expect(link?.getAttribute("href")).toBe("/pages/stores/12");
@@ -222,12 +222,15 @@ it("picks a metric, the category and a view with buttons", async () => {
     seed(INPUTS, {
       "number_of_store_visits:current": answer([
         point("1", 100),
-        point("2", 50, "Cafe"),
+        point("2", 50, "Outlet"),
       ]),
-      "rating:current": answer([point("1", 4.5), point("2", 3)], {
-        label: "Rating",
-        format: "0.0",
-      }),
+      "store_conversion_rate:current": answer(
+        [point("1", 4.5), point("2", 3)],
+        {
+          label: "Store conversion rate",
+          format: "0.0",
+        },
+      ),
     }),
   );
   expect(
@@ -237,10 +240,10 @@ it("picks a metric, the category and a view with buttons", async () => {
     ]),
   ).toEqual([
     ["Number of store visits", "true"],
-    ["Rating", "false"],
+    ["Store conversion rate", "false"],
     ["Store type", "false"],
   ]);
-  await click("Rating");
+  await click("Store conversion rate");
   expect(chart().getAttribute("data-points")).toBe("Store 1=4.5|Store 2=3.0");
   await click("Store type");
   expect(chart().getAttribute("data-colour")).toBe("category");
@@ -277,14 +280,17 @@ it("shows a text metric's values as text without sizing its points", async () =>
     seed(inputs, {
       "number_of_store_visits:current": answer(
         [point("1", "2026-11-02"), point("2", null)],
-        { label: "Last visit", format: null },
+        { label: "Last store visit", format: null },
       ),
     }),
   );
   expect(chart().getAttribute("data-points")).toBe(
     "Store 1=2026-11-02|Store 2=No value",
   );
-  expect(listed()).toEqual(["Store 1Bar2026-11-02", "Store 2BarNo value"]);
+  expect(listed()).toEqual([
+    "Store 1Flagship2026-11-02",
+    "Store 2FlagshipNo value",
+  ]);
   expect(document.querySelector('[aria-label="Show"]')).toBeNull();
 });
 
@@ -357,10 +363,13 @@ it("lists every point again when a new view or metric redraws the map", async ()
         point("1", 100),
         point("20", 50),
       ]),
-      "rating:current": answer([point("1", 4.5), point("20", 3)], {
-        label: "Rating",
-        format: "0.0",
-      }),
+      "store_conversion_rate:current": answer(
+        [point("1", 4.5), point("20", 3)],
+        {
+          label: "Store conversion rate",
+          format: "0.0",
+        },
+      ),
     }),
   );
   expect(document.body.textContent).toContain("2 points in view");
@@ -376,7 +385,7 @@ it("lists every point again when a new view or metric redraws the map", async ()
     await Promise.resolve();
   });
   expect(document.body.textContent).toContain("1 point in view");
-  await click("Rating");
+  await click("Store conversion rate");
   expect(document.body.textContent).toContain("2 points in view");
 });
 
@@ -385,10 +394,10 @@ it("gives a split map's halves one set of categories, so a colour stays with its
   await show(
     inputs,
     seed(inputs, {
-      "number_of_store_visits:current": answer([point("1", 100, "Cafe")]),
+      "number_of_store_visits:current": answer([point("1", 100, "Outlet")]),
       "number_of_store_visits:comparison": answer([
-        point("1", 80, "Bar"),
-        point("2", 60, "Cafe"),
+        point("1", 80, "Flagship"),
+        point("2", 60, "Outlet"),
       ]),
     }),
   );
@@ -396,7 +405,7 @@ it("gives a split map's halves one set of categories, so a colour stays with its
     [...document.querySelectorAll("[data-chart]")].map((each) =>
       each.getAttribute("data-categories"),
     ),
-  ).toEqual(["Bar|Cafe", "Bar|Cafe"]);
+  ).toEqual(["Flagship|Outlet", "Flagship|Outlet"]);
 });
 
 it("keeps two points that share a key apart in the list", async () => {
@@ -442,6 +451,6 @@ it("tells an anonymous reader the map holds only the points a table gives them",
     );
   });
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
-    "The public demo shows the 2 points with the highest Total visits. Narrow the period or a filter to see the rest.",
+    "The public demo shows the 2 points with the highest Number of store visits. Narrow the period or a filter to see the rest.",
   );
 });

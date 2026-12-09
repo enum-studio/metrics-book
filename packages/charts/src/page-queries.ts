@@ -436,8 +436,12 @@ export function mapQuery(
     ...dimensions.map(([, field]) => field),
     metric,
   ]);
-  // One alias per field, so every index below is in range.
-  const alias = (index: number) => aliases[index] as string;
+  const alias = (index: number) => {
+    const name = aliases[index];
+    if (name === undefined)
+      throw new Error(`The map has no output name for field ${String(index)}.`);
+    return name;
+  };
   const fields = Object.fromEntries([
     ...dimensions.map(([role], index) => [role, alias(index)]),
     ["value", alias(dimensions.length)],

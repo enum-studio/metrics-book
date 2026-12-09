@@ -470,8 +470,8 @@ it("writes a map as its top points by its first metric through the map's own que
           "net_sales",
         ],
         records: [
-          ["v-1", "55.68", "12.57", "Harbour | Bar", "900.5000"],
-          ["v-2", "55.7", "12.6", "Quay", "10"],
+          ["v-1", "55.68", "12.57", "High Street | Flagship", "900.5000"],
+          ["v-2", "55.7", "12.6", "Station", "10"],
         ],
       },
     };
@@ -507,14 +507,41 @@ it("writes a map as its top points by its first metric through the map's own que
     [
       "| store_name | latitude | longitude | net_sales |",
       "| --- | --- | --- | --- |",
-      "| Harbour \\| Bar | 55.68 | 12.57 | 900.5000 |",
-      "| Quay | 55.7 | 12.6 | 10 |",
+      "| High Street \\| Flagship | 55.68 | 12.57 | 900.5000 |",
+      "| Station | 55.7 | 12.6 | 10 |",
       "",
       "Top 2 of 3200 points by net_sales.",
     ].join("\n"),
   );
   // The map's metrics join the page's definitions as any block's do.
   expect(text).toMatch(/- orders \(`sales.orders`\)/);
+});
+
+it("tells a capped map's total as a lower bound", async () => {
+  const { markdown, dependencies } = reader();
+  const queryDataset = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => ({
+    ...(await queryDataset(as, input)),
+    total_rows: 5001,
+  });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            map: {
+              points: "stores.location_id",
+              latitude: "stores.latitude",
+              longitude: "stores.longitude",
+              metrics: [{ dataset: "sales", metric: "net_sales" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("of more than 5,000 points by net_sales.");
 });
 
 it("does not read or describe blocks that omit Markdown", async () => {

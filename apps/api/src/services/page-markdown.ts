@@ -409,7 +409,14 @@ export function createPageMarkdown(deps: Deps) {
       const rows = answer.result.records.map((row) =>
         columns.map((name) => row[at(name)]),
       );
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${String(answer.total_rows)} points by ${ref.metric}.`;
+      // The query stops one point past its cap, so a total above the cap is
+      // only a lower bound.
+      const cap = built.limit - 1;
+      const points =
+        answer.total_rows > cap
+          ? `more than ${cap.toLocaleString("en-US")}`
+          : String(answer.total_rows);
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.`;
     }
     async function renderBlock(
       kind: string,

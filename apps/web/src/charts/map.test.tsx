@@ -81,7 +81,7 @@ const base = {
   scale: { min: 0, max: 400 },
   fit: fitBounds([point("a", 10, 50, 1), point("b", 12, 56, 1)]),
   categories: [] as string[],
-  metric: "Total visits",
+  metric: "Number of store visits",
   format,
 };
 type Datum = {
@@ -209,10 +209,10 @@ describe("the map's option", () => {
       {
         ...base,
         colour: "category",
-        categories: ["", "Bar", "Cafe"],
+        categories: ["", "Flagship", "Outlet"],
         points: [
-          point("a", 10, 50, 1, "Cafe"),
-          point("b", 12, 56, 1, "Bar"),
+          point("a", 10, 50, 1, "Outlet"),
+          point("b", 12, 56, 1, "Flagship"),
           point("c", 12, 56, 1, null),
         ],
       },
@@ -227,8 +227,8 @@ describe("the map's option", () => {
       ]),
     ).toEqual([
       ["No category", ["cat-1"]],
-      ["Bar", ["cat-2"]],
-      ["Cafe", ["previous-role"]],
+      ["Flagship", ["cat-2"]],
+      ["Outlet", ["previous-role"]],
     ]);
     expect(
       [...categoryColours(["x"], ["c1"], "o")].map(
@@ -242,8 +242,8 @@ describe("the map's option", () => {
       {
         ...base,
         colour: "category",
-        categories: ["", "Bar", "Cafe"],
-        points: [point("a", 10, 50, 1, "Cafe")],
+        categories: ["", "Flagship", "Outlet"],
+        points: [point("a", 10, 50, 1, "Outlet")],
       },
       theme,
       RAMP,
@@ -251,7 +251,7 @@ describe("the map's option", () => {
     );
     expect(
       series(half).map((each) => [each.name, each.data[0]?.itemStyle.color]),
-    ).toEqual([["Cafe", "previous-role"]]);
+    ).toEqual([["Outlet", "previous-role"]]);
   });
 
   it("shows warehouse text as plain rich text, braces removed", () => {
@@ -274,7 +274,7 @@ describe("the map's option", () => {
     const text = tooltip.formatter({ data: scatter?.data[0] });
     expect(text).not.toMatch(/[{}]/u);
     expect(text).toBe(
-      "<b>red|Shop</b>\nTotal visits: 1\nb|<img src=x onerror=alert(1)>",
+      "<b>red|Shop</b>\nNumber of store visits: 1\nb|<img src=x onerror=alert(1)>",
     );
   });
 
@@ -317,7 +317,7 @@ describe("the map's option", () => {
       option.tooltip as { formatter: (hovered: unknown) => string }
     ).formatter;
     expect(formatter({ data: scatter?.data[0] })).toBe(
-      "2 points\nHighest Total visits: 70 (Store b)",
+      "2 points\nHighest Number of store visits: 70 (Store b)",
     );
   });
 });
@@ -340,14 +340,14 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
         {...base}
         view="clusters"
         points={points}
-        label="Total visits by place"
+        label="Number of store visits by place"
         onBounds={onBounds}
         onSelect={onSelect}
       />,
     );
   });
   expect(document.querySelector("[role=img]")?.getAttribute("aria-label")).toBe(
-    "Total visits by place",
+    "Number of store visits by place",
   );
   const handler = (name: string) =>
     chart.on.mock.calls.find(([event]) => event === name)?.[1];
