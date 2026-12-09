@@ -59,6 +59,7 @@ import {
   TAP,
   TAP_LINE,
 } from "./parts";
+import { ConnectNudge } from "./connect-nudge";
 import { TeamSection } from "./team";
 
 /** Yours and Following show this many rows before "All". */
@@ -189,6 +190,7 @@ function PersonHome({ email }: { email: string }) {
         </p>
       )}
       {notice.element}
+      <ConnectNudge />
       <div className="mt-6 grid gap-8 xl:grid-cols-2">
         <Attention
           kinds={home.data?.attention ?? DEFAULT_ATTENTION}

@@ -627,6 +627,32 @@ describe("a client registered dynamically", () => {
     });
   });
 
+  it("stays connected when it asks only for the advertised scopes: offline_access is granted and the refresh token works", async () => {
+    // What an MCP SDK client does: register and authorize with the resource's
+    // scopes_supported, which a client may list without offline_access.
+    const registered = await register({
+      ...registration,
+      scope: "metrics:read alerts:write",
+    });
+    expect(registered.status).toBe(201);
+    const client = String((await json(registered)).client_id);
+    const { cookie } = await signIn();
+    const request = {
+      client,
+      redirect: WEB_REDIRECT,
+      scope: "metrics:read alerts:write",
+    };
+    const { verifier, code } = await grant(request, cookie);
+    const exchanged = await exchange(request, { verifier, code });
+    expect(exchanged.status).toBe(200);
+    const tokens = await json(exchanged);
+    expect(String(tokens.scope).split(" ")).toContain("offline_access");
+    expect(typeof tokens.refresh_token).toBe("string");
+    const refreshed = await refresh(client, String(tokens.refresh_token));
+    expect(refreshed.status).toBe(200);
+    expect(typeof (await json(refreshed)).access_token).toBe("string");
+  });
+
   it("gets no code before a person presses Allow", async () => {
     const registered = await register(registration);
     expect(registered.status).toBe(201);

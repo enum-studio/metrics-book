@@ -11,7 +11,12 @@ describe("the protected resource metadata", () => {
     expect(await json(metadata)).toEqual({
       resource: MCP,
       authorization_servers: [ISSUER],
-      scopes_supported: ["metrics:read", "alerts:write", "questions:write"],
+      scopes_supported: [
+        "metrics:read",
+        "offline_access",
+        "alerts:write",
+        "questions:write",
+      ],
       bearer_methods_supported: ["header"],
     });
     expect(await json(server)).toMatchObject({ issuer: ISSUER });

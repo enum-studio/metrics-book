@@ -11,6 +11,13 @@ Sign in with your own account. Your home shows the pages your team works from, a
 - [Read a dashboard](/docs/use/dashboards/)
 - [Follow your goals](/docs/use/goals/)
 
+## Connect Claude, ChatGPT or the CLI
+
+Connect your AI assistant or the command line in a few clicks, and ask in your own words. It sees only what you may see.
+
+- [Connect Claude, ChatGPT or the CLI](/docs/use/your-agent/)
+- [Why a number is hidden](/docs/use/hidden-values/)
+
 ## Look up what a metric means
 
 Every metric has one catalog entry: what it measures, when to use it and how it is computed.
@@ -24,13 +31,6 @@ Every metric has one catalog entry: what it measures, when to use it and how it 
 Follow a metric, and choose how alerts reach you.
 
 - [Get alerts when a number moves](/docs/use/alerts/)
-
-## Ask your agent
-
-Connect Claude, Codex or Cursor once, and ask in your own words. Your agent sees only what you may see.
-
-- [Ask your agent](/docs/use/your-agent/)
-- [Why a number is hidden](/docs/use/hidden-values/)
 
 ## For the people who build it
 

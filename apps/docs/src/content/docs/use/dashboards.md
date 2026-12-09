@@ -2,7 +2,7 @@
 title: Read a dashboard
 description: Pick a period, compare it, filter it, and export or download what you see.
 screens: ["/pages/*"]
-order: 2
+order: 3
 ---
 
 ## Pick the period you want to read

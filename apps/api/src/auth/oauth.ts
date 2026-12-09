@@ -758,6 +758,47 @@ async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
 }
 
 /**
+ * A connector stays connected: every grant a person gives an MCP client
+ * carries offline_access, so the client gets a refresh token whatever scope it
+ * asked for. MCP clients ask for the resource's scopes_supported (SEP-835),
+ * and Better Auth issues a refresh token only with offline_access, so without
+ * this a client that asks for exactly what it was offered would lose its
+ * connection with its first access token, after an hour. A client registered
+ * with a narrower list is widened to allow it, so Better Auth's own check of
+ * the requested scope passes. A client the provider has not stored yet (a
+ * metadata document URL on its first authorization) is left as it asked; its
+ * next authorization is widened. Only the MCP resource and only a client a
+ * person consents to: the CLI and service accounts keep their own rules.
+ */
+async function keepConnectorConnected(
+  context: GenericEndpointContext,
+  pool: Pool,
+  mcpResource: string,
+): Promise<void> {
+  const clientId = field(context.query, "client_id");
+  if (typeof clientId !== "string" || !needsConsent(clientId)) return;
+  if (!resourcesAllowed(field(context.query, "resource"), [mcpResource]))
+    return;
+  const { rows } = await pool.query<{ scopes: string[] | null }>(
+    "select scopes from oauth_client where client_id = $1",
+    [clientId],
+  );
+  const stored = rows[0];
+  if (stored === undefined) return;
+  if (stored.scopes !== null && !stored.scopes.includes("offline_access"))
+    await pool.query(
+      `update oauth_client set scopes = array_append(scopes, 'offline_access')
+        where client_id = $1 and not ('offline_access' = any(scopes))`,
+      [clientId],
+    );
+  const scopes = requestedScope(context.query).split(" ").filter(Boolean);
+  if (!scopes.includes("offline_access"))
+    Object.assign(context.query, {
+      scope: [...scopes, "offline_access"].join(" "),
+    });
+}
+
+/**
  * What Better Auth leaves optional or open and the spec does not. Without
  * `resource` it issues a token with no audience; without a challenge a
  * confidential client's code needs no verifier; it accepts its own userinfo
@@ -794,6 +835,7 @@ function oauthGuards(
               );
               Object.assign(context.query, { scope: defaults.join(" ") });
             }
+            await keepConnectorConnected(context, pool, resources.mcp);
             const scopes = requestedScope(context.query).split(" ");
             const writeScope = WRITE_SCOPES.find((scope) =>
               scopes.includes(scope),

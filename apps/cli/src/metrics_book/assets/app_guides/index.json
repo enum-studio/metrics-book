@@ -13,6 +13,19 @@
     "digest": "f190ae8a14bd2be3"
   },
   {
+    "slug": "your-agent",
+    "path": "metrics-book/your-agent",
+    "title": "Connect Claude, ChatGPT or the CLI",
+    "description": "Connect your AI assistant or the command line once, then ask about the numbers in your own words.",
+    "screens": [
+      "/settings/connections",
+      "/settings"
+    ],
+    "feature": null,
+    "order": 2,
+    "digest": "59b8ce78fc9003c0"
+  },
+  {
     "slug": "dashboards",
     "path": "metrics-book/dashboards",
     "title": "Read a dashboard",
@@ -21,7 +34,7 @@
       "/pages/*"
     ],
     "feature": null,
-    "order": 2,
+    "order": 3,
     "digest": "4a1a3f6aed13c9a5"
   },
   {
@@ -34,7 +47,7 @@
       "/catalog/*"
     ],
     "feature": null,
-    "order": 3,
+    "order": 4,
     "digest": "6750b3116d12f8c3"
   },
   {
@@ -47,7 +60,7 @@
       "/book/*"
     ],
     "feature": null,
-    "order": 4,
+    "order": 5,
     "digest": "42f934c356a43a66"
   },
   {
@@ -60,7 +73,7 @@
       "/goals/*"
     ],
     "feature": "goals",
-    "order": 5,
+    "order": 6,
     "digest": "362acb61383574fb"
   },
   {
@@ -70,7 +83,7 @@
     "description": "For a budget owner, setting a metric's budget by month, quarter or year.",
     "screens": [],
     "feature": null,
-    "order": 6,
+    "order": 7,
     "digest": "dbda042158973107"
   },
   {
@@ -80,8 +93,8 @@
     "description": "A note explains a day on a metric's trend, on every page that shows it.",
     "screens": [],
     "feature": null,
-    "order": 7,
-    "digest": "faeee6875c64052f"
+    "order": 8,
+    "digest": "cac740b2249cb5a2"
   },
   {
     "slug": "saved",
@@ -93,7 +106,7 @@
       "/saved/*"
     ],
     "feature": null,
-    "order": 8,
+    "order": 9,
     "digest": "56872335905d7993"
   },
   {
@@ -106,7 +119,7 @@
       "/questions/*"
     ],
     "feature": null,
-    "order": 9,
+    "order": 10,
     "digest": "a69f42dc8a48bad3"
   },
   {
@@ -118,18 +131,8 @@
       "/inbox"
     ],
     "feature": null,
-    "order": 10,
-    "digest": "bf4b2450fea5d0f4"
-  },
-  {
-    "slug": "your-agent",
-    "path": "metrics-book/your-agent",
-    "title": "Ask your agent",
-    "description": "Connect Claude, ChatGPT or Cursor once, then ask about the numbers in your own words.",
-    "screens": [],
-    "feature": null,
     "order": 11,
-    "digest": "c98e414f102b432d"
+    "digest": "bf4b2450fea5d0f4"
   },
   {
     "slug": "hidden-values",
@@ -139,6 +142,6 @@
     "screens": [],
     "feature": null,
     "order": 12,
-    "digest": "3e416a14236ce4bd"
+    "digest": "93314bf85673832b"
   }
 ]

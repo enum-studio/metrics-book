@@ -208,6 +208,17 @@ one of them, and a client is linked only to `/api/mcp`.
   the guarded fetcher closes. Migration 0007 (a new file, because 0006 may
   have run) adds `CHECK (backchannel_logout_uri IS NULL)`, beside the check
   that refuses `skip_consent`.
+- **Every connector grant carries `offline_access`.** MCP clients ask for
+  exactly the resource's `scopes_supported` (SEP-835), and Better Auth issues
+  a refresh token only with `offline_access`, so a connector that asked for
+  what it was offered lost its connection with its first access token. The
+  resource metadata lists `offline_access` (Claude and ChatGPT ask for it
+  when it is listed), and the authorize hook adds it to any grant a person
+  gives a client for `/api/mcp`, widening a stored client that registered a
+  narrower list. Not the REST API's resource, the CLI or a service account.
+  A client the provider has not stored yet (a metadata document URL on its
+  first authorization) keeps what it asked for; its next one is widened. A
+  refresh token's life is unchanged: the paragraph below still bounds it.
 - **Connectors re-authorize once a day.** A refresh token is only as good as
   the session it came from: the token endpoint refuses `invalid_grant` when
   that session is signed out, deleted or past its 24 h. So sign-out cuts a
