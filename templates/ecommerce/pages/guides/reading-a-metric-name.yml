@@ -5,7 +5,7 @@ kind: guide
 audience: everyone
 filters: []
 sections:
-  - title: A name is a sentence
+  - title: A metric's name reads like a sentence
     blocks:
       - prose:
           text: |
@@ -13,7 +13,7 @@ sections:
             So [[total_net_sales_excl_vat]] is a sum of net sales, without VAT.
             Learn the pattern once and you can read every key.
       - naming: {}
-  - title: Five rules
+  - title: Five rules make every name predictable
     blocks:
       - prose:
           text: |

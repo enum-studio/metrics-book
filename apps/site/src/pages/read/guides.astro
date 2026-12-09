@@ -64,18 +64,18 @@ question: Are we selling more, and what
   do price cuts and refunds take back?
 order: 1`;
 
-const care = `- title: Read it with care
+const care = `- title: Read recent weeks with care
   blocks:
   - <b>prose</b>:
       text: |
         Three cautions from the
         metrics' own definitions.
 
-        - **Recent weeks read high.**
-          [[total_net_sales_excl_vat]]
-          is not final until refunds
-          arrive, so wait before you
-          judge the latest weeks.
+        > - **Recent weeks read high.**
+        >   [[total_net_sales_excl_vat]]
+        >   is not final until refunds
+        >   arrive, so wait before you
+        >   judge the latest weeks.
         ...`;
 
 const faq = [
@@ -153,7 +153,7 @@ const faq = [
       A metric's name in double brackets links to its catalog entry. The sample guide ends with three cautions.
       <div class="card file" slot="show">
         <p class="file-name">The same guide, shortened</p>
-        <pre tabindex="0" aria-label="The Read it with care section of the guide, shortened" set:html={hangingLines(care)} />
+        <pre tabindex="0" aria-label="The Read recent weeks with care section of the guide, shortened" set:html={hangingLines(care)} />
       </div>
     </FeatureCard>
   </CardGrid>

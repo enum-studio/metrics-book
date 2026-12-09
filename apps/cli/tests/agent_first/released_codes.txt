@@ -330,6 +330,7 @@ ops.pending
 ops.request_failed
 ops.write_uncertain
 page.too_many_queries
+pages.app_guide_too_long
 pages.area_too_long
 pages.block_export_off
 pages.book_group_repeated
@@ -537,6 +538,12 @@ semantic.tag_value
 serving_directory_unsafe
 serving_manifest_unsupported
 serving_retirement_unreadable
+shell.guide_listed_twice
+shell.guide_not_guide
+shell.guide_replaced_changed
+shell.guide_replaced_twice
+shell.guide_section_unknown
+shell.guide_unknown
 shell.home_metric_repeated
 shell.home_metric_unknown
 shell.home_metrics_too_many

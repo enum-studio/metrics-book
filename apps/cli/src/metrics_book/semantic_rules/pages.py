@@ -31,6 +31,7 @@ from metrics_book.project.pages import (
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
     markdown_safety_sentences,
@@ -42,6 +43,17 @@ from metrics_book.templates.library import MANIFEST
 
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
+
+
+def free_path(leaf: str, taken: Iterable[str]) -> str:
+    """guides/<leaf>, or the first of guides/<leaf>-2, -3 ... no page uses."""
+    taken = set(taken)
+    path = f"guides/{leaf}"
+    n = 2
+    while path in taken:
+        path = f"guides/{leaf}-{n}"
+        n += 1
+    return path
 
 
 def shell_icons() -> list[str]:
@@ -273,15 +285,20 @@ def check_pages(
                             )
         if path != shell_path:
             page_path = path.relative_to(home / "pages").with_suffix("").as_posix()
-            if page_path == "book" or BOOK_AREA_PATH.fullmatch(page_path):
+            if (
+                page_path in ("book", "help")
+                or page_path.startswith("help/")
+                or BOOK_AREA_PATH.fullmatch(page_path)
+            ):
                 refuse_at(
                     document,
                     ("page",),
                     codes.PAGES_RESERVED_PATH,
                     page_path,
-                    "The paths book and book/areas/<area> belong to the Metrics Book",
-                    "Move the page to another folder, such as guides/"
-                    + page_path.rsplit("/", 1)[-1],
+                    "The paths book, book/areas/<area> and help/<guide> belong to "
+                    "the Metrics Book",
+                    "Move the page to another folder, such as "
+                    + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
         problems = document.schema_problems("shell" if path == shell_path else "page")
         found.extend(problems)
@@ -777,6 +794,13 @@ def check_pages(
                         )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))
+        found.extend(
+            guide_problems(
+                shell,
+                documents,
+                lambda area: reading_time.metrics_in_area(blocks, area),
+            )
+        )
     found.extend(area_problems(root, blocks))
     for name, path in scripts.items():
         if name not in used_scripts:
