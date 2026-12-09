@@ -12,6 +12,8 @@ from skills.skills_support import LocalUpstream
 from test_rotation_support import full_test, rotation_cases
 from upgrade.upgrade_support import commit
 
+from metrics_book.dbt_packages import _GIT_REPOSITORY_VARIABLES
+
 
 def test_git_repository_environment_matches_git() -> None:
     actual = subprocess.check_output(
@@ -19,6 +21,8 @@ def test_git_repository_environment_matches_git() -> None:
     ).splitlines()
     assert set(GIT_REPOSITORY_ENV) == {*actual, "GIT_NAMESPACE"}
     assert "GIT_CEILING_DIRECTORIES" not in GIT_REPOSITORY_ENV
+    # Without Git on PATH, mb check drops this fixed list from every check.
+    assert set(GIT_REPOSITORY_ENV) == _GIT_REPOSITORY_VARIABLES
 
 
 def test_git_identity_can_set_repository_configuration() -> None:

@@ -740,33 +740,10 @@ def _installed_error(rule: str) -> RefusalError:
     )
 
 
-@cache
-def _git_repository_environment() -> frozenset[str]:
-    try:
-        output = subprocess.check_output(
-            ["git", "rev-parse", "--local-env-vars"],
-            cwd=Path("/"),
-            env={
-                "PATH": os.environ.get("PATH", os.defpath),
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_NOSYSTEM": "1",
-            },
-            stdin=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if "GIT_DIR" not in output.splitlines():
-            raise ValueError("Incomplete Git repository environment")
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        raise refuse(
-            codes.PROJECT_UNUSABLE,
-            "Git repository environment cannot be determined",
-            field="git",
-            value="unavailable",
-            suggestion="Install Git on PATH and check git rev-parse --local-env-vars, "
-            "then retry.",
-        ) from None
-    return frozenset(output.splitlines()) | {
+# Git's repository variables, as git rev-parse --local-env-vars lists them,
+# and the ones that name a repository from outside it.
+_GIT_REPOSITORY_VARIABLES = frozenset(
+    {
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_COMMON_DIR",
@@ -784,13 +761,59 @@ def _git_repository_environment() -> frozenset[str]:
         "GIT_IMPLICIT_WORK_TREE",
         "GIT_PREFIX",
     }
+)
+
+
+def _git_unavailable() -> RefusalError:
+    return refuse(
+        codes.PROJECT_UNUSABLE,
+        "Git repository environment cannot be determined",
+        field="git",
+        value="unavailable",
+        suggestion="Install Git on PATH and check git rev-parse --local-env-vars, "
+        "then retry.",
+    )
+
+
+@cache
+def _git_repository_environment(*, git_required: bool) -> frozenset[str]:
+    try:
+        output = subprocess.check_output(
+            ["git", "rev-parse", "--local-env-vars"],
+            cwd=Path("/"),
+            env={
+                "PATH": os.environ.get("PATH", os.defpath),
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+            },
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if "GIT_DIR" not in output.splitlines():
+            raise ValueError("Incomplete Git repository environment")
+    except FileNotFoundError:
+        if git_required:
+            raise _git_unavailable() from None
+        # With no Git on PATH, no child can reach a repository through these
+        # variables; dropping the fixed list still keeps them from the child.
+        return _GIT_REPOSITORY_VARIABLES
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        raise _git_unavailable() from None
+    return frozenset(output.splitlines()) | _GIT_REPOSITORY_VARIABLES
 
 
 def package_git_environment(
     environment: Mapping[str, str] | None = None,
+    *,
+    git_required: bool = True,
 ) -> dict[str, str]:
+    """The environment without Git's repository variables, for a Git command
+    or a process that may start one. git_required=False serves a process that
+    needs no Git: with Git missing from PATH it drops the fixed list instead
+    of refusing."""
     source = os.environ if environment is None else environment
-    repository_environment = _git_repository_environment()
+    repository_environment = _git_repository_environment(git_required=git_required)
     return {
         name: value
         for name, value in source.items()

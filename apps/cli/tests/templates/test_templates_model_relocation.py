@@ -26,7 +26,9 @@ def restore_flat_paths(project: Path) -> dict[str, str]:
         if not path.startswith(f"{MODELS}/"):
             continue
         group, _, relative = path.removeprefix(f"{MODELS}/").partition("/")
-        if group not in {"base_packages", "high_level_packages"}:
+        # A flat install had no group folders, so a file of the group folder
+        # itself, such as its README.md, has no former path.
+        if group not in {"base_packages", "high_level_packages"} or "/" not in relative:
             continue
         previous = f"{MODELS}/{relative}"
         old = project / previous
