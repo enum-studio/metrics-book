@@ -227,6 +227,7 @@
       "#949595"
     ],
     "--mb-label-case": ["none", "uppercase"],
+    "--mb-label-case-kpi": ["none", "uppercase"],
     "--mb-label-tracking": ["0em"],
     "--mb-leading-body": ["22px"],
     "--mb-leading-display": ["1.1"],
