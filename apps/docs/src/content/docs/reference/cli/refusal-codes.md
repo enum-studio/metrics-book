@@ -926,7 +926,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-09: `semantic.unique_source_other_fact` added, a warning. Broken
   down by a dimension several facts share, `unique()` lists the rows of the
   fact anfra reaches first, not the fact the metric reads; the warning names
-  both and the pin or `group` form that fixes it.
+  both and the pin or `group` form that fixes it. anfra tracks the rule in
+  [anfra#210](https://github.com/holistics/anfra/issues/210).
 - 2026-12-09: `semantic.format_invalid` added. `mb check` refuses a metric
   `format` no renderer reads: an unclosed quote, more than 4 sections, an
   unknown bracket or status, a condition on the fourth, text section, or a

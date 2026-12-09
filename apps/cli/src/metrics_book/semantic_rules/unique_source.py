@@ -20,15 +20,17 @@ from metrics_book.output import codes
 from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import Problem
 
-# The operators anfra shows as many_to_one (>) and one_to_one; a comparison or a
-# many_to_many match is not a key join and leads no source to a dimension.
-ONE_TO_ONE = ("-", "<", "=", "==")
+# The operators anfra shows as many_to_one (>) and as one_to_one, the comparisons
+# >=, <= and != among them. Proved in test_unique_source_against_anfra.py: a fact
+# joined to a dimension by any of them is listed like one joined by >.
+ONE_TO_ONE = ("-", "<", "=", "==", ">=", "<=", "!=")
 # a.x <operator> b.y as _source spaces it: each operator character a token.
 JOIN = re.compile(r"(\w+)\.(\w+) [^\w ]+(?: [^\w ]+)? (\w+)\.(\w+)")
-# Wrappers whose fields neither supply the metric's rows nor regroup them, the
-# way the API's metricSources reads a definition.
 WORD = re.compile(r"[A-Za-z_][\w.]*")
-NOT_READ = ("with_relationships", "of_all", "of_all_except")
+# Wrappers whose fields neither supply the metric's rows nor regroup them, the
+# way the API's metricSources reads a definition. A where() is one: the pinned
+# anfra lists the same fact with or without a filter naming another one.
+NOT_READ = ("with_relationships", "of_all", "of_all_except", "where")
 RULE = (
     "Broken down by a dimension several facts share, unique() lists the rows of "
     "the fact anfra reaches first: fewest joins, then first in the dataset's "
@@ -61,32 +63,44 @@ def unique_source_warnings(
 ) -> Iterator[Problem]:
     """A metric or measure whose unique() lists another fact's rows under some
     breakdown. A warning: `mb check` shows it and still passes."""
+    # One finding per metric and dataset: every breakdown that lists the same fact.
+    groups: dict[tuple[int, str, tuple[str, ...], str], list[UniqueReading]] = {}
     for reading in unique_readings(blocks):
         if not reading.reads or reading.ranked[0] in reading.reads:
             continue
-        field, source, own = reading.field, reading.ranked[0], reading.reads[0]
-        listed = ", ".join(reading.unique)
+        key = (
+            id(reading.field),
+            reading.dataset.name,
+            reading.unique,
+            reading.ranked[0],
+        )
+        groups.setdefault(key, []).append(reading)
+    for readings in groups.values():
+        first = readings[0]
+        field, source, own = first.field, first.ranked[0], first.reads[0]
+        breakdowns = [reading.breakdown for reading in readings]
+        listed = ", ".join(first.unique)
         fixes = [f"start it with {own} | group({listed}) to list the fact's own rows"]
-        if reading.pin:
+        pin = list(dict.fromkeys(entry for r in readings for entry in r.pin))
+        if pin:
             fixes.insert(
-                0,
-                f"Add | with_relationships({', '.join(reading.pin)}) to the definition",
+                0, f"Add | with_relationships({', '.join(pin)}) to the definition"
             )
         suggestion = ", or ".join(fixes)
         yield Problem(
             field.path,
             field.start_line,
-            f"{field.kind} {field.name}: by {reading.breakdown}, unique({listed}) "
-            f"lists the rows of {source}, not {own}",
+            f"{field.kind} {field.name}: by {', '.join(breakdowns)}, "
+            f"unique({listed}) lists the rows of {source}, not {own}",
             codes.SEMANTIC_UNIQUE_SOURCE_OTHER_FACT,
             "definition",
             {
-                "dataset": reading.dataset.name,
-                "breakdown": reading.breakdown,
-                "unique": list(reading.unique),
-                "source": source,
-                "reads": list(reading.reads),
-                "candidates": list(reading.ranked),
+                "dataset": first.dataset.name,
+                "breakdowns": breakdowns,
+                "unique": list(first.unique),
+                "lists": source,
+                "own": list(first.reads),
+                "candidates": list(first.ranked),
             },
             RULE,
             suggestion[0].upper() + suggestion[1:],
@@ -114,10 +128,14 @@ def unique_readings(blocks: Sequence[AmlBlock]) -> Iterator[UniqueReading]:
             if field.kind in ("metric", "measure") and field.definition
         ]
         metrics = {f.name: f for f in dataset.fields if f.kind == "metric"}
+        seen: set[tuple[int, tuple[str, ...]]] = set()
         for field in fields:
             source = _source(field.definition or "")
             for listed in _calls(source, "unique"):
                 unique = tuple(_words(listed))
+                if (id(field), unique) in seen:
+                    continue
+                seen.add((id(field), unique))
                 targets = {w.split(".")[0] for w in unique} & set(dataset.models)
                 if not targets:
                     continue
@@ -139,13 +157,20 @@ def _by_breakdown(
         for index, join in enumerate(dataset.relationships)
         if (join[4] or index in on) and index not in off
     }
-    for breakdown in _one_sides(dataset, active):
+    arrows = _arrows(dataset, active)
+    forward = {
+        model: [
+            (onward, i) for onward, i in steps if dataset.relationships[i][0] == model
+        ]
+        for model, steps in arrows.items()
+    }
+    for breakdown in _one_sides(dataset, arrows):
         if breakdown in targets:
             continue
         wanted = {*targets, breakdown}
-        arrows = _arrows(dataset, active)
-        # A dimension that reaches the others lists the rows itself.
-        if any(_paths(arrows, model, wanted) is not None for model in wanted):
+        # A dimension that reaches the others by joins written from it lists the
+        # rows itself; the way back of a one_to_one through a fact does not count.
+        if any(_paths(forward, model, wanted) is not None for model in wanted):
             continue
         ranked = _ranked(dataset, arrows, wanted)
         if not ranked:
@@ -224,8 +249,9 @@ def _arrows(dataset: AmlBlock, active: set[int]) -> dict[str, list[tuple[str, in
     return arrows
 
 
-def _one_sides(dataset: AmlBlock, active: set[int]) -> list[str]:
-    arrows = _arrows(dataset, active)
+def _one_sides(
+    dataset: AmlBlock, arrows: dict[str, list[tuple[str, int]]]
+) -> list[str]:
     ends = {target for steps in arrows.values() for target, _ in steps}
     return [model for model in dataset.models if model in ends]
 

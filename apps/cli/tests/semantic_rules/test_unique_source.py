@@ -56,7 +56,9 @@ def test_each_shape_predicts_the_fact_anfra_lists(tmp_path: Path) -> None:
 
 def test_a_tie_is_broken_by_models_order_and_warns(tmp_path: Path) -> None:
     (found,) = [
-        w for w in warnings(tmp_path) if value(w)["dataset"] == "orders_listed_first"
+        w
+        for w in warnings(tmp_path)
+        if w.name == "orders_listed_first.average_daily_spend"
     ]
     assert found.code == "semantic.unique_source_other_fact"
     assert found.severity == "warning"
@@ -68,10 +70,10 @@ def test_a_tie_is_broken_by_models_order_and_warns(tmp_path: Path) -> None:
     )
     assert found.value == {
         "dataset": "orders_listed_first",
-        "breakdown": CHANNELS,
+        "breakdowns": [CHANNELS],
         "unique": [f"{DATES}.calendar_date"],
-        "source": ORDERS,
-        "reads": [SPEND],
+        "lists": ORDERS,
+        "own": [SPEND],
         "candidates": [ORDERS, SPEND],
     }
     assert found.rule.startswith("Broken down by a dimension several facts share")
@@ -85,11 +87,17 @@ def test_a_tie_is_broken_by_models_order_and_warns(tmp_path: Path) -> None:
 
 def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
     assert sorted(
-        (value(w)["dataset"], value(w)["source"]) for w in warnings(tmp_path)
+        (value(w)["dataset"], value(w)["lists"]) for w in warnings(tmp_path)
     ) == [
+        ("chain_union", ORDERS),
+        ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first_two_way", ORDERS),
         ("targets_with_dates", TARGETS),
+        ("targets_with_dates_ge", TARGETS),
+        ("targets_with_dates_le", TARGETS),
+        ("targets_with_dates_ne", TARGETS),
+        ("targets_with_dates_one", TARGETS),
     ]
 
 
@@ -118,7 +126,60 @@ def test_the_suggested_pin_and_group_form_silence_it(tmp_path: Path) -> None:
         w.name
         for w in warnings(tmp_path)
         if value(w)["dataset"] == "orders_listed_first"
-    } == {"orders_listed_first.average_daily_spend"}
+    } == {
+        "orders_listed_first.average_daily_spend",
+        "orders_listed_first.filtered_daily_spend",
+    }
+
+
+def test_a_filter_naming_the_other_fact_does_not_silence_it(tmp_path: Path) -> None:
+    """anfra lists the same fact with or without the where(), so a where() naming
+    the fact it lists is not the metric reading it."""
+    readings = {
+        r.field.name: r
+        for r in unique_readings(blocks(tmp_path))
+        if r.dataset.name == "orders_listed_first"
+    }
+    assert readings["filtered_daily_spend"].reads == (SPEND,)
+
+
+def test_a_chain_counts_each_shared_join_once(tmp_path: Path) -> None:
+    (reading,) = [
+        r for r in unique_readings(blocks(tmp_path)) if r.dataset.name == "chain_union"
+    ]
+    assert reading.ranked == (ORDERS, SPEND)
+
+
+def test_one_finding_lists_every_breakdown(tmp_path: Path) -> None:
+    regions = "dim_ecommerce_high_level__regions"
+    root = write_files(
+        tmp_path / "semantic",
+        files({"orders_listed_first": CASES["orders_listed_first"]}),
+    )
+    (root / f"models/{regions}.model.aml").write_text(
+        MODELS[CHANNELS].replace(CHANNELS, regions).replace("channel", "region")
+    )
+    path = root / "datasets/orders_listed_first.dataset.aml"
+    path.write_text(
+        path.read_text()
+        .replace("models: [", f"models: [{regions}, ")
+        .replace(
+            "  relationships: [\n",
+            "  relationships: [\n"
+            f"    relationship({ORDERS}.channel > {regions}.region, true, 'one_way'),\n"
+            f"    relationship({SPEND}.channel > {regions}.region, true, 'one_way'),\n",
+        )
+    )
+    found = [
+        w
+        for w in unique_source_warnings(root, read_repo(root))
+        if w.name == "orders_listed_first.average_daily_spend"
+    ]
+    assert len(found) == 1
+    assert value(found[0])["breakdowns"] == [regions, CHANNELS]
+    assert found[0].what.startswith(
+        f"metric average_daily_spend: by {regions}, {CHANNELS}, unique("
+    )
 
 
 def test_a_dimension_one_fact_reaches_stays_silent(tmp_path: Path) -> None:
@@ -154,6 +215,7 @@ def test_a_model_measure_is_checked_in_every_dataset_listing_its_model(
     assert sorted((w.name, value(w)["dataset"]) for w in found) == [
         (f"{SPEND}.average_daily_spend_of_model", "orders_listed_first"),
         ("orders_listed_first.average_daily_spend", "orders_listed_first"),
+        ("orders_listed_first.filtered_daily_spend", "orders_listed_first"),
     ]
 
 

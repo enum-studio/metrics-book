@@ -47,8 +47,8 @@ and lists all 30 days. A filter does not switch it: filtered to paid_search
 with no breakdown, the same metric answers 15.5 in every shape. So "paid
 search's average daily spend" answers 15.5 as a filter and 17.5 as a row.
 
-In a real project a per-entity daily cost matched its source mart for no
-entity, and an unrelated new relationship moved most of them.
+Adding an unrelated relationship, such as the targets row above, changes the
+numbers of every channel the new fact reaches.
 
 ## Evidence
 
@@ -75,10 +75,12 @@ entity, and an unrelated new relationship moved most of them.
   [with_relationships reference](https://github.com/holistics/anfra/blob/v0.25.0/skills/plugins/anfra/skills/anfra-aql/references/aql/with_relationships.md)
   ranks tier, weight and length; equivalent paths "Throw an error". Equally
   short source facts do not: the `models:` order breaks the tie.
-- No anfra issue covers it, and the compiler is not in anfra's public source.
+- anfra's maintainers track it as
+  [anfra#210](https://github.com/holistics/anfra/issues/210). The compiler is
+  not in anfra's public source.
 
 So it is undocumented behaviour that contradicts anfra's own docs, not a
-pattern the docs warn against. It goes upstream as an issue.
+pattern the docs warn against.
 
 ## Decision
 
@@ -94,10 +96,14 @@ kind of scan `metricSources` in the API already runs for query warnings.
    possible breakdown. The candidates are the many-side models that reach U
    and B through active relationships the metric does not switch off. If
    anfra's pick (fewest joins, then first in `models:`) is not a model the
-   metric reads, the check warns, once per dataset and B.
+   metric reads, the check warns, once per metric and dataset, listing every
+   such B.
 2. An upstream issue asks anfra to document the rule, or to refuse the tie as
    path ambiguity does, and to let a positive `with_relationships` choose the
-   source. Draft held outside the repository; a person decides to file it.
+   source. It is
+   [anfra#210](https://github.com/holistics/anfra/issues/210). The contract
+   test follows whatever anfra decides there: a change of rule fails it, and
+   the check then follows anfra or goes.
 
 It is a warning, not an error. Rule 16 makes a new error a breaking change
 with an `mb upgrade` migration. No migration is safe: which days the author
@@ -127,21 +133,39 @@ write `unique()` in ad hoc queries (`audit_event` shows it), add the warning.
   "name": "ecommerce_marketing.average_daily_marketing_spend_excl_vat",
   "value": {
     "dataset": "ecommerce_marketing",
-    "breakdown": "dim_ecommerce_high_level__channels",
+    "breakdowns": ["dim_ecommerce_high_level__channels"],
     "unique": ["dim_ecommerce_high_level__dates.calendar_date"],
-    "source": "fct_orders_base__orders",
-    "reads": ["fct_marketing_base__ad_spend"],
+    "lists": "fct_orders_base__orders",
+    "own": ["fct_marketing_base__ad_spend"],
     "candidates": ["fct_orders_base__orders", "fct_marketing_base__ad_spend"]
   },
   "rule": "Broken down by a dimension several facts share, unique() lists the rows of the fact anfra reaches first: fewest joins, then first in the dataset's models. A metric must read that fact or switch the others off",
-  "suggestion": "Add | with_relationships(relationship(fct_orders_base__orders.channel > dim_ecommerce_high_level__channels.channel, false), relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, false)) to the definition, or start it with fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) to average over the fact's own days"
+  "suggestion": "Add | with_relationships(relationship(fct_orders_base__orders.channel > dim_ecommerce_high_level__channels.channel, false), relationship(fct_orders_base__orders.order_created_date > dim_ecommerce_high_level__dates.calendar_date, false)) to the definition, or start it with fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) to list the fact's own rows"
 }
 ```
 
 The text line reads:
 `metric average_daily_marketing_spend_excl_vat: by dim_ecommerce_high_level__channels, unique(dim_ecommerce_high_level__dates.calendar_date) lists the rows of fct_orders_base__orders, not fct_marketing_base__ad_spend`.
 The suggestion switches off every candidate ranked before the metric's fact,
-so applying it passes the check.
+so applying it passes the check. With several breakdowns the text line names
+them all, `by a, b,`, and the pin entries of each are joined.
+
+## What the contract test settled
+
+Each was run on the pinned image, and the check follows the result.
+
+- **Joins are counted as a union.** A fact that reaches a date and its month
+  through `dates > months` and the channel directly counts three joins, not
+  the four of its path lengths summed; ad spend joining all three directly
+  also counts three, and the first in `models:` wins. The `chain_union` case
+  fails if the count is changed to a sum.
+- **`>=`, `<=`, `!=` and `-` join like `>`.** A fact joined to a dimension by
+  any of them is listed, and a dimension does not list rows on the strength of
+  a one_to_one join written from a fact to it, so the way back of such a join
+  does not count as the dimension reaching the others.
+- **A `where()` changes nothing.** Filtering on the other fact's column lists
+  the same fact as without the filter, so a name inside `where(...)` is not
+  the metric reading that fact and does not silence the warning.
 
 ## Where it lives
 

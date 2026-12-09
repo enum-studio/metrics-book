@@ -6,6 +6,7 @@ Docker and compiled by the pinned anfra."""
 from typing import NamedTuple
 
 DATES = "dim_ecommerce_high_level__dates"
+MONTHS = "dim_ecommerce_high_level__months"
 CHANNELS = "dim_ecommerce_high_level__channels"
 SPEND = "fct_marketing_base__ad_spend"
 ORDERS = "fct_orders_base__orders"
@@ -18,6 +19,12 @@ ORDERS_CHANNEL = f"{ORDERS}.channel > {CHANNELS}.channel"
 ORDERS_DATE = f"{ORDERS}.order_created_date > {DATES}.calendar_date"
 TARGETS_CHANNEL = f"{TARGETS}.channel > {CHANNELS}.channel"
 TARGETS_DATE = f"{TARGETS}.target_date > {DATES}.calendar_date"
+TARGETS_DATE_GE = f"{TARGETS}.target_date >= {DATES}.calendar_date"
+TARGETS_DATE_LE = f"{TARGETS}.target_date <= {DATES}.calendar_date"
+TARGETS_DATE_NE = f"{TARGETS}.target_date != {DATES}.calendar_date"
+TARGETS_DATE_ONE = f"{TARGETS}.target_date - {DATES}.calendar_date"
+DATES_MONTH = f"{DATES}.month_start > {MONTHS}.month_start"
+SPEND_MONTH = f"{SPEND}.ad_spend_date > {MONTHS}.month_start"
 LINES_ORDER = f"{LINES}.order_id > {ORDERS}.order_id"
 
 LISTED = (
@@ -34,6 +41,16 @@ PINNED = f"{AVERAGE} | {PIN}"
 OWN_DAYS = (
     f"unique({SPEND}.ad_spend_date) | select(x: sum("
     f"{SPEND}.marketing_spend_excl_vat_eur)) | avg(x)"
+)
+# unique() of a date and its month: the facts reach both through dates > months.
+CHAIN = (
+    f"unique({DATES}.calendar_date, {MONTHS}.month_start) | select(x: "
+    f"coalesce(sum({SPEND}.marketing_spend_excl_vat_eur), 0)) | avg(x)"
+)
+# A filter on the other fact's column: does it make anfra list that fact's rows?
+FILTERED = (
+    f"unique({DATES}.calendar_date) | where({ORDERS}.channel != 'direct') | "
+    f"select(x: coalesce(sum({SPEND}.marketing_spend_excl_vat_eur), 0)) | avg(x)"
 )
 GROUPED = (
     f"{SPEND} | group({DATES}.calendar_date) | select(x: sum("
@@ -57,7 +74,8 @@ def model(name: str, *columns: tuple[str, str]) -> str:
 
 
 MODELS = {
-    DATES: model(DATES, ("calendar_date", "date")),
+    DATES: model(DATES, ("calendar_date", "date"), ("month_start", "date")),
+    MONTHS: model(MONTHS, ("month_start", "date")),
     CHANNELS: model(CHANNELS, ("channel", "text")),
     SPEND: model(
         SPEND,
@@ -122,7 +140,7 @@ CASES = {
         [CHANNELS, DATES, SPEND, ORDERS],
         [*SPEND_JOINS, *ORDER_JOINS],
         SPEND,
-        {"average_daily_spend": AVERAGE},
+        {"average_daily_spend": AVERAGE, "filtered_daily_spend": FILTERED},
     ),
     "orders_listed_first": Case(
         [CHANNELS, DATES, ORDERS, SPEND],
@@ -133,6 +151,7 @@ CASES = {
             "pinned_daily_spend": PINNED,
             "grouped_daily_spend": GROUPED,
             "own_days_spend": OWN_DAYS,
+            "filtered_daily_spend": FILTERED,
         },
     ),
     "orders_listed_first_two_way": Case(
@@ -177,6 +196,46 @@ CASES = {
         [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE)],
         TARGETS,
         {"average_daily_spend": AVERAGE},
+    ),
+    # A comparison join: anfra shows >= as one_to_one, so targets reach the dates.
+    "targets_with_dates_ge": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_GE)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    "targets_with_dates_le": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_LE)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    "targets_with_dates_ne": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_NE)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    "targets_with_dates_one": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_ONE)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
+    # Orders reach the dates and the months through the dates: three joins, four
+    # counted per path. Ad spend joins both directly: three joins, three per path.
+    # Shared joins count once when orders are listed first.
+    "chain_union": Case(
+        [CHANNELS, DATES, MONTHS, ORDERS, SPEND],
+        [
+            join(DATES_MONTH),
+            *ORDER_JOINS,
+            join(SPEND_CHANNEL),
+            join(SPEND_DATE),
+            join(SPEND_MONTH),
+        ],
+        ORDERS,
+        {"average_daily_spend": CHAIN},
     ),
 }
 
