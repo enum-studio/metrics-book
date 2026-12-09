@@ -289,4 +289,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: gh release create "v$VERSION" --verify-tag --notes-file out/notes.md dist/* "out/metrics-book-docs-$VERSION.tar.gz"
+        run: gh release create "v$VERSION" --verify-tag --title "Metrics Book $VERSION" --notes-file out/notes.md dist/* "out/metrics-book-docs-$VERSION.tar.gz"
