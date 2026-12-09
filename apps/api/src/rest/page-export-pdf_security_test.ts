@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import type { DatasetCatalog } from "../services/query.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -97,6 +98,7 @@ function application(
     catalogService: runtime.catalog,
   });
   const pageExports = createPageExports({
+    ui: DEFAULT_UI,
     gitSha: "test",
     metricCatalog: runtime.catalog,
     alertRules: pages.alert_rules,

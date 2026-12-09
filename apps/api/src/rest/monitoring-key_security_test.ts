@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import { createOpsUsage } from "../services/ops-usage.js";
 import { createOpsJobs } from "../services/ops-jobs.js";
@@ -181,12 +182,14 @@ function appWith(audit: AuditLog, issued = account) {
       },
     }),
     reports: createReportService({
+      ui: DEFAULT_UI,
       ...common,
       pool: api,
       reports,
       projectRoot: root,
     }),
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       authorizer,

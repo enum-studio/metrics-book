@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import pg from "pg";
 import { afterAll } from "vitest";
@@ -22,6 +23,7 @@ const authorizer = createAuthorizer(cerbosUrl());
 const gitSha = "notifications-inbox-test";
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const notifications = createNotifications(pool, {
+  ui: DEFAULT_UI,
   gitSha,
   authorizer,
   datasets: { names: () => [], attributes: () => Promise.resolve(null) },
@@ -131,6 +133,7 @@ it("redacts saved numbers and group values when the dataset can no longer be que
     "insert into catalog_node(id,kind,layer,name,dataset,datasets) values('metric:inbox_private.inbox_private_sales','metric','semantic','inbox_private_sales','inbox_private','{inbox_private}')",
   );
   const restricted = createNotifications(pool, {
+    ui: DEFAULT_UI,
     gitSha,
     authorizer,
     datasets: {
@@ -210,6 +213,7 @@ it("preserves authorized stored detail only for the current catalog generation",
     roles: ["admin"],
   };
   const permitted = createNotifications(pool, {
+    ui: DEFAULT_UI,
     gitSha,
     authorizer,
     datasets: {

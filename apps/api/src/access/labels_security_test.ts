@@ -3,6 +3,7 @@
 // read the catalog on real Postgres: a label: tag never opens a dataset for
 // viewer or <domain>_viewer, a label that reads as a sensitivity word closes
 // nothing, and the catalog decides the same with labels as without.
+import { DEFAULT_UI } from "../services/ui.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -185,6 +186,7 @@ describe("the catalog decides the same with labels as without", () => {
     principals.push(principal.id);
     const audit = createAuditLog(auditPool, accessPool);
     const reports = createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       reports: new Map<string, Report>(),
       catalog: fixture.datasetCatalog,
@@ -228,6 +230,7 @@ describe("the catalog decides the same with labels as without", () => {
         catalog: fixture.datasetCatalog,
         audit,
         reports: createReportService({
+          ui: DEFAULT_UI,
           pool: fixture.pool,
           reports: new Map<string, Report>(),
           catalog: fixture.datasetCatalog,

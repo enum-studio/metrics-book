@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -122,6 +123,7 @@ beforeAll(async () => {
     logger,
     gitSha: "test",
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       catalog: {

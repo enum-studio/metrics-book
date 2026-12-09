@@ -437,7 +437,7 @@ it("shows each section in order, each thing once", async () => {
           position: 0,
           label: "Profit",
           href: "/pages/finance/profit",
-          href_target: { kind: "page", key: { path: "finance/profit" } },
+          link_target: { kind: "page", key: { path: "finance/profit" } },
           state: "ok",
         },
         {
@@ -446,7 +446,7 @@ it("shows each section in order, each thing once", async () => {
           position: 1,
           label: "Metric m0",
           href: "/catalog/metrics/shop/m0",
-          href_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
+          link_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
           state: "ok",
         },
         {
@@ -455,7 +455,7 @@ it("shows each section in order, each thing once", async () => {
           position: 2,
           label: "shop.gone",
           href: null,
-          href_target: null,
+          link_target: null,
           state: "moved_or_removed",
         },
       ],
@@ -477,7 +477,7 @@ it("shows each section in order, each thing once", async () => {
             key: "shop.m1",
             label: "Metric m1",
             href: "/catalog/metrics/shop/m1",
-            href_target: {
+            link_target: {
               kind: "metric",
               key: { dataset: "shop", name: "m1" },
             },
@@ -693,7 +693,7 @@ const metricPin = (name: string, position: number): Pin => ({
   position,
   label: `Metric ${name}`,
   href: `/catalog/metrics/shop/${name}`,
-  href_target: { kind: "metric", key: { dataset: "shop", name } },
+  link_target: { kind: "metric", key: { dataset: "shop", name } },
   state: "ok",
 });
 const tile = (name: string) =>
@@ -884,7 +884,7 @@ it("keeps the questions when the alert count fails, and says so on the alerts li
             key: "shop.m1",
             label: "Metric m1",
             href: "/catalog/metrics/shop/m1",
-            href_target: {
+            link_target: {
               kind: "metric",
               key: { dataset: "shop", name: "m1" },
             },
@@ -1471,7 +1471,7 @@ describe("Key numbers", () => {
             position: 0,
             label: "Profit",
             href: "/pages/finance/profit",
-            href_target: { kind: "page", key: { path: "finance/profit" } },
+            link_target: { kind: "page", key: { path: "finance/profit" } },
             state: "ok",
           },
         ],
@@ -1522,7 +1522,7 @@ const visited = (
   target,
   label,
   href,
-  href_target: null,
+  link_target: null,
   at: "2026-12-01T10:00:00Z",
 });
 const RECENT: RecentItem[] = [
@@ -1540,7 +1540,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m0",
     label: "Metric m0",
     href: "/catalog/metrics/shop/m0",
-    href_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m0" } },
     behind: true,
     tests_failing: false,
   },
@@ -1548,7 +1548,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m1",
     label: "Metric m1",
     href: "/catalog/metrics/shop/m1",
-    href_target: { kind: "metric", key: { dataset: "shop", name: "m1" } },
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m1" } },
     behind: false,
     tests_failing: true,
   },
@@ -1556,7 +1556,7 @@ const HEALTH: HealthItem[] = [
     metric: "shop.m2",
     label: "Metric m2",
     href: "/catalog/metrics/shop/m2",
-    href_target: { kind: "metric", key: { dataset: "shop", name: "m2" } },
+    link_target: { kind: "metric", key: { dataset: "shop", name: "m2" } },
     behind: true,
     tests_failing: true,
   },

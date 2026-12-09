@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
@@ -225,6 +226,7 @@ const deps = {
     embedder: null,
   }),
   reports: createReportService({
+    ui: DEFAULT_UI,
     ...services,
     reports: new Map(),
     projectRoot: process.cwd(),
@@ -243,6 +245,7 @@ const deps = {
     },
   }),
   queries: createQueryService({
+    ui: DEFAULT_UI,
     results: createQueryResultStore(pool),
     ...services,
     engine: createSemanticEngine({
@@ -523,7 +526,7 @@ describe("the gate and a signed-out browser", () => {
           method,
           headers: { accept: BROWSER },
         });
-        const screen = method !== "POST" && isScreenPath(path);
+        const screen = method !== "POST" && isScreenPath(path, DEFAULT_UI);
         const expected = screen
           ? `302 /sign-in?return=${encodeURIComponent(path)}`
           : "401 null";

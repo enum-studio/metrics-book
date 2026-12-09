@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { execFileSync } from "node:child_process";
 import { resourcesFor } from "../auth/authenticate.js";
 import { ensureSigningKey } from "./signing-key.js";
@@ -332,6 +333,7 @@ function start(
       commit: "0000000000000000000000000000000000000000",
       ...common,
       reports: createReportService({
+        ui: DEFAULT_UI,
         ...common,
         reports: new Map(),
         projectRoot: root,
@@ -348,6 +350,7 @@ function start(
       reports: { names: () => [], attributes: () => Promise.resolve(null) },
     }),
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool: data,
       results: createQueryResultStore(data),
       authorizer,
@@ -2763,6 +2766,7 @@ it("serves a quiet waiter first when it joins a queue below the reserved slots",
     audit,
     catalog: fixture.datasetCatalog,
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       authorizer,
       audit,
@@ -2823,6 +2827,7 @@ it("admits a reserved waiter ahead of sixteen general waiters and drains general
     audit,
     catalog: fixture.datasetCatalog,
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       authorizer,
       audit,

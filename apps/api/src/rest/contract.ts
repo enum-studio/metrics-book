@@ -3,7 +3,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
-import { brandDocumentSchema } from "../brand/document.js";
+import { brandDocumentSchema } from "../brand/load.js";
 import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
 
 /**

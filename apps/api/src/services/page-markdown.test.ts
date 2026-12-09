@@ -183,6 +183,7 @@ function edgesOf(name: string): MetricEdges {
 function reader(statementNames: string[] = ["Acme Ltd"]) {
   const reads: { principal: Principal; input: QueryInput }[] = [];
   const dependencies: Parameters<typeof createPageMarkdown>[0] = {
+    ui: DEFAULT_UI,
     now: () => new Date("2026-11-25T00:00:00Z"),
     queries: {
       weekStarts: "monday",

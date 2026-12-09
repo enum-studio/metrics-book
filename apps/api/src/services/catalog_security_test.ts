@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { bestAsyncCpuCost, expectLinearCost } from "../../test/linear-cost.js";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -84,6 +85,7 @@ const principals: string[] = [];
 
 function reportsFor(decider = createAuthorizer(cerbosUrl())) {
   return createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     reports: new Map<string, Report>(
       [fixture.id.salesReport, fixture.id.financeReport].map((id) => [
@@ -695,6 +697,7 @@ it("redacts hidden ladder metric keys in term prose, code and tables through RES
         reports,
       }),
       queries: createQueryService({
+        ui: DEFAULT_UI,
         pool: api,
         results: createQueryResultStore(api),
         engine: anfra.engine,
@@ -2362,6 +2365,7 @@ it("keeps every real template AQL identical for each single-dataset sales_viewer
     const allowed = await visibleDatasets(cerbos, catalog, principal);
     expect(allowed).toEqual([dataset]);
     const reports = createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       reports: new Map(),
       catalog,
@@ -2670,6 +2674,7 @@ it("uses the same prose redactor on real anfra dataset descriptions", async () =
     });
     const catalog = loadDatasetCatalog(fixture.project);
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       engine: anfra.engine,
@@ -2714,6 +2719,7 @@ it("withholds a described metric's Formula section and AQL whole when either nam
       ],
     });
     const queries = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       engine: anfra.engine,

@@ -9,7 +9,7 @@ import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { visibleReportIds } from "./reports.js";
 import { linked, linkTarget, served, type LinkTarget } from "./links.js";
 import { ServiceError } from "./service-error.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 
 /**
@@ -49,7 +49,7 @@ export const pinItemShape = z.object({
   label: z.string(),
   href: z.string().nullable(),
   /** The resource the link names, so a custom frontend can build its own. */
-  href_target: linkTarget.nullable(),
+  link_target: linkTarget.nullable(),
   state: pinState,
 });
 export const pinsShape = z.object({
@@ -66,7 +66,7 @@ export type Target = z.infer<typeof pinTarget>;
 export type Resolved = {
   label: string;
   href: string | null;
-  href_target: LinkTarget | null;
+  link_target: LinkTarget | null;
   state: z.infer<typeof pinState>;
 };
 export const targetKey = (kind: string, target: string) =>
@@ -245,14 +245,14 @@ export function createTargetResolver(deps: {
     requestId?: string,
   ) => Promise<readonly { path: string; title: string }[]>;
   /** What the project serves; links follow it. */
-  ui?: Ui;
+  ui: Ui;
 }) {
   const { pool, authorizer, catalog, reports } = deps;
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   /** The link and its target as a pin carries them. */
   const hrefOf = (answer: ReturnType<typeof linked>) => ({
     href: answer.link,
-    href_target: answer.link_target,
+    link_target: answer.link_target,
   });
   return async function resolve(
     principal: Principal,
@@ -268,7 +268,7 @@ export function createTargetResolver(deps: {
       put(kind, target, {
         label: target,
         href: null,
-        href_target: null,
+        link_target: null,
         state: "moved_or_removed",
       });
     const wantsDatasets = items.some((item) =>
@@ -398,7 +398,7 @@ export function createTargetResolver(deps: {
                     href: served(ui, "catalog")
                       ? `/catalog/data-sources/${encode(row.id)}`
                       : null,
-                    href_target: null,
+                    link_target: null,
                   }
                 : hrefOf(linked(ui, "model", { name: row.name }))),
           state: "ok",
@@ -428,7 +428,7 @@ export function createTargetResolver(deps: {
           put("view", row.id, {
             label: row.name,
             href: null,
-            href_target: null,
+            link_target: null,
             state: "moved_or_removed",
           });
         } else if (visiblePages.has(row.page_path)) {
@@ -446,7 +446,7 @@ export function createTargetResolver(deps: {
               page.link?.startsWith("/") && query
                 ? `${page.link}?${query}`
                 : page.link,
-            href_target: page.link_target,
+            link_target: page.link_target,
             state: "ok",
           });
         }

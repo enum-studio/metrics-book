@@ -50,7 +50,7 @@ export const healthItem = z
     metric: z.string(),
     label: z.string(),
     href: z.string().nullable(),
-    href_target: linkTarget.nullable(),
+    link_target: linkTarget.nullable(),
     behind: z.boolean(),
     tests_failing: z.boolean(),
   })
@@ -146,7 +146,7 @@ export function createHome(deps: {
               metric,
               label: resolved.label,
               href: resolved.href,
-              href_target: resolved.href_target,
+              link_target: resolved.link_target,
               behind: behind.includes(metric),
               tests_failing: failing.includes(metric),
             }),

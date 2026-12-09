@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -110,6 +111,7 @@ function services(
     },
   };
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {

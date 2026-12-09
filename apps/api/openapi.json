@@ -2333,7 +2333,10 @@
           "href": {
             "type": ["string", "null"]
           },
-          "href_target": {
+          "label": {
+            "type": "string"
+          },
+          "link_target": {
             "anyOf": [
               {
                 "additionalProperties": false,
@@ -2369,9 +2372,6 @@
               }
             ]
           },
-          "label": {
-            "type": "string"
-          },
           "metric": {
             "type": "string"
           },
@@ -2383,7 +2383,7 @@
           "metric",
           "label",
           "href",
-          "href_target",
+          "link_target",
           "behind",
           "tests_failing"
         ],
@@ -4171,7 +4171,17 @@
               "href": {
                 "type": ["string", "null"]
               },
-              "href_target": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": ["metric", "dataset", "page", "report"],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "link_target": {
                 "anyOf": [
                   {
                     "additionalProperties": false,
@@ -4206,19 +4216,9 @@
                     "type": "null"
                   }
                 ]
-              },
-              "key": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": ["metric", "dataset", "page", "report"],
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
               }
             },
-            "required": ["kind", "key", "label", "href", "href_target"],
+            "required": ["kind", "key", "label", "href", "link_target"],
             "type": "object"
           },
           "routed_to": {
@@ -4310,7 +4310,17 @@
               "href": {
                 "type": ["string", "null"]
               },
-              "href_target": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": ["metric", "dataset", "page", "report"],
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "link_target": {
                 "anyOf": [
                   {
                     "additionalProperties": false,
@@ -4345,19 +4355,9 @@
                     "type": "null"
                   }
                 ]
-              },
-              "key": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": ["metric", "dataset", "page", "report"],
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
               }
             },
-            "required": ["kind", "key", "label", "href", "href_target"],
+            "required": ["kind", "key", "label", "href", "link_target"],
             "type": "object"
           },
           "routed_to": {
@@ -4412,7 +4412,22 @@
           "href": {
             "type": ["string", "null"]
           },
-          "href_target": {
+          "kind": {
+            "enum": [
+              "metric",
+              "page",
+              "report",
+              "dataset",
+              "model",
+              "term",
+              "source"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "link_target": {
             "anyOf": [
               {
                 "additionalProperties": false,
@@ -4448,26 +4463,11 @@
               }
             ]
           },
-          "kind": {
-            "enum": [
-              "metric",
-              "page",
-              "report",
-              "dataset",
-              "model",
-              "term",
-              "source"
-            ],
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
           "target": {
             "type": "string"
           }
         },
-        "required": ["kind", "target", "label", "href", "href_target", "at"],
+        "required": ["kind", "target", "label", "href", "link_target", "at"],
         "type": "object"
       },
       "RecentRecorded": {
@@ -6094,7 +6094,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "return_to": {
-                      "enum": ["/", "/sign-in"],
+                      "description": "Where the browser goes: the landing a sign-in uses (the home, the first served section or /signed-in), or /sign-in.",
                       "type": "string"
                     }
                   },
@@ -10733,7 +10733,36 @@
                             "type": "object"
                           },
                           "link": {
-                            "type": "string"
+                            "type": ["string", "null"]
+                          },
+                          "link_target": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "key": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "metric",
+                                  "dataset",
+                                  "term",
+                                  "model",
+                                  "report",
+                                  "page",
+                                  "question",
+                                  "inbox"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["kind", "key"],
+                            "type": "object"
                           },
                           "metric": {
                             "type": "string"
@@ -10769,6 +10798,7 @@
                           "change",
                           "withheld",
                           "link",
+                          "link_target",
                           "follow_up"
                         ],
                         "type": "object"
@@ -27671,7 +27701,23 @@
                           "href": {
                             "type": ["string", "null"]
                           },
-                          "href_target": {
+                          "kind": {
+                            "enum": [
+                              "metric",
+                              "page",
+                              "report",
+                              "dataset",
+                              "model",
+                              "term",
+                              "source",
+                              "view"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link_target": {
                             "anyOf": [
                               {
                                 "additionalProperties": false,
@@ -27707,22 +27753,6 @@
                               }
                             ]
                           },
-                          "kind": {
-                            "enum": [
-                              "metric",
-                              "page",
-                              "report",
-                              "dataset",
-                              "model",
-                              "term",
-                              "source",
-                              "view"
-                            ],
-                            "type": "string"
-                          },
-                          "label": {
-                            "type": "string"
-                          },
                           "position": {
                             "maximum": 9007199254740991,
                             "minimum": -9007199254740991,
@@ -27742,7 +27772,7 @@
                           "position",
                           "label",
                           "href",
-                          "href_target",
+                          "link_target",
                           "state"
                         ],
                         "type": "object"
@@ -28818,7 +28848,22 @@
                           "href": {
                             "type": ["string", "null"]
                           },
-                          "href_target": {
+                          "kind": {
+                            "enum": [
+                              "metric",
+                              "page",
+                              "report",
+                              "dataset",
+                              "model",
+                              "term",
+                              "source"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "link_target": {
                             "anyOf": [
                               {
                                 "additionalProperties": false,
@@ -28854,21 +28899,6 @@
                               }
                             ]
                           },
-                          "kind": {
-                            "enum": [
-                              "metric",
-                              "page",
-                              "report",
-                              "dataset",
-                              "model",
-                              "term",
-                              "source"
-                            ],
-                            "type": "string"
-                          },
-                          "label": {
-                            "type": "string"
-                          },
                           "state": {
                             "enum": ["ok", "moved_or_removed"],
                             "type": "string"
@@ -28884,7 +28914,7 @@
                           "created_at",
                           "label",
                           "href",
-                          "href_target",
+                          "link_target",
                           "state"
                         ],
                         "type": "object"
@@ -43377,7 +43407,17 @@
                               "href": {
                                 "type": ["string", "null"]
                               },
-                              "href_target": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": ["metric", "dataset", "page", "report"],
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "link_target": {
                                 "anyOf": [
                                   {
                                     "additionalProperties": false,
@@ -43412,16 +43452,6 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "key": {
-                                "type": "string"
-                              },
-                              "kind": {
-                                "enum": ["metric", "dataset", "page", "report"],
-                                "type": "string"
-                              },
-                              "label": {
-                                "type": "string"
                               }
                             },
                             "required": [
@@ -43429,7 +43459,7 @@
                               "key",
                               "label",
                               "href",
-                              "href_target"
+                              "link_target"
                             ],
                             "type": "object"
                           },

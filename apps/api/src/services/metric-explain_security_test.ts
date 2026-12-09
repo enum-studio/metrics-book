@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
@@ -179,6 +180,7 @@ function governed(refuseQuery?: string, masking: Masking = {}) {
     },
   };
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
     authorizer,
@@ -597,6 +599,7 @@ it("never resolves a hidden term to a visible metric whose alias is its name", a
 it("writes get_page Markdown for equation, bridge and drivers without a hidden term's siblings", async () => {
   const { queries, catalog, asked } = governed();
   const markdown = createPageMarkdown({
+    ui: DEFAULT_UI,
     queries,
     catalog,
     records: { listByKeys: () => Promise.reject(new Error("unused")) },

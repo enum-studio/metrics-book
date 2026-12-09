@@ -49,7 +49,7 @@ const summary = (
     key: "shop.sales",
     label: "Net sales",
     href: "/catalog/metrics/shop/sales",
-    href_target: { kind: "metric", key: { dataset: "shop", name: "sales" } },
+    link_target: { kind: "metric", key: { dataset: "shop", name: "sales" } },
   },
   title: `Question ${id}`,
   status: "open",

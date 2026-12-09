@@ -39,7 +39,7 @@ import type {
 } from "./services/alert-checks.js";
 import type { MetricOwners } from "./services/metric-owners.js";
 import { metricOwnersRoutes } from "./rest/metric-owners.js";
-import type { PageCatalog } from "./access/page-catalog.js";
+import { catalogUi, type PageCatalog } from "./access/page-catalog.js";
 import { syncRoutes } from "./rest/sync.js";
 import { verifyRoutes } from "./rest/verify.js";
 import type { SyncRequests } from "./services/sync-requests.js";
@@ -90,6 +90,7 @@ import {
   challenge,
   createAuthenticate,
   resourcesFor,
+  sessionPerson,
 } from "./auth/authenticate.js";
 import type { ApiKeyRuntime } from "./auth/api-keys.js";
 import {
@@ -194,7 +195,6 @@ import type { createPageService } from "./services/pages.js";
 import type { RecordService } from "./services/records.js";
 import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
-import { DEFAULT_UI } from "./services/ui.js";
 import { signedInPage } from "./auth/signed-in-page.js";
 import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
@@ -338,8 +338,8 @@ export function createApp(
       : deps.search?.withReports(deps.reports);
   const brand = deps.brand ?? DEFAULT_BRAND;
   const shown = pageBrand(brand, deps.auth.baseUrl);
-  // What the project's web app serves; a catalog without the block serves everything.
-  const ui = deps.pages?.shell.ui ?? DEFAULT_UI;
+  // What the project's web app serves (catalogUi is the one fallback).
+  const ui = catalogUi(deps.pages);
   const isScreen = (path: string) => isScreenPath(path, ui);
   const signInHeaders = {
     ...SIGN_IN_PAGE_HEADERS,
@@ -479,7 +479,7 @@ export function createApp(
   });
   app.use(originCheck(deps.auth.baseUrl.origin, sessionCookieName(deps.auth)));
   const body = bodyLimit(MAX_BODY_BYTES);
-  app.use(impersonationGuard(deps.auth, body));
+  app.use(impersonationGuard(deps.auth, body, ui));
   const anonymous = deps.auth.anonymous;
   if (anonymous !== null)
     app.use(async (c, next) => {
@@ -1082,7 +1082,7 @@ export function createApp(
     "/",
     spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger, brand.modes, ui),
   );
-  app.route("/", reportFrameRoutes(deps.auth));
+  app.route("/", reportFrameRoutes(deps.auth, ui));
   app.route(
     "/",
     reportPreviewHostRoutes(
@@ -1400,11 +1400,11 @@ export function createApp(
   // Where a sign-in ends when the project serves no screens (ui.enabled: false).
   // Not public: it reads the session itself and answers 401 without one.
   app.get(SIGNED_IN_PAGE, async (c) => {
-    const session = await deps.auth.api.getSession({
-      headers: c.req.raw.headers,
-    });
-    if (session === null) return c.json({ error: "unauthorized" }, 401);
-    return c.html(signedInPage(session.user, shown), 200, consentHeaders);
+    // As every screen route: a person marked removed is refused.
+    const person = await sessionPerson(deps.auth, c.req.raw.headers);
+    if (person === null) return c.json({ error: "unauthorized" }, 401);
+    if (person === "removed") return c.json({ error: "forbidden" }, 403);
+    return c.html(signedInPage(person, shown), 200, consentHeaders);
   });
 
   // Where a person types the code the CLI shows (RFC 8628). Public, because a

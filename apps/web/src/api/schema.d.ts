@@ -2812,7 +2812,8 @@ export interface components {
     HomeHealthItem: {
       behind: boolean;
       href: string | null;
-      href_target: {
+      label: string;
+      link_target: {
         key: {
           [key: string]: string;
         };
@@ -2827,7 +2828,6 @@ export interface components {
           | "question"
           | "inbox";
       } | null;
-      label: string;
       metric: string;
       tests_failing: boolean;
     };
@@ -3282,7 +3282,11 @@ export interface components {
       };
       resource: {
         href: string | null;
-        href_target: {
+        key: string;
+        /** @enum {string} */
+        kind: "metric" | "dataset" | "page" | "report";
+        label: string;
+        link_target: {
           key: {
             [key: string]: string;
           };
@@ -3297,10 +3301,6 @@ export interface components {
             | "question"
             | "inbox";
         } | null;
-        key: string;
-        /** @enum {string} */
-        kind: "metric" | "dataset" | "page" | "report";
-        label: string;
       };
       routed_to: {
         /** @enum {string} */
@@ -3328,7 +3328,11 @@ export interface components {
       id: string;
       resource: {
         href: string | null;
-        href_target: {
+        key: string;
+        /** @enum {string} */
+        kind: "metric" | "dataset" | "page" | "report";
+        label: string;
+        link_target: {
           key: {
             [key: string]: string;
           };
@@ -3343,10 +3347,6 @@ export interface components {
             | "question"
             | "inbox";
         } | null;
-        key: string;
-        /** @enum {string} */
-        kind: "metric" | "dataset" | "page" | "report";
-        label: string;
       };
       routed_to: {
         /** @enum {string} */
@@ -3362,7 +3362,11 @@ export interface components {
     RecentItem: {
       at: string;
       href: string | null;
-      href_target: {
+      /** @enum {string} */
+      kind:
+        "metric" | "page" | "report" | "dataset" | "model" | "term" | "source";
+      label: string;
+      link_target: {
         key: {
           [key: string]: string;
         };
@@ -3377,10 +3381,6 @@ export interface components {
           | "question"
           | "inbox";
       } | null;
-      /** @enum {string} */
-      kind:
-        "metric" | "page" | "report" | "dataset" | "model" | "term" | "source";
-      label: string;
       target: string;
     };
     RecentRecorded: {
@@ -3954,8 +3954,8 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @enum {string} */
-            return_to: "/" | "/sign-in";
+            /** @description Where the browser goes: the landing a sign-in uses (the home, the first served section or /signed-in), or /sign-in. */
+            return_to: string;
           };
         };
       };
@@ -6900,7 +6900,22 @@ export interface operations {
               group: {
                 [key: string]: string | boolean | null;
               };
-              link: string;
+              link: string | null;
+              link_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              };
               metric: string;
               period: string;
               recipient: string;
@@ -15585,7 +15600,18 @@ export interface operations {
           "application/json": {
             items: {
               href: string | null;
-              href_target: {
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "page"
+                | "report"
+                | "dataset"
+                | "model"
+                | "term"
+                | "source"
+                | "view";
+              label: string;
+              link_target: {
                 key: {
                   [key: string]: string;
                 };
@@ -15600,17 +15626,6 @@ export interface operations {
                   | "question"
                   | "inbox";
               } | null;
-              /** @enum {string} */
-              kind:
-                | "metric"
-                | "page"
-                | "report"
-                | "dataset"
-                | "model"
-                | "term"
-                | "source"
-                | "view";
-              label: string;
               position: number;
               /** @enum {string} */
               state: "ok" | "moved_or_removed";
@@ -16490,7 +16505,17 @@ export interface operations {
               created_at: string;
               folder_id: string | null;
               href: string | null;
-              href_target: {
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "page"
+                | "report"
+                | "dataset"
+                | "model"
+                | "term"
+                | "source";
+              label: string;
+              link_target: {
                 key: {
                   [key: string]: string;
                 };
@@ -16505,16 +16530,6 @@ export interface operations {
                   | "question"
                   | "inbox";
               } | null;
-              /** @enum {string} */
-              kind:
-                | "metric"
-                | "page"
-                | "report"
-                | "dataset"
-                | "model"
-                | "term"
-                | "source";
-              label: string;
               /** @enum {string} */
               state: "ok" | "moved_or_removed";
               target: string;
@@ -24490,7 +24505,11 @@ export interface operations {
               requested_at: string;
               resource: {
                 href: string | null;
-                href_target: {
+                key: string;
+                /** @enum {string} */
+                kind: "metric" | "dataset" | "page" | "report";
+                label: string;
+                link_target: {
                   key: {
                     [key: string]: string;
                   };
@@ -24505,10 +24524,6 @@ export interface operations {
                     | "question"
                     | "inbox";
                 } | null;
-                key: string;
-                /** @enum {string} */
-                kind: "metric" | "dataset" | "page" | "report";
-                label: string;
               };
               suggested_section: string;
               trailer: string;

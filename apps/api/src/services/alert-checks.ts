@@ -25,7 +25,7 @@ import {
 import type { RecordStore } from "./record-store.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { linkTarget, resolveStored } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { authorizeInChunks } from "./visibility.js";
 
 /**
@@ -120,7 +120,7 @@ export function createNotifications(
     gitSha: string;
     actions?: readonly CatalogAction[];
     /** What the web app serves, so each item's link resolves (links.ts). */
-    ui?: Ui;
+    ui: Ui;
     /** Of these questions, the ones the principal may see now (the questions service). */
     questionsVisibleTo?: (
       principal: Principal,
@@ -128,7 +128,7 @@ export function createNotifications(
     ) => Promise<ReadonlySet<string>>;
   },
 ) {
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   return {
     async list(
       principal: Principal,
@@ -450,6 +450,8 @@ export function createAlertChecks(deps: {
   audit: AuditLog;
   records: RecordStore;
   logger: Logger;
+  /** What the project serves; a tested notice's link follows it. */
+  ui: Ui;
   now?: () => Date;
 }) {
   type Notice = {
@@ -1059,7 +1061,11 @@ export function createAlertChecks(deps: {
             );
           }
           // The tags stay with the stored notification; the preview names none.
-          const notifications = [...unique.values()].map(withoutTags);
+          // The stored screen path is resolved as the inbox resolves it.
+          const notifications = [...unique.values()].map((notice) => ({
+            ...withoutTags(notice),
+            ...resolveStored(deps.ui, notice.link),
+          }));
           return {
             answer: {
               failures: result.failures + resolved.failures,

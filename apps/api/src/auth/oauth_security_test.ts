@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import {
   grantAccess,
   resetAccessFixtures,
@@ -1413,8 +1414,10 @@ describe("a client sent to sign in first", () => {
       "/api/auth/oauth2/token",
       "",
     ])
-      expect(authorizeReturn(away), away).toBe("");
-    expect(authorizeReturn("/api/auth/oauth2/authorize?a=b")).not.toBe("");
+      expect(authorizeReturn(away, DEFAULT_UI), away).toBe("");
+    expect(
+      authorizeReturn("/api/auth/oauth2/authorize?a=b", DEFAULT_UI),
+    ).not.toBe("");
     for (const callbackURL of [
       "https://evil.example/cb",
       "//evil.example/cb",

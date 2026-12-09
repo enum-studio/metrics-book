@@ -1,6 +1,7 @@
 import { DEFAULT_NUMBER_BRAND, type NumberBrand } from "@metrics-book/charts";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import {
   BRAND_FILE_TYPES,
   BRAND_PREFIX,
@@ -53,15 +54,62 @@ export const WEEK_STARTS = [
 
 export type Mode = "light" | "dark";
 
-function isModes(value: unknown): value is readonly [Mode, ...Mode[]] {
-  return (
-    Array.isArray(value) &&
-    value.length >= 1 &&
-    value.length <= 2 &&
-    new Set(value).size === value.length &&
-    value.every((mode) => mode === "light" || mode === "dark")
-  );
-}
+const MODES_RULE = "must offer light, dark or both";
+const mode = z.enum(["light", "dark"], { error: MODES_RULE });
+const FONT_RULE = `must name at most ${String(MAX_FONT_FILES)} checked font files`;
+const text = () => z.string({ error: "is not text" });
+
+/**
+ * The brand document the api serves at /brand/brand.json, as mb build writes
+ * it: the one description of its shape. loadBrand validates with it, and
+ * GET /api/v1/brand.schema.json serves its JSON schema. Keys the api does not
+ * read, such as the look's tokens, pass through, so a client may rely on the
+ * keys named here and nothing else.
+ */
+export const brandDocumentSchema = z.looseObject(
+  {
+    name: text().describe("The project's name."),
+    modes: z
+      .tuple([mode], mode, { error: MODES_RULE })
+      .refine(
+        (modes) => modes.length <= 2 && new Set(modes).size === modes.length,
+        MODES_RULE,
+      )
+      .describe("The colour modes the brand offers, each at most once."),
+    default_mode: z.enum(["system", "light", "dark"], {
+      error: "must be system, light or dark",
+    }),
+    font_files: z
+      .array(z.string().regex(FONT_NAME, FONT_RULE), { error: FONT_RULE })
+      .max(MAX_FONT_FILES, FONT_RULE)
+      .describe("The font files served under /brand/fonts/."),
+    locale: text(),
+    currency: text(),
+    week_starts: z.enum(WEEK_STARTS, {
+      error: "is not one of the seven weekdays",
+    }),
+    sign_in_line: text(),
+    support: text()
+      .refine(
+        (value) => value === "" || isSupportLink(value),
+        "is not a plain https: or mailto: link",
+      )
+      .describe("An https: or mailto: link, or an empty string."),
+    own_logo: z
+      .boolean()
+      .optional()
+      .describe("True when paths.logo is the project's own."),
+    paths: z
+      .record(z.string(), z.string({ error: "names no file the api serves" }), {
+        error: "is not an object",
+      })
+      .describe(
+        "Roles such as mark, mark_dark, logo and favicon, each a path under /brand/.",
+      ),
+    components: z.looseObject({}).optional(),
+  },
+  { error: "is not an object" },
+);
 
 export type BrandFile = { body: Uint8Array<ArrayBuffer>; type: string };
 
@@ -288,47 +336,32 @@ function settingsOf(
   } catch {
     return fail("", "is not JSON");
   }
-  const read = (value: unknown, field: string): Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : fail(field, "is not an object");
-  const root = read(document, "document");
-  const text_ = (field: string): string =>
-    typeof root[field] === "string" ? root[field] : fail(field, "is not text");
-  const modes = root.modes;
-  if (!isModes(modes)) return fail("modes", "must offer light, dark or both");
-  const defaultMode = root.default_mode;
-  if (
-    defaultMode !== "system" &&
-    defaultMode !== "light" &&
-    defaultMode !== "dark"
-  )
-    return fail("default_mode", "must be system, light or dark");
-  const fontFiles: unknown = root.font_files;
-  if (
-    !Array.isArray(fontFiles) ||
-    fontFiles.length > MAX_FONT_FILES ||
-    !fontFiles.every(
-      (name): name is string =>
-        typeof name === "string" && FONT_NAME.test(name),
-    )
-  )
+  // The document's shape has one description, brandDocumentSchema, which
+  // GET /api/v1/brand.schema.json also serves. What depends on the baked
+  // files (paths, media, components) is checked against them below.
+  const parsed = brandDocumentSchema.safeParse(document);
+  if (!parsed.success) {
+    const [issue] = parsed.error.issues;
     return fail(
-      "font_files",
-      `must name at most ${String(MAX_FONT_FILES)} checked font files`,
+      issue === undefined || issue.path.length === 0
+        ? "document"
+        : issue.path.join("."),
+      issue?.message ?? "is not a brand document",
     );
-  const support = text_("support");
-  if (support !== "" && !isSupportLink(support))
-    fail("support", "is not a plain https: or mailto: link");
-  const weekStarts = text_("week_starts");
-  if (!WEEK_STARTS.some((day) => day === weekStarts))
-    fail("week_starts", "is not one of the seven weekdays");
-  const paths = read(root.paths, "paths");
+  }
+  const root = parsed.data;
+  const {
+    modes,
+    default_mode: defaultMode,
+    font_files: fontFiles,
+    support,
+    week_starts: weekStarts,
+    paths,
+  } = root;
   const path = (role: string): string | null => {
     const value = paths[role];
     if (value === undefined) return null;
     if (
-      typeof value !== "string" ||
       !value.startsWith(BRAND_PREFIX) ||
       !files.has(value.slice(BRAND_PREFIX.length))
     )
@@ -358,12 +391,12 @@ function settingsOf(
     modes,
     defaultMode,
     fontFiles,
-    locale: text_("locale"),
-    currency: text_("currency"),
+    locale: root.locale,
+    currency: root.currency,
     weekStarts,
 
-    name: text_("name"),
-    signInLine: text_("sign_in_line"),
+    name: root.name,
+    signInLine: root.sign_in_line,
     support,
     mark: path("mark"),
     markDark: path("mark_dark"),

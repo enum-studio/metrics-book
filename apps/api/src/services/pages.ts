@@ -4,6 +4,7 @@ import {
   actionResource,
   pageResourcesOf,
   recordTypeResource,
+  catalogUi,
   type CatalogPage,
   type PageCatalog,
   validPagePath,
@@ -18,7 +19,6 @@ import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
-import { DEFAULT_UI } from "./ui.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -386,7 +386,7 @@ export function createPageService({
                     ))),
             );
           const { filters, exports, csv } = pages.shell;
-          const ui = pages.shell.ui ?? DEFAULT_UI;
+          const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
           // the same described datasets, so the shell names no hidden one.
           // Only the dataset's describe decision: mb check and

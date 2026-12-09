@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
@@ -289,6 +290,7 @@ function appWith(
   const reports = loadReportCatalog(root);
   const common = { authorizer, audit: log, catalog: fixture.datasetCatalog };
   const reportService = createReportService({
+    ui: DEFAULT_UI,
     pool: fixture.pool,
     ...common,
     authorizer: contentAuthorizer,
@@ -317,6 +319,7 @@ function appWith(
     }),
     reports: reportService,
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       evidence: createQueryEvidence(migrator, fixture.gitSha),
       results: createQueryResultStore(api),
@@ -386,12 +389,14 @@ function appWith(
     catalogService: services.catalog,
   });
   services.pageExports = createPageExports({
+    ui: DEFAULT_UI,
     gitSha: fixture.gitSha,
     pageService,
     datasets: fixture.datasetCatalog,
     authorizer,
     audit: log,
     pageMarkdown: createPageMarkdown({
+      ui: DEFAULT_UI,
       queries: services.queries,
       catalog: services.catalog,
       records: createRecordService({
@@ -477,6 +482,7 @@ function appWith(
       audit: log,
     }),
     notifications: createNotifications(api, {
+      ui: DEFAULT_UI,
       gitSha: fixture.gitSha,
       authorizer,
       datasets,
@@ -830,6 +836,7 @@ it.each(["sales_viewer", "admin"])(
       }
     }
     const markdown = await createPageMarkdown({
+      ui: DEFAULT_UI,
       queries: services.queries,
       catalog: services.catalog,
       records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -927,6 +934,7 @@ it.each([
       });
       const hidden = role === "sales_viewer";
       const markdown = await createPageMarkdown({
+        ui: DEFAULT_UI,
         queries: services.queries,
         catalog: services.catalog,
         records: { listByKeys: () => Promise.reject(new Error("unused")) },

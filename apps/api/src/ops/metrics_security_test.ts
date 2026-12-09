@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import { cerbosUrl } from "../../test/database.js";
@@ -146,6 +147,7 @@ function queryApp(dataset: string, selectedAuthorizer = authorizer) {
     logger,
     gitSha: SHA,
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       publicBaseUrl: new URL("http://localhost:3000"),

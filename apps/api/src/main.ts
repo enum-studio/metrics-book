@@ -1,4 +1,3 @@
-import { DEFAULT_UI } from "./services/ui.js";
 import { createTeamAlerts } from "./services/team-alerts.js";
 import { createAlertEditors } from "./services/alert-editors.js";
 import {
@@ -34,7 +33,11 @@ import {
   createMetricOwnerReader,
   createMetricOwners,
 } from "./services/metric-owners.js";
-import { loadPageCatalog, type PageCatalog } from "./access/page-catalog.js";
+import {
+  catalogUi,
+  loadPageCatalog,
+  type PageCatalog,
+} from "./access/page-catalog.js";
 import { loadDatabaseProjectAccess } from "./access/project-access.js";
 import { createSyncRuntime } from "./sync/runtime.js";
 import { loadAdminActions } from "./auth/impersonation.js";
@@ -224,7 +227,7 @@ try {
   refuseToStart(error);
 }
 // What the web app serves, as mb build compiled it; every link follows it.
-const ui = pages.shell.ui ?? DEFAULT_UI;
+const ui = catalogUi(pages);
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -456,6 +459,7 @@ const notificationDelivery = createNotificationDelivery({
 if (enabledNotifications.some((channel) => channel !== "inbox"))
   notificationDelivery.start();
 const alertChecks = createAlertChecks({
+  ui,
   gitSha: config.gitSha,
   notificationChannels: enabledNotifications,
   pool: limiterPool,

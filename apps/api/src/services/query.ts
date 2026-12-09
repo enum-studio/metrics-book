@@ -71,7 +71,7 @@ import {
 } from "../access/authorize.js";
 import { NAME } from "../access/catalog.js";
 import { linkTo, type LinkTarget } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import type { Principal } from "../access/principal.js";
 import {
   type AuditEvent,
@@ -160,7 +160,7 @@ export type QueryDeps = {
   /** PUBLIC_BASE_URL, for the link an answer carries. */
   publicBaseUrl: URL;
   /** What the project serves; the answer's link follows it. */
-  ui?: Ui;
+  ui: Ui;
   /** The HMAC key of sha256 masks, from AUTH_SECRET; without it they refuse. */
   maskingKey?: Buffer;
   /** Where tag policies come from; the catalog's policy_tag nodes by default. */
@@ -1188,7 +1188,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     pool,
     maskingKey,
   } = deps;
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   const tagPolicies = deps.tagPolicies ?? catalogTagPolicies(pool);
   const logger = deps.logger ?? createLogger("warn");
   // Compiled SQL lives with the service, as definitions do; its key also

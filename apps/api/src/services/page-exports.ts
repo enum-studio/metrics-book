@@ -30,7 +30,7 @@ import type { DatasetCatalog } from "./query.js";
 import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
   PAGE_EXPORT_REFUSAL,
@@ -62,9 +62,9 @@ export function createPageExports(deps: {
   audit: AuditLog;
   pageMarkdown: ReturnType<typeof createPageMarkdown>;
   /** What the project serves; links follow it. */
-  ui?: Ui;
+  ui: Ui;
 }) {
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   const operations = {
     async get(
       principal: Principal,

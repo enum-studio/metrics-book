@@ -16,7 +16,7 @@ import {
 import type { RateLimiter } from "./rate-limit.js";
 import { visibleReportIds, type ReportLookup } from "./reports.js";
 import { linked } from "./links.js";
-import { DEFAULT_UI, type Ui } from "./ui.js";
+import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -145,13 +145,13 @@ export function createQuestions(deps: {
   /** The channels this project delivers on; the inbox always. */
   notificationChannels?: readonly string[];
   /** What the project serves; links follow it. */
-  ui?: Ui;
+  ui: Ui;
 }) {
   const { pool, audit, authorizer } = deps;
-  const ui = deps.ui ?? DEFAULT_UI;
+  const { ui } = deps;
   const hrefOf = (answer: ReturnType<typeof linked>) => ({
     href: answer.link,
-    href_target: answer.link_target,
+    link_target: answer.link_target,
   });
   const lookup: ReportLookup = {
     names: () => [...deps.reports.keys()],

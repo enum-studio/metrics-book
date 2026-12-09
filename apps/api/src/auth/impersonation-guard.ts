@@ -8,13 +8,41 @@ import {
 } from "./impersonation-session.js";
 import type { AppEnv } from "../app.js";
 import { isScreenPath } from "../spa/spa.js";
+import type { Ui } from "../services/ui.js";
+import { signInLanding } from "./sign-in-page.js";
+
+/**
+ * Ending impersonation lands where a sign-in with no return path lands (spec
+ * D4): the plugin answers "/" for the app, and what the project serves
+ * decides which screen that is, or the signed-in page when it serves none.
+ */
+async function landed(response: Response, ui: Ui): Promise<Response> {
+  if (!response.ok) return response;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("return_to" in body) ||
+    body.return_to !== "/"
+  )
+    return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(
+    JSON.stringify({ ...body, return_to: signInLanding(undefined, ui) }),
+    { status: response.status, headers },
+  );
+}
 
 // Query POST is a read. New operations stay closed until reviewed here.
-function readOperation(method: string, path: string) {
+function readOperation(method: string, path: string, ui: Ui) {
   if (method === "POST") return path === "/api/v1/query";
   if (method !== "GET" && method !== "HEAD") return false;
   return (
-    (isScreenPath(path) &&
+    (isScreenPath(path, ui) &&
       !path.startsWith("/admin") &&
       !path.startsWith("/settings")) ||
     [
@@ -79,6 +107,7 @@ function operationName(method: string, path: string) {
 export function impersonationGuard(
   auth: Auth,
   boundBody: MiddlewareHandler,
+  ui: Ui,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!c.req.header("cookie")) return next();
@@ -95,7 +124,7 @@ export function impersonationGuard(
       c.req.method === "POST"
     ) {
       await boundBody(c, async () => {
-        c.res = await auth.handler(c.req.raw);
+        c.res = await landed(await auth.handler(c.req.raw), ui);
       });
       return c.res;
     }
@@ -135,7 +164,10 @@ export function impersonationGuard(
           c.req.path === "/api/auth/impersonation/context"
         )
           return auth.handler(c.req.raw);
-        if (["GET", "HEAD"].includes(c.req.method) && isScreenPath(c.req.path))
+        if (
+          ["GET", "HEAD"].includes(c.req.method) &&
+          isScreenPath(c.req.path, ui)
+        )
           return withStaticSessionLookup(() => next(), true);
       }
       await auth.pool.query("select impersonation_refusal($1,$2,$3)", [
@@ -151,7 +183,8 @@ export function impersonationGuard(
     c.set("impersonationPrincipal", context.principal);
     c.set("auditPrincipal", context.principal);
     const allowed =
-      !c.req.header("authorization") && readOperation(c.req.method, c.req.path);
+      !c.req.header("authorization") &&
+      readOperation(c.req.method, c.req.path, ui);
     await auth.pool.query("select impersonation_record($1,$2,$3)", [
       context.principal.connection?.id,
       c.get("requestId"),

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import {
   afterAll,
@@ -91,6 +92,7 @@ function service(authorizer: Authorizer) {
   return createCatalogService({
     commit: "0000000000000000000000000000000000000000",
     reports: createReportService({
+      ui: DEFAULT_UI,
       pool: fixture.pool,
       reports: new Map<string, Report>(),
       catalog: fixture.datasetCatalog,

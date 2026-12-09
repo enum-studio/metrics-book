@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import pg from "pg";
 import { roleUrl, superuserUrl } from "../../test/database.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -83,6 +84,7 @@ async function services(
   return {
     catalog,
     queries: createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       catalog,

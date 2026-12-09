@@ -81,7 +81,7 @@ export const savedItemShape = z.object({
   created_at: z.iso.datetime({ offset: true }),
   label: z.string(),
   href: z.string().nullable(),
-  href_target: linkTarget.nullable(),
+  link_target: linkTarget.nullable(),
   state: z.enum(["ok", "moved_or_removed"]),
 });
 export const savedShape = z.object({

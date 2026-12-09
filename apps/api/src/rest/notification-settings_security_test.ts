@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
@@ -70,6 +71,7 @@ const settingsService = createNotificationSettings(
   { rules: [firstRule, secondRule, privateRule], gitSha, datasets, authorizer },
 );
 const reports = createReportService({
+  ui: DEFAULT_UI,
   pool,
   authorizer,
   audit,
