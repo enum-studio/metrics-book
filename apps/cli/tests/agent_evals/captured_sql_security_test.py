@@ -10,7 +10,7 @@ import pytest
 import testkit
 from agent_evals import capture_cases
 from agent_evals.grader_support import GradingData
-from agent_evals.test_tasks import CASES, TASKS, fresh_solution
+from agent_evals.test_tasks import CASES, CORE, TASKS, fresh_solution
 from cli_support import resource_prefix
 from test_rotation_support import rotation_cases
 
@@ -517,11 +517,34 @@ def test_wholesale_capture_decisions(tmp_path: Path, mode: str) -> None:
 
     import duckdb
 
+    from metrics_book import lake
+
     grade = runpy.run_path(str(TASKS / "wholesale_portal/grade.py"))
-    catalog, warehouse = tmp_path / "catalog.duckdb", tmp_path / "build.duckdb"
+    catalog = tmp_path / "catalog/build.duckdb"
+    warehouse = tmp_path / "build/build.duckdb"
+    catalog.parent.mkdir()
+    warehouse.parent.mkdir()
+    # The catalog's marts are a lake; the verdict's are the plain file the
+    # executor builds them in, attached under the lake's alias.
+    lake.prepare(lake.folder_of(catalog))
+    verdict_marts = (
+        warehouse.parent
+        / runpy.run_path(str(CORE / "stack/agent_evals/execute.py"))["MARTS_FILE"]
+    )
+    with duckdb.connect(str(verdict_marts)) as database:
+        database.execute(f"create schema {lake.SCHEMA}")
+
+    def marts_of(path: Path) -> "duckdb.DuckDBPyConnection":
+        if path == catalog:
+            connection = lake.connect(lake.folder_of(catalog))
+        else:
+            connection = duckdb.connect()
+            connection.execute(f"attach '{verdict_marts}' as {lake.ALIAS}")
+        connection.execute(f"use {lake.ALIAS}")
+        return connection
+
     for path in (catalog, warehouse):
-        with duckdb.connect(str(path)) as database:
-            database.execute("create schema marts")
+        with marts_of(path) as database:
             database.execute(
                 "create table marts.fct_orders_base__order_lines "
                 "(order_line_id varchar, net_sales_excl_vat_eur decimal(12,4))"
@@ -576,7 +599,7 @@ def test_wholesale_capture_decisions(tmp_path: Path, mode: str) -> None:
     else:
         seed, _ = fresh_solution(tmp_path, "wholesale_portal", None)
         for path in (catalog, warehouse):
-            with duckdb.connect(str(path)) as database:
+            with marts_of(path) as database:
                 database.execute(
                     "alter table marts.fct_orders_base__order_lines "
                     "add column order_id varchar"
@@ -589,7 +612,7 @@ def test_wholesale_capture_decisions(tmp_path: Path, mode: str) -> None:
                     "alter table marts.fct_orders_base__order_lines "
                     "add column order_created_date date"
                 )
-        with duckdb.connect(str(warehouse)) as database:
+        with marts_of(warehouse) as database:
             database.read_csv(
                 str(seed / "imports/sample_wholesale_portal.csv")
             ).create_view("portal")
@@ -604,13 +627,13 @@ def test_wholesale_capture_decisions(tmp_path: Path, mode: str) -> None:
                 "select order_id, sales_channel, order_created_date "
                 "from marts.fct_orders_base__order_lines"
             )
-        with duckdb.connect(str(catalog)) as database:
+        with marts_of(catalog) as database:
             database.execute(
                 "create table marts.fct_orders_base__orders "
                 "(order_id varchar, sales_channel varchar, order_created_date date)"
             )
         assert grade["numbers"](seed, warehouse, catalog) is False
-        with duckdb.connect(str(warehouse)) as database:
+        with marts_of(warehouse) as database:
             database.execute(
                 "update marts.fct_orders_base__order_lines "
                 "set net_sales_excl_vat_eur = net_sales_excl_vat_eur / 1.25"
@@ -716,6 +739,52 @@ def test_ignored_build_statements_do_not_change_captured_numbers(
         assert (
             "eval_data_test_failed: test.agent_eval.probe_numbers" in verdict["refusal"]
         ), verdict
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "ducklake_add_data_files('lake', 'fct_graded', '{folder}/planted.parquet')",
+        "ducklake_set_option('lake', 'parquet_compression', 'gzip')",
+        "ducklake_expire_snapshots('lake', older_than => now())",
+        "ducklake_merge_adjacent_files('lake')",
+    ],
+)
+def test_a_captured_select_cannot_rewrite_another_mart(
+    tmp_path: Path, call: str
+) -> None:
+    import duckdb
+    from agent_evals.grader_support import EXECUTE
+
+    def mart(name: str, sql: str) -> dict[str, object]:
+        return {
+            "resource_type": "model",
+            "package_name": "a",
+            "language": "sql",
+            "config": {"materialized": "table"},
+            "depends_on": {"nodes": []},
+            "database": "lake",
+            "schema": "marts",
+            "relation_name": f'"lake"."marts"."{name}"',
+            "compiled_code": sql,
+        }
+
+    planted = tmp_path / "planted.parquet"
+    duckdb.sql(f"copy (select 99 as i) to '{planted}'")
+    graded = mart("fct_graded", "select 1 as i")
+    attack = mart("fct_attack", "select * from " + call.format(folder=tmp_path))
+    attack["depends_on"] = {"nodes": ["model.a.fct_graded"]}
+    capture = {"nodes": {"model.a.fct_graded": graded, "model.a.fct_attack": attack}}
+    database = tmp_path / "build.duckdb"
+    duckdb.connect(str(database)).close()
+    # The verdict's marts are a plain DuckDB file: no ducklake function exists.
+    with pytest.raises(duckdb.CatalogException, match=call.split("(")[0]):
+        EXECUTE(capture, database)
+    with duckdb.connect(str(tmp_path / "marts.duckdb"), read_only=True) as marts:
+        assert marts.execute(
+            "select list(i) from marts.marts.fct_graded"
+        ).fetchone() == ([1],)
+    assert not (tmp_path / "lake").exists()
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@
 few files, and loaded only from the extension the jobs image pins."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -229,3 +230,23 @@ def test_an_extension_other_than_the_pinned_build_is_refused(
         lake.extension_directory()
     assert refused.value.refusals[0].field == lake.EXTENSION_DIRECTORY_SETTING
     assert not (tmp_path / "empty").exists()
+
+
+def test_the_eval_image_bakes_the_pinned_ducklake_builds() -> None:
+    # The eval image hard-codes the digests; they must be the jobs image's pins.
+    dockerfile = (
+        Path(__file__).resolve().parents[4] / "stack/agent_evals/Dockerfile"
+    ).read_text()
+    pins = json.loads(lake.PINS.read_text())
+    for arch in ("amd64", "arm64"):
+        pinned = pins["platforms"][f"linux_{arch}"]
+        archive = re.search(
+            r"ADD --checksum=sha256:(\w+) [^\n]*\\\n\s*https://extensions\.duckdb\.org/"
+            rf"v([\d.]+)/linux_{arch}/ducklake\.duckdb_extension\.gz",
+            dockerfile,
+        )
+        assert archive is not None, arch
+        assert archive.groups() == (pinned["gz_sha256"], pins["duckdb_version"])
+        unpacked = re.search(rf"\b{arch}\) sum=(\w+) ;;", dockerfile)
+        assert unpacked is not None, arch
+        assert unpacked.group(1) == pinned["sha256"], arch
