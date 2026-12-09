@@ -14,11 +14,15 @@ import {
   signIn,
 } from "../../test/service-account.js";
 import { roleUrl } from "../../test/database.js";
+import { decodeJwt } from "jose";
 import {
   auth as mcpAuth,
   connect,
+  json,
+  MCP,
   mcp,
   register,
+  send,
   signIn as mcpSignIn,
 } from "../../test/mcp-harness.js";
 import { logger } from "../../test/log-sink.js";
@@ -752,6 +756,29 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
   });
   expect(
     (await call(scoped.accessToken, "remove_personal_alert", { id }))
+      .structuredContent,
+  ).toEqual({ removed: true });
+  // Signed out of the browser that connected it: the connector refreshes to
+  // a token that names no session and keeps creating and removing alerts.
+  await migrator.query("delete from session where id=$1", [scoped.claims.sid]);
+  const refreshed = await send("/api/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: scoped.client,
+      refresh_token: scoped.refreshToken,
+      resource: MCP,
+    }).toString(),
+  });
+  expect(refreshed.status).toBe(200);
+  const unbound = String((await json(refreshed)).access_token);
+  expect(decodeJwt(unbound).sid).toBeNull();
+  const kept = await call(unbound, "create_personal_alert", rule);
+  expect(kept.isError, JSON.stringify(kept.structuredContent)).toBeUndefined();
+  const keptId = z.object({ id: z.uuid() }).parse(kept.structuredContent).id;
+  expect(
+    (await call(unbound, "remove_personal_alert", { id: keptId }))
       .structuredContent,
   ).toEqual({ removed: true });
 });

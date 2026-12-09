@@ -539,6 +539,64 @@ it("requires an admin and member editors, and checks the editor set revision", a
     (await request("admin", "POST", "/teams/finance/alerts", body)).status,
   ).toBe(200);
 });
+it("lets an editor's MCP connector change and mute once the session that approved it has ended, and not after a disconnect", async () => {
+  const person = people.editor?.principal;
+  if (person?.connection?.kind !== "session") throw new Error("Missing editor");
+  const client = `connector-${randomUUID()}`;
+  await migrator.query(
+    `insert into oauth_client(id,client_id,name,redirect_uris,token_endpoint_auth_method,application_type,grant_types,scopes,disabled)
+      values ($1,$1,'Claude','{https://claude.example.com/callback}','none','web','{authorization_code,refresh_token}','{metrics:read,alerts:write,offline_access}',false)`,
+    [client],
+  );
+  await migrator.query(
+    `insert into oauth_consent(id,client_id,user_id,scopes,created_at,updated_at)
+      values ($1,$2,$3,'{metrics:read,alerts:write,offline_access}',now() at time zone 'UTC',now() at time zone 'UTC')`,
+    [randomUUID(), client, person.id],
+  );
+  await migrator.query(
+    `insert into oauth_refresh_token(id,token,client_id,user_id,expires_at,created_at,auth_time,scopes)
+      values ($1,$1,$2,$3,(now() at time zone 'UTC')+interval '29 days',now() at time zone 'UTC',
+        (now() at time zone 'UTC')-interval '2 days','{metrics:read,alerts:write,offline_access}')`,
+    [randomUUID(), client, person.id],
+  );
+  // Signed out in the browser: the token Better Auth signs now names no session.
+  const connector: Principal = {
+    ...person,
+    via: "mcp",
+    client_id: client,
+    scopes: ["metrics:read", "alerts:write"],
+    connection: {
+      kind: "oauth",
+      id: client,
+      sessionId: null,
+      issuedAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    },
+  };
+  const created = await service.change(
+    connector,
+    randomUUID(),
+    "finance",
+    null,
+    { ...body, label: "From Claude" },
+    "create",
+  );
+  expect(created).toMatchObject({ applied: true });
+  const target = z.object({ alert: z.object({ id: z.uuid() }) }).parse(created)
+    .alert.id;
+  expect(await service.mute(connector, randomUUID(), target, true)).toEqual({
+    applied: true,
+    id: target,
+    muted: true,
+  });
+  await migrator.query(
+    "delete from oauth_consent where user_id=$1 and client_id=$2",
+    [person.id, client],
+  );
+  await expect(
+    service.mute(connector, randomUUID(), target, false),
+  ).rejects.toMatchObject({ status: 403 });
+});
 it("rejects unsupported credentials and MCP without consent before a write", async () => {
   const person = people.editor?.principal;
   if (!person) throw new Error("Missing editor");
