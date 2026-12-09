@@ -140,7 +140,7 @@ models:
         data_type: boolean
         description: True when the visit came from a paid search or paid social ad. False for every other order, store orders included.
 
-  - name: stg_orders_base__sample_ecommerce_orders_discount_codes
+  - name: stg_orders_base__sample_ecommerce_discount_codes
     description: |
       ### Description
       One row per discount code used on an order, from the sample_ecommerce source. Sits beside the staged orders, which it points to.
@@ -160,8 +160,6 @@ models:
     config:
       <<: *layer
       contract: { enforced: true }
-      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
-      alias: stg_orders_base__sample_ecommerce_discount_codes
       meta:
         <<: *layer_meta
         labels: [sales, shopify]
@@ -254,7 +252,7 @@ models:
       ### Key business logic
       - **Main transformations**: Renaming and casting only
       - **Business rules implemented**: None; no row is left out here
-      - **Edge cases**: The source lists the lines inside the refund, as a JSON list that stg_orders_base__sample_ecommerce_refunds_refund_lines unnests
+      - **Edge cases**: The source lists the lines inside the refund, as a JSON list that stg_orders_base__sample_ecommerce_refund_lines unnests
 
       ### Context
       - **Key stakeholders**: int_orders_base__calculate_refund_line_amounts, and fct_orders_base__orders for shipping paid back
@@ -286,7 +284,7 @@ models:
         data_type: decimal(18, 4)
         description: Shipping paid back, incl VAT, in EUR. 0 when none.
 
-  - name: stg_orders_base__sample_ecommerce_refunds_refund_lines
+  - name: stg_orders_base__sample_ecommerce_refund_lines
     description: |
       ### Description
       One row per order line a refund pays back, from the sample_ecommerce source, with the units and the amount. Sits beside the staged refunds, which it points to.
@@ -306,8 +304,6 @@ models:
     config:
       <<: *layer
       contract: { enforced: true }
-      # Postgres cuts names at 63 characters, and a unit test adds 12 to the name it reads.
-      alias: stg_orders_base__sample_ecommerce_refund_lines
       meta:
         <<: *layer_meta
         labels: [returns, shopify]
@@ -341,7 +337,7 @@ models:
       ### Transformation purpose
       - **Pipeline layer**: Raw to clean
       - **Transformation objectives**: Business names, ids as text, timestamps in UTC
-      - **Pipeline position**: raw_sample_ecommerce.returns, then this model, then int_orders_base__calculate_order_line_refunds_and_returns and fct_orders_base__returns
+      - **Pipeline position**: raw_sample_ecommerce.returns, then this model, then int_orders_base__calculate_line_refunds_and_returns and fct_orders_base__returns
 
       ### Key business logic
       - **Main transformations**: Renaming and casting only

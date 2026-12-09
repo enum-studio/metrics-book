@@ -158,9 +158,10 @@ Every file follows these conventions:
 
 - **Staging**: take `<source>` from the dlt source name, which is the raw
   schema name without `raw_`. Use the raw table name for `<table>`. A model
-  that unnests a JSON list adds the column's name: the `discount_codes` list
-  on `orders` yields
-  `stg_orders_base__sample_ecommerce_orders_discount_codes`.
+  that unnests a JSON list takes the list's column name for `<table>`: the
+  `discount_codes` list on `orders` yields
+  `stg_orders_base__sample_ecommerce_discount_codes`. Put the table's name in
+  front only when two tables of the source hold a list of that name.
 - **Intermediate**: use a base-form verb for the model's main action:
   `clean`, `find`, `create`, `calculate`, `merge` or `join`. Follow it with
   the context, as in `find_first_orders` or `calculate_order_line_amounts`.
@@ -515,8 +516,7 @@ and Snowflake warehouses. DuckDB and Postgres keep their existing checks.
 Write `table_name: 'marts.<model_name>'` in semantic models. The catalog
 still reads the old `'"marts"."<model_name>"'` spelling for existing
 projects, but `dbt_dialect` refuses it for the early access warehouses. Change
-the spelling before switching warehouse, and keep the model name and mart
-alias unchanged.
+the spelling before switching warehouse, and keep the model name unchanged.
 
 SQLFluff lints the SQL dbt compiled, with SQLFluff's raw templater, and
 findings name the source file with compiled SQL line numbers. DuckDB and

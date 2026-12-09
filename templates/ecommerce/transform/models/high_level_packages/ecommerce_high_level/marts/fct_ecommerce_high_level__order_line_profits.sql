@@ -2,7 +2,7 @@
 with
     -- The order line's own columns, its category and its unit cost, from one model.
     order_lines as (
-        select * from {{ ref("int_ecommerce_high_level__find_order_line_unit_costs") }}
+        select * from {{ ref("int_ecommerce_high_level__find_line_unit_costs") }}
     ),
 
     expected_return_rates as (
@@ -11,7 +11,7 @@ with
             shipping_country_code,
             month_start_date,
             expected_return_rate
-        from {{ ref("int_ecommerce_high_level__calculate_expected_return_rates") }}
+        from {{ ref("int_ecommerce_high_level__calculate_return_rates") }}
     ),
 
     dates as (

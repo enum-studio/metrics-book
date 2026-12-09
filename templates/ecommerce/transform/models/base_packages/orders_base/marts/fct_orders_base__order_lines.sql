@@ -7,8 +7,7 @@ with
     ),
 
     refunds_and_returns as (
-        select *
-        from {{ ref("int_orders_base__calculate_order_line_refunds_and_returns") }}
+        select * from {{ ref("int_orders_base__calculate_line_refunds_and_returns") }}
     ),
 
     -- The orders mart decides who is a new customer, so every line agrees with it.
