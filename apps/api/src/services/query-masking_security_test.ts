@@ -3,6 +3,8 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
+  type ColumnTags,
+  FIXTURE_COLUMNS,
   serveFlaggedRun,
   switchDuringQuery,
 } from "../../test/lineage-flags.js";
@@ -1144,6 +1146,138 @@ describe("a column the served run declares before the catalog sync (wave 4c)", (
         expect(asked.rows).toBe(0);
       }
     } finally {
+      await served.drop();
+    }
+  });
+});
+
+describe("a mart served under its dbt alias", () => {
+  // A model whose name is over a relation-name limit sets a dbt alias, and
+  // publish serves the mart under it: AML's table_name and the compiled plan
+  // read the alias, while the lineage record names the model and keeps the
+  // relation beside each of its columns. Before the record kept it, every
+  // query on such a mart was refused as unrecorded (9 December 2026).
+  const MODEL = `${orders}_by_customer_and_order_line`;
+  const COUNTRY = "shipping_country_code";
+  const byCountry = `explore { dimensions { s: ${orders}.${COUNTRY} } measures { n: count(${orders}.order_id) } }`;
+
+  /**
+   * The orders mart's columns as the lineage step records an aliased model:
+   * each named by `model`, served as `relation`, with the catalog's tags, and
+   * the orders mart's own entries left out. `skip` leaves columns out.
+   */
+  async function aliasedColumns(
+    model: string,
+    relation: string,
+    skip: string[] = [],
+  ): Promise<{ omit: string[]; columns: Record<string, ColumnTags> }> {
+    const prefix = `dbt_column:${orders}.`;
+    const { rows } = await migrator.query<{ id: string; tags: string[] }>(
+      "select id, coalesce(attrs->'policy_tags', '[]'::jsonb) as tags from catalog_node where kind = 'dbt_column' and starts_with(id, $1)",
+      [prefix],
+    );
+    const tags = new Map(rows.map((row) => [row.id, row.tags]));
+    const omit = [
+      ...new Set([
+        ...tags.keys(),
+        ...FIXTURE_COLUMNS.filter((id) => id.startsWith(prefix)),
+      ]),
+    ];
+    const columns: Record<string, ColumnTags> = {};
+    for (const id of omit) {
+      const column = id.slice(prefix.length);
+      if (skip.includes(column)) continue;
+      columns[`dbt_column:${model}.${column}`] = {
+        tags: column === COUNTRY ? ["pii"] : (tags.get(id) ?? []),
+        relation,
+      };
+    }
+    return { omit, columns };
+  }
+
+  it("reads the mart through its model's record and masks the tags that record declares", async () => {
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      await aliasedColumns(MODEL, orders),
+    );
+    try {
+      const { queries } = services();
+      const masked = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: byCountry,
+      });
+      // Only the record tags the column: the catalog shows no tag on it.
+      expect(masked.masked_fields).toEqual([
+        expect.objectContaining({ field: "s", tag: "pii", mask: "sha256" }),
+      ]);
+      expect(masked.result.records.length).toBeGreaterThan(0);
+      const real = await queries.queryDataset(reader(), {
+        dataset,
+        aql: byCountry,
+      });
+      expect(real.masked_fields).toBeUndefined();
+      const answered = await queries.queryDataset(admin(), {
+        dataset,
+        aql: byCustomer,
+      });
+      expect(answered.result.records.length).toBeGreaterThan(0);
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses a column the model's record does not list, read through the alias", async () => {
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      await aliasedColumns(MODEL, orders, ["customer_id"]),
+    );
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCustomer }),
+        );
+        expect(refused).toMatchObject({
+          status: 503,
+          code: "unavailable",
+          field: `${MODEL}.customer_id`,
+          value: served.run,
+        });
+        expect(asked.rows).toBe(0);
+      }
+    } finally {
+      await served.drop();
+    }
+  });
+
+  it("refuses the mart while the runs in force serve it as different models", async () => {
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      await aliasedColumns(MODEL, orders),
+    );
+    const pending = await serveFlaggedRun(
+      migrator,
+      {},
+      {
+        ...(await aliasedColumns(`${MODEL}_v2`, orders)),
+        pending: true,
+      },
+    );
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCustomer }),
+        );
+        expect(refused).toMatchObject({ status: 503, code: "unavailable" });
+        expect((refused as Error).message).toContain(orders);
+        expect(asked.rows).toBe(0);
+      }
+    } finally {
+      await pending.drop();
       await served.drop();
     }
   });

@@ -51,7 +51,7 @@ from metrics_book_runner.jobs.transform import (
     TARGET_NAME,
     attached_model,
 )
-from metrics_book_runner.warehouses import model_layer
+from metrics_book_runner.warehouses import manifest_mart_nodes, model_layer
 from metrics_book_runner.warehouses.model_profile import (
     PROFILE_ROLES,
     approved_category_labels,
@@ -207,6 +207,24 @@ def read_artifacts(out_dir: Path) -> tuple[Artifact, Artifact]:
     manifest = read_json(out_dir / MANIFEST)
     catalog = read_json(out_dir / CATALOG)
     return manifest, catalog
+
+
+def mart_relations(manifest: Mapping[str, object]) -> dict[str, str]:
+    """Each mart of the root project by dbt model name: the relation publish
+    serves it as in the marts schema, its alias (manifest_mart_nodes). A
+    project sets an alias where a model's name is over a relation-name limit,
+    so an AML `table_name` and a compiled plan name the alias, while the
+    catalog, `mb check` and the lineage record name the model."""
+    nodes = manifest.get("nodes")
+    if not isinstance(nodes, Mapping):
+        raise ArtifactError("manifest nodes are incomplete")
+    relations: dict[str, str] = {}
+    for unique_id, relation in manifest_mart_nodes(manifest).items():
+        name = nodes[unique_id].get("name")
+        if not isinstance(name, str) or not name:
+            raise ArtifactError("model name is incomplete")
+        relations[name] = relation
+    return relations
 
 
 def read_dbt(

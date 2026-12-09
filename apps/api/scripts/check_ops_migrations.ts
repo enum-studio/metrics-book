@@ -203,6 +203,7 @@ const tags = [
   "0114_catalog_model_folders",
   "0115_kit_preview_args",
   "0116_dbt_test_details",
+  "0117_policy_tag_lineage_relation",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

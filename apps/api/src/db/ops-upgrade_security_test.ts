@@ -560,6 +560,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0114_catalog_model_folders",
     "0115_kit_preview_args",
     "0116_dbt_test_details",
+    "0117_policy_tag_lineage_relation",
   ]);
   await upgrade(
     async (db) => {

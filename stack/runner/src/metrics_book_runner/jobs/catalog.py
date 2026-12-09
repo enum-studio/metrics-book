@@ -25,6 +25,7 @@ from metrics_book_runner.catalog.dbt import (
     Artifact,
     drop_unpublished_comments,
     generate_artifacts,
+    mart_relations,
     read_artifacts,
     read_dbt,
 )
@@ -268,11 +269,10 @@ def run(context: JobContext) -> None:
             context.project.root, context.warehouse, context.project.stack.schedules
         )
         transform = read_dbt(manifest, catalog, sources, context.warehouse.sql_dialect)
+        # The model each served mart relation is, as the lineage step
+        # records it: an AML model's table_name names the relation.
         aliases = {
-            node["alias"]: node["name"]
-            for node in manifest["nodes"].values()
-            if node["resource_type"] == "model"
-            and node["package_name"] == manifest["metadata"]["project_name"]
+            relation: name for name, relation in mart_relations(manifest).items()
         }
         warnings: dict[str, int] = {}
         folder_readmes = read_model_folders(
