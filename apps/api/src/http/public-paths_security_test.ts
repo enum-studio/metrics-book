@@ -116,6 +116,7 @@ const deps = {
   recordService: {
     listByKeys: unreachable,
     listByAttachment: unreachable,
+    metricNotes: unreachable,
     history: unreachable,
   },
   actionService: { run: unreachable, status: unreachable },
@@ -668,6 +669,10 @@ describe("isPublic", () => {
         ]),
         "access.css",
       ].map((name) => `/brand/${name}`),
+      // The three favicons again at the root, and nothing else of the brand.
+      "/favicon.ico",
+      "/favicon.svg",
+      "/apple-touch-icon.png",
     ]);
     expect(PUBLIC_PREFIXES).toEqual(["/api/auth/", "/docs/"]);
     expect(isPublic("/health")).toBe(true);
@@ -675,6 +680,10 @@ describe("isPublic", () => {
     expect(isPublic("/sign-in/")).toBe(false);
     expect(isPublic("/set-password")).toBe(true);
     expect(isPublic("/set-password/")).toBe(false);
+    expect(isPublic("/favicon.ico")).toBe(true);
+    expect(isPublic("/favicon.ico/")).toBe(false);
+    expect(isPublic("/logo.svg")).toBe(false);
+    expect(isPublic("/brand.json")).toBe(false);
     expect(isPublic("/.well-known/oauth-authorization-server/api/auth")).toBe(
       true,
     );

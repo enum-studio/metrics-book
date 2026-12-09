@@ -187,6 +187,7 @@ def test_empty_project_has_an_empty_catalog(tmp_path: Path) -> None:
             "filters": [],
             "exports": ["present", "markdown", "pdf", "pptx"],
             "csv": True,
+            "cache": {"fresh_seconds": 300},
         },
         "pages": [],
         "actions": [],
@@ -375,3 +376,9 @@ def test_table_selects_its_metric_dataset_when_the_row_model_is_shared(
     assert caught.value.refusals[0].field.endswith(".columns.1")
     assert caught.value.refusals[0].value == "number_of_orders"
     assert "profit" in caught.value.refusals[0].suggestion
+
+
+def test_shell_cache_sets_the_fresh_window(tmp_path: Path) -> None:
+    (tmp_path / "shell.yml").write_text("cache:\n  fresh_seconds: 900\n")
+    catalog = json.loads(page_catalog_json(tmp_path))
+    assert catalog["shell"]["cache"] == {"fresh_seconds": 900}

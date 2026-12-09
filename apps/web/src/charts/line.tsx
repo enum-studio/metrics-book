@@ -247,34 +247,44 @@ export function LineView({
                 dateGrain === undefined
                   ? category
                   : calendarDate(category, dateGrain);
+              // The tooltip is rich text: braces would start a style, so a
+              // note's text loses them and nothing else is interpreted.
+              const noted = markers
+                .filter((marker) => marker.category === category)
+                .map((marker) => `Note: ${marker.text.replace(/[{}]/gu, "")}`);
+              const withNotes = (text: string) => [text, ...noted].join("\n");
               if (plan !== undefined && actual !== undefined) {
                 // Every line's value, then the variance: actual minus plan,
                 // shown when both have a value.
                 const a = actual.values[index] ?? null;
                 const p = plan.values[index] ?? null;
-                return [
-                  date,
-                  ...lines.map(
-                    (line) =>
-                      `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
-                  ),
-                  ...(a !== null && p !== null
-                    ? [`Variance: ${formatValue(a - p, format, brand)}`]
-                    : []),
-                ].join("\n");
+                return withNotes(
+                  [
+                    date,
+                    ...lines.map(
+                      (line) =>
+                        `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
+                    ),
+                    ...(a !== null && p !== null
+                      ? [`Variance: ${formatValue(a - p, format, brand)}`]
+                      : []),
+                  ].join("\n"),
+                );
               }
-              return pointTooltip({
-                date,
-                name: current?.name ?? label,
-                value: current?.values[index] ?? null,
-                ...(previous === undefined
-                  ? {}
-                  : { previous: previous.values[index] ?? null }),
-                comparisonLabel: comparisonLabel ?? previous?.name ?? "",
-                format,
-                brand,
-                direction: better,
-              });
+              return withNotes(
+                pointTooltip({
+                  date,
+                  name: current?.name ?? label,
+                  value: current?.values[index] ?? null,
+                  ...(previous === undefined
+                    ? {}
+                    : { previous: previous.values[index] ?? null }),
+                  comparisonLabel: comparisonLabel ?? previous?.name ?? "",
+                  format,
+                  brand,
+                  direction: better,
+                }),
+              );
             },
           },
           ...(zoomable

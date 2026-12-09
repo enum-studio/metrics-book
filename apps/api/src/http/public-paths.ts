@@ -10,7 +10,7 @@
  * public-paths_security_test.ts walks the app's route table and fails if this list and
  * the routes disagree, in either direction.
  */
-import { BRAND_PATHS } from "../brand/paths.js";
+import { BRAND_PATHS, ROOT_ICON_PATHS } from "../brand/paths.js";
 
 /**
  * RFC 8414's place for an issuer that has a path: the well-known name, then the
@@ -59,6 +59,8 @@ export const PUBLIC_PATHS: readonly string[] = [
   // The brand's files, each named exactly (brand/paths.ts), so a file planted
   // next to them is not public. The sign-in page shows them before a session.
   ...BRAND_PATHS,
+  // The same favicons at the root, for a client that knows only the domain.
+  ...ROOT_ICON_PATHS,
 ];
 
 /**

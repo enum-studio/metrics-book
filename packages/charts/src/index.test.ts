@@ -20,6 +20,8 @@ const answer: ValuesAnswer = {
   metric: "sales.net",
   through: "2026-10-20",
   period: "12m",
+  from: "2025-11-01",
+  to: "2026-10-20",
   grain: "month",
   compare: "last_year",
   headline: { value: "30", comparison: "20", change: 0.5, verdict: "better" },

@@ -469,7 +469,12 @@ reads them from this site) and carry an `og:image` address that is absolute
 under `PUBLIC_BASE_URL`, which a crawler reads from another site. The
 connector's `serverInfo` carries the brand's name as `title` and `favicon.svg`,
 `icon-192.png` and `icon-512.png` as `icons`, each an absolute URL under
-`PUBLIC_BASE_URL`.
+`PUBLIC_BASE_URL`. `favicon.ico`, `favicon.svg` and `apple-touch-icon.png` also answer at
+the root (`/favicon.ico` and so on), the same file and headers, because a
+client that knows only the domain looks there: a browser, a favicon service,
+and an AI assistant drawing a connector's tile before it is signed in, when
+`serverInfo` is still behind the token. Only those three names; any other root
+path stays behind the gate.
 
 The sign-in photo and video are four more names in that map: `sign-in.jpg`,
 `sign-in.png` and `sign-in.webp` for the photo and `sign-in.mp4` for the

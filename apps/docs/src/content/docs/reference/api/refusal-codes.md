@@ -91,6 +91,7 @@ An ambiguous name lists only visible candidates.
 | `records.field_too_long` | 400 | Shorten the text to the field's `max` characters. |
 | `records.field_type` | 400 | Send the value as the field's declared type. |
 | `records.field_unknown` | 400 | Send only the fields the record type declares. |
+| `records.metric_qualified` | 400 | Records attach to a metric's bare name. Send the name in the suggestion, without its dataset. |
 | `records.person_unknown` | 400 | Send the id of a person who can sign in. |
 | `records.record_unknown` | 404 | List the type's records and use a returned id of a shown record. |
 | `records.split_binding_conflict` | 409 | The catalog binds the split key in `value` to more than one field across the metric's datasets, so a row-limited reader's split budgets cannot be mapped. Bind the breakdown to the same model field in every dataset that holds the metric, deploy, then read again. |

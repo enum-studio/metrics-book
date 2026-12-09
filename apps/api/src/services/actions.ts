@@ -25,7 +25,7 @@ import {
 } from "./query.js";
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
-import { recordDatasets } from "./records.js";
+import { recordDatasets, refuseQualifiedMetric } from "./records.js";
 import {
   editDistance,
   recordProblem,
@@ -243,6 +243,13 @@ export function createActionService({
       typeof raw.record_id === "string"
         ? raw.record_id
         : undefined;
+    const attachMetric =
+      typeof raw === "object" &&
+      raw !== null &&
+      "attach_metric" in raw &&
+      typeof raw.attach_metric === "string"
+        ? raw.attach_metric
+        : undefined;
     let datasets: string[];
     const asked: AccessResource[] = [actionResource(action)];
     try {
@@ -251,13 +258,7 @@ export function createActionService({
         declared ?? { name: action.name, entity: action.entity },
         {
           record_id: recordId,
-          metric:
-            typeof raw === "object" &&
-            raw !== null &&
-            "attach_metric" in raw &&
-            typeof raw.attach_metric === "string"
-              ? raw.attach_metric
-              : undefined,
+          metric: attachMetric,
         },
       );
       for (const dataset of datasets) {
@@ -298,6 +299,16 @@ export function createActionService({
       throw notFound("action_not_found");
     }
     const [dataset] = datasets;
+    // A caller allowed to run the action learns its metric is written wrongly.
+    if (allowed[0] && datasets.length === 0 && attachMetric?.includes(".")) {
+      await record(principal, requestId, action.name, {
+        action: verb,
+        decision: "deny",
+        status: "records.metric_qualified",
+        reason: "records.metric_qualified",
+      });
+      refuseQualifiedMetric(attachMetric, "attach_metric");
+    }
     if (
       allowed.length !== asked.length ||
       !allowed[0] ||

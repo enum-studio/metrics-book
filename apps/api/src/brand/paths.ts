@@ -45,6 +45,24 @@ export const BRAND_FILE_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The icons also served at the site's root, where a client that knows only the
+ * domain looks for them: a browser asking for /favicon.ico, a favicon service
+ * such as Google's, and an AI assistant drawing a connector's tile before it
+ * holds a token. The same file, type and headers as under /brand/; a project
+ * without the file answers 404 at both.
+ */
+export const ROOT_ICONS: readonly string[] = [
+  "favicon.ico",
+  "favicon.svg",
+  "apple-touch-icon.png",
+];
+
+/** The root icons' paths, written out, for the public-paths list. */
+export const ROOT_ICON_PATHS: readonly string[] = ROOT_ICONS.map(
+  (name) => `/${name}`,
+);
+
+/**
  * The core's own stylesheet for the access pages (access-css.ts), served beside
  * the brand's files. It is not in the map above on purpose: the loader opens
  * only the map's names, so a project's file of this name is never read, and

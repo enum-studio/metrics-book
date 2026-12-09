@@ -181,10 +181,15 @@ const [first] = PALETTES;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
   }
+  /* The app's KPI tile, drawn small: a bordered card with a grey label,
+     the value and the change as a pill as wide as its text. The change is
+     better here, which most palettes draw in their accent. */
   .kpi {
     padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--ink-3);
     font-size: 11px;
     line-height: 14px;
   }
@@ -198,9 +203,17 @@ const [first] = PALETTES;
   }
   .kpi u {
     display: block;
-    width: 38%;
-    height: 5px;
-    margin-top: 6px;
+    width: 58%;
+    margin-top: 8px;
+    padding: 4px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--s);
+    transition: background 0.5s ease;
+  }
+  .kpi u::after {
+    content: "";
+    display: block;
+    height: 4px;
     border-radius: var(--radius-pill);
     background: var(--a);
     transition: background 0.5s ease;

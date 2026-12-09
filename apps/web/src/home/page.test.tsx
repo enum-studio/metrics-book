@@ -693,6 +693,8 @@ const answer = (
   metric: "shop.m0",
   through: "2026-11-30",
   period: "12m",
+  from: "2025-12-01",
+  to: "2026-11-30",
   grain: "month",
   compare: "last_year",
   headline: {

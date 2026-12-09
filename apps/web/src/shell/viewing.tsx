@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, ApiError, read } from "../api/client";
+import { forgetKept } from "../api/kept-answers";
 import type { components } from "../api/schema";
 import { clearShared } from "../pages/shared-filters";
 import { meQuery } from "./theme";
@@ -75,6 +76,7 @@ export async function viewAs(personId: string) {
     }),
   );
   clearShared();
+  forgetKept();
   window.location.assign("/");
 }
 
@@ -84,6 +86,7 @@ export async function viewAs(personId: string) {
  */
 export async function returnToOwnAccount() {
   clearShared();
+  forgetKept();
   const { return_to } = await read(
     api.POST("/api/auth/impersonation/stop", {
       baseUrl: location.origin,
