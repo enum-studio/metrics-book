@@ -125,13 +125,14 @@ mb marts layout /tmp/marts --json
 `sorted_by` names the date column a mart's row groups are in order of. A fact
 mart over one row group with none is refused. The same read by hand, for one
 mart: in date order each row group covers a short span; unsorted, every row
-group spans all dates.
+group spans all dates. Read it on the files `mb marts build` exported, one
+`<out>/<mart>/<n>.parquet` per file of the mart in the lake:
 
 ```sql
-select row_group_id, stats_min, stats_max
-from parquet_metadata('<marts dir>/<run>/fct_orders_base__order_lines.parquet')
+select file_name, row_group_id, stats_min, stats_max
+from parquet_metadata('/tmp/marts/fct_orders_base__order_lines/*.parquet')
 where path_in_schema = 'order_created_date'
-order by row_group_id;
+order by stats_min;
 ```
 
 The order survives dbt's contract on both warehouses. On DuckDB, a sample
@@ -234,11 +235,12 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    of a large fact when no metric, dimension, test or row rule reads it. On
    that project, two unread JSON columns taken out of the events mart cut the
    build from 338 s to 111 s and its spill from 26.6 GB to 6.3 GB, every number
-   the same. A mart's bytes per column:
+   the same. A mart's bytes per column, on the files
+   `mb marts build --out /tmp/marts` exported:
 
    ```sql
    select path_in_schema, sum(total_compressed_size) as bytes
-   from parquet_metadata('<marts dir>/<run>/<mart>.parquet')
+   from parquet_metadata('/tmp/marts/<mart>/*.parquet')
    group by all
    order by bytes desc;
    ```

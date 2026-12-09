@@ -404,9 +404,9 @@ def test_a_format_2_project_reaches_format_4_through_both_migrations(
 def test_the_format_3_example_migrates_to_the_committed_example(
     tmp_path: Path,
 ) -> None:
-    """The example and the migration agree. The template's own change, each fact
-    mart's sorted_by, is not the migration's, so it is left out of the committed
-    side."""
+    """The example and the migration agree. The template's own changes, each fact
+    mart's sorted_by and the comment that marts are lake tables, are not the
+    migration's, so they are left out of the committed side."""
     example = Path(__file__).resolve().parents[4] / "examples/ecommerce"
     root = tmp_path / "example"
     shutil.copytree(FROZEN / "example_format_3", root)
@@ -417,7 +417,19 @@ def test_the_format_3_example_migrates_to_the_committed_example(
 
     def committed(relative: str) -> bytes:
         text = (example / relative).read_text()
-        return re.sub(r"(?m)^ +sorted_by: .*\n", "", text).encode()
+        text = re.sub(r"(?m)^ +sorted_by: .*\n", "", text)
+        for now, then in (
+            (
+                "marts are lake tables\n      # and take no index",
+                "marts are external\n      # Parquet and take no index",
+            ),
+            (
+                "marts are lake tables and take no index.",
+                "marts are external Parquet and take no index.",
+            ),
+        ):
+            text = text.replace(now, then)
+        return text.encode()
 
     marts = sorted(
         path.relative_to(root).as_posix()

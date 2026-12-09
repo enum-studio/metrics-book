@@ -45,8 +45,8 @@ models:
       sorted_by: stock_snapshot_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['stock_snapshot_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -118,8 +118,8 @@ models:
       sorted_by: stock_received_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['stock_received_date']}] if target.type == 'postgres' else [] }}"
       tags: ["template:ecommerce", "no_logic"]
       meta:

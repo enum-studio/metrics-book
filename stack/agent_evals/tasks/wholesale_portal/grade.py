@@ -2,7 +2,7 @@ import csv
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -51,10 +51,11 @@ def marts(
     outputs = []
     columns: list[str] = []
     built = warehouse if warehouse is not None else WAREHOUSE[0]
-    for opened in (
+    opens: list[Callable[[], duckdb.DuckDBPyConnection]] = [
         lambda: lake.connect(lake.folder_of(catalog), read_only=True),
         lambda: verdict_marts(built),
-    ):
+    ]
+    for opened in opens:
         with opened() as database:
             relation = database.sql(f"select * from {lake.ALIAS}.{lake.SCHEMA}.{table}")
             if not columns:

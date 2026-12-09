@@ -43,8 +43,8 @@ models:
       sorted_by: order_created_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -179,8 +179,8 @@ models:
       sorted_by: ad_spend_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['ad_spend_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -282,7 +282,7 @@ models:
       contract:
         enforced: true
       # Stock measures read one day of a period: its first or last. DuckDB's
-      # marts are external Parquet and take no index.
+      # marts are lake tables and take no index.
       indexes: "{{ [{'columns': ['calendar_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -452,8 +452,8 @@ models:
       sorted_by: customer_first_order_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['customer_first_order_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -601,8 +601,8 @@ models:
       sorted_by: cohort_month_start_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -662,8 +662,8 @@ models:
       sorted_by: cohort_month_start_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
