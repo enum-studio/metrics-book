@@ -7,9 +7,10 @@
 # for the project; native and ARIA attributes carry state (disabled,
 # aria-pressed, aria-current, aria-busy). One other kind: a data attribute that
 # carries the data's own meaning, which the report writes per row (data-outcome,
-# better or worse, on a change; data-label, the column's name, on a table cell).
+# better or worse, on a change; data-status, better, warning or worse, on a
+# status; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.3.0
+version: 0.4.0
 components:
   - name: pane
     title: Pane
@@ -97,6 +98,17 @@ components:
     dont: colour alone; colour a metric whose direction is neutral
     markup: |
       <span class="mb-change" data-outcome="worse">↓ −1.8%</span>
+  - name: status
+    title: Status
+    class: mb-status
+    use_for: a value its metric's format names a status for, such as Watch or At risk
+    variants:
+      - setting: radius.chip
+        token: --mb-radius-chip
+    do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through
+    dont: a status the format does not name; colour without the word
+    markup: |
+      <span class="mb-status" data-status="warning">Watch</span>
   - name: trend
     title: Trend
     class: mb-trend

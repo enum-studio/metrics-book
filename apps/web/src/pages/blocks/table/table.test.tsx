@@ -297,8 +297,8 @@ it("shows a conditional format's label as a chip in its section's kit status", a
   const rows = document.querySelectorAll(".data-row");
   expect(rows[0]?.textContent).toContain("At risk");
   expect(rows[1]?.textContent).toContain("Healthy");
-  expect(rows[0]?.querySelector("[data-status=worse]")?.className).toContain(
-    "bg-worse-soft text-worse",
+  expect(rows[0]?.querySelector("[data-status=worse]")?.className).toBe(
+    "mb-status",
   );
   expect(rows[1]?.querySelector("[data-status]")).toBeNull();
 });

@@ -18,6 +18,7 @@ export type FormatProblem =
   | "unknown_status"
   | "two_conditions"
   | "two_statuses"
+  | "text_condition"
   | "unreachable_section";
 
 type Operator = "=" | "<>" | "<" | "<=" | ">" | ">=";
@@ -175,6 +176,10 @@ const unreachable = (sections: FormatSection[]): number | null => {
   return null;
 };
 
+/** The sections a number shows through: all but a fourth, which is for text. */
+export const numberSections = (sections: FormatSection[]) =>
+  sections.slice(0, MAX_FORMAT_SECTIONS - 1);
+
 /** Read a format into its sections, or the first problem that stops a renderer. */
 export const parseFormat = (format: string): ParsedFormat => {
   const raw = split(format);
@@ -191,12 +196,20 @@ export const parseFormat = (format: string): ParsedFormat => {
     if ("problem" in read) return { ok: false, ...read };
     sections.push(read);
   }
-  const conditional = sections.some((each) => each.condition !== null);
+  // Excel keeps the fourth section for text, with conditions or without.
+  if (sections[MAX_FORMAT_SECTIONS - 1]?.condition)
+    return {
+      ok: false,
+      problem: "text_condition",
+      section: MAX_FORMAT_SECTIONS,
+    };
+  const numbers = numberSections(sections);
+  const conditional = numbers.some((each) => each.condition !== null);
   return {
     ok: true,
     sections,
     conditional,
-    unreachable: conditional ? unreachable(sections) : null,
+    unreachable: conditional ? unreachable(numbers) : null,
   };
 };
 
@@ -219,7 +232,7 @@ export const sectionFor = (
   parsed: Extract<ParsedFormat, { ok: true }>,
   value: number,
 ): { section: FormatSection; unsigned: boolean } | null => {
-  const { sections } = parsed;
+  const sections = numberSections(parsed.sections);
   if (parsed.conditional) {
     const found = sections.find((each) => matches(each.condition, value));
     return found === undefined ? null : { section: found, unsigned: false };
@@ -233,13 +246,10 @@ export const sectionFor = (
   return { section: positive, unsigned: false };
 };
 
-/** The text section of an unconditional four-section format, if any. */
+/** The text section, the fourth, if the format has one. */
 export const textSection = (
   parsed: Extract<ParsedFormat, { ok: true }>,
-): FormatSection | null =>
-  !parsed.conditional && parsed.sections.length === MAX_FORMAT_SECTIONS
-    ? (parsed.sections[MAX_FORMAT_SECTIONS - 1] ?? null)
-    : null;
+): FormatSection | null => parsed.sections[MAX_FORMAT_SECTIONS - 1] ?? null;
 
 /** A body's quoted text and escapes in order; `@` is the text value, if given. */
 export const bodyText = (body: string, value?: string) => {
@@ -285,6 +295,26 @@ export const bodyParts = (body: string) => {
       .map((each) => each.trim())
       .filter(Boolean)
       .join(" "),
+  };
+};
+
+/**
+ * The `+` and `-` a pattern writes before and after its number, as in
+ * `-#,##0` or `0-`, shown in place as Excel shows them. A currency bracket,
+ * an exponent and `_` or `*` spacing carry no sign.
+ */
+export const literalSigns = (pattern: string) => {
+  const plain = pattern
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/[_*]./g, "")
+    .replace(/[eE][+-][0#]+/g, "");
+  const digits = [...plain.matchAll(/[0#?]/g)].map((each) => each.index);
+  const first = digits[0] ?? plain.length;
+  const last = digits.at(-1) ?? plain.length;
+  const signs = (part: string) => part.replace(/[^+-]/g, "");
+  return {
+    before: signs(plain.slice(0, first)),
+    after: signs(plain.slice(last + 1)),
   };
 };
 

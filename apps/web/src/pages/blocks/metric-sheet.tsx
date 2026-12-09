@@ -1,5 +1,5 @@
 import { KindLink } from "../../shell/ui";
-import { formatValue } from "@metrics-book/charts";
+import { formatDifference, formatValue } from "@metrics-book/charts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, Copy } from "lucide-react";
@@ -197,7 +197,7 @@ function SheetValue({
             className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
           >
             {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatValue(Math.abs(delta), format, brand.data)}
+            {formatDifference(Math.abs(delta), format, brand.data)}
             {comparison !== null &&
               comparison !== 0 &&
               ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}

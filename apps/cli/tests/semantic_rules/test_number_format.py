@@ -58,8 +58,8 @@ def test_refuses_a_format_no_renderer_reads() -> None:
         '[>=1]"Watch";[>=2]"At risk";"OK"',
     )
     assert problem.rule == "Some value reaches every section"
-    assert parse_format(problem.suggestion.split(" as in ")[-1]) != FormatProblem(
-        "unreachable_section", 2
+    assert not isinstance(
+        parse_format(problem.suggestion.split(" as in ")[-1]), FormatProblem
     )
     assert "section 2" in problem.what
 

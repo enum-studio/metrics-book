@@ -181,7 +181,36 @@ it("shows a conditional format's label as a chip in its section's kit status", a
   expect(value?.textContent).toBe("Watch");
   const chip = value?.querySelector("[data-status]");
   expect(chip?.getAttribute("data-status")).toBe("warning");
-  expect(chip?.className).toContain("bg-warning-soft text-warning");
+  expect(chip?.className).toBe("mb-status");
+});
+
+it("writes a labelled tile's change as a number, never as a label", async () => {
+  const format =
+    '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"';
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      data: { ...TILE.data, current: { value: 1, columns: [], rows: [["1"]] } },
+      format,
+      value: 1,
+      comparison: 0,
+      spark: [],
+    });
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-value]")?.textContent).toBe("Watch");
+  expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
+    "↑ 1 better",
+  );
+  expect(
+    changeHint({
+      value: 3,
+      comparison: 0,
+      compare: "prior_period",
+      format,
+      brand: BRAND,
+    }),
+  ).toBe("Up 3 on Healthy in the previous period.");
 });
 
 it("draws the tiles with the kit's markup, the change a pill in a dashboard's grid", async () => {

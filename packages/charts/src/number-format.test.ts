@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import cases from "./number-format-cases.json" with { type: "json" };
-import { DEFAULT_NUMBER_BRAND, formatStatus, formatValue } from "./index.js";
+import {
+  DEFAULT_NUMBER_BRAND,
+  formatDifference,
+  formatStatus,
+  formatValue,
+} from "./index.js";
 import { formatProblem } from "./number-format.js";
 
 type Case = {
@@ -56,4 +61,16 @@ it("keeps a label whole in compact notation", () => {
       notation: "compact",
     }),
   ).toBe("At risk");
+});
+
+it("writes a difference through the first plain number section, never a label", () => {
+  const difference = (value: number, format: string | null) =>
+    formatDifference(value, format, DEFAULT_NUMBER_BRAND);
+  expect(difference(1, '[>=2]"At risk";[>=1]"Watch";"Healthy"')).toBe("1");
+  expect(difference(1, "[<0][status:worse]0.0;[status:better]0.0")).toBe("1.0");
+  expect(difference(-5, "#,##0;(#,##0)")).toBe("-5");
+  expect(difference(1234, '"say";#,##0')).toBe("1,234");
+  expect(difference(2.5, "[$€]#,##0.00")).toBe("€2.50");
+  expect(difference(2.5, "[Red]0")).toBe("2.5");
+  expect(difference(2.5, null)).toBe("2.5");
 });

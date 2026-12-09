@@ -924,7 +924,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 - 2026-12-09: `semantic.format_invalid` added. `mb check` refuses a metric
   `format` no renderer reads: an unclosed quote, more than 4 sections, an
-  unknown bracket or status, or a section no value reaches.
+  unknown bracket or status, a condition on the fourth, text section, or a
+  section no value reaches.
 - 2026-12-08: `brand.font_report_fallback` removed. A report's font block and a
   custom block's frame now load a project's own font files from the api's
   `/brand/fonts/`, so no role falls back to the `font` pin.

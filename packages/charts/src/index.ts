@@ -2,6 +2,8 @@ import type { EChartsOption } from "echarts";
 import {
   bodyParts,
   bodyText,
+  literalSigns,
+  numberSections,
   parenthesised,
   parseFormat,
   sectionFor,
@@ -12,6 +14,7 @@ import {
 export {
   FORMAT_STATUSES,
   formatProblem,
+  parseFormat,
   type FormatProblem,
   type FormatStatus,
 } from "./number-format.js";
@@ -244,7 +247,11 @@ const numberText = (
     ...options,
     currency,
   }).format(value);
-  return [formatted, literal, suffix].filter(Boolean).join(" ");
+  const { before, after } =
+    pattern === undefined ? { before: "", after: "" } : literalSigns(pattern);
+  return [`${before}${formatted}${after}`, literal, suffix]
+    .filter(Boolean)
+    .join(" ");
 };
 
 const readable = (format: string | null) => {
@@ -284,6 +291,24 @@ export const formatValue = (
   return unsigned && parenthesised(bodyParts(section.body).pattern)
     ? `(${text})`
     : text;
+};
+
+/**
+ * A difference between two values of a metric, such as a change or a gap,
+ * through the first section of its format that shows a plain number: no
+ * condition, not text alone. A label such as "Watch" names a level, not a
+ * change of one, so a format of labels alone gives a plain number.
+ */
+export const formatDifference = (
+  value: string | number | null,
+  format: string | null,
+  options: FormatOptions,
+) => {
+  const parsed = readable(format);
+  const plain = (parsed === null ? [] : numberSections(parsed.sections)).find(
+    (each) => each.condition === null && !each.text && each.body.trim() !== "",
+  );
+  return formatValue(value, plain?.body ?? null, options);
 };
 
 /** The kit status of the section a value shows through, or null for plain text. */

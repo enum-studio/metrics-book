@@ -12,7 +12,8 @@ from typing import Final
 
 STATUSES: Final = ("better", "warning", "worse")
 MAX_SECTIONS: Final = 4
-CONDITION = re.compile(r"(<>|<=|>=|=|<|>)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
+# [0-9], not \d: \d also matches other scripts' digits, which the web refuses.
+CONDITION = re.compile(r"(<>|<=|>=|=|<|>)\s*([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))")
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ RULES: Final = {
     "unknown_status": f"A status is one of {', '.join(STATUSES)}",
     "two_conditions": "A section has at most one condition",
     "two_statuses": "A section has at most one status",
+    "text_condition": "The fourth section is for text and has no condition",
     "unreachable_section": "Some value reaches every section",
 }
 SUGGESTIONS: Final = {
@@ -76,6 +78,9 @@ SUGGESTIONS: Final = {
     "unknown_status": "Use [status:better], [status:warning] or [status:worse]",
     "two_conditions": "Split the section in two, one condition each",
     "two_statuses": "Keep one status in the section",
+    "text_condition": (
+        'Drop the condition, as in [>=2]"At risk";[>=1]"Watch";"Healthy";@'
+    ),
     "unreachable_section": (
         "Order conditions from narrowest to widest and end with one fallback "
         'section without a condition, as in [>=2]"At risk";[>=1]"Watch";"Healthy"'
@@ -196,8 +201,12 @@ def parse_format(text: str) -> list[Section] | FormatProblem:
         if isinstance(read, FormatProblem):
             return read
         sections.append(read)
-    if any(each.condition is not None for each in sections):
-        at = _unreachable(sections)
+    # Excel keeps the fourth section for text, with conditions or without.
+    if len(sections) == MAX_SECTIONS and sections[-1].condition is not None:
+        return FormatProblem("text_condition", MAX_SECTIONS)
+    numbers = sections[: MAX_SECTIONS - 1]
+    if any(each.condition is not None for each in numbers):
+        at = _unreachable(numbers)
         if at is not None:
             return FormatProblem("unreachable_section", at)
     return sections

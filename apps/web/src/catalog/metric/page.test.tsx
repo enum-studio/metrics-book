@@ -14,7 +14,7 @@ import { ApiError } from "../../api/client";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { ownersQuery } from "./ownership";
-import MetricAbout from "./page";
+import MetricAbout, { formatName } from "./page";
 import { metricQuery, operands, type Metric } from "./queries";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -280,6 +280,17 @@ it("lays the definition out as a main column and a side column of facts", async 
   expect(
     used?.querySelector('a[href="/reports/executive/flash.html"]'),
   ).not.toBeNull();
+});
+
+it("names a format as a reader thinks of it, labels and status chips included", () => {
+  expect(formatName(null)).toBeNull();
+  expect(formatName("#,##0")).toBe("Number");
+  expect(formatName("0.0%")).toBe("Percentage");
+  expect(formatName("[$€]#,##0.00")).toBe("Currency");
+  expect(formatName('[>=2]"At risk";[>=1]"Watch";"Healthy"')).toBe("Labels");
+  expect(
+    formatName('[>=2][status:worse]"At risk";[status:better]"Healthy"'),
+  ).toBe("Status");
 });
 
 it("names a missing AML file and an empty Used on card", async () => {

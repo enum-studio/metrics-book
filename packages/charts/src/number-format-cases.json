@@ -349,6 +349,16 @@
         "value": 2.5,
         "text": "3",
         "status": null
+      },
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      },
+      {
+        "value": -1234,
+        "text": "-1,234",
+        "status": null
       }
     ]
   },
@@ -373,6 +383,180 @@
         "value": -1,
         "text": "(US$1.00)",
         "status": null
+      }
+    ]
+  },
+  {
+    "format": "0;-0",
+    "sections": 2,
+    "values": [
+      {
+        "value": 5,
+        "text": "5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "0",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "#,##0;-#,##0",
+    "sections": 2,
+    "values": [
+      {
+        "value": 1234,
+        "text": "1,234",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      },
+      {
+        "value": -1234,
+        "text": "-1,234",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "0.0%;-0.0%",
+    "sections": 2,
+    "values": [
+      {
+        "value": 0.5,
+        "text": "50.0%",
+        "status": null
+      },
+      {
+        "value": -0.5,
+        "text": "-50.0%",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "[$€]#,##0.00;-[$€]#,##0.00",
+    "sections": 2,
+    "values": [
+      {
+        "value": 5,
+        "text": "€5.00",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-€5.00",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "#,##0;(#,##0)",
+    "sections": 2,
+    "values": [
+      {
+        "value": 5,
+        "text": "5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "(5)",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "+0;-0;0",
+    "sections": 3,
+    "values": [
+      {
+        "value": 5,
+        "text": "+5",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "-5",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "0",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "0-;0-",
+    "sections": 2,
+    "values": [
+      {
+        "value": 5,
+        "text": "5-",
+        "status": null
+      },
+      {
+        "value": -5,
+        "text": "5-",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "[>=2][status:worse]\"At risk\";[>=1][status:warning]\"Watch\";[status:better]\"Healthy\";@",
+    "sections": 4,
+    "values": [
+      {
+        "value": 2,
+        "text": "At risk",
+        "status": "worse"
+      },
+      {
+        "value": 1,
+        "text": "Watch",
+        "status": "warning"
+      },
+      {
+        "value": 0,
+        "text": "Healthy",
+        "status": "better"
+      },
+      {
+        "value": "text",
+        "text": "text",
+        "status": null
+      }
+    ]
+  },
+  {
+    "format": "[>=2]\"At risk\";[>=1]\"Watch\";\"Healthy\";[status:warning]\"Note: \"@",
+    "sections": 4,
+    "values": [
+      {
+        "value": 2,
+        "text": "At risk",
+        "status": null
+      },
+      {
+        "value": 0,
+        "text": "Healthy",
+        "status": null
+      },
+      {
+        "value": "late",
+        "text": "Note: late",
+        "status": "warning"
       }
     ]
   },
@@ -430,5 +614,15 @@
     "format": "[<0]\"Below\";[>=0]\"Above\";\"Never\"",
     "problem": "unreachable_section",
     "section": 3
+  },
+  {
+    "format": "[>=2]\"At risk\";\"Healthy\";;[=1]@",
+    "problem": "text_condition",
+    "section": 4
+  },
+  {
+    "format": "[>=٢]\"At risk\";\"Healthy\"",
+    "problem": "unknown_bracket",
+    "section": 1
   }
 ]

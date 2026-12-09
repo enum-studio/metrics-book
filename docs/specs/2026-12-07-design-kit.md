@@ -338,8 +338,10 @@ Both reach each surface the way the palette already does:
   every project, and `mb upgrade` runs `mb fmt` to bring it level. The
   template lock
   hashes a report with all three blocks taken out, so a project that changes
-  its look still passes `mb templates install --check`. Budget: 12 KB
-  minified for the kit block; a test refuses more.
+  its look still passes `mb templates install --check`. Budget: 12.5 KB
+  minified for the kit block; a test refuses more. It was 12 KB until kit
+  0.4.0, whose Status chip needed about 160 bytes more than the 36 left
+  (conditional formats, 9 December 2026).
 - **Custom blocks** get them from the host. The host already writes the
   frame's document (`blockDefinition`), so it writes the palette, font, look
   and kit blocks into it. anfra writes that document into a nested sandboxed
@@ -355,7 +357,7 @@ Both reach each surface the way the palette already does:
 Nothing else moves. Custom CSS and custom script in the brand stay out
 (`docs/design/brand.md`).
 
-### K3. Twelve components
+### K3. Thirteen components
 
 Each component is a class and its variants. The variants a project chooses
 are the look's settings, so a project changes a component by a setting,
@@ -370,6 +372,7 @@ components` gives each the same, with its markup.
 | Glow | `mb-glow` | the one lead picture of a reading page: the accent's soft tint fading into the surface | none | a label, the one hero figure, its change, then its trend | a second figure or a table on it, or two glows on a page |
 | KPI tile | `mb-kpi` in a `mb-kpi-row` | one metric: value, change, optional sparkline | `kpi_tiles` `joined` or `cards`; `change` (K8) | the value in the numbers face, the change beside it | colour the value |
 | Change | `mb-change` | a change against the comparison | radius `chip` | an arrow, a sign and the value; `data-outcome` `better` or `worse`, the metric's direction applied to the change's sign | colour alone; colour a metric whose direction is `neutral` |
+| Status | `mb-status` | a value its metric's format names a status for, such as Watch (`docs/specs/2026-12-09-conditional-formats.md`) | radius `chip` | the formatted value as its text; `data-status` `better`, `warning` or `worse`, from the `[status:...]` tag of the section the value shows through; the change's outcome colours on the pill's shape | a status the format does not name; colour without the word |
 | Trend | `mb-trend` | a metric over time | none | `current` solid, `previous` grey, `plan` dashed, `gridline`, one axis; labels as HTML in `mb-trend-axis` | a second axis; more than eight series |
 | Table | `mb-table` | rows of an entity or a breakdown | density | numbers right-aligned in tabular figures, a `sunken` header, a divided list below 1024 | scroll sideways on a phone; colour a whole row |
 | Notice | `mb-notice` | one sentence about the data: not final, missing, late | none | `warning` text on `warning-soft`, with a word, not only an icon | use it for marketing or success messages |

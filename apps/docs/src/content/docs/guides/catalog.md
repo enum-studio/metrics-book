@@ -21,7 +21,7 @@ To add a glossary entry for a field such as `is_cancelled_order`, tag the AML di
 
 ### Format a metric's values
 
-A metric's `format` is a subset of Excel's number format. `#,##0`, `0.0%` and `[$€]#,##0.00` show a number. Separate up to 4 sections with `;`. Without conditions they keep Excel's meaning: positive, negative, zero and text, where `@` stands for the text.
+A metric's `format` is a subset of Excel's number format. `#,##0`, `0.0%` and `[$€]#,##0.00` show a number. Separate up to 4 sections with `;`. Without conditions they keep Excel's meaning: positive, negative, zero and text, where `@` stands for the text. A negative section shows the number without its sign, so write the sign you want: `#,##0;-#,##0` shows -5 as `-5`, and `#,##0;(#,##0)` as `(5)`.
 
 A section can start with one condition, `[<op><number>]` with `=`, `<>`, `<`, `<=`, `>` or `>=`. The first section whose condition matches shows the value, and a last section without a condition catches the rest. A quoted body shows only its text, so a health level 0, 1 or 2 reads as words:
 
@@ -29,7 +29,9 @@ A section can start with one condition, `[<op><number>]` with `=`, `<>`, `<`, `<
 format: '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"'
 ```
 
-A status tag, `[status:better]`, `[status:warning]` or `[status:worse]`, shows the section's text as a chip in that kit colour on KPI tiles and in tables. Put a quote or a `;` inside text with `\`, as in `"say \"hi\""`. `mb check` refuses a format no renderer reads (`semantic.format_invalid`): an unclosed quote, more than 4 sections, a bracket that is no condition, status or currency (Excel colours such as `[Red]` included), or a section no value reaches. The Markdown and MCP exports return raw values with the format beside them.
+With conditions too, a fourth section is for text: `[>=2]"At risk";[>=1]"Watch";"Healthy";@` shows a text value as it is. A change or a gap between two values never shows a label: it takes the first section with no condition and a number, or a plain number.
+
+A status tag, `[status:better]`, `[status:warning]` or `[status:worse]`, shows the section's text as a chip in that kit colour on KPI tiles and in tables. Put a quote or a `;` inside text with `\`, as in `"say \"hi\""`. `mb check` refuses a format no renderer reads (`semantic.format_invalid`): an unclosed quote, more than 4 sections, a bracket that is no condition, status or currency (Excel colours such as `[Red]` included), a condition on the fourth, text section, or a section no value reaches. The Markdown and MCP exports return raw values with the format beside them.
 
 ### Write an introduction to an area
 

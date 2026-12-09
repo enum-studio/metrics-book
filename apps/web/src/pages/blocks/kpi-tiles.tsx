@@ -1,6 +1,7 @@
 import { KindLink } from "../../shell/ui";
 import {
   changeText,
+  formatDifference,
   formatStatus,
   formatValue,
   type NumberBrand,
@@ -96,7 +97,7 @@ export function changeHint({
   const lead =
     delta === 0
       ? `Level with ${before} ${when}.`
-      : `${delta > 0 ? "Up" : "Down"} ${formatValue(Math.abs(delta), format, brand)} on ${before} ${when}.`;
+      : `${delta > 0 ? "Up" : "Down"} ${formatDifference(Math.abs(delta), format, brand)} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;
@@ -107,7 +108,7 @@ export function changeHint({
       gap = { date: point.date, difference };
   }
   if (gap === null || gap.difference === 0) return lead;
-  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${gap.difference > 0 ? "+" : "-"}${formatValue(Math.abs(gap.difference), format, brand)}.`;
+  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${gap.difference > 0 ? "+" : "-"}${formatDifference(Math.abs(gap.difference), format, brand)}.`;
 }
 
 /** Below this a value fits a narrow tile in full. */
@@ -323,7 +324,7 @@ function TileView({
               {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
               {percent !== null
                 ? changeText(percent, brand)
-                : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatValue(Math.abs(delta), format, brand)}`}
+                : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatDifference(Math.abs(delta), format, brand)}`}
             </span>{" "}
             <span data-kpi-against className="text-ink-muted">
               {filters.compare === "prior_year"
@@ -345,7 +346,7 @@ function TileView({
                 between them, never inside one. */}
             <span>
               {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-              {formatValue(Math.abs(delta), format, brand)}
+              {formatDifference(Math.abs(delta), format, brand)}
             </span>
             {percent !== null && (
               <>

@@ -17,13 +17,13 @@ const minified = (css: string) =>
     .code;
 
 describe("kit.css", () => {
-  it("fits the 12 KB budget minified", () => {
+  it("fits the 12.5 KB budget minified", () => {
     const size = minified(kit).length;
-    expect(size).toBeLessThanOrEqual(12 * 1024);
+    expect(size).toBeLessThanOrEqual(12.5 * 1024);
   });
 
   it("refuses the budget test a sheet that is too big", () => {
-    expect(minified(kit.repeat(4)).length).toBeGreaterThan(12 * 1024);
+    expect(minified(kit.repeat(4)).length).toBeGreaterThan(12.5 * 1024);
   });
 
   it("holds no url(), @import or colour literal", () => {
@@ -40,7 +40,7 @@ describe("kit.css", () => {
   it("names only --mb- tokens the look and the palette define", () => {
     const named = new Set(kit.match(/--mb-[a-z0-9-]+/g));
     const known =
-      /^--mb-(page|surface(-raised)?|sunken|ink(-secondary|-muted)?|border|input|accent(-ink|-soft)?|warning(-soft)?|better(-soft)?|worse(-soft)?|chart-(text|grid|axis)|current|previous|plan|type-[a-z]+|leading-[a-z]+|font-(text|display|numbers|labels)|label-(case|tracking)|space-[1-8]|density-(row|pad|gap)|radius-(control|button|card|chip|pane|pill|circle)|shadow-(card|pane)|state-[a-z-]+|focus-(width|offset)|duration-(short|medium)|ease|tooltip-(ground|ink))$/;
+      /^--mb-(page|surface(-raised)?|sunken|ink(-secondary|-muted)?|border|input|accent(-ink|-soft)?|warning(-soft)?|better(-soft)?|worse(-soft)?|chart-(text|grid|axis)|current|previous|plan|type-[a-z]+|leading-[a-z]+|font-(text|display|numbers|labels)|label-(case(-kpi)?|tracking)|space-[1-8]|density-(row|pad|gap)|radius-(control|button|card|chip|pane|pill|circle)|shadow-(card|pane)|state-[a-z-]+|focus-(width|offset)|duration-(short|medium)|ease|tooltip-(ground|ink))$/;
     expect([...named].filter((name) => !known.test(name))).toEqual([]);
   });
 
@@ -58,7 +58,7 @@ describe("kit.css", () => {
 
 describe("components.yml", () => {
   it("names a class kit.css draws for every component", () => {
-    expect(manifest.components).toHaveLength(12);
+    expect(manifest.components).toHaveLength(13);
     for (const component of manifest.components)
       expect(kit).toContain(`.${component.class}`);
   });

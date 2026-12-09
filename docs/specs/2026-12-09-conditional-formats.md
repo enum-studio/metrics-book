@@ -30,15 +30,28 @@ A subset of Excel's number format, so a person who knows Excel reads it:
   `[h]`) is refused, since no renderer would show it.
 
 Without conditions, sections keep Excel's meaning: one section formats every
-number; with two, the second formats negatives; the third formats zero; the
-fourth formats a text value, where `@` stands for the text. A negative
-section shows the number without its sign, wrapped in parentheses when its
-body has them, as Excel shows `#,##0;(#,##0)`.
+number; with two, the second formats negatives; the third formats zero. A
+fourth section formats a text value, where `@` stands for the text, with
+conditions or without, as in Excel; it takes no condition. A text value with
+no fourth section is refused by the renderer, as before conditional formats.
+
+A negative section receives the number without its sign, as Excel does, and
+shows the `-` or `+` its body writes, in place: `#,##0;-#,##0` shows -5 as
+`-5`, `0.0%;-0.0%` shows -0.5 as `-50.0%`, `[$€]#,##0.00;-[$€]#,##0.00`
+shows -5 as `-€5.00`, and `#,##0;(#,##0)` shows `(5)`. A sign inside a
+currency bracket, an exponent or `_` and `*` spacing is no literal. A
+single-section format shows a negative number with its own sign.
 
 With a condition in any section, the first section whose condition matches
 wins and shows the signed number. A section without a condition matches
 everything, so it belongs last as the fallback. A value no section matches
-shows as a plain number, never another section's label. Null stays
+shows as a plain number, never another section's label.
+
+A difference between two values, such as a KPI tile's change, its biggest
+gap, a sheet's change, a chart's variance and a budget's variance, is no
+level, so a label such as "Watch" would misread it. `formatDifference`
+writes it through the first number section with no condition and not text
+alone, or as a plain number when there is none. Null stays
 "No value". A format a renderer cannot read renders as if the metric had no
 format: the number, never a wrong label. A section no value reaches is
 refused by `mb check` but stops no renderer.
@@ -62,9 +75,31 @@ The kit already has three status colours: `--mb-better`, `--mb-warning` and
 the section it colours, so the format stays one Excel-like string and needs
 no second property. `formatStatus(value, format)` returns the matching
 section's status or null. KPI tiles and table cells show a value with a
-status as a chip: the `-soft` token as ground, the status token as ink and
-`--mb-radius-chip`, through the app's `bg-*-soft text-*` classes. No hex. A
-value without a status renders as text, as today. There is no pivot on main.
+status as a chip: the kit's Status component, `<span class="mb-status"
+data-status="warning">Watch</span>`, so built-in blocks, reports and custom
+blocks draw it from one kit (`docs/specs/2026-12-07-design-kit.md`, K3). It
+shares the change's outcome colours and the pill's shape: the `-soft` token
+as ground, the status token as ink and `--mb-radius-chip`. No hex. A value
+without a status renders as text, as today. There is no pivot on main. The
+Status chip raised the kit to 0.4.0 and its minified budget from 12 KB to
+12.5 KB: 0.3.0 had 36 bytes left, and the chip needs about 160.
+
+The default palettes differ on warning: Harbor's `warning` is an amber
+(`#9a5b00` on `#fdf3e1`), while Bottle's, the default, is a grey
+(`#444d54` on `#f1f3f4`), so a Watch chip in Bottle barely differs from a
+neutral value. `packages/tokens` has an amber, `--load-warning`, but only for
+a skipped load and outside the `--mb-` roles the kit may name. Follow-up for
+the design system: give Bottle a warning hue of its own, measured for
+contrast like the others.
+
+## anfra
+
+anfra compiles the metric's `format` and keeps it a free string. Its own
+`validate`, which the anfra check runs, accepts
+`[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"`
+on anfra 0.25.0, so the status tag stays inside the format. A separate
+metric property is no option: anfra refuses one it does not know
+("Property 'not_a_property' does not exist on type 'Metric'.").
 
 ## What `mb check` refuses
 
@@ -73,7 +108,9 @@ the rule and a suggestion that passes:
 
 - an unclosed quote or a trailing `\`;
 - more than 4 sections;
-- a bracket that is no condition, status or currency (`[$€]`);
+- a bracket that is no condition, status or currency (`[$€]`); a condition
+  number is ASCII digits;
+- a condition on the fourth section, which is for text;
 - a status other than better, warning or worse;
 - two conditions or two statuses in one section;
 - a section no value can reach: after a fallback, or covered by the
