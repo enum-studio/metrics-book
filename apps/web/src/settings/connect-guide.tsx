@@ -214,7 +214,7 @@ export function ConnectApp({ readOnly = false }: { readOnly?: boolean }) {
         <p className="page-note">
           {client.id === CLI.id
             ? "If a command says your sign-in has ended, run mb login again."
-            : "The app renews its own sign-in. If it asks you to reconnect, press Reconnect and sign in again. Disconnect it below at any time."}
+            : "The app stays connected while you use it, even after you sign out here. If it asks you to reconnect, press Reconnect and sign in again. Disconnect it below at any time."}
         </p>
       </div>
     </section>

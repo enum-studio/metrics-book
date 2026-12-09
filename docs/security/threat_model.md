@@ -887,9 +887,14 @@ file and grants no read or write operation.
   nothing until a person presses Allow. Every grant a person gives an MCP
   client carries `offline_access`, shown on the consent screen, so a
   connector, including one holding `alerts:write` or `questions:write`,
-  refreshes until the person's sign-in session ends (a day at most),
-  sign-out, a revoke or a removed rule; `requireLiveSession` decides each
-  refresh.
+  refreshes for 30 days from its last use, independent of the browser
+  session that approved it. It ends at 30 days unused, a revoke, Sign out
+  everywhere, a password reset, a disabled client or a removed rule;
+  `requireLiveGrant` and admit decide each refresh and `credentialPrincipal`
+  each request. A stolen refresh token is therefore good for up to 30 days
+  rather than one, until a rotation reuse revokes the grant or the person or
+  an admin revokes it; IdP group changes apply at the person's next sign-in.
+  The CLI's refresh tokens still end with the approving session.
 - The CLI: the device flow (RFC 8628) through the public client `mb-cli`,
   made at start, public and native, linked to `/api/v1` only. A CHECK
   constraint lets no other client hold the device grant. The public

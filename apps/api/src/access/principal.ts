@@ -5,7 +5,8 @@ export type Connection =
   | {
       kind: "oauth";
       id: string;
-      sessionId: string;
+      /** The sign-in that approved it; null once a connector outlives it. */
+      sessionId: string | null;
       issuedAt: number;
       expiresAt: number;
     }

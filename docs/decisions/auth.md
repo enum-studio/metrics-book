@@ -219,16 +219,28 @@ one of them, and a client is linked only to `/api/mcp`.
   full registration scope set, and migration 0117 widened the rows stored
   before it once, so the provider's own scope check passes. Not the REST
   API's resource, the CLI or a service account. The consent screen lists it,
-  and a remembered consent without it asks again. A refresh token's life is
-  unchanged: the paragraph below still bounds it.
-- **Connectors re-authorize once a day.** A refresh token is only as good as
-  the session it came from: the token endpoint refuses `invalid_grant` when
-  that session is signed out, deleted or past its 24 h. So sign-out cuts a
-  client off within the access token's hour, and the daily sign-in is when
-  the facts a sign-in proved (verified email, domain, groups) are read again;
-  they are never more than a day old. With a remembered consent the client
-  re-authorizes silently while the person has a live session. An admin ends
-  a grant at once with the revoke below.
+  and a remembered consent without it asks again. The paragraph below bounds
+  a refresh token's life.
+- **A connector stays connected for 30 days from its last use (Martin, 9
+  December 2026).** A person adds Claude or ChatGPT once; asking again every
+  day made connectors feel broken. A connector's refresh token lasts 30 days
+  from its last refresh and no longer depends on the browser session that
+  approved it: signing out of one browser, or that session passing its day,
+  leaves the connector connected. Its access token still names that session
+  while the row exists (`sid`), and Better Auth signs `sid` null once the row
+  is gone; a token with no `sid` claim at all is still refused. What ends a
+  connector: 30 days unused, the person disconnecting it, an admin revoking
+  it, Sign out everywhere or a password reset (both end every grant), a
+  disabled client, and an access rule that no longer names the person, each
+  at the next request (`credentialPrincipal`) or refresh (`requireLiveGrant`,
+  admit). The cost: the facts a sign-in proved (verified email, domain, IdP
+  groups) are read again only when the person next signs in, so a rule that
+  matches on IdP groups can take up to 30 days to stop a connector of a person
+  removed from that group at the IdP. Removing them in People, or revoking
+  the connection, ends it at once. It stops being right if rules come to rely
+  on IdP groups for removals; then bound a connector to the last sign-in's
+  age instead. The CLI is unchanged: its refresh tokens end with the session
+  that approved them, a day at most.
 - **The metadata says only what runs.** No `openid` scope (MCP needs no ID
   token; with it Better Auth adds its userinfo URL as a second audience and
   advertises OIDC features this server lacks). The two well-known documents

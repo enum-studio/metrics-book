@@ -51,7 +51,7 @@ If a command later says your sign-in has ended, run `mb login` again.
 
 ## Staying connected
 
-The app renews its own sign-in while you use it. If it asks you to reconnect, press Reconnect and sign in again. It also asks after an admin changes your access or ends the connection.
+The app stays connected and renews its own sign-in. Signing out of Metrics Book in your browser does not disconnect it. It asks you to reconnect if you leave it unused for 30 days, press Sign out everywhere, or an admin changes your access or ends the connection. Then press Reconnect and sign in again.
 
 ## Your agent sees only what you may see
 

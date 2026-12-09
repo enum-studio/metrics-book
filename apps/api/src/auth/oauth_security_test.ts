@@ -7,6 +7,7 @@ import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { endEverything } from "../services/connections.js";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -868,15 +869,40 @@ describe("a refresh token", () => {
       body: "{}",
     });
 
-  it("is refused once the person has signed out, the successor too, and the access token ends within its hour", async () => {
-    const { cookie } = await signIn();
+  it("outlives a browser sign-out and the session's day, and ends at Sign out everywhere, the successor too", async () => {
+    const { email, cookie } = await signIn();
     const first = await tokensFor(NATIVE_REQUEST, cookie);
-    const second = await json(
-      await refresh(NATIVE, String(first.refresh_token)),
-    );
-    expect(second.refresh_token).toBeDefined();
+    // One browser signing out, or its session passing its day, leaves the
+    // connector the person allowed connected.
     expect((await signOut(cookie)).status).toBe(200);
-    for (const token of [first.refresh_token, second.refresh_token]) {
+    const afterSignOut = await refresh(NATIVE, String(first.refresh_token));
+    expect(afterSignOut.status).toBe(200);
+    const second = await json(afterSignOut);
+    await migrator.query(
+      `update session set expires_at = now() - interval '1 hour'
+        where user_id = (select id from "user" where email = $1)`,
+      [email],
+    );
+    const lapsed = await refresh(NATIVE, String(second.refresh_token));
+    expect(lapsed.status).toBe(200);
+    const third = await json(lapsed);
+    // Sign out everywhere (and a password reset, which calls the same) ends
+    // every grant: the latest token and every earlier one are refused.
+    const db = await migrator.connect();
+    try {
+      const { rows } = await db.query<{ id: string }>(
+        `select id from "user" where email = $1`,
+        [email],
+      );
+      await endEverything(db, String(rows[0]?.id));
+    } finally {
+      db.release();
+    }
+    for (const token of [
+      first.refresh_token,
+      second.refresh_token,
+      third.refresh_token,
+    ]) {
       const refused = await refresh(NATIVE, String(token));
       expect(refused.status).toBe(400);
       expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
@@ -892,19 +918,6 @@ describe("a refresh token", () => {
     });
   });
 
-  it("is refused once the session it came from has expired", async () => {
-    const { email, cookie } = await signIn();
-    const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
-    await migrator.query(
-      `update session set expires_at = now() - interval '1 hour'
-        where user_id = (select id from "user" where email = $1)`,
-      [email],
-    );
-    const refused = await refresh(NATIVE, String(refresh_token));
-    expect(refused.status).toBe(400);
-    expect(await json(refused)).toMatchObject({ error: "invalid_grant" });
-  });
-
   it("is refused without a resource, for an unlisted one and for the REST API's", async () => {
     const { cookie } = await signIn();
     const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
@@ -916,16 +929,16 @@ describe("a refresh token", () => {
     expect((await refresh(NATIVE, String(refresh_token))).status).toBe(200);
   });
 
-  it("is kept as a digest, and lasts a day from the last use", async () => {
+  it("is kept as a digest, and lasts 30 days from the last use", async () => {
     const { cookie } = await signIn();
     const { refresh_token } = await tokensFor(NATIVE_REQUEST, cookie);
-    const stored = await migrator.query<{ token: string; day: boolean }>(
-      `select token, expires_at - created_at <= interval '1 day' as day
+    const stored = await migrator.query<{ token: string; days: boolean }>(
+      `select token, expires_at - created_at between interval '29 days' and interval '30 days' as days
          from oauth_refresh_token where client_id = $1 order by created_at desc limit 1`,
       [NATIVE],
     );
     expect(stored.rows[0]?.token).not.toBe(String(refresh_token));
-    expect(stored.rows[0]?.day).toBe(true);
+    expect(stored.rows[0]?.days).toBe(true);
   });
 
   it("gets no new token once no rule names the person", async () => {

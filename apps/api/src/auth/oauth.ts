@@ -88,11 +88,13 @@ export const ACCESS_TOKEN_SECONDS = 60 * 60;
  */
 const CODE_SECONDS = 60;
 /**
- * Counted from the last refresh, so an idle client loses its grant after a day.
- * A client that refreshes at least daily keeps it: only the user row's facts
- * and the access check at each issue (admit) bound it.
+ * Counted from the last refresh, so an idle connector loses its grant after 30
+ * days, and one that refreshes keeps it as long as a rule still admits the
+ * person (admit, at every issue), the client is enabled and nobody revoked it.
+ * The CLI's refresh tokens last as long as this too, but end with the live
+ * session that approved them (requireLiveGrant), so a day at most.
  */
-const REFRESH_TOKEN_SECONDS = 24 * 60 * 60;
+const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
 
 /**
  * Whether tokens of this client rest on a consent a person gave. The CLI's
@@ -297,9 +299,9 @@ export function normalizeUserCode(typed: string): string {
 
 /**
  * The CLI's sign-in (RFC 8628), and what Better Auth's device plugin leaves
- * open. Its tokens are bound to the session of the person who approved, as a
- * connector's are to the session that consented, so sign-out and the day's
- * end stop them (authenticate.ts, requireLiveSession). The device code is
+ * open. Its tokens are bound to the session of the person who approved, so
+ * sign-out and the day's end stop them (authenticate.ts, requireLiveGrant); a
+ * connector a person allowed is not bound that way. The device code is
  * stored as a digest, and the response names no verification_uri_complete: a
  * link must never carry a code to a person who did not type it.
  */
@@ -702,13 +704,15 @@ function checkRegistration(body: unknown): void {
 }
 
 /**
- * A refresh token is only as good as the session it came from: with that
- * session gone (signed out, deleted) or past its day, the grant ends, so
- * sign-out cuts a client off within the access token's hour and the daily
- * sign-in re-reads what the provider says. A token with no row is refused
- * the same way: nothing here fails open.
+ * Whether a refresh may go on. A connector a person allowed outlives the
+ * browser session it came from: it ends when its 30 days pass unused, an admin
+ * or the person revokes it, Sign out everywhere ends every grant, the client
+ * is disabled or no rule names the person (admit). The CLI's sign-in is only
+ * as good as the session that approved it: with that session gone (signed
+ * out, deleted) or past its day, the grant ends. A token with no row is
+ * refused the same way: nothing here fails open.
  */
-async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
+async function requireLiveGrant(context: GenericEndpointContext, pool: Pool) {
   const token = field(context.body, "refresh_token");
   if (field(context.body, "grant_type") !== "refresh_token") return;
   if (typeof token !== "string") return;
@@ -730,19 +734,19 @@ async function requireLiveSession(context: GenericEndpointContext, pool: Pool) {
   });
   if (grant?.scopes.some((scope) => WRITE_SCOPES.includes(scope)))
     throw refusal("invalid_grant", "Write grants cannot be refreshed.");
-  const session =
-    grant === null || grant.sessionId === null
-      ? null
-      : await adapter.findOne<{ expiresAt: Date }>({
-          model: "session",
-          where: [{ field: "id", value: grant.sessionId }],
-        });
-  if (
-    grant === null ||
-    session === null ||
-    new Date(session.expiresAt) <= new Date()
-  )
+  if (grant === null)
     throw refusal("invalid_grant", "This grant has no live session.");
+  if (!needsConsent(grant.clientId)) {
+    const session =
+      grant.sessionId === null
+        ? null
+        : await adapter.findOne<{ expiresAt: Date }>({
+            model: "session",
+            where: [{ field: "id", value: grant.sessionId }],
+          });
+    if (session === null || new Date(session.expiresAt) <= new Date())
+      throw refusal("invalid_grant", "This grant has no live session.");
+  }
   // Revoking a connection deletes its refresh tokens. One can still exist
   // after it only when an exchange of a code the revoke had not yet deleted
   // issued it just afterwards; connectionEnded refuses it, by the clock
@@ -943,7 +947,7 @@ function oauthGuards(
               throw refusal("invalid_request", "scope must not be repeated.");
             if (!resourcesAllowed(await resourcesNamed(context), audiences))
               throw wrongResource;
-            await requireLiveSession(context, pool);
+            await requireLiveGrant(context, pool);
           }),
         },
         {

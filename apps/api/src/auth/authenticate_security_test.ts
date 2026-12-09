@@ -1,6 +1,12 @@
 import { grantAccess } from "../../test/database-grants.js";
 import { randomUUID } from "node:crypto";
-import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
+import {
+  decodeJwt,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  UnsecuredJWT,
+} from "jose";
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { createAuthenticate } from "./authenticate.js";
@@ -406,12 +412,57 @@ describe("a valid token after the world changed", () => {
     expect(out.status).toBe(200);
     expect(await refusal(await mcp(signedOut.accessToken))).toEqual(INVALID);
 
+    // The CLI's sign-in lasts only as long as the session that approved it.
     const lapsed = await connect();
+    const cli = await forge(lapsed, { azp: "mb-cli" });
+    expect((await mcp(cli)).status).toBe(200);
     await migrator.query(
       `update session set expires_at = now() - interval '1 minute' where id = $1`,
       [lapsed.claims.sid],
     );
-    expect(await refusal(await mcp(lapsed.accessToken))).toEqual(INVALID);
+    expect(await refusal(await mcp(cli))).toEqual(INVALID);
+  });
+
+  it("outlives the session's day for a connector the person allowed, and ends at a revoke", async () => {
+    const kept = await connect();
+    await migrator.query(
+      `update session set expires_at = now() - interval '1 minute' where id = $1`,
+      [kept.claims.sid],
+    );
+    expect((await mcp(kept.accessToken)).status).toBe(200);
+    // Signed out in that browser: the session row is gone, so the token that
+    // named it ends, and the next refresh is signed with sid null and works.
+    await migrator.query("delete from session where id = $1", [
+      kept.claims.sid,
+    ]);
+    expect(await refusal(await mcp(kept.accessToken))).toEqual(INVALID);
+    const refreshed = await send("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: kept.client,
+        refresh_token: kept.refreshToken,
+        resource: MCP,
+      }).toString(),
+    });
+    expect(refreshed.status).toBe(200);
+    const unbound = String((await json(refreshed)).access_token);
+    expect(decodeJwt(unbound).sid).toBeNull();
+    expect((await mcp(unbound)).status).toBe(200);
+    await migrator.query(
+      `insert into oauth_revocation (user_id, client_id, session_id, revoked_at)
+       values ($1, $2, null, now())`,
+      [kept.claims.sub, kept.client],
+    );
+    expect(await refusal(await mcp(unbound))).toEqual(INVALID);
+  });
+
+  it("needs a session for the CLI: a token with sid null is refused", async () => {
+    const from = await connect();
+    expect(
+      await refusal(await mcp(await forge(from, { azp: "mb-cli", sid: null }))),
+    ).toEqual(INVALID);
   });
 
   it("is refused when the session belongs to someone else, or to nothing", async () => {
