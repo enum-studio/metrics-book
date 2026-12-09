@@ -71,7 +71,7 @@ mb shell links set metric "https://portal.example.com/metrics/{dataset}/{name}"
 mb check
 ```
 
-Alerts link to metrics, so `mb check` refuses `catalog` off without a `metric` template or an explicit `null` (`shell.link_missing`). After the deploy, `/catalog` answers 404 and an alert about `orders` points at `https://portal.example.com/metrics/ecommerce_sales/orders`. The portal reads the metric's definition from `GET /api/v1/metrics/{name}` as its service account.
+Without the `metric` template, alerts about metrics would go out with no link. After the deploy, `/catalog` answers 404 and an alert about `orders` points at `https://portal.example.com/metrics/ecommerce_sales/orders`. The portal reads the metric's definition from `GET /api/v1/metrics/{name}` as its service account.
 
 ## What a custom frontend can and cannot do
 
