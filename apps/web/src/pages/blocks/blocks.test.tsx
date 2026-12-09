@@ -277,6 +277,19 @@ it("keeps a numeric status's figure and adds the words, muted", async () => {
   expect(change?.hasAttribute("data-verdict")).toBe(false);
 });
 
+it("shows no arrow before a status's figure when its change rounds to 0.0%", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: 0.040004, comparison: 0.04 }),
+    );
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `0.0% · Same level as ${againstWords(FILTERS.compare)}`,
+  );
+});
+
 it("drops the change line and keeps the dot when nothing is compared", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
     client.setQueryData(
@@ -370,6 +383,39 @@ it("reads an inline change as the arrow, the signed share and what it is against
   );
   // The inline change is the kit's change without its pill.
   expect(change?.className).toBe("mb-change");
+  expect(change?.getAttribute("data-outcome")).toBe("better");
+});
+
+it.each([
+  [1000276, 1000000, "276"],
+  [999724, 1000000, "276"],
+])(
+  "shows a change that rounds to 0.0%% as neutral, with its amount and no arrow or tone (%s against %s)",
+  async (value, comparison, amount) => {
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        value,
+        comparison,
+      });
+    });
+    const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+    expect(change?.textContent).toBe(`${amount} (0.0%)`);
+    expect(change?.getAttribute("data-verdict")).toBe("flat");
+    expect(change?.hasAttribute("data-outcome")).toBe(false);
+  },
+);
+
+it("keeps the arrow and tone for a change just over half a tenth of a percent", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      value: 1000510,
+      comparison: 1000000,
+    });
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe("↑ 510 (0.1%) better");
   expect(change?.getAttribute("data-outcome")).toBe("better");
 });
 

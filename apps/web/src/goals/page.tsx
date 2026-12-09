@@ -182,6 +182,7 @@ function Change({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
       : goal.metric.direction === "lower_is_better"
         ? "lower"
         : null,
+    change,
   );
   return (
     <span

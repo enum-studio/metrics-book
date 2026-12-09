@@ -134,7 +134,7 @@ export function TrendTable({
       {current.map((point, index) => {
         const before = previous[index]?.value ?? null;
         const change = relativeChange(point.value, before);
-        const said = change === null ? null : verdict(change, better);
+        const said = change === null ? null : verdict(change, better, change);
         return (
           <DataRow
             key={point.date}

@@ -9,7 +9,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { treeQuery } from "../../api/catalog";
-import { verdict } from "../../charts/change";
+import { changeArrow, verdict } from "../../charts/change";
 import { Formula, arithmetic } from "../../catalog/formula/formula";
 import { Markdown } from "../../catalog/markdown/markdown";
 import {
@@ -192,7 +192,11 @@ function SheetValue({
   const { value, comparison, format, direction } = tile.data;
   const delta =
     value !== null && comparison !== null ? value - comparison : null;
-  const result = delta === null ? null : verdict(delta, direction);
+  const percent =
+    delta !== null && comparison !== null && comparison !== 0
+      ? delta / Math.abs(comparison)
+      : null;
+  const result = delta === null ? null : verdict(delta, direction, percent);
   // As on its tile: a status at the headline, its change muted.
   const status = formatStatus(value, format);
   const quietChange =
@@ -229,14 +233,13 @@ function SheetValue({
                 data-verdict={result ?? "none"}
                 className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
               >
-                {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+                {changeArrow(delta, result)}
                 {formatDifference(delta, format, {
                   ...brand.data,
                   signDisplay: "never",
                 })}
-                {comparison !== null &&
-                  comparison !== 0 &&
-                  ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
+                {percent !== null &&
+                  ` (${formatValue(Math.abs(percent), "0.0%", brand.data)})`}
                 {result !== null && result !== "flat" && ` ${result}`}
               </span>
             )}

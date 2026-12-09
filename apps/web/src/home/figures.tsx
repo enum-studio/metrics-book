@@ -1,4 +1,8 @@
-import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import {
+  formatValue,
+  roundsToZero,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
@@ -51,14 +55,17 @@ function Change({
   brand: NumberBrand;
 }) {
   if (change === null) return null;
+  // A change that rounds to zero is neutral: no arrow, no better or worse.
+  const neutral = roundsToZero(change);
+  const said = neutral ? "flat" : verdict;
   return (
     <span
       data-home-change
-      data-verdict={verdict ?? "none"}
-      className={`text-meta whitespace-nowrap tabular-nums ${VERDICT_CLASS[verdict ?? "none"]}`}
+      data-verdict={said ?? "none"}
+      className={`text-meta whitespace-nowrap tabular-nums ${VERDICT_CLASS[said ?? "none"]}`}
       title="Change on last year"
     >
-      {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
+      {neutral ? "" : change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
       {formatValue(Math.abs(change), "0.0%", {
         ...brand,
         signDisplay: "never",

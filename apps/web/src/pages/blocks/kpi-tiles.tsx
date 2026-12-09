@@ -22,7 +22,7 @@ import {
   useHoveredPoint,
   type SeriesScope,
 } from "../../charts/hover-sync";
-import { verdict } from "../../charts/change";
+import { changeArrow, verdict } from "../../charts/change";
 import { LineView } from "../../charts/line";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
@@ -240,7 +240,7 @@ function TileView({
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
       : null;
-  const result = delta === null ? null : verdict(delta, direction);
+  const result = delta === null ? null : verdict(delta, direction, percent);
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
@@ -343,7 +343,7 @@ function TileView({
             className="mb-change"
           >
             <span>
-              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {changeArrow(delta, result)}
               {percent !== null
                 ? changeText(percent, brand)
                 : formatDifference(delta, format, {
@@ -370,7 +370,7 @@ function TileView({
             {/* Two parts, each kept on one line: a narrow tile wraps
                 between them, never inside one. */}
             <span>
-              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {changeArrow(delta, result)}
               {formatDifference(delta, format, {
                 ...brand,
                 signDisplay: "never",

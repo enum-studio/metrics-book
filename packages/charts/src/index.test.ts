@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   BOTTLE_ROLES as roles,
   changeText,
+  roundsToZero,
   DEFAULT_NUMBER_BRAND,
   formatValue,
   memberLabel,
@@ -644,5 +645,26 @@ describe("formatIsTextOnly", () => {
   it("is false without a value or a readable format", () => {
     expect(formatIsTextOnly(null, format)).toBe(false);
     expect(formatIsTextOnly(1, null)).toBe(false);
+  });
+});
+
+describe("roundsToZero", () => {
+  it.each([
+    [0.00049, "0.0%", true],
+    [-0.00049, "0.0%", true],
+    [0.00051, "0.0%", false],
+    [-0.00051, "0.0%", false],
+    [0, "0.0%", true],
+    [0.004, "0%", true],
+    [-0.004, "0%", true],
+    [0.006, "0%", false],
+    [-0.006, "0%", false],
+  ])("%s at %s is neutral: %s", (change, format, neutral) => {
+    expect(roundsToZero(change, format)).toBe(neutral);
+  });
+
+  it("agrees with the text changeText writes", () => {
+    expect(changeText(0.00049, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
+    expect(changeText(0.00051, DEFAULT_NUMBER_BRAND)).toBe("+0.1%");
   });
 });
