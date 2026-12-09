@@ -1,12 +1,15 @@
 """The status colours as one family: better, warning and worse, their text and their
 soft grounds, derived from one amber (docs/design/palettes.md, The status trio).
 
-The three texts share the anchor's OKLCH lightness and one chroma, the most all three
-hues hold in sRGB up to the anchor's; only the hue changes. The three grounds do the
+The three texts share one OKLCH lightness and one chroma, the most all three hues
+hold in sRGB up to the anchor's; only the hue changes. Light mode takes the anchor's
+own lightness; dark mode takes DARK_LIGHTNESS (below). The three grounds do the
 same at the anchor ground's lightness and chroma. Every text reads at 4.5:1 on its
 ground and on the surface: a ground that would fall short moves towards the surface,
-and texts that would fall short on the surface move away from it together. The core
-palettes and mb brand theme call this; no role is a hand-picked hex.
+and texts that would fall short on the surface move away from it together. The
+resolver fills a palette's unset status roles from this on the palette's own
+surface, and mb brand theme calls it on the theme's; no core role is a hand-picked
+hex.
 """
 
 import math
@@ -16,10 +19,17 @@ from metrics_book.palettes.colour import contrast, fit, oklch, over, to_hex
 # The shared amber (packages/tokens, --load-warning) and the grounds it sits on.
 ANCHOR = {"light": "#905f00", "dark": "#f2be55"}
 ANCHOR_GROUND = {"light": "#fcf0e0", "dark": "#3a2c18"}
+# Dark text lightness. The amber's own 0.83 is so light that a red at that
+# lightness, held to the chroma every hue shares, reads as salmon. At 0.78 the red
+# keeps enough chroma to read as red while the amber stays close to the shared
+# tokens' #f2be55. Light mode keeps the anchor's lightness.
+DARK_LIGHTNESS = 0.78
 # Hues in degrees: a green that reads as good and a red that reads as bad, at
-# the anchor's lightness. The warning keeps the anchor's own hue.
+# the shared lightness. The warning keeps the anchor's own hue.
 HUES = {"better": 150.0, "worse": 27.0}
 STATUSES = ("better", "warning", "worse")
+# The six roles trio returns, which a palette that does not set them inherits.
+TRIO_ROLES = tuple(r for s in STATUSES for r in (s, f"{s}-soft"))
 TEXT_CONTRAST = 4.5
 STEP = 0.0025
 
@@ -37,10 +47,13 @@ def trio(
 ) -> dict[str, str]:
     """better, warning and worse and each one's -soft ground for a mode, on surface,
     from the amber anchor and its ground (the shared amber unless given)."""
+    shared = anchor is None
     anchor = anchor or ANCHOR[mode]
     ground = ground or ANCHOR_GROUND[mode]
     surface = over(surface, "#ffffff" if mode == "light" else "#000000")
     lightness, chroma, warning_hue = oklch(anchor)
+    if shared and mode == "dark":
+        lightness = DARK_LIGHTNESS
     hues = {
         "better": math.radians(HUES["better"]),
         "warning": warning_hue,

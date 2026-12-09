@@ -44,12 +44,6 @@ light:
       "#184f95",
       "#0d366b",
     ]
-  better: "#327c47"
-  better-soft: "#e9f6eb"
-  worse: "#a14e46"
-  worse-soft: "#ffedeb"
-  warning: "#905f00"
-  warning-soft: "#faf0e4"
 dark:
   page: "#0e1013"
   surface: "#171a1f"
@@ -93,9 +87,3 @@ dark:
       "#9ec5f4",
       "#cde2fb",
     ]
-  better: "#9ad9a6"
-  better-soft: "#203424"
-  worse: "#ffafa6"
-  worse-soft: "#402724"
-  warning: "#e6c27e"
-  warning-soft: "#382d17"

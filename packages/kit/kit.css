@@ -269,10 +269,14 @@
 }
 
 /* A tile's headline status: a dot and the word in its colour, one step
-   below the value. A chip that large reads as a button. */
+   below the value. A chip that large reads as a button. A status that
+   shows a figure (data-figure) keeps the value's size. */
 .mb-kpi-value > .mb-status {
   padding: 0;
   background: none;
+}
+
+.mb-kpi-value > .mb-status:not([data-figure]) {
   font-size: var(--mb-type-heading);
 }
 

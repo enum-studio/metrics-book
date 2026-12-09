@@ -335,7 +335,7 @@ def test_mb_check_reruns_the_brand_rules_when_a_palette_file_changes() -> None:
 def test_a_palette_change_is_held_to_the_logo_contrast(project: Path) -> None:
     (project / "palettes").mkdir()
     (project / "palettes/grey.yml").write_text(
-        'extends: harbor\nlight:\n  surface: "#f3f3f3"\n  previous: "#6b6b6b"\n'
+        'extends: harbor\nlight:\n  surface: "#f0f0f0"\n  previous: "#6b6b6b"\n'
         '  input: "#858585"\n'
     )
     (project / "logo.svg").write_bytes(

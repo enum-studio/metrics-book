@@ -121,11 +121,11 @@
         --mb-seq-5: #6fbe95;
         --mb-seq-6: #a3d9bb;
         --mb-seq-7: #cfeddc;
-        --mb-better: #9ad9a6;
+        --mb-better: #77ce8b;
         --mb-better-soft: #203424;
-        --mb-worse: #ffafa6;
+        --mb-worse: #ff968a;
         --mb-worse-soft: #402724;
-        --mb-warning: #e6c27e;
+        --mb-warning: #e0af4c;
         --mb-warning-soft: #382d17;
       }
       /* palette end */
@@ -473,10 +473,14 @@
       }
 
       /* A tile's headline status: a dot and the word in its colour, one step
-         below the value. A chip that large reads as a button. */
+         below the value. A chip that large reads as a button. A status that
+         shows a figure (data-figure) keeps the value's size. */
       .mb-kpi-value > .mb-status {
         padding: 0;
         background: none;
+      }
+
+      .mb-kpi-value > .mb-status:not([data-figure]) {
         font-size: var(--mb-type-heading);
       }
 

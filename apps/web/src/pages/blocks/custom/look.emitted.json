@@ -52,7 +52,7 @@
       "#141414",
       "#ffffff"
     ],
-    "--mb-better": ["#327c47", "#9ad9a6"],
+    "--mb-better": ["#327c47", "#77ce8b"],
     "--mb-better-soft": ["#203424", "#e9f6eb"],
     "--mb-border": [
       "#15171a1a",
@@ -435,9 +435,9 @@
     "--mb-type-meta": ["12px"],
     "--mb-type-title": ["28px"],
     "--mb-type-ui": ["13px"],
-    "--mb-warning": ["#905f00", "#e6c27e"],
+    "--mb-warning": ["#905f00", "#e0af4c"],
     "--mb-warning-soft": ["#382d17", "#faf0e4"],
-    "--mb-worse": ["#a14e46", "#ffafa6"],
+    "--mb-worse": ["#a14e46", "#ff968a"],
     "--mb-worse-soft": ["#402724", "#ffedeb"]
   },
   "fonts": [

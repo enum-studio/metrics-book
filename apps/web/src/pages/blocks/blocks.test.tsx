@@ -183,6 +183,8 @@ it("shows a conditional format's label as a chip in its section's kit status", a
   const chip = value?.querySelector("[data-status]");
   expect(chip?.getAttribute("data-status")).toBe("warning");
   expect(chip?.className).toBe("mb-status");
+  // Words alone: the kit draws them one step below the value.
+  expect(chip?.hasAttribute("data-figure")).toBe(false);
   // The headline look the kit draws: a dot and the word, not a large chip.
   expect(value?.getAttribute("data-headline")).toBe("dot");
 });
@@ -234,6 +236,70 @@ it("writes a labelled tile's change as muted words of its level, with no arrow o
       brand: BRAND,
     }),
   ).toBe("Up 3 on Healthy in the previous period.");
+});
+
+const NUMERIC = "[<0][status:worse]0.0%;[status:better]0.0%";
+
+const numericTile = (over: object) => ({
+  ...TILE,
+  data: { ...TILE.data, current: { value: 1, columns: [], rows: [["1"]] } },
+  format: NUMERIC,
+  spark: [],
+  ...over,
+});
+
+it("keeps a numeric status's figure and adds the words, muted", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: -0.01, comparison: 0.04 }),
+    );
+  });
+  const tile = block("kpi_tiles");
+  const value = tile.querySelector("[data-kpi-value]");
+  expect(value?.textContent).toBe("-1.0%");
+  // The figure keeps the headline's size: only a words-only status steps down.
+  expect(
+    value?.querySelector("[data-status]")?.hasAttribute("data-figure"),
+  ).toBe(true);
+  const change = tile.querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
+  );
+  expect(change?.hasAttribute("data-kpi-status-change")).toBe(true);
+  expect(change?.hasAttribute("data-outcome")).toBe(false);
+  expect(change?.hasAttribute("data-verdict")).toBe(false);
+});
+
+it("drops the change line and keeps the dot when nothing is compared", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: -0.01, comparison: null }),
+    );
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-value] [data-status]")?.textContent,
+  ).toBe("-1.0%");
+});
+
+it("drops the change line and keeps the dot when the comparison has no status", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      format: '[>=2][status:worse]"At risk";"Fine"',
+      value: 2,
+      comparison: 1,
+      spark: [],
+    });
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-value] [data-status]")?.textContent,
+  ).toBe("At risk");
 });
 
 it("draws the tiles with the kit's markup, the change a pill in a dashboard's grid", async () => {

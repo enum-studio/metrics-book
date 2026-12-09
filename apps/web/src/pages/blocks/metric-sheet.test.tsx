@@ -380,6 +380,56 @@ it("shows a status value as its tile does, with its change in muted words of its
   expect(value?.querySelector("[data-verdict]")).toBeNull();
 });
 
+it("keeps a numeric status's figure in the sheet and adds the words, muted", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format: "[<0][status:worse]0.0%;[status:better]0.0%",
+        direction: "higher",
+        value: -0.01,
+        comparison: 0.04,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value]");
+  expect(value?.querySelector("strong")?.textContent).toBe("-1.0%");
+  expect(
+    value?.querySelector("strong [data-status]")?.hasAttribute("data-figure"),
+  ).toBe(true);
+  const change = value?.querySelector("[data-sheet-status-change]");
+  expect(change?.textContent).toBe(
+    `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
+  );
+  expect(change?.className).toBe("text-meta text-ink-secondary");
+});
+
+it("gives a sheet value without a status no kit value class", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format: "#,##0",
+        direction: "higher",
+        value: 2,
+        comparison: 1,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value] strong");
+  expect(value?.classList.contains("mb-kpi-value")).toBe(false);
+});
+
 it.each([403, 404])(
   "says Not visible to you in place of the value, not a fault, when the value answers %i",
   async (status) => {

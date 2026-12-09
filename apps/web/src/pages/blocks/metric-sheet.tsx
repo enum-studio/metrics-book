@@ -35,6 +35,7 @@ import { ErrorState, Loading } from "../../shell/states";
 import {
   HEADLINE_STATUS,
   StatusChip,
+  showsFigure,
   statusChange,
 } from "../../shell/status-chip";
 import { sentence } from "../../shell/text";
@@ -191,12 +192,24 @@ function SheetValue({
   const delta =
     value !== null && comparison !== null ? value - comparison : null;
   const result = delta === null ? null : verdict(delta, direction);
-  // As on its tile: a status at the headline, its change in muted words.
+  // As on its tile: a status at the headline, its change muted.
   const status = formatStatus(value, format);
   const quietChange =
     status === null
       ? null
-      : statusChange(value, comparison, format, filters.compare);
+      : statusChange(
+          value,
+          comparison,
+          format,
+          filters.compare,
+          delta === null
+            ? null
+            : `${delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}${formatDifference(
+                delta,
+                format,
+                { ...brand.data, signDisplay: "never" },
+              )}`,
+        );
   return (
     <div className="grid gap-1">
       <div
@@ -205,9 +218,9 @@ function SheetValue({
       >
         <strong
           data-headline={status === null ? undefined : HEADLINE_STATUS}
-          className="mb-kpi-value text-title look-numbers tabular-nums"
+          className={`${status === null ? "" : "mb-kpi-value "}text-title look-numbers tabular-nums`}
         >
-          <StatusChip status={status}>
+          <StatusChip status={status} figure={showsFigure(value, format)}>
             {value === null
               ? "No value"
               : formatValue(value, format, brand.data)}

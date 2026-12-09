@@ -142,22 +142,30 @@ Status chip raised the kit to 0.4.0 and its minified budget from 12 KB to
 
 A chip at a tile's value size read as a button, so kit 0.5.0 draws a status
 in a tile's value (`.mb-kpi-value > .mb-status`) as a dot and the word in
-the status colour, one type step below the value, with no ground. A table
-cell keeps the chip. The SPA keeps a second look behind one constant,
+the status colour, with no ground. A status whose section is words alone, such
+as "At risk", draws one type step below the value; a section that shows a
+figure (`data-figure`, for example `[<0][status:worse]0.0%;[status:better]0.0%`)
+keeps the value's size, so the headline number never shrinks. A table cell
+keeps the chip. The SPA keeps a second look behind one constant,
 `HEADLINE_STATUS` in `apps/web/src/shell/status-chip.tsx`: the chip at
 body size in the value line, under the label. It ships as the dot.
 
 Under a status, a tile's or a metric sheet's change line is muted text with
-no arrow and no outcome colour, so the status alone carries the colour. It
-compares the two values' statuses in words: "1 level worse than last year",
-"Same level as the prior period" (`statusChangeText` in `packages/charts`).
-A metric without a status format keeps the coloured change line.
+no outcome colour, so the status alone carries the colour. It compares the two
+values' statuses in words: "1 level worse than last year", "Same level as the
+prior period" (`statusChangeText` in `packages/charts`). A section of words
+alone shows only the words. A section that shows a figure keeps its change
+figure in front, muted: "↓ 5.1% · 1 level worse than last year". With no
+comparison, or a comparison without a status, the line disappears and the dot
+stays. A metric without a status format keeps the coloured change line.
 
 The three status colours are one family, derived from the shared amber
 (`--load-warning` in `packages/tokens`, `#905f00` and `#f2be55`): the same
 OKLCH lightness and chroma, only the hue changes, on grounds derived the same
-way (`docs/design/palettes.md`, The status trio). Every core palette carries
-the trio and `mb brand theme` derives it on a brand's own surface. The token
+way (`docs/design/palettes.md`, The status trio). Dark texts sit at L 0.78 so
+the red reads as red, not salmon. Every palette gets the trio derived on its
+own resolved surface, a core palette, one that extends it and `mb brand theme`
+alike, unless it sets a status role itself. The token
 stays outside the `--mb-` roles the kit may name; the chip reads the
 palette's roles.
 

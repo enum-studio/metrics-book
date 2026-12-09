@@ -7,6 +7,7 @@ import {
   formatValue,
   memberLabel,
   relativeChange,
+  formatIsTextOnly,
   statusChangeText,
   valuesOption,
   type ValuesAnswer,
@@ -628,5 +629,20 @@ describe("statusChangeText", () => {
   it("has no words when either value has no status", () => {
     expect(statusChangeText(null, "better", "last year")).toBeNull();
     expect(statusChangeText("worse", null, "last year")).toBeNull();
+  });
+});
+
+describe("formatIsTextOnly", () => {
+  const format = '[>=2][status:worse]"At risk";[<0][status:warning]0.0%;0.0%';
+
+  it("is true for a section of words and false for one with a figure", () => {
+    expect(formatIsTextOnly(3, format)).toBe(true);
+    expect(formatIsTextOnly(-1, format)).toBe(false);
+    expect(formatIsTextOnly(1, format)).toBe(false);
+  });
+
+  it("is false without a value or a readable format", () => {
+    expect(formatIsTextOnly(null, format)).toBe(false);
+    expect(formatIsTextOnly(1, null)).toBe(false);
   });
 });

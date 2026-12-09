@@ -403,6 +403,21 @@ export const formatStatus = (
   return sectionFor(parsed, Number(value))?.section.status ?? null;
 };
 
+/**
+ * Whether the section a value shows through is words alone, such as "At
+ * risk", not a figure: a status with a figure beside it keeps the figure. A
+ * value with no readable section is not text only.
+ */
+export const formatIsTextOnly = (
+  value: string | number | null,
+  format: string | null,
+): boolean => {
+  const parsed = value === null ? null : readable(format);
+  if (parsed === null || value === null) return false;
+  if (typeof value === "string" && !isDecimal(value)) return true;
+  return sectionFor(parsed, Number(value))?.section.text ?? false;
+};
+
 const ACRONYMS =
   /\b(?:abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|eur|gbp|id|ip|kpi|ltv|mcp|mer|rfm|roas|sk|sku|url|usd|utm|vat)\b/gu;
 

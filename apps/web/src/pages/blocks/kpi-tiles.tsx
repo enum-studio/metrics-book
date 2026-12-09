@@ -31,6 +31,7 @@ import { Loading } from "../../shell/states";
 import {
   HEADLINE_STATUS,
   StatusChip,
+  showsFigure,
   statusChange,
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
@@ -242,13 +243,26 @@ function TileView({
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
-  // A value with a status shows it at the headline, and its change in muted
-  // words beneath: the status alone carries the colour.
+  // A value with a status shows it at the headline, and its change muted
+  // beneath, in words (with the figure first when the section shows one): the
+  // status alone carries the colour.
   const status = formatStatus(value, format);
   const quietChange =
     status === null
       ? null
-      : statusChange(value, comparison, format, filters.compare);
+      : statusChange(
+          value,
+          comparison,
+          format,
+          filters.compare,
+          delta === null
+            ? null
+            : `${delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}${formatDifference(
+                delta,
+                format,
+                { ...brand, signDisplay: "never" },
+              )}`,
+        );
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   const hint =
@@ -309,7 +323,7 @@ function TileView({
           data-headline={status === null ? undefined : HEADLINE_STATUS}
           className="mb-kpi-value"
         >
-          <StatusChip status={status}>
+          <StatusChip status={status} figure={showsFigure(value, format)}>
             {compact === null ? (
               full
             ) : (
