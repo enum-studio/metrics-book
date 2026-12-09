@@ -1,3 +1,4 @@
+import { KindLink } from "../shell/ui";
 import { type NumberBrand } from "@metrics-book/charts";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -194,17 +195,29 @@ function AboutReport({ report }: { report: Report }) {
             {report.metrics.map((name) => {
               const dot = name.lastIndexOf(".");
               return (
-                <Link
-                  key={name}
-                  to="/catalog/metrics/$dataset/$metric"
-                  params={{
+                <KindLink
+                  kind="metric"
+                  values={{
                     dataset: name.slice(0, dot),
-                    metric: name.slice(dot + 1),
+                    name: name.slice(dot + 1),
                   }}
                   className="link"
+                  render={(content) => (
+                    <Link
+                      key={name}
+                      to="/catalog/metrics/$dataset/$metric"
+                      params={{
+                        dataset: name.slice(0, dot),
+                        metric: name.slice(dot + 1),
+                      }}
+                      className="link"
+                    >
+                      {content}
+                    </Link>
+                  )}
                 >
                   {label(name)}
-                </Link>
+                </KindLink>
               );
             })}
           </dd>

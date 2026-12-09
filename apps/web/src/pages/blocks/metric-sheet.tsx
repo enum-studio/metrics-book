@@ -1,3 +1,4 @@
+import { KindLink } from "../../shell/ui";
 import { formatValue } from "@metrics-book/charts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -254,14 +255,23 @@ function MetricSheet({
       }
       footer={
         <>
-          <Link
+          <KindLink
+            kind="metric"
+            values={{ dataset: reference.dataset, name: reference.metric }}
             className="mb-button"
-            to="/catalog/metrics/$dataset/$metric"
-            params={reference}
+            render={(content) => (
+              <Link
+                className="mb-button"
+                to="/catalog/metrics/$dataset/$metric"
+                params={reference}
+              >
+                {content}
+              </Link>
+            )}
           >
             View full page
             <ArrowRight aria-hidden="true" size={14} strokeWidth={2} />
-          </Link>
+          </KindLink>
           <CopyKey value={key} />
         </>
       }

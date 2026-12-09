@@ -1,3 +1,4 @@
+import { AnswerLink } from "../shell/ui";
 import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { DataRow, DataTable } from "../shell/data-table";
@@ -51,9 +52,9 @@ export function ResourceLink({
   resource: QuestionSummary["resource"];
 }) {
   return (
-    <a href={resource.href} className="link" title={resource.key}>
+    <AnswerLink href={resource.href} className="link" title={resource.key}>
       {resource.label}
-    </a>
+    </AnswerLink>
   );
 }
 

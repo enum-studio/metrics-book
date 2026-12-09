@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { KindLink, useSectionOn } from "../../shell/ui";
 import { calendarDate } from "../../shell/dates";
 import { sentence } from "../../shell/text";
 import type { Metric } from "./queries";
@@ -38,6 +39,7 @@ export function ExplainedIn({
 }: {
   explained: Metric["explained_in"];
 }) {
+  const bookOn = useSectionOn("book");
   const guides = explained?.guides ?? [];
   const area = explained?.area ?? null;
   if (guides.length === 0 && area === null)
@@ -46,24 +48,37 @@ export function ExplainedIn({
     <ul className="space-y-1">
       {guides.map((guide) => (
         <li key={guide.path}>
-          <Link
-            to="/pages/$"
-            params={{ _splat: guide.path }}
+          <KindLink
+            kind="page"
+            values={{ path: guide.path }}
             className="link break-words"
+            render={(content) => (
+              <Link
+                to="/pages/$"
+                params={{ _splat: guide.path }}
+                className="link break-words"
+              >
+                {content}
+              </Link>
+            )}
           >
             {guide.title}
-          </Link>
+          </KindLink>
         </li>
       ))}
       {area && (
         <li>
-          <Link
-            to="/book/areas/$area"
-            params={{ area: area.name }}
-            className="link break-words"
-          >
-            {area.label}
-          </Link>{" "}
+          {bookOn ? (
+            <Link
+              to="/book/areas/$area"
+              params={{ area: area.name }}
+              className="link break-words"
+            >
+              {area.label}
+            </Link>
+          ) : (
+            <span className="break-words">{area.label}</span>
+          )}{" "}
           <span className="text-meta text-ink-muted">Area</span>
         </li>
       )}
