@@ -217,7 +217,7 @@ def declared_fields(
                 item["name"] in expected + protected
                 and item["package_name"] == manifest["metadata"]["project_name"]
             )
-            or item["name"].endswith("marts_schema_name")
+            or item["name"].endswith(("marts_schema_name", "marts_database_name"))
         ]
         if sorted(macros) != sorted(
             (
@@ -254,7 +254,7 @@ def declared_fields(
             node["resource_type"] != "model"
             or node["package_name"] != manifest["metadata"]["project_name"]
             or model_layer(node["fqn"]) != "marts"
-            or node["config"]["materialized"] not in ("table", "external")
+            or node["config"]["materialized"] != "table"
             or (
                 materialization is not None
                 and node["config"]["materialized"] != materialization
@@ -266,9 +266,7 @@ def declared_fields(
                 "can publish",
                 field="model",
                 value=sync.model,
-                suggestion=(
-                    f"Use a contracted {materialization or 'table or external'} mart."
-                ),
+                suggestion=(f"Use a contracted {materialization or 'table'} mart."),
             )
         for key in sync.primary_key:
             tests = {

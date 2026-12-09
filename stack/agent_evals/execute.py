@@ -7,6 +7,7 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import lake
 from metrics_book.dbt_rules.harness import HarnessError, dev_harness
 
 
@@ -29,7 +30,14 @@ def execute_capture(
     graph = {
         uid: set(n["depends_on"]["nodes"]) & nodes.keys() for uid, n in nodes.items()
     }
-    with duckdb.connect(str(database)) as connection:
+    # Marts go to the lake beside the database, as the profile builds them; a
+    # lake left from an earlier capture there would hold its tables.
+    folder = lake.folder_of(database)
+    if not models_only and folder.exists():
+        shutil.rmtree(folder)
+    lake.prepare(folder)
+    with duckdb.connect(str(database), config=lake.config()) as connection:
+        lake.attach(connection, folder)
         schemas = {
             r[0]
             for r in connection.execute(
@@ -66,7 +74,8 @@ def execute_capture(
                 if count[0] != 0:
                     raise ValueError(f"eval_data_test_failed: {uid}")
             else:
-                if node["schema"] not in schemas:
+                # The lake's marts schema is made when the lake is prepared.
+                if node.get("database") != lake.ALIAS and node["schema"] not in schemas:
                     create_schema(connection, node["schema"])
                     schemas.add(node["schema"])
                 relation.create(node["relation_name"])

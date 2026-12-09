@@ -23,6 +23,9 @@ GROUP = 2_048
 
 
 def write(path: Path, select: str) -> None:
+    """Writes the one file of the mart path names, as a published generation
+    holds it: <folder>/<mart>.parquet is written to <folder>/<mart>/0.parquet."""
+    path = path.with_suffix("") / "0.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect() as connection:
         connection.execute(
@@ -299,8 +302,8 @@ def test_a_mart_duckdb_cannot_read_is_refused_without_its_error_text(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     write(tmp_path / "a/fct_x__x.parquet", "select 'secret-row-1' as x")
-    (tmp_path / "b").mkdir()
-    (tmp_path / "b/fct_x__x.parquet").write_bytes(b"secret-row-1 is not parquet")
+    (tmp_path / "b/fct_x__x").mkdir(parents=True)
+    (tmp_path / "b/fct_x__x/0.parquet").write_bytes(b"secret-row-1 is not parquet")
     for arguments in (["compare", "a", "b"], ["layout", "b"]):
         result = CliRunner().invoke(app, ["marts", *arguments, "--json"])
         assert "secret" not in result.output + str(result.exception or "")
@@ -492,7 +495,7 @@ def test_layout_holds_the_marts_mb_check_holds(tmp_path: Path) -> None:
 
 
 MODEL = (
-    '{{ config(materialized="external") }}\n'
+    '{{ config(materialized="table") }}\n'
     "select i as order_id, date '2024-01-01' + i::int as order_created_date\n"
     "from range(10) t(i)\norder by order_created_date\n"
 )
@@ -514,7 +517,7 @@ def test_build_keeps_the_marts_and_the_manifest_layout_reads(
     code, document = mb("layout", str(out))
     assert (code, document["marts"][0]["rows"]) == (0, 10)
 
-    model.write_text('{{ config(materialized="external") }}\nselect * from nowhere\n')
+    model.write_text('{{ config(materialized="table") }}\nselect * from nowhere\n')
     code, document = mb("build", "--out", str(tmp_path / "broken"))
     (refusal,) = document["refusals"]
     assert (code, refusal["code"]) == (1, "marts.build_failed")
@@ -530,7 +533,7 @@ def test_build_loads_the_seeds_a_mart_reads(
     model = root / "transform/models/orders/marts/dim_orders__markets.sql"
     model.parent.mkdir(parents=True, exist_ok=True)
     model.write_text(
-        '{{ config(materialized="external") }}\n'
+        '{{ config(materialized="table") }}\n'
         "select market_code, market_name from {{ ref('markets') }}\n"
     )
     monkeypatch.chdir(root)

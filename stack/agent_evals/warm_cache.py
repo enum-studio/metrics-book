@@ -5,6 +5,7 @@ from pathlib import Path
 
 import duckdb
 
+from metrics_book import lake
 from metrics_book.dbt_rules.harness import dev_harness
 from metrics_book_runner.warehouses import ddl
 
@@ -25,7 +26,7 @@ def write_shapes(built: Path, catalog: Path) -> None:
             ddl.create_schema(connection, schema)
         for (schema, name, kind), rows in groupby(columns, lambda row: row[:3]):
             if kind == "VIEW":
-                # A mart is a view over Parquet, so its definition must not be copied.
+                # A view reads other relations, so its definition must not be copied.
                 # column_type accepts words, so a list is spelled `varchar array`.
                 shape = [(r[3], r[4].lower().replace("[]", " array")) for r in rows]
                 ddl.create_empty_view(connection, schema, name, shape)
@@ -33,6 +34,19 @@ def write_shapes(built: Path, catalog: Path) -> None:
                 relation = connection.table(f"built.{schema}.{name}")
                 relation.limit(0).create(f"{schema}.{name}")
         connection.execute("detach built")
+    # Marts live in the lake beside each database: empty tables of the same shape.
+    shapes = lake.folder_of(catalog)
+    lake.prepare(shapes)
+    with lake.connect(shapes) as connection:
+        lake.attach(connection, lake.folder_of(built), read_only=True, alias="built")
+        for (name,) in connection.execute(
+            "select table_name from information_schema.tables "
+            "where table_catalog = 'built' and table_schema = ?",
+            [lake.SCHEMA],
+        ).fetchall():
+            connection.table(f"built.{lake.SCHEMA}.{name}").limit(0).create(
+                f"{lake.ALIAS}.{lake.SCHEMA}.{name}"
+            )
 
 
 with dev_harness(Path("transform"), state=Path("/opt/eval-cache/catalog")) as harness:
@@ -55,4 +69,5 @@ with dev_harness(Path("transform"), state=Path("/opt/eval-cache/catalog")) as ha
     )
     shutil.copyfile(harness.database, Path("/opt/eval-cache/raw.duckdb"))
     harness.dbt("build")
+    lake.maintain(harness.lake)
     write_shapes(harness.database, Path("/opt/eval-cache/compile/build.duckdb"))

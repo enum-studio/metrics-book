@@ -14,8 +14,9 @@
 # pgvector/pgvector:pg18 container on a port derived from the checkout path, and
 # stops it at exit. Every file it writes is under .metrics_book/state/dev/ and is
 # removed at exit, except what --keep keeps: on duckdb, the build's
-# build.duckdb, manifest.json and Parquet marts are moved into DIR, which must
-# not exist yet, and the run's id is written to DIR/run_id.
+# build.duckdb and its lake of marts are built in DIR, which must not exist yet,
+# because the lake records where its files are; manifest.json is moved there and
+# the run's id is written to DIR/run_id. A build that fails removes DIR.
 #
 # --budget-records loads testkit.budgets' period budget rows into
 # raw_records.budget. Without it, each type the project publishes is an empty
@@ -88,7 +89,11 @@ mkdir -p .metrics_book/state/dev
 state="$(mktemp -d "$checkout/.metrics_book/state/dev/build.XXXXXX")"
 downloads=""
 container=""
+kept=false
 cleanup() {
+  if [ -n "$keep" ] && [ "$kept" = false ]; then
+    rm -rf "$keep"
+  fi
   if [ -n "$downloads" ]; then
     rm -rf "$downloads"
   fi
@@ -114,12 +119,15 @@ export DBT_SEND_ANONYMOUS_USAGE_STATS=false
 export DBT_TARGET_PATH="$state/target"
 export DBT_LOG_PATH="$state/logs"
 export RUNTIME__DLTHUB_TELEMETRY=false
-# What the runner sets for a run (docs/build/README.md): the run's id, and the
-# directory its Parquet marts are written to on duckdb.
+# What the runner sets for a run (docs/build/README.md): the run's id. On duckdb
+# the marts go to the lake beside the build file (metrics_book.lake).
 MB_RUN_ID="$(uv run python -c 'import uuid; print(uuid.uuid4())')"
 export MB_RUN_ID
-export MB_RUN_MARTS_DIR="$state/marts/$MB_RUN_ID"
-mkdir -p "$MB_RUN_MARTS_DIR"
+build_dir="$state"
+if [ -n "$keep" ]; then
+  build_dir="$keep"
+  mkdir -p "$build_dir"
+fi
 
 load=(uv run python "$scripts_dir/load_sample_data.py" --warehouse "$warehouse"
   --scale "$scale" --end-date "$end_date" --pipelines-dir "$state/pipelines")
@@ -128,8 +136,8 @@ profile=(uv run python -m metrics_book.dbt_profile --warehouse "$warehouse"
   --out-dir "$state")
 
 if [ "$warehouse" = duckdb ]; then
-  "${load[@]}" --duckdb-path "$state/build.duckdb"
-  "${profile[@]}" --duckdb-path "$state/build.duckdb"
+  "${load[@]}" --duckdb-path "$build_dir/build.duckdb"
+  "${profile[@]}" --duckdb-path "$build_dir/build.duckdb"
 else
   name="$(basename "$checkout")-dev-warehouse"
   if docker container inspect "$name" > /dev/null 2>&1; then
@@ -173,7 +181,7 @@ if [ "$budget_records" = false ]; then
   records+=(--empty-for "$project")
 fi
 if [ "$warehouse" = duckdb ]; then
-  PYTHONPATH="$checkout/stack/testkit/src${PYTHONPATH:+:$PYTHONPATH}" "${records[@]}" --duckdb-path "$state/build.duckdb"
+  PYTHONPATH="$checkout/stack/testkit/src${PYTHONPATH:+:$PYTHONPATH}" "${records[@]}" --duckdb-path "$build_dir/build.duckdb"
 else
   PYTHONPATH="$checkout/stack/testkit/src${PYTHONPATH:+:$PYTHONPATH}" MB_DEV_WAREHOUSE_URL="$url" "${records[@]}"
 fi
@@ -189,8 +197,10 @@ uv run dbt build "${dbt_flags[@]}" --select "$selector" \
   --warn-error-options '{"error": ["NoNodesForSelectionCriteria"]}'
 
 if [ -n "$keep" ]; then
-  mkdir -p "$keep/marts"
-  mv "$state/build.duckdb" "$state/target/manifest.json" "$keep/"
-  mv "$MB_RUN_MARTS_DIR" "$keep/marts/"
+  # What the runner's lake_maintain does before a publish: small files merged,
+  # no delete file.
+  uv run python -m metrics_book.lake maintain "$keep/lake"
+  mv "$state/target/manifest.json" "$keep/"
   printf '%s\n' "$MB_RUN_ID" > "$keep/run_id"
+  kept=true
 fi

@@ -1,0 +1,282 @@
+"""The local DuckLake a dev build, `mb check` and `mb marts` build marts in.
+
+On the `duckdb` warehouse a mart is a table of a DuckLake whose schema is
+`marts`, attached as `lake` beside the build file; everything else stays in the
+build file (docs/specs/2026-12-09-ducklake-marts.md, D1, D8). The project's
+`generate_database_name` puts a `marts/` model in the lake, so a local build
+lays marts out as the runner's does: the same options, set when the lake is
+made, and the same maintenance after the build, so file counts read here are
+the files production would serve.
+
+The extension is DuckDB's signed `ducklake` for the installed DuckDB. Locally
+it is installed once per machine from DuckDB's own extension host, then its
+digest is checked against the one the jobs image pins (D9). With
+`MB_DUCKDB_EXTENSION_DIR` set, as in the jobs image and the tests, nothing is
+fetched: the folder must already hold it.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import stat
+from collections.abc import Sequence
+from pathlib import Path
+
+import duckdb
+
+from metrics_book.assets import ASSETS
+from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
+
+EXTENSION = "ducklake"
+# The name dbt-duckdb attaches the lake under, and the schema its marts live in.
+ALIAS = "lake"
+SCHEMA = "marts"
+# Beside the build file: the catalog and its data path.
+FOLDER = "lake"
+CATALOG_FILE = "lake.ducklake"
+DATA_FOLDER = "data"
+EXTENSION_DIRECTORY_SETTING = "MB_DUCKDB_EXTENSION_DIR"
+# The jobs image's pins, shipped with mb; a test keeps it equal to the stack's.
+PINS = ASSETS / "ducklake_extension.json"
+# What the runner sets when it makes the lake (D16, D17), so a local lake writes
+# files as production does: zstd, no inlined rows, no delete files, one file
+# per write rather than per thread.
+SET_AT_CREATION: tuple[tuple[str, object], ...] = (
+    ("parquet_compression", "zstd"),
+    ("data_inlining_row_limit", 0),
+    ("rewrite_delete_threshold", 0),
+    ("write_deletion_vectors", False),
+    ("per_thread_output", False),
+)
+# The runner's lake_maintain merges files under this size, never a larger one.
+SMALL_FILE_BYTES = 128 * 1024**2
+# Never fetch, never load anything but the named extension.
+CLOSED = {"autoinstall_known_extensions": False, "autoload_known_extensions": False}
+
+
+def folder_of(build_file: Path) -> Path:
+    """The lake beside a build file."""
+    return build_file.parent / FOLDER
+
+
+def catalog_of(folder: Path) -> Path:
+    return folder / CATALOG_FILE
+
+
+def data_of(folder: Path) -> Path:
+    return folder / DATA_FOLDER
+
+
+def _default_directory() -> Path:
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "metrics-book" / "duckdb_extensions"
+
+
+def _unpinned(field: str, value: str, rule: str, suggestion: str) -> Exception:
+    return refuse(
+        codes.MARTS_EXTENSION_UNPINNED,
+        rule,
+        field=field,
+        value=value,
+        suggestion=suggestion,
+    )
+
+
+def extension_directory() -> Path:
+    """A folder of DuckDB extensions holding the pinned `ducklake`, installed into
+    the user's cache on first need unless MB_DUCKDB_EXTENSION_DIR names one."""
+    pins = json.loads(PINS.read_text())
+    version = duckdb.__version__
+    if version != pins["duckdb_version"]:
+        raise _unpinned(
+            "duckdb",
+            version,
+            f"The jobs image pins DuckDB {pins['duckdb_version']} and its ducklake",
+            f"Install the mb release that pins DuckDB {version}, or sync the "
+            "environment: uv sync",
+        )
+    configured = os.environ.get(EXTENSION_DIRECTORY_SETTING)
+    folder = Path(configured) if configured else _default_directory()
+    with duckdb.connect(config=dict(CLOSED)) as connection:
+        (platform,) = connection.execute("pragma platform").fetchone() or ("",)
+    installed = folder / f"v{version}" / platform / f"{EXTENSION}.duckdb_extension"
+    if not installed.is_file():
+        if configured:
+            raise _unpinned(
+                EXTENSION_DIRECTORY_SETTING,
+                configured,
+                "A configured extension folder already holds ducklake",
+                f"Unset {EXTENSION_DIRECTORY_SETTING} to let mb install it, or "
+                "point it at the folder that holds it",
+            )
+        folder.mkdir(parents=True, exist_ok=True)
+        # DuckDB checks the extension's signature as it installs and loads it.
+        with duckdb.connect(
+            config={**CLOSED, "extension_directory": str(folder)}
+        ) as connection:
+            connection.execute(f"install {EXTENSION}")
+    digest = hashlib.sha256(installed.read_bytes()).hexdigest()
+    pinned = pins["platforms"].get(platform)
+    if pinned is not None and digest != pinned["sha256"]:
+        raise _unpinned(
+            str(installed),
+            digest,
+            f"The ducklake extension is the build the jobs image pins, "
+            f"sha256 {pinned['sha256']}",
+            f"Delete {installed.parent} and run the command again, so DuckDB "
+            "installs it afresh",
+        )
+    return folder
+
+
+def copy(source: Path, target: Path) -> None:
+    """Copies the lake at source to target, which must not exist: its catalog
+    and its data files, every one a regular file in a plain folder. A link or
+    anything else is refused, so a copy never reads outside source."""
+    for folder, names, files in os.walk(source, followlinks=False):
+        here = Path(folder)
+        (target / here.relative_to(source)).mkdir(exist_ok=here != source)
+        for name in [*names, *files]:
+            mode = (here / name).lstat().st_mode
+            if stat.S_ISDIR(mode) and name in names:
+                continue
+            if not stat.S_ISREG(mode):
+                raise ValueError(f"{here / name}: a lake holds only files and folders")
+            shutil.copyfile(here / name, target / here.relative_to(source) / name)
+
+
+def _literal(text: str) -> str:
+    """A SQL string literal: ATTACH binds no parameters."""
+    if "\0" in text:
+        raise ValueError("a path holds a NUL")
+    return "'" + text.replace("'", "''") + "'"
+
+
+def config() -> dict[str, str | bool | int | float | list[str]]:
+    """DuckDB's connection options for a session that loads the lake: the pinned
+    extension's folder, and nothing installed or loaded unasked."""
+    return {**CLOSED, "extension_directory": str(extension_directory())}
+
+
+def attach(
+    connection: duckdb.DuckDBPyConnection,
+    folder: Path,
+    *,
+    read_only: bool = False,
+    moved: bool = False,
+    alias: str = ALIAS,
+) -> None:
+    """Loads the extension and attaches the lake at folder as alias, on a
+    connection opened with config(). A lake keeps the data path it was made
+    with; read_only, or moved for a lake copied there to write in, reads its
+    files where they now are."""
+    connection.execute(f"load {EXTENSION}")
+    options = f"data_path {_literal(str(data_of(folder)))}"
+    if read_only:
+        options += ", read_only"
+    if read_only or moved:
+        options += ", override_data_path true"
+    connection.execute(
+        f"attach {_literal('ducklake:' + str(catalog_of(folder)))} "
+        f"as {alias} ({options})"
+    )
+
+
+def connect(
+    folder: Path, *, read_only: bool = False, moved: bool = False
+) -> duckdb.DuckDBPyConnection:
+    """An in-memory DuckDB with the lake at folder attached as `lake`."""
+    connection = duckdb.connect(config=config())
+    try:
+        attach(connection, folder, read_only=read_only, moved=moved)
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
+def prepare(folder: Path, *, moved: bool = False) -> None:
+    """Makes the lake at folder with the runner's options and its marts schema;
+    a lake already there is kept as it is."""
+    data_of(folder).mkdir(parents=True, exist_ok=True)
+    new = not catalog_of(folder).exists()
+    with connect(folder, moved=moved) as connection:
+        if new:
+            for option, value in SET_AT_CREATION:
+                connection.execute(f"call {ALIAS}.set_option(?, ?)", [option, value])
+        connection.execute(f"create schema if not exists {ALIAS}.{SCHEMA}")
+
+
+def maintain(folder: Path) -> None:
+    """What the runner's lake_maintain does to a built lake before publish: no
+    inlined row, no delete file, small files merged (D4 step 2)."""
+    with connect(folder) as connection:
+        connection.execute(f"call ducklake_flush_inlined_data('{ALIAS}')")
+        connection.execute(
+            f"call ducklake_rewrite_data_files('{ALIAS}', delete_threshold => 0)"
+        )
+        connection.execute(
+            f"call ducklake_merge_adjacent_files('{ALIAS}', "
+            f"max_file_size => {SMALL_FILE_BYTES})"
+        )
+        connection.execute(f"checkpoint {ALIAS}")
+
+
+def mart_files(folder: Path) -> dict[str, list[Path]]:
+    """Each mart of the lake at its latest snapshot, with its data files in the
+    order of their lake paths, as a published generation numbers them (D5)."""
+    with connect(folder, read_only=True) as connection:
+        tables = [
+            name
+            for (name,) in connection.execute(
+                "select table_name from duckdb_tables() "
+                "where database_name = ? and schema_name = ? order by table_name",
+                [ALIAS, SCHEMA],
+            ).fetchall()
+        ]
+        found: dict[str, list[Path]] = {}
+        for table in tables:
+            rows = connection.execute(
+                f"select data_file from ducklake_list_files('{ALIAS}', ?, "
+                f"schema => '{SCHEMA}')",
+                [table],
+            ).fetchall()
+            found[table] = sorted(Path(path) for (path,) in rows)
+        return found
+
+
+def profile_target(build_file: Path, *, moved: bool = False) -> dict[str, object]:
+    """The part of a dbt-duckdb target that attaches the lake beside build_file;
+    moved for a lake copied there from where it was made."""
+    folder = folder_of(build_file)
+    options: dict[str, object] = {"data_path": str(data_of(folder))}
+    if moved:
+        options["override_data_path"] = True
+    return {
+        "extensions": [EXTENSION],
+        "attach": [
+            {
+                "path": f"ducklake:{catalog_of(folder)}",
+                "alias": ALIAS,
+                "options": options,
+            }
+        ],
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """`python -m metrics_book.lake maintain FOLDER`, what dev_build.sh runs on a
+    kept build before dev_anfra.py publishes it."""
+    parser = argparse.ArgumentParser(prog="python -m metrics_book.lake")
+    parser.add_argument("action", choices=("maintain",))
+    parser.add_argument("folder", type=Path)
+    arguments = parser.parse_args(argv)
+    maintain(arguments.folder)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

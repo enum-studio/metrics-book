@@ -833,7 +833,6 @@ def test_every_compose_interpolation_is_reserved_for_projects(repo_root: Path) -
             names.update(policy.child_environment(kind, declared).supplied)
     assert {
         "DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY",
-        "MB_RUN_MARTS_DIR",
         "MB_RUN_ID",
         "MB_RUN_PROFILES_DIR",
         "DBT_SEND_ANONYMOUS_USAGE_STATS",

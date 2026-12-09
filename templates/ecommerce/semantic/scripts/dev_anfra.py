@@ -12,7 +12,8 @@
 `build` builds every model of the template with transform/scripts/dev_build.sh
 (seed 42, scale 0.1, last day 2026-10-24: the rows docs/design/ecommerce_marts.md
 reconciles against) and serves the marts the way the duckdb warehouse does: a
-catalog of views over Parquet at anfra_config/serve-<run>.duckdb, named by
+catalog of views over the published generation's Parquet files at
+anfra_config/serve-<run>.duckdb, named by
 anfra_config/data_sources.yml. `anfra ARGS` runs `anfra ARGS` on a copy of
 semantic/ with that build as its data source `serve`, with no network. `serve`
 runs `anfra serve` on it at http://127.0.0.1:7878 until stopped, to open the

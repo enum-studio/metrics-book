@@ -204,8 +204,10 @@ PROJECT_RESERVED_NAMES = (
     # The jobs lane guard's exec marker and the entrypoint's setup password
     # constant are core-owned; a project value must never stand in for them.
     *("MB_LANE", "MONITORING_CONFIGURATION_PLACEHOLDER"),
+    # The jobs image's folder of the pinned DuckLake extension: a project value
+    # would point DuckDB at extensions of its own choosing.
+    "MB_DUCKDB_EXTENSION_DIR",
     # Warehouses set these for their own dbt step.
-    "MB_RUN_MARTS_DIR",
     *(
         name
         for trait in warehouse_traits().values()

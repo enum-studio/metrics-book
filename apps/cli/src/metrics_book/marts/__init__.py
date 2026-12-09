@@ -1,23 +1,31 @@
 """Read marts a local build wrote: how each is laid out, and how two builds differ.
 
 A local build is the dev harness's (`metrics_book.dbt_rules.harness`): always DuckDB
-with external Parquet marts, whatever warehouse the project deploys to, so reading
-its files here knows no deployed warehouse. Compare and layout return no row
-values, only counts, column names and types, and sums' relative differences: a
-project's own build holds its own data. A failed build (marts.build_failed)
-passes on dbt's own output, as mb check --all does, which can quote a value.
+with the marts in a local DuckLake (`metrics_book.lake`), whatever warehouse the
+project deploys to. `mb marts build` copies each mart's lake files into a folder
+as a published generation lays them out, `<mart>/<n>.parquet` with n the file's
+index in the mart's sorted lake paths, so reading them here knows no deployed
+warehouse and needs no extension. Compare and layout return no row values, only
+counts, column names and types, and sums' relative differences: a project's own
+build holds its own data. A failed build (marts.build_failed) passes on dbt's
+own output, as mb check --all does, which can quote a value.
 """
 
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
+from statistics import median_low
 
 import duckdb
 
+from metrics_book import lake
 from metrics_book.marts import sql
 
 PARQUET = "*.parquet"
+# A generation's file name: the file's index in the mart's sorted lake paths.
+FILE_NAME = "{index}.parquet"
 
 
 @dataclass(frozen=True)
@@ -73,8 +81,35 @@ class MartLayout:
         }
 
 
-def mart_files(directory: Path) -> list[Path]:
-    return sorted(directory.glob(PARQUET))
+def _index(path: Path) -> int:
+    return int(path.stem) if path.stem.isdecimal() else -1
+
+
+def mart_files(directory: Path) -> dict[str, list[Path]]:
+    """Each mart of a folder mb marts build wrote, with its files in order: every
+    folder whose files are all `<n>.parquet`."""
+    found: dict[str, list[Path]] = {}
+    for folder in sorted(directory.iterdir() if directory.is_dir() else ()):
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        files = sorted(folder.glob(PARQUET), key=_index)
+        if all(_index(file) >= 0 for file in files) and any(folder.iterdir()):
+            found[folder.name] = files
+    return found
+
+
+def export(folder: Path, out: Path) -> dict[str, list[Path]]:
+    """Copies each mart of the lake at folder into out as `<mart>/<n>.parquet`."""
+    exported: dict[str, list[Path]] = {}
+    for name, files in lake.mart_files(folder).items():
+        target = out / name
+        target.mkdir(parents=True)
+        exported[name] = []
+        for index, source in enumerate(files):
+            copied = target / FILE_NAME.format(index=index)
+            shutil.copyfile(source, copied)
+            exported[name].append(copied)
+    return exported
 
 
 class MartUnreadableError(Exception):
@@ -95,68 +130,96 @@ def _connect() -> duckdb.DuckDBPyConnection:
     return connection
 
 
-def mart_layout(path: Path, connection: duckdb.DuckDBPyConnection) -> MartLayout:
-    file = str(path)
+def mart_layout(
+    name: str, files: Sequence[Path], connection: duckdb.DuckDBPyConnection
+) -> MartLayout:
+    """The mart's rows, row groups, bytes and files, and for each date column how
+    many row groups start before the one before them ends, counted within each
+    file: a reader skips row groups file by file."""
+    if not files:
+        return MartLayout(name, 0, 0, 0, (), 0, 0)
+    paths = [str(file) for file in files]
     rows, row_groups = connection.execute(
         "select coalesce(sum(num_rows), 0), count(*) "
-        "from (select distinct row_group_id, row_group_num_rows as num_rows "
-        "from parquet_metadata(?))",
-        [file],
+        "from (select distinct file_name, row_group_id, "
+        "row_group_num_rows as num_rows from parquet_metadata(?))",
+        [paths],
     ).fetchone() or (0, 0)
     columns = [
-        name
-        for (name,) in connection.execute(
-            "select name from parquet_schema(?) "
+        column
+        for (column,) in connection.execute(
+            "select distinct name from parquet_schema(?) "
             "where converted_type = 'DATE' or logical_type like '%Date%' "
             "order by name",
-            [file],
+            [paths[0]],
         ).fetchall()
     ]
     dates = []
     for column in columns:
-        ranges = connection.execute(
-            "select stats_min, stats_max from parquet_metadata(?) "
-            "where path_in_schema = ? and stats_min is not null "
-            "order by row_group_id",
-            [file, column],
-        ).fetchall()
-        # ISO dates compare as text in date order.
-        overlapping = sum(
-            1 for previous, current in pairwise(ranges) if current[0] < previous[1]
-        )
+        overlapping = 0
+        for path in paths:
+            ranges = connection.execute(
+                "select stats_min, stats_max from parquet_metadata(?) "
+                "where path_in_schema = ? and stats_min is not null "
+                "order by row_group_id",
+                [path, column],
+            ).fetchall()
+            # ISO dates compare as text in date order.
+            overlapping += sum(
+                1 for previous, current in pairwise(ranges) if current[0] < previous[1]
+            )
         dates.append(DateOrder(column, overlapping))
+    sizes = [file.stat().st_size for file in files]
     return MartLayout(
-        path.stem, int(rows), int(row_groups), path.stat().st_size, tuple(dates)
+        name,
+        int(rows),
+        int(row_groups),
+        sum(sizes),
+        tuple(dates),
+        len(files),
+        median_low(sizes),
     )
 
 
-def mart_layouts(directory: Path) -> list[MartLayout]:
+def layouts_of(marts: dict[str, list[Path]]) -> list[MartLayout]:
     with _connect() as connection:
         layouts = []
-        for path in mart_files(directory):
+        for name, files in sorted(marts.items()):
             try:
-                layouts.append(mart_layout(path, connection))
+                layouts.append(mart_layout(name, files, connection))
             except duckdb.Error as error:
-                raise MartUnreadableError(path.stem, error) from None
+                raise MartUnreadableError(name, error) from None
         return layouts
+
+
+def mart_layouts(directory: Path) -> list[MartLayout]:
+    """The layout of every mart in a folder mb marts build wrote."""
+    return layouts_of(mart_files(directory))
+
+
+def lake_layouts(folder: Path) -> list[MartLayout]:
+    """The layout of every mart in the lake at folder, at its latest snapshot."""
+    return layouts_of(lake.mart_files(folder))
 
 
 def column_names(directory: Path) -> set[str]:
     """Every column name of the folder's marts: schema, never a row."""
     names: set[str] = set()
     with _connect() as connection:
-        for path in mart_files(directory):
+        for name, files in mart_files(directory).items():
+            if not files:
+                continue
             try:
                 names.update(
-                    name
-                    for (name,) in connection.execute(
+                    column
+                    for (column,) in connection.execute(
                         "select column_name "
                         "from (describe select * from read_parquet(?))",
-                        [str(path)],
+                        [[str(file) for file in files]],
                     ).fetchall()
                 )
             except duckdb.Error as error:
-                raise MartUnreadableError(path.stem, error) from None
+                raise MartUnreadableError(name, error) from None
     return names
 
 
@@ -251,7 +314,7 @@ class MartDifference:
 
 
 def _count(
-    connection: duckdb.DuckDBPyConnection, query: str, files: Sequence[str]
+    connection: duckdb.DuckDBPyConnection, query: str, files: Sequence[sql.Files]
 ) -> int:
     (value,) = connection.execute(query, list(files)).fetchone() or (0,)
     return int(value)
@@ -263,10 +326,19 @@ def _numeric(kind: str) -> bool:
 
 class _Pair:
     """Two builds of one mart, read only as counts. Only paths without glob
-    characters reach here (glob_free), so each names one file."""
+    characters reach here (glob_free), so each names one file; each side is the
+    list of the mart's files, which read as one table."""
 
-    def __init__(self, a: Path, b: Path, connection: duckdb.DuckDBPyConnection) -> None:
-        self.files = [str(a), str(b)]
+    def __init__(
+        self,
+        a: Sequence[Path],
+        b: Sequence[Path],
+        connection: duckdb.DuckDBPyConnection,
+    ) -> None:
+        self.files: list[sql.Files] = [
+            [str(file) for file in a],
+            [str(file) for file in b],
+        ]
         self.connection = connection
         self.schema = [
             dict(
@@ -349,19 +421,29 @@ class _Pair:
 
 def compare_mart(
     name: str,
-    a: Path | None,
-    b: Path | None,
+    a: Sequence[Path] | None,
+    b: Sequence[Path] | None,
     connection: duckdb.DuckDBPyConnection,
     regenerated: frozenset[str] = frozenset(),
 ) -> MartDifference:
-    """regenerated names columns the caller knows are made at load: a mart where
-    only they changed is same_apart_from them. Nothing in the data tells such an
-    id from a real rewrite of a distinct column, so only the caller names them."""
-    if a is None or b is None:
+    """a and b are the mart's files in each build, None where the build has no
+    such mart. regenerated names columns the caller knows are made at load: a
+    mart where only they changed is same_apart_from them. Nothing in the data
+    tells such an id from a real rewrite of a distinct column, so only the caller
+    names them."""
+    if not a or not b:
+        # Missing, or a mart with no rows, which the lake keeps as no file: its
+        # rows are counted and nothing else is read.
         rows = {
-            key: _count(connection, "select count(*) from read_parquet(?)", [str(p)])
-            for key, p in (("a", a), ("b", b))
-            if p is not None
+            key: _count(
+                connection,
+                "select count(*) from read_parquet(?)",
+                [[str(file) for file in files]],
+            )
+            if files
+            else 0
+            for key, files in (("a", a), ("b", b))
+            if files is not None
         }
         return MartDifference(name, rows.get("a"), rows.get("b"))
     pair = _Pair(a, b, connection)
@@ -399,11 +481,10 @@ def compare_mart(
 def compare_marts(
     a: Path, b: Path, regenerated: frozenset[str] = frozenset()
 ) -> list[MartDifference]:
-    files_a = {path.stem: path for path in mart_files(a)}
-    files_b = {path.stem: path for path in mart_files(b)}
+    files_a, files_b = mart_files(a), mart_files(b)
     with _connect() as connection:
         differences = []
-        for name in sorted(files_a | files_b):
+        for name in sorted(files_a.keys() | files_b.keys()):
             try:
                 differences.append(
                     compare_mart(

@@ -7,11 +7,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import sqlglot
 import yaml
 from sqlglot import exp
 
+from metrics_book import lake
 from metrics_book.agent_evals.harness import task_verdict
 from metrics_book.dbt_rules.rules import _layout_failures
 from metrics_book.semantic_rules.aml import read_repo
@@ -40,8 +40,8 @@ def marts(
     outputs = []
     columns: list[str] = []
     for path in (catalog, warehouse if warehouse is not None else WAREHOUSE[0]):
-        with duckdb.connect(str(path), read_only=True) as database:
-            relation = database.sql(f"select * from marts.{table}")
+        with lake.connect(lake.folder_of(path), read_only=True) as database:
+            relation = database.sql(f"select * from {lake.ALIAS}.{lake.SCHEMA}.{table}")
             if not columns:
                 columns = relation.columns
             if set(relation.columns) != set(columns):

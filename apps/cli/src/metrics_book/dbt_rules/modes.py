@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from metrics_book import lake
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.evaluator import EVALUATOR_PACKAGE, evaluator_failures
@@ -14,7 +15,7 @@ from metrics_book.dbt_rules.rules import (
     layout_failures,
     manifest_failures,
 )
-from metrics_book.marts import MartUnreadableError, mart_layouts
+from metrics_book.marts import MartUnreadableError, lake_layouts
 
 
 def parse_failures(
@@ -71,9 +72,11 @@ def catalog_failures_after_build(
             excepted_models=excepted_models,
             exceptions=exceptions,
         )
-        # The marts the run wrote, read before the harness throws them away.
+        # The marts the run wrote, read before the harness throws them away,
+        # after the maintenance the runner does before it publishes them.
         try:
-            layouts = mart_layouts(Path(harness.env["MB_RUN_MARTS_DIR"]))
+            lake.maintain(harness.lake)
+            layouts = lake_layouts(harness.lake)
         except MartUnreadableError as unreadable:
             found.append(
                 Failure(

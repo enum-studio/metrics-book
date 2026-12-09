@@ -174,6 +174,25 @@ def test_sealed_compile_refuses_manifest_forgery(tmp_path: Path) -> None:
     assert "manifest.json" in result.stdout, result.stdout
 
 
+def test_sealed_compile_reads_nothing_outside_its_lake(tmp_path: Path) -> None:
+    """The sealed build opens only its lake's folder: a file beside it, such as
+    another build's data, is refused."""
+    secret = tmp_path / "secret.csv"
+    secret.write_text("value\nsecret-row-7\n")
+    project = tmp_path / "transform"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    (project / "models/probe.sql").write_text(
+        "select '{{ run_query(\"select * from read_csv('" + str(secret) + "')\")"
+        ".columns[0].values()[0] if execute else '' }}' as leaked\n"
+    )
+    with dev_harness(project, sealed=True) as harness:
+        result = harness.dbt("compile", "--select", "probe", check=False)
+    assert result.returncode != 0, result.stdout
+    assert "Permission Error" in result.stdout, result.stdout
+    assert "secret-row-7" not in result.stdout
+
+
 @pytest.mark.parametrize("correct", [False, True])
 def test_capture_ignores_write_json_flag(tmp_path: Path, correct: bool) -> None:
 
