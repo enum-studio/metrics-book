@@ -435,8 +435,8 @@
     "--mb-type-meta": ["12px"],
     "--mb-type-title": ["28px"],
     "--mb-type-ui": ["13px"],
-    "--mb-warning": ["#444d54", "#9a5b00", "#b0bac1", "#f0b44c"],
-    "--mb-warning-soft": ["#21272b", "#33270f", "#f1f3f4", "#fdf3e1"],
+    "--mb-warning": ["#905f00", "#9a5b00", "#f0b44c", "#f2be55"],
+    "--mb-warning-soft": ["#33270f", "#392e20", "#f3ece4", "#fdf3e1"],
     "--mb-worse": [
       "#9a2f22",
       "#b63236",
