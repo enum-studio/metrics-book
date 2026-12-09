@@ -470,7 +470,14 @@ export const noticeQuery = (
     },
   });
 
-export type Annotation = { id: string; date: string; text: string };
+/** A note: `date` is where its range starts, `to` where it ends (null when open), `narrow` the dimensions it is limited to. */
+export type Annotation = {
+  id: string;
+  date: string;
+  to: string | null;
+  narrow: Record<string, string>;
+  text: string;
+};
 
 /** The conventional attach record type; a project without it answers 404. */
 export const ANNOTATION_TYPE = "annotation";
@@ -519,6 +526,8 @@ export const annotationsQuery = (
                     metric: ref.metric,
                     from: filters.range.start,
                     to: filters.range.end,
+                    // A note on one market shows on the chart that does not filter markets.
+                    include_narrower: "true",
                     ...narrow,
                   },
                 },
@@ -535,7 +544,18 @@ export const annotationsQuery = (
         records.flatMap((record) => {
           const text: unknown = record.fields.text;
           return typeof text === "string" && typeof record.from === "string"
-            ? [{ id: record.id, text, date: record.from.slice(0, 10) }]
+            ? [
+                {
+                  id: record.id,
+                  text,
+                  date: record.from.slice(0, 10),
+                  to:
+                    typeof record.to === "string"
+                      ? record.to.slice(0, 10)
+                      : null,
+                  narrow: { ...record.narrow },
+                },
+              ]
             : [];
         }),
       );

@@ -9,6 +9,7 @@ from typer._click.core import Context  # typer bundles click
 from typer.core import TyperGroup
 from typer.main import get_command
 
+from metrics_book.commands.records import note_text
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -102,6 +103,24 @@ def list_metrics(url: UrlOption = None, json_output: JsonOption = False) -> None
     emit("metric list", result, json_output=json_output, text="\n".join(lines))
 
 
+def _notes_lines(data: dict[str, JsonValue]) -> list[str]:
+    notes, more = data.get("annotations"), data.get("annotations_truncated")
+    if not isinstance(notes, list) or not notes:
+        return []
+    lines = ["Notes:"]
+    bare = str(data["metric"]).rpartition(".")[2]
+    for note in notes:
+        assert isinstance(note, dict)
+        lines.append(f"  {note_text(note)}")
+    if isinstance(more, int) and more > 0:
+        lines.append(
+            f"  {more} more notes. Read them with: mb records list annotation "
+            f"--metric {cell(bare)} --from {cell(data.get('from'))} "
+            f"--to {cell(data.get('to'))}"
+        )
+    return lines
+
+
 def _values_text(data: JsonValue) -> str:
     assert isinstance(data, dict)
     headline, breakdown = data["headline"], data["breakdown"]
@@ -126,6 +145,7 @@ def _values_text(data: JsonValue) -> str:
                     )
                 )
             )
+    lines += _notes_lines(data)
     lines.append(f"csv: {cell(data['csv_url'])}")
     return "\n".join(lines)
 

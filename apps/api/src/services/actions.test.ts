@@ -358,6 +358,21 @@ it("requires the metric dataset for both attachment reads and action writes", as
       fields: { text: "campaign" },
     },
   ]);
+  // The help once said DATASET.METRIC: a qualified name names its bare one.
+  await expect(
+    permitted.run(
+      member,
+      randomUUID(),
+      "annotate",
+      { ...target, attach_metric: "orders.net_sales" },
+      false,
+    ),
+  ).rejects.toMatchObject({
+    code: "records.metric_qualified",
+    field: "attach_metric",
+    value: "orders.net_sales",
+    suggestion: "Send attach_metric net_sales.",
+  });
   const scopedMember = { ...member, attributes: { countries: ["DK"] } };
   const scoped = createActionService({
     logger,

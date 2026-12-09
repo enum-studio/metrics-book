@@ -351,6 +351,29 @@ it("counts only visible attachments omitted by the result limit", async () => {
     },
   );
   expect(requestedHidden).toEqual({ records: [], truncated: 0 });
+  // Reading narrower notes never widens what the row rules allow.
+  const narrower = await service.listByAttachment(principal, "annotation", {
+    ...period,
+    limit: 10,
+    narrower: true,
+  });
+  expect(narrower.records.map((record) => record.narrow)).toEqual(
+    visible.records.map((record) => record.narrow),
+  );
+  expect(
+    await service.listByAttachment(principal, "annotation", {
+      ...period,
+      limit: 10,
+      narrower: true,
+      narrow: { "orders.country": "SE" },
+    }),
+  ).toEqual({ records: [], truncated: 0 });
+  // get_metric's and the values answer's notes follow the same rules.
+  const notes = await service.metricNotes(principal, "net_sales", period);
+  expect(notes.annotations.map((record) => record.narrow)).toEqual(
+    visible.records.map((record) => record.narrow),
+  );
+  expect(notes.annotations_truncated).toBe(0);
   for (const { id } of [blocked, unscoped])
     await expect(
       service.history(principal, "annotation", id),
@@ -804,6 +827,50 @@ it("masks records when baked and published row policies differ", async () => {
   );
   for (const path of paths)
     expect((await get(app, path, cookie)).status).toBe(404);
+});
+
+it("reads overlapping and narrower notes, and refuses a qualified metric on its shape", async () => {
+  const built = build([]);
+  const cookie = await signIn(built, ["viewer"]);
+  const app = application(built.auth);
+  const ids = async (query: string) => {
+    const response = await get(app, `/records/annotation?${query}`, cookie);
+    expect(response.status, query).toBe(200);
+    return z
+      .object({ records: z.array(z.object({ id: z.string() })) })
+      .parse(await response.json())
+      .records.map((record) => record.id);
+  };
+  // The note runs 10 to 12 March: a window from the 11th still overlaps it.
+  const overlap = "metric=net_sales&from=2026-03-11&to=2026-03-31";
+  expect(await ids(overlap)).not.toContain(annotationId);
+  expect(await ids(`${overlap}&include_narrower=true`)).toContain(annotationId);
+  expect(
+    await ids(`${overlap}&include_narrower=true&narrow.orders.country=DK`),
+  ).toContain(annotationId);
+  expect(
+    await ids(`${overlap}&include_narrower=true&narrow.orders.country=SE`),
+  ).not.toContain(annotationId);
+  expect(
+    await ids(
+      "metric=net_sales&from=2026-03-13&to=2026-03-31&include_narrower=true",
+    ),
+  ).not.toContain(annotationId);
+
+  for (const type of ["annotation", "no_such_type"]) {
+    const refused = await get(
+      app,
+      `/records/${type}?metric=orders.net_sales&from=2026-03-01&to=2026-03-31`,
+      cookie,
+    );
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      error: "records.metric_qualified",
+      field: "metric",
+      value: "orders.net_sales",
+      suggestion: "Send metric net_sales.",
+    });
+  }
 });
 
 it("answers 401 on every route without a credential", async () => {

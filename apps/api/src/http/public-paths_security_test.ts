@@ -116,6 +116,7 @@ const deps = {
   recordService: {
     listByKeys: unreachable,
     listByAttachment: unreachable,
+    metricNotes: unreachable,
     history: unreachable,
   },
   actionService: { run: unreachable, status: unreachable },

@@ -44,6 +44,11 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
+## Notes on a trend in a custom draw
+
+A page's `draw:` function reads a trend's notes in
+`Anfra.block.data[i].annotations`: each note's id, date, text and narrowing.
+
 ## The build-data-app skill
 
 `mb skills sync` installs anfra's `build-data-app` skill, pinned in

@@ -208,7 +208,6 @@ export function createMyMetrics(deps: {
           );
           return current === undefined ? [] : [{ ...notice, ...current }];
         });
-        const from = new Date(today.getTime() - 30 * 86400000).toISOString();
         const compareDefault = deps.pages.shell.filters.find(
           (filter) => filter.kind === "compare",
         )?.default;
@@ -274,12 +273,16 @@ export function createMyMetrics(deps: {
                 type.name,
                 {
                   metric: metric.name,
-                  from: "0001-01-01",
-                  to: "9999-12-31",
+                  // Open follow-ups whenever they began; notes on the answered
+                  // window, or the newest when the values could not be read.
+                  from: followUp
+                    ? "0001-01-01"
+                    : (values?.from ?? "0001-01-01"),
+                  to: followUp ? "9999-12-31" : (values?.to ?? "9999-12-31"),
                   limit: 10,
                   ...(followUp
                     ? { status: "open" as const }
-                    : { created_from: from, created_to: today.toISOString() }),
+                    : { newest: true }),
                 },
                 requestId,
               ),

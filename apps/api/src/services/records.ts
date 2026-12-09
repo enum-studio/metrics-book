@@ -60,11 +60,18 @@ export type AttachmentQuery = {
   from: string;
   to: string;
   narrow?: Record<string, string>;
-  created_from?: string;
-  created_to?: string;
+  /** Also answer records narrowed on a dimension the narrowing does not name. */
+  narrower?: boolean;
+  /** The newest dates first, so a limit keeps the latest records. */
+  newest?: boolean;
   status?: "open";
   limit?: number;
 };
+
+/** The conventional attach type whose records are a metric's notes: trend markers, get_metric and values. */
+export const ANNOTATION_TYPE = "annotation";
+/** Most notes get_metric, a values answer and my_metrics return per metric; the rest are counted. */
+export const ANNOTATION_LIMIT = 10;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -85,7 +92,7 @@ const answerOf = (record: StoredRecord): RecordAnswer => ({
 });
 
 const refuse = (
-  code: "records.too_many_keys",
+  code: "records.too_many_keys" | "records.metric_qualified",
   field: string,
   value: string,
   rule: string,
@@ -97,6 +104,23 @@ const refuse = (
     rule,
     suggestion,
   });
+
+/**
+ * Records attach to a metric's bare name. A name with a dot is a qualified
+ * `dataset.metric`, refused on its shape alone, so the refusal tells nothing
+ * about the catalog or the type.
+ */
+export function refuseQualifiedMetric(metric: string, field = "metric") {
+  if (!metric.includes(".")) return;
+  const bare = metric.slice(metric.lastIndexOf(".") + 1);
+  throw refuse(
+    "records.metric_qualified",
+    field,
+    metric,
+    "Records attach to a metric's bare name, without its dataset.",
+    `Send ${field} ${bare}.`,
+  );
+}
 
 /** The same dataset boundary for reading a record and running an action that writes it. */
 export async function recordDatasets(
@@ -307,6 +331,60 @@ export function createRecordService({
     return keys.filter((key) => visible.has(key));
   }
 
+  /** The current, shown records of an attach type whose range overlaps the period and that fit the narrowing. */
+  const listByAttachment = (
+    principal: Principal,
+    name: string,
+    query: AttachmentQuery,
+    requestId?: string,
+  ) =>
+    auditedRead(
+      audit,
+      "record_read",
+      principal,
+      auditId(name),
+      async () => {
+        refuseQualifiedMetric(query.metric);
+        const declared = byName.get(name);
+        // A type read in the wrong form answers like a missing type.
+        const attach = declared?.attach === undefined ? undefined : declared;
+        const datasets = await recordDatasets(pool, attach, {
+          metric: query.metric,
+        });
+        await decide(principal, attach, datasets, query.metric);
+        const rowRules = await recordNarrowRules(
+          pool,
+          catalog,
+          principal,
+          datasets,
+          splitOf(attach, query.metric),
+        );
+        const stored = await store.currentByAttachment(
+          name,
+          query.metric,
+          query.from,
+          query.to,
+          { ...query, rowRules },
+        );
+        const records = stored.map(answerOf);
+        return {
+          answer: {
+            records,
+            ...(query.limit === undefined
+              ? {}
+              : {
+                  truncated: Math.max(
+                    0,
+                    Number(stored[0]?.matched_count ?? 0) - records.length,
+                  ),
+                }),
+          },
+          rows: records.length,
+        };
+      },
+      requestId,
+    );
+
   return {
     /** The current, shown records of an entity type on up to MAX_KEYS keys, newest first. */
     listByKeys: (
@@ -354,58 +432,40 @@ export function createRecordService({
         requestId,
       ),
 
-    /** The current, shown annotations of an attach type that start in the range and fit the narrowing. */
-    listByAttachment: (
+    listByAttachment,
+
+    /**
+     * A metric's notes: the shown `annotation` records whose range overlaps
+     * from..to, newest first and at most ANNOTATION_LIMIT, with how many more
+     * there are. A project without the type, or a reader who may not read it,
+     * gets none.
+     */
+    async metricNotes(
       principal: Principal,
-      name: string,
-      query: AttachmentQuery,
+      metric: string,
+      window: { from: string; to: string },
       requestId?: string,
-    ) =>
-      auditedRead(
-        audit,
-        "record_read",
-        principal,
-        auditId(name),
-        async () => {
-          const declared = byName.get(name);
-          // A type read in the wrong form answers like a missing type.
-          const attach = declared?.attach === undefined ? undefined : declared;
-          const datasets = await recordDatasets(pool, attach, {
-            metric: query.metric,
-          });
-          await decide(principal, attach, datasets, query.metric);
-          const rowRules = await recordNarrowRules(
-            pool,
-            catalog,
-            principal,
-            datasets,
-            splitOf(attach, query.metric),
-          );
-          const stored = await store.currentByAttachment(
-            name,
-            query.metric,
-            query.from,
-            query.to,
-            { ...query, rowRules },
-          );
-          const records = stored.map(answerOf);
-          return {
-            answer: {
-              records,
-              ...(query.limit === undefined
-                ? {}
-                : {
-                    truncated: Math.max(
-                      0,
-                      Number(stored[0]?.matched_count ?? 0) - records.length,
-                    ),
-                  }),
-            },
-            rows: records.length,
-          };
-        },
-        requestId,
-      ),
+    ): Promise<{ annotations: RecordAnswer[]; annotations_truncated: number }> {
+      if (!byName.get(ANNOTATION_TYPE)?.attach)
+        return { annotations: [], annotations_truncated: 0 };
+      try {
+        const { records, truncated } = await listByAttachment(
+          principal,
+          ANNOTATION_TYPE,
+          { metric, ...window, newest: true, limit: ANNOTATION_LIMIT },
+          requestId,
+        );
+        return { annotations: records, annotations_truncated: truncated ?? 0 };
+      } catch (error) {
+        if (
+          error instanceof ServiceError &&
+          error.status === 404 &&
+          error.code === "record_type_not_found"
+        )
+          return { annotations: [], annotations_truncated: 0 };
+        throw error;
+      }
+    },
 
     /** Every version of one record, hidden ones marked, for a person who may read the record. */
     history: (
@@ -492,3 +552,22 @@ export function createRecordService({
 }
 
 export type RecordService = ReturnType<typeof createRecordService>;
+
+/**
+ * get_metric's notes: the newest on the metric whatever their date, for a
+ * metric of the semantic layer, never a library template.
+ */
+export async function metricNotesOf(
+  notes: Pick<RecordService, "metricNotes"> | undefined,
+  principal: Principal,
+  metric: { id: string; name: string },
+  requestId?: string,
+) {
+  if (notes === undefined || !metric.id.startsWith("metric:")) return {};
+  return notes.metricNotes(
+    principal,
+    metric.name,
+    { from: "0001-01-01", to: "9999-12-31" },
+    requestId,
+  );
+}

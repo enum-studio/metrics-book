@@ -26,6 +26,7 @@ import { Resvg } from "@resvg/resvg-js";
 import { WEEK_STARTS } from "../brand/load.js";
 import type { Principal } from "../access/principal.js";
 import type { MetricAnswer } from "./catalog-shapes.js";
+import type { RecordService } from "./records.js";
 import { csvLine, type ResultColumn } from "./query-results-store.js";
 import { type QueryService, ServiceError } from "./query.js";
 import { ruledRows, ruledViewAql } from "./metric-values-ruled.js";
@@ -142,9 +143,17 @@ export function createMetricValuesService(deps: {
   };
   queries: ValuesQueries;
   publicBaseUrl: URL;
+  /** Adds the metric's notes on the answered window; left out, the answer has none. */
+  notes?: Pick<RecordService, "metricNotes">;
   now?: () => Date;
 }) {
-  const { catalog, queries, publicBaseUrl, now = () => new Date() } = deps;
+  const {
+    catalog,
+    queries,
+    publicBaseUrl,
+    notes,
+    now = () => new Date(),
+  } = deps;
   const weekStart = WEEK_STARTS.findIndex((day) => day === queries.weekStarts);
   if (weekStart < 0)
     throw new Error("Values requires a valid project week start");
@@ -498,11 +507,22 @@ export function createMetricValuesService(deps: {
         ...(input.member !== undefined && { member: input.member }),
         format: "csv",
       }).toString();
+      const noted =
+        notes === undefined
+          ? {}
+          : await notes.metricNotes(
+              principal,
+              metric.name,
+              { from: view.start, to: view.end },
+              requestId,
+            );
       return {
         metric: canonical,
         through,
         format: metric.format,
         period,
+        from: view.start,
+        to: view.end,
         grain,
         compare,
         headline: { ...headline, ...compared(headline, direction) },
@@ -552,6 +572,7 @@ export function createMetricValuesService(deps: {
         aql: shown,
         aql_exact: exact,
         csv_url: link.href,
+        ...noted,
       };
     },
   };

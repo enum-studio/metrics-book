@@ -364,7 +364,13 @@ const TREND = {
 
 it("draws both signed-in trend lines and removes the note when the viewer becomes anonymous", async () => {
   const notes: Annotation[] = [
-    { id: "a", date: "2026-11-09", text: "Price change" },
+    {
+      id: "a",
+      date: "2026-11-09",
+      to: null,
+      narrow: { "partners.market": "AE" },
+      text: "Price change",
+    },
   ];
   const requests = fetched(() => Response.json({ records: [] }));
   try {
@@ -387,8 +393,11 @@ it("draws both signed-in trend lines and removes the note when the viewer become
     );
     expect(line()?.getAttribute("data-date-grain")).toBe("week");
     expect(line()?.getAttribute("data-markers")).toBe(
-      '[{"category":"2026-11-08","text":"Price change"}]',
+      '[{"category":"2026-11-08","text":"Price change (market: AE)"}]',
     );
+    expect(
+      block("trend").querySelector("[data-trend-notes]")?.textContent,
+    ).toBe("Notes9 Nov 2026: Price change (market: AE)");
     requests.length = 0;
     act(() => {
       client.setQueryData(meQuery.queryKey, {
@@ -403,6 +412,7 @@ it("draws both signed-in trend lines and removes the note when the viewer become
     await vi.waitFor(() => {
       expect(line()?.getAttribute("data-markers")).toBe("[]");
     });
+    expect(block("trend").querySelector("[data-trend-notes]")).toBeNull();
     expect(
       requests.some((url) => url.pathname.startsWith("/api/v1/records/")),
     ).toBe(false);
@@ -478,14 +488,41 @@ it("puts each note on the last point at or before its date and drops one before 
     markersOn(
       ["2026-11-01", "2026-11-08"],
       [
-        { id: "1", date: "2026-11-08", text: "On" },
-        { id: "2", date: "2026-11-05", text: "Between" },
-        { id: "3", date: "2026-10-01", text: "Before" },
+        { id: "1", date: "2026-11-08", to: null, narrow: {}, text: "On" },
+        { id: "2", date: "2026-11-05", to: null, narrow: {}, text: "Between" },
+        {
+          id: "3",
+          date: "2026-10-01",
+          to: "2026-10-20",
+          narrow: {},
+          text: "Gone",
+        },
       ],
     ),
   ).toEqual([
     { category: "2026-11-08", text: "On" },
     { category: "2026-11-01", text: "Between" },
+  ]);
+});
+
+it("puts a note that began before the window and reaches into it on the first point, with its narrowing", () => {
+  expect(
+    markersOn(
+      ["2026-11-01", "2026-11-08"],
+      [
+        {
+          id: "1",
+          date: "2026-10-01",
+          to: "2026-11-03",
+          narrow: { "partners.market": "AE" },
+          text: "Ramadan",
+        },
+        { id: "2", date: "2026-10-01", to: null, narrow: {}, text: "Open" },
+      ],
+    ),
+  ).toEqual([
+    { category: "2026-11-01", text: "Ramadan (market: AE)" },
+    { category: "2026-11-01", text: "Open" },
   ]);
 });
 
@@ -531,7 +568,15 @@ it("reads annotations from the records route for the metric and period, narrowed
     value: "acme",
   };
   const notes = await client.query(annotationsQuery(SALES, filters, parameter));
-  expect(notes).toEqual([{ id: "r1", date: "2026-11-02", text: "Launch" }]);
+  expect(notes).toEqual([
+    {
+      id: "r1",
+      date: "2026-11-02",
+      to: "2026-11-02",
+      narrow: { "partners.country": "DK" },
+      text: "Launch",
+    },
+  ]);
   expect(urls[0]?.pathname).toBe("/api/v1/records/annotation");
   expect(urls[0]?.searchParams.get("metric")).toBe("net_sales");
   expect(urls[0]?.searchParams.get("from")).toBe(filters.range.start);
@@ -560,7 +605,13 @@ it("reads each selected annotation scope once and deduplicates global notes", as
   );
   const { client } = await openAt("/pages/sales/overview");
   expect(await client.query(annotationsQuery(SALES, filters, null))).toEqual([
-    { id: "global", date: "2026-11-02", text: "Launch" },
+    {
+      id: "global",
+      date: "2026-11-02",
+      to: null,
+      narrow: {},
+      text: "Launch",
+    },
   ]);
   expect(
     urls.map((url) => url.searchParams.get("narrow.partners.country")),

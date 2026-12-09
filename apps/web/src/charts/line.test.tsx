@@ -170,7 +170,7 @@ const SCOPE = {
   range: { start: "2026-11-01", end: "2026-11-30" },
 };
 
-function renderTrend() {
+function renderTrend(markers: { category: string; text: string }[] = []) {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -192,6 +192,7 @@ function renderTrend() {
             values: [1000, 1000, 1000, 1000, 1000],
           },
         ]}
+        markers={markers}
         format="[$€]#,##0"
         brand={{ locale: "en-GB", currency: "EUR" }}
         label="Net sales trend"
@@ -229,6 +230,30 @@ it("shows a point's value, last year and the change with its verdict in the tren
   expect(text).toBe(
     "9 Nov 2026\nNet sales: €1,300\nLast year: €1,000\nChange: +30.0%, better",
   );
+});
+
+it("lists the notes of the hovered point in the tooltip, as plain text", () => {
+  const { option } = renderTrend([
+    { category: WEEKS[1] ?? "", text: "Price {b|change} (market: AE)" },
+  ]);
+  const tooltip = option.tooltip;
+  if (
+    tooltip === undefined ||
+    Array.isArray(tooltip) ||
+    typeof tooltip.formatter !== "function"
+  )
+    throw new Error("No tooltip formatter");
+  const { formatter } = tooltip;
+  const at = (dataIndex: number) =>
+    formatter(
+      [{ dataIndex }] as Parameters<typeof formatter>[0],
+      "",
+      () => undefined,
+    );
+  expect(at(1)).toBe(
+    "9 Nov 2026\nNet sales: €1,300\nLast year: €1,000\nChange: +30.0%, better\nNote: Price b|change (market: AE)",
+  );
+  expect(at(0)).not.toContain("Note:");
 });
 
 it("zooms on a mouse drag only and offers Reset zoom while zoomed", () => {

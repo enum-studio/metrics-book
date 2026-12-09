@@ -79,6 +79,7 @@ function serviceWith(
   now = "2026-10-20T09:00:00Z",
   weekStarts = "monday",
   through = now.slice(0, 10),
+  notes?: Parameters<typeof createMetricValuesService>[0]["notes"],
 ) {
   const asked: { aql: string; dataset: string; input?: QueryTransforms }[] = [];
   const queries: ValuesQueries = {
@@ -115,6 +116,7 @@ function serviceWith(
     },
     queries,
     publicBaseUrl: new URL("https://mb.example"),
+    notes,
     now: () => new Date(now),
   });
   return {
@@ -381,6 +383,51 @@ it("keeps the result's date shape when writing period and comparison points", as
 });
 
 describe("the range", () => {
+  it("answers its window and the notes on it", async () => {
+    const asked: unknown[] = [];
+    const note = {
+      id: "00000000-0000-4000-8000-000000000002",
+      key: null,
+      fields: { text: "Price change" },
+      author: "person",
+      version: 1,
+      hidden: false,
+      metric: "net",
+      from: "2025-06-01",
+      to: "2026-01-31",
+      attach_grain: null,
+      narrow: { "orders.country": "DK" },
+      created_at: "2026-02-01T00:00:00.000Z",
+      updated_at: "2026-02-01T00:00:00.000Z",
+    };
+    const { read } = serviceWith(
+      totals("1", "1"),
+      {},
+      "2026-11-01T01:00:00Z",
+      "monday",
+      undefined,
+      {
+        metricNotes: (_principal, metric, window) => {
+          asked.push({ metric, ...window });
+          return Promise.resolve({
+            annotations: [note],
+            annotations_truncated: 3,
+          });
+        },
+      },
+    );
+    const answer = await read({ period: "12m" });
+    expect(answer).toMatchObject({
+      from: "2025-12-01",
+      to: "2026-11-01",
+      annotations: [note],
+      annotations_truncated: 3,
+    });
+    expect(asked).toEqual([
+      { metric: "net", from: "2025-12-01", to: "2026-11-01" },
+    ]);
+  });
+
   it("makes 12m twelve calendar months ending with the current month, the last one partial", async () => {
     const { read, asked } = serviceWith(
       totals("1", "1"),
@@ -687,6 +734,8 @@ describe("drawing", () => {
     metric: "sales.net",
     through: "2026-10-20",
     period: "7d",
+    from: "2026-10-14",
+    to: "2026-10-20",
     grain: "day" as const,
     compare: "none" as const,
     headline: { value: "1", comparison: null, change: null, verdict: null },
