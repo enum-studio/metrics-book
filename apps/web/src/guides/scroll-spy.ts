@@ -4,6 +4,18 @@ import { useEffect, useState } from "react";
 /** How far below the viewport's top a heading counts as passed: the top band. */
 export const TOP_BAND = 96;
 
+/**
+ * The band in use: at least TOP_BAND, and past the page's scroll padding, so
+ * a heading an anchor scrolled to (below the top bar and the viewing banner)
+ * counts as passed.
+ */
+function topBand(): number {
+  const padding = Number.parseFloat(
+    getComputedStyle(document.documentElement).scrollPaddingTop,
+  );
+  return Number.isFinite(padding) ? Math.max(TOP_BAND, padding + 8) : TOP_BAND;
+}
+
 /** The element that scrolls a heading: the nearest scrolling ancestor, else the page. */
 function scrollerOf(element: Element): Element {
   for (
@@ -42,8 +54,9 @@ export function useSectionInView(anchors: readonly string[]) {
     const update = () => {
       const headings = ids.map((id) => document.getElementById(id));
       let lit: string | undefined;
+      const band = topBand();
       headings.forEach((heading, index) => {
-        if (heading !== null && heading.getBoundingClientRect().top <= TOP_BAND)
+        if (heading !== null && heading.getBoundingClientRect().top <= band)
           lit = ids[index];
       });
       const first = headings.find((heading) => heading !== null);

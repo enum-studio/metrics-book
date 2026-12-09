@@ -39,7 +39,6 @@ export const readingMinutes = z.number().nonnegative().max(600);
 export const validPagePath = (path: string) =>
   !/[\\\p{Cc}]/u.test(path) &&
   path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
-/** The core features a guide may hang on: the api shows it only while the feature is on. */
 /**
  * A section anchor as mb build compiles it: lower case letters and digits in
  * runs joined by single dashes, nothing else.
@@ -47,6 +46,7 @@ export const validPagePath = (path: string) =>
 const guideAnchor = z
   .string()
   .regex(/^[\p{Ll}\p{Lo}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{N}]+)*$/u);
+/** The core features a guide may hang on: the api shows it only while the feature is on. */
 export const guideFeature = z.enum(["goals", "book"]);
 const shell = z.strictObject({
   groups: z

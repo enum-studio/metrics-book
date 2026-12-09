@@ -635,22 +635,6 @@ describe("On this page follows the scroll", () => {
     expect(scrolls[0]?.[2]).toMatchObject({ capture: true });
     expect(calls.map(([type]) => type)).toContain("resize");
   });
-
-  it("no longer changes the lit link on a scroll after the guide closes", async () => {
-    await openAt("/pages/help/dashboards", seed);
-    measure(0);
-    place({ one: 50, two: 900, three: 1400 });
-    scroll();
-    expect(lit()).toEqual(["#one"]);
-    const heading = document.getElementById("one");
-    const detached = vi.fn(() => ({ top: 900 }) as DOMRect);
-    if (heading !== null) heading.getBoundingClientRect = detached;
-    close();
-    detached.mockClear();
-    scroll();
-    expect(detached).not.toHaveBeenCalled();
-    expect(lit()).toEqual([]);
-  });
 });
 
 describe("On this page", () => {

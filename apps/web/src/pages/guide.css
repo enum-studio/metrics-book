@@ -204,3 +204,10 @@
   border-left-color: var(--mb-accent);
   color: var(--mb-ink);
 }
+
+/* A heading scrolled to by its anchor lands below the top bar and the viewing banner. */
+html {
+  scroll-padding-top: calc(
+    var(--viewing-bar) + var(--top-bar) + var(--space-4)
+  );
+}
