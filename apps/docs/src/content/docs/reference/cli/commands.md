@@ -5000,6 +5000,138 @@ mb secrets start --container serve_init --dry-run --json
 
 `secrets.refused`, `project.unusable`, `sync.adapter_unregistered`, `usage`.
 
+## shell
+
+### shell links
+
+#### `mb shell links set`
+
+Set where a link of one kind points while our screen for it is off, an absolute https URL. Each kind uses exactly its placeholders: metric uses {dataset}, {name}; dataset uses {name}; term uses {name}; model uses {name}; report uses {path}; page uses {path}; question uses {id}. With --none the link is null: alerts and answers carry no link for that kind, on purpose, which also satisfies shell.link_missing. Example: mb shell links set metric 'https://bi.example.com/m/{dataset}/{name}'. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+
+**Usage**
+
+```text
+mb shell links set [OPTIONS] KIND [TEMPLATE]
+```
+
+**Options**
+
+- `--none`: Write null: no link, on purpose. Default: `false`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell links set metric 'https://bi.example.com/m/{dataset}/{name}'. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+```
+
+**Refusal codes**
+
+`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+#### `mb shell links unset`
+
+Remove a kind's link; the last one removes links.
+
+**Usage**
+
+```text
+mb shell links unset [OPTIONS] KIND
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell links unset metric
+```
+
+**Refusal codes**
+
+`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### shell sections
+
+#### `mb shell sections off`
+
+Stop serving sections of the web app. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Refused while a group, the home or the links need the section (shell.section_off, shell.link_missing); the refusal says what to remove or set. Example: mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+
+**Usage**
+
+```text
+mb shell sections off [OPTIONS] NAMES...
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell sections off catalog reports --dry-run. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+```
+
+**Refusal codes**
+
+`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+#### `mb shell sections on`
+
+Serve sections again. Sections: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin. Turning the last one on drops sections. Example: mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+
+**Usage**
+
+```text
+mb shell sections on [OPTIONS] NAMES...
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell sections on catalog. Exit codes: 0 done, 1 refused or a check failed, 2 used wrongly.
+```
+
+**Refusal codes**
+
+`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
+### `mb shell ui`
+
+Serve the web app (on, the default) or none of its screens (off).
+
+**Usage**
+
+```text
+mb shell ui [OPTIONS] STATE
+```
+
+**Options**
+
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb shell ui off --dry-run --json
+```
+
+**Refusal codes**
+
+`shell.section_unknown`, `shell.section_off`, `shell.sections_without_ui`, `shell.link_kind_unknown`, `shell.link_placeholder`, `shell.link_not_https`, `shell.link_missing`, `usage`, `repository.not_found`, `project.unusable`, `brand.symlink`, `brand.outside_project`, `usage`.
+
 ## skills
 
 ### `mb skills sync`
