@@ -14,7 +14,9 @@ anfra 0.25.1, the latest release, still builds with v0.59.0, so no anfra
 release fixes them. The core cannot patch a Go binary inside the upstream
 image, and the image scan policy allows no exception for a fixable HIGH. The
 pin moves to the first anfra release built with `golang.org/x/net` 0.62.0 or
-later. The base's Debian findings are fixed in the project image itself, from
+later. Until then `trivy_image` stays red on the anfra image, and no ignore
+entry is added. The exposure is bounded: anfra is reachable only from the api
+on an internal network (`AGENTS.md`, rule 4). The base's Debian findings are fixed in the project image itself, from
 the signed snapshots in `stack/project/anfra.Dockerfile`.
 
 ## Serve the sidecars from the image
