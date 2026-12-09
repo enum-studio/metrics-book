@@ -11,6 +11,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { paths } from "../api/schema";
+import { shellQuery } from "../pages/data";
+import { SHELL } from "../pages/test-open";
 import { routeTree } from "../router";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
@@ -103,6 +105,8 @@ async function open(
       ...DEFAULT_LOOK,
     }),
   );
+  // The router reads which sections are on before it opens a screen.
+  client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(treeQuery.queryKey, {
     bridge: null,
     domains: [],
