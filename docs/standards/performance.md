@@ -29,7 +29,7 @@ cheapest up, and keep each finding with its measurement:
 |---|---|
 | Which models take the longest to build | `mb ops run <id>`: the slowest models with their 7-day median |
 | How a served query or a model is planned | `mb ops explain query:<audit id>` or `mb ops explain model:<unique id>` |
-| Whether each mart is laid out for its date filter | `mb marts build --out <folder>`, then `mb marts layout <folder>`: rows, row groups, bytes and the date column each mart is in order of. `mb check --all` refuses a fact mart built out of date order |
+| Whether each mart is laid out for its date filter | `mb marts build --out <folder>`, then `mb marts layout <folder>`: rows, row groups, files, median file size, bytes and the date column each mart is in order of. `mb check --all` refuses a fact mart built out of date order, and a mart with too many files or too small ones |
 | Whether a change kept every number | `mb marts build` before and after the change, then `mb marts compare <before> <after>`: a verdict per mart (`same`, `summation_noise`, `same_apart_from` the columns named with `--regenerated`, or `differs`) and the columns that differ, with counts, never values. It exits 1 only on `differs`. Name each column made at load, such as a key built from dlt's `_dlt_id`: `mb marts compare <before> <after> --regenerated <column>` |
 | Where a query spends its time and how much it reads | on sample data, `EXPLAIN ANALYZE <query>` or `set enable_profiling = 'json'`: compare each scan's rows read with the rows it passes on, and look for a scan with no pushed-down filter, a nested loop join, or a join whose rows explode |
 | Which dbt models break the modeling rules | `dbt_project_evaluator`, which `mb check` already runs |
@@ -47,19 +47,21 @@ window last year, the full period. The semantic layer joins each fact to
 filters the date there. The warehouse can skip the rows outside the window
 only when the fact is stored in date order.
 
-Every fact mart ends its final select ordered by its date join column:
+On `duckdb` a mart is a DuckLake table, and a fact mart sets `sorted_by` the
+date join column in its config. DuckLake keeps that order when it inserts
+rows and when `lake_maintain` merges files:
 
 ```sql
-select *
-from final
-order by order_created_date
+{{ config(sorted_by="order_created_date") }}
 ```
 
-The e-commerce template writes the same with a macro,
-`{{ order_by_date("order_created_date") }}`, so its marts stay portable. Its
-20 fact marts are sorted this way. `dbt_rules`, which `mb check` runs, refuses
-a mart whose name starts with a prefix in `models.date_ordered_prefixes`
-(`fct_` by default) and whose final select has no `order by`. A project sets
+A final `order by` on the date still passes, and other warehouses use it
+(the e-commerce template writes `{{ order_by_date("order_created_date") }}`,
+which writes nothing where it does not help). A final `order by` sorts only
+the rows of one insert, so on an incremental mart prefer `sorted_by`.
+`dbt_rules`, which `mb check` runs, refuses a mart whose name starts with a
+prefix in `models.date_ordered_prefixes` (`fct_` by default) and that has
+neither `sorted_by` nor a final `order by`. A project sets
 its own prefixes, turns the rule off, or waives one model in
 `conventions.yml`. Unset, `models.date_ordered_prefixes` follows the
 project's fact-mart prefix in `models.prefixes.marts`: a project that renamed
@@ -72,7 +74,7 @@ on the date instead.
 
 | Warehouse | Do | Why |
 |---|---|---|
-| `duckdb` | the `order by` above | marts are Parquet files. Each row group, 122,880 rows by DuckDB's `COPY` default, keeps the minimum and maximum of every column, and DuckDB skips a row group whose dates miss the window, also when the filter is on the date dimension's column |
+| `duckdb` | `sorted_by` the date, or the final `order by` | marts are DuckLake tables of Parquet files. Each row group, 122,880 rows by DuckLake's default, keeps the minimum and maximum of every column, and DuckDB skips a row group whose dates miss the window, also when the filter is on the date dimension's column |
 | `postgres` | the same `order by`, and an index on the date join column (`indexes:` in the mart's config, as the template does for every fact mart) | a table in date order keeps each day's rows on a few pages, so the index reads few of them |
 | `bigquery` | no `order by`: it only adds a sort to every build. `partition_by` the date join column by day or month, and `cluster_by` the one or two breakdowns people filter on most | BigQuery prunes by partition and cluster, not by the order rows were written |
 | `snowflake` | no `order by`; on a large fact, `cluster_by` the date join column | Snowflake prunes micro-partitions by their own minimum and maximum. Not measured here: the stack has no Snowflake run yet |
@@ -142,10 +144,37 @@ builds a contracted table came out with a date correlation of 1.0 sorted and
 0.006 unsorted, and a quarter's sum through the date index read 1,213 pages
 instead of 12,927.
 
-Sort before you split a DuckDB mart into files by date (`partition_by` in
-the external config): the row group statistics already skip the rows, and
-many small files each cost an open. Split only when a measurement shows it
-helps.
+Sort before you split a DuckDB mart into files by date: the row group
+statistics already skip the rows, and many small files each cost an open.
+
+## Storage: file count is read cost
+
+A view reads every file's footer before it can skip the file, about 30 µs a
+file. At 24 files the views read faster than DuckLake's own pruning; at 1,051
+they were three to four times slower over short windows. So the number of
+files a mart has is its read cost, and `mb check` keeps it low. `mb marts
+layout` reports each mart's files and median file size, measured after the
+build merged small files.
+
+| Setting in `conventions.yml` | Default | Refuses a mart |
+|---|---|---|
+| `marts.max_files` | 200 (1 to 100000) | with more files than this. The rule may be turned off |
+| `marts.min_median_file_bytes` | 64 MiB (1 MiB to 10 GiB) | whose median file is smaller, once it has more than `marts.small_file_count` files |
+| `marts.small_file_count` | 16 (1 to 100000) | the file count below which a small median is not refused |
+
+A value outside its bounds is refused (`conventions.invalid`, with the bounds
+in the suggestion). To bring a mart under the limits:
+
+- **Partition by the coarsest grain whose partition still reaches the target
+  file size**, 512 MiB: `partitioned_by` the month of the date, or no
+  partition. A day partition suits a fact that writes a large file each day.
+- **Keep a full mart `table`.** A small mart rebuilt each run is one or a few
+  files.
+- **A microbatch writes one file per batch**, whatever the partition, and
+  `lake_maintain`'s merge brings the count back down. The rule counts files
+  after that merge.
+- Raise the setting in `conventions.yml` only when the measured read stays
+  fast with that many files.
 
 ### What DuckDB's own performance guide adds
 
@@ -244,19 +273,17 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    turning it off to save memory. In a build it writes a mart's row groups out
    of date order, and `mb marts layout` refuses the mart. A dlt load reads no
    order and may turn it off.
-7. **Write marts as zstd.** dbt-duckdb writes Parquet as snappy unless a model
-   says otherwise, so every mart sets `options: { compression: zstd }` in its
-   layer's config (`sql.md`, Layers). The sample's marts went from 85.5 MB to
-   52.9 MB with the same values. On the real project the events mart went from
-   3.8 GB to 2.2 GB, its write took about 3 s longer and its scans were no
-   slower. A model that sets its own `options` names `compression: zstd` again,
-   since its `options` replace the layer's.
-8. **Make an intermediate incremental last.** Every run writes a new
-   generation of marts, and dbt-duckdb's `external` materialization has no
-   incremental mode, so marts stay full rebuilds. When one intermediate model
+7. **Marts are written as zstd.** DuckLake writes Parquet as snappy unless
+   told otherwise, and the core sets `zstd` when it makes the lake, so a model
+   sets nothing. The sample's marts went from 85.5 MB to 52.9 MB with the same
+   values. On the real project the events mart went from 3.8 GB to 2.2 GB, its
+   write took about 3 s longer and its scans were no slower.
+8. **Make a model incremental last.** A mart on `duckdb` is a DuckLake table,
+   so it may be `incremental` under the same rule as any model. When one model
    is the measured cost, make it `incremental` with `delete+insert` on its key
    and a look-back window on its date, and prove a full refresh gives the same
-   numbers. `microbatch` buys recoverability, not speed: its authors measured
+   numbers. A large fact mart is `partitioned_by` the month (or day) of its
+   date and `sorted_by` the date; keep its file count under the limits above. `microbatch` buys recoverability, not speed: its authors measured
    71 s against 28 s for a full refresh
    ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
    A closed period still changes only with `expected_changes`.

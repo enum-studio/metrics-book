@@ -84,6 +84,9 @@ only in the top-level `off` list. Setting a value for a rule that is also in
 | `sql.qualified_references` | on | nothing, only off | yes | SQLFluff RF02 |
 | `models.prefixes` | `stg_`, `int_`, `fct_` and `dim_` | one or more per layer | no | `dbt_rules` |
 | `models.date_ordered_prefixes` | `fct_`, or the fact-mart prefix that replaced it in `models.prefixes.marts`; with none, a `conventions.fact_prefix_unknown` note | the mart prefixes whose models end ordered by a date | yes | `dbt_rules` |
+| `marts.max_files` | 200 | an integer from 1 to 100000 | yes | `dbt_rules` |
+| `marts.min_median_file_bytes` | 67108864 | an integer from 1048576 to 10737418240 | no | `dbt_rules` |
+| `marts.small_file_count` | 16 | an integer from 1 to 100000 | no | `dbt_rules` |
 | `columns.boolean_prefixes` | `is_`, `has_` | one or more prefixes | yes | `dbt_rules`, `dbt_catalog`, `semantic_rules` |
 | `columns.date_suffix` | `_date` | one suffix | yes | the same three |
 | `columns.timestamp_suffix` | `_timestamp` | one suffix | yes | the same three |
