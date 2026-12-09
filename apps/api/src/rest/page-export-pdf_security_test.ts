@@ -871,7 +871,10 @@ async function withBlocks(
   }
 }
 
-/** Queues a PDF of the page as it stands and reads the export's notes for one `from` day. */
+/**
+ * Queues a PDF of the page as it stands and reads the export's notes for one
+ * `from` day. `narrower` sends include_narrower=true, as the trend does.
+ */
 async function notesReader() {
   await migrator.query(
     "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do nothing",
@@ -886,12 +889,13 @@ async function notesReader() {
   const { export_id } = await queue("pdf", app);
   const render = createPageExportRender(fixture.built.auth);
   const { access_token } = await render.exchange(await claim(export_id));
-  return async (day: string) => {
+  return async (day: string, narrower = false) => {
     const input = new URLSearchParams({
       metric: RULE.metric.metric,
       from: day,
       to: "2026-12-05",
       "narrow.orders.channel": "web",
+      ...(narrower && { include_narrower: "true" }),
     });
     return (
       await from(app, `/api/v1/records/annotation?${input.toString()}`, {
@@ -911,9 +915,11 @@ it("lets a trend shorter than the page period read its own notes, and the page's
     async () => {
       const read = await notesReader();
       // The window's six months start in July; the page's year starts in January.
-      expect(await read("2026-07-01")).toBe(200);
-      expect(await read("2026-01-01")).toBe(200);
-      expect(await read("2026-04-01")).toBe(401);
+      for (const narrower of [false, true]) {
+        expect(await read("2026-07-01", narrower)).toBe(200);
+        expect(await read("2026-01-01", narrower)).toBe(200);
+        expect(await read("2026-04-01", narrower)).toBe(401);
+      }
     },
   );
 });

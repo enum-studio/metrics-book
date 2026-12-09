@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import {
@@ -11,7 +11,8 @@ import {
   served,
   type Ui,
 } from "../../../api/src/services/ui-core";
-import { type Shell, shellQuery } from "../pages/data";
+import type { Shell } from "../pages/data";
+import { shellQueryKey } from "../pages/shell-key";
 
 export type { LinkKind, Section, Ui };
 
@@ -19,10 +20,13 @@ export type { LinkKind, Section, Ui };
  * What the stack serves: everything on until the shell says otherwise. It
  * reads the shell the shell route's screen loads and never fetches it, so a
  * link in a block adds no request, and a render with no shell route (an
- * export's page) shows everything.
+ * export's page) shows everything. It names only the shell's cache key, not
+ * `shellQuery`, so the isolated page preview's bundle carries no shell route.
  */
 export function useUi(): Ui {
-  return uiOf(useQuery({ ...shellQuery, enabled: false }).data);
+  return uiOf(
+    useQuery<Shell>({ queryKey: shellQueryKey, queryFn: skipToken }).data,
+  );
 }
 
 /** The shell's `ui`, or everything on for a shell that has none. */
