@@ -119,7 +119,8 @@ def resolve(guides: Mapping[str, Any] | None) -> list[TreePage]:
         if entry.replaces is not None:
             continue
         section = entry.section or "start"
-        sections[section].append(TreePage(entry.page, section, False, None, ()))
+        feature = "book" if section == "book" else None
+        sections[section].append(TreePage(entry.page, section, False, feature, ()))
     for guide in core_guides():
         if (swap := replaced.get(guide.slug)) is not None:
             section = swap.section or guide.section

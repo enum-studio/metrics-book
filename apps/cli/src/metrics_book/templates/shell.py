@@ -66,6 +66,24 @@ def _node(document: yaml.Node | None, section: str) -> yaml.Node | None:
     return node
 
 
+def _add_empty_list(text: str, section: str) -> str:
+    """Give an existing mapping such as `guides: {hide: [...]}` its empty list."""
+    top, key = PATHS[section]
+    parent = next(
+        (value for k, value in (yaml.compose(text).value) if k.value == top),
+        None,
+    )
+    if not isinstance(parent, yaml.MappingNode):
+        raise TemplateError(f"shell.yml: {top} must list {key}: []")
+    if parent.flow_style:
+        at = parent.end_mark.index - 1
+        return text[:at] + (", " if parent.value else "") + f"{key}: []" + text[at:]
+    at = parent.end_mark.index
+    lead = "" if text[:at].endswith("\n") else "\n"
+    pad = " " * parent.value[0][0].start_mark.column
+    return text[:at] + f"{lead}{pad}{key}: []\n" + text[at:]
+
+
 def shell_block(document: dict[str, Any], names: dict[str, set[str]]) -> bytes:
     for section in SECTIONS:
         selected = [
@@ -175,12 +193,11 @@ def _splice(text: str, template: Template, source: dict[str, Any]) -> str:
         if node is None:
             top = PATHS[section][0]
             if section in NESTED and top in (parse_yaml(SHELL, text) or {}):
-                raise TemplateError(
-                    f"shell.yml: {top} must list {PATHS[section][1]}: []"
+                text = _add_empty_list(text, section)
+            else:
+                text += ("" if not text or text.endswith("\n") else "\n") + (
+                    NESTED.get(section, f"{section}: []\n")
                 )
-            text += ("" if not text or text.endswith("\n") else "\n") + (
-                NESTED.get(section, f"{section}: []\n")
-            )
             node = _node(yaml.compose(text), section)
         if not isinstance(node, yaml.SequenceNode):
             raise TemplateError(

@@ -76,6 +76,10 @@ def test_an_upgrade_and_a_build_leave_the_projects_guides_byte_identical(
     page = yaml.safe_load((newer / "goals.yml").read_text())
     page["sections"][0]["blocks"][0]["prose"]["text"] += "A new sentence.\n"
     (newer / "goals.yml").write_text(yaml.safe_dump(page))
+    # A core guide the project does not replace changes too: its new text ships.
+    budgets = yaml.safe_load((newer / "budgets.yml").read_text())
+    budgets["sections"][0]["blocks"][0]["prose"]["text"] += "A budgets sentence.\n"
+    (newer / "budgets.yml").write_text(yaml.safe_dump(budgets))
     index = json.loads((newer / "index.json").read_text())
     for entry in index:
         if entry["slug"] == "goals":
@@ -98,7 +102,8 @@ def test_an_upgrade_and_a_build_leave_the_projects_guides_byte_identical(
     assert "help/goals" not in pages
     assert pages["guides/our-goals"]["screens"] == ["/goals", "/goals/*"]
     assert "guides/asking-for-access" in pages and "guides/how-we-work" in pages
-    assert any(p["path"] == "help/budgets" for p in catalog["pages"])
+    assert "A budgets sentence." in json.dumps(pages["help/budgets"])
+    assert "A new sentence." not in json.dumps(pages["guides/our-goals"])
     [note] = [p for p in found if p.code == "shell.guide_replaced_changed"]
     assert note.severity == "warning" and note.value == "f" * 16
     assert [p for p in found if p.severity == "error"] == []

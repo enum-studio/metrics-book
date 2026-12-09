@@ -38,6 +38,7 @@ def page_catalog_json(project_root: Path) -> str:
         in (
             codes.PAGES_TABLE_DATASET,
             codes.PAGES_BOOK_GROUP_REPEATED,
+            codes.PAGES_RESERVED_PATH,
             codes.PAGES_APP_GUIDE_TOO_LONG,
             codes.SHELL_GUIDE_NOT_GUIDE,
             codes.SHELL_GUIDE_UNKNOWN,

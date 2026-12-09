@@ -180,6 +180,17 @@ def test_a_project_page_under_help_is_refused_with_a_free_path(
     assert by_value["help/goals"].suggestion.endswith("guides/goals-2")
 
 
+def test_a_project_page_at_the_guides_path_is_refused_but_its_folder_is_not(
+    page_project: Path,
+) -> None:
+    page = page_project / "pages" / "guides.yml"
+    page.write_text("page: Mine\nsections: []\n")
+    guide(page_project, "guides/goals")
+    [refusal] = found(page_project, "pages.reserved_path")
+    assert refusal.value == "guides"
+    assert refusal.suggestion.endswith("guides/guides")
+
+
 def test_a_project_app_guide_over_three_minutes_is_refused_by_section(
     page_project: Path,
 ) -> None:
@@ -196,9 +207,23 @@ def test_a_project_app_guide_over_three_minutes_is_refused_by_section(
 
 
 def test_the_book_limit_still_measures_only_the_book_group(page_project: Path) -> None:
+    guide(page_project, "guides/short-one")
+    guide(page_project, "guides/short-two")
     guide(page_project, "guides/long", words=200 * 12)
-    shell(page_project, {"pages": ["guides/long"]})
+    shell(
+        page_project,
+        {"pages": ["guides/long"]},
+        groups=[
+            {
+                "name": "Book",
+                "book": True,
+                "pages": ["guides/short-one", "guides/short-two"],
+            }
+        ],
+    )
     assert found(page_project, "pages.book_too_long") == []
+    [refusal] = found(page_project, "pages.app_guide_too_long")
+    assert refusal.field == "guides.pages.0"
 
 
 def test_a_malformed_guides_key_is_refused_by_the_schema(page_project: Path) -> None:

@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+### Upgrade notes
+
+- **A page at `pages/guides.yml` must move.** The path `guides` now opens the
+  Guides overview, as `book` opens the Metrics Book, so `mb check` refuses a
+  page there with `pages.reserved_path`, and `mb build` refuses it too. Move
+  the page to another path, for example `pages/team/guides.yml`. Pages under
+  `pages/guides/` are not affected.
 
 ## 0.3.1 (2026-12-09)
 

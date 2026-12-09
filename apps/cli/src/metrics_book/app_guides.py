@@ -33,7 +33,7 @@ SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 FRONTMATTER = re.compile(r"\A---\n(?P<head>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 LINK = re.compile(r"(?<!!)\[(?P<text>[^\]]+)\]\((?P<href>[^)\s]+)\)")
 GUIDE_LINK = re.compile(r"/docs/use/(?P<slug>[a-z0-9-]+)/")
-APP_LINK = re.compile(r"app:(?P<path>/[A-Za-z0-9/_-]*)")
+APP_LINK = re.compile(r"app:(?P<path>/(?!/)[A-Za-z0-9/_-]*)")
 HEADER = (
     "# Compiled from {source} by apps/cli/scripts/sync_assets.py: edit the\n"
     "# source and run that script, never this file.\n"

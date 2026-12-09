@@ -475,6 +475,33 @@ def test_hide_replace_and_own_guides_shape_the_tree(catalog_project: Path) -> No
     assert ours["screens"] == ["/goals", "/goals/*"]
 
 
+def test_a_project_guide_placed_in_the_book_section_carries_the_book_feature(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/how-we-work")
+    catalog = guides_of(
+        catalog_project,
+        {"pages": [{"page": "guides/how-we-work", "section": "book"}]},
+    )
+    book = next(s for s in catalog["shell"]["guides"] if s["key"] == "book")
+    assert book["pages"][0] == {
+        "path": "guides/how-we-work",
+        "core": False,
+        "feature": "book",
+    }
+
+
+def test_a_page_at_the_guides_path_fails_the_build_with_the_named_refusal(
+    catalog_project: Path,
+) -> None:
+    (catalog_project / "pages" / "guides.yml").write_text("page: Mine\nsections: []\n")
+    with pytest.raises(RefusalError) as raised:
+        page_catalog_json(catalog_project)
+    [refusal] = raised.value.refusals
+    assert refusal.code == "pages.reserved_path"
+    assert refusal.value == "guides"
+
+
 def test_a_section_with_no_guide_is_left_out(catalog_project: Path) -> None:
     catalog = guides_of(catalog_project, {"hide": ["goals", "budgets"]})
     assert "plan" not in [s["key"] for s in catalog["shell"]["guides"]]

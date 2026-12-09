@@ -286,7 +286,7 @@ def check_pages(
         if path != shell_path:
             page_path = path.relative_to(home / "pages").with_suffix("").as_posix()
             if (
-                page_path in ("book", "help")
+                page_path in ("book", "help", "guides")
                 or page_path.startswith("help/")
                 or BOOK_AREA_PATH.fullmatch(page_path)
             ):
@@ -295,8 +295,8 @@ def check_pages(
                     ("page",),
                     codes.PAGES_RESERVED_PATH,
                     page_path,
-                    "The paths book, book/areas/<area> and help/<guide> belong to "
-                    "the Metrics Book",
+                    "The paths book, book/areas/<area>, guides and help/<guide> are "
+                    "the app's own: the Metrics Book and Guides",
                     "Move the page to another folder, such as "
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )

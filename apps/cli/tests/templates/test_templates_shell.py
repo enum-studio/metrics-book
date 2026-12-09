@@ -599,6 +599,30 @@ def test_template_guide_is_a_labelled_block_removal_takes_away(
     assert problems_of(project) == []
 
 
+def test_a_guides_key_without_pages_takes_the_template_install(
+    tmp_path: Path,
+) -> None:
+    for flow in (True, False):
+        project = testkit.project(tmp_path / f"project-{flow}")
+        shell = project / "shell.yml"
+        text = shell.read_text()
+        shell.write_text(
+            text
+            + (
+                "guides: {hide: [budgets]}\n"
+                if flow
+                else "guides:\n  hide: [budgets]\n"
+            )
+        )
+        assert install(project).exit_code == 0
+        document = yaml.safe_load(shell.read_text())
+        assert document["guides"]["hide"] == ["budgets"]
+        assert document["guides"]["pages"] == ["guides/how-we-work-here"]
+        removed = run_templates("remove", project)
+        assert removed.exit_code == 0, removed.output
+        assert yaml.safe_load(shell.read_text())["guides"]["hide"] == ["budgets"]
+
+
 def problems_of(project: Path) -> list[str]:
     found = check_pages(project / "semantic", read_repo(project / "semantic"))
     return [p.code for p in found if p.severity == "error"]
