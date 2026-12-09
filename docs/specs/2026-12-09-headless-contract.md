@@ -273,6 +273,38 @@ computed by `apps/cli/scripts/release.py` from the diff of `openapi.json`
 between the previous tag and this one. From 1.0, removing or changing an
 operation is a major version.
 
+## What a custom frontend can and cannot do
+
+Any way of showing data is in scope: a dashboard in another framework, a
+three.js world, a wall display, a voice assistant. The contract hands out
+governed data and what it means; how it looks is the frontend's own. We own
+what the numbers are and who may see them.
+
+A custom frontend can:
+
+- Query any metric by any dimension the asker may see, with `POST /query` in
+  AQL. Answers carry raw values with each column's format and semantic type,
+  so a renderer labels currency, percentages and dates correctly.
+- Read what surrounds the numbers: definitions, terms, lineage, quality,
+  goals, freshness, pages with their block data, and records.
+- Read the brand as data from `/brand/brand.json`, or ignore it.
+- Write what the project declares: actions and records, and a person's own
+  alerts, saved items and follows.
+
+The limits are the same for every frontend, ours included:
+
+1. Data comes only through the semantic layer (rule 4). There is no raw SQL
+   and no warehouse access; a number nobody has modelled gets modelled in dbt
+   or anfra first.
+2. Access is decided for whoever asks. Until D9, a third-party app asks as a
+   service account, so every viewer sees what that account may see.
+3. A query returns 1,000 rows by default and at most 50,000 (`ROW_CAP` in
+   `apps/api/src/semantic/engine.ts`), paged. Aggregate before drawing, or use
+   the CSV download for bulk.
+4. Nothing is pushed. Data changes when the project's jobs run, so a frontend
+   polls on that schedule; metric and page answers carry their freshness.
+5. Definitions change in git (rule 6), whatever the frontend.
+
 ## Out of scope
 
 - Writing definitions through the contract. Rule 6 stands: metrics, terms,
