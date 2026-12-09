@@ -706,6 +706,13 @@ it("shows a row-limited reader only the budget splits its row rules allow, mappe
   expect(await periodNotes(countries).metricNotes(dk, metric, dkNotes)).toEqual(
     { annotations: [], annotations_truncated: 0 },
   );
+  // The empty answer is the conflict, not a type the reader may not read.
+  await expect(
+    periodNotes(countries).listByAttachment(dk, "annotation", {
+      ...year,
+      narrow: { country: "DK" },
+    }),
+  ).rejects.toMatchObject(conflict);
   // The history answers like a missing record, so the refusal never tells a
   // reader that an id exists.
   const conflicted: Record<string, string>[] = [
@@ -933,6 +940,16 @@ it("gives get_metric's notes to a reader of the type only, never a visitor, rend
   const window = { from: "2026-03-01", to: "2026-03-31" };
   const read = await serviceFor(open).metricNotes(viewer, "net_sales", window);
   expect(read.annotations.map((record) => record.id)).toContain(annotationId);
+  // A range type narrows a picked member by the breakdown's qualified field.
+  const picked = async (value: string) =>
+    (
+      await serviceFor(open).metricNotes(viewer, "net_sales", {
+        ...window,
+        member: { breakdown: "country", field: "orders.country", value },
+      })
+    ).annotations.map((record) => record.id);
+  expect(await picked("DK")).toContain(annotationId);
+  expect(await picked("SE")).not.toContain(annotationId);
   // A visitor and an export renderer get none, even where the type is readable.
   for (const withheld of [
     { ...viewer, kind: "anonymous" as const, id: "anonymous" },

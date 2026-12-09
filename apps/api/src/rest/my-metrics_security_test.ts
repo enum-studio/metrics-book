@@ -396,12 +396,13 @@ it("counts a followed metric's annotations in its notes and never its budget", a
       "annotation",
       {
         attach_metric: metric,
-        attach_from: `2026-03-${String(day)}`,
-        attach_to: `2026-03-${String(day)}`,
+        attach_from: `2047-03-${String(day)}`,
+        attach_to: `2047-03-${String(day)}`,
       },
       { text: `note ${String(day)}` },
     );
-  // Budgets on the same metric and months are period records of another type.
+  // Budgets on the same metric and months, in open periods, are period
+  // records of another type.
   for (const month of ["02", "03", "04"])
     await migrator.query(
       `with inserted as (
@@ -410,7 +411,7 @@ it("counts a followed metric's annotations in its notes and never its budget", a
         returning id
       ) insert into record_version(record_id,version,fields,author)
         select id,1,'{"value":10}'::jsonb,$3 from inserted`,
-      [metric, `2026-${month}-01`, writer.id],
+      [metric, `2047-${month}-01`, writer.id],
     );
   const response = await from(app, "/api/v1/me/metrics", {
     headers: { cookie },

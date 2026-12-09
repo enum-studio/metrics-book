@@ -1095,18 +1095,19 @@ it("gives a visitor no annotations on a metric, its values or MCP get_metric", a
       }),
     ],
   );
+  const writer = await addRecordWriter(migrator);
+  const person = (roles: string[]): Principal => ({
+    kind: "person",
+    id: writer.id,
+    roles,
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  });
+  let id: string | undefined;
   try {
-    const writer = await addRecordWriter(migrator);
-    const person = (roles: string[]): Principal => ({
-      kind: "person",
-      id: writer.id,
-      roles,
-      attributes: {},
-      via: "browser",
-      client_id: null,
-      connection: { kind: "session", id: writer.session },
-    });
-    const { id } = await store.createRecord(
+    ({ id } = await store.createRecord(
       person(["admin"]),
       randomUUID(),
       "annotation",
@@ -1116,7 +1117,7 @@ it("gives a visitor no annotations on a metric, its values or MCP get_metric", a
         attach_to: "2099-12-31",
       },
       { text: "launch" },
-    );
+    ));
     // A signed-in viewer reads the note, so its absence below is the visitor's.
     expect(
       (
@@ -1157,6 +1158,9 @@ it("gives a visitor no annotations on a metric, its values or MCP get_metric", a
     expect(JSON.stringify(answer)).not.toContain(id);
   } finally {
     await migrator.query("delete from catalog_node where id=$1", [node]);
+    // Records are insert-only: hide the note so later reads never meet it.
+    if (id !== undefined)
+      await store.hideRecord(person(["admin"]), randomUUID(), "annotation", id);
   }
 });
 it("never rescues a bad bearer, API key, empty Authorization or dead session", async () => {
