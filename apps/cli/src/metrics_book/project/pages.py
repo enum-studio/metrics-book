@@ -71,6 +71,14 @@ def parent_page(name: str, names: Collection[str]) -> str | None:
     return parent if parent and parent in names else None
 
 
+def page_parameter(name: str, names: Collection[str]) -> str | None:
+    """The entity parameter a page is read for: its own, as partners/[partner]
+    names partner, or, for a sub page, its parent's, so partners/[partner]/usage
+    is read for the same partner."""
+    parent = parent_page(name, names)
+    return entity_parameter(name) or (entity_parameter(parent) if parent else None)
+
+
 def load_pages(root: Path) -> tuple[Page, ...]:
     documents: dict[str, dict[str, Any]] = {}
     for path in sorted(definition_inputs(root, "pages")):
@@ -84,7 +92,7 @@ def load_pages(root: Path) -> tuple[Page, ...]:
             name,
             document["page"],
             document.get("kind", "dashboard"),
-            entity_parameter(name),
+            page_parameter(name, documents),
             document,
             parent_page(name, documents),
             tuple(f"{name}/{stem}" for stem in document.get("subpages", [])),

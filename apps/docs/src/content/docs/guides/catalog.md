@@ -19,6 +19,22 @@ If the change moves a number for a closed period, name that metric in the pull r
 
 To add a glossary entry for a field such as `is_cancelled_order`, tag the AML dimension with `@tag('term')` and document its meaning on the dimension. For a concept such as Cohort, use `terms/<term_key>.md` with `name`, `aliases`, `related` and `owner` in frontmatter and the definition in the body. `related` uses `dataset.field` references. `owner` is an email address for the glossary entry. The optional `group` sets its glossary group. The template's `terms/templates/ecommerce/cohort.md` is a complete example.
 
+### Format a metric's values
+
+A metric's `format` is a subset of Excel's number format. `#,##0`, `0.0%` and `[$€]#,##0.00` show a number. Separate up to 4 sections with `;`. Without conditions they keep Excel's meaning: positive, negative, zero and text, where `@` stands for the text.
+
+A number shows at most one sign, and it is always the value's own. The format says where the sign goes: the last `+` or `-` before the number, outside quotes, even with text between them. `+"€"#,##0` shows 5 as `+€5` and -5 as `-€5`, never `+€5`. An escaped `\-` there is the sign too. A format that writes no sign puts it before all of its text: `"€"#,##0` shows -5 as `-€5`. The symbol is the locale's own, so a brand in `sv-SE` shows `"€"#,##0` -5 as `−€5`, with the minus sign U+2212. A `+` shows a sign on every value but zero: `+0.0%` shows 0.05 as `+5.0%`, -0.05 as `-5.0%` and 0 as `0.0%`. Without a `+`, only a negative value shows a sign. A negative section shows the number without its sign, so write the sign you want: `#,##0;-#,##0` shows -5 as `-5`, and `#,##0;(#,##0)` as `(5)`. Text before the number stays before it: `#,##0;"minus "#,##0` shows -5 as `minus 5`. Text after it stays whole: `0" - -"` shows -5 as `-5 - -`.
+
+A section can start with one condition, `[<op><number>]` with `=`, `<>`, `<`, `<=`, `>` or `>=`. The first section whose condition matches shows the value, and a last section without a condition catches the rest. A quoted body shows only its text, so a health level 0, 1 or 2 reads as words:
+
+```
+format: '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"'
+```
+
+With conditions too, a fourth section is for text: `[>=2]"At risk";[>=1]"Watch";"Healthy";@` shows a text value as it is. A change or a gap between two values never shows a label: it takes the first section with no condition and a number, or a plain number. Where an arrow shows the direction, as on a KPI tile, the change shows without a sign; elsewhere it follows the section's sign rules.
+
+A status tag, `[status:better]`, `[status:warning]` or `[status:worse]`, shows the section's text as a chip in that kit colour on KPI tiles and in tables. Put a quote or a `;` inside text with `\`, as in `"say \"hi\""`. `mb check` refuses a format no renderer reads (`semantic.format_invalid`): an unclosed quote, more than 4 sections, a bracket that is no condition, status or currency (Excel colours such as `[Red]` included), a condition on the fourth, text section, or a section no value reaches. The Markdown and MCP exports return raw values with the format beside them.
+
 ### Write an introduction to an area
 
 On a Page that uses an `areas` block, edit `semantic/areas/<area>.yml` to customize the card. The file stem matches the first part of a metric domain, such as `sales` in `sales.revenue`. Here is the card used by the sample **How the business works** Page.

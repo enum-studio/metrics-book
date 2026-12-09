@@ -254,9 +254,10 @@ def test_source_details(anchor: str, key: str, href: str, words: str) -> None:
     assert words in text(entry)
 
 
-def test_nothing_says_it_installs_before_the_first_release() -> None:
+def test_nothing_says_the_install_is_missing() -> None:
     words = text(HTML.split("<main")[1])
-    assert "The first release, 0.1, isn't out yet." in words
+    assert "Open to anyone, with no sign-in and nothing to install." in words
+    assert "isn't out yet" not in words
     for phrase in (
         r"pip install",
         r"uv tool install",

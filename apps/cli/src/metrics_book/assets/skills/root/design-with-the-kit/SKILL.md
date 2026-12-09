@@ -6,7 +6,7 @@ description: Use before building or restyling a report, or anything else people 
 # Design with the kit
 
 Read `mb help kit` first: the tokens, what each colour may colour and the
-layouts. Then `mb help components`: the twelve components every report is
+layouts. Then `mb help components`: the thirteen components every report is
 built from, each with its markup. Read [appearance](https://metricsbook.io/docs/guides/appearance/)
 for the brand, and [report interactions](https://metricsbook.io/docs/concepts/report-interactions/)
 for a report's filters and drill-downs. Custom blocks (`blocks/*.js`) get the

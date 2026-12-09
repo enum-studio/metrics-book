@@ -51,7 +51,9 @@ def test_remove_leaves_the_project_as_it_was_before_install(project: Path) -> No
     assert result.exit_code == 0, result.output
     assert snapshot(project) == before
     assert load_project(project).stack.name == "acme"
-    assert not (project / "transform/models/templates").exists()
+    # mb init's transform/models/templates/README.md stays; the template's
+    # own folder goes, with no empty folder left behind.
+    assert not (project / "transform/models/templates/ecommerce").exists()
 
 
 def test_removed_template_alias_override_passes_project_checks(

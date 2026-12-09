@@ -32,7 +32,10 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    Keep ratios safe at zero. Period comparisons and currency conversion belong
    in queries. Choose the dataset by its domain and access requirements.
 5. Give it a label, format and the required domain, unit, tier, direction and
-   rollup tags. Use exactly three non-empty description sections, once each,
+   rollup tags. A format is Excel's: up to 4 `;` sections, each with an optional
+   `[>=2]` condition and `[status:better|warning|worse]` chip tag; the fourth
+   is for text and takes no condition. See
+   [Format a metric's values](https://metricsbook.io/docs/guides/catalog/#format-a-metrics-values). Use exactly three non-empty description sections, once each,
    in order: `Definition`, `When to use`, `Formula`, with no text before them.
    Put other names in Definition as "Also called ..." with a full stop.
    Put nearby questions, metric links and caveats in When to use.

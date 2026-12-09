@@ -644,6 +644,20 @@ def test_copy_suggests_a_rate_suffix_in_the_middle_of_a_name() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "name,suggested",
+    [
+        ("total_net_sales_excl_vat_local", "total_net_sales_net_local"),
+        ("total_net_sales_excl_vat_eur", "total_net_sales_net_eur"),
+    ],
+)
+def test_copy_keeps_the_currency_after_a_renamed_money_ending(
+    name: str, suggested: str
+) -> None:
+    conventions = replace(DEFAULTS, money_endings=("_net",))
+    assert suggested_name(name, "metrics.money_endings", conventions) == suggested
+
+
 def test_copy_has_no_rename_suggestion_for_a_fixed_rule() -> None:
     assert suggested_name("BadName", "names.snake_case", DEFAULTS) is None
 

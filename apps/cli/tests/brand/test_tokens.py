@@ -11,7 +11,7 @@ import pytest
 from brand_support import STACK, make_project, run
 
 from metrics_book import help_topics
-from metrics_book.brand import LOOK
+from metrics_book.brand import LOOK, BrandError
 from metrics_book.brand import tokens as kit
 from metrics_book.brand.__main__ import main as brand_main
 from metrics_book.brand.fonts import PINS, Face
@@ -158,6 +158,18 @@ def test_the_projects_settings_reach_the_tokens() -> None:
         "uppercase",
         "0.1em",
     )
+
+
+def test_a_kpi_case_reaches_a_token_of_its_own_and_unset_adds_none() -> None:
+    both = kit.tokens({"fonts": {"labels": {"case": "upper", "kpi_case": "none"}}})
+    assert both["light"]["label-case"] == "uppercase"
+    assert both["light"]["label-case-kpi"] == "none"
+    assert both["dark"]["label-case-kpi"] == "none"
+    unset = kit.tokens({"fonts": {"labels": {"case": "upper"}}})["light"]
+    assert "label-case-kpi" not in unset
+    with pytest.raises(BrandError) as refused:
+        kit.tokens({"fonts": {"labels": {"kpi_case": "shout"}}})
+    assert refused.value.refusals[0].code == "brand.labels"
 
 
 def test_a_button_radius_and_a_serif_fallback_the_look_sets_reach_the_tokens() -> None:
@@ -497,3 +509,11 @@ def test_a_long_declaration_fills_its_parts_to_80_columns() -> None:
     assert all(len(line) <= 80 for line in lines)
     assert lines[-1].endswith(";")
     assert kit.declaration("  ", "y", "1px") == ["  --mb-y: 1px;"]
+
+
+def test_the_kits_kpi_labels_read_the_kpi_case_and_fall_back_to_the_label_case() -> (
+    None
+):
+    css = (TOKENS_CSS.parents[1] / "kit/kit.css").read_text()
+    rule = css.split(".mb-kpi-label,", 1)[1].split("}", 1)[0]
+    assert "text-transform: var(--mb-label-case-kpi, var(--mb-label-case));" in rule

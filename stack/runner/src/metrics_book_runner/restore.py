@@ -297,6 +297,7 @@ FUNCTIONS = frozenset(
         "curation_refusal",
         "job_request_completion",
         "job_request_run_completion",
+        "connector_grant_live",
     ]
 )
 # Like function bodies, these known view definitions are skipped, never run

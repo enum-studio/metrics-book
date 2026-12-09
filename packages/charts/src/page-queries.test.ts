@@ -17,9 +17,14 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableDataset,
+  tableDatasetOrder,
+  tableHolds,
+  tableLabel,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
+  type TableSchema,
 } from "./page-queries.js";
 
 // Each text below is what apps/web built inline before the builders moved
@@ -217,6 +222,131 @@ describe("table queries", () => {
       reference: "a.page_segment_x",
       declaration: "dimension a.page_segment_x = coalesce(a.b, '');",
     });
+  });
+});
+
+describe("a table's dataset and label", () => {
+  const partners = {
+    models: [
+      {
+        name: "partners",
+        fields: [
+          { name: "partner", primary_key: true },
+          { name: "channel" },
+          { name: "manager" },
+        ],
+      },
+    ],
+    dimensions: [],
+    metrics: [{ name: "total_cost" }],
+    truncated: false,
+  };
+  const table = {
+    rows: "partners.partner",
+    label: "partners.channel",
+    columns: ["manager", { metric: "total_cost" }],
+  };
+
+  it("names the declared dataset, else the build's dataset of its first metric", () => {
+    expect(tableDataset({ ...table, dataset: "costs" })).toBe("costs");
+    expect(
+      tableDataset({
+        rows: "partners.partner",
+        columns: [{ metric: "total_cost", dataset: "sales" }],
+      }),
+    ).toBe("sales");
+    expect(tableDataset(table)).toBeUndefined();
+  });
+
+  it("holds a table only when the dataset has its rows, label, columns and filtered fields", () => {
+    expect(tableHolds(table, partners)).toBe(true);
+    expect(tableHolds(table, partners, ["partners.manager"])).toBe(true);
+    expect(tableHolds(table, partners, ["partners.team"])).toBe(false);
+    expect(tableHolds(table, { ...partners, metrics: [] })).toBe(false);
+    // A cut metric list cannot prove a metric missing.
+    expect(
+      tableHolds(table, { ...partners, metrics: [], truncated: true }),
+    ).toBe(true);
+    expect(
+      tableHolds({ ...table, label: "partners.trading_name" }, partners),
+    ).toBe(false);
+  });
+
+  it("tries the first dataset holding everything first, skipping one whose schema fails", async () => {
+    const rowsOnly = {
+      ...partners,
+      models: [
+        {
+          ...partners.models[0],
+          fields: [{ name: "partner", primary_key: true }],
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const schemas: Record<string, TableSchema | Error> = {
+      broken: Object.assign(new Error("refused"), { status: 403 }),
+      rows: rowsOnly as TableSchema,
+      full: partners,
+      later: partners,
+    };
+    const schemaOf = (name: string) => {
+      asked.push(name);
+      const schema = schemas[name];
+      return schema instanceof Error
+        ? Promise.reject(schema)
+        : Promise.resolve(schema as TableSchema);
+    };
+    expect(
+      await tableDatasetOrder(
+        table,
+        ["broken", "rows", "full", "later"],
+        schemaOf,
+      ),
+    ).toEqual(["full", "broken", "rows", "later"]);
+    // It stops at the first dataset holding all, never reading `later`.
+    expect(asked).toEqual(["broken", "rows", "full"]);
+    expect(
+      await tableDatasetOrder(table, ["rows", "broken"], schemaOf),
+    ).toEqual(["rows", "broken"]);
+  });
+
+  it("passes over a 404 and throws any other schema error", async () => {
+    const schemaOf = (name: string) =>
+      name === "gone"
+        ? Promise.reject(Object.assign(new Error("gone"), { status: 404 }))
+        : name === "down"
+          ? Promise.reject(Object.assign(new Error("down"), { status: 503 }))
+          : Promise.resolve(partners as TableSchema);
+    expect(await tableDatasetOrder(table, ["gone", "full"], schemaOf)).toEqual([
+      "full",
+      "gone",
+    ]);
+    await expect(
+      tableDatasetOrder(table, ["down", "full"], schemaOf),
+    ).rejects.toMatchObject({ status: 503 });
+    await expect(
+      tableDatasetOrder(table, ["plain"], () =>
+        Promise.reject(new Error("no status")),
+      ),
+    ).rejects.toThrow("no status");
+  });
+
+  it("reads the label beside the key, and keeps a table without one as it was", () => {
+    expect(tableLabel(table)).toBe("partners.channel");
+    expect(tableLabel({ ...table, label: "name; drop" })).toBeUndefined();
+    const options = {
+      entity: false,
+      anonymous: false,
+      date: null,
+      range: RANGE,
+    };
+    expect(tableQuery(table, partners, options)?.aql).toBe(
+      "explore { dimensions { partner: partners.partner, manager: partners.manager, channel: partners.channel } measures { total_cost: total_cost }  }",
+    );
+    const { label: _label, ...plain } = table;
+    expect(tableQuery(plain, partners, options)?.aql).toBe(
+      "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
+    );
   });
 });
 
