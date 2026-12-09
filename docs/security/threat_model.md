@@ -884,7 +884,12 @@ file and grants no read or write operation.
   one-hour JWT access tokens; refresh tokens that rotate, reuse revoking the
   grant. The consent screen names the person, the client and the host the
   code goes to, and refuses to be framed. Dynamic registration grants
-  nothing until a person presses Allow.
+  nothing until a person presses Allow. Every grant a person gives an MCP
+  client carries `offline_access`, shown on the consent screen, so a
+  connector, including one holding `alerts:write` or `questions:write`,
+  refreshes until the person's sign-in session ends (a day at most),
+  sign-out, a revoke or a removed rule; `requireLiveSession` decides each
+  refresh.
 - The CLI: the device flow (RFC 8628) through the public client `mb-cli`,
   made at start, public and native, linked to `/api/v1` only. A CHECK
   constraint lets no other client hold the device grant. The public

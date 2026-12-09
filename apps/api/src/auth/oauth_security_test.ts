@@ -6,6 +6,7 @@ import { cerbosUrl } from "../../test/database.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
@@ -627,7 +628,7 @@ describe("a client registered dynamically", () => {
     });
   });
 
-  it("stays connected when it asks only for the advertised scopes: offline_access is granted and the refresh token works", async () => {
+  it("stays connected when it asks only for the advertised scopes: offline_access is shown, granted and refreshes", async () => {
     // What an MCP SDK client does: register and authorize with the resource's
     // scopes_supported, which a client may list without offline_access.
     const registered = await register({
@@ -636,13 +637,49 @@ describe("a client registered dynamically", () => {
     });
     expect(registered.status).toBe(201);
     const client = String((await json(registered)).client_id);
+    // A client stored before Better Auth allowed offline_access on every
+    // registration kept the list it asked for; migration 0117 widens it once
+    // and leaves the CLI's client alone.
+    await migrator.query(
+      "update oauth_client set scopes = $2 where client_id = $1",
+      [client, ["metrics:read", "alerts:write"]],
+    );
+    const cliBefore = await migrator.query<{ scopes: string[] | null }>(
+      "select scopes from oauth_client where client_id = 'mb-cli'",
+    );
+    await migrator.query(
+      await readFile(
+        new URL("../../drizzle/0117_mcp_offline_access.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    const widened = await migrator.query<{ scopes: string[] }>(
+      "select scopes from oauth_client where client_id = $1",
+      [client],
+    );
+    expect(widened.rows[0]?.scopes).toEqual([
+      "metrics:read",
+      "alerts:write",
+      "offline_access",
+    ]);
+    const cliAfter = await migrator.query<{ scopes: string[] | null }>(
+      "select scopes from oauth_client where client_id = 'mb-cli'",
+    );
+    expect(cliAfter.rows).toEqual(cliBefore.rows);
     const { cookie } = await signIn();
     const request = {
       client,
       redirect: WEB_REDIRECT,
       scope: "metrics:read alerts:write",
     };
-    const { verifier, code } = await grant(request, cookie);
+    const { verifier, consent } = await consentFor(request, cookie);
+    // The person sees what the client will hold.
+    expect((consent.searchParams.get("scope") ?? "").split(" ")).toContain(
+      "offline_access",
+    );
+    const allowed = await answer(consent, cookie, "allow");
+    expect(allowed.status).toBe(303);
+    const code = locationOf(allowed).searchParams.get("code") ?? "";
     const exchanged = await exchange(request, { verifier, code });
     expect(exchanged.status).toBe(200);
     const tokens = await json(exchanged);

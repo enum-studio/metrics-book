@@ -214,11 +214,13 @@ one of them, and a client is linked only to `/api/mcp`.
   what it was offered lost its connection with its first access token. The
   resource metadata lists `offline_access` (Claude and ChatGPT ask for it
   when it is listed), and the authorize hook adds it to any grant a person
-  gives a client for `/api/mcp`, widening a stored client that registered a
-  narrower list. Not the REST API's resource, the CLI or a service account.
-  A client the provider has not stored yet (a metadata document URL on its
-  first authorization) keeps what it asked for; its next one is widened. A
-  refresh token's life is unchanged: the paragraph below still bounds it.
+  gives a client for `/api/mcp`. The hook reads and writes nothing: Better
+  Auth 1.7.12 stores every dynamic and metadata-document client with the
+  full registration scope set, and migration 0117 widened the rows stored
+  before it once, so the provider's own scope check passes. Not the REST
+  API's resource, the CLI or a service account. The consent screen lists it,
+  and a remembered consent without it asks again. A refresh token's life is
+  unchanged: the paragraph below still bounds it.
 - **Connectors re-authorize once a day.** A refresh token is only as good as
   the session it came from: the token endpoint refuses `invalid_grant` when
   that session is signed out, deleted or past its 24 h. So sign-out cuts a
