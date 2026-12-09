@@ -32,7 +32,7 @@ Registration alone grants nothing. Access tokens last one hour and are bound to 
 
 The resource metadata lists `offline_access`, and every grant a person gives a connector carries it, so the client gets a refresh token and renews its access token on its own. Refresh tokens rotate when used. A connector added before this needs nothing new: the next time it asks the person to reconnect, its grant carries `offline_access` too.
 
-A connector stays connected for up to 30 days from the sign-in that connected it, whether or not the person is still signed in to the browser. A refresh stops working after those 30 days, when the person disconnects it or presses Sign out everywhere, when an admin revokes the connection, or when no access rule names the person. The client then asks the person to reconnect. Alert and question writes still need a browser sign-in from the last day. The CLI is different: its sign-in ends with the browser session that approved it, a day at most.
+A connector stays connected for up to 30 days from the sign-in that connected it, whether or not the person is still signed in to the browser. A refresh stops working after those 30 days, when the person disconnects it or presses Sign out everywhere, when an admin revokes the connection, or when no access rule names the person. The client then asks the person to reconnect. Alerts, questions and the other writes a connector may make keep working for as long as it stays connected. The CLI is different: its sign-in ends with the browser session that approved it, a day at most.
 
 ## Ask for a number
 

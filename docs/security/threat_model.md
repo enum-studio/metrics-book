@@ -901,7 +901,18 @@ file and grants no read or write operation.
   `revoke-sessions` routes end browser sessions only). An admin's suspend
   deletes refresh tokens, but an access token from before it works again for
   the rest of its hour if the person is unsuspended within it. The CLI's
-  refresh tokens still end with the approving session.
+  refresh tokens still end with the approving session. Writes the database
+  checks (`record_apply`, `alert_follow_up_explain`, `team_alert_apply`,
+  `team_alert_mute_apply`) take a connector's live grant in place of a
+  session (`connector_grant_live`, migration 0118): a consent, an unrevoked
+  refresh token of that person and client from a sign-in under 30 days old
+  and not from an impersonation, an enabled client and a person not
+  suspended. `api_rw` can read those rows, as it can read sessions, so this
+  is as strong as the session check and no stronger; the token's issue time
+  against a revocation is checked by the api. `mb-cli` and service accounts
+  are never a grant: the CLI and the browser write only on a live session.
+  Proved by `apps/api/src/db/connector-grant_security_test.ts` and
+  `apps/api/src/services/connector-writes_security_test.ts`.
 - The CLI: the device flow (RFC 8628) through the public client `mb-cli`,
   made at start, public and native, linked to `/api/v1` only. A CHECK
   constraint lets no other client hold the device grant. The public

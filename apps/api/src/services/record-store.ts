@@ -12,6 +12,7 @@ import {
   type RecordOwnerInputs,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { needsConsent } from "../auth/oauth.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { RECORD_CODES } from "./codes.js";
 import { ServiceError, unavailable } from "./query.js";
@@ -282,14 +283,24 @@ export function matchedOwnerRoles(
   return [...matched].sort();
 }
 
-/** The credential record_apply checks is live: a person's session, or a service account's key. */
+/**
+ * The credential record_apply checks is live: a person's session, the grant
+ * of a connector the person allowed, or a service account's key. A connector
+ * outlives the browser session that approved it (docs/decisions/auth.md), so
+ * it writes on its grant, named by its client (connector_grant_live). The
+ * browser and the CLI write only on their live session.
+ */
 function credential(principal: Principal): [string | null, string | null] {
   const { connection } = principal;
   if (principal.kind === "person")
-    return [
-      "session",
-      connection?.kind === "session" ? connection.id : (principal.sid ?? null),
-    ];
+    return connection?.kind === "oauth" && needsConsent(connection.id)
+      ? ["oauth_grant", connection.id]
+      : [
+          "session",
+          connection?.kind === "session"
+            ? connection.id
+            : (principal.sid ?? null),
+        ];
   return connection?.kind === "api_key" || connection?.kind === "key_pair"
     ? [connection.kind, connection.id]
     : [null, null];
@@ -678,7 +689,10 @@ export function createRecordStore(
             principal.roles,
             principal.via,
             principal.client_id,
-            credential(principal)[1],
+            // No session names a connector's grant: its client does.
+            credential(principal)[0] === "oauth_grant"
+              ? null
+              : credential(principal)[1],
             requestId,
             followUpType,
             id,

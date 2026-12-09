@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { z } from "zod";
 import { session, type Principal } from "../access/principal.js";
+import { needsConsent } from "../auth/oauth.js";
 import { grantShape } from "../access/database-access.js";
 import {
   alertCondition,
@@ -110,6 +111,19 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
     coalesce((select jsonb_agg(a.alert order by a.created_at,a.id) from alerts a where a.role=t.role),'[]'::jsonb) as alerts from teams t order by t.role`;
 
 type Deps = Omit<Parameters<typeof createPersonalAlerts>[0], "available">;
+/**
+ * The session team_alert_apply checks is live: the browser's or the CLI's.
+ * A connector the person allowed writes on its grant instead, named by its
+ * client, so it outlives the browser session that approved it
+ * (connector_grant_live); it sends none.
+ */
+function writeSession(principal: Principal): string | null {
+  const connection = principal.connection;
+  return connection?.kind === "oauth" && needsConsent(connection.id)
+    ? null
+    : session(principal);
+}
+
 export function createTeamAlerts(deps: Deps) {
   function editorRefusal(team: string, editors: { name: string }[]) {
     return new ServiceError(
@@ -559,7 +573,7 @@ export function createTeamAlerts(deps: Deps) {
                 "select team_alert_apply($1,$2,$3,$4,$5,$6) as result",
                 [
                   live.id,
-                  session(live),
+                  writeSession(live),
                   live.via,
                   live.client_id,
                   requestId,
@@ -602,7 +616,7 @@ export function createTeamAlerts(deps: Deps) {
               "select team_alert_mute_apply($1,$2,$3,$4,$5,$6,$7)",
               [
                 live.id,
-                session(live),
+                writeSession(live),
                 live.via,
                 live.client_id,
                 requestId,
