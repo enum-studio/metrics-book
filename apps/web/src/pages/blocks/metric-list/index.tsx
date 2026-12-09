@@ -105,7 +105,7 @@ function MetricList({
       {metrics.length > show && (
         <button
           type="button"
-          className="button mt-3"
+          className="mb-button mt-3"
           aria-expanded={expanded}
           onClick={() => {
             setExpanded(!expanded);

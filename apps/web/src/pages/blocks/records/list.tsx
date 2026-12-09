@@ -102,7 +102,7 @@ export function RecordList({
                 {actions.map((action) => (
                   <span key={action.name} className="flex flex-wrap gap-2">
                     <button
-                      className="button"
+                      className="mb-button"
                       onClick={() => {
                         change(action, record, false);
                       }}
@@ -110,7 +110,7 @@ export function RecordList({
                       Edit{actions.length > 1 ? ` · ${action.label}` : ""}
                     </button>
                     <button
-                      className="button"
+                      className="mb-button"
                       onClick={() => {
                         change(action, record, true);
                       }}

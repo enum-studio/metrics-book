@@ -63,11 +63,11 @@ function PersonalAlerts({
           <p className="text-ink-secondary">Only you get these.</p>
         </div>
         {onCreate ? (
-          <button className="button" type="button" onClick={onCreate}>
+          <button className="mb-button" type="button" onClick={onCreate}>
             Create an alert
           </button>
         ) : (
-          <a className="button" href="#draft-alert">
+          <a className="mb-button" href="#draft-alert">
             View example rule
           </a>
         )}
@@ -396,7 +396,7 @@ export default function AlertRules() {
                   <span />
                 )}
                 <button
-                  className="button"
+                  className="mb-button"
                   type="button"
                   onClick={() => {
                     setOpenNew(true);

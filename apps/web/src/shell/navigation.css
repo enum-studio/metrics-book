@@ -68,8 +68,8 @@
     :focus-visible > div > .nav-row[aria-current="page"]
   ) {
   box-shadow: var(--shadow-none);
-  outline: var(--mb-focus-width, 2px) solid var(--mb-accent);
-  outline-offset: var(--mb-focus-offset, 2px);
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
 }
 
 /* A brand's large items (rail.items): body text in 44 px rows, 20 px icons. */
@@ -98,7 +98,11 @@
 }
 
 .navigation-sidebar .team-switcher .select-input:hover {
-  background: var(--mb-sunken);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    transparent
+  );
   color: var(--mb-ink);
 }
 
@@ -244,7 +248,7 @@
   border-radius: var(--radius-nav-search);
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .navigation-sidebar .nav-search {
     block-size: var(--tap);
   }
@@ -257,7 +261,7 @@
   inline-size: 2.25rem;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .navigation-sidebar[data-compact] .rail-head {
     block-size: var(--tap);
     inline-size: var(--tap);

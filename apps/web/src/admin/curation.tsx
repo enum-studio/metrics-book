@@ -182,7 +182,7 @@ function Editor({ initial }: { initial: TeamHome }) {
                     {([-1, 1] as const).map((offset) => (
                       <button
                         key={offset}
-                        className="button"
+                        className="mb-button"
                         type="button"
                         aria-label={`Move item ${String(index + 1)} ${offset < 0 ? "up" : "down"}`}
                         disabled={
@@ -197,7 +197,7 @@ function Editor({ initial }: { initial: TeamHome }) {
                       </button>
                     ))}
                     <button
-                      className="button"
+                      className="mb-button"
                       type="button"
                       aria-label={`Remove item ${String(index + 1)}`}
                       onClick={() => {
@@ -256,7 +256,7 @@ function Editor({ initial }: { initial: TeamHome }) {
             Target
             <input className="field" required name="target" />
           </label>
-          <button className="button" type="submit">
+          <button className="mb-button primary" type="submit">
             Add item
           </button>
         </form>
@@ -266,7 +266,7 @@ function Editor({ initial }: { initial: TeamHome }) {
         </p>
         <span className="flex flex-wrap gap-2">
           <button
-            className="button"
+            className="mb-button"
             type="button"
             disabled={
               staleError !== null ||
@@ -286,7 +286,7 @@ function Editor({ initial }: { initial: TeamHome }) {
             Save
           </button>
           <button
-            className="button"
+            className="mb-button"
             type="button"
             disabled={staleError !== null || emptyHome}
             onClick={() => {
@@ -301,7 +301,7 @@ function Editor({ initial }: { initial: TeamHome }) {
             Clear home
           </button>
           <button
-            className="button"
+            className="mb-button"
             type="button"
             onClick={() => {
               resetChange();

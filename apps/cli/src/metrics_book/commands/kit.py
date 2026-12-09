@@ -20,8 +20,9 @@ from metrics_book.kit.block import version
 from metrics_book.kit.checks import check_file
 from metrics_book.kit.components import for_project
 from metrics_book.kit.files import files_of
+from metrics_book.kit.render import SPECIMEN
 from metrics_book.output import codes
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import ProjectError, load_project
 
@@ -132,6 +133,8 @@ class Size(StrEnum):
         codes.KIT_PREVIEW_PENDING,
         codes.KIT_PREVIEW_SYMLINK,
         codes.PROJECT_UNUSABLE,
+        codes.USAGE,
+        codes.USAGE_CONFLICT,
         codes.DEV_REFUSED,
         codes.DEV_CHAIN_RUNNING,
         codes.DEV_REMOTE_TARGET,
@@ -144,12 +147,20 @@ class Size(StrEnum):
 )
 def preview_command(
     target: Annotated[
-        str,
+        str | None,
         typer.Argument(
             help="A page path, such as management/overview, or a report path "
-            "as `mb help reports` names it."
+            "as `mb help reports` names it. Leave it out with --specimen."
         ),
-    ],
+    ] = None,
+    specimen: Annotated[
+        bool,
+        typer.Option(
+            "--specimen",
+            help="Shoot the kit's specimen instead: every component in the "
+            "project's look (/kit-preview) and the sign-in page.",
+        ),
+    ] = False,
     size: Annotated[
         list[Size] | None,
         typer.Option(
@@ -204,18 +215,47 @@ def preview_command(
     size and mode, and every measurement. Read the PNGs before saying the
     work looks right.
 
+    --specimen shoots the kit's own sheet, /kit-preview, with every component
+    and its states in the project's look and fixed sample text, and the api's
+    sign-in page at /sign-in, as anyone opens it, at the same sizes and modes.
+    It needs no page or report: a target with --specimen is a usage error
+    (exit 2). Its PNGs are kit-<size>-<mode>.png and sign-in-<size>-<mode>.png
+    under .metrics_book/state/kit-preview/specimen/, each PNG and finding with
+    `page` kit or sign_in. Every specimen finding is the core's (owner core):
+    the specimen shows what the project's look does to the core's components.
+
     Example: mb kit preview management/overview --json
+    Example: mb kit preview --specimen --json
     """
     from metrics_book.commands.dev import executor, stack_refused, workspace_here
     from metrics_book.dev import DevError
     from metrics_book.kit.preview import core_findings, preview, refusals
 
+    if specimen and target is not None:
+        raise refuse(
+            codes.USAGE_CONFLICT,
+            "--specimen shoots the kit's own pages, so it takes no page or report",
+            field="target",
+            value=target,
+            suggestion="mb kit preview --specimen --json",
+            exit_code=2,
+        )
+    if not specimen and target is None:
+        raise refuse(
+            codes.USAGE,
+            "name a page or report to shoot, or pass --specimen",
+            field="target",
+            value="",
+            suggestion="mb kit preview --specimen --json",
+            exit_code=2,
+        )
+    shown = "the specimen" if specimen else str(target)
     workspace = workspace_here()
     try:
         document = preview(
             workspace,
             executor,
-            target,
+            SPECIMEN if specimen else str(target),
             [each.value for each in size or ()],
             timeout=timeout,
             request=request,
@@ -235,7 +275,7 @@ def preview_command(
     if found:
         raise RefusalError(
             found,
-            f"{project_count} render findings on {target}"
+            f"{project_count} render findings on {shown}"
             + (f"; {note}" if note else ""),
             details=document,
         )
@@ -258,7 +298,7 @@ def preview_command(
                     for each in core
                 ),
                 *([note] if note else []),
-                f"{target}: no render findings of this project's. Read the PNGs above.",
+                f"{shown}: no render findings of this project's. Read the PNGs above.",
             ]
         ),
     )

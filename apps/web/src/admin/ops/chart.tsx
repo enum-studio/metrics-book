@@ -37,7 +37,7 @@ const percent = (value: number) =>
 function Switches({ graph, range }: { graph: Graph; range: Usage["range"] }) {
   return (
     <div className="ops-switches">
-      <nav aria-label="Measure" className="segmented">
+      <nav aria-label="Measure" className="mb-segmented">
         {USAGE_MEASURES.map((value) => (
           <Link
             key={value}
@@ -53,7 +53,7 @@ function Switches({ graph, range }: { graph: Graph; range: Usage["range"] }) {
           </Link>
         ))}
       </nav>
-      <nav aria-label="Range" className="segmented">
+      <nav aria-label="Range" className="mb-segmented">
         {USAGE_RANGES.map((value) => (
           <Link
             key={value}

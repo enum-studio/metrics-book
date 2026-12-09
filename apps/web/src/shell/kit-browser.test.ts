@@ -88,6 +88,8 @@ async function open(
   kind: "app" | "kit",
   body: string,
   width = 1280,
+  /** Another palette.css than Harbor's, for the app page. */
+  sheet = palette,
 ): Promise<Page> {
   if (!browser) throw new Error("No browser");
   const tab = await browser.newPage({ viewport: { width, height: 800 } });
@@ -102,7 +104,7 @@ body{margin:0;background:var(--mb-page);font-family:var(--mb-font-text)}
     if (path === "/") {
       await route.fulfill({ contentType: "text/html", body: html });
     } else if (path === "/brand/palette.css") {
-      await route.fulfill({ contentType: "text/css", body: palette });
+      await route.fulfill({ contentType: "text/css", body: sheet });
     } else if (path === "/brand/look.css") {
       await route.fulfill({ contentType: "text/css", body: look });
     } else {
@@ -177,11 +179,12 @@ async function shot(
   kind: "app" | "kit",
   body: string,
   routes = false,
+  width = 720,
 ): Promise<Buffer> {
   const tab = await open(
     kind,
     // Smoothed on both pages, as the app's body and a report's pane are.
-    `${routes ? routeSheets : ""}<div id="it" style="box-sizing:border-box;padding:8px;width:720px;background:var(--mb-surface);-webkit-font-smoothing:antialiased">${body}</div>`,
+    `${routes ? routeSheets : ""}<div id="it" style="box-sizing:border-box;padding:8px;width:${String(width)}px;background:var(--mb-surface);-webkit-font-smoothing:antialiased">${body}</div>`,
   );
   try {
     return await tab.locator("#it").screenshot();
@@ -204,6 +207,10 @@ const rows: [string, string][] = [
   ["Stores", "391,930"],
 ];
 
+/** DataTable's markup (data-table.tsx), the frame the kit's mb-table. */
+const dataTable = `<div class="data-table"><div class="table-frame mb-table" tabindex="0" role="region" aria-label="Rows"><table role="table" aria-label="Rows" class="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Channel</th><th role="columnheader" scope="col" class="mb-table-num">Net sales</th></tr></thead><tbody role="rowgroup">${rows.map(([name, value]) => `<tr role="row" class="data-row"><th role="rowheader" scope="row" class="data-title break-words">${name}</th><td role="cell" data-label="Net sales" class="data-cell break-words mb-table-num"><div class="data-value">${value}</div></td></tr>`).join("")}</tbody></table></div></div>`;
+const kitTable = `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td class="mb-table-num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`;
+
 /** Each component the app draws today, in its markup and in the kit's. */
 const PAIRS: Record<
   string,
@@ -212,6 +219,8 @@ const PAIRS: Record<
     kit: string;
     /** The app's page needs its routes' sheets (dashboard.css). */
     routes?: boolean;
+    /** The box's width: a table needs 56rem for columns, not cards. */
+    width?: number;
   }
 > = {
   kpi: {
@@ -234,21 +243,18 @@ const PAIRS: Record<
     kit: `<section><h2 class="mb-section-title" data-numbered="false">Web carried the month</h2></section>`,
   },
   button: {
-    app: `<button class="button" type="button">Copy link</button> <button class="button button-primary" type="button">Download CSV</button>`,
-    kit: `<button class="mb-button" type="button">Copy link</button> <button class="mb-button primary" type="button">Download CSV</button>`,
+    app: `<div style="display:flex;gap:4px"><button class="mb-button" type="button">Copy link</button><button class="mb-button primary" type="button">Download CSV</button></div>`,
+    kit: `<div style="display:flex;gap:4px"><button class="mb-button" type="button">Copy link</button><button class="mb-button primary" type="button">Download CSV</button></div>`,
   },
   segmented: {
-    app: `<div class="segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
+    app: `<div class="mb-segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
     kit: `<div class="mb-segmented"><button type="button" aria-pressed="true">Week</button><button type="button" aria-pressed="false">Month</button><button type="button" aria-pressed="false">Quarter</button></div>`,
   },
   notice: {
     app: `<p data-notice class="mb-notice">November is not final until 5 December.</p>`,
     kit: `<p class="mb-notice">November is not final until 5 December.</p>`,
   },
-  table: {
-    app: `<div class="table-frame"><table class="table"><thead><tr><th>Channel</th><th class="text-right">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td class="primary-cell">${name}</td><td class="text-right tabular-nums">${value}</td></tr>`).join("")}</tbody></table></div>`,
-    kit: `<div class="mb-table"><table><thead><tr><th>Channel</th><th class="mb-table-num">Net sales</th></tr></thead><tbody>${rows.map(([name, value]) => `<tr><td>${name}</td><td class="mb-table-num" data-label="Net sales">${value}</td></tr>`).join("")}</tbody></table></div>`,
-  },
+  table: { app: dataTable, kit: kitTable, width: 960 },
 };
 
 /**
@@ -258,27 +264,27 @@ const PAIRS: Record<
  * (step 5b), so the two are the same drawing. Section titles: a report's
  * is the kit's; a dashboard's adds a rule to the right edge (dashboard.css),
  * the only pixels that differ, and a guide's takes the kit's heading size
- * (mb-type-heading), 6 px taller, as an article reads. Table: the kit sets K1's
- * line heights (ui 18, meta 16) where the app inherits 1.5 (19.5, 18), so
- * its rows are 2 to 3 px shorter. Button and segmented: glyph edges only.
+ * (mb-type-heading), 6 px taller, as an article reads. Button, segmented
+ * and table: the app renders the kit's markup (step 5b), so the two are the
+ * same drawing; a table's card per row below 1024 is the app's own (below).
  */
 const MEASURED: Record<string, number> = {
   kpi: 0,
   change: 0,
   section: 0.015,
   "guide section": 0.156,
-  button: 0.03,
-  segmented: 0.02,
+  button: 0,
+  segmented: 0,
   notice: 0,
-  table: 0.07,
+  table: 0,
 };
 
 describe("kit.css beside the app", () => {
   for (const [name, pair] of Object.entries(PAIRS)) {
     it(`draws ${name} as the app does, within the recorded difference`, async () => {
       const [before, after] = [
-        await shot("app", pair.app, pair.routes),
-        await shot("kit", pair.kit),
+        await shot("app", pair.app, pair.routes, pair.width),
+        await shot("kit", pair.kit, false, pair.width),
       ];
       // KIT_SHOTS=<folder> keeps both shots, to look at what differs.
       const keep = process.env.KIT_SHOTS;
@@ -564,4 +570,147 @@ describe("four KPI tiles in the app", () => {
       }
     }
   }, 60_000);
+});
+
+// A sortable column's heading: a button on the table, its label alone in a card.
+const sortableTable = dataTable.replace(
+  '<th role="columnheader" scope="col" class="mb-table-num">Net sales</th>',
+  '<th role="columnheader" scope="col" class="mb-table-num"><span class="data-heading"><button>Net sales</button></span><span class="data-heading-text">Net sales</span></th>',
+);
+
+describe("a DataTable in the app", () => {
+  // The kit draws the table where it has room; below 1024, and in a column
+  // narrower than 56rem, the app's card per row draws over the kit's
+  // divided list, so a phone and a tablet both show cards.
+  const cases: [number, number, boolean][] = [
+    [1280, 960, false],
+    [1280, 600, true],
+    [1000, 960, true],
+    [768, 720, true],
+    [375, 343, true],
+  ];
+
+  it("is the kit's table with room and a card per row without", async () => {
+    for (const [viewport, width, cards] of cases) {
+      const tab = await open(
+        "app",
+        `<div style="width:${String(width)}px">${sortableTable}</div>`,
+        viewport,
+      );
+      try {
+        const measured = await tab.evaluate(() => {
+          const rows = [...document.querySelectorAll("tr.data-row")];
+          const frame = document.querySelector(".table-frame");
+          if (!frame || rows.length === 0) throw new Error("No table");
+          return {
+            rows: rows.map((row) => {
+              const style = getComputedStyle(row);
+              return `${style.display} ${style.borderTopWidth} ${style.borderTopLeftRadius === "0px" ? "square" : "round"}`;
+            }),
+            frame: getComputedStyle(frame).borderTopWidth,
+            head: document.querySelector("thead")?.getBoundingClientRect()
+              .height,
+            // In card mode no control hides in the header to tab onto.
+            sort: getComputedStyle(
+              document.querySelector(".data-heading") ?? document.body,
+            ).display,
+            label: getComputedStyle(
+              document.querySelector(".data-heading-text") ?? document.body,
+            ).display,
+          };
+        });
+        const what = `${String(width)} at ${String(viewport)}`;
+        if (cards) {
+          expect(measured.rows, what).toEqual(rows.map(() => "grid 1px round"));
+          expect(measured.frame, what).toBe("0px");
+          expect(measured.head, what).toBeLessThanOrEqual(1);
+          expect([measured.sort, measured.label], what).toEqual([
+            "none",
+            "inline",
+          ]);
+        } else {
+          expect(measured.rows, what).toEqual(
+            rows.map(() => "table-row 0px square"),
+          );
+          expect(measured.frame, what).toBe("1px");
+          expect(measured.head, what).toBeGreaterThan(20);
+          expect(measured.label, what).toBe("none");
+        }
+      } finally {
+        await tab.close();
+      }
+    }
+  }, 60_000);
+});
+
+/** Each core palette's palette.css, as the api serves it. */
+function corePalettes(): Record<string, string> {
+  const script = [
+    "import json",
+    "from metrics_book.palettes.render import stylesheet",
+    "from metrics_book.palettes.resolve import CORE, resolve",
+    "print(json.dumps({f.stem: stylesheet(resolve(f.stem))",
+    "  for f in sorted(CORE.glob('*.yml'))}))",
+  ].join("\n");
+  const output = execFileSync("uv", ["run", "python", "-c", script], {
+    cwd: repository,
+    encoding: "utf8",
+  });
+  return JSON.parse(output) as Record<string, string>;
+}
+
+/** WCAG's contrast ratio of two `rgb(r, g, b)` colours. */
+function contrast(one: string, two: string): number {
+  const luminance = (colour: string) => {
+    const [r = 0, g = 0, b = 0] = (colour.match(/[\d.]+/g) ?? [])
+      .slice(0, 3)
+      .map((part) => {
+        const c = Number(part) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+}
+
+describe("a text field in the app", () => {
+  it("draws its edge in the palette's input colour, at 3:1 on the surface", async () => {
+    const palettes = corePalettes();
+    expect(Object.keys(palettes)).toContain("harbor");
+    for (const [name, sheet] of Object.entries(palettes)) {
+      for (const scheme of ["light", "dark"] as const) {
+        const tab = await open(
+          "app",
+          '<input class="field" type="search" aria-label="Search rows"><span id="input" style="color:var(--mb-input)"></span><span id="surface" style="color:var(--mb-surface)"></span>',
+          1280,
+          sheet,
+        );
+        try {
+          const measured = await tab.evaluate((dark) => {
+            document.documentElement.classList.toggle("dark", dark);
+            const colour = (selector: string) =>
+              getComputedStyle(
+                document.querySelector(selector) ?? document.body,
+              ).color;
+            const field = document.querySelector("input.field");
+            if (!field) throw new Error("No field");
+            return {
+              edge: getComputedStyle(field).borderTopColor,
+              input: colour("#input"),
+              surface: colour("#surface"),
+            };
+          }, scheme === "dark");
+          const what = `${name} ${scheme}`;
+          expect(measured.edge, what).toBe(measured.input);
+          expect(
+            contrast(measured.edge, measured.surface),
+            what,
+          ).toBeGreaterThanOrEqual(3);
+        } finally {
+          await tab.close();
+        }
+      }
+    }
+  }, 120_000);
 });

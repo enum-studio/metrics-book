@@ -725,7 +725,13 @@ file and grants no read or write operation.
   every name, value and link to one rule before writing it (no `<`, `>`, braces,
   `;`, `@`, backslash, comment or unpaired quote or parenthesis, a function only
   from a short list, `var()` only of another `--mb-` token), and a kit it
-  refuses fails that block alone. After the look it writes the kit block, the
+  refuses fails that block alone. A project's own font file reaches the
+  frame as one `@font-face` whose family is a quoted checked family name,
+  whose address is a checked file name under the root-relative
+  `/brand/fonts/` (no host, query, traversal or encoded form), and whose
+  weight and style are a hundred step and `normal` or `italic`; at most 16.
+  The `/report-frame` policy's `font-src` already names that folder at
+  `PUBLIC_BASE_URL`. After the look it writes the kit block, the
   core's static `kit.css` bundled into the SPA, in a `<style>` of its own:
   `look.ts` refuses it if it holds `<`, a backslash, `url(`, `src(`, an image
   function, `expression(` or an at-rule but `@media`, `@keyframes`,
@@ -1234,7 +1240,12 @@ file and grants no read or write operation.
   PNG), each written out in the public-paths list. No folder or prefix is
   public. Project fonts at `/brand/fonts/<name>` are additional exact public
   paths, taken from the checked `font_files` list in baked `brand.json` at
-  startup. The list has at most 16 names matching the checked font grammar.
+  startup. The list has at most 24 names matching the checked font grammar: at most
+  16 of the project's own files and the vendored files of the pinned faces the
+  look draws (`pinned-<face>-<subset>-<weight>.woff2`, copied by `mb build`
+  from the CLI's own assets, OFL licensed, never from the project), so the
+  sign-in, consent and device pages draw the look's faces under their unchanged
+  `font-src`.
   No directory is public and no request path reaches a folder join. The
   loader refuses a font-directory link, a file link or a font over 2 MiB.
   Types come only from the fixed extension map: `font/woff2`, `font/woff`,
@@ -5014,7 +5025,35 @@ guard in Phase 7.
   decides whether it refuses, and a frame cannot choose it: a frame's facts
   are built in its own JavaScript world, so the worker sets every fact of a
   report or custom block frame to `project` and decides `frame`, `child` and
-  `unmeasured` in its own loop, and an unmeasured frame always refuses. A
+  `unmeasured` in its own loop, and an unmeasured frame always refuses. The
+  script runs in a CDP isolated world created for each frame, found through
+  the browser's frame trees, out-of-process frames included, so a report's
+  or custom block's script that patches `querySelectorAll`,
+  `getComputedStyle` or `getBoundingClientRect` changes nothing the script
+  reads, and one that replaces `console.error` is a `kit.render.error` of
+  whoever draws that frame; a frame no world reaches stays unmeasured and
+  refuses.
+  The specimen (`mb kit preview --specimen`) adds exactly two navigations to
+  the renderer's allowlist: `/kit-preview?theme=light|dark`, the page
+  preview's build at its own path, served only to the `report_preview`
+  service account (a page export token and an anonymous visitor are
+  refused), which draws the kit with fixed text and loads only its build's
+  assets and the public brand files; and `/sign-in` with no query, opened
+  without the preview credential, as anyone opens it, at
+  `PUBLIC_BASE_URL + "/sign-in"`, the origin its unchanged content policy
+  names, which loads only its brand files. A request to exactly that origin
+  (scheme, host and port, no userinfo; a `PUBLIC_BASE_URL` with a path,
+  query, fragment or userinfo opens nothing) is checked against the
+  specimen allowlist on its own path, then fetched from the api's internal
+  origin at the same path with no credential and no redirect followed, and
+  fulfilled. Only that origin is rewritten, only to the api, and for the
+  specimen only for the sign-in (a report or page preview's rewrite keeps
+  the stored previews' checks); every other origin, another port, scheme or look-alike host
+  included, meets the guard as before, so neither a redirect nor a link the
+  page names reaches another host. Neither may load a data, query, catalog, record or
+  report route, the other's page, a look-alike (a trailing slash, a dot
+  segment, a second query) or a percent-encoded form of any path; a page or
+  report render never opens either. No public path is added. A
   console line is the core's only when a CDP session on the page saw it
   logged from the main frame's own context, matched by the browser's
   timestamp, and only for a page target; never by its text or a URL, which a
@@ -8392,10 +8431,25 @@ renders when this enforcement is deployed; no query evidence column is needed.
 The route handler attaches that token only to the configured API origin and
 an explicit method and path allowlist in `jobs/report_previews.py`. It fetches
 without following redirects so a redirected credential cannot escape the
-allowlist. Other API paths, including preferences, operations and credential
+allowlist. A report or page preview is opened at `PUBLIC_BASE_URL`, as a
+person's browser opens it, so it is drawn under the frame policy production
+serves, whose `font-src` names `PUBLIC_BASE_URL` alone (unchanged). A request
+to exactly that origin (scheme, host and port, no userinfo; a
+`PUBLIC_BASE_URL` with a path, query, fragment or userinfo rewrites nothing)
+meets every check the API's own origin meets, the path allowlist and the
+dataset checks included, and is then fetched from the API's internal origin
+at the same path and query, with the token and no redirect followed. Only
+that origin is rewritten, only to the API; another origin, port, scheme or
+look-alike host meets the guard as before, and the kit sheet takes no public
+origin. Other API paths, including preferences, operations and credential
 administration, are aborted. Brand locale and currency travel in the
 authenticated report definition response. The renderer does not fetch
-`/brand/brand.json`; that path remains blocked for report renders. The only external URLs answered are exact entries
+`/brand/brand.json`; that path remains blocked for report renders. Every
+render, report, page, kit sheet and sign-in alike, loads a project's own font
+file only from the API's `/brand/fonts/<name>-<weight>[-italic].<woff2|woff|ttf|otf>`
+by GET, with no query and no percent-encoded form, and fulfils it only when the
+API answers it as that extension's font type; another `/brand/` path, a
+traversal or another host is aborted. The only external URLs answered are exact entries
 in `stack/runner/preview_assets.lock.json`, fulfilled from immutable image
 files without a token and with CORS for integrity checks. The image build
 verifies both digests; runtime verifies SHA-256 again. Chromium archives are

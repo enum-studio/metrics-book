@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** A linked card on the home: a pinned page, a team page, a curated item. */
 export const CARD =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-card border border-border bg-surface px-3.5 py-2.5 text-ink hover:bg-sunken";
+  "flex min-w-0 flex-1 items-center gap-3 rounded-card border border-border bg-surface px-3.5 py-2.5 text-ink hover:bg-state-hover";
 
 /** One section of the home: its title, a count, and what sits at its right. */
 export function HomeSection({
@@ -67,4 +67,4 @@ export const TAP_LINE =
   "max-lg:min-w-(--tap) max-lg:leading-(--tap) pointer-coarse:min-w-(--tap) pointer-coarse:leading-(--tap)";
 /** An icon button: 32 px on a desktop, 44 below 1024 px and on a touch screen. */
 export const ICON_BUTTON =
-  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-nav-item text-ink-muted hover:bg-sunken hover:text-ink max-lg:size-(--tap) pointer-coarse:size-(--tap)";
+  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-nav-item text-ink-muted hover:bg-state-hover hover:text-ink max-lg:size-(--tap) pointer-coarse:size-(--tap)";

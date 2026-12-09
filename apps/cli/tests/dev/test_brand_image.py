@@ -30,6 +30,8 @@ SERVED = {
     "brand.json",
     "palette.css",
     "look.css",
+    # The vendored files of the pinned faces the look draws.
+    "fonts",
     "favicon.svg",
     "favicon.ico",
     "apple-touch-icon.png",

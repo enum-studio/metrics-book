@@ -28,7 +28,7 @@ export default function Records({ inputs, parameter }: BlockProps) {
       {actions.map((entry) => (
         <button
           key={entry.name}
-          className="button"
+          className="mb-button"
           onClick={() => {
             setAction({ definition: entry, viewer });
           }}

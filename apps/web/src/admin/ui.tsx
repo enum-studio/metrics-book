@@ -6,7 +6,8 @@ import { ApiError } from "../api/client";
 import { demoLimitWait, ErrorState, Loading } from "../shell/states";
 import { dateTime } from "./ops/format";
 
-export const BUTTON = "button";
+export const BUTTON = "mb-button";
+export const PRIMARY = "mb-button primary";
 export const INPUT = "field w-full";
 export const stamp = (iso: string | null) =>
   iso === null ? "Never" : dateTime(iso);

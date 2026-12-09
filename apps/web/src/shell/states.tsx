@@ -149,7 +149,7 @@ export function ErrorState({
       )}
       <button
         type="button"
-        className="button mt-1"
+        className="mb-button mt-1"
         onClick={() => {
           if (retry) retry();
           else window.location.reload();

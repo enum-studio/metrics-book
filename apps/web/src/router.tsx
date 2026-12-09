@@ -71,7 +71,7 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
         <p className="page-note">
           Check the address for a typo, or start again from your home.
         </p>
-        <Link to="/" className="button mt-4">
+        <Link to="/" className="mb-button mt-4">
           Go home
         </Link>
       </Sheet>

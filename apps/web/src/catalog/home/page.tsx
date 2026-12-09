@@ -326,7 +326,7 @@ export default function CatalogHome() {
           <p className="page-note">
             This area does not exist, or you cannot see its metrics.
           </p>
-          <Link to="/catalog" className="button mt-4">
+          <Link to="/catalog" className="mb-button mt-4">
             View the catalog
           </Link>
         </>

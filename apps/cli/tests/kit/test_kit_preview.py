@@ -43,6 +43,7 @@ def stand_in(
     run_id: str = "run-2",
     counts: Mapping[str, int] | None = None,
     timeouts: list[int] | None = None,
+    specimen: bool = False,
 ) -> Any:
     def run_job(
         workspace: object,
@@ -59,11 +60,11 @@ def stand_in(
         if timeouts is not None:
             timeouts.append(timeout)
         if pipeline == "kit_preview":
-            target = page_of(root)
+            target = render.SPECIMEN if specimen else page_of(root)
             folder = (
                 root
                 / ".metrics_book/state/kit-preview"
-                / render.folder_name("page", target)
+                / render.folder_name("specimen" if specimen else "page", target)
             )
             folder.mkdir(parents=True, exist_ok=True)
             project = sum(each.get("owner", "project") == "project" for each in found)
@@ -76,7 +77,8 @@ def stand_in(
                         "sizes": (arguments or {}).get("sizes"),
                         "pngs": [
                             {
-                                "file": "375x812-light.png",
+                                "file": ("kit-" if specimen else "")
+                                + "375x812-light.png",
                                 "size": "375x812",
                                 "width": 375,
                                 "height": 812,
@@ -548,3 +550,46 @@ def test_a_declared_series_count_is_read_and_fills_are_never_counted() -> None:
         )
     )
     assert quiet == []
+
+
+def test_the_specimen_shoots_the_kit_and_sign_in_through_the_same_job(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, Mapping[str, object] | None]] = []
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job",
+        stand_in(project, calls, found=[], specimen=True),
+    )
+    result = CliRunner().invoke(
+        app, ["kit", "preview", "--specimen", "--size", "375x812", "--json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        ("chain", None),
+        ("kit_preview", {"target": render.SPECIMEN, "sizes": ["375x812"]}),
+    ]
+    document = json.loads(result.stdout)
+    assert document["kind"] == "specimen"
+    (png,) = document["pngs"]
+    assert (
+        png["path"] == ".metrics_book/state/kit-preview/specimen/kit-375x812-light.png"
+    )
+
+
+def test_a_target_with_the_specimen_is_a_usage_error(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, Mapping[str, object] | None]] = []
+    monkeypatch.setattr(
+        "metrics_book.dev.stack.run_job", stand_in(project, calls, found=[])
+    )
+    both = CliRunner().invoke(
+        app, ["kit", "preview", page_of(project), "--specimen", "--json"]
+    )
+    neither = CliRunner().invoke(app, ["kit", "preview", "--json"])
+
+    assert (both.exit_code, neither.exit_code) == (2, 2)
+    assert json.loads(both.stdout)["refusals"][0]["code"] == codes.USAGE_CONFLICT
+    assert json.loads(neither.stdout)["refusals"][0]["code"] == codes.USAGE
+    assert calls == []

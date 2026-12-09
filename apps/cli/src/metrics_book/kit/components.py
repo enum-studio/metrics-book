@@ -120,7 +120,7 @@ def for_project(settings: Settings) -> list[dict[str, Any]]:
     attribute's value from the look, always one components.yml declares (the
     default, with `chosen_is_default`, when the look's is not), and a token's
     resolved value in light mode."""
-    values = tokens(settings, report=True)["light"]
+    values = tokens(settings)["light"]
     result = []
     for each in components():
         markup = each["markup"]

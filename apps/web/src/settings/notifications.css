@@ -207,16 +207,6 @@
   justify-content: end;
 }
 
-.notification-save.button {
-  border-color: var(--mb-accent);
-  background: var(--mb-accent);
-  color: var(--mb-accent-ink);
-}
-
-.notification-save.button:hover:enabled {
-  filter: brightness(0.95);
-}
-
 @container (max-width: 28rem) {
   .notification-matrix th:first-child {
     padding-inline: var(--space-3) var(--space-1);

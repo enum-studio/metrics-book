@@ -61,7 +61,7 @@ export default function Questions() {
         </div>
         <AskButton label="Ask a question" primary />
       </div>
-      <nav className="segmented mt-4" aria-label="Which questions">
+      <nav className="mb-segmented mt-4" aria-label="Which questions">
         {TABS.map(({ view, label }) => {
           const n = count(view);
           return (
@@ -104,7 +104,7 @@ export default function Questions() {
             {list.hasNextPage && (
               <button
                 type="button"
-                className="button mt-4"
+                className="mb-button mt-4"
                 disabled={list.isFetchingNextPage}
                 onClick={() => {
                   void list.fetchNextPage();

@@ -470,6 +470,28 @@
   // A plain link only: an <a> that says it is a button or a tab is measured.
   const plainLink = (element) =>
     element.localName === "a" && !element.matches("[role]:not([role='link'])");
+  // A stretched link (a tappable card) takes its tap on an absolute ::after
+  // that covers the card, so the ::after's own box is the target when it is
+  // larger. An ::after that covers less (an icon) leaves the link's own box,
+  // and so does one that takes no pointer, is hidden, or sits on a control
+  // that is not a link: only a link's ::after is a tap target.
+  const targetOf = (element) => {
+    const rect = element.getBoundingClientRect();
+    const after = getComputedStyle(element, "::after");
+    if (
+      !element.matches("a[href], [role='link']") ||
+      after.position !== "absolute" ||
+      after.pointerEvents === "none" ||
+      after.visibility !== "visible" ||
+      after.content === "none" ||
+      after.content === "normal"
+    )
+      return rect;
+    const width = parseFloat(after.width) || 0;
+    const height = parseFloat(after.height) || 0;
+    if (width < rect.width || height < rect.height) return rect;
+    return { width, height };
+  };
   const controls = [];
   const CONTROL =
     "a[href], button, input:not([type='hidden']), select, textarea, summary, " +
@@ -483,7 +505,10 @@
     )
       continue;
     if (plainLink(element) && inSentence(element)) continue;
-    const rect = element.getBoundingClientRect();
+    // A customizable select's own <button> draws its value: the select is
+    // the one control a finger hits, and it is measured itself.
+    if (element.parentElement?.localName === "select") continue;
+    const rect = targetOf(element);
     if (rect.width < 1 || rect.height < 1) continue;
     controls.push({
       selector: selector(element),
