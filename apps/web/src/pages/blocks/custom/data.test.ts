@@ -12,6 +12,7 @@ import { customDataQuery } from "./data";
 import { datasetQuery, type Dataset } from "../../../catalog/dataset/queries";
 import { annotationsQuery, noticeQuery, tileQuery, trendQuery } from "../data";
 import { trendNotesQuery } from "../trend";
+import { mapQuery } from "../map/data";
 
 const tree: Tree = {
   bridge: null,
@@ -483,3 +484,51 @@ it.each(["truncated", "conflicting"])(
     client.clear();
   },
 );
+
+it("gives a drawn map its first metric's points and, when it compares, the comparison's", async () => {
+  const client = clientWithCatalog();
+  const ref = { dataset: "shop", metric: "sales" };
+  const viewer = "person:A" as const;
+  const inputs = {
+    block: "map",
+    points: "venues.id",
+    latitude: "venues.latitude",
+    longitude: "venues.longitude",
+    metrics: [ref, { dataset: "shop", metric: "orders" }],
+    compare: true,
+  };
+  const answer = (value: number) => ({
+    points: [
+      {
+        key: "a",
+        label: "a",
+        latitude: 1,
+        longitude: 2,
+        category: null,
+        value,
+      },
+    ],
+    missing: 0,
+    capped: false,
+    label: "Sales",
+    format: null,
+    dated: true,
+    csv: null,
+    data: { columns: [], rows: [] },
+  });
+  for (const [period, value] of [
+    ["current", 10],
+    ["comparison", 8],
+  ] as const)
+    client.setQueryData(
+      mapQuery(ref, inputs, props.filters, props.parameter, period, {
+        viewer,
+      }).queryKey,
+      answer(value),
+    );
+  expect(
+    await client.query(
+      customDataQuery({ ...props, inputs }, undefined, viewer),
+    ),
+  ).toEqual({ datasets: {}, data: [answer(10), answer(8)] });
+});
