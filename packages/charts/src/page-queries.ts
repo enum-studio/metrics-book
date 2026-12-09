@@ -188,14 +188,114 @@ export function readableAliases(names: readonly string[]): string[] {
  */
 export const ANONYMOUS_TABLE_ROWS = 2_000;
 
-/** What a table needs of its dataset: its models' fields and its dimensions. */
+/**
+ * What a table needs of its dataset: its models' fields and its dimensions,
+ * and its metrics when the catalog lists them whole (`truncated` false).
+ */
 export type TableSchema = {
   models: readonly {
     name: string;
     fields: readonly { name: string; primary_key?: boolean }[];
   }[];
   dimensions: readonly { name: string }[];
+  metrics?: readonly { name: string }[];
+  truncated?: boolean;
 };
+
+/**
+ * The dataset a table names: its own `dataset`, else the dataset the build
+ * resolved for its first metric column; undefined when it names none.
+ */
+export function tableDataset(
+  inputs: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (typeof inputs.dataset === "string") return inputs.dataset;
+  return columnsOf(inputs).find((column) => column.kind === "metric")?.dataset;
+}
+
+/** The display label a table shows in its first column instead of the row key, `model.field`. */
+export const tableLabel = (
+  inputs: Readonly<Record<string, unknown>>,
+): string | undefined =>
+  typeof inputs.label === "string" && statementLabel(inputs.label)
+    ? inputs.label
+    : undefined;
+
+/**
+ * Whether a dataset holds everything a table reads: its rows, label,
+ * dimension columns, segments, metric columns and the fields the page's
+ * filters narrow. A table that names no dataset reads from the first one
+ * that does, so a filter or column another dataset lacks is never refused
+ * because a dataset earlier in the catalog also holds the rows.
+ */
+export function tableHolds(
+  inputs: Readonly<Record<string, unknown>>,
+  schema: TableSchema,
+  filterFields: readonly string[] = [],
+): boolean {
+  const model = schema.models.find((entry) =>
+    entry.fields.some((field) => `${entry.name}.${field.name}` === inputs.rows),
+  );
+  const qualify = (name: string) =>
+    name.includes(".") || !model ? name : `${model.name}.${name}`;
+  const fields = new Set([
+    ...schema.models.flatMap((entry) =>
+      entry.fields.map((field) => `${entry.name}.${field.name}`),
+    ),
+    ...schema.dimensions.map((field) => field.name),
+  ]);
+  const columns = columnsOf(inputs);
+  const label = tableLabel(inputs);
+  const segments = Object.entries(inputsOf(inputs.segments)).map(
+    ([name, value]) => (name === "mine" ? String(value) : name),
+  );
+  const dimensions = [
+    ...columns
+      .filter((column) => column.kind === "dimension")
+      .map((column) => qualify(column.name)),
+    ...(label === undefined ? [] : [label]),
+    ...segments.map(qualify),
+    ...filterFields,
+  ];
+  if (!dimensions.every((name) => fields.has(name))) return false;
+  if (schema.metrics === undefined || schema.truncated === true) return true;
+  const metrics = new Set(schema.metrics.map((metric) => metric.name));
+  return columns.every(
+    (column) => column.kind !== "metric" || metrics.has(column.name),
+  );
+}
+
+/**
+ * For a table that names no dataset: a refusal meaning the reader may not see
+ * that dataset (status 403 or 404) is passed over as undefined; any other
+ * error is thrown. The api and the screen both use it.
+ */
+export function passOverHidden(error: unknown): undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status === 403 || status === 404) return undefined;
+  throw error;
+}
+
+/**
+ * The order a table that names no dataset tries the catalog's datasets in:
+ * the first one holding everything the table reads, then the rest in catalog
+ * order; when none does, the catalog's own order, so the first holding its
+ * rows answers. A dataset the reader may not see (a 403 or 404) is passed
+ * over; any other error is thrown, so the real one reaches the caller.
+ */
+export async function tableDatasetOrder(
+  inputs: Readonly<Record<string, unknown>>,
+  datasets: readonly string[],
+  schemaOf: (dataset: string) => Promise<TableSchema>,
+  filterFields: readonly string[] = [],
+): Promise<string[]> {
+  for (const dataset of datasets) {
+    const schema = await schemaOf(dataset).catch(passOverHidden);
+    if (schema !== undefined && tableHolds(inputs, schema, filterFields))
+      return [dataset, ...datasets.filter((name) => name !== dataset)];
+  }
+  return [...datasets];
+}
 
 export type TableField = {
   name: string;
@@ -248,12 +348,14 @@ export function tableQuery(
   const key = options.recordKey ?? qualify(primaryKey ?? String(inputs.rows));
   const segments = inputsOf(inputs.segments);
   const mine = options.anonymous ? undefined : segments.mine;
+  const label = tableLabel(inputs);
   const dimensions = [
     ...new Set([
       ...columns
         .filter((column) => column.kind === "dimension")
         .map((column) => column.name),
       key,
+      ...(label === undefined ? [] : [label]),
       ...Object.keys(segments).filter((name) => name !== "mine"),
       ...(typeof mine === "string" ? [mine] : []),
     ]),

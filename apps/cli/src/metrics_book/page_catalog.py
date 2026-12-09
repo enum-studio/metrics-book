@@ -173,6 +173,8 @@ def page_catalog_json(project_root: Path) -> str:
                     }
                     if column_datasets:
                         candidates &= column_datasets
+                    if table.get("dataset") in candidates:
+                        candidates = {table["dataset"]}
                     if len(candidates) == 1:
                         table["dataset"] = next(iter(candidates))
                 if "statement" in block and "label" in inputs:

@@ -12,6 +12,9 @@ import {
   seriesAql,
   statementLabel,
   statementQuery,
+  tableDataset,
+  passOverHidden,
+  tableDatasetOrder,
   tableQuery,
   tableRecordKey,
   trendTabPlanned,
@@ -368,17 +371,38 @@ export async function pageAsks(
   }
 
   /**
-   * A table's own query, on the first dataset that holds its rows, as the
-   * browser finds it; null when the browser reads the table itself.
+   * A table's own query, on the dataset it names, else the first that holds
+   * all it reads, else the first that holds its rows, as the browser finds
+   * it, passing over a dataset whose schema cannot be read; null when the browser reads the table itself.
    */
   async function tableAsk(inputs: Readonly<Record<string, unknown>>) {
     const metrics = columnsOf(inputs).filter(
       (column) => column.kind === "metric",
     );
     const first = metrics.at(0);
-    const names = first?.dataset ? [first.dataset] : await lookups.datasets();
+    const named = tableDataset(inputs);
+    const all = named === undefined ? await lookups.datasets() : [named];
+    const filterFields = input.filters.map((filter) => filter.field);
+    const schemas = new Map<string, Promise<TableSchema>>();
+    const schemaOf = (dataset: string) => {
+      let schema = schemas.get(dataset);
+      if (schema === undefined) {
+        schema = lookups.schema(dataset);
+        schemas.set(dataset, schema);
+      }
+      return schema;
+    };
+    const names =
+      named === undefined
+        ? await tableDatasetOrder(inputs, all, schemaOf, filterFields)
+        : all;
     for (const dataset of names) {
-      const schema = await lookups.schema(dataset);
+      // An unnamed table passes over only a dataset the reader may not see.
+      const schema =
+        named === undefined
+          ? await schemaOf(dataset).catch(passOverHidden)
+          : await schemaOf(dataset);
+      if (schema === undefined) continue;
       const options = {
         entity: context.parameter !== null,
         anonymous: context.anonymous,

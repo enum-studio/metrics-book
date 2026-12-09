@@ -431,6 +431,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.subpage_orphan` | current |
 | `pages.subpage_unlisted` | current |
 | `pages.table_dataset` | current |
+| `pages.table_sort` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |
@@ -932,6 +933,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
   added for `access/apps.yml`, a project's declared frontends.
+- 2026-12-09: `pages.table_sort` added: a table's declared `sort` names none of
+  its columns. `mb check` also returns `page.too_many_queries` for a page whose
+  planned queries pass the page read's bound.
 - 2026-12-09: `pages.subpage_orphan` added. A page in a `[name]` folder whose
   entity page is missing, such as `pages/partners/[partner]/usage.yml` with no
   `pages/partners/[partner].yml`, is refused: it would be served with no entity
