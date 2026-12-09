@@ -13,6 +13,7 @@ import {
   statementLabel,
   statementQuery,
   tableDataset,
+  passOverHidden,
   tableDatasetOrder,
   tableQuery,
   tableRecordKey,
@@ -396,12 +397,12 @@ export async function pageAsks(
         ? await tableDatasetOrder(inputs, all, schemaOf, filterFields)
         : all;
     for (const dataset of names) {
-      // A dataset of an unnamed table whose schema cannot be read is passed over.
-      const schema = await schemaOf(dataset).catch((error: unknown) => {
-        if (named !== undefined) throw error;
-        return null;
-      });
-      if (schema === null) continue;
+      // An unnamed table passes over only a dataset the reader may not see.
+      const schema =
+        named === undefined
+          ? await schemaOf(dataset).catch(passOverHidden)
+          : await schemaOf(dataset);
+      if (schema === undefined) continue;
       const options = {
         entity: context.parameter !== null,
         anonymous: context.anonymous,

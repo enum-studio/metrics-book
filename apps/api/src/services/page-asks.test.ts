@@ -389,6 +389,26 @@ describe("a page's blocks as asks", () => {
     expect(asked).not.toContain("later");
   });
 
+  it("rethrows a schema error that is not a refusal to read", async () => {
+    const lookup: PageLookups = {
+      ...lookups,
+      datasets: () => Promise.resolve(["down", "sales"]),
+      schema: (dataset) =>
+        dataset === "down"
+          ? Promise.reject(new ServiceError(503, "unavailable", "Down."))
+          : lookups.schema(dataset),
+    };
+    const { asks, refused } = await pageAsks(
+      context([{ table: { rows: "orders.channel" } }]),
+      lookup,
+    );
+    // The real error is reported, not "not in an available dataset".
+    expect(asks).toEqual([]);
+    expect(refused).toMatchObject([
+      { part: "table", error: { status: 503, code: "unavailable" } },
+    ]);
+  });
+
   it("refuses a table whose rows no dataset holds", async () => {
     const { refused } = await pageAsks(
       context([{ table: { rows: "nowhere.thing" } }]),

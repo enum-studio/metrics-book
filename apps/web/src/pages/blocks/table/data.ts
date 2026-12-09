@@ -12,6 +12,7 @@ import {
   partNames,
   readPlansTable,
   tableDataset,
+  passOverHidden,
   tableDatasetOrder,
   tableQuery as tableAql,
   type TableSchema,
@@ -89,12 +90,12 @@ export const tableQuery = (
           ? await tableDatasetOrder(inputs, all, detailOf, filterFields)
           : all;
       for (const dataset of names) {
-        // A dataset of an unnamed table whose schema cannot be read is passed over.
-        const detail = await detailOf(dataset).catch((error: unknown) => {
-          if (named !== undefined || signal.aborted) throw error;
-          return null;
-        });
-        if (detail === null) continue;
+        // An unnamed table passes over only a dataset the reader may not see.
+        const detail =
+          named === undefined
+            ? await detailOf(dataset).catch(passOverHidden)
+            : await detailOf(dataset);
+        if (detail === undefined) continue;
         const anonymous = viewer === "anonymous";
         const options = {
           entity: parameter !== null,

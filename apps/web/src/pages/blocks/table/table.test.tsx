@@ -397,7 +397,7 @@ it("draws text and date metrics as text instead of failing the page", async () =
       [
         {
           "shop.name": "Amber",
-          latest_status: "In contract",
+          latest_status: "Active",
           latest_order_date: "2027-03-31T00:00:00.000Z",
           sales: "1200",
         },
@@ -406,7 +406,7 @@ it("draws text and date metrics as text instead of failing the page", async () =
     ),
     formats: { latest_status: "#,##0", sales: "#,##0" },
   }));
-  expect(cells(0)).toEqual(["Amber", "In contract", "2027-03-31", "1,200"]);
+  expect(cells(0)).toEqual(["Amber", "Active", "2027-03-31", "1,200"]);
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
@@ -479,14 +479,14 @@ it("shows the declared label in the first column while the key links the row", a
   };
   await showTables([inputs], () => ({
     ...answerOf([
-      { "shop.id": "p-1", "shop.trading_name": "Zest Gym", sales: 5 },
+      { "shop.id": "p-1", "shop.trading_name": "Zest Foods", sales: 5 },
       { "shop.id": "p-2", "shop.trading_name": "", sales: 9 },
     ]),
     key: "shop.id",
   }));
-  expect(titles()).toEqual(["p-2", "Zest Gym"]);
+  expect(titles()).toEqual(["p-2", "Zest Foods"]);
   expect(
     document.querySelector("a[href='/pages/sales/p-1']")?.textContent,
-  ).toBe("Zest Gym");
+  ).toBe("Zest Foods");
   expect(document.querySelector("th button")?.textContent).toBe("Trading name");
 });

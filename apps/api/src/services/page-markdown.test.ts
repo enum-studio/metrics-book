@@ -867,6 +867,26 @@ it("reads a table that names no dataset from the first one holding its label", a
   expect(reads[0]?.input.aql).toContain("row_label: partners.name");
 });
 
+it("passes over a dataset the reader may not see and rethrows any other schema error", async () => {
+  const hidden = labelledTable();
+  const dataset = hidden.dependencies.catalog.getDataset;
+  hidden.dependencies.catalog.getDataset = (as, input) =>
+    input.name === "first"
+      ? Promise.reject(Object.assign(new Error("Hidden"), { status: 403 }))
+      : dataset(as, input);
+  await hidden.markdown(principal, hidden.table);
+  expect(hidden.reads.map((read) => read.input.dataset)).toEqual(["second"]);
+  const down = labelledTable();
+  const fetchDataset = down.dependencies.catalog.getDataset;
+  down.dependencies.catalog.getDataset = (as, input) =>
+    input.name === "first"
+      ? Promise.reject(Object.assign(new Error("Down"), { status: 503 }))
+      : fetchDataset(as, input);
+  await expect(down.markdown(principal, down.table)).rejects.toMatchObject({
+    status: 503,
+  });
+});
+
 it("sorts a labelled table by its key when the declared sort names the key", async () => {
   const { markdown, reads, table } = labelledTable("partners.id");
   await markdown(principal, table);
@@ -1163,7 +1183,7 @@ it("orders a table's rows by its declared sort and shows its label in the first 
       fields: ["column_0", "column_2", "record_key", "row_label"],
       records: [
         ["p-2", "9.0100", "stable-2", ""],
-        ["p-1", "123.4500", "stable-1", "Zest Gym"],
+        ["p-1", "123.4500", "stable-1", "Zest Foods"],
       ],
     },
   });
@@ -1191,5 +1211,5 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   expect(reads.at(-1)?.input.aql).toContain("sorts { column_2 asc }");
   expect(text).toContain("| partners.trading_name |");
   expect(text).toContain("| p-2 |");
-  expect(text).toContain("| Zest Gym |");
+  expect(text).toContain("| Zest Foods |");
 });

@@ -278,7 +278,7 @@ describe("a table's dataset and label", () => {
     };
     const asked: string[] = [];
     const schemas: Record<string, TableSchema | Error> = {
-      broken: new Error("refused"),
+      broken: Object.assign(new Error("refused"), { status: 403 }),
       rows: rowsOnly as TableSchema,
       full: partners,
       later: partners,
@@ -302,6 +302,27 @@ describe("a table's dataset and label", () => {
     expect(
       await tableDatasetOrder(table, ["rows", "broken"], schemaOf),
     ).toEqual(["rows", "broken"]);
+  });
+
+  it("passes over a 404 and throws any other schema error", async () => {
+    const schemaOf = (name: string) =>
+      name === "gone"
+        ? Promise.reject(Object.assign(new Error("gone"), { status: 404 }))
+        : name === "down"
+          ? Promise.reject(Object.assign(new Error("down"), { status: 503 }))
+          : Promise.resolve(partners as TableSchema);
+    expect(await tableDatasetOrder(table, ["gone", "full"], schemaOf)).toEqual([
+      "full",
+      "gone",
+    ]);
+    await expect(
+      tableDatasetOrder(table, ["down", "full"], schemaOf),
+    ).rejects.toMatchObject({ status: 503 });
+    await expect(
+      tableDatasetOrder(table, ["plain"], () =>
+        Promise.reject(new Error("no status")),
+      ),
+    ).rejects.toThrow("no status");
   });
 
   it("reads the label beside the key, and keeps a table without one as it was", () => {

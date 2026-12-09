@@ -8,6 +8,7 @@ import {
 } from "@metrics-book/charts/page-filters";
 import {
   tableDataset,
+  passOverHidden,
   tableDatasetOrder,
   tableLabel,
 } from "@metrics-book/charts/page-queries";
@@ -474,11 +475,12 @@ export function createPageMarkdown(deps: Deps) {
               )
             : catalog;
         for (const dataset of candidates) {
-          const schema = await schemaOf(dataset).catch((error: unknown) => {
-            if (declared !== undefined) throw error;
-            return null;
-          });
-          if (schema === null) continue;
+          // An unnamed table passes over only a dataset the reader may not see.
+          const schema =
+            declared === undefined
+              ? await schemaOf(dataset).catch(passOverHidden)
+              : await schemaOf(dataset);
+          if (schema === undefined) continue;
           const model = schema.models.find((entry) =>
             entry.fields.some(
               (field) => `${entry.name}.${field.name}` === inputs.rows,

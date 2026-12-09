@@ -266,10 +266,22 @@ export function tableHolds(
 }
 
 /**
+ * For a table that names no dataset: a refusal meaning the reader may not see
+ * that dataset (status 403 or 404) is passed over as undefined; any other
+ * error is thrown. The api and the screen both use it.
+ */
+export function passOverHidden(error: unknown): undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status === 403 || status === 404) return undefined;
+  throw error;
+}
+
+/**
  * The order a table that names no dataset tries the catalog's datasets in:
  * the first one holding everything the table reads, then the rest in catalog
  * order; when none does, the catalog's own order, so the first holding its
- * rows answers. A dataset whose schema cannot be read is passed over.
+ * rows answers. A dataset the reader may not see (a 403 or 404) is passed
+ * over; any other error is thrown, so the real one reaches the caller.
  */
 export async function tableDatasetOrder(
   inputs: Readonly<Record<string, unknown>>,
@@ -278,7 +290,7 @@ export async function tableDatasetOrder(
   filterFields: readonly string[] = [],
 ): Promise<string[]> {
   for (const dataset of datasets) {
-    const schema = await schemaOf(dataset).catch(() => undefined);
+    const schema = await schemaOf(dataset).catch(passOverHidden);
     if (schema !== undefined && tableHolds(inputs, schema, filterFields))
       return [dataset, ...datasets.filter((name) => name !== dataset)];
   }

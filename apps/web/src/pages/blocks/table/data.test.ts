@@ -324,7 +324,7 @@ it.each([
   },
 );
 
-it("reads an unnamed table from the first dataset holding its label, passing over one whose schema fails", async () => {
+it("reads an unnamed table from the first dataset holding its label, passing over one the reader may not see", async () => {
   const requests: Request[] = [];
   const fields = (extra: string[]) => ({
     models: [
@@ -381,6 +381,53 @@ it("reads an unnamed table from the first dataset holding its label, passing ove
   const post = requests.find((request) => request.method === "POST");
   expect(((await post?.json()) as { dataset: string }).dataset).toBe("named");
 });
+
+it.each([
+  [404, true],
+  [500, false],
+  [503, false],
+])(
+  "an unnamed table's dataset answering %i is %s passed over",
+  async (status, passedOver) => {
+    vi.stubGlobal("fetch", (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/catalog/tree"))
+        return Promise.resolve(
+          Response.json({ datasets: [{ name: "first" }, { name: "second" }] }),
+        );
+      if (path.endsWith("/datasets/first"))
+        return Promise.resolve(new Response("{}", { status }));
+      if (path.includes("/datasets/"))
+        return Promise.resolve(
+          Response.json({
+            models: [
+              { name: "orders", fields: [{ name: "id", primary_key: true }] },
+            ],
+            dimensions: [],
+          }),
+        );
+      return Promise.resolve(
+        Response.json({
+          result_id: "orders",
+          columns: [],
+          result: { fields: ["id"], records: [] },
+          next_cursor: null,
+        }),
+      );
+    });
+    const answer = new QueryClient().query(
+      tableQuery(
+        { rows: "orders.id", columns: [] },
+        pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+        null,
+        undefined,
+        "person:p-1",
+      ),
+    );
+    if (passedOver) await expect(answer).resolves.toBeDefined();
+    else await expect(answer).rejects.toMatchObject({ status });
+  },
+);
 
 it("breaks ties on every other dimension when an anonymous table is cut", async () => {
   const requests: Request[] = [];

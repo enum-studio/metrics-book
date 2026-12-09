@@ -87,9 +87,12 @@ def test_check_refuses_a_page_over_the_read_bound(page_project: Path) -> None:
     "text",
     [
         "defaults:\n  periods: []\n",
-        "metrics:\n  sales.net_sales:\n    expected:\n      min: '1'\n",
+        # A usable date beside the refused section: were the schema not
+        # checked, the date would plan 21 queries and trip the bound below.
+        "datasets:\n  sales:\n    date: partners.partner_id\n"
+        "defaults:\n  periods: []\n",
     ],
-    ids=["empty periods", "expected without max"],
+    ids=["empty periods", "date beside empty periods"],
 )
 def test_check_survives_a_metric_values_file_the_schema_refuses(
     page_project: Path, text: str
