@@ -223,7 +223,7 @@ Earth's land, not on streets.
 
 ### D8. An optional file, not a breaking change
 
-The project format gains `basemap.yml` and its JSON Schema; `format` stays 1,
+The project format gains `basemap.yml` and its JSON Schema; `format` stays 3,
 and no `mb upgrade` migration is needed. Without the file, `shell.basemap` is
 `null` and every map draws Natural Earth exactly as now. The ecommerce
 template ships no basemap. `mb basemap extract|show|check` and the project's
