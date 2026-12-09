@@ -9,6 +9,7 @@
    reads it. Unlayered, so these win over Starlight's own layers. */
 @import "@enum-studio/tokens/fonts.css";
 @import "@enum-studio/tokens/tokens.css";
+@import "@enum-studio/tokens/prose.css";
 
 :root,
 :root[data-theme="light"],

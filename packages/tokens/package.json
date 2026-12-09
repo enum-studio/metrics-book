@@ -1,6 +1,6 @@
 {
   "name": "@enum-studio/tokens",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,6 +10,7 @@
     "./tokens.css": "./tokens.css",
     "./theme.css": "./theme.css",
     "./fonts.css": "./fonts.css",
+    "./prose.css": "./prose.css",
     "./mark.svg": "./mark.svg",
     "./tile.svg": "./tile.svg"
   },
@@ -17,6 +18,7 @@
     "tokens.css",
     "theme.css",
     "fonts.css",
+    "prose.css",
     "mark.svg",
     "tile.svg"
   ],
