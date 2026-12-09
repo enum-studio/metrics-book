@@ -86,13 +86,14 @@ function destination(hit: Hit, term: boolean) {
   });
 }
 
-/** What a hit is, for the project's own link when the catalog or reports are off. A template hit keeps its kind; only the lineage nodes fall back to a model. */
+/** What a hit is, for the project's own link when the catalog or reports are off. An installed definition keeps its kind, even one from a template; a library item the project lacks ("template:<name>@<version>/<id>") and the lineage nodes fall back to a model. */
 function linkOf(
   hit: Hit,
   term: boolean,
 ): { kind: LinkKind; values: Record<string, string> } {
-  // A template's definitions are named "template:<name>@<version>/<id>".
-  const own = hit.id.replace(/^template:[^/]+\//u, "");
+  if (hit.id.startsWith("template:"))
+    return { kind: "model", values: { name: hit.id } };
+  const own = hit.id;
   const name = own.replace(/^[^:]+:/u, "");
   if (hit.kind === "metric") {
     const { dataset, metric } = splitMetricName(name);

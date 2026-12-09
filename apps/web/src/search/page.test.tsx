@@ -41,7 +41,7 @@ const hits: Answer["anchors"] = [
     score: index === 1 ? 0.5 : 0.02,
     summary: "Sales after returns.",
     aliases: ["Revenue"],
-    from_template: index === 6,
+    from_template: index >= 5,
   })),
   ...(
     [
@@ -428,16 +428,18 @@ it("links a template's metric to the project's own metric page when the catalog 
     [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) =>
       link.textContent.includes(name),
     );
-  // The own-catalog hit and the template's hit link alike.
+  // The own-catalog hit and the installed template's hit link alike.
   expect(external("Sales 1")?.getAttribute("href")).toBe(
     "https://portal.example.com/m/shop/sales_1",
   );
   act(() => {
     button("Show all 6").click();
   });
-  expect(external("Sales 6")?.getAttribute("href")).toBe(
-    "https://portal.example.com/m/shop/sales_6",
+  expect(external("Sales 5")?.getAttribute("href")).toBe(
+    "https://portal.example.com/m/shop/sales_5",
   );
+  // A library item the project lacks gets no metric link.
+  expect(external("Sales 6")).toBeUndefined();
 });
 
 it.each([403, 503])("shows the api's refusal or error (%s)", async (status) => {

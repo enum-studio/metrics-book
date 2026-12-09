@@ -106,7 +106,7 @@ export function templateProblem(
     return "link_placeholder";
   if (SPACE_OR_CONTROL.test(literal) || NOT_IN_URL.test(literal))
     return "link_not_https";
-  // The scheme, userinfo, host and port: literal, with a host.
+  // The scheme, host and port: literal, with no user name or password.
   const rest = template.slice("https://".length);
   const authority = /^[^/?]*/u.exec(rest)?.[0];
   return authority !== undefined &&
