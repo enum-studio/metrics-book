@@ -248,11 +248,27 @@ describe("record_apply", () => {
       });
       expect(await auditOf(request), name).toEqual([]);
     }
-    // The grant names the client the audit row names: no other.
+    // The grant names the client the audit row names, over MCP: no other.
     const live = await connectorPerson();
     expect(
       await failure(write(live.id, ["oauth_grant", CONNECTOR], "mb-cli")),
     ).toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+    for (const channel of ["api", "browser", "cli"])
+      expect(
+        await failure(
+          write(
+            live.id,
+            ["oauth_grant", CONNECTOR],
+            CONNECTOR,
+            randomUUID(),
+            channel,
+          ),
+        ),
+        channel,
+      ).toMatchObject({
+        code: INSUFFICIENT_PRIVILEGE,
+        constraint: "record_principal_check",
+      });
   });
 
   it("keeps the CLI and service accounts on their own credentials: no grant stands in for them", async () => {

@@ -5,14 +5,17 @@
 -- unrevoked, unexpired refresh token of that person and client comes from a
 -- sign-in less than 30 days old (oauth.ts, CONNECTOR_SECONDS). A revoke and
 -- Sign out everywhere delete the consent and the refresh tokens, so they end
--- it at once. A token issued under an impersonation does not count. The CLI
+-- it at once. A token issued under an impersonation does not count while its
+-- session row stands; the impersonation guard refuses consent and token
+-- requests in the first place, so that is defence in depth. A connector is
+-- only ever linked to /api/mcp, so a grant writes over MCP alone. The CLI
 -- (mb-cli) and service accounts (sa:) make no consent and are never a
 -- connector: the CLI writes only on its live session, as the browser does.
 -- Like the session check it proves only that such a grant exists now; the api
 -- checks the token's own issue time against revocations (authenticate.ts).
 -- Better Auth's timestamps are UTC wall times, without a zone.
 create function public.connector_grant_live(person_id text,client text) returns boolean
-language sql stable set search_path=pg_catalog,public as $$
+language sql volatile set search_path=pg_catalog,public as $$
   select person_id is not null and client is not null and client<>'mb-cli' and client not like 'sa:%'
     and exists(select from public."user" u where u.id=person_id and not u.banned)
     and exists(select from public.oauth_client c where c.client_id=client and c.disabled is not true)
@@ -48,7 +51,7 @@ begin
       and exists(select from public.session s join public."user" u on u.id=s.user_id
         where s.id=credential_id and u.id=principal_id and s.expires_at>pg_catalog.clock_timestamp() and not u.banned)
       and not exists(select from public.access_impersonation where target_session_id=credential_id))
-    or (principal_kind='person' and credential_kind='oauth_grant' and credential_id=client
+    or (principal_kind='person' and credential_kind='oauth_grant' and credential_id=client and channel='mcp'
       and public.connector_grant_live(principal_id,credential_id))
     or (principal_kind='service_account' and principal_id<>'alerts' and credential_kind='api_key'
       and exists(select from public.service_account_api_key k where k.id::text=credential_id
