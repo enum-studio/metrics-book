@@ -913,7 +913,7 @@ A `pivot` block shows one metric by two dimensions: `rows: markets.market`,
 hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
 true) colours numbers, `totals: true` adds row, column and grand totals, each
-its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000.
+its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

@@ -161,8 +161,11 @@ export const pivotPartQuery = (
                 ? collect(first)
                 : pageRead(client, signal, () => collect(first)),
             );
-      // The demo's cap: the answer is sorted by row, so a row the cap cut
-      // through is dropped, unless it is the only row there is.
+      // The answer stopped at its cell limit: the last row it holds may be
+      // cut through. The answer is sorted by row, so that row is dropped,
+      // unless it is the only row there is. The anonymous demo also cuts the
+      // answer at its own cap.
+      const limited = part === "cells" && answer.total_rows >= built.limit;
       const capped =
         anonymous && part === "cells" && cells.length > ANONYMOUS_PIVOT_CELLS;
       if (capped) {
@@ -173,6 +176,10 @@ export const pivotPartQuery = (
           ? cells.filter((cell) => pivotLabel(cell.r) !== last)
           : cells;
         if (whole.length > 0) cells.splice(0, cells.length, ...whole);
+      } else if (limited && !partial && cells.length > 0) {
+        const last = pivotLabel(cells[cells.length - 1]?.r);
+        const whole = cells.filter((cell) => pivotLabel(cell.r) !== last);
+        if (whole.length > 0) cells.splice(0, cells.length, ...whole);
       }
       return {
         cells,
@@ -180,7 +187,9 @@ export const pivotPartQuery = (
         partial,
         capped,
         // The answer itself stopped at its limit, and so does its CSV.
-        truncated: !anonymous && answer.total_rows >= built.limit,
+        truncated: answer.total_rows >= built.limit,
+        // The cells the answer and its CSV stop at.
+        limit: built.limit,
         format: definition.format ?? null,
         csv: `/api/v1/query-results/${encodeURIComponent(answer.result_id)}.csv`,
       };

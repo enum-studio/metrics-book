@@ -103,6 +103,7 @@ export default function PivotBlock(props: BlockProps) {
           cells={cells.cells}
           partial={cells.partial}
           truncated={cells.truncated}
+          limit={cells.limit}
           capped={cells.capped}
           totals={
             pivot.totals
@@ -197,6 +198,7 @@ export function PivotGrid({
   cells,
   partial,
   truncated,
+  limit = PIVOT_MAX_CELLS,
   capped = false,
   totals,
   format,
@@ -208,6 +210,8 @@ export function PivotGrid({
   partial: boolean;
   /** The answer stopped at its cell limit, so its CSV did too. */
   truncated: boolean;
+  /** The cells that limit is, when it is not the signed-in one. */
+  limit?: number;
   /** The public demo's cap on cells cut the answer. */
   capped?: boolean;
   totals: {
@@ -217,8 +221,10 @@ export function PivotGrid({
   } | null;
   format: (value: unknown) => string;
 }) {
+  // A capped read holds the first rows of an answer sorted by row, too.
+  const first = partial || capped;
   const grid = pivotGrid(cells, {
-    partial,
+    partial: first,
     // The column totals are read in full, so they name every column.
     columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
   });
@@ -229,7 +235,7 @@ export function PivotGrid({
     (totals?.columns ?? []).map((cell) => [pivotLabel(cell.c), cell.v]),
   );
   // A partial read stopped at a row past the cap, so rows are cut.
-  const cutRows = partial || grid.cut.rows > grid.rows.length;
+  const cutRows = first || grid.cut.rows > grid.rows.length;
   const cutColumns = grid.cut.columns > grid.columns.length;
   const caption = `${readable(metric)} by ${label(pivot.rows).toLowerCase()} and ${label(pivot.columns).toLowerCase()}`;
   return (
@@ -245,7 +251,7 @@ export function PivotGrid({
         <p className="text-meta text-ink-secondary" data-pivot-cut>
           {`The grid shows ${[
             cutRows
-              ? partial
+              ? first
                 ? `the first ${String(grid.rows.length)} rows`
                 : `the first ${String(grid.rows.length)} of ${String(grid.cut.rows)} rows`
               : "",
@@ -258,7 +264,7 @@ export function PivotGrid({
             .filter(Boolean)
             .join(" and ")}; the CSV has ${
             truncated
-              ? `the first ${PIVOT_MAX_CELLS.toLocaleString("en-US")} cells`
+              ? `the first ${limit.toLocaleString("en-US")} cells`
               : "every cell"
           }.`}
         </p>

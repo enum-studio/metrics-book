@@ -381,7 +381,9 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
       ANONYMOUS_PIVOT_CELLS + 1,
     ]);
     expect(answer.capped).toBe(true);
-    expect(answer.truncated).toBe(false);
+    // The CSV stops at the request's limit too, and the notice says so.
+    expect(answer.truncated).toBe(true);
+    expect(answer.limit).toBe(ANONYMOUS_PIVOT_CELLS + 1);
     expect(answer.cells).toHaveLength(181 * 11);
     const html = renderToStaticMarkup(
       <PivotGrid
@@ -390,6 +392,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
         cells={answer.cells}
         partial={answer.partial}
         truncated={answer.truncated}
+        limit={answer.limit}
         capped={answer.capped}
         totals={null}
         format={plain}
@@ -397,6 +400,11 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     );
     expect(html).toContain("data-pivot-capped");
     expect(html).toContain("The public demo shows the first 2,000 cells");
+    // Rows keep the answer's order and the columns are not a count.
+    expect(html).toContain(
+      "the first 181 rows; the CSV has the first 2,001 cells.",
+    );
+    expect(html).not.toContain("every cell");
     // A signed-in reader's pivot says nothing of the demo.
     expect(
       renderToStaticMarkup(
@@ -427,4 +435,61 @@ it("draws every block the page schema declares, the pivot among them", () => {
   expect(Object.keys(pageBlocks(Prose)).sort()).toEqual(
     Object.keys(schema.$defs).sort(),
   );
+});
+
+it("drops the row a signed-in read's cell limit cut through", async () => {
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-25", weekStarts: "monday" },
+  );
+  const fields = ["market", "partner_category", "total_visits"];
+  // Three rows of two cells; the limit is the fifth cell, inside row 3.
+  const records = [
+    ["Row 1", "A", 1],
+    ["Row 1", "B", 2],
+    ["Row 2", "A", 3],
+    ["Row 2", "B", 4],
+    ["Row 3", "A", 5],
+  ];
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json({
+        result_id: "r1",
+        next_cursor: null,
+        total_rows: 50_000,
+        columns: [],
+        result: { fields, records },
+      }),
+    ),
+  );
+  const client = new QueryClient();
+  try {
+    const answer = await client.query(
+      pivotPartQuery(
+        {
+          rows: pivot.rows,
+          columns: pivot.columns,
+          metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+        },
+        0,
+        "cells",
+        filters,
+        null,
+        "person:p-1",
+        {
+          "partners_agreements.total_visits": { format: null, values: null },
+        } as never,
+      ),
+    );
+    expect(answer.truncated).toBe(true);
+    expect(answer.cells.map((cell) => cell.r)).toEqual([
+      "Row 1",
+      "Row 1",
+      "Row 2",
+      "Row 2",
+    ]);
+  } finally {
+    client.clear();
+  }
 });

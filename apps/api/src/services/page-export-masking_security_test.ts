@@ -414,6 +414,7 @@ describe("a page export", () => {
     expect(masked).not.toContain("| Total |");
     // Each requester's queries are their own, with their own masking.
     const viewerQueries = await queryMasking(viewer.id);
+    expect(viewerQueries.length).toBeGreaterThan(0);
     for (const after of viewerQueries)
       expect(after).not.toMatchObject({ unmasked: ["pii"] });
     const readerQueries = await queryMasking(reader.id);
