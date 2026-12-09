@@ -1,0 +1,122 @@
+"""The queries the API's page read plans for a page, counted without a stack.
+
+The API plans a page's queries (`apps/api/src/services/page-asks.ts` and
+`page-plan.ts`, docs/specs/2026-12-02-page-query-planner.md) and refuses a
+read over 40 of them with `page.too_many_queries`. That refusal comes only
+when someone reads the page. This module follows the same rules over the
+page file, so `mb check` refuses the page before it is deployed.
+
+It counts what it can be sure of, never more: each tile and notice number
+merges with others of its dataset and date field as the planner merges them
+(by first screen or not), each sparkline, trend line, table and statement
+label is its own query, and guide figures are left out. A dataset with row
+rules merges only within one period on the server, so a page there can need
+more queries than counted here; `mb pages plan` against a running stack
+gives the exact plan. `apps/api/src/services/page-plan-cases.json` holds the
+cases both sides must count alike.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+MAX_PAGE_QUERIES = 40
+FIRST_SCREEN_BLOCKS = 4
+
+
+@dataclass(frozen=True)
+class MetricRef:
+    dataset: str
+    metric: str
+
+
+@dataclass(frozen=True)
+class PlannedQuery:
+    """One query of the plan: its page order and the blocks it answers."""
+
+    priority: int
+    blocks: tuple[str, ...]
+
+
+def plan_page(
+    sections: Sequence[Mapping[str, Any]],
+    *,
+    ref: Callable[[object], MetricRef | None],
+    date: Callable[[MetricRef], str | None],
+    table_planned: Callable[[Mapping[str, Any]], bool],
+    compare: bool,
+    entity: bool,
+) -> list[PlannedQuery]:
+    """The page's planned queries, top of the page first.
+
+    `ref` names a metric's dataset (None when it names none), `date` its
+    values date field (None when it has none), `table_planned` whether the
+    read plans a table (a dataset holds its rows and no record key changes
+    its query), `compare` whether the page compares with a period, and
+    `entity` whether the page is for one entity.
+    """
+    own: list[PlannedQuery] = []
+    groups: dict[tuple[str, str, bool], list[tuple[int, str]]] = {}
+
+    def scalar(metric: MetricRef, field: str, at: int, block: str) -> None:
+        key = (metric.dataset, field, at < FIRST_SCREEN_BLOCKS)
+        groups.setdefault(key, []).append((at, block))
+
+    def refs(value: object) -> list[MetricRef]:
+        found = [ref(each) for each in value] if isinstance(value, list) else []
+        return [each for each in found if each is not None]
+
+    priority = 0
+    for i, section in enumerate(sections):
+        for j, entry in enumerate(section.get("blocks", [])):
+            block = f"{i}.{j}"
+            at = priority
+            priority += 1
+            for kind, raw in entry.items():
+                inputs = raw if isinstance(raw, Mapping) else {}
+                if kind == "kpi_tiles":
+                    for metric in refs(inputs.get("metrics")):
+                        field = date(metric)
+                        if field is None:
+                            continue
+                        scalar(metric, field, at, block)
+                        if inputs.get("sparkline") is True:
+                            own.extend(
+                                PlannedQuery(at, (block,))
+                                for _ in range(2 if compare else 1)
+                            )
+                elif kind == "trend":
+                    for index, metric in enumerate(refs(inputs.get("metrics"))):
+                        if index > 0 and "draw" not in inputs:
+                            continue
+                        if date(metric) is None:
+                            continue
+                        compared = compare and inputs.get("compare") is not False
+                        lines = 2 if compared else 1
+                        own.extend(PlannedQuery(at, (block,)) for _ in range(lines))
+                elif kind == "notice":
+                    noticed = ref(inputs.get("metric"))
+                    field = None if noticed is None else date(noticed)
+                    if noticed is not None and field is not None:
+                        scalar(noticed, field, at, block)
+                elif (kind == "table" and table_planned(inputs)) or (
+                    kind == "statement" and entity and "label" in inputs
+                ):
+                    own.append(PlannedQuery(at, (block,)))
+    merged = [
+        PlannedQuery(
+            min(at for at, _ in asks),
+            tuple(dict.fromkeys(block for _, block in asks)),
+        )
+        for asks in groups.values()
+    ]
+    return sorted([*own, *merged], key=lambda query: query.priority)
+
+
+def blocks_to_move(planned: Sequence[PlannedQuery]) -> list[str]:
+    """The blocks whose queries fall past the bound, as the API names them."""
+    return list(
+        dict.fromkeys(
+            block for query in planned[MAX_PAGE_QUERIES:] for block in query.blocks
+        )
+    )

@@ -323,14 +323,15 @@ const catalog = z
 
 /**
  * A family is one level deep: each listed sub page exists, names this page as
- * its parent and has neither sub pages nor an entity parameter of its own, and
- * each page with a parent is listed by it. An entity page has no sub pages,
- * and no shell group lists a sub page: it shows under its parent.
+ * its parent and has no sub pages, and each page with a parent is listed by
+ * it. A sub page takes its parent's entity parameter and dimension, or none
+ * when the parent has none: one parameter per family. No shell group lists a
+ * sub page: it shows under its parent.
  */
 export function familyProblems(
   pages: readonly Pick<
     z.infer<typeof page>,
-    "path" | "parent" | "subpages" | "parameter"
+    "path" | "parent" | "subpages" | "parameter" | "dimension"
   >[],
   navigation: Pick<z.infer<typeof shell>, "groups">,
 ): string[] {
@@ -346,8 +347,6 @@ export function familyProblems(
   for (const entry of pages) {
     if (new Set(entry.subpages).size !== entry.subpages.length)
       problems.push(`${entry.path} lists a sub page twice`);
-    if (entry.parameter !== null && entry.subpages.length > 0)
-      problems.push(`${entry.path} is an entity page with sub pages`);
     for (const path of entry.subpages) {
       const sub = byPath.get(path);
       if (sub === undefined)
@@ -355,13 +354,27 @@ export function familyProblems(
       else if (sub.parent !== entry.path)
         problems.push(`${path} does not name ${entry.path} as its parent`);
     }
+    if (
+      entry.parameter === null &&
+      entry.path.split("/").some((segment) => /^\[[^[\]]+\]$/.test(segment))
+    )
+      problems.push(
+        `${entry.path} is in an entity folder without its entity page`,
+      );
     if (entry.parent === null) continue;
-    if (!byPath.get(entry.parent)?.subpages.includes(entry.path))
+    const parent = byPath.get(entry.parent);
+    if (!parent?.subpages.includes(entry.path))
       problems.push(`${entry.path} is not listed by its parent`);
     if (entry.subpages.length > 0)
       problems.push(`${entry.path} is a sub page with sub pages`);
-    if (entry.parameter !== null)
-      problems.push(`${entry.path} is a sub page with a parameter`);
+    if (
+      parent !== undefined &&
+      (entry.parameter !== parent.parameter ||
+        entry.dimension !== parent.dimension)
+    )
+      problems.push(
+        `${entry.path} is a sub page with a parameter other than its parent's`,
+      );
   }
   return problems;
 }
