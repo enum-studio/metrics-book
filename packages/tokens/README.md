@@ -11,6 +11,7 @@ A product sets only its name beside the mark and nothing else of its own.
 | `@enum-studio/tokens/tokens.css` | Every token on `:root`, light by default. The dark values apply under `prefers-color-scheme: dark` unless the root has `data-theme="light"`, and always under `data-theme="dark"`. |
 | `@enum-studio/tokens/theme.css`  | A Tailwind 4 `@theme inline` block that maps the tokens to utilities.                                                                                                              |
 | `@enum-studio/tokens/fonts.css`  | Inter (variable, weights 100 to 900, optical sizing left to the browser) and IBM Plex Mono 400 and 500, from the `@fontsource` packages. No page loads a font from a third party.  |
+| `@enum-studio/tokens/prose.css`  | Reading text in the docs' look under `.prose`: headings, links, lists, inline code, quotes, tables, `.callout` and `.panel`. Each rule skips anything inside `.not-content`. |
 | `@enum-studio/tokens/mark.svg`   | The line mark, drawn in `currentColor`.                                                                                                                                            |
 | `@enum-studio/tokens/tile.svg`   | The favicon tile: the mark in paper on bottle green.                                                                                                                               |
 

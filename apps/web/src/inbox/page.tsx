@@ -4,6 +4,7 @@ import { FollowUp } from "./follow-up";
 import { BellRing, CheckCheck, SlidersHorizontal } from "lucide-react";
 import { useMemo } from "react";
 import { type PageAction, PageActions } from "../shell/page-actions";
+import { HELP_BUTTON, HelpLink } from "../guides/help-link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { api, read } from "../api/client";
@@ -152,7 +153,10 @@ export default function Alerts() {
             you are in Settings.
           </p>
         </div>
-        <PageActions actions={actions} />
+        <PageActions
+          actions={actions}
+          trailing={<HelpLink className={HELP_BUTTON} size={15} />}
+        />
       </div>
       {query.error && <BlockFailure error={query.error} />}
       {mark.error && <BlockFailure error={mark.error} />}

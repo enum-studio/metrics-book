@@ -276,8 +276,16 @@ const goalsRoute = createRoute({
   validateSearch: goalsSearch,
   component: lazyRouteComponent(() => import("./goals/page")),
 });
-/** The Metrics Book: its overview and one generated page per area. */
+/**
+ * Guides: its overview, then the Metrics Book, its overview and one
+ * generated page per area. The guides themselves are pages, at `/pages/$`.
+ */
 const bookScreens = [
+  createRoute({
+    getParentRoute: () => wideRoute,
+    path: "guides",
+    component: lazyRouteComponent(() => import("./guides/overview")),
+  }),
   createRoute({
     getParentRoute: () => wideRoute,
     path: "book",

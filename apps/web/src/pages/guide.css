@@ -1,68 +1,100 @@
-/* A guide reads like an article (Obvious, Notion, Substack on Mobbin): one
-   column that text and figures share, reading text at the body size, a lede
-   under the title, a rule, then sections with room between them. Sizes stay
-   inside the six of the token scale. */
+/* A guide's frame inside the app shell, as the docs site frames a page: one
+   column at the reading measure, centred, with "On this page" on the right
+   at 1280 and wider and folded under the lede below. The reading look
+   itself is `.prose` (@enum-studio/tokens/prose.css); this file only places
+   it and gives its colours the project's palette roles. */
 .guide-reading {
-  max-width: var(--measure);
-  margin-inline: auto;
+  --guide-toc-width: 13rem;
+  display: grid;
+  grid-template-columns: minmax(0, var(--measure));
+  justify-content: center;
+  column-gap: calc(2 * var(--space-8));
 }
 
-.guide-reading > header {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-4);
-  margin-bottom: var(--space-8);
-  padding-bottom: var(--space-6);
-  border-bottom: 1px solid var(--mb-border);
+.guide-main {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
 }
 
-.guide-reading .page-note {
+/* The prose reads the tokens' names; in the app they are the palette's. */
+.guide-reading {
+  --ink: var(--mb-ink);
+  --ink-2: var(--mb-ink-secondary);
+  --ink-3: var(--mb-ink-muted);
+  --accent: var(--mb-accent);
+  --surface: var(--mb-surface);
+  --raised: var(--mb-sunken);
+  --line: var(--mb-border);
+}
+
+/* The docs' page head: the section, the title, the lede, one meta line.
+   Space, not a rule, sets it off from the text. */
+.guide-reading > .guide-main > header {
+  margin-bottom: calc(2 * var(--space-6));
+}
+
+.guide-eyebrow {
+  margin-bottom: var(--space-2);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-meta);
+  font-weight: 500;
+}
+
+/* Below 1024 the top bar says "Guides / <title>", so the head starts with
+   the lede: the eyebrow goes with the large heading (navigation.css). */
+@media (max-width: 1023px) {
+  :root[data-section-page] .guide-eyebrow {
+    display: none;
+  }
+}
+
+.guide-reading .page-title {
+  font-size: var(--type-title);
+  font-weight: 600;
+}
+
+.guide-reading .guide-lede {
   max-width: none;
   margin-top: var(--space-3);
-  font-size: var(--type-heading);
-  line-height: 1.4;
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-lede);
+  line-height: 1.5;
   font-weight: 400;
 }
 
-.guide-reading [data-reading-time] {
+.guide-meta {
   margin-top: var(--space-3);
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
 }
 
+/* The sections share the text's rhythm: the prose's H2 carries the space. */
 .guide-reading .block-stack {
-  gap: calc(var(--space-8) * 1.5);
+  gap: 0;
 }
 
 .guide-reading .report-section-blocks {
-  gap: var(--space-6);
+  gap: var(--space-5);
+  margin-top: var(--space-3);
 }
 
-/* Reading text: the body size, a calm line height and the full ink. */
-.guide-reading .max-w-\(--measure\) {
-  max-width: none;
-  font-size: var(--type-body);
-  line-height: 1.7;
-  color: var(--mb-ink);
+/* The app's own `.panel` (styles.css) is a bordered card by the same name;
+   a guide's figure sits on the prose's grey panel instead, so the card's
+   border, shadow and padding give way to the panel's. */
+.guide-reading .prose [data-block].panel {
+  padding: var(--space-5);
+  border: 0;
+  border-radius: var(--radius-sheet);
+  background: var(--mb-sunken);
+  box-shadow: var(--shadow-none);
 }
 
-.guide-reading .max-w-\(--measure\) p + p,
-.guide-reading .max-w-\(--measure\) p + ul,
-.guide-reading .max-w-\(--measure\) ul + p {
-  margin-top: var(--space-4);
+/* A figure on the panel: its cards on the page's white, the chosen one ringed. */
+.guide-reading .panel [data-equation-card] {
+  background: var(--mb-surface);
 }
 
-.guide-reading .max-w-\(--measure\) li + li {
-  margin-top: var(--space-2);
-}
-
-.guide-reading .max-w-\(--measure\) a {
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
-}
-
-/* Figures share the column. The sum's numbers take the heading size so
-   three cards fit 38rem, and the bridge gives its names the wider share so
-   each reads on one line. */
 .guide-reading [data-equation-card] .text-title {
   font-size: var(--type-heading);
 }
@@ -78,5 +110,78 @@
 @media (min-width: 768px) {
   .guide-reading [data-equation-card] {
     align-self: stretch;
+  }
+}
+
+/* "On this page": the docs' contents column, quiet until hovered. */
+.guide-toc,
+.guide-toc-folded {
+  font-size: var(--type-ui);
+  line-height: 1.4;
+}
+
+.guide-toc ul,
+.guide-toc-folded ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.guide-toc a,
+.guide-toc-folded a {
+  color: var(--mb-ink-secondary);
+}
+
+.guide-toc a:hover,
+.guide-toc-folded a:hover {
+  color: var(--mb-ink);
+}
+
+.guide-toc {
+  display: none;
+}
+
+.guide-toc-title {
+  margin-bottom: var(--space-3);
+  color: var(--mb-ink);
+  font-weight: 600;
+}
+
+.guide-toc-folded {
+  margin-top: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--mb-sunken);
+}
+
+.guide-toc-folded summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding-inline: var(--space-4);
+  color: var(--mb-ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.guide-toc-folded ul {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+@media (min-width: 1280px) {
+  .guide-reading {
+    grid-template-columns: minmax(0, var(--measure)) var(--guide-toc-width);
+  }
+
+  .guide-toc {
+    display: block;
+    position: sticky;
+    top: var(--space-6);
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  .guide-toc-folded {
+    display: none;
   }
 }

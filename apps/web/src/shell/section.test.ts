@@ -3,8 +3,10 @@ import { RESOURCE_SECTIONS, sectionOf } from "./section";
 
 it.each([
   ["/", "Home"],
-  ["/book", "Metrics Book"],
-  ["/book/areas/sales", "Metrics Book"],
+  ["/guides", "Guides"],
+  ["/book", "Guides"],
+  ["/pages/help/goals", "Guides"],
+  ["/book/areas/sales", "Guides"],
   ["/catalog", "Catalog"],
   ["/catalog/metrics/shop/sales", "Catalog"],
   ["/catalog/datasets/shop", "Datasets"],
@@ -40,4 +42,13 @@ it("names the list a lineage node belongs to, and no section for a project page"
     "dbt models",
   );
   expect(sectionOf("/pages/sales/overview")).toBeUndefined();
+});
+
+it("names Guides for a project page the Guides tree or the book group lists", () => {
+  const guides = new Set(["/pages/guides/how-the-shop-makes-money"]);
+  expect(
+    sectionOf("/pages/guides/how-the-shop-makes-money", undefined, guides)
+      ?.label,
+  ).toBe("Guides");
+  expect(sectionOf("/pages/sales/overview", undefined, guides)).toBeUndefined();
 });
