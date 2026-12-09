@@ -350,6 +350,7 @@ pages.subpage_nested
 pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
+pages.table_sort
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
