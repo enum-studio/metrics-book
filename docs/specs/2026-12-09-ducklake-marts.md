@@ -573,7 +573,7 @@ files are the warehouse module. No other task touches them.
 
 Then the end-to-end test on `duckdb` and `postgres` on the merged branch, one
 general and one security review on the combined commit, one fix round owner,
-and the VM proof. It ships as release 0.3.0 with its upgrade note.
+and the VM proof. It ships in the next minor release with its upgrade note.
 
 ## Before implementation
 
