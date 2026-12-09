@@ -11,8 +11,12 @@ migration:
 - deletes the external-only `options: { compression: zstd }` line, and the
   template's comment directly above it, from a yml it rewrote that way: the
   lake writes zstd itself;
-- renames a `partition_by` config key to `partitioned_by`, dbt-duckdb's key
-  for a DuckLake table;
+- on a project whose stack.yml warehouse is `duckdb`, renames a model's
+  `partition_by` config key to `partitioned_by`, dbt-duckdb's key for a DuckLake
+  table: a direct key of a `config:` block, a `+partition_by` under `models:` in
+  dbt_project.yml, or a `config()` argument in a model's SQL. A test's argument
+  of that name, such as dbt_utils.mutually_exclusive_ranges' `partition_by`, and
+  every other warehouse's key stay as they are;
 - replaces `transform/macros/generate_schema_name.sql` with the shipped one when
   the project still holds the format 3 text, which has no
   `generate_database_name` to put a mart in the lake.
@@ -76,7 +80,11 @@ OPTIONS = re.compile(
 OPTIONS_COMMENT = (
     "# DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md)."
 )
-PARTITION_BY = re.compile(r"(?<![\w.])partition_by(?=[ \t]*:)")
+PARTITION_BY = re.compile(r"(?<![\w.+])partition_by(?=[ \t]*:)")
+PROJECT_PARTITION_BY = re.compile(r"(?<![\w.])\+partition_by(?=[ \t]*:)")
+CONFIG_KEY = re.compile(r"^([ \t]*(?:-[ \t]+)?)config:[ \t]*(.*?)\r?\n?$")
+MODELS_KEY = re.compile(r"^models:[ \t]*(?:#.*)?\r?\n?$")
+STACK = "stack.yml"
 SQL_PARTITION_BY = re.compile(r"\bpartition_by(?=\s*=)")
 SQL_MATERIALIZED = re.compile(r"\bmaterialized\s*=\s*([^,)]+)")
 CONFIG_CALL = re.compile(r"\bconfig\s*\(")
@@ -101,6 +109,7 @@ def migrate(root: Path) -> dict[str, object] | None:
     locked = {
         path: template_id for template_id, entry in lock.items() for path in entry.files
     }
+    duckdb = _warehouse_type(root) == "duckdb"
     rewritten: list[dict[str, object]] = []
     relocked: list[str] = []
     left: list[dict[str, object]] = []
@@ -113,7 +122,7 @@ def migrate(root: Path) -> dict[str, object] | None:
             original = before.decode()
         except UnicodeError:
             continue
-        done = _rewrite(file, original)
+        done = _rewrite(file, original, duckdb=duckdb)
         if done.text != original:
             after = done.text.encode()
             path.write_bytes(after)
@@ -198,9 +207,19 @@ def _project_files(root: Path) -> Iterator[Path]:
         yield project
 
 
-def _rewrite(file: str, text: str) -> Rewritten:
+def _warehouse_type(root: Path) -> object:
+    """The warehouse type stack.yml names, or None when it names none."""
+    try:
+        stack = yaml.safe_load((root / STACK).read_text())
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return None
+    warehouse = stack.get("warehouse") if isinstance(stack, dict) else None
+    return warehouse.get("type") if isinstance(warehouse, dict) else None
+
+
+def _rewrite(file: str, text: str, *, duckdb: bool) -> Rewritten:
     if file.endswith(".sql"):
-        return _rewrite_sql(text)
+        return _rewrite_sql(text, duckdb=duckdb)
     changes: list[str] = []
     rewritten, count = MATERIALIZED.subn(r"\1table", text)
     if count:
@@ -209,10 +228,49 @@ def _rewrite(file: str, text: str) -> Rewritten:
         if dropped != rewritten:
             changes.append("removed options: { compression: zstd }")
         rewritten = dropped
-    renamed = PARTITION_BY.sub("partitioned_by", rewritten)
+    renamed = _rename_partition_keys(file, rewritten) if duckdb else rewritten
     if renamed != rewritten:
         changes.append("partition_by to partitioned_by")
     return Rewritten(renamed, tuple(changes))
+
+
+def _rename_partition_keys(file: str, text: str) -> str:
+    """The yml with each model config's `partition_by` key renamed: a direct key
+    of a `config:` block (or its flow mapping), and in dbt_project.yml a
+    `+partition_by` under `models:`. Keys elsewhere, a test's arguments among
+    them, are left."""
+    project = file == DBT_PROJECT
+    out: list[str] = []
+    # The column of the open block's key, and the indent of its direct keys.
+    block: int | None = None
+    child: int | None = None
+    for original in text.splitlines(keepends=True):
+        line = original
+        content = line.strip()
+        indent = len(line) - len(line.lstrip(" \t"))
+        if content and not content.startswith("#"):
+            if block is not None and indent <= block:
+                block = child = None
+            elif block is not None and child is None:
+                child = indent
+        if block is not None and content and not content.startswith("#"):
+            if project:
+                line = PROJECT_PARTITION_BY.sub("+partitioned_by", line)
+            elif indent == child:
+                line = PARTITION_BY.sub("partitioned_by", line, count=1)
+            out.append(line)
+            continue
+        if project and MODELS_KEY.match(line):
+            block = 0
+        elif not project and (match := CONFIG_KEY.match(line)):
+            flow = match.group(2)
+            if flow and not flow.startswith("#"):
+                head = line[: match.start(2)]
+                line = head + PARTITION_BY.sub("partitioned_by", line[len(head) :])
+            else:
+                block = len(match.group(1))
+        out.append(line)
+    return "".join(out)
 
 
 def _drop_options(text: str) -> str:
@@ -229,7 +287,7 @@ def _drop_options(text: str) -> str:
     return "".join(kept)
 
 
-def _rewrite_sql(text: str) -> Rewritten:
+def _rewrite_sql(text: str, *, duckdb: bool) -> Rewritten:
     changes: list[str] = []
     out: list[str] = []
     last = 0
@@ -238,7 +296,7 @@ def _rewrite_sql(text: str) -> Rewritten:
         fixed = SQL_EXTERNAL.sub("materialized='table'", call)
         if fixed != call:
             changes.append("materialized: table")
-        renamed = SQL_PARTITION_BY.sub("partitioned_by", fixed)
+        renamed = SQL_PARTITION_BY.sub("partitioned_by", fixed) if duckdb else fixed
         if renamed != fixed:
             changes.append("partition_by to partitioned_by")
         out.extend((text[last:start], renamed))

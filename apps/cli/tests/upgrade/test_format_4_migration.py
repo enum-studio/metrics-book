@@ -127,6 +127,73 @@ def test_dbt_project_rewrites_the_plus_prefixed_key(root: Path) -> None:
     )
 
 
+def test_a_test_argument_named_partition_by_is_left(root: Path) -> None:
+    schema = """\
+models:
+  - name: fct_shop__stays
+    config: {materialized: table, partition_by: valid_from}
+  - name: fct_shop__ranges
+    config:
+      partition_by: valid_from
+    data_tests:
+      - dbt_utils.mutually_exclusive_ranges:
+          lower_bound_column: valid_from
+          upper_bound_column: valid_to
+          partition_by: customer_id
+    columns:
+      - name: customer_id
+        data_tests:
+          - dbt_utils.mutually_exclusive_ranges:
+              arguments:
+                partition_by: customer_id
+"""
+    write(root, {f"{MARTS}/ranges.yml": schema})
+
+    migrate(root)
+
+    assert (root / MARTS / "ranges.yml").read_text() == schema.replace(
+        "config: {materialized: table, partition_by:",
+        "config: {materialized: table, partitioned_by:",
+    ).replace(
+        "    config:\n      partition_by: valid_from",
+        "    config:\n      partitioned_by: valid_from",
+    )
+
+
+def test_a_bigquery_project_keeps_its_partition_by(root: Path) -> None:
+    stack = root / "stack.yml"
+    stack.write_text(
+        re.sub(r"(?m)^(warehouse:\n  type:) duckdb$", r"\1 bigquery", stack.read_text())
+    )
+    assert "type: bigquery" in stack.read_text()
+    sql = (
+        "{{ config(materialized='external' if target.type == 'duckdb' "
+        "else 'table', partition_by={'field': 'd'}) }}\nselect 1 as d\n"
+    )
+    project = (
+        "name: acme\nmodels:\n  acme:\n    marts:\n      +partition_by: {field: d}\n"
+    )
+    write(
+        root,
+        {
+            f"{MARTS}/marts.yml": MARTS_YML,
+            f"{MARTS}/dim_a.sql": sql,
+            "transform/dbt_project.yml": project,
+        },
+    )
+
+    migrate(root)
+
+    assert (root / MARTS / "marts.yml").read_text() == MIGRATED_YML.replace(
+        "partitioned_by", "partition_by"
+    )
+    assert (root / MARTS / "dim_a.sql").read_text() == (
+        "{{ config(materialized='table', partition_by={'field': 'd'}) }}\n"
+        "select 1 as d\n"
+    )
+    assert (root / "transform/dbt_project.yml").read_text() == project
+
+
 def test_a_model_sql_config_is_rewritten_in_place(root: Path) -> None:
     write(
         root,
