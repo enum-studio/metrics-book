@@ -1,5 +1,4 @@
 import {
-  changeText,
   formatValue,
   relativeChange,
   type NumberBrand,
@@ -138,7 +137,7 @@ export function changePill(
 ) {
   const result = verdict(change, direction);
   return {
-    text: `${change > 0 ? "↑ " : change < 0 ? "↓ " : ""}${changeText(Math.abs(change), brand).replace(/^\+/, "")}`,
+    text: `${change > 0 ? "↑ " : change < 0 ? "↓ " : ""}${formatValue(Math.abs(change), "0.0%", { ...brand, signDisplay: "never" })}`,
     verdict: result ?? "none",
     className: CHANGE_CLASS[result ?? "none"],
   };

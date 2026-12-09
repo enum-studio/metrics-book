@@ -2,13 +2,15 @@
 
 import json
 import re
-from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from difflib import get_close_matches
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import yaml
+from jsonschema import Draft202012Validator
 
 from metrics_book import reading_time
 from metrics_book.assets import ASSETS
@@ -17,8 +19,15 @@ from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
-from metrics_book.project import STACK_FILE, parse_yaml
+from metrics_book.page_plan import (
+    MAX_PAGE_QUERIES,
+    MetricRef,
+    blocks_to_move,
+    plan_page,
+)
+from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.inputs import definition_inputs, project_file_findings
+from metrics_book.project.metric_values import SCHEMA, read_metric_values, resolve
 from metrics_book.project.pages import (
     COMPARISONS,
     HOME_METRICS,
@@ -26,6 +35,7 @@ from metrics_book.project.pages import (
     block_catalog,
     entity_parameter,
     load_shell,
+    page_parameter,
     parent_page,
 )
 from metrics_book.project.ui import ui_problems
@@ -169,12 +179,35 @@ def check_pages(
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
-        listed in its subpages, one level deep."""
+        listed in its subpages, one level deep. A sub page of an entity page is
+        read for its parent's entity and has no parameter of its own."""
         name = document.path.relative_to(home / "pages").with_suffix("").as_posix()
         relative = document.path.relative_to(home).as_posix()
         parent = parent_page(name, pages)
         listed = document.value.get("subpages", [])
-        if entity_parameter(name) is not None and (listed or parent is not None):
+        folder_path = name.rpartition("/")[0]
+        segments = folder_path.split("/")
+        entities = [i for i, s in enumerate(segments) if entity_parameter(s)]
+        if parent is None and entities:
+            entity = "/".join(segments[: entities[-1] + 1])
+            if entity in pages:
+                fix = f"Move {relative} to pages/{entity}/{Path(name).name}.yml"
+            else:
+                fix = (
+                    f"Restore pages/{entity}.yml, or move {relative} out of "
+                    f"pages/{folder_path}/"
+                )
+            refuse_at(
+                document,
+                (),
+                codes.PAGES_SUBPAGE_ORPHAN,
+                name,
+                "A page in an entity page's folder is read for that entity, so "
+                "the entity page must exist",
+                fix,
+            )
+            return
+        if entity_parameter(name) is not None and parent is not None:
             # A folder outside every family: a page there would be refused again.
             above = name.rpartition("/")[0]
             while above in pages:
@@ -182,14 +215,12 @@ def check_pages(
             outside = "/".join(["pages", *filter(None, [above]), Path(name).name])
             refuse_at(
                 document,
-                ("subpages",) if listed else (),
+                (),
                 codes.PAGES_SUBPAGE_ENTITY,
                 name,
-                "An entity page stands alone: it has no sub pages and is no sub page",
-                f"Remove subpages from {relative} and move its sub pages out "
-                f"of pages/{name}/"
-                if listed
-                else f"Move {relative} to {outside}.yml",
+                "A sub page has no entity parameter of its own: a sub page of an "
+                "entity page is read for its parent's entity",
+                f"Move {relative} to {outside}.yml",
             )
             return
         if parent is not None and (listed or parent_page(parent, pages) is not None):
@@ -450,17 +481,29 @@ def check_pages(
                     "A key number is a dataset.metric the catalog lists",
                 )
 
+    facts: PlannerFacts | None = None
+
+    def planner_facts() -> PlannerFacts:
+        nonlocal facts
+        if facts is None:
+            facts = PlannerFacts.read(
+                root, home, shell.value if shell else None, metric_datasets, blocks
+            )
+        return facts
+
     for document in documents:
         if document is shell:
             continue
-        parameter = entity_parameter(document.path.stem)
-        if parameter and sum(f.name == parameter for f in dimensions) != 1:
-            matches = sorted(
-                f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter
-            )
-            nearest = get_close_matches(
-                parameter, sorted(dimension_names), n=1, cutoff=0
-            )
+        own = entity_parameter(document.path.stem)
+        # A sub page of an entity page is read for its parent's parameter,
+        # which the parent's own check names.
+        parameter = page_parameter(
+            document.path.relative_to(home / "pages").with_suffix("").as_posix(),
+            pages,
+        )
+        if own and sum(f.name == own for f in dimensions) != 1:
+            matches = sorted(f"{f.owner}.{f.name}" for f in dimensions if f.name == own)
+            nearest = get_close_matches(own, sorted(dimension_names), n=1, cutoff=0)
             suggestion = (
                 "Rename one of "
                 + ", ".join(matches)
@@ -474,7 +517,7 @@ def check_pages(
                 document,
                 (),
                 codes.PAGES_ENTITY_PARAMETER,
-                parameter,
+                own,
                 "An entity parameter must match exactly one semantic dimension",
                 suggestion,
             )
@@ -488,6 +531,13 @@ def check_pages(
             shell.value.get("exports", ["present", "markdown", "pdf", "pptx"])
             if shell
             else ["present", "markdown", "pdf", "pptx"],
+        )
+        found.extend(
+            plan_problems(
+                document,
+                parameter is not None,
+                planner_facts(),
+            )
         )
         for i, section in enumerate(document.value["sections"]):
             for j, entry in enumerate(section["blocks"]):
@@ -766,6 +816,18 @@ def check_pages(
                         value if key == "mine" else key,
                         model,
                     )
+                found.extend(
+                    table_problems(
+                        document,
+                        where,
+                        inputs,
+                        owners,
+                        row_datasets,
+                        blocks,
+                        dimensions,
+                        metric_datasets,
+                    )
+                )
                 if "link" in inputs:
                     link = inputs["link"]
                     reference(
@@ -775,12 +837,12 @@ def check_pages(
                         pages,
                         codes.PAGES_UNKNOWN_PAGE,
                     )
-                    parameter = entity_parameter(link)
-                    if link in pages and parameter and rows.split(".")[-1] != parameter:
+                    linked = page_parameter(link, pages)
+                    if link in pages and linked and rows.split(".")[-1] != linked:
                         nearest = sorted(
                             f"{f.owner}.{f.name}"
                             for f in dimensions
-                            if f.name == parameter
+                            if f.name == linked
                         )
                         refuse_at(
                             document,
@@ -816,6 +878,237 @@ def check_pages(
                     "Use the script in a page or remove it",
                 )
             )
+    return found
+
+
+@dataclass(frozen=True)
+class PlannerFacts:
+    """What counting a page's planned queries needs from the project."""
+
+    metric_datasets: dict[str, set[str]]
+    values: dict[str, Any]
+    compare: bool
+    row_models: frozenset[str]
+    keyed_rows: frozenset[str]
+
+    @classmethod
+    def read(
+        cls,
+        root: Path,
+        home: Path,
+        shell: dict[str, Any] | None,
+        metric_datasets: dict[str, set[str]],
+        blocks: Sequence[AmlBlock],
+    ) -> "PlannerFacts":
+        try:
+            values = read_metric_values(root)
+        except ProjectError:
+            values = {}
+        # A file the metric_values check refuses has no dates for the planner,
+        # which would otherwise resolve a value the schema never allowed.
+        if not Draft202012Validator(json.loads(SCHEMA.read_text())).is_valid(values):
+            values = {}
+        compare_default = next(
+            (
+                entry.get("default")
+                for entry in (shell or {}).get("filters", [])
+                if entry.get("kind") == "compare"
+            ),
+            None,
+        )
+        keyed: set[str] = set()
+        for path in definition_inputs(home, "records"):
+            try:
+                record = parse_yaml(path.name, path.read_text())
+            except ProjectError:
+                continue
+            if isinstance(record, dict) and isinstance(record.get("entity"), str):
+                keyed.add(record["entity"])
+        return cls(
+            metric_datasets,
+            values,
+            compare_default != "none",
+            frozenset(
+                name
+                for block in blocks
+                if block.kind == "dataset"
+                for name in (*block.models, block.name)
+            ),
+            frozenset(keyed),
+        )
+
+    def ref(self, value: object) -> MetricRef | None:
+        if isinstance(value, dict):
+            name, dataset = value.get("metric"), value.get("dataset")
+        else:
+            name, dataset = value, None
+        if not isinstance(name, str):
+            return None
+        if dataset is None and "." in name:
+            dataset, name = name.split(".", 1)
+        datasets = self.metric_datasets.get(name, set())
+        if isinstance(dataset, str):
+            return MetricRef(dataset, name) if dataset in datasets else None
+        return MetricRef(next(iter(datasets)), name) if len(datasets) == 1 else None
+
+    def date(self, metric: MetricRef) -> str | None:
+        key = f"{metric.dataset}.{metric.metric}"
+        try:
+            field = resolve(self.values, metric.dataset, key).values.get("date")
+        except (AttributeError, TypeError):
+            return None
+        return field if isinstance(field, str) else None
+
+    def table_planned(self, inputs: Mapping[str, Any]) -> bool:
+        rows = inputs.get("rows")
+        if not isinstance(rows, str) or rows in self.keyed_rows:
+            return False
+        return rows.split(".")[0] in self.row_models if "." in rows else True
+
+
+def plan_problems(
+    document: Document, entity: bool, facts: PlannerFacts
+) -> list[Problem]:
+    """page.too_many_queries when the queries the API's read is sure to plan
+    pass its bound (`metrics_book.page_plan`)."""
+    sections = document.value.get("sections", [])
+    planned = plan_page(
+        sections if isinstance(sections, list) else [],
+        ref=facts.ref,
+        date=facts.date,
+        table_planned=facts.table_planned,
+        compare=facts.compare,
+        entity=entity,
+    )
+    if len(planned) <= MAX_PAGE_QUERIES:
+        return []
+    names = []
+    for block in blocks_to_move(planned):
+        i, j = (int(part) for part in block.split("."))
+        entry = sections[i]["blocks"][j]
+        names.append(f"sections.{i}.blocks.{j} ({next(iter(entry))})")
+    rule = (
+        f"A page read runs at most {MAX_PAGE_QUERIES} queries; this page "
+        f"needs at least {len(planned)}"
+    )
+    return [
+        replace(
+            document.problem(("sections",), rule),
+            code=codes.PAGE_TOO_MANY_QUERIES,
+            value=len(planned),
+            rule=rule,
+            suggestion="Move these blocks to a sub page: " + ", ".join(names),
+        )
+    ]
+
+
+def table_problems(
+    document: Document,
+    where: tuple[str | int, ...],
+    inputs: dict[str, Any],
+    owners: set[str],
+    row_datasets: set[str],
+    blocks: Sequence[AmlBlock],
+    dimensions: Sequence[Any],
+    metric_datasets: dict[str, set[str]],
+) -> list[Problem]:
+    """A table's label, declared sort and dataset: one dataset must hold
+    its rows, label, dimension columns and metrics, and it is the declared
+    one when the table names it."""
+    found: list[Problem] = []
+
+    def flag(
+        at: tuple[str | int, ...], code: str, value: object, rule: str, hint: str
+    ) -> None:
+        found.append(
+            replace(
+                document.problem(at, rule),
+                code=code,
+                value=value,
+                rule=rule,
+                suggestion=hint,
+            )
+        )
+
+    rows = inputs["rows"]
+    label = inputs.get("label")
+    model_fields = {f"{f.owner}.{f.name}" for f in dimensions if f.owner in owners}
+    if label is not None and owners and label not in model_fields:
+        nearest = get_close_matches(label, sorted(model_fields), n=1, cutoff=0)
+        flag(
+            (*where, "label"),
+            codes.PAGES_UNKNOWN_DIMENSION,
+            label,
+            "A table label is a dimension of its rows' model",
+            nearest[0] if nearest else f"Declare a name dimension beside {rows}",
+        )
+    columns: list[str] = []
+    metric_names: list[str] = []
+    dimension_owners: set[str] = set()
+    for column in inputs.get("columns", []):
+        name = (
+            column
+            if isinstance(column, str)
+            else column.get("metric", column.get("dimension"))
+        )
+        if not isinstance(name, str):
+            continue
+        columns.append(name)
+        if (isinstance(column, str) and name in metric_datasets) or (
+            isinstance(column, dict) and "metric" in column
+        ):
+            metric_names.append(name)
+        elif "." in name:
+            dimension_owners.add(name.split(".")[0])
+    if isinstance(label, str):
+        dimension_owners.add(label.split(".")[0])
+    sortable = [rows, *([label] if isinstance(label, str) else []), *columns]
+    sort = inputs.get("sort")
+    if sort is not None and sort not in sortable:
+        nearest = get_close_matches(str(sort), sortable, n=1, cutoff=0)
+        flag(
+            (*where, "sort"),
+            codes.PAGES_TABLE_SORT,
+            sort,
+            "A table sorts by its rows, its label or one of its columns, "
+            "as written in the table",
+            nearest[0] if nearest else rows,
+        )
+    datasets = {b.name: b for b in blocks if b.kind == "dataset"}
+    with_metrics = {
+        name
+        for name in row_datasets
+        if all(name in metric_datasets.get(m, set()) for m in metric_names)
+    }
+    holding = {
+        name
+        for name in with_metrics
+        if all(
+            owner in datasets[name].models or owner == name
+            for owner in dimension_owners
+        )
+    }
+    declared = inputs.get("dataset")
+    if declared is not None and declared not in holding:
+        flag(
+            (*where, "dataset"),
+            codes.PAGES_TABLE_DATASET,
+            declared,
+            "A table's dataset holds its rows, label and every column",
+            "Set dataset to " + ", ".join(sorted(holding))
+            if holding
+            else "Remove dataset, or split the table so one dataset holds each part",
+        )
+    # A metric no row dataset holds is refused at its column already.
+    elif declared is None and owners and with_metrics and not holding:
+        flag(
+            (*where, "rows"),
+            codes.PAGES_TABLE_DATASET,
+            rows,
+            "One dataset must hold a table's rows, label and every column",
+            "Move the columns another dataset holds to a separate table, "
+            "or declare them in " + ", ".join(sorted(row_datasets)),
+        )
     return found
 
 

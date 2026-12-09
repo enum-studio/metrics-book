@@ -1,8 +1,4 @@
-import {
-  changeText,
-  formatValue,
-  type NumberBrand,
-} from "@metrics-book/charts";
+import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
@@ -63,7 +59,10 @@ function Change({
       title="Change on last year"
     >
       {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
-      {changeText(Math.abs(change), brand).replace(/^\+/u, "")}
+      {formatValue(Math.abs(change), "0.0%", {
+        ...brand,
+        signDisplay: "never",
+      })}
     </span>
   );
 }

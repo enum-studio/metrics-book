@@ -284,6 +284,27 @@
           "type": "string",
           "minLength": 1
         },
+        "label": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "Display-name dimension of the rows' model, shown in the first column instead of the row key; the key still links and scopes the row.",
+          "examples": ["orders.order_number"]
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dataset the table reads; set it when several datasets hold the rows. It must hold the rows, label and every column."
+        },
+        "sort": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Column the table opens sorted by: the rows, the label, a dimension or a metric column, as written in columns. The reader can still sort another way.",
+          "examples": ["net_sales"]
+        },
+        "direction": {
+          "enum": ["asc", "desc"],
+          "description": "Direction of the declared sort; a metric sorts highest first and a dimension A to Z when it is left out."
+        },
         "columns": {
           "type": "array",
           "items": {
@@ -378,11 +399,13 @@
         }
       },
       "required": ["rows"],
-      "description": "Entity rows with metrics, records and actions. All metric columns must belong to one dataset containing the row dimension; use separate tables or a custom block for different datasets.",
+      "description": "Entity rows with metrics, records and actions, read from one dataset that holds the rows, label and every column; use separate tables or a custom block for different datasets. Text and date metrics show as text. Search, sort and page are kept per table.",
       "examples": [
         {
           "rows": "partners.partner",
           "columns": ["number_of_partners", "country"],
+          "sort": "number_of_partners",
+          "direction": "desc",
           "link": "partners/[partner]",
           "actions": ["add_note"]
         }

@@ -1,14 +1,19 @@
 ---
-// /ask/mcp/: the MCP connector. Every tool name, input, answer field, refusal
-// and token life here comes from the code and its docs:
+// /ask/mcp/: the MCP connector, written for someone who has not met it. The
+// hero's question and steps are apps/docs guides/connecting-mcp.md ("Ask for a
+// number": search, then get_metric and get_dataset, then query). Every tool
+// name, input, answer field, refusal and token life here comes from the code
+// and its docs:
 // - tools and descriptions: apps/api/src/mcp/tools/*.ts, registered in
 //   apps/api/src/mcp/endpoint.ts; inputs in apps/docs reference/api-and-mcp.md;
 // - the get_metric and query answers' fields: apps/api/openapi.json
 //   (get_metric, query), the same services the tools call;
 // - the refusal: apps/api/src/mcp/result.ts and services/codes.ts
 //   (dataset_not_found);
-// - sign-in and tokens: apps/api/src/auth/oauth.ts (one-hour access token)
-//   and apps/docs guides/connecting-mcp.md.
+// - sign-in and tokens: apps/api/src/auth/oauth.ts (one-hour access token,
+//   CONNECTOR_SECONDS of 30 days) and apps/docs guides/connecting-mcp.md
+//   (the consent screen, "Staying connected"); the two consent scopes,
+//   alerts:write and questions:write, are apps/api/src/auth/requested-scope.ts.
 // test_ask_pages.py holds these against the code.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -25,17 +30,19 @@ import Shot from "../../components/product/Shot.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "MCP connector: your agent asks the governed metrics | Metrics Book";
+const title = "MCP connector: ask your agent for your team's numbers | Metrics Book";
 const description =
-  "Add one URL to Claude, Codex or Cursor. Your agent reads each metric's definition before it queries, and sees only what you may see.";
+  "Ask Claude, Codex or Cursor a business question and get the number your team defined. Your agent reads each metric's definition before it asks, and sees only what you may see.";
 
-const calls = `<b>search</b> { "query": "net sales" }
-<b>get_metric</b> { "name": "total_net_sales_excl_vat" }
-<b>get_dataset</b> { "name": "ecommerce_sales" }
-<b>query</b> {
-  "dataset": "ecommerce_sales",
-  "aql": "explore { measures { total_net_sales_excl_vat } }"
-}`;
+// The hero: a question in plain words, the steps the connector's guide gives
+// an agent (search, get_metric and get_dataset, then query) and its answer.
+const question = "Find net sales, explain what it includes, and show it by month.";
+const steps = [
+  "Finds the metric your team calls net sales",
+  "Reads what it includes and what it leaves out",
+  "Checks the ways it can be broken down",
+  "Asks for it by month, as you",
+];
 
 const metric = `<span class="p">get_metric</span> { "name": "total_net_sales_excl_vat" }
 {
@@ -91,21 +98,20 @@ const tools = [
 ] as const;
 
 const connection = [
-  ["URL", "https://metrics.example.com/api/mcp"],
-  ["Transport", "Streamable HTTP"],
-  ["Sign-in", "OAuth with PKCE, through your own provider"],
+  ["Address", "https://metrics.example.com/api/mcp"],
+  ["Sign-in", "your company's own login, over OAuth with PKCE"],
   ["Access token", "one hour, bound to the connector"],
-  ["Refresh token", "rotates each time it is used"],
+  ["Stays connected", "up to 30 days, then you sign in again"],
 ] as const;
 
 const faq = [
   {
     q: "Does it work with my agent?",
-    a: "With any client that speaks MCP over Streamable HTTP with OAuth discovery, PKCE S256 and the resource parameter. Claude, Codex and Cursor do, and ChatGPT where a workspace allows custom MCP apps.",
+    a: "With any client that can add a remote MCP server. Claude, Codex and Cursor can, and ChatGPT where a workspace allows custom MCP apps. Technically, it needs MCP over Streamable HTTP with OAuth discovery, PKCE S256 and the resource parameter.",
   },
   {
     q: "Does my agent see everything?",
-    a: "No. Each tool runs with the signed-in person's current roles, and Cerbos decides every request before the engine runs. A hidden dataset and a missing one give the same answer.",
+    a: "No. Each tool runs with the signed-in person's current roles. Cerbos, an open-source access engine, decides every request against your rules before any query runs. A hidden dataset and a missing one give the same answer.",
   },
   {
     q: "Can my agent change a metric?",
@@ -113,7 +119,7 @@ const faq = [
   },
   {
     q: "Can it run raw SQL?",
-    a: "No. A query is AQL against a named dataset, and raw SQL is refused. That keeps every answer on the governed definitions.",
+    a: "No. A query names governed metrics and a dataset, in a small query language called AQL, and raw SQL is refused. That keeps every answer on your team's definitions.",
   },
   {
     q: "Can I take a connection away?",
@@ -125,23 +131,32 @@ const faq = [
 <Page title={title} description={description} path="/ask/mcp/">
   <ProductHero
     eyebrow="MCP connector"
-    title="Connect your agent to your governed metrics"
+    title="Ask Claude, Codex or Cursor, and get the number your team defined"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Connect your client", href: LINKS.connectMcp }}
   >
-    Add one URL to Claude, Codex or Cursor, and your agent reads each metric's definition before it queries.
-    <Fragment slot="show">
-      <Code name="The calls an agent makes to answer net sales" html={calls} />
-      <p class="cap">The tools and inputs are the connector's own. Asked for net sales, an agent searches, reads the metric and its dataset, then queries.</p>
-    </Fragment>
+    Connect your agent once, with one address. When you ask for a number, it reads what your team means by it first, then asks, and sees only what you may see.
+    <div class="chat" slot="show" role="img" aria-label={`You ask: ${question} Your agent finds the metric your team calls net sales, reads what it includes, checks how it can be broken down, then asks for it by month as you, and answers with net sales by month and a CSV of the rows.`}>
+      <div class="card ask">
+        <p class="who">You ask</p>
+        <p class="said">{question}</p>
+      </div>
+      <div class="card agent">
+        <p class="who">Your agent, through the connector</p>
+        <ol>{steps.map((step) => <li>{step}</li>)}</ol>
+      </div>
+      <div class="card ours reply">
+        <p class="who">It answers</p>
+        <p class="said">Net sales by month, from your team's definition, with a CSV of every row</p>
+      </div>
+    </div>
   </ProductHero>
 
-  <Lead id="how" title="The definition comes before the number">
-    get_metric returns what a metric measures, when to use it, its formula, owner and freshness, as your team reads
-    it.
+  <Lead id="how" title="Stop your agent guessing what a metric means">
+    Pointed at raw tables, an agent writes its own SQL and picks its own idea of net sales. Through the connector, it reads your team's definition first, so its answer matches the one on your dashboards.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> as your agent reads it, and as your team does</Follow>
     <div class="pair" slot="show">
-      <Code name="The get_metric answer, shortened" html={metric} />
+      <Code name="The definition your agent reads, shortened" html={metric} />
       <Shot
         shot="catalog"
         alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
@@ -149,10 +164,20 @@ const faq = [
     </div>
   </Lead>
 
-  <FeatureRows id="features" title="Every answer is a page and a CSV">
-    <Fragment slot="intro">Each answer comes back as its first page and a CSV link, decided as you and written to the audit log.</Fragment>
-    <FeatureRow id="answers" title="Read the whole result as a CSV">
-      An answer holds its first 100 rows and a CSV link, and later pages never run the query again.
+  <FeatureRows id="features" title="Give your agent what it needs to answer well">
+    <Fragment slot="intro">The connector gives your agent tools to find, understand and ask for your metrics. It gets no tool to change them.</Fragment>
+    <FeatureRow id="sign-in" title="Connect with one address and your own login">
+      Paste the address into your agent and sign in the way you sign in at work. A consent screen names the client and what it may do.
+      <KeyRows slot="show" name="The connection" rows={connection} code="second" />
+    </FeatureRow>
+    <FeatureRow id="as-you" title="See only what you may see">
+      The connector asks as you. Your access rules decide every request first, and a dataset you may not read looks like one that does not exist.
+      <Code slot="show" name="A refused query, as the agent sees it" html={refusal}>
+        The answer tells your agent what to try instead.
+      </Code>
+    </FeatureRow>
+    <FeatureRow id="answers" title="Get the whole answer, not only the first rows">
+      An answer holds its first 100 rows and a link to the whole result as a CSV. Later pages never run the query again.
       <div slot="show" class="stack">
         <Code name="The query answer, shortened" html={answer} />
         <div class="card how">
@@ -165,30 +190,21 @@ const faq = [
         </div>
       </div>
     </FeatureRow>
-    <FeatureRow id="as-you" title="Get only the data you may see">
-      Cerbos decides every call first, and a dataset you may not read answers like one that does not exist.
-      <Code slot="show" name="A refused query, as the agent sees it" html={refusal} />
-    </FeatureRow>
-    <FeatureRow id="tools" title="Read definitions, never change them">
-      No tool writes or deletes a metric, term, report, policy or pipeline: those change in git, where you review
-      them.
+    <FeatureRow id="tools" title="Let your agent read definitions, never change them">
+      No tool writes or deletes a metric, term, report, policy or pipeline. Those change in git, where a person reviews them.
       <KeyRows slot="show" name="Some of the connector's tools" rows={tools}>
-        <Fragment slot="foot">Two optional scopes need your consent: alerts:write for your own alerts and questions:write to ask an owner.</Fragment>
+        <Fragment slot="foot">Two more need your consent when you connect: one sets your own alerts, one sends a question to a metric's owner.</Fragment>
       </KeyRows>
-    </FeatureRow>
-    <FeatureRow id="sign-in" title="Sign in through your own provider">
-      OAuth with PKCE, a consent screen that names the client and its scopes, and a token that lasts an hour.
-      <KeyRows slot="show" name="The connection" rows={connection} code="second" />
     </FeatureRow>
   </FeatureRows>
 
   <WorksWith
     items={[
-      { name: "Claude Code", role: "Connects over MCP with OAuth" },
-      { name: "Codex", role: "Connects over MCP with OAuth" },
-      { name: "Cursor", role: "Connects over MCP with OAuth" },
+      { name: "Claude Code", role: "Connects with one address" },
+      { name: "Codex", role: "Connects with one address" },
+      { name: "Cursor", role: "Connects with one address" },
       { name: "anfra", role: "Compiles and runs each query" },
-      "Cerbos",
+      { name: "Cerbos", role: "Decides every request" },
     ]}
   />
 
@@ -218,5 +234,49 @@ const faq = [
   }
   .how .steps {
     padding: var(--space-4) var(--space-4) var(--space-5);
+  }
+  .chat {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .chat .card {
+    padding: var(--space-3) var(--space-4);
+  }
+  .who {
+    margin: 0 0 4px;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .said {
+    margin: 0;
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .agent ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+  .agent li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .agent li:first-child {
+    border-top: 0;
+  }
+  .agent li::before {
+    content: counter(step);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .reply {
+    box-shadow: 0 0 0 1.5px var(--accent);
   }
 </style>

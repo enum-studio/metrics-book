@@ -388,6 +388,19 @@ export function KitSpecimen({
               <strong>Not final.</strong> November closes on 5 December.
             </p>
           </Specimen>
+          <Specimen name="Status">
+            <p className="mb-type-body">
+              <span className="mb-status" data-status="better">
+                Healthy
+              </span>{" "}
+              <span className="mb-status" data-status="warning">
+                Watch
+              </span>{" "}
+              <span className="mb-status" data-status="worse">
+                At risk
+              </span>
+            </p>
+          </Specimen>
         </div>
       </Group>
 

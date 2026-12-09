@@ -1,4 +1,23 @@
 import type { EChartsOption } from "echarts";
+import {
+  bodyParts,
+  bodyText,
+  numberSections,
+  parenthesised,
+  parseFormat,
+  sectionFor,
+  textSection,
+  trailingSigns,
+  type FormatStatus,
+} from "./number-format.js";
+
+export {
+  FORMAT_STATUSES,
+  formatProblem,
+  parseFormat,
+  type FormatProblem,
+  type FormatStatus,
+} from "./number-format.js";
 
 export type CalendarGrain = "day" | "month" | "year";
 
@@ -174,7 +193,8 @@ const escaped = (text: string) =>
 
 export const DEFAULT_NUMBER_BRAND = { locale: "en-GB", currency: "EUR" };
 export type NumberBrand = typeof DEFAULT_NUMBER_BRAND;
-const isDecimal = (value: string): value is `${number}` =>
+/** Whether text is a decimal number, as the query service sends a metric's value. */
+export const isDecimal = (value: string): value is `${number}` =>
   /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value);
 
 const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
@@ -185,19 +205,82 @@ const CURRENCY_SYMBOLS = new Map([
   ["¥", "JPY"],
 ]);
 
-export const formatValue = (
-  value: string | number | null,
-  format: string | null,
-  options: Intl.NumberFormatOptions & NumberBrand,
+type FormatOptions = Intl.NumberFormatOptions & NumberBrand;
+
+type Part = Intl.NumberFormatPart;
+
+const BIDI = /^[\u200e\u200f\u061c]+$/u;
+
+/**
+ * The sign Intl writes for a number, read from its parts: the minus or plus
+ * part with the bidi marks beside it, in the locale's own symbols (U+2212 in
+ * sv-SE, U+200E then `-` in he-IL), and the number without them. Null sign when
+ * Intl writes none.
+ */
+const signed = (parts: Part[]) => {
+  const text = (some: Part[]) => some.map((part) => part.value).join("");
+  const all = text(parts);
+  const at = parts.findIndex(
+    (part) => part.type === "minusSign" || part.type === "plusSign",
+  );
+  if (at < 0) return { sign: null, all, rest: all };
+  const bidi = (part: Part | undefined) =>
+    part?.type === "literal" && BIDI.test(part.value);
+  let start = at;
+  let end = at + 1;
+  while (bidi(parts[start - 1])) start--;
+  while (bidi(parts[end])) end++;
+  return {
+    sign: text(parts.slice(start, end)),
+    all,
+    rest: text([...parts.slice(0, start), ...parts.slice(end)]),
+  };
+};
+
+/**
+ * Whether a section shows a sign, as Intl's signDisplay
+ * (docs/specs/2026-12-09-conditional-formats.md, Signs). The caller's own
+ * decides; without one, a negative section shows a negative value's sign only
+ * where it writes one or its parentheses, and a `+` before the number shows a
+ * sign on every value but zero.
+ */
+const signDisplay = (
+  caller: Intl.NumberFormatOptions["signDisplay"],
+  written: "+" | "-" | null,
+  negative: boolean,
+  parentheses: boolean,
+): Intl.NumberFormatOptions["signDisplay"] =>
+  caller !== undefined && caller !== "auto"
+    ? caller
+    : negative
+      ? written !== null || parentheses
+        ? "auto"
+        : "never"
+      : written === "+"
+        ? "exceptZero"
+        : "auto";
+
+/**
+ * A number through one section's body, or with no format when body is null,
+ * with at most one sign. The sign is Intl's minus or plus part for the value,
+ * never the format's character. It stands where the body writes its sign;
+ * with none, before the body's text, or where Intl puts it when the body
+ * writes no text before the number. `negative` is Excel's negative section:
+ * it shows the value without its sign unless it writes one, and
+ * `(#,##0)` shows the value in parentheses instead.
+ */
+const numberText = (
+  value: `${number}` | number,
+  body: string | null,
+  options: FormatOptions,
+  negative = false,
 ) => {
-  if (value === null) return "No value";
-  if (typeof value === "string" && !isDecimal(value))
-    throw new Error("A metric value is not decimal text");
-  const section = format?.match(/^(?:"[^"]*"|[^";])*/)?.[0];
-  const pattern = section?.replace(/"[^"]*"/g, "");
-  const suffix = (section?.match(/"[^"]*"/g) ?? [])
-    .map((text) => text.slice(1, -1))
-    .join(" ");
+  const { pattern, before, sign, between, suffix } =
+    body === null
+      ? { pattern: undefined, before: "", sign: null, between: "", suffix: "" }
+      : bodyParts(body);
+  const parentheses =
+    negative && pattern !== undefined && parenthesised(pattern);
   const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
   const marker =
     pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
@@ -208,30 +291,117 @@ export const formatValue = (
       : (CURRENCY_SYMBOLS.get(marker ?? "") ??
         (CURRENCIES.has(marker ?? "") ? marker : undefined));
   const literal = currency === undefined && marker !== undefined ? marker : "";
-  const formatted = new Intl.NumberFormat(options.locale, {
-    minimumFractionDigits:
-      options.notation === "compact"
-        ? 0
-        : Math.min(100, (fractions.match(/0/g) ?? []).length),
-    maximumFractionDigits:
-      options.notation === "compact"
-        ? currency !== undefined ||
-          (format !== null && fractions === "" && !pattern?.includes("%"))
+  const shown = signed(
+    new Intl.NumberFormat(options.locale, {
+      minimumFractionDigits:
+        options.notation === "compact"
           ? 0
-          : 12
-        : format === null
-          ? 2
-          : Math.min(100, fractions.length),
-    style:
-      currency !== undefined
-        ? "currency"
-        : pattern?.includes("%")
-          ? "percent"
-          : "decimal",
-    ...options,
-    currency,
-  }).format(value);
-  return [formatted, literal, suffix].filter(Boolean).join(" ");
+          : Math.min(100, (fractions.match(/0/g) ?? []).length),
+      maximumFractionDigits:
+        options.notation === "compact"
+          ? currency !== undefined ||
+            (body !== null && fractions === "" && !pattern?.includes("%"))
+            ? 0
+            : 12
+          : body === null
+            ? 2
+            : Math.min(100, fractions.length),
+      style:
+        currency !== undefined
+          ? "currency"
+          : pattern?.includes("%")
+            ? "percent"
+            : "decimal",
+      ...options,
+      currency,
+      signDisplay: signDisplay(
+        options.signDisplay,
+        sign,
+        negative,
+        parentheses,
+      ),
+    }).formatToParts(value),
+  );
+  const mark = parentheses ? "" : (shown.sign ?? "");
+  const number =
+    sign !== null
+      ? `${before}${mark}${between}${shown.rest}`
+      : between.trim() === "" && !parentheses
+        ? `${between}${shown.all}`
+        : `${mark}${between}${shown.rest}`;
+  // The caller's signDisplay owns the sign: the format's trailing one would
+  // show a second beside the number's own, or one under `never`.
+  const after =
+    pattern === undefined ||
+    (options.signDisplay !== undefined && options.signDisplay !== "auto")
+      ? ""
+      : trailingSigns(pattern);
+  const text = [`${number}${after}`, literal, suffix]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  return parentheses && shown.sign !== null ? `(${text})` : text;
+};
+
+const readable = (format: string | null) => {
+  if (format === null) return null;
+  const parsed = parseFormat(format);
+  return parsed.ok ? parsed : null;
+};
+
+/**
+ * A metric value through its format's sections
+ * (docs/specs/2026-12-09-conditional-formats.md). A format no renderer reads
+ * shows the plain number, never a wrong label.
+ */
+export const formatValue = (
+  value: string | number | null,
+  format: string | null,
+  options: FormatOptions,
+) => {
+  if (value === null) return "No value";
+  const parsed = readable(format);
+  if (typeof value === "string" && !isDecimal(value)) {
+    const text = parsed === null ? null : textSection(parsed);
+    if (text === null) throw new Error("A metric value is not decimal text");
+    return bodyText(text.body, value);
+  }
+  const chosen = parsed === null ? null : sectionFor(parsed, Number(value));
+  if (chosen === null) return numberText(value, null, options);
+  const { section } = chosen;
+  if (section.text) return bodyText(section.body);
+  if (section.body.trim() === "") return "";
+  return numberText(value, section.body, options, chosen.unsigned);
+};
+
+/**
+ * A difference between two values of a metric, such as a change or a gap,
+ * through the first section of its format that shows a plain number: no
+ * condition, not text alone. A label such as "Watch" names a level, not a
+ * change of one, so a format of labels alone gives a plain number.
+ */
+export const formatDifference = (
+  value: string | number | null,
+  format: string | null,
+  options: FormatOptions,
+) => {
+  const parsed = readable(format);
+  const plain = (parsed === null ? [] : numberSections(parsed.sections)).find(
+    (each) => each.condition === null && !each.text && each.body.trim() !== "",
+  );
+  return formatValue(value, plain?.body ?? null, options);
+};
+
+/** The kit status of the section a value shows through, or null for plain text. */
+export const formatStatus = (
+  value: string | number | null,
+  format: string | null,
+): FormatStatus | null => {
+  const parsed = value === null ? null : readable(format);
+  if (parsed === null || value === null) return null;
+  if (typeof value === "string" && !isDecimal(value))
+    return textSection(parsed)?.status ?? null;
+  return sectionFor(parsed, Number(value))?.section.status ?? null;
 };
 
 const ACRONYMS =
@@ -280,9 +450,12 @@ export const relativeChange = (value: number | null, base: number | null) =>
     ? null
     : (value - base) / Math.abs(base);
 
-/** A relative change as people read it: signed, one decimal, "+20.0%". */
+/**
+ * A relative change as people read it: signed, one decimal, "+20.0%". The sign
+ * is Intl's, in the locale's own symbols; a change that rounds to zero has none.
+ */
 export const changeText = (change: number, brand: NumberBrand) =>
-  `${change > 0 ? "+" : ""}${formatValue(change, "0.0%", brand)}`;
+  formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
 
 /** The one chart of a metric's values: the screen and the api's SVG and PNG draw this. */
 export function valuesOption(

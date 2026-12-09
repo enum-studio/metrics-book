@@ -20,6 +20,7 @@ import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { recordDatasets } from "./records.js";
 import { descriptorMetricNames } from "./page-metric-names.js";
+import { withParameter } from "./page-export-scope.js";
 import {
   authorizeEach,
   authorizeInChunks,
@@ -224,10 +225,15 @@ export function createPageService({
       return sub === undefined ? [] : [sub];
     });
 
-  /** The family the person sees, or null when they see no sub page in it. */
+  /**
+   * The family the person sees, or null when they see no sub page in it. An
+   * entity page's tabs are read for the same entity: each path carries the
+   * value the open page was read for.
+   */
   async function familyOf(
     principal: Principal,
     page: CatalogPage,
+    value: string | null,
   ): Promise<PageFamily | null> {
     const head = page.parent === null ? page : byPath.get(page.parent);
     if (head === undefined) return null;
@@ -238,7 +244,13 @@ export function createPageService({
     if (visible.length === 0) return null;
     return {
       title: head.title,
-      tabs: [head, ...visible].map(({ path, tab }) => ({ path, tab })),
+      tabs: [head, ...visible].map(({ path, tab, parameter }) => ({
+        path:
+          parameter === null || value === null
+            ? path
+            : withParameter(path, parameter, value),
+        tab,
+      })),
     };
   }
 
@@ -569,7 +581,7 @@ export function createPageService({
             await visibleDatasets(authorizer, catalog, principal),
           );
           const { page, value } = chosen;
-          const family = await familyOf(principal, page);
+          const family = await familyOf(principal, page, value);
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(
@@ -782,7 +794,8 @@ export function createPageService({
                     value,
                   },
           };
-          return { answer, rows: 1 };
+          // Audit the page served: when two paths collide, it may not be the first candidate.
+          return { answer, rows: 1, resourceId: `page:${page.path}` };
         },
         requestId,
       );

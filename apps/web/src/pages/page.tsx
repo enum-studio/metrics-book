@@ -213,7 +213,8 @@ export default function PageScreen() {
           controls={format === undefined ? controls : undefined}
           tabs={
             format === undefined && page.data.family !== null ? (
-              <PageTabs family={page.data.family} open={page.data.path} />
+              // The opened address: an entity page's tab paths carry its key.
+              <PageTabs family={page.data.family} open={path} />
             ) : undefined
           }
           actions={

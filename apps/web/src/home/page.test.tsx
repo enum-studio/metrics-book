@@ -1,8 +1,4 @@
-import {
-  changeText,
-  DEFAULT_NUMBER_BRAND,
-  formatValue,
-} from "@metrics-book/charts";
+import { DEFAULT_NUMBER_BRAND, formatValue } from "@metrics-book/charts";
 import {
   focusManager,
   QueryClient,
@@ -791,7 +787,7 @@ it("shows a pinned metric's value, change on last year and trend, sharing the va
   expect(figure?.textContent).toContain(formatValue("1234", "#,##0", BRAND));
   const change = figure?.querySelector("[data-home-change]");
   expect(change?.textContent).toBe(
-    `↑ ${changeText(0.125, BRAND).replace(/^\+/u, "")}`,
+    `↑ ${formatValue(0.125, "0.0%", { ...BRAND, signDisplay: "never" })}`,
   );
   expect(change?.getAttribute("data-verdict")).toBe("better");
   // The answer's own period, as the values page's date range names it.

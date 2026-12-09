@@ -1,0 +1,60 @@
+---
+// Two or three cards side by side for an Ask page: the ways a reader could do
+// a job, each with a few short rows, and the one Metrics Book offers marked
+// with `ours`. A before and after pair is two of them. One under another
+// below 768px.
+interface Props {
+  ways: readonly { name: string; rows: readonly string[]; ours?: boolean }[];
+}
+
+const { ways } = Astro.props;
+---
+
+<div class:list={["ways", { two: ways.length === 2 }]}>
+  {
+    ways.map((way) => (
+      <div class:list={["card", "way", { ours: way.ours }]}>
+        <p class="file-name">{way.name}</p>
+        <ul>{way.rows.map((row) => <li>{row}</li>)}</ul>
+      </div>
+    ))
+  }
+</div>
+
+<style>
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .ways.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  ul {
+    margin: 0 var(--space-4) var(--space-2);
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  li:first-child {
+    border-top: 0;
+  }
+  .ours {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .ours .file-name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    .ways,
+    .ways.two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

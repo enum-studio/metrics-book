@@ -1,4 +1,4 @@
-# Design kit components: the twelve parts every report is built from
+# Design kit components: the thirteen parts every report is built from
 
 Build what people see from these classes before writing CSS of your own. The
 kit block `mb fmt` writes into each report holds them; they draw in the
@@ -15,7 +15,8 @@ The variant rule, as Material 3 and Apple's kits split it:
   `aria-current`, `aria-busy`.
 - One other kind: a `data-` attribute that carries the data's own meaning,
   which the report writes per row: `data-outcome` (`better` or `worse`) on a
-  change, `data-label` (the column's name) on a table cell.
+  change, `data-status` (`better`, `warning` or `worse`) on a status,
+  `data-label` (the column's name) on a table cell.
 
 A look setting a token carries, such as the card's corner, needs nothing in
 the markup.
@@ -112,6 +113,18 @@ For a change against the comparison.
 
 ```html
 <span class="mb-change" data-outcome="worse">↓ −1.8%</span>
+```
+
+## Status: `mb-status`
+
+For a value its metric's format names a status for, such as Watch or At risk.
+
+- Do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through.
+- Don't: a status the format does not name; colour without the word.
+- Variants: `radius.chip`, by `--mb-radius-chip`.
+
+```html
+<span class="mb-status" data-status="warning">Watch</span>
 ```
 
 ## Trend: `mb-trend`

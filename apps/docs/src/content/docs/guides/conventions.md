@@ -64,7 +64,7 @@ An omitted setting keeps its default.
 | `columns.boolean_prefixes` | `is_`, `has_` | One or more prefixes | Yes |
 | `columns.date_suffix` | `_date` | One suffix | Yes |
 | `columns.timestamp_suffix` | `_timestamp` | One suffix | Yes |
-| `metrics.money_endings` | `_excl_vat`, `_incl_vat`, then an optional currency code (`_eur`) or `_local` | One or more endings | Yes |
+| `metrics.money_endings` | `_excl_vat`, `_incl_vat` | One or more endings | Yes |
 | `metrics.period_words` | `ly`, `last_year`, `yoy`, `mom`, `wow`, `ytd`, `mtd`, `qtd`, `vs`, `previous`, `prior` | One or more forbidden words | Yes |
 | `metrics.count_prefix` | `number_of_` | One prefix | Yes |
 | `metrics.latest_prefix` | `latest_` | One prefix | Yes |
@@ -91,7 +91,8 @@ are refused.
 Reserved tag keys cannot be required: `unit`, `tier`, `direction`, `rollup`,
 `domain`, `template`, `sensitivity`, `term`.
 
-Money endings match the end, optionally before a three-letter currency code.
+Money endings match the end, optionally before a three-letter currency code or
+`_local`.
 Period words match whole underscore-separated words anywhere in a metric name.
 Count and snapshot prefixes match the start; ratio matches the end.
 Rate matches the end or before another `_` qualifier.

@@ -7,6 +7,8 @@ import type { PageFamily } from "./data";
  * with no scrollbar, and the page itself never does. The bottom rule is a
  * one-pixel background line in the border role, painted under the tabs, so
  * the open tab's line covers it and is not clipped by the scrolling box.
+ * An entity page's tabs come with its key in each path, so every tab is read
+ * for the same entity; filters follow through the shared filter state.
  */
 export function PageTabs({
   family,

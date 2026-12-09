@@ -11,7 +11,7 @@ from metrics_book.brand.tokens import tokens
 from metrics_book.kit.block import manifest
 
 TOPIC_HEAD = """\
-# Design kit components: the twelve parts every report is built from
+# Design kit components: the thirteen parts every report is built from
 
 Build what people see from these classes before writing CSS of your own. The
 kit block `mb fmt` writes into each report holds them; they draw in the
@@ -28,7 +28,8 @@ The variant rule, as Material 3 and Apple's kits split it:
   `aria-current`, `aria-busy`.
 - One other kind: a `data-` attribute that carries the data's own meaning,
   which the report writes per row: `data-outcome` (`better` or `worse`) on a
-  change, `data-label` (the column's name) on a table cell.
+  change, `data-status` (`better`, `warning` or `worse`) on a status,
+  `data-label` (the column's name) on a table cell.
 
 A look setting a token carries, such as the card's corner, needs nothing in
 the markup.

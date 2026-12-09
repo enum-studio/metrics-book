@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { handledPreview, queryLimitWaitMs } from "./check-ui-errors";
+import {
+  handledPreview,
+  isPageDeclaration,
+  queryLimitWaitMs,
+} from "./check-ui-errors";
 
 const site = "https://metrics.example.test/catalog/reports";
 const preview =
@@ -58,4 +62,14 @@ it("waits out a query limit using Retry-After or the one-minute window", () => {
   expect(queryLimitWaitMs(["POST /api/v1/query answered 500"], 0)).toBe(
     undefined,
   );
+});
+
+it("takes only the GET page declaration, not a POST, a preview or another route", () => {
+  const base = "/api/v1/pages/operations%2Forders";
+  expect(isPageDeclaration("GET", base)).toBe(true);
+  expect(isPageDeclaration("GET", "/api/v1/pages/read")).toBe(true);
+  expect(isPageDeclaration("GET", "/api/v1/pages/export")).toBe(true);
+  expect(isPageDeclaration("POST", `${base}/read`)).toBe(false);
+  expect(isPageDeclaration("GET", `${base}/preview`)).toBe(false);
+  expect(isPageDeclaration("GET", "/api/v1/shell")).toBe(false);
 });

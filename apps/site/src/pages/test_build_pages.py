@@ -98,7 +98,12 @@ def test_project_format_quotes_the_managed_block_and_lock() -> None:
 
 def test_standards_lists_the_standards_mb_init_copies() -> None:
     shipped = {p.name for p in (ASSETS / "standards").glob("*.md")}
-    shown = {name for name, _ in name_list("standards", ".metrics_book/standards/")}
+    shown = {
+        name
+        for name, _ in name_list(
+            "standards", "The seven standards, in .metrics_book/standards/"
+        )
+    }
     assert shown == shipped
 
 
@@ -110,7 +115,7 @@ def test_standards_quotes_real_rules_and_refusals() -> None:
     assert "but a period comparison is not " in rules
     assert "compare periods in the query" in rules
     guide = (ROOT / "apps/docs/src/content/docs/guides/conventions.md").read_text()
-    shown = name_list("standards", "Naming rules mb check applies")
+    shown = name_list("standards", "Naming rules the checks apply")
     assert shown
     for rule, _ in shown:
         assert f"`{rule}`" in guide, rule
@@ -129,7 +134,9 @@ def test_templates_lists_real_skills_and_pins() -> None:
 
 def test_checks_names_only_real_checks() -> None:
     registry = "".join(p.read_text() for p in (CLI / "checks").glob("*.py"))
-    areas = name_list("checks", "mb check --dry-run --json, by area")
+    areas = name_list(
+        "checks", "The 18 checks, by area, as mb check --dry-run --json plans them"
+    )
     listed = [name for _, names in areas for name in names.split(", ")]
     assert len(listed) == 18
     for name in listed:

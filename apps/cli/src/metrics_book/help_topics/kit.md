@@ -13,7 +13,7 @@ mode, so a block's own HTML may use the kit's classes. A face from the project's
 `font` pin there too.
 
 ```bash
-mb help components         # the twelve components, their variants and markup
+mb help components         # the thirteen components, their variants and markup
 mb kit components --json   # the same, with the variant this project chose
 mb brand show --json       # tokens: every --mb- token and its value, per mode
 mb fmt                     # writes the palette, font, look and kit blocks
