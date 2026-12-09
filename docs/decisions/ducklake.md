@@ -4,6 +4,11 @@ Draft of 9 December 2026, not approved. Martin decides. The evidence is in
 `stack/probe/ducklake/README.md`. Its numbers come from a shared laptop and
 are indicative, not a VM verdict.
 
+The implementation spec, `docs/specs/2026-12-09-ducklake-marts.md`, changes
+two things below. The catalog is a DuckDB file on the build volume, not
+Postgres (D2). And publish serves sealed copies of the files, hardlinking the
+ones already sealed (D4).
+
 ## The question
 
 Today the `duckdb` warehouse rebuilds every mart in full as Parquet per run and
