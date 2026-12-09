@@ -925,6 +925,15 @@ metrics. `mb check` refuses an unknown or hidden metric
 (`shell.home_metric_unknown`, with the nearest name), a repeat
 (`shell.home_metric_repeated`) and more than 8
 (`shell.home_metrics_too_many`).
+`shell.yml`'s `ui` block says which web app sections are served. Edit it with
+`mb shell ui on|off`, `mb shell sections off|on <section>...` and
+`mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`
+shows the diff and `--json` the before and after. A section that is off
+hides screens only: groups and the home stay valid, and a link into it goes to
+the kind's template or nowhere. A refusal (`shell.link_placeholder`,
+`shell.link_not_https`) names what to change. `mb shell --help` lists the
+sections and link kinds.
+
 Set how long the web app shows an answer it already read, after a reload or
 a return to the page, without asking the API again: `cache: {fresh_seconds:
 300}` in `shell.yml`, 0 to 3600, default 300. Each answer is kept per page,

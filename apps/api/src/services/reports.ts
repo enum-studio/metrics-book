@@ -18,6 +18,8 @@ import { invalidName } from "./audit-name.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { authorizeInChunks, visibleDatasets } from "./visibility.js";
 import type { ReadPool } from "./catalog.js";
+import { linked, type LinkTarget } from "./links.js";
+import type { Ui } from "./ui.js";
 import { metricText } from "./metric-text.js";
 
 export interface ReportLookup {
@@ -82,7 +84,8 @@ export type ReportAnswer = Pick<
   folder: { path: string; label: string; order: number };
   /** Its folders' labels, then its own: they organize, never decide access. */
   labels: string[];
-  link: string;
+  link: string | null;
+  link_target: LinkTarget;
   answers: string;
   datasets: string[];
   metrics: string[];
@@ -95,6 +98,8 @@ export type ReportDeps = {
   /** Backed by the deadlined audit_writer pool. */
   audit: AuditLog;
   projectRoot: string;
+  /** What the project serves; links follow it. */
+  ui: Ui;
 };
 
 export function createReportService({
@@ -104,6 +109,7 @@ export function createReportService({
   authorizer,
   audit,
   projectRoot,
+  ui,
 }: ReportDeps) {
   const apps = join(realpathSync(projectRoot), "semantic/apps");
   // Only snapshot paths enter this map. A request never constructs a filename.
@@ -189,7 +195,7 @@ export function createReportService({
       text(report.description, reportResource(report.path).id) ?? "";
     return {
       path: report.path,
-      link: `/reports/${report.path.split("/").map(encodeURIComponent).join("/")}`,
+      ...linked(ui, "report", { path: report.path }),
       label: report.label,
       description,
       audience: report.audience,

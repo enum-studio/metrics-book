@@ -1,3 +1,4 @@
+import { KindLink } from "../shell/ui";
 import { Link } from "@tanstack/react-router";
 import { Clock3, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -152,12 +153,21 @@ export function FreshnessPill({
         }}
       >
         {freshness.inputs.map((input) => (
-          <Link
+          <KindLink
             key={input.node_id}
-            to="/catalog/lineage/$node"
-            params={{ node: input.node_id }}
+            kind="model"
+            values={{ name: input.node_id.replace(/^dbt_model:/u, "") }}
             className="opt-row src-row"
-            data-behind={input.behind ? "" : undefined}
+            render={(content) => (
+              <Link
+                to="/catalog/lineage/$node"
+                params={{ node: input.node_id }}
+                className="opt-row src-row"
+                data-behind={input.behind ? "" : undefined}
+              >
+                {content}
+              </Link>
+            )}
           >
             {input.behind ? (
               <TriangleAlert size={16} aria-hidden="true" />
@@ -181,7 +191,7 @@ export function FreshnessPill({
                 </>
               )}
             </span>
-          </Link>
+          </KindLink>
         ))}
         {late && (
           <p className="pop-note">

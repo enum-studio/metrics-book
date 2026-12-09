@@ -3,6 +3,12 @@
     {
       "path": "sales/daily.html",
       "link": "/reports/sales/daily.html",
+      "link_target": {
+        "kind": "report",
+        "key": {
+          "path": "sales/daily.html"
+        }
+      },
       "label": "Sales",
       "description": "Synthetic CLI report.",
       "audience": ["viewer"],
@@ -23,6 +29,12 @@
   "get_report": {
     "path": "sales/daily.html",
     "link": "/reports/sales/daily.html",
+    "link_target": {
+      "kind": "report",
+      "key": {
+        "path": "sales/daily.html"
+      }
+    },
     "label": "Sales",
     "description": "Synthetic CLI report.",
     "audience": ["viewer"],

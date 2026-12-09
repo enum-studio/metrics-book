@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
@@ -63,6 +64,7 @@ const catalog = {
   attributes: () => Promise.resolve(datasetAttributes([])),
 };
 const resolve = createTargetResolver({
+  ui: DEFAULT_UI,
   pool,
   authorizer,
   catalog,
@@ -105,6 +107,7 @@ const app = createApp({
   logger,
   gitSha: "home",
   teamCuration: createTeamCuration({
+    ui: DEFAULT_UI,
     pool,
     authorizer: cerbos,
     baseUrl: new URL(BASE),

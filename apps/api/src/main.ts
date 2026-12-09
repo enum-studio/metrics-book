@@ -33,7 +33,11 @@ import {
   createMetricOwnerReader,
   createMetricOwners,
 } from "./services/metric-owners.js";
-import { loadPageCatalog, type PageCatalog } from "./access/page-catalog.js";
+import {
+  catalogUi,
+  loadPageCatalog,
+  type PageCatalog,
+} from "./access/page-catalog.js";
 import { loadDatabaseProjectAccess } from "./access/project-access.js";
 import { createSyncRuntime } from "./sync/runtime.js";
 import { loadAdminActions } from "./auth/impersonation.js";
@@ -222,6 +226,8 @@ try {
 } catch (error) {
   refuseToStart(error);
 }
+// What the web app serves, as mb build compiled it; every link follows it.
+const ui = catalogUi(pages);
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -304,6 +310,7 @@ const reportService = createReportService({
   ...services,
   reports,
   projectRoot: config.projectRoot,
+  ui,
 });
 const {
   source_repository: sourceRepository,
@@ -372,6 +379,7 @@ const queries = ops.queryService(
   queryResults,
   config.publicBaseUrl,
   maskingKey(config.authSecret),
+  ui,
 );
 const actionService = createActionService({
   queries,
@@ -433,6 +441,7 @@ const questions = createQuestions({
   linkPages: pageService.linkPages,
   mayViewPage: pageService.mayViewPage,
   notificationChannels: enabledNotifications,
+  ui,
 });
 const notificationDelivery = createNotificationDelivery({
   gitSha: config.gitSha,
@@ -450,6 +459,7 @@ const notificationDelivery = createNotificationDelivery({
 if (enabledNotifications.some((channel) => channel !== "inbox"))
   notificationDelivery.start();
 const alertChecks = createAlertChecks({
+  ui,
   gitSha: config.gitSha,
   notificationChannels: enabledNotifications,
   pool: limiterPool,
@@ -471,6 +481,7 @@ const teamCuration = createTeamCuration({
   catalog,
   reports,
   linkPages: pageService.linkPages,
+  ui,
 });
 
 const targetResolver = createTargetResolver({
@@ -480,6 +491,7 @@ const targetResolver = createTargetResolver({
   reports,
   pagePaths: () => pages.pages.map((page) => page.path),
   linkPages: pageService.linkPages,
+  ui,
 });
 
 // The OIDC issuer is checked once, with a deadline, and what is checked is
@@ -573,6 +585,7 @@ const notifications = createNotifications(limiterPool, {
   datasets: catalog,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  ui,
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,
@@ -744,11 +757,13 @@ const app = createApp({
     pageService,
     authorizer,
     audit,
+    ui,
     pageMarkdown: createPageMarkdown({
       queries,
       catalog: catalogService,
       records: recordService,
       alerts: alertService,
+      ui,
     }),
   }),
   recordService,

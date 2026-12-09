@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
@@ -168,6 +169,7 @@ describe("visibleDatasets, against Cerbos with the example policies", () => {
       status: unused,
     };
     const service = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       catalog,

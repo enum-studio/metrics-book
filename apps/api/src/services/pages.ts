@@ -4,6 +4,7 @@ import {
   actionResource,
   pageResourcesOf,
   recordTypeResource,
+  catalogUi,
   type CatalogPage,
   type PageCatalog,
   validPagePath,
@@ -399,6 +400,7 @@ export function createPageService({
                     ))),
             );
           const { filters, exports, csv } = pages.shell;
+          const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
           // the same described datasets, so the shell names no hidden one.
           // Only the dataset's describe decision: mb check and
@@ -415,7 +417,8 @@ export function createPageService({
                   },
                 };
           return {
-            answer: { groups, filters, ...home, exports, csv },
+            // ui says what the stack serves, so it does not vary by principal.
+            answer: { groups, filters, ...home, exports, csv, ui },
             // The goals entry is navigation, not a page read: leave it out.
             rows: groups.reduce(
               (sum, group) =>

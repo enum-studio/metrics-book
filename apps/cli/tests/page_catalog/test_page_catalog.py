@@ -187,6 +187,7 @@ def test_empty_project_has_an_empty_catalog(tmp_path: Path) -> None:
             "filters": [],
             "exports": ["present", "markdown", "pdf", "pptx"],
             "csv": True,
+            "ui": {"enabled": True, "sections": {"off": []}, "links": {}},
             "cache": {"fresh_seconds": 300},
         },
         "pages": [],

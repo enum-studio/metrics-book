@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { createHash, randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -104,6 +105,7 @@ beforeAll(async () => {
   });
   const common = { authorizer, audit, catalog };
   const reports = createReportService({
+    ui: DEFAULT_UI,
     ...common,
     pool,
     reports: loadReportCatalog(root),
@@ -128,6 +130,7 @@ beforeAll(async () => {
       embedder: null,
     }),
     queries: createQueryService({
+      ui: DEFAULT_UI,
       ...common,
       pool,
       results: createQueryResultStore(pool),

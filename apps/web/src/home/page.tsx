@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { HrefLink, KindLink, SectionOnly } from "../shell/ui";
 import {
   Activity,
   Bell,
@@ -190,7 +191,9 @@ function PersonHome({ email }: { email: string }) {
         </p>
       )}
       {notice.element}
-      <ConnectNudge />
+      <SectionOnly section="settings">
+        <ConnectNudge />
+      </SectionOnly>
       <div className="mt-6 grid gap-8 xl:grid-cols-2">
         <Attention
           kinds={home.data?.attention ?? DEFAULT_ATTENTION}
@@ -268,13 +271,15 @@ function Attention({
       aside={
         <span className="flex items-center gap-2">
           {all > HOME_QUESTIONS && (
-            <Link
-              to="/questions"
-              search={{ tab: "you" }}
-              className={`link ${TAP}`}
-            >
-              All {all} questions
-            </Link>
+            <SectionOnly section="questions">
+              <Link
+                to="/questions"
+                search={{ tab: "you" }}
+                className={`link ${TAP}`}
+              >
+                All {all} questions
+              </Link>
+            </SectionOnly>
           )}
           {menu}
         </span>
@@ -288,13 +293,22 @@ function Attention({
           <li key={question.id} className={ROW} data-attention="question">
             <Glyph icon={MessageCircleQuestion} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link
-                to="/questions/$id"
-                params={{ id: question.id }}
+              <KindLink
+                kind="question"
+                values={{ id: question.id }}
                 className={ROW_LINK}
+                render={(content) => (
+                  <Link
+                    to="/questions/$id"
+                    params={{ id: question.id }}
+                    className={ROW_LINK}
+                  >
+                    {content}
+                  </Link>
+                )}
               >
                 {question.title}
-              </Link>
+              </KindLink>
               <span className="truncate text-meta text-ink-muted">
                 For you to answer · {question.resource.label}
               </span>
@@ -310,9 +324,9 @@ function Attention({
           >
             <Glyph icon={Activity} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <Link to={item.href} className={ROW_LINK}>
+              <HrefLink href={item.href} className={ROW_LINK}>
                 {item.label}
-              </Link>
+              </HrefLink>
               <span className="truncate text-meta text-worse">
                 {healthState(item)}
               </span>
@@ -325,11 +339,11 @@ function Attention({
         {unread > 0 && (
           <li className={ROW} data-attention="alerts">
             <Glyph icon={Bell} />
-            <Link to="/inbox" className={ROW_LINK}>
+            <HrefLink href="/inbox" className={ROW_LINK}>
               {unread === 1
                 ? "1 unread alert"
                 : `${String(unread)} unread alerts`}
-            </Link>
+            </HrefLink>
           </li>
         )}
       </RowList>
@@ -612,9 +626,12 @@ function Pinned({
               {pin.href === null ? (
                 <span className="truncate">{pin.label}</span>
               ) : (
-                <Link to={pin.href} className={`link truncate ${TAP_LINE}`}>
+                <HrefLink
+                  href={pin.href}
+                  className={`link truncate ${TAP_LINE}`}
+                >
                   {pin.label}
-                </Link>
+                </HrefLink>
               )}
               {menu(pin)}
             </span>
@@ -649,8 +666,8 @@ function MetricTile({
   menu?: boolean;
 }) {
   return (
-    <Link
-      to={href}
+    <HrefLink
+      href={href}
       className={`${CARD} flex-col items-start gap-1 py-3.5 ${menu ? "pr-11" : ""}`}
     >
       <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
@@ -670,7 +687,7 @@ function MetricTile({
           {metric.summary}
         </span>
       )}
-    </Link>
+    </HrefLink>
   );
 }
 
@@ -855,14 +872,14 @@ function Recent({ items }: { items: RecentItem[] }) {
               className={`flex min-w-0 ${index >= RECENT_PHONE ? "max-sm:hidden" : ""}`}
               data-recent={item.kind}
             >
-              <Link to={item.href} className={`${CARD} py-2`}>
+              <HrefLink href={item.href} className={`${CARD} py-2`}>
                 <span className="grid size-7 shrink-0 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
                   <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1 truncate" title={item.label}>
                   {item.label}
                 </span>
-              </Link>
+              </HrefLink>
             </li>
           );
         })}
@@ -895,13 +912,22 @@ function MetricRows({
               {metric === undefined ? (
                 <span className="text-ink">{sentence(name)}</span>
               ) : (
-                <Link
-                  to="/catalog/metrics/$dataset/$metric"
-                  params={{ dataset: metric.dataset, metric: metric.name }}
+                <KindLink
+                  kind="metric"
+                  values={{ dataset: metric.dataset, name: metric.name }}
                   className={ROW_LINK}
+                  render={(content) => (
+                    <Link
+                      to="/catalog/metrics/$dataset/$metric"
+                      params={{ dataset: metric.dataset, metric: metric.name }}
+                      className={ROW_LINK}
+                    >
+                      {content}
+                    </Link>
+                  )}
                 >
                   {metricLabel(metric)}
-                </Link>
+                </KindLink>
               )}
               {metric !== undefined && (
                 <span className="truncate text-meta text-ink-muted">
@@ -1004,13 +1030,15 @@ function Following({ email, wide }: { email: string; wide: boolean }) {
       wide={wide}
       aside={
         metrics.length > SHORT_LIST && (
-          <Link
-            to="/settings/following"
-            className={`link inline-flex items-center gap-0.5 ${TAP}`}
-          >
-            All {total} followed
-            <ChevronRight size={13} strokeWidth={2} aria-hidden="true" />
-          </Link>
+          <SectionOnly section="settings">
+            <Link
+              to="/settings/following"
+              className={`link inline-flex items-center gap-0.5 ${TAP}`}
+            >
+              All {total} followed
+              <ChevronRight size={13} strokeWidth={2} aria-hidden="true" />
+            </Link>
+          </SectionOnly>
         )
       }
     >

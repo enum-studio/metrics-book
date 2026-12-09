@@ -80,6 +80,22 @@ home:
 
 A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
 
+## Choose what the web app serves
+
+An optional `ui` block in `shell.yml` says which screens the web app serves and where a link goes when our screen for it is off. Every key is optional, and a project without `ui` serves everything.
+
+```yaml
+ui:
+  enabled: true # false serves no screens; the API, MCP and docs stay
+  sections:
+    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin
+  links:
+    metric: https://portal.example.com/metrics/{dataset}/{name}
+    question: null # no link at all
+```
+
+Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
+
 ## Curate a team's home
 
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.

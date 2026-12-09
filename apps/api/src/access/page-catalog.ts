@@ -4,6 +4,7 @@ import type { AccessResource } from "./authorize.js";
 import { LABEL_NAME } from "./labels.js";
 import { z } from "zod";
 import { goalPlan } from "../services/goals-shapes.js";
+import { DEFAULT_UI, type Ui, uiSchema } from "../services/ui.js";
 
 const name = z.string().min(1);
 /** A definition's labels: they organize and never decide access. */
@@ -64,6 +65,8 @@ const shell = z.strictObject({
   home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
   exports: exportsSchema,
   csv: z.boolean(),
+  /** What the stack serves; mb build always writes it, a catalog built before the block has none. */
+  ui: uiSchema.optional(),
   /** shell.yml `cache`; a catalog built before it has none, read as 300. */
   cache: z
     .strictObject({ fresh_seconds: z.number().int().min(0).max(3600) })
@@ -364,6 +367,16 @@ export function familyProblems(
 }
 
 export type PageCatalog = z.infer<typeof catalog>;
+
+/**
+ * What the project's web app serves, read from the catalog: the one place an
+ * app with no catalog, or a catalog built before the `ui` block existed,
+ * falls back to serving everything. Every service and route takes the answer
+ * as a required `ui`.
+ */
+export function catalogUi(catalog: PageCatalog | undefined): Ui {
+  return catalog?.shell.ui ?? DEFAULT_UI;
+}
 export type CatalogPage = z.infer<typeof page>;
 export type CatalogBlock = z.infer<typeof block>;
 export type CatalogAction = z.infer<typeof action>;

@@ -96,6 +96,7 @@ export const SIDEBAR = [
     items: [
       { label: "Integrations by kind", slug: "integrations" },
       "guides/connecting-mcp",
+      "guides/build-your-own-frontend",
       "deploy/warehouses",
       "reference/warehouse-settings",
     ],

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
@@ -58,6 +59,7 @@ function catalog(rules: RowRule[] = []) {
 async function services(rules: RowRule[] = []) {
   const { engine } = await warmAnfraFixture();
   return createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: catalog(rules),

@@ -28,6 +28,7 @@ from metrics_book.project.pages import (
     load_shell,
     parent_page,
 )
+from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
 from metrics_book.semantic_rules.rules import (
@@ -382,6 +383,16 @@ def check_pages(
                         codes.SHELL_UNKNOWN_DEFAULT,
                         "The default must be supported by this filter kind",
                     )
+
+        for problem in ui_problems(shell.value):
+            refuse_at(
+                shell,
+                problem.where,
+                problem.code,
+                problem.value,
+                problem.rule,
+                problem.suggestion,
+            )
 
         home_metrics = shell.value.get("home", {}).get("metrics", [])
         if len(home_metrics) > HOME_METRICS:

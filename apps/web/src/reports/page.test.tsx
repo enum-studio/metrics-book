@@ -131,6 +131,7 @@ const report = (
   audience: ["viewer"],
   owner: "sample@example.test",
   link: "",
+  link_target: { kind: "report", key: { path: `products/${label}.html` } },
   answers: "",
 });
 const withAudience = (label: string, audience: string[]): Report => ({

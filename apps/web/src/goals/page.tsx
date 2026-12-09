@@ -1,3 +1,4 @@
+import { KindLink } from "../shell/ui";
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -80,13 +81,22 @@ function MetricLink({
   children: React.ReactNode;
 }) {
   return (
-    <Link
-      to="/catalog/metrics/$dataset/$metric"
-      params={{ dataset: goal.metric.dataset, metric: goal.metric.name }}
+    <KindLink
+      kind="metric"
+      values={{ dataset: goal.metric.dataset, name: goal.metric.name }}
       className={className}
+      render={(content) => (
+        <Link
+          to="/catalog/metrics/$dataset/$metric"
+          params={{ dataset: goal.metric.dataset, metric: goal.metric.name }}
+          className={className}
+        >
+          {content}
+        </Link>
+      )}
     >
       {children}
-    </Link>
+    </KindLink>
   );
 }
 

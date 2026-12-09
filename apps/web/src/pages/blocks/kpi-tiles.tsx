@@ -1,3 +1,4 @@
+import { KindLink } from "../../shell/ui";
 import {
   changeText,
   formatValue,
@@ -255,25 +256,34 @@ function TileView({
       data-at={atPoint === undefined ? undefined : ""}
       className="mb-kpi relative"
     >
-      <Link
-        ref={link}
-        to="/catalog/metrics/$dataset/$metric"
-        params={{ dataset: metric.dataset, metric: metric.metric }}
-        data-kpi-link
-        aria-describedby={hint === null ? undefined : hintId}
+      <KindLink
+        kind="metric"
+        values={{ dataset: metric.dataset, name: metric.metric }}
         className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-        onClick={(event) => {
-          if (
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return;
-          startMorph(key, event.currentTarget);
-        }}
+        render={(content) => (
+          <Link
+            ref={link}
+            to="/catalog/metrics/$dataset/$metric"
+            params={{ dataset: metric.dataset, metric: metric.metric }}
+            data-kpi-link
+            aria-describedby={hint === null ? undefined : hintId}
+            className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              startMorph(key, event.currentTarget);
+            }}
+          >
+            {content}
+          </Link>
+        )}
       >
         <p data-kpi-label data-morph="name" className="mb-kpi-label">
           {label}
@@ -354,7 +364,7 @@ function TileView({
             {`Week of ${calendarDate(atPoint.date, "week")}`}
           </span>
         )}
-      </Link>
+      </KindLink>
       {value === null && <FilteredNoData />}
       {spark.length > 1 && (
         <Sparkline spark={spark} label={label} format={format} brand={brand} />

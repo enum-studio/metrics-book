@@ -15,6 +15,8 @@ import {
 } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { visibleReportIds, type ReportLookup } from "./reports.js";
+import { linked } from "./links.js";
+import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -114,8 +116,6 @@ const RESOURCE_NOT_FOUND: Record<Kind, NotFoundCode> = {
   page: "page_not_found",
   report: "report_not_found",
 };
-const segments = (path: string) =>
-  path.split("/").map(encodeURIComponent).join("/");
 const iso = (value: Date | null) =>
   value === null ? null : value.toISOString();
 const missing = () => notFound("question_not_found");
@@ -144,8 +144,15 @@ export function createQuestions(deps: {
   mayViewPage: (principal: Principal, path: string) => Promise<boolean>;
   /** The channels this project delivers on; the inbox always. */
   notificationChannels?: readonly string[];
+  /** What the project serves; links follow it. */
+  ui: Ui;
 }) {
   const { pool, audit, authorizer } = deps;
+  const { ui } = deps;
+  const hrefOf = (answer: ReturnType<typeof linked>) => ({
+    href: answer.link,
+    link_target: answer.link_target,
+  });
   const lookup: ReportLookup = {
     names: () => [...deps.reports.keys()],
     attributes: (path) => {
@@ -369,7 +376,7 @@ export function createQuestions(deps: {
         kind,
         key,
         label: row.node_label ?? key,
-        href: `/catalog/metrics/${encodeURIComponent(dataset)}/${encodeURIComponent(name)}`,
+        ...hrefOf(linked(ui, "metric", { dataset, name })),
       };
     }
     if (kind === "dataset")
@@ -377,20 +384,20 @@ export function createQuestions(deps: {
         kind,
         key,
         label: row.node_label ?? key,
-        href: `/catalog/datasets/${encodeURIComponent(key)}`,
+        ...hrefOf(linked(ui, "dataset", { name: key })),
       };
     if (kind === "report")
       return {
         kind,
         key,
         label: deps.reports.get(key)?.label ?? key,
-        href: `/reports/${segments(key)}`,
+        ...hrefOf(linked(ui, "report", { path: key })),
       };
     return {
       kind,
       key,
       label: titles.get(key) ?? key,
-      href: `/pages/${segments(key)}`,
+      ...hrefOf(linked(ui, "page", { path: key })),
     };
   }
   function routedTo(row: QuestionRow) {

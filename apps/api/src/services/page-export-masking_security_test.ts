@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -168,6 +169,7 @@ function exports(
   inner: SemanticEngine = engine,
 ) {
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {
@@ -219,6 +221,7 @@ function exports(
     catalog: fixture.catalog,
   });
   const pageExports = createPageExports({
+    ui: DEFAULT_UI,
     gitSha: "test",
     metricCatalog: fixture.catalog,
     alertRules: [alertRule],
@@ -228,6 +231,7 @@ function exports(
     datasets: fixture.datasets,
     pageService,
     pageMarkdown: createPageMarkdown({
+      ui: DEFAULT_UI,
       queries,
       catalog: fixture.catalog,
       records,
@@ -320,8 +324,7 @@ const markdownOf = async (principal: Principal) => {
   const answer = await pageExports.export(principal, "sales/customers", {
     format: "markdown",
   });
-  if (!("markdown" in answer) || answer.markdown === undefined)
-    throw new Error("Expected a Markdown export");
+  if (!("markdown" in answer)) throw new Error("Expected a Markdown export");
   return answer.markdown;
 };
 const HASH = /h_[0-9a-f]{16}/g;

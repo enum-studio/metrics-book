@@ -3,6 +3,7 @@ import { sessionCookieName } from "../auth/auth.js";
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
+import { served, type Ui } from "../services/ui.js";
 
 export const REPORT_FRAME_POLICY =
   "default-src 'none'; script-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net 'unsafe-inline' 'unsafe-eval'; style-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://fonts.googleapis.com 'unsafe-inline'; font-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://fonts.gstatic.com data:; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; img-src data: blob:; connect-src data: blob:; frame-src 'none'";
@@ -14,8 +15,11 @@ export function reportFramePolicy(origin: URL): string {
   );
 }
 
-export function reportFrameRoutes(auth: Auth) {
+export function reportFrameRoutes(auth: Auth, ui: Ui) {
   const routes = new Hono();
+  // Reports and every custom block of a page load this frame. It is served
+  // while either section is, and answers as an unknown path when neither is.
+  if (!served(ui, "reports") && !served(ui, "pages")) return routes;
   routes.get("/report-frame", async (c) => {
     c.header("Cache-Control", "no-store");
     const anonymous =

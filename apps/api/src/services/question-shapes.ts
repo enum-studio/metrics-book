@@ -1,3 +1,4 @@
+import { linkTarget } from "./links.js";
 import { z } from "zod";
 
 /**
@@ -64,7 +65,8 @@ export const questionResource = z.object({
   kind: resourceKind,
   key: z.string(),
   label: z.string(),
-  href: z.string(),
+  href: z.string().nullable(),
+  link_target: linkTarget.nullable(),
 });
 export const routedTo = z.object({
   kind: z.enum(["person", "team", "admins"]),

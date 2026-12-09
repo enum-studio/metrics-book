@@ -1,4 +1,4 @@
-import type { PageCatalog } from "../access/page-catalog.js";
+import { catalogUi, type PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -17,6 +17,7 @@ import {
   guideExplainRanges,
 } from "./metric-explain.js";
 import { renderAreaMarkdown, renderBookMarkdown } from "./page-markdown.js";
+import { served } from "./links.js";
 import type { createPageService } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { notFound, ServiceError } from "./service-error.js";
@@ -510,7 +511,11 @@ export function createBookService(deps: {
               throw demoResultTooLarge(length);
           }
           return {
-            answer: { markdown, link: `/${path}` },
+            // The book has no link kind: ours while the section is served.
+            answer: {
+              markdown,
+              link: served(catalogUi(deps.pages), "book") ? `/${path}` : null,
+            },
             rows: 1,
           };
         },

@@ -6,6 +6,7 @@ import { isGuidePage, shellQuery, type ShellPage } from "../pages/data";
 import "./command-menu.css";
 import { useSideCollapsed } from "./nav";
 import { meQuery } from "./theme";
+import { entryOn, sectionOn, uiOf, useUi } from "./ui";
 
 /** What the command menu and `f`, `c` ask of a dashboard's filter bar, which listens for the event. */
 export type FilterAction = "open-period" | "add-filter" | "toggle-compare";
@@ -59,8 +60,12 @@ export function inPanel(target: EventTarget | null) {
 /** The project's pages as the rail lists them; entity pages are reached from their rows. */
 export function useShellPages(): ShellPage[] {
   const { data: shell } = useQuery(shellQuery);
+  const ui = uiOf(shell);
   return (shell?.groups ?? []).flatMap((group) =>
-    group.pages.filter((page) => !page.path.includes("[")),
+    group.pages.filter(
+      (page) =>
+        !page.path.includes("[") && (group.book === true || entryOn(ui, page)),
+    ),
   );
 }
 
@@ -140,6 +145,7 @@ const CHORD_WAIT_MS = 1500;
 export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
   const navigate = useNavigate();
   const pages = useShellPages();
+  const ui = useUi();
   const onDashboard = useOnDashboard();
   const { data: me } = useQuery(meQuery);
   const [collapsed, setCollapsed] = useSideCollapsed();
@@ -157,6 +163,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
     onDashboard,
     pages,
     setCollapsed,
+    ui,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -167,6 +174,7 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
       onDashboard,
       pages,
       setCollapsed,
+      ui,
     };
   });
 
@@ -187,14 +195,20 @@ export function Keys({ onCommandMenu }: { onCommandMenu: () => void }) {
       setChord(false);
     };
     const go = (key: GoKey) => {
-      const { me, navigate, pages } = latest.current;
-      if (key === "c") void navigate({ to: "/catalog" });
-      else if (key === "s") void navigate({ to: "/search", search: { q: "" } });
-      else if (key === "i") {
-        if (me?.kind === "person") void navigate({ to: "/inbox" });
-      } else if (key === "r")
-        void navigate({ to: "/reports/$", params: { _splat: "" } });
-      else {
+      const { me, navigate, pages, ui } = latest.current;
+      // A key of a section the project turned off does nothing.
+      if (key === "c") {
+        if (sectionOn(ui, "catalog")) void navigate({ to: "/catalog" });
+      } else if (key === "s") {
+        if (sectionOn(ui, "search"))
+          void navigate({ to: "/search", search: { q: "" } });
+      } else if (key === "i") {
+        if (me?.kind === "person" && sectionOn(ui, "inbox"))
+          void navigate({ to: "/inbox" });
+      } else if (key === "r") {
+        if (sectionOn(ui, "reports"))
+          void navigate({ to: "/reports/$", params: { _splat: "" } });
+      } else if (sectionOn(ui, "pages")) {
         const first = pages.find((page) => page.kind === "dashboard");
         if (first !== undefined)
           void navigate({ to: "/pages/$", params: { _splat: first.path } });

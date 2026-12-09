@@ -24,6 +24,8 @@ import {
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
+import { linkTarget, resolveStored } from "./links.js";
+import type { Ui } from "./ui.js";
 import { authorizeInChunks } from "./visibility.js";
 
 /**
@@ -66,7 +68,9 @@ export const notificationShape = z.object({
   value: z.string().nullable(),
   change: z.string().nullable(),
   withheld: z.boolean(),
-  link: z.string(),
+  /** Our screen, the project's template while it is off, or null (links.ts). */
+  link: z.string().nullable(),
+  link_target: linkTarget,
   follow_up: z.string().nullable(),
   follow_up_type: z.string().nullable(),
   follow_up_action: z
@@ -88,7 +92,8 @@ export const questionNotificationShape = z.object({
   title: z.string().nullable(),
   resource_label: z.string().nullable(),
   withheld: z.boolean(),
-  link: z.string(),
+  link: z.string().nullable(),
+  link_target: linkTarget,
   created_at: z.string(),
   read_at: z.string().nullable(),
 });
@@ -114,6 +119,8 @@ export function createNotifications(
     audit: AuditLog;
     gitSha: string;
     actions?: readonly CatalogAction[];
+    /** What the web app serves, so each item's link resolves (links.ts). */
+    ui: Ui;
     /** Of these questions, the ones the principal may see now (the questions service). */
     questionsVisibleTo?: (
       principal: Principal,
@@ -121,6 +128,7 @@ export function createNotifications(
     ) => Promise<ReadonlySet<string>>;
   },
 ) {
+  const { ui } = deps;
   return {
     async list(
       principal: Principal,
@@ -314,7 +322,9 @@ export function createNotifications(
             page
               .map((row) => {
                 const { label, ...stored } = notificationShape
+                  .omit({ link: true, link_target: true })
                   .extend({
+                    link: z.string(),
                     label: z.string().nullable(),
                     created_at: z.date(),
                     read_at: z.date().nullable(),
@@ -336,6 +346,7 @@ export function createNotifications(
                   personalDetail.has(row.metric);
                 return {
                   ...stored,
+                  ...resolveStored(ui, stored.link),
                   ...(label !== null && describable && { label }),
                   ...(action && {
                     follow_up_action: {
@@ -362,7 +373,7 @@ export function createNotifications(
               title: visible ? row.question_title : null,
               resource_label: visible ? row.question_label : null,
               withheld: !visible,
-              link: row.link,
+              ...resolveStored(ui, row.link as string),
               created_at: (row.created_at as Date).toISOString(),
               read_at: (row.read_at as Date | null)?.toISOString() ?? null,
             });
@@ -439,6 +450,8 @@ export function createAlertChecks(deps: {
   audit: AuditLog;
   records: RecordStore;
   logger: Logger;
+  /** What the project serves; a tested notice's link follows it. */
+  ui: Ui;
   now?: () => Date;
 }) {
   type Notice = {
@@ -1048,7 +1061,11 @@ export function createAlertChecks(deps: {
             );
           }
           // The tags stay with the stored notification; the preview names none.
-          const notifications = [...unique.values()].map(withoutTags);
+          // The stored screen path is resolved as the inbox resolves it.
+          const notifications = [...unique.values()].map((notice) => ({
+            ...withoutTags(notice),
+            ...resolveStored(deps.ui, notice.link),
+          }));
           return {
             answer: {
               failures: result.failures + resolved.failures,

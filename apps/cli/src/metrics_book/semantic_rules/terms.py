@@ -9,6 +9,7 @@ Also the reading of YAML with line numbers that the `_meta.yaml` rules share.
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -88,12 +89,19 @@ class Document:
             elif "propertyNames" in error.relative_schema_path:
                 where += (error.instance,)
             problem = self.problem(where, describe(error))
+            suggestion = error.schema.get("suggestion", problem.suggestion)
+            if error.validator == "enum" and "code" in error.schema:
+                # A closed list names its nearest member.
+                nearest = get_close_matches(
+                    str(error.instance), error.validator_value, 1, 0
+                )
+                suggestion = nearest[0] if nearest else suggestion
             found.append(
                 replace(
                     problem,
                     code=error.schema.get("code", problem.code),
                     rule=error.schema.get("patternErrorMessage", problem.rule),
-                    suggestion=error.schema.get("suggestion", problem.suggestion),
+                    suggestion=suggestion,
                 )
             )
         return found

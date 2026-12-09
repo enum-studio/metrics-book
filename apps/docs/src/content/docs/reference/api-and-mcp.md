@@ -125,11 +125,17 @@ Queries accept AQL and a dataset name. Raw SQL is refused. The default row cap i
 
 The answer contains column metadata, `result.fields`, the first page in `result.records`, `result_id`, `total_rows`, `next_cursor`, `has_more`, timings, `request_id`, `sql_hash`, `warnings`, `link` and `csv_url`. Decimal values stay strings. Compiled SQL is not returned. A `repeated_total` warning means a measure repeats while a dimension varies; check whether that dimension has a path to the fact before using the breakdown.
 
-`link` points to the dataset's catalog page with the AQL in the URL. It is `null` when that URL would exceed 2,048 characters or structured query inputs were used. It is not a stored-result link; use `result_id` for later pages.
+`link` points to the dataset's catalog page with the AQL in the URL, or to the project's dataset template when the catalog is off. It is `null` when that URL would exceed 2,048 characters, structured query inputs were used, or the project declares no link. `link_target` names the dataset as `{kind, key}`. It is not a stored-result link; use `result_id` for later pages.
 
 Results are stored, and later page reads do not rerun anfra. Pages default to 100 rows and cap at 1,000; continue with `get_query_page` or the REST result route and the returned `next_cursor`. Every page rechecks ownership and dataset access. Results expire after 24 hours, or after one hour for anonymous reads, and may be evicted earlier.
 
 For all rows, download `csv_url` into the workspace. REST returns a path on the deployment origin; MCP returns an absolute URL. The link is a bearer capability valid for up to 15 minutes while the owner's credential and access hold. Keep it out of transcripts, logs and other tools. CSV reads require dataset `query` permission; there is no separate export action.
+
+## The web app's navigation and links
+
+`GET /shell` returns the project's navigation: groups, home metrics and `ui`, the compiled `ui` block of `shell.yml` with `enabled`, `sections.off` and `links`. A custom frontend reads it to know which sections the web app serves and where a link goes when ours is off. Groups and home metrics that name an off section stay in the answer.
+
+Every answer that carries a `link` also carries `link_target: {kind, key}`, including answers that name their link `href`. `link` is `null` when the section is off and the project names no template, so build your own from the target. See [Build your own frontend](/docs/guides/build-your-own-frontend/).
 
 ## Credentials and refusals
 
@@ -137,7 +143,7 @@ Use [MCP OAuth](/docs/guides/connecting-mcp/) for an interactive client, `mb aut
 
 Cerbos decides dataset access before the engine runs. Hidden and missing resources have the same response. A refusal gives a stable code and, where safe, the field, value, rule and suggestion. MCP includes a sentence and structured refusal fields. Unexpected MCP failures return a request ID. See [API refusal codes](/docs/reference/api/refusal-codes/).
 
-The checked-in [OpenAPI document](https://github.com/enum-studio/metrics-book/blob/main/apps/api/openapi.json) is generated from the REST routes and is the authority for their request and response shapes. It covers `/api/v1`; the connector's OAuth routes are implemented separately. The [CLI reference](/docs/reference/cli/commands/) documents the commands that call these services.
+`GET /api/v1/openapi.json` serves the OpenAPI document of the running version, and `GET /api/v1/brand.schema.json` the JSON schema of `/brand/brand.json`. Both need any credential and answer 401 without one. The checked-in [OpenAPI document](https://github.com/enum-studio/metrics-book/blob/main/apps/api/openapi.json) is the same file for a release. It is generated from the REST routes and is the authority for their request and response shapes. It covers `/api/v1`; the connector's OAuth routes are implemented separately. The [CLI reference](/docs/reference/cli/commands/) documents the commands that call these services.
 
 For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person, then pass `person:<id>` in `notify` when drafting the rule. Each person receives the alert once per selected channel.
 

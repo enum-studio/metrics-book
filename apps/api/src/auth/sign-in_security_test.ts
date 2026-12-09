@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import {
   grantAccess,
   resetAccessFixtures,
@@ -627,18 +628,20 @@ describe("where a sign-in returns to a screen", () => {
   ];
 
   it("admits a same-origin screen path from the SPA's route table", () => {
-    for (const path of ADMITTED) expect(authorizeReturn(path), path).toBe(path);
+    for (const path of ADMITTED)
+      expect(authorizeReturn(path, DEFAULT_UI), path).toBe(path);
   });
 
   it("refuses every other form", () => {
-    for (const path of REJECTED) expect(authorizeReturn(path), path).toBe("");
+    for (const path of REJECTED)
+      expect(authorizeReturn(path, DEFAULT_UI), path).toBe("");
   });
 
   it("refuses a return address longer than 2048 characters", () => {
     const at = (length: number) => `/catalog?q=${"a".repeat(length - 11)}`;
     expect(at(MAX_RETURN)).toHaveLength(2048);
-    expect(authorizeReturn(at(MAX_RETURN))).toBe(at(MAX_RETURN));
-    expect(authorizeReturn(at(MAX_RETURN + 1))).toBe("");
+    expect(authorizeReturn(at(MAX_RETURN), DEFAULT_UI)).toBe(at(MAX_RETURN));
+    expect(authorizeReturn(at(MAX_RETURN + 1), DEFAULT_UI)).toBe("");
   });
 
   it("carries an admitted path into the form, and a refused one not at all", async () => {

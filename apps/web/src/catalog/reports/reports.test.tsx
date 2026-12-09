@@ -38,6 +38,7 @@ const report = (path: string, overrides: Partial<Report> = {}): Report => ({
   audience: ["viewer", "finance_lead"],
   owner: "ana@example.test",
   link: "",
+  link_target: { kind: "report", key: { path } },
   answers: "",
   ...overrides,
 });

@@ -13,6 +13,7 @@ from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import require_project_files
 from metrics_book.project.metric_values import expected_range, read_metric_values
 from metrics_book.project.pages import load_pages, load_shell
+from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import read_repo
 from metrics_book.semantic_rules.pages import check_pages, read_block_script
@@ -41,6 +42,7 @@ def page_catalog_json(project_root: Path) -> str:
             codes.SHELL_HOME_METRIC_UNKNOWN,
             codes.SHELL_HOME_METRIC_REPEATED,
             codes.SHELL_HOME_METRICS_TOO_MANY,
+            *UI_CODES,
         )
     ]
     if problems:
@@ -121,6 +123,8 @@ def page_catalog_json(project_root: Path) -> str:
         "csv": True,
         **load_shell(project_root),
     }
+    # The ui block holds URL templates; resolve would read its keys as metrics.
+    ui = default_ui(shell.pop("ui", None))
     shell["cache"] = {"fresh_seconds": FRESH_SECONDS, **shell.get("cache", {})}
     for entry in shell["filters"]:
         if "dimension" in entry:
@@ -237,8 +241,8 @@ def page_catalog_json(project_root: Path) -> str:
                 ),
             }
         )
-    catalog = {
-        "shell": resolve(shell),
+    catalog: dict[str, Any] = {
+        "shell": {**resolve(shell), "ui": ui},
         "pages": pages,
         "actions": [],
         "record_types": [],
