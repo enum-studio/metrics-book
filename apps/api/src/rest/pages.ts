@@ -65,6 +65,31 @@ const shellAnswer = z.object({
     }),
   ),
   /**
+   * The Guides tree: the sections in a fixed order (start, book, read, plan,
+   * follow), each with the guides the reader may open, the project's own
+   * first. A section with no guide is left out. The book section holds only
+   * app guides; its overview, business guides and areas come from the book.
+   */
+  guides: z.array(
+    z.object({
+      key: z.enum(["start", "book", "read", "plan", "follow"]),
+      title: z.string(),
+      pages: z.array(
+        z.object({
+          path: z.string(),
+          title: z.string(),
+          subtitle: z.string(),
+          /** The app routes the guide helps with, such as /goals; empty for a guide of no screen. */
+          screens: z.array(z.string()),
+          /** Computed by mb build; null when the catalog has none. */
+          reading_minutes: z.number().nullable(),
+          /** True for a guide the core ships, false for the project's own. */
+          core: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  /**
    * The key numbers the project leads its home with, in its order, each one
    * the reader may see. Left out when the project names none: the home then
    * shows the tier:north_star metrics.

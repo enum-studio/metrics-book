@@ -47525,6 +47525,61 @@
                       },
                       "type": "array"
                     },
+                    "guides": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "enum": ["start", "book", "read", "plan", "follow"],
+                            "type": "string"
+                          },
+                          "pages": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "core": {
+                                  "type": "boolean"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "reading_minutes": {
+                                  "type": ["number", "null"]
+                                },
+                                "screens": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "subtitle": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "title",
+                                "subtitle",
+                                "screens",
+                                "reading_minutes",
+                                "core"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "pages"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "home": {
                       "additionalProperties": false,
                       "properties": {
@@ -47604,7 +47659,14 @@
                       "type": "object"
                     }
                   },
-                  "required": ["groups", "filters", "exports", "csv", "ui"],
+                  "required": [
+                    "groups",
+                    "filters",
+                    "guides",
+                    "exports",
+                    "csv",
+                    "ui"
+                  ],
                   "type": "object"
                 }
               }

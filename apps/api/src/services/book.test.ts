@@ -1045,3 +1045,91 @@ it("logs the code of a failed read with the request id, never a value", async ()
   );
   expect(lines).toEqual([{ code: "not_found", requestId: "req-1" }]);
 });
+
+it("answers get_page(guides) with the shell's tree as Markdown, audited, and links Guides", async () => {
+  const events: AuditEvent[] = [];
+  const guides = [
+    {
+      key: "start" as const,
+      title: "Get started",
+      pages: [
+        {
+          path: "guides/access",
+          title: "Ask for access",
+          subtitle: "Who to ask.",
+          screens: [],
+          reading_minutes: null,
+          core: false,
+        },
+        {
+          path: "help/find-your-way",
+          title: "Find your way around",
+          subtitle: "Move between screens.",
+          screens: ["/", "/search"],
+          reading_minutes: 2,
+          core: true,
+        },
+      ],
+    },
+    {
+      key: "book" as const,
+      title: "Metrics Book",
+      pages: [
+        {
+          path: "help/metrics-book",
+          title: "Read the Metrics Book",
+          subtitle: "Start with the guides.",
+          screens: ["/book"],
+          reading_minutes: 1,
+          core: true,
+        },
+      ],
+    },
+  ];
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () => Promise.resolve({ groups: [], guides }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: {
+      record: (event) => {
+        events.push(event);
+        return Promise.resolve();
+      },
+    },
+  });
+  expect(book.isBookPath("guides")).toBe(true);
+  expect(book.isBookPath("guides/access")).toBe(false);
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.link).toBe("/guides");
+  expect(answer.markdown).toBe(
+    [
+      "# Guides",
+      "Guides show a person how to use this app, screen by screen. Before you explain to a person how to do something in the app, read the guide for that screen.",
+      "## Get started",
+      '- Ask for access: Who to ask. Read it with get_page("guides/access").\n' +
+        '- Find your way around: Move between screens. Screens: `/`, `/search`. Read it with get_page("help/find-your-way"), 2 min.',
+      "## Metrics Book",
+      'The business guides and areas are read with get_page("book"); these guides explain how to read the Metrics Book.',
+      '- Read the Metrics Book: Start with the guides. Screens: `/book`. Read it with get_page("help/metrics-book"), 1 min.',
+    ].join("\n\n") + "\n",
+  );
+  expect(events.at(-1)).toMatchObject({
+    resource: { kind: "page", id: "guides" },
+    decision: "allow",
+  });
+});
+
+it("answers get_page(guides) with a plain line when no guide is listed for the caller", async () => {
+  const book = createBookService({
+    pages: catalog,
+    pageService: { getShell: () => Promise.resolve({ groups: [] }) },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.markdown).toContain("No guide is listed for you.");
+});

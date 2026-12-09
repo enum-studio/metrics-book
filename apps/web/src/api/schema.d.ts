@@ -27239,6 +27239,19 @@ export interface operations {
               }[];
               teams?: string[];
             }[];
+            guides: {
+              /** @enum {string} */
+              key: "start" | "book" | "read" | "plan" | "follow";
+              pages: {
+                core: boolean;
+                path: string;
+                reading_minutes: number | null;
+                screens: string[];
+                subtitle: string;
+                title: string;
+              }[];
+              title: string;
+            }[];
             home?: {
               metrics: {
                 dataset: string;

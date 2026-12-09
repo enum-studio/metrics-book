@@ -39,6 +39,20 @@ type ShellEntry = {
   app?: "goals";
 };
 
+/** One section of the Guides tree as a reader sees it. */
+export type GuideSection = {
+  key: "start" | "book" | "read" | "plan" | "follow";
+  title: string;
+  pages: {
+    path: string;
+    title: string;
+    subtitle: string;
+    screens: string[];
+    reading_minutes: number | null;
+    core: boolean;
+  }[];
+};
+
 export type PageDeps = {
   pool: Pick<Pool, "query">;
   pages: PageCatalog;
@@ -262,6 +276,42 @@ export function createPageService({
     return chosen;
   }
 
+  /**
+   * The Guides tree for one reader (spec 2026-12-02, R4): mb build already
+   * applied `hide:`, `replaces:` and the sections, so what is left to do here
+   * is the feature rule and the reader's decisions. A guide of a feature that
+   * is off, or one Cerbos refuses, is absent; a section left with no guide is
+   * left out.
+   */
+  function guidesOf(visible: ReadonlySet<CatalogPage>): GuideSection[] {
+    const features = {
+      // The build catalog holds a plan only when one is deployed.
+      goals: (pages.goals ?? []).length > 0,
+      // The Metrics Book is the shell's one book group.
+      book: pages.shell.groups.some((group) => group.book === true),
+    };
+    return (pages.shell.guides ?? []).flatMap((section) => {
+      const listed = section.pages.flatMap((entry) => {
+        const page = byPath.get(entry.path);
+        if (page === undefined || !visible.has(page)) return [];
+        if (entry.feature !== null && !features[entry.feature]) return [];
+        return [
+          {
+            path: page.path,
+            title: page.title,
+            subtitle: page.subtitle,
+            screens: page.screens ?? [],
+            reading_minutes: page.reading_minutes ?? null,
+            core: entry.core,
+          },
+        ];
+      });
+      return listed.length === 0
+        ? []
+        : [{ key: section.key, title: section.title, pages: listed }];
+    });
+  }
+
   return {
     resolvePage,
     /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
@@ -322,7 +372,12 @@ export function createPageService({
         principal,
         "pages",
         async () => {
-          const listed = [...groupOf.keys()].flatMap((path) => {
+          const listed = [
+            ...groupOf.keys(),
+            ...(pages.shell.guides ?? []).flatMap((section) =>
+              section.pages.map((entry) => entry.path),
+            ),
+          ].flatMap((path) => {
             const page = byPath.get(path);
             return page === undefined ? [] : [page, ...subpagesOf(page)];
           });
@@ -399,6 +454,7 @@ export function createPageService({
                       principal.roles.includes(team),
                     ))),
             );
+          const guides = guidesOf(visible);
           const { filters, exports, csv } = pages.shell;
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
@@ -418,13 +474,15 @@ export function createPageService({
                 };
           return {
             // ui says what the stack serves, so it does not vary by principal.
-            answer: { groups, filters, ...home, exports, csv, ui },
+            answer: { groups, guides, filters, ...home, exports, csv, ui },
             // The goals entry is navigation, not a page read: leave it out.
-            rows: groups.reduce(
-              (sum, group) =>
-                sum + group.pages.filter((page) => !("app" in page)).length,
-              0,
-            ),
+            rows:
+              groups.reduce(
+                (sum, group) =>
+                  sum + group.pages.filter((page) => !("app" in page)).length,
+                0,
+              ) +
+              guides.reduce((sum, section) => sum + section.pages.length, 0),
           };
         },
         requestId,

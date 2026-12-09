@@ -30,6 +30,7 @@ beforeEach(() => {
 export const TODAY = "2026-11-24";
 
 export const SHELL: Shell = {
+  guides: [],
   groups: [
     {
       name: "Management",

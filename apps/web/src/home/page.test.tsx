@@ -111,6 +111,7 @@ const TREE: Tree = {
 };
 
 const SHELL: Shell = {
+  guides: [],
   groups: [
     {
       name: "Finance",
