@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
   clusterPoints,
-  inSentence,
   numeric,
   radiusOf,
   rampStep,
@@ -98,7 +97,7 @@ const clusterText = (
       ? []
       : [
           plain(
-            `Highest ${inSentence(metric)}: ${format(highest.value)} (${highest.label})`,
+            `Highest ${metric}: ${format(highest.value)} (${highest.label})`,
           ),
         ]),
   ].join("\n");
@@ -112,8 +111,10 @@ export type MapPlace = {
 
 /**
  * The basemap's water, land and borders, from the palette's chart roles. The
- * map area is the surface; land takes the axis line's tone, at least 1.3:1
- * from the surface in either theme, and borders the chart text, 3:1 on land.
+ * map area is the surface; land takes the axis line's tone and borders the
+ * chart text. In the five core palettes land is at least 1.3:1 from the water
+ * and borders 3:1 on land, in both themes; a test holds them to it. A
+ * project's own palette is not checked for this.
  */
 export function basemapColours(theme: ChartTheme) {
   const { roles } = theme;

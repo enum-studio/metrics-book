@@ -123,7 +123,7 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric.
 
-The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, about zoom 40 on a narrow map of Europe. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
+The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
 
 ## Let a reader act on a row
 

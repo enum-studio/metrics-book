@@ -12,7 +12,6 @@ import type { MapRoam } from "../../../charts/map";
 import {
   categoryNames,
   fitBounds,
-  inSentence,
   numeric,
   pointsInView,
   topPoints,
@@ -112,7 +111,7 @@ function PointList({
         <>
           <h4 className="text-meta font-medium text-ink-secondary">
             {all ? "Every point in view" : `Top ${String(listed.length)}`} by{" "}
-            {inSentence(metric)}
+            {metric}
           </h4>
           <ol className="flex min-w-0 flex-col gap-1 text-meta text-ink">
             {listed.map((point) => (
@@ -439,7 +438,7 @@ export default function MapBlock(props: BlockProps) {
               ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no usable latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
               : "",
             answer.capped
-              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${inSentence(answer.label)}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
+              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
               : "",
             inputs.compare === true &&
             filters.comparison !== null &&

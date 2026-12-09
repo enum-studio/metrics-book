@@ -1,12 +1,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { HeatmapSeriesOption, ScatterSeriesOption } from "echarts/charts";
 import type { GeoOption } from "./geo";
 import MapChart, { basemapColours, categoryColours, mapOption } from "./map";
 import {
   clusterPoints,
   fitBounds,
-  inSentence,
   MOST_PX_PER_DEGREE,
   pointsInView,
   radiusOf,
@@ -95,6 +95,21 @@ type Datum = {
   itemStyle: { color: string };
   point?: MapPoint;
 };
+/** The option's series of one type, narrowed by that type. */
+const ofType = <Type extends "heatmap" | "scatter">(
+  option: GeoOption,
+  type: Type,
+) =>
+  [option.series ?? []]
+    .flat()
+    .filter(
+      (
+        each,
+      ): each is Extract<
+        HeatmapSeriesOption | ScatterSeriesOption,
+        { type?: Type }
+      > => each.type === type,
+    );
 const series = (option: GeoOption) =>
   (Array.isArray(option.series) ? option.series : [option.series]) as {
     type: string;
@@ -231,12 +246,6 @@ describe("the map's arithmetic", () => {
     expect(europe?.min).toBeCloseTo(23 / 360, 5);
     expect(zoomLimit(0, 312)).toBeNull();
   });
-
-  it("lowers a metric's first letter inside a sentence, but not an acronym's", () => {
-    expect(inSentence("Number of store visits")).toBe("number of store visits");
-    expect(inSentence("AOV")).toBe("AOV");
-    expect(inSentence("ROAS by store")).toBe("ROAS by store");
-  });
 });
 
 describe("the map's option", () => {
@@ -363,11 +372,7 @@ describe("the map's option", () => {
       RAMP,
       [],
     );
-    const [heatmap] = series(option) as unknown as {
-      type: string;
-      coordinateSystem: string;
-      data: number[][];
-    }[];
+    const [heatmap] = ofType(option, "heatmap");
     expect(heatmap?.type).toBe("heatmap");
     expect(heatmap?.coordinateSystem).toBe("geo");
     expect(heatmap?.data).toEqual([
@@ -397,9 +402,7 @@ describe("the map's option", () => {
         [{ longitude: 10, latitude: 50, points, x: 0, y: 0, radius: 6 }],
       );
       expect(option.geo).toMatchObject({ tooltip: { show: false } });
-      const tipped = (
-        series(option) as unknown as { type: string; tooltip?: unknown }[]
-      ).filter((each) => each.type === "scatter");
+      const tipped = ofType(option, "scatter");
       expect(tipped.length).toBeGreaterThan(0);
       for (const each of tipped) expect(each.tooltip).toEqual({ show: true });
     }
@@ -435,7 +438,7 @@ describe("the map's option", () => {
       option.tooltip as { formatter: (hovered: unknown) => string }
     ).formatter;
     expect(formatter({ data: scatter?.data[0] })).toBe(
-      "2 points\nHighest number of store visits: 70 (Store b)",
+      "2 points\nHighest Number of store visits: 70 (Store b)",
     );
   });
 });

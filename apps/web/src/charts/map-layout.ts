@@ -253,16 +253,6 @@ export function zoomLimit(
   };
 }
 
-/**
- * A metric's name inside a sentence: "highest number of store visits". A
- * name that starts with an acronym, such as "AOV" or "ROAS by store", keeps
- * its case.
- */
-export const inSentence = (name: string) =>
-  /^[A-Z][a-z]/u.test(name)
-    ? `${name.charAt(0).toLowerCase()}${name.slice(1)}`
-    : name;
-
 /** The categories of the points in name order, "" for a point with none. */
 export function categoryNames(points: readonly MapPoint[]): string[] {
   return [...new Set(points.map((point) => point.category ?? ""))].sort(

@@ -453,13 +453,13 @@ it("tells an anonymous reader the map holds only the points a table gives them",
     );
   });
   expect(document.querySelector("[data-map-note]")?.textContent).toBe(
-    "The public demo shows the 2 points with the highest number of store visits. Narrow the period or a filter to see the rest.",
+    "The public demo shows the 2 points with the highest Number of store visits. Narrow the period or a filter to see the rest.",
   );
   // The count is a lower bound, since the answer was cut.
   expect(document.querySelector("[data-map-list] p")?.textContent).toBe(
     "At least 2 points in view",
   );
   expect(document.querySelector("[data-map-list] h4")?.textContent).toBe(
-    "Top 2 by number of store visits",
+    "Top 2 by Number of store visits",
   );
 });
