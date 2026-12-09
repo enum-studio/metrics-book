@@ -39,13 +39,16 @@ def write_shapes(built: Path, catalog: Path) -> None:
     lake.prepare(shapes)
     with lake.connect(shapes) as connection:
         lake.attach(connection, lake.folder_of(built), read_only=True, alias="built")
-        for (name,) in connection.execute(
+        names = connection.execute(
             "select table_name from information_schema.tables "
             "where table_catalog = 'built' and table_schema = ?",
             [lake.SCHEMA],
-        ).fetchall():
+        ).fetchall()
+        # create() places a table in the default catalog, whatever it names.
+        connection.execute(f"use {lake.ALIAS}")
+        for (name,) in names:
             connection.table(f"built.{lake.SCHEMA}.{name}").limit(0).create(
-                f"{lake.ALIAS}.{lake.SCHEMA}.{name}"
+                f"{lake.SCHEMA}.{name}"
             )
 
 
