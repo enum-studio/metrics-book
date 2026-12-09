@@ -508,6 +508,8 @@ export async function generateOpenApiDocument() {
       },
     },
     exclude: [/^(?!\/api\/v1\/|\/api\/auth\/impersonation\/).*/],
+    // The contract routes end in .json, which the generator reads as static files.
+    excludeStaticFile: false,
   });
   // Hono captures the suffix with the credential; the contract names the suffix separately.
   for (const [source, target, parameterName] of [

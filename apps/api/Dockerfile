@@ -118,6 +118,8 @@ WORKDIR /app
 COPY --from=runtime_deps /repo/node_modules node_modules
 COPY --from=runtime_deps /repo/apps/api/node_modules apps/api/node_modules
 COPY --from=build /repo/apps/api/dist apps/api/dist
+# GET /api/v1/openapi.json serves this file, read from beside dist/.
+COPY --from=build /repo/apps/api/openapi.json apps/api/openapi.json
 # Keep the same relative path from dist as from the source in the checkout.
 COPY --from=build /repo/stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 COPY --from=web /repo/apps/web/dist apps/web/dist
