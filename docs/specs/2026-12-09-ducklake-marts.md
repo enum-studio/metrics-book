@@ -124,14 +124,17 @@ abandoned builds become orphans, and `lake_prepare` deletes them
 3. `publish`, at uid 1001 under `serving_lock`. The catalog is input a step
    wrote, so nothing in publish trusts it, and no process of uid 1001 opens it
    with DuckDB (B5: no native parser at the worker for step-written files).
-   1. **Read the catalog.** The supervisor pins the lake's folder with
-      `O_PATH|O_NOFOLLOW|O_DIRECTORY` and opens `lake.ducklake` under it with
-      `O_NOFOLLOW|O_NONBLOCK`. It must be a regular file, owned by uid 1000,
-      with `st_nlink` 1 and no more than `LAKE_CATALOG_MAX_BYTES` (default
-      1 GiB). A `.wal`, a link or a FIFO at either name is refused. The bytes
+   1. **Read the catalog.** The supervisor opens each component of
+      `LAKE_URI`'s path below its mount with `O_NOFOLLOW|O_DIRECTORY`, pins
+      the last one with `O_PATH`, and checks its owner. It opens
+      `lake.ducklake` beneath that pinned folder with `O_NOFOLLOW|O_NONBLOCK`.
+      It must be a regular file, owned by uid 1000, with `st_nlink` 1 and no
+      larger than 1 GiB, a constant of the warehouse module. A `.wal`, a link or a FIFO at either name is refused. The bytes
       are copied into a supervisor inode in staging.
    2. **Parse at uid 1000.** A native child of uid 1000 gets the bytes over a
-      pipe into a private file and opens it with plain DuckDB: the extension
+      pipe into a private file in a uid 1000 folder on the build volume, under
+      the disk floor (D14), never the `/tmp` tmpfs, and deletes it when done.
+      It opens the file with plain DuckDB: the extension
       is not loaded, and external access is off. It reads the raw `ducklake_*`
       rows at the latest snapshot and returns them as data, paged under the
       native reply cap (`native_transport`). It decides nothing:
@@ -153,12 +156,14 @@ abandoned builds become orphans, and `lake_prepare` deletes them
         `..` or NUL, and the file name is `ducklake-<uuid>.parquet`;
       - no delete file in any format, deletion vectors included; no inlined
         row or inlined delete; `mapping_id` and `encryption_key` are null;
-      - field ids are unique int32; names match `ddl.IDENTIFIER`; no column
-        has a parent, so no nested type; each type maps through a supervisor
+      - field ids are unique int32; names match `ddl.IDENTIFIER`; a column
+        with a parent is only a list's one element, so a list of an allowed
+        scalar type maps to `T[]` as today's `PARQUET_TYPES` serves, and a
+        struct, a map or a list of lists is refused; each type maps through a supervisor
         table from DuckLake type names to canonical DuckDB types; each default
         is cast in the supervisor with a bound `CAST(? AS <mapped type>)`.
    4. **Copy or link.** The copy child walks from a lake data-root descriptor
-      the supervisor pinned, opening each folder `O_NOFOLLOW|O_DIRECTORY` on
+      the supervisor opened beneath the folder pinned in 3.1, opening each folder `O_NOFOLLOW|O_DIRECTORY` on
       the same `st_dev`, and the file `O_NOFOLLOW|O_NONBLOCK`. The file must
       be regular, owned by uid 1000, with `st_nlink` 1 and the size the
       catalog records. If a kept generation's `.publication.json` already
@@ -207,7 +212,8 @@ MARTS_URI/<run_id>/            2750, the supervisor's
 Rollback and `_require_sealed_generation` check the owner and mode of every
 folder, not only the top one. Steps no longer write the marts volume, so its
 root loses group write (today 3770 in `store_permissions.py`) and keeps group
-read and traverse: no process of group 1000 can make a link there, whatever
+read and traverse. The root's ACL group entry and mask lose write too, and
+bootstrap converges existing volumes to that ACL: no process of group 1000 can make a link there, whatever
 `fs.protected_hardlinks` says.
 
 `<n>` is the file's index in the mart's sorted lake paths, so the serving file
@@ -302,8 +308,9 @@ and applies the per-file checks below.
 Today a sealed inode always has `st_nlink` 1. A sync-read mart's files are
 copies, so they keep that check exactly. A linked file is checked instead as a
 regular file, owned by uid 1001, mode 0640, in folders that are all sealed,
-with `st_nlink` no greater than the number of kept generations whose
-`.publication.json` names its lake path. An export copy is never a link
+with `st_nlink` no greater than the number of generation folders under
+`MARTS_URI`, kept, leased or in grace, whose `.publication.json` names its
+lake path. An export copy is never a link
 source, so a later generation cannot share an inode that carries a sync's ACL.
 
 ### D12. `carry_marts` goes
@@ -548,7 +555,7 @@ catalog's raw rows (D4 3.3), whatever ran before it.
   name (`mapping_id`, as `ducklake_add_data_files` does), which the views by
   field id would read as NULLs; an encryption key; a delete file of any
   format; an inlined row or delete; another catalog version; a DuckLake view
-  as a mart; a nested type.
+  as a mart; a struct, a map or a list of lists.
 
 Not adjustable now, and when that stops being right: `target_file_size` and
 `parquet_row_group_size` per mart, once a measured mart on the VM reads
@@ -666,6 +673,8 @@ names, run on 9 December 2026; the implementer reruns it before review.
   an encryption key; a delete file or deletion vector; an inlined row; a
   nested type; a type or default that is not in the supervisor's table, such
   as a type string carrying SQL.
+- A mart with a list column of a scalar type reads the same through its view
+  as through the lake at the same snapshot, as today's `T[]` marts do.
 - uid 1000 gets EACCES on unlink, rename and create inside a served
   generation's `<mart>/` folder, and cannot create a link in the marts root,
   in the real image.
@@ -705,4 +714,8 @@ and the VM proof. It ships in the next minor release with its upgrade note.
    without group write, export copies never linked from, publish as the
    options boundary, the full list of security tests to port and `LAKE_URI`
    validation. They are in D3 to D5, D9, D11, D12, D14, D15, D17 and the
-   review scope. The same reviewer rechecks this version before task A.
+   review scope. The recheck on commit 0c7d6ca closed every finding but two
+   gaps, the pinned path above the lake folder and the root's ACL with the
+   link count over leased and grace generations, and three Lows: where the
+   parser's file lives, the catalog cap as a constant, and list columns.
+   This version takes all five in. Design review is done.
