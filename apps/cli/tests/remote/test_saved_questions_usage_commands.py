@@ -24,6 +24,10 @@ SAVED = {
             "created_at": "2026-11-30T10:00:00.000Z",
             "label": "Net sales",
             "href": "/catalog/metrics/sales/net_sales",
+            "link_target": {
+                "kind": "metric",
+                "key": {"dataset": "sales", "name": "net_sales"},
+            },
             "state": "ok",
         }
     ],
@@ -37,6 +41,10 @@ PINS = {
             "position": 0,
             "label": "Net sales",
             "href": "/catalog/metrics/sales/net_sales",
+            "link_target": {
+                "kind": "metric",
+                "key": {"dataset": "sales", "name": "net_sales"},
+            },
             "state": "ok",
         }
     ],
@@ -49,6 +57,10 @@ SUMMARY = {
         "key": "sales.net_sales",
         "label": "Net sales",
         "href": "/catalog/metrics/sales/net_sales",
+        "link_target": {
+            "kind": "metric",
+            "key": {"dataset": "sales", "name": "net_sales"},
+        },
     },
     "title": "Does net sales include returns?",
     "status": "verified",

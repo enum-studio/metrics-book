@@ -17,7 +17,7 @@ export type { LinkKind, Section, Ui };
 
 /**
  * What the stack serves: everything on until the shell says otherwise. It
- * reads the shell the shell route already loaded and never fetches it, so a
+ * reads the shell the shell route's screen loads and never fetches it, so a
  * link in a block adds no request, and a render with no shell route (an
  * export's page) shows everything.
  */

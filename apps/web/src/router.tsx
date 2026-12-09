@@ -1,12 +1,12 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
   lazyRouteComponent,
   Link,
-  notFound,
   Outlet,
+  useLocation,
 } from "@tanstack/react-router";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
 import { goalsSearch } from "./goals/data";
@@ -69,31 +69,47 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
   notFoundComponent: () => (
     <Shell>
-      <Sheet>
-        <h1 className="page-title">Page not found</h1>
-        <p className="page-note">
-          Check the address for a typo, or start again from your home.
-        </p>
-        <Link to="/" className="mb-button mt-4">
-          Go home
-        </Link>
-      </Sheet>
+      <NotFound />
     </Shell>
   ),
 });
 
+function NotFound() {
+  return (
+    <Sheet>
+      <h1 className="page-title">Page not found</h1>
+      <p className="page-note">
+        Check the address for a typo, or start again from your home.
+      </p>
+      <Link to="/" className="mb-button mt-4">
+        Go home
+      </Link>
+    </Sheet>
+  );
+}
+
+/**
+ * A screen of a section the project turned off is not found. The api already
+ * refuses a direct load; in the app the check runs as the screen draws, so
+ * navigation never waits for the shell and the answer follows it when it
+ * arrives or changes.
+ */
+function ShellScreen() {
+  const ui = uiOf(useQuery(shellQuery).data);
+  const { pathname } = useLocation();
+  return pathOn(ui, pathname) ? (
+    <Shell />
+  ) : (
+    <Shell>
+      <NotFound />
+    </Shell>
+  );
+}
+
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
-  // A screen of a section the project turned off is not found. The api already refuses a direct
-  // load, so in the app the shell answer the sidebar keeps is enough; navigation never waits for it.
-  beforeLoad: ({ context, location }) => {
-    const shell = context.queryClient.getQueryData(shellQuery.queryKey);
-    if (shell !== undefined && !pathOn(uiOf(shell), location.pathname))
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router's own signal
-      throw notFound();
-  },
-  component: Shell,
+  component: ShellScreen,
 });
 
 /** The catalog's screens: the left navigation shows the catalog tree beside them. */
