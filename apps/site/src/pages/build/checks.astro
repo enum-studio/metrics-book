@@ -1,9 +1,14 @@
 ---
-// Build > Checks. From real runs on core 0.1.0 in a project made by mb init
-// with the e-commerce template: `mb check --only semantic_rules` after adding
-// a metric named net_sales_yoy, and `mb check --dry-run --json`, whose plan
-// holds the 18 checks below by area. test_build_pages.py holds the check
-// names and the quoted lines to the code.
+// Build > Checks, written for someone who has not met them: the problem (a
+// wrong name or a broken definition reads like a right one), one change followed
+// from refusal to review, then the checks and their output as proof. From real
+// runs on core 0.1.0 in a project made by mb init with the e-commerce
+// template: `mb check --only semantic_rules` after adding a metric named
+// net_sales_yoy, and `mb check --dry-run --json`, whose plan holds the 18
+// checks below by area. The refusal is semantic_rules/rules.py's; the workflow
+// (fix from the suggestion, rerun, then open the pull request) is the managed
+// AGENTS.md block's. Required checks cannot be turned off (checks/registry.py).
+// test_build_pages.py holds the check names and the quoted lines to the code.
 import CardGrid from "../../components/product/CardGrid.astro";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -18,9 +23,17 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Checks: every change tested before you review it | Metrics Book";
+const title = "Checks: catch a wrong name or a broken definition before you review | Metrics Book";
 const description =
-  "mb check runs what a change calls for: schemas, naming, lint, types and tests. A failure names the file, the line, the rule and what would pass.";
+  "Every change your agent makes is checked first: names, SQL, metric definitions and access rules. A failure says what would pass, so your agent fixes it before you see it.";
+
+// The hero: one change, from the agent's first try to the pull request.
+const story = [
+  { who: "Your agent adds a metric", what: "net_sales_yoy, next to the net sales it compares" },
+  { who: "The checks refuse it", what: "A period comparison is not a metric. Compare periods in the query.", no: true },
+  { who: "Your agent fixes it and checks again", what: "It follows the suggestion, then runs the check once more." },
+  { who: "You review a change that passed", what: "Your agent opens the pull request once the checks pass." },
+] as const;
 
 const run = `<span class="p">$</span> mb check --only semantic_rules
 semantic_rules: <span class="k">FAIL</span>  semantic  1.4s
@@ -47,15 +60,6 @@ const finding = `{
   <span class="k">"rule"</span>: "A metric needs an importance: tag unless it is role:building_block",
   <span class="k">"suggestion"</span>: "importance:critical, importance:high, importance:medium, importance:low"
 }`;
-
-const commands = `mb fmt             <span class="p"># every formatter</span>
-mb check           <span class="p"># format, lint, types and tests of what changed</span>
-mb check --all     <span class="p"># everything, with the security scanners</span>
-mb check --only &lt;name&gt; --json  <span class="p"># re-run one failing check</span>`;
-
-const progress = `<span class="p">.metrics_book/state/check/progress-20261202T081924Z-0000035933.jsonl</span>
-[     6.5s] start semantic_rules (weight 1)
-[     8.0s] end semantic_rules: failed after 1.5s, cpu 1.4s`;
 
 const off = `<span class="p"># stack.yml</span>
 checks:
@@ -84,63 +88,64 @@ const faq = [
 <Page title={title} description={description} path="/build/checks/">
   <ProductHero
     eyebrow="Checks"
-    title={["Checks that test every change", "before you review it"]}
-    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
-    link={{ label: "How output reads", href: LINKS.cliOutput }}
+    title={["Catch a wrong name or a broken definition", "before you review it"]}
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "See what a failure tells your agent", href: LINKS.cliOutput }}
   >
-    mb check runs the schema, naming, lint, type and test checks a change calls for, and says what would pass.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="A failing mb check, shortened" set:html={run} />
-      <p><span class="tag">exit 1</span>The agent fixes it before anyone reviews. Output shortened.</p>
-    </div>
+    Every change your agent makes is checked first: names, SQL, metric definitions and access rules. A failure says what would
+    pass, so your agent fixes it before you see it.
+    <ol class="story" slot="show" aria-label="One change, checked before you see it">
+      {
+        story.map((step, index) => (
+          <li class:list={["card", { no: "no" in step }]}>
+            <i aria-hidden="true">{index + 1}</i>
+            <b>{step.who}</b>
+            <span>{step.what}</span>
+          </li>
+        ))
+      }
+    </ol>
   </ProductHero>
 
   <FeatureRows id="how" title="Caught by the checks, not by your team">
     <Fragment slot="intro">
-      A wrong name or a broken join reads like a right one, so mb check catches both before anyone reviews.
+      A wrong name or a broken join reads like a right one, so the checks catch both before anyone reviews.
     </Fragment>
-    <FeatureRow id="areas" title="Run the checks of every area at once">
-      A project with the e-commerce template has 18 checks in six areas, and mb check runs those your change touches.
-      <NameList slot="show" label="mb check --dry-run --json, by area" rows={areas} />
+    <FeatureRow id="areas" title="Test what a change touches, every time">
+      Change a metric and the metric checks run. Change a model and the SQL checks run. A project with the e-commerce
+      template has 18 checks in six areas.
+      <NameList slot="show" label="The 18 checks, by area, as mb check --dry-run --json plans them" rows={areas} />
     </FeatureRow>
-    <FeatureRow id="findings" title="Fix each failure from its suggestion">
-      Each finding names its code, file, line, field, measured value, rule and a suggestion your agent can act on.
+    <FeatureRow id="findings" title="Get a fix, not just a failure">
+      Each failure names the file, the line, the rule it broke and a suggestion that would pass, so your agent fixes it
+      without guessing.
       <Fragment slot="show">
         <Follow>A new metric next to <code>total_net_sales_excl_vat</code> is refused until it is tagged</Follow>
+        <div class="term">
+          <pre tabindex="0" aria-label="A failing mb check, shortened" set:html={run} />
+          <p><span class="tag">exit 1</span>What your agent reads when a check fails. Output shortened.</p>
+        </div>
         <div class="card file">
-          <p class="file-name">mb check --json, one finding</p>
+          <p class="file-name">mb check --json, one finding with its suggestion</p>
           <pre tabindex="0" aria-label="One finding from mb check --json" set:html={finding} />
         </div>
       </Fragment>
     </FeatureRow>
-    <FeatureRow id="commands" title="Check with four commands">
-      Format, check what changed, check everything before a release, and rerun one failing check on its own.
+    <FeatureRow id="off" title="Turn a check off only where a reviewer sees it">
+      A check is turned off by name in <code>stack.yml</code>, so it shows up in a pull request. The checks that guard
+      security cannot be turned off at all.
       <div class="card file" slot="show">
-        <p class="file-name">AGENTS.md, Workflow</p>
-        <pre tabindex="0" aria-label="The check commands in AGENTS.md" set:html={commands} />
-      </div>
-    </FeatureRow>
-    <FeatureRow id="progress" title="Read back a stopped run">
-      Each run writes a progress file, so a run that stops halfway still shows what passed, failed or was running.
-      <div class="card file" slot="show">
-        <p class="file-name">mb check's progress</p>
-        <pre tabindex="0" aria-label="mb check's progress lines" set:html={progress} />
-      </div>
-    </FeatureRow>
-    <FeatureRow id="off" title="Turn checks off only in review">
-      A check is turned off by name in <code>stack.yml</code>, and the checks that guard security never are.
-      <div class="card file" slot="show">
-        <p class="file-name">stack.yml, shortened</p>
+        <p class="file-name">stack.yml, shortened: the one place a check is turned off</p>
         <pre tabindex="0" aria-label="The checks block of stack.yml" set:html={off} />
       </div>
     </FeatureRow>
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="terminal" title="Read every finding as JSON"><code>--json</code> prints every finding in full.</SmallFeature>
-    <SmallFeature icon="code" title="See the plan before it runs"><code>--dry-run</code> lists what would run, and runs nothing.</SmallFeature>
-    <SmallFeature icon="check" title="Script on three exit codes">0 passed, 1 a check failed, 2 used wrongly.</SmallFeature>
-    <SmallFeature icon="clock" title="Stop a check past its deadline">A check past its deadline is stopped and fails.</SmallFeature>
+    <SmallFeature icon="code" title="See what will run first"><code>--dry-run</code> lists what would run, and runs nothing.</SmallFeature>
+    <SmallFeature icon="shield" title="Check everything before a release"><code>--all</code> checks every file and adds the security scanners.</SmallFeature>
+    <SmallFeature icon="check" title="Rerun only what failed"><code>--only</code> runs one named check again.</SmallFeature>
+    <SmallFeature icon="clock" title="Never wait on a stuck check">A check past its deadline is stopped and fails.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={["dbt Core", "anfra", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
@@ -151,3 +156,47 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .story {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .story li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .story i {
+    grid-row: span 2;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    font-size: var(--type-meta);
+    font-style: normal;
+    color: var(--ink-3);
+  }
+  .story b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .story span {
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .story li.no span {
+    color: var(--ink);
+  }
+  .story li:last-child {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+</style>

@@ -1,10 +1,15 @@
 ---
-// The Plan page, the overview of its two items: budgets the owning team sets,
-// and notes that say why a number moved. A hero, then one row per item that
-// leads to its page (/plan/budgets/, /plan/notes/), the guard rails and
-// questions. Every
-// claim traces to the code, as on the item pages (test_product_pages.py).
+// The Plan page, the overview of its two items, for the people who must be
+// on plan and know why a number moved: budgets the owning team sets, and notes
+// that say why a number moved. The hero draws one metric with its actual, its
+// budget and a note, in plain words (the Budget tab shows budget, actual and
+// variance; Goals reads the plan; a trend marks a note; my_metrics and
+// get_goals give agents both). Then one row per item that leads to its page
+// (/plan/budgets/, /plan/notes/), the file that names the budget's team, the
+// guard rails and questions. Every claim traces to the code, as on the item
+// pages (test_product_pages.py).
 import Closing from "../../components/Closing.astro";
+import Lead from "../../components/product/Lead.astro";
 import Page from "../../components/Page.astro";
 import Faq from "../../components/product/Faq.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
@@ -18,7 +23,7 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 
 const title = "Plan and explain your numbers | Metrics Book";
 const description =
-  "Budget owners set each period's target in Metrics Book, and notes keep why a number moved beside it. People and agents read both with the metric.";
+  "Know if you are on plan and why a number moved. The budget and the reason sit on the metric itself, for every person and agent who reads it.";
 
 const metric = `@tag('owner:commercial')
 <b>@tag('budget:finance')</b>
@@ -27,17 +32,25 @@ metric total_net_sales_excl_vat {
   ...
 }`;
 
+// One metric as a reader meets it: what happened, the plan, and why.
+const sides = [
+  ["Actual", "what happened, from your own data"],
+  ["Budget", "set by Finance, which owns the budget"],
+  ["Variance", "actual against budget, for each period"],
+  ["Why it moved", "a note from the person who knows"],
+] as const;
+
 const items = [
   {
     icon: "calendar" as const,
     title: "Budgets",
-    line: "The team a metric names sets each month, quarter or year, and every reader gets that plan.",
+    line: "The team that owns a budget enters it on the metric, and Goals paces every number against it.",
     href: LINKS.budgets,
   },
   {
     icon: "rows" as const,
     title: "Notes",
-    line: "Why a number moved, marked on the metric's chart and read by agents with its values.",
+    line: "Why a number moved, marked on every chart of the metric and read by agents with its values.",
     href: LINKS.notes,
   },
 ];
@@ -49,7 +62,7 @@ const faq = [
   },
   {
     q: "Is a budget a definition in git?",
-    a: "No. Which metrics take a budget, and which team sets each, are in git. The numbers are entered by the people who own them, as the year goes.",
+    a: "No. Which metrics take a budget, and which team sets each, are in git, reviewed like code. The numbers are entered by the people who own them, as the year goes.",
   },
   {
     q: "Does a note change the number?",
@@ -63,17 +76,43 @@ const faq = [
 ---
 
 <Page title={title} description={description} path="/plan/">
-  <ProductHero eyebrow="Plan" title="Budgets and notes beside every metric" link={{ label: "Read the budgets reference", href: `${LINKS.cliCommands}#budgets` }}>
-    Owners set each period's budget, and notes say why a number moved. People and agents read both.
-    <div class="card file" slot="show">
-      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
-      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+  <ProductHero
+    eyebrow="Plan"
+    title="Know if you are on plan, and why a number moved"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the budgets reference", href: `${LINKS.cliCommands}#budgets` }}
+  >
+    The budget often sits in a spreadsheet and the reason for a drop in a chat thread, so neither is there when you read the number. Here both sit on the metric, for every person and agent who reads it.
+    <div class="metric" slot="show" role="img" aria-label="Total net sales excl VAT with its actual, the budget Finance set, the variance between them and a note on why it moved.">
+      <p class="label">One metric, as every reader gets it</p>
+      <div class="card sides">
+        <b>Total net sales excl VAT</b>
+        <ul>
+          {
+            sides.map(([name, line]) => (
+              <li>
+                <span class="name">{name}</span>
+                <span>{line}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <p class="label">Goals paces it against the budget. Every chart of it marks the note. Agents read both.</p>
     </div>
   </ProductHero>
 
   <ItemRows id="items" title="Keep the plan and the reason with the number" items={items}>
-    No budget spreadsheet beside the dashboard, and no reason lost in a chat thread.
+    The people who own a number write both, each signed in as themselves.
   </ItemRows>
+
+  <Lead id="owners" title="Let the right team set each budget">
+    Commercial owns net sales, and Finance sets its budget. One tag on the metric says so, and the change to it is reviewed like code.
+    <div class="card file" slot="show">
+      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+    </div>
+  </Lead>
 
   <WorksWith
     items={[
@@ -92,3 +131,53 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .long {
+    overflow-wrap: anywhere;
+  }
+  .metric {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .sides {
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+  .sides b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .sides ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sides li {
+    display: grid;
+    grid-template-columns: minmax(7rem, 2fr) minmax(0, 5fr);
+    gap: var(--space-3);
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .sides .name {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .sides li:last-child .name {
+    color: var(--accent);
+  }
+  @media (max-width: 479px) {
+    .sides li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+  }
+</style>

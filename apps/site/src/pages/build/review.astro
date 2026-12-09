@@ -1,9 +1,14 @@
 ---
-// Build > Branches and review. The workflow every project's AGENTS.md carries
-// (apps/cli/src/metrics_book/assets/project/agents_managed_block.md), the
-// CODEOWNERS mb init writes (assets/project/codeowners) and the refusal a real
-// `mb check --dry-run --json` gave in a project still on the placeholder
-// owner, on core 0.1.0. test_build_pages.py holds each quote to the code.
+// Build > Branches and review, written for someone who has not met it: the
+// fear (changes nobody reviewed reaching the team), one change followed from
+// branch to merge, then the files as proof. The workflow every project's
+// AGENTS.md carries (apps/cli/src/metrics_book/assets/project/
+// agents_managed_block.md), the CODEOWNERS mb init writes
+// (assets/project/codeowners) and the refusal a real `mb check --dry-run
+// --json` gave in a project still on the placeholder owner, on core 0.1.0.
+// mb dev runs the stack locally with sample data; mb verify checks a deploy
+// with GET requests only and fails a closed number that moved without an
+// expected_changes entry. test_build_pages.py holds each quote to the code.
 import CardGrid from "../../components/product/CardGrid.astro";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -17,9 +22,17 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Branches and review: nothing live until you merge | Metrics Book";
+const title = "Branches and review: nothing reaches your team until a person merges | Metrics Book";
 const description =
-  "Your agent works on a branch and opens a pull request. A person reviews it, and only the merge deploys.";
+  "Your agent works on a branch and opens a pull request that says what changed in business words. A person reviews it, and only the merge goes live.";
+
+// The hero: one change, from the agent's branch to what the team sees.
+const story = [
+  { who: "Your agent works on a branch", what: "Production stays as it is while it works." },
+  { who: "It opens a pull request", what: "What changed, in your words: test orders no longer count in net sales." },
+  { who: "A person reviews and merges", what: "Agents propose. People decide." },
+  { who: "The merge goes live", what: "Your team sees the change only after the merge." },
+] as const;
 
 const pr = `<span class="p">## What changed</span>
 Test orders no longer count in net sales.
@@ -100,43 +113,57 @@ const faq = [
 <Page title={title} description={description} path="/build/review/">
   <ProductHero
     eyebrow="Branches and review"
-    title={["Pull request review", "for every change your agent makes"]}
-    cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
+    title={["Nothing reaches your team", "until a person merges"]}
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "The security model", href: LINKS.securityModel }}
   >
-    Your agent works on a branch and opens a pull request, a person reviews it, and only the merge deploys.
-    <div class="card file" slot="show">
-      <p class="file-name">pull request, from your agent, shortened</p>
-      <pre tabindex="0" aria-label="A pull request body from an agent, shortened" set:html={pr} />
-    </div>
+    Your agent works on a branch and opens a pull request that says what changed in business words. A person reviews
+    it, and only the merge goes live.
+    <ol class="story" slot="show" aria-label="One change, from your agent's branch to your team">
+      {
+        story.map((step, index) => (
+          <li class="card">
+            <i aria-hidden="true">{index + 1}</i>
+            <b>{step.who}</b>
+            <span>{step.what}</span>
+          </li>
+        ))
+      }
+    </ol>
   </ProductHero>
 
   <FeatureRows id="how" title="Let your agent move fast without surprising production">
     <Fragment slot="intro">
-      An agent can change a metric in minutes, and review keeps the change from your team's numbers until a person
-      looks.
+      An agent can change a metric in minutes. Review keeps that change away from your team's numbers until a person
+      has looked.
     </Fragment>
-    <FeatureRow id="branch" title="Work on a branch for each task">
-      Every project's <code>AGENTS.md</code> carries four rules: a branch per task, commit subjects as instructions,
-      a pull request in business words and a person who merges.
-      <div class="card file" slot="show">
-        <p class="file-name">AGENTS.md, Workflow</p>
-        <pre tabindex="0" aria-label="The workflow rules in AGENTS.md" set:html={workflow} />
-      </div>
+    <FeatureRow id="branch" title="Read every change in business words">
+      Each task gets its own branch. Each pull request says what changed in words your team uses, which layers it
+      touched and which checks ran.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">a pull request from your agent, shortened</p>
+          <pre tabindex="0" aria-label="A pull request body from an agent, shortened" set:html={pr} />
+        </div>
+        <div class="card file">
+          <p class="file-name">AGENTS.md, Workflow: the rules every agent follows</p>
+          <pre tabindex="0" aria-label="The workflow rules in AGENTS.md" set:html={workflow} />
+        </div>
+      </Fragment>
     </FeatureRow>
-    <FeatureRow id="try" title="Try the change on its own machine">
-      Your agent can run the whole stack in Docker on its own machine and load the data once, while production stays
-      as it is.
+    <FeatureRow id="try" title="See the change working before it goes live">
+      Your agent can run the whole stack on its own machine, on sample data, and load it once. Production stays as it
+      is.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Running the stack locally" set:html={dev} />
       </div>
     </FeatureRow>
-    <FeatureRow id="owners" title="Require the owner for sensitive paths">
-      Access, secrets, the stack and the pipelines name a reviewer in <code>CODEOWNERS</code>, and mb check refuses the
-      placeholder.
+    <FeatureRow id="owners" title="Have the right person approve access and secrets">
+      Changes to who may see what, to secrets and to the setup need a named reviewer. GitHub's <code>CODEOWNERS</code>
+      file names them, and the checks refuse a project that still has the placeholder.
       <Fragment slot="show">
         <div class="card file">
-          <p class="file-name">.github/CODEOWNERS, shortened</p>
+          <p class="file-name">.github/CODEOWNERS, shortened: who must approve each sensitive path</p>
           <pre tabindex="0" aria-label=".github/CODEOWNERS, shortened" set:html={owners} />
         </div>
         <div class="term">
@@ -146,12 +173,12 @@ const faq = [
       </Fragment>
     </FeatureRow>
     <FeatureRow id="closed" title="Keep closed months closed">
-      A pull request names each metric whose closed months may move, and after the deploy mb fails any other that
-      did.
+      A pull request names each metric whose closed months may move, and why. After the deploy, a check fails any other
+      closed number that moved.
       <Fragment slot="show">
         <Follow><code>total_net_sales_excl_vat</code> may move only because the pull request says so</Follow>
         <div class="card file">
-          <p class="file-name">before the merge and after the deploy</p>
+          <p class="file-name">before the merge and after the deploy: the commands that compare closed months</p>
           <pre tabindex="0" aria-label="The verify commands" set:html={verify} />
         </div>
       </Fragment>
@@ -159,10 +186,10 @@ const faq = [
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="branch" title="Keep main for merged work">Agents never commit to main; work arrives by merge.</SmallFeature>
+    <SmallFeature icon="branch" title="Keep main for approved work">Agents never commit to main. Work arrives by merge.</SmallFeature>
     <SmallFeature icon="user" title="Leave the merge to a person">Agents propose. People decide.</SmallFeature>
-    <SmallFeature icon="lock" title="Change definitions only in git">No screen or tool writes a metric or a policy.</SmallFeature>
-    <SmallFeature icon="check" title="Check production read-only">An agent checks production with GET requests only.</SmallFeature>
+    <SmallFeature icon="lock" title="Change metrics only through review">No screen or tool writes a metric or a policy.</SmallFeature>
+    <SmallFeature icon="check" title="Check production without touching it">After a deploy, an agent checks it with read-only requests.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={["GitHub", "Claude Code", "Codex", "Cursor", "Cerbos", "anfra"]} />
@@ -173,3 +200,44 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .story {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .story li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .story i {
+    grid-row: span 2;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    font-size: var(--type-meta);
+    font-style: normal;
+    color: var(--ink-3);
+  }
+  .story b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .story span {
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .story li:last-child {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+</style>
