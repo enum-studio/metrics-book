@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { DEFAULT_UI, type Section } from "./ui.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditEvent } from "../audit/audit-log.js";
@@ -280,13 +281,20 @@ function service(
     plan?: boolean;
     home?: "areas" | "missing";
     queries?: ReturnType<typeof fakeQueries>;
+    off?: Section[];
   } = {},
 ) {
   const events: AuditEvent[] = [];
   const curationReads: string[] = [];
   const fake = options.queries ?? fakeQueries();
   const book = createBookService({
-    pages: catalog,
+    pages: {
+      ...catalog,
+      shell: {
+        ...catalog.shell,
+        ui: { ...DEFAULT_UI, sections: { off: options.off ?? [] } },
+      },
+    },
     queries: fake.queries,
     now: NOW,
     audit: {
@@ -315,6 +323,7 @@ function service(
           filters: [],
           exports: [],
           csv: false,
+          ui: DEFAULT_UI,
         }),
     },
     catalog: {
@@ -376,6 +385,7 @@ function service(
                   target_name: "profit",
                   label: "profit",
                   link: "/catalog?area=profit",
+                  link_target: null,
                 },
                 {
                   id: "00000000-0000-4000-8000-000000000002",
@@ -384,6 +394,7 @@ function service(
                   target_name: "sales",
                   label: "sales",
                   link: "/catalog?area=sales",
+                  link_target: null,
                 },
                 {
                   id: "00000000-0000-4000-8000-000000000003",
@@ -392,6 +403,10 @@ function service(
                   target_name: "sales/overview",
                   label: "Sales",
                   link: "/pages/sales/overview",
+                  link_target: {
+                    kind: "page",
+                    key: { path: "sales/overview" },
+                  },
                 },
               ],
             },
@@ -545,6 +560,16 @@ it("drops a curated area the caller may not see", async () => {
   expect(answer.team?.areas).toEqual(["sales"]);
 });
 
+it("leaves the link off a book answer when the book section is off", async () => {
+  const { book } = service({ off: ["book"] });
+  const overview = await book.markdown(person(["viewer"]), "book");
+  expect(overview.link).toBeNull();
+  expect(overview.markdown).toContain("## Start guide");
+  expect(
+    (await book.markdown(person(["viewer"]), "book/areas/sales")).link,
+  ).toBeNull();
+});
+
 it("answers get_page for the book and an area, and a hidden area like a missing page", async () => {
   const { book, events } = service();
   expect(book.isBookPath("book")).toBe(true);
@@ -638,6 +663,7 @@ it("gives a guide without an equation no headline", async () => {
           filters: [],
           exports: [],
           csv: false,
+          ui: DEFAULT_UI,
         }),
     },
     catalog: {
@@ -821,7 +847,13 @@ it("reads no value for a metric without a values date", async () => {
     audit: { record: () => Promise.resolve() },
     pageService: {
       getShell: () =>
-        Promise.resolve({ groups: [], filters: [], exports: [], csv: false }),
+        Promise.resolve({
+          groups: [],
+          filters: [],
+          exports: [],
+          csv: false,
+          ui: DEFAULT_UI,
+        }),
     },
     catalog: {
       catalogTree: () => Promise.resolve(datedTree(false, true, false)),

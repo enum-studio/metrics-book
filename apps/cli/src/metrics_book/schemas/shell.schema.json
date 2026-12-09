@@ -84,6 +84,66 @@
         }
       }
     },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the web app serves. Without it every section is served.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "false serves no web app screens; the API, MCP and docs stay."
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "off": {
+              "type": "array",
+              "uniqueItems": true,
+              "description": "Sections that are not served; every other section is.",
+              "items": {
+                "enum": [
+                  "home",
+                  "catalog",
+                  "search",
+                  "inbox",
+                  "goals",
+                  "saved",
+                  "questions",
+                  "reports",
+                  "pages",
+                  "book",
+                  "settings",
+                  "admin"
+                ],
+                "code": "shell.section_unknown",
+                "patternErrorMessage": "A section is one of: home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin"
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "description": "Where a link to a resource points when our screen for it is off: an absolute https template, or null for no link.",
+          "propertyNames": {
+            "enum": [
+              "metric",
+              "dataset",
+              "term",
+              "model",
+              "report",
+              "page",
+              "question"
+            ],
+            "code": "shell.link_kind_unknown",
+            "patternErrorMessage": "A link kind is one of: metric, dataset, term, model, report, page, question"
+          },
+          "additionalProperties": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
     "exports": {
       "type": "array",
       "uniqueItems": true,

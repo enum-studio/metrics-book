@@ -38,6 +38,12 @@ tabs By market and Margin bridge, and the filters on any two pages.
 - `mb page add management/profit/margin-bridge` also adds `margin-bridge` to
   the parent's `subpages`, both files or neither.
 - Addresses follow the files: `/pages/management/profit/by-market`.
+- 9 December 2026: an entity page may have sub pages. `pages/partners/[partner].yml`
+  lists `subpages: [usage]`, and `pages/partners/[partner]/usage.yml` is read
+  for the same entity at `/pages/partners/P-1/usage`, scoped by the parent's
+  parameter and decided by Cerbos like any page. `pages.subpage_entity` now
+  refuses only a sub page with an entity parameter of its own: one parameter
+  per family.
 
 ### P2. How sub pages show
 

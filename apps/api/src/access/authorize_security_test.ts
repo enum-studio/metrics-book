@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { createQueryResultStore } from "../services/query-results-store.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
@@ -201,6 +202,7 @@ function serviceWith(
   limit = { limit: 1000, windowSeconds: 86400 },
 ) {
   return createQueryService({
+    ui: DEFAULT_UI,
     pool: api,
     results: createQueryResultStore(api),
     publicBaseUrl: PUBLIC_BASE_URL,
@@ -673,6 +675,7 @@ describe("failing closed", () => {
     const closed = new pg.Pool({ connectionString: roleUrl("audit_writer") });
     await closed.end();
     const service = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       publicBaseUrl: PUBLIC_BASE_URL,
@@ -871,6 +874,7 @@ describe("the decision is on record before anfra is asked", () => {
     await closed.end();
     const engine = stubEngine();
     const service = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       publicBaseUrl: PUBLIC_BASE_URL,
@@ -964,6 +968,7 @@ describe("a batch to Cerbos", () => {
 describe("a rate limit that cannot count", () => {
   it("refuses the request and says so in the log", async () => {
     const service = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       publicBaseUrl: PUBLIC_BASE_URL,
@@ -1028,6 +1033,7 @@ describe("a Postgres that stalls", () => {
     const locker = await migrator.connect();
     const engine = stubEngine();
     const service = createQueryService({
+      ui: DEFAULT_UI,
       pool: api,
       results: createQueryResultStore(api),
       publicBaseUrl: PUBLIC_BASE_URL,

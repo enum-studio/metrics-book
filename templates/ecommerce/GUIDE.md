@@ -665,7 +665,8 @@ Apache-2.0, maintained by dltHub and the community.
    `stg_<package>__<source>_<entity>`, materialized as a view, with no template
    tag. Enforce its own contract with the same columns and exact types as the
    contract model, including descriptions and `unique` and `not_null` on the
-   primary key. Use an alias when the relation name exceeds 51 characters.
+   primary key. Keep the name within 51 characters, in whole words, and set
+   no `alias:` (`.metrics_book/standards/sql.md`, File names).
    Read one raw table directly; for several, read base staging models that
    each read one raw table. A model that joins sources is refused.
    Each base staging model needs business column names and its own `unique`
@@ -780,7 +781,7 @@ in the filler and the orders' `landing_utm_campaign` with matching prefixes.
   and `gross_margin_rate` reads 100%. That overstates profit.
   `share_of_net_sales_with_cost_recorded` shows the gap; with no recorded costs
   it reads blank.
-  `int_ecommerce_high_level__find_order_line_unit_costs` reads stock counts only;
+  `int_ecommerce_high_level__find_line_unit_costs` reads stock counts only;
   `staging_contract.unfilled` names the affected metrics.
 - A category and country with no sold lines has no return rate, so its lines
   expect no returns. A project adds its own fallback to its copy of the model.

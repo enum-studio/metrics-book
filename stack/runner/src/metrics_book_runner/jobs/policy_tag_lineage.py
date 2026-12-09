@@ -8,9 +8,11 @@ reports for this run's own build, and writes each column it refuses to
 `policy_tag_lineage_flag`, keyed to the run, with one `policy_tag_lineage`
 row saying it ran. It also writes every raw and dbt column of the build, with
 the tags it declares, to `policy_tag_lineage_column`: a new tagged column is
-masked from its first publish, not from the catalog sync after it. The API
-and the sync read the tags and flags of the run they serve, and refuse a
-column the run did not record.
+masked from its first publish, not from the catalog sync after it. A mart's
+columns also carry the relation publish serves it as, its dbt alias, so the
+API finds the record of a relation a compiled plan reads. The API and the
+sync read the tags and flags of the run they serve, and refuse a column the
+run did not record.
 
 A failure raises, which fails the run before publish: the previous
 generation keeps serving.
@@ -30,7 +32,12 @@ from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import load_policy_tags
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book_runner.artifacts import read_file, read_run_manifest
-from metrics_book_runner.catalog.dbt import generate_artifacts, read_artifacts, read_dbt
+from metrics_book_runner.catalog.dbt import (
+    generate_artifacts,
+    mart_relations,
+    read_artifacts,
+    read_dbt,
+)
 from metrics_book_runner.catalog.policy_tags import (
     ColumnTags,
     Flags,
@@ -56,6 +63,7 @@ def run(context: JobContext) -> None:
     )
     flags: Flags = {}
     columns: ColumnTags = {}
+    relations: dict[str, str] = {}
     if declares:
         with tempfile.TemporaryDirectory(prefix="mb_lineage_") as directory:
             root = Path(directory).resolve()
@@ -81,9 +89,10 @@ def run(context: JobContext) -> None:
         _, blocks = read_semantic_source(context.project.root / "semantic", read_file)
         apply_policy_tags(graph, manifest, policies, blocks, flags=flags)
         columns = column_tags(graph)
+        relations = mart_relations(manifest)
     if not holds_run_locks(context.connection, context.run_id, build_only=True):
         raise LockLost(STEP)
-    write_flags(context, declares, flags, columns)
+    write_flags(context, declares, flags, columns, relations)
     context.record_step(
         STEP,
         "lineage",
@@ -111,7 +120,11 @@ def declares_tags(manifest: Mapping[str, object], policies: Mapping[str, Any]) -
 
 
 def write_flags(
-    context: JobContext, declares: bool, flags: Flags, columns: ColumnTags
+    context: JobContext,
+    declares: bool,
+    flags: Flags,
+    columns: ColumnTags,
+    relations: Mapping[str, str],
 ) -> None:
     """The run's record, its columns' tags and its flags, in one statement.
     The jobs role may not insert them directly: policy_tag_lineage_record
@@ -122,11 +135,34 @@ def write_flags(
             "select set_config('metrics_book.step', %s, true)",
             (f"{STEP}:{context.run_id}",),
         )
-        _record(context, declares, flags, columns)
+        _record(context, declares, flags, columns, relations)
+
+
+def column_rows(
+    columns: ColumnTags, relations: Mapping[str, str]
+) -> list[dict[str, object]]:
+    """The record's row of each column: its node id, its tags, and for a
+    mart's column the relation publish serves the mart as (mart_relations).
+    The node id names the dbt model, as the catalog and `mb check` do; the
+    relation is the name a compiled plan reads, which differs where the
+    model sets an alias."""
+    rows: list[dict[str, object]] = []
+    for id, (tags, unfit) in sorted(columns.items()):
+        row: dict[str, object] = {"node_id": id, "tags": tags, "unfit": unfit}
+        kind, _, rest = id.partition(":")
+        relation = relations.get(rest.partition(".")[0])
+        if kind == "dbt_column" and relation is not None:
+            row["relation"] = relation
+        rows.append(row)
+    return rows
 
 
 def _record(
-    context: JobContext, declares: bool, flags: Flags, columns: ColumnTags
+    context: JobContext,
+    declares: bool,
+    flags: Flags,
+    columns: ColumnTags,
+    relations: Mapping[str, str],
 ) -> None:
     context.connection.execute(
         "select policy_tag_lineage_record(%s, %s, %s, %s)",
@@ -143,12 +179,7 @@ def _record(
                     for id, by_tag in sorted(flags.items())
                 ]
             ),
-            Jsonb(
-                [
-                    {"node_id": id, "tags": tags, "unfit": unfit}
-                    for id, (tags, unfit) in sorted(columns.items())
-                ]
-            ),
+            Jsonb(column_rows(columns, relations)),
         ),
     )
 

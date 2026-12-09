@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
@@ -72,6 +73,7 @@ afterAll(async () => {
 
 function services() {
   return createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {
@@ -409,6 +411,7 @@ describe("a stored answer", () => {
       { dataset, aql: byCustomer },
     );
     const broken = createQueryService({
+      ui: DEFAULT_UI,
       pool,
       results: createQueryResultStore(pool),
       catalog: {

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import { Session } from "node:inspector/promises";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -102,6 +103,7 @@ beforeAll(async () => {
     ],
   });
   queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: loadDatasetCatalog(root),

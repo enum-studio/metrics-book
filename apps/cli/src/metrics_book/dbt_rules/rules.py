@@ -39,7 +39,10 @@ MAX_RELATION_NAME = 51
 # Postgres cuts an identifier at 63 bytes, not characters, and dbt names a unit test's
 # relation, a model's relation and every column after what the yml says.
 MAX_IDENTIFIER_BYTES = 63
+# A model keeps one name: its relation is its name (docs/standards/sql.md).
+ALIAS_RULE = "models.one_name"
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+MODEL_NAME = re.compile(r"[a-z][a-z0-9_]*")
 BOOLEAN_TYPES = frozenset({"boolean", "bool"})
 
 
@@ -103,6 +106,7 @@ def manifest_failures(
                     node, root, conventions=style, exceptions=model_exceptions
                 ),
                 *_relation_name_failures(node, root),
+                *_alias_failures(node, root),
                 *layout,
             )
         )
@@ -458,10 +462,33 @@ def _relation_name_failures(node: Document, root: Path) -> list[Failure]:
             _file(node, root),
             node["name"],
             f"relation name {relation} is {len(relation)} characters, over "
-            f"{MAX_RELATION_NAME}; keep the file name and set an `alias:` of "
-            f"{MAX_RELATION_NAME} or fewer in the model's yml that keeps the layer "
-            "prefix and the package, in whole words "
-            "(docs/standards/sql.md, File names)",
+            f"{MAX_RELATION_NAME}; rename the model's file to {MAX_RELATION_NAME} "
+            "or fewer characters that keep the layer prefix and the package, in "
+            "whole words, and set no `alias:` (docs/standards/sql.md, File names)",
+        )
+    ]
+
+
+def _alias_failures(node: Document, root: Path) -> list[Failure]:
+    """A model has one name: an alias gives it a second one the warehouse, AML
+    and every query use while the catalog, lineage and mb check use the first."""
+    name, alias = node["name"], node["alias"]
+    if alias == name:
+        return []
+    rename = (
+        f"rename the model to {alias}: its file to {alias}.sql, its yml entry and "
+        "every ref() and `model:` key to match"
+        if len(alias) <= MAX_RELATION_NAME and MODEL_NAME.fullmatch(alias)
+        else f"rename the model to one short, precise name of {MAX_RELATION_NAME} "
+        "or fewer characters"
+    )
+    return [
+        Failure(
+            _file(node, root),
+            name,
+            f"config.alias is {alias}, so the model has two names; {rename}, then "
+            "delete the `alias:` (docs/standards/sql.md, File names)",
+            rule_id=ALIAS_RULE,
         )
     ]
 

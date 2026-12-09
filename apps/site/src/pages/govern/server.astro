@@ -1,15 +1,18 @@
 ---
-// Govern, Your server. Every claim traces to the code: the containers,
-// networks and hardening are stack/compose.yml (only the api publishes a
-// port, on 127.0.0.1 by default; anfra, Cerbos and Postgres sit on internal
-// networks; every container drops all capabilities); the stores are the
-// threat model's assets (docs/security/threat_model.md); secrets reach a
-// process as environment variables named in secrets.yml (docs/concepts/security.md);
-// the outbound calls are the threat model's B6 and B7 tables; the nightly
-// encrypted backups and monthly restore tests are docs/guides/operating.md;
-// BigQuery and Snowflake are early access (docs/deploy/warehouses.md).
+// Govern, Your server, written for the person who asks "does our data leave
+// our servers?". Every claim traces to the code: the containers, networks and
+// hardening are stack/compose.yml (only the api publishes a port, on 127.0.0.1
+// by default; anfra, Cerbos and Postgres sit on internal networks; every
+// container drops all capabilities); the stores are the threat model's assets
+// (docs/security/threat_model.md); secrets reach a process as environment
+// variables named in secrets.yml (docs/concepts/security.md); the outbound
+// calls are the threat model's B6 and B7 tables; the nightly encrypted backups
+// and monthly restore tests are docs/guides/operating.md; BigQuery and
+// Snowflake are early access (docs/deploy/warehouses.md). Answers an agent
+// reads go to that agent, after access and masking, which is what MCP does.
 // Nothing here says the api's route out is locked down: it is not (threat
-// model, "Trust boundaries", residual risk).
+// model, "Trust boundaries", residual risk). The hero's drawing names each
+// part by what it does first, its project name second.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
@@ -24,35 +27,27 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Your server: the whole stack on one VM | Metrics Book";
+const title = "Your server: keep your data and its controls at home | Metrics Book";
 const description =
-  "One Compose file runs the whole stack on a Linux server you control. Your policies and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.";
+  "The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.";
 
-const compose = `services:
-  api:
-    ports: ["<b>127.0.0.1</b>:3000:3000"]
-    networks: [edge, app, query, ...]
-  anfra:
-    networks: [query, warehouse]
-    read_only: true
-    cap_drop: [ALL]
-networks:
-  query:
-    <b>internal: true</b>`;
-
-const hardened = `<span class="p"># every service starts from this</span>
-x-hardened: &amp;hardened
-  security_opt: [<b>no-new-privileges:true</b>]
-  cap_drop: [<b>ALL</b>]
-  read_only: true
-x-base-images:
-  cerbos: ghcr.io/cerbos/cerbos:0.57.0
-    <b>@sha256:e5e3b150...</b>`;
+// The hero's drawing: who reaches the server, and the one way in.
+const callers = [
+  { name: "People", where: "in a browser" },
+  { name: "Agents", where: "over MCP" },
+  { name: "Reports and scripts", where: "with their own key" },
+] as const;
+const inside = [
+  ["The access checker", "Cerbos"],
+  ["The metric engine", "anfra"],
+  ["The databases", "Postgres"],
+  ["Your data", "on its disks"],
+] as const;
 
 const parts = [
   ["api", "the one part the internet reaches, through your TLS proxy"],
-  ["cerbos", "decides each request; only the api asks it"],
-  ["anfra", "the metric layer; only the api asks it"],
+  ["cerbos", "checks each request against your access rules; only the api asks it"],
+  ["anfra", "computes the metrics; only the api asks it"],
   ["postgres", "the app database, and the warehouse if you pick it"],
   ["jobs", "loads, transforms and publishes on a schedule"],
   ["monitoring", "metrics, alerts and uptime checks"],
@@ -60,10 +55,19 @@ const parts = [
 
 const stores = [
   ["build volume", "build.duckdb, where dbt builds"],
-  ["marts volume", "the published marts, as Parquet"],
+  ["marts volume", "the published tables, as Parquet"],
   ["warehouse database", "in Postgres, if you choose it"],
   ["app database", "people's roles and the audit log, in Postgres"],
 ];
+
+const hardened = `<span class="p"># every service starts from this</span>
+x-hardened: &amp;hardened
+  security_opt: [<b>no-new-privileges:true</b>]
+  cap_drop: [<b>ALL</b>]
+  read_only: true
+x-base-images:
+  cerbos: ghcr.io/cerbos/cerbos:0.58.0
+    <b>@sha256:ef8fcc8b...</b>`;
 
 const secrets = `<span class="p">$</span> mb secrets set \\
     SHOPIFY__ACCESS_TOKEN
@@ -91,6 +95,10 @@ const faq = [
     a: `No. It is open-source software you run on your own server. Enum Studio can set it up on your data, as an engagement: see <a href="${LINKS.pricing}">pricing</a>.`,
   },
   {
+    q: "Does an agent's answer leave our server?",
+    a: "Yes. It goes to the agent that asked, and so to that agent's model provider, as with any tool the agent uses. Before it leaves, it is checked and masked for the person using that agent.",
+  },
+  {
     q: "What do I need to run it?",
     a: `A Linux VM with Docker Engine 28 or newer, and Caddy or another proxy for TLS. <a href="${LINKS.cost}">What it costs</a> sizes the server from a measurement.`,
   },
@@ -108,38 +116,70 @@ const faq = [
 <Page title={title} description={description} path={LINKS.governServer}>
   <ProductHero
     eyebrow="Your server"
-    title="Self-hosted BI on one server you control"
+    title="Keep your data and its controls on your own server"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the VM guide", href: LINKS.deployVm }}
   >
-    One Compose file runs the whole stack on a Linux VM, and only the API faces the internet.
-    <div class="card file" slot="show">
-      <p class="file-name">stack/compose.yml, shortened</p>
-      <pre tabindex="0" aria-label="stack/compose.yml, shortened" set:html={compose} />
-    </div>
-  </ProductHero>
-
-  <Lead id="parts" title="Only the API faces the internet">
-    Cerbos and the metric layer run on internal networks, with no route in from outside and none to each other.
-    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is computed by anfra and reaches you only through the api</Follow>
-    <div class="card file" slot="show">
-      <p class="file-name">the containers in stack/compose.yml</p>
-      <ul class="rows">
+    The whole stack runs on one Linux server you control. Your access rules and audit log live on it, your data too on DuckDB or Postgres, and only the API faces the internet.
+    <div
+      class="flow"
+      slot="show"
+      role="img"
+      aria-label="People in a browser, agents over MCP, and reports and scripts with their own key all reach one door: the API, behind your TLS proxy. Behind it, out of reach from the internet, sit the access checker, the metric engine, the databases and your data."
+    >
+      <p class="label">Who reaches your server</p>
+      <ul class="callers">
         {
-          parts.map(([name, what]) => (
-            <li>
-              <code>{name}</code>
-              {what}
+          callers.map((one) => (
+            <li class="card">
+              <b>{one.name}</b>
+              <span>{one.where}</span>
             </li>
           ))
         }
       </ul>
+      <p class="link"><span>through one door</span></p>
+      <div class="card server">
+        <p class="door"><b>The API</b><span>behind your TLS proxy</span></p>
+        <p class="label">Out of reach from the internet</p>
+        <ul>
+          {
+            inside.map(([what, name]) => (
+              <li>
+                {what}
+                <span>{name}</span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
     </div>
+  </ProductHero>
+
+  <Lead id="parts" title="Open one door to the internet, and keep the rest inside">
+    Only the API takes requests from outside. The access checker and the metric engine run on internal networks, with no route in from outside and none to each other.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code> is computed inside and reaches you only through the API</Follow>
+    <Fragment slot="show">
+      <div class="card file">
+        <p class="file-name">the containers in stack/compose.yml</p>
+        <ul class="rows">
+          {
+            parts.map(([name, what]) => (
+              <li>
+                <code>{name}</code>
+                {what}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <p class="cap">Grouped and shortened. One Compose file starts them all.</p>
+    </Fragment>
   </Lead>
 
-  <FeatureRows id="how" title="Keep the data and the controls on your server">
-    <FeatureRow title="Keep the warehouse on your disks" id="data">
-      On DuckDB the marts are Parquet files on the server, and on Postgres the warehouse is a database there.
+  <FeatureRows id="how" title="Control what is stored, what runs and what calls out">
+    <FeatureRow title="Keep your data on your own disks" id="data">
+      On DuckDB, the default, the published tables are Parquet files on the server. On Postgres, the warehouse is a database there.
       <div class="card file" slot="show">
         <p class="file-name">where it is stored</p>
         <ul class="rows">
@@ -154,21 +194,24 @@ const faq = [
         </ul>
       </div>
     </FeatureRow>
-    <FeatureRow title="Run every container hardened" id="containers">
-      Each drops all Linux capabilities, and the API, anfra and Cerbos run non-root on read-only file systems.
-      <div class="card file" slot="show">
-        <p class="file-name">stack/compose.yml, shortened</p>
-        <pre tabindex="0" aria-label="stack/compose.yml, the hardening every service starts from" set:html={hardened} />
-      </div>
+    <FeatureRow title="Limit what any one container can do" id="containers">
+      Each container drops all Linux capabilities. The API, the metric engine and the access checker run without root, on read-only file systems.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">stack/compose.yml, shortened</p>
+          <pre tabindex="0" aria-label="stack/compose.yml, the hardening every service starts from" set:html={hardened} />
+        </div>
+        <p class="cap">Every outside image is pinned to one exact build, by its digest.</p>
+      </Fragment>
     </FeatureRow>
-    <FeatureRow title="Give secrets only where needed" id="secrets">
-      <code>secrets.yml</code> names each secret and its containers, a person sets the value, and an agent sees a hint.
+    <FeatureRow title="Give each secret only to the containers that use it" id="secrets">
+      <code>secrets.yml</code> names each secret and the containers that use it, never the value. A person types the value, and an agent sees only a hint.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Setting a secret" set:html={secrets} />
       </div>
     </FeatureRow>
-    <FeatureRow title="Choose what calls out" id="outbound">
-      Sources, sign-in, search, syncs and notifications call out, and none of them is on until you configure it.
+    <FeatureRow title="Switch on each outside service yourself" id="outbound">
+      Your sources, sign-in, search, syncs and notifications call out, and none of them is on until you configure it.
       <div class="card file" slot="show">
         <p class="file-name">the features that call out</p>
         <ul class="rows">
@@ -183,8 +226,8 @@ const faq = [
         </ul>
       </div>
     </FeatureRow>
-    <FeatureRow title="Test your backups every month" id="backups">
-      The app database is backed up nightly, encrypted, and a monthly restore into an isolated database proves it.
+    <FeatureRow title="Know your backups restore" id="backups">
+      The app database, with people's roles and the audit log, is backed up every night, encrypted. Each month a restore into an isolated database proves the backup works.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Testing a restore" set:html={backup} />
       </div>
@@ -193,12 +236,21 @@ const faq = [
 
   <CardGrid id="more" columns={4}>
     <SmallFeature icon="server" title="Start it from one file">The whole stack is one Compose file.</SmallFeature>
-    <SmallFeature icon="lock" title="End TLS at your proxy">The API listens on the server itself, behind Caddy.</SmallFeature>
+    <SmallFeature icon="lock" title="Put your own proxy in front">The API listens on the server itself, behind Caddy or another proxy.</SmallFeature>
     <SmallFeature icon="clock" title="Watch disk, jobs and uptime">Monitoring with alerts comes with the stack.</SmallFeature>
     <SmallFeature icon="code" title="Run open-source code">Under the Apache 2.0 licence.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["dlt", "dbt Core", "DuckDB", "anfra", "Postgres", "Cerbos"]} />
+  <WorksWith
+    items={[
+      "dlt",
+      "dbt Core",
+      "DuckDB",
+      { name: "anfra", role: "Computes each metric, behind the API" },
+      "Postgres",
+      { name: "Cerbos", role: "Checks each request, behind the API" },
+    ]}
+  />
 
   <SecurityGrid />
 
@@ -206,3 +258,90 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .flow {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .callers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .callers li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--space-3) var(--space-4);
+  }
+  .callers b,
+  .door b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .callers span,
+  .door span {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .link {
+    display: flex;
+    justify-content: center;
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .link span {
+    padding: 2px var(--space-3);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .server {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+  .door {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px var(--space-3);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-card);
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .server ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .server li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .server li span {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  @media (max-width: 767px) {
+    .callers {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

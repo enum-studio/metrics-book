@@ -407,7 +407,13 @@ file and grants no read or write operation.
   its `group` is its parent's shell group. A sub page whose parent is hidden
   answers like a missing page on every path that decides a page: the page,
   the shell, the family tabs, the page list, labels, previews, exports and
-  MCP `get_page`. The shell and the family list only the sub pages the
+  MCP `get_page`. A sub page of an entity page takes its parent's parameter
+  and dimension (the api refuses a catalog where they differ), is reached by
+  the same value (`customers/C-1042/notes` resolves to
+  `customers/[customer]/notes`) and every block query carries the same entity
+  filter as its parent's; its family tabs carry the value the page was read
+  for and grant nothing. The entity value is the reader's choice, a scope and
+  not an access bound: Cerbos and row rules decide what each query returns. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
   shared between pages stay in the browser's `localStorage` with the id of
@@ -3174,8 +3180,8 @@ from runtime resolution to the merge.
   publish, not from its catalog sync. Both can only mask or refuse more: a
   run's tag that git publishes no mask for is denied. In a run whose record
   declares a tag, a query that reads a relation, by its own name or as the
-  mart of an AML model (never by its alias alone), with no recorded column is
-  refused with `catalog_unavailable`, and a sync that reads a column with no
+  mart of an AML model (never by its SQL alias alone), with no recorded column
+  is refused with `catalog_unavailable`, and a sync that reads a column with no
   record is refused with `sync.snapshot_unavailable`, its recorded refusal
   naming the column in `field` and the source run in `value` (migration
   0098). The query check is also
@@ -3338,6 +3344,20 @@ from runtime resolution to the merge.
   affected. In a project that declares a tag, a rollback to a generation
   from before the upgrade is refused with `policy_tags.rollback_unrecorded`
   (migration 0100), since serving it would refuse every exit again.
+- **Marts served under a dbt alias, 9 December 2026.** publish serves a mart
+  under its dbt alias, which AML's `table_name` and every compiled plan read,
+  while the record names each column by its dbt model. Until migration 0119 a
+  query on an aliased mart was refused as unrecorded. The step now keeps,
+  beside each mart column, the relation publish serves it as
+  (`policy_tag_lineage_column.relation`, written only through
+  `policy_tag_lineage_record`), and a query resolves a plan's relation through
+  the runs in force before the catalog: it is checked against and masked by
+  that model's record, and the catalog's tags for the model are added, never
+  replaced. A relation the runs in force serve as different models is refused.
+  A run recorded before 0119 keeps no relation, so while one is in force every
+  aliased relation counts as served under its own name too, and is refused
+  when the two differ. Syncs name their model by dbt unique id and are
+  unaffected.
 - **The tool writes what the check asks.** `mb tags apply <tag> <column>
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.
@@ -5787,7 +5807,13 @@ The isolated notification worker sends only persisted recipient-specific
 `notification` rows. Resend receives the person's email address and plain text
 and escaped HTML. Slack receives an email lookup and then a direct message to
 the returned user id. Both carry the rule, severity, metric, period, permitted
-group and number, and the Metrics Book link. A withheld row omits the number,
+group and number, and a link. The link is our screen while its section is
+served. While a project turns that section off in `shell.yml`, it is the https
+template the project declared there, read by the child from the reviewed
+project root it already loads, or no link at all. The child sends a link only
+when it can rebuild it from a declared template and the item's strictly parsed
+kind and key; any other absolute link leaves without a link
+([links decision](../decisions/links.md)). A withheld row omits the number,
 change and group even if malformed input supplied them. HTML has no remote
 images or tracking pixels; Slack disables markup and link unfurls, and the
 runner escapes `&`, `<` and `>` in every item field, so a question title cannot

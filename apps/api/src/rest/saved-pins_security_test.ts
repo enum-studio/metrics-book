@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
@@ -33,6 +34,7 @@ const authorizer: Authorizer = {
     Promise.resolve(resources.map(({ id }) => id !== hidden)),
 };
 const resolve = createTargetResolver({
+  ui: DEFAULT_UI,
   pool,
   authorizer,
   catalog: {

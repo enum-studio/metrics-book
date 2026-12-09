@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { expect, it } from "vitest";
 import { app, assignments, signIn } from "../../test/mcp-harness.js";
@@ -10,7 +11,7 @@ const SESSION_COOKIE = `${cookiePrefixFor(new URL("http://localhost:3000"))}.ses
 
 it("serves only a constant authenticated frame document under its own policy", async () => {
   const { cookie, rule } = await signIn();
-  expect(isScreenPath("/report-frame")).toBe(false);
+  expect(isScreenPath("/report-frame", DEFAULT_UI)).toBe(false);
   for (const path of [
     "/report-frame",
     "/report%2Dframe",

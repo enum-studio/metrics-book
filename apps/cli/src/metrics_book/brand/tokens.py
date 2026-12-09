@@ -267,6 +267,13 @@ def tokens(settings: Settings) -> dict[str, dict[str, str]]:
     given = settings.get("radius")
     own = set(given) if isinstance(given, dict) else set()
     case = _chosen(codes.BRAND_LABELS, "brand.fonts.labels.case", labels["case"], CASES)
+    # Only a KPI case the project sets becomes a token; left out, the kit's KPI labels
+    # fall back to label-case, so an existing project's CSS is unchanged.
+    kpi_case = labels.get("kpi_case")
+    if kpi_case is not None:
+        kpi_case = _chosen(
+            codes.BRAND_LABELS, "brand.fonts.labels.kpi_case", kpi_case, CASES
+        )
     density = _chosen(codes.BRAND_DENSITY, "brand.density", look["density"], DENSITY)
     card = _chosen(
         codes.BRAND_SHADOW,
@@ -299,6 +306,7 @@ def tokens(settings: Settings) -> dict[str, dict[str, str]]:
         **{f"leading-{size}": value for size, value in LEADING.items()},
         **{f"font-{role}": family(face) for role, face in faces(settings).items()},
         "label-case": CASES[case],
+        **({"label-case-kpi": CASES[kpi_case]} if kpi_case is not None else {}),
         "label-tracking": f"{tracking:g}em",
         **{f"space-{step}": value for step, value in SPACE.items()},
         **{f"density-{key}": value for key, value in DENSITY[density].items()},

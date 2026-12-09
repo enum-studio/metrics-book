@@ -1,0 +1,394 @@
+---
+// /ask/frontend/: complete freedom over the interface, on the APIs BI needs.
+// Written for someone who has not met the feature. Every claim is the headless
+// spec (docs/specs/2026-12-09-headless-contract.md) and its docs guide (apps/docs
+// guides/build-your-own-frontend.md, with guides/pages.md "Choose what the web
+// app serves"):
+// - the web app is one client of /api/v1, which a stack describes at
+//   GET /api/v1/openapi.json; every route shown is in apps/api/openapi.json;
+// - answers are data with each column's format and type, not pictures (the
+//   spec, "What a custom frontend can and cannot do");
+// - the query and its answer are the API page's sample;
+// - the web app's parts are the sections in shell.schema.json, named as the
+//   web app names them; `mb shell sections off catalog` is commands/shell.py;
+// - links resolve to our screen, the project's template or none (D5);
+// - the row caps are ROW_CAP in apps/api/src/semantic/engine.ts;
+// - Apache 2.0 with no paid tier: LICENSE and the website spec's facts table;
+// - an app's own tables load like any other source, through dlt's
+//   sql_database source (src/data/integrations.json); the app keeps what it
+//   writes, since the stack only reads it.
+// Not shipped, so the page says it is coming and claims nothing more:
+// per-person sign-in for apps you build, with browser calls from declared
+// origins (D9). npm packages (D10) are left out. Until D9 an app calls as a
+// service account. Examples use portal.example.com. test_ask_pages.py holds these.
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import Code from "../../components/ask/Code.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
+import Faq from "../../components/product/Faq.astro";
+import FeatureRow from "../../components/product/FeatureRow.astro";
+import FeatureRows from "../../components/product/FeatureRows.astro";
+import Follow from "../../components/product/Follow.astro";
+import Lead from "../../components/product/Lead.astro";
+import ProductHero from "../../components/product/ProductHero.astro";
+import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import WorksWith from "../../components/product/WorksWith.astro";
+import { LINKS } from "../../links";
+
+const title = "Your own UI: any interface on the APIs BI needs | Metrics Book";
+const description =
+  "Build any interface you want, in your own framework and design. Metrics Book serves what BI needs as APIs: governed metrics, what they mean, and who may see them.";
+
+// The hero's drawing: any interface you build, asking one set of BI APIs.
+const interfaces = [
+  { name: "Your dashboard", where: "in your framework and design" },
+  { name: "A customer portal", where: "portal.example.com" },
+  { name: "A wall screen or a chat", where: "or anything that shows data" },
+] as const;
+const apis = [
+  "Metrics and queries",
+  "Definitions, terms and lineage",
+  "Goals, alerts and data quality",
+  "Access, masking and audit",
+];
+
+const ways = [
+  {
+    name: "Embed a BI tool",
+    rows: ["Governed numbers", "Its charts, its layout, its look", "In a frame inside your product"],
+  },
+  {
+    name: "Build on the warehouse",
+    rows: ["Any design you want", "Your own SQL for what sales means", "Your own code for who sees what"],
+  },
+  {
+    name: "Build on Metrics Book",
+    rows: ["Any design you want", "The definitions your team agreed", "The access rules you already have"],
+  },
+] as const;
+
+const keeps = [
+  "Its pages, and the way they look",
+  "Everything it writes: forms, records, workflows",
+  "Its own users and its own assistant",
+];
+const adds = [
+  "Loads your sources, your app's own tables included",
+  "Defines each metric once, and tests it",
+  "Answers your pages and your assistant through one API",
+];
+
+const request = `<b>POST</b> /api/v1/query
+<span class="p">Authorization: Bearer …</span>
+{
+  "dataset": "ecommerce_sales",
+  "aql": "explore { measures { total_net_sales_excl_vat } }"
+}`;
+
+const answer = `{
+  <b>"columns"</b>: [{ "fieldName": "total_net_sales_excl_vat", "isMeasure": true, … }],
+  <b>"result"</b>: { "fields": […], "records": [[…]] },
+  <b>"csv_url"</b>: …,
+  <b>"warnings"</b>: []
+}`;
+
+const meaning = [
+  ["GET /api/v1/metrics/{name}", "a metric's definition, owner and freshness"],
+  ["GET /api/v1/terms/{name}", "what a business term means"],
+  ["GET /api/v1/lineage/{node}", "where a number's data comes from"],
+  ["GET /api/v1/search", "find a metric or term by words"],
+] as const;
+
+const reuse = [
+  ["GET /api/v1/goals", "each target, and whether it is on track"],
+  ["GET /api/v1/pages/{path}", "a dashboard's blocks with their data"],
+  ["GET /api/v1/me/alerts", "the alerts set on a metric"],
+  ["GET /api/v1/quality", "the tests behind the numbers"],
+] as const;
+
+const rules = [
+  ["Who is asking", "checked against your access rules in git"],
+  ["Rows they may not see", "left out of the answer"],
+  ["Columns they may not see", "masked before the answer leaves"],
+  ["The request", "written to the audit log"],
+] as const;
+
+const parts = [
+  ["Home", "served"],
+  ["Dashboards", "served"],
+  ["Goals", "served"],
+  ["Metric catalog", "off: links go to your portal"],
+  ["Reports", "served"],
+  ["Settings", "served"],
+] as const;
+
+const resolve = [
+  ["Our catalog is on", "our page for the metric"],
+  ["It is off, and you gave an address", "your portal's page for it"],
+  ["It is off, with no address", "no link, rather than a dead one"],
+] as const;
+
+const limits = [
+  ["Sign-in", "one service account today; per-person sign-in is coming"],
+  ["Rows", "1,000 by default and 50,000 at most, a page at a time"],
+  ["Bulk data", "a CSV download, from the same answer"],
+  ["Freshness", "new numbers arrive when your project's jobs run"],
+  ["New numbers", "a metric nobody has defined gets defined first"],
+] as const;
+
+const faq = [
+  {
+    q: "Can I use my own charts and design system?",
+    a: "Yes. The API returns data, not pictures: values with each column's format and type, so you label money, percentages and dates correctly. How it looks is yours.",
+  },
+  {
+    q: "Which languages can my app use?",
+    a: "Any that can send an HTTP request. The API describes itself in an OpenAPI document, so you can generate a typed client for TypeScript, Python and most other languages.",
+  },
+  {
+    q: "Do I have to rebuild the app we already have?",
+    a: "No. Keep its pages, their look and everything it writes. Point the parts that show numbers at the API, one page at a time, and leave the rest as it is.",
+  },
+  {
+    q: "Do I have to stop using your web app?",
+    a: "No. Keep all of it, switch off the parts your interface replaces, or switch it off and use only yours. A project that changes nothing keeps the whole web app.",
+  },
+  {
+    q: "Can each person see only their own numbers?",
+    a: "Not yet. Until per-person sign-in for apps you build ships, your app asks as one service account, so everyone who uses it sees what that account may see. It is coming.",
+  },
+  {
+    q: "Can a page in a browser call the API directly?",
+    a: "Not yet. Today the API takes no calls from other websites, so run a small server of your own that holds the service account. Browser calls from your own declared addresses come with per-person sign-in.",
+  },
+  {
+    q: "Can my app change a metric?",
+    a: "No. No app, ours included, writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a pull request a person reviews.",
+  },
+  {
+    q: "Does it cost anything extra?",
+    a: "No. Metrics Book is open source under Apache 2.0, with no paid tier. Your app talks to the server you already run.",
+  },
+  {
+    q: "Will the API change?",
+    a: "It can, until version 1.0. Each release's notes list every request that was removed or changed. From 1.0, removing or changing one is a major version.",
+  },
+];
+---
+
+<Page title={title} description={description} path="/ask/frontend/">
+  <ProductHero
+    eyebrow="Your own UI"
+    title="Build any interface you want on a complete BI backend"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the guide to your own UI", href: LINKS.buildFrontend }}
+  >
+    Use your own framework and your own design. Metrics Book serves what BI needs as APIs: governed metrics, what they mean, and who may see them.
+    <div class="flow" slot="show" role="img" aria-label="Your dashboard, a customer portal and a wall screen all ask one set of Metrics Book APIs: metrics and queries; definitions, terms and lineage; goals, alerts and data quality; access, masking and audit.">
+      <p class="label">Any interface you build</p>
+      <ul class="apps">
+        {
+          interfaces.map((app) => (
+            <li class="card">
+              <b>{app.name}</b>
+              <span>{app.where}</span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="link"><span>asks</span></p>
+      <div class="card api">
+        <b>Metrics Book's BI APIs</b>
+        <ul>{apis.map((api) => <li>{api}</li>)}</ul>
+      </div>
+    </div>
+  </ProductHero>
+
+  <Lead id="why" title="Stop choosing between your own design and governed numbers">
+    A BI tool keeps the numbers right but decides how they look. Your own app looks right but needs the numbers and the access rules written again.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code>, the same number in your interface and in ours</Follow>
+    <div class="ways" slot="show">
+      {
+        ways.map((way, index) => (
+          <div class:list={["card", "way", { ours: index === 2 }]}>
+            <p class="file-name">{way.name}</p>
+            <ul>{way.rows.map((row) => <li>{row}</li>)}</ul>
+          </div>
+        ))
+      }
+    </div>
+  </Lead>
+
+  <Lead id="fit" title="Add only the parts you need to the app you already have">
+    If your team already works in an app of its own, keep it. Metrics Book becomes the part that computes the numbers, and your app keeps the rest.
+    <div class="ways two" slot="show">
+      <div class="card way">
+        <p class="file-name">Your app keeps</p>
+        <ul>{keeps.map((row) => <li>{row}</li>)}</ul>
+      </div>
+      <div class="card way ours">
+        <p class="file-name">Metrics Book adds</p>
+        <ul>{adds.map((row) => <li>{row}</li>)}</ul>
+      </div>
+    </div>
+  </Lead>
+
+  <FeatureRows id="features" title="Everything a BI interface needs, as an API">
+    <Fragment slot="intro">Metrics Book's own web app is built on these APIs, so what it shows, your interface can show too.</Fragment>
+    <FeatureRow id="ask" title="Ask for any metric, sliced any way">
+      Your app names the metric and the dimensions to slice it by. The answer carries the values and how to show them.
+      <Fragment slot="show">
+        <Code name="What your app sends" html={request} />
+        <Code name="What it gets back, shortened" html={answer}>
+          Generate a client from the API's own description, at <code>GET /api/v1/openapi.json</code> on your server.
+        </Code>
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="meaning" title="Show what each number means">
+      Each metric comes with its definition, its owner, how fresh it is and where its data comes from.
+      <KeyRows slot="show" name="Some of the requests for meaning" rows={meaning} />
+    </FeatureRow>
+    <FeatureRow id="reuse" title="Reuse the goals and dashboards you already have">
+      Targets, dashboards, alerts and test results are data too, so your interface shows them in its own way.
+      <KeyRows slot="show" name="Some of the requests for what you already declared" rows={reuse} />
+    </FeatureRow>
+    <FeatureRow id="rules" title="Apply the same rules in every interface">
+      The API checks each request before it runs, whichever app sends it. Your interface cannot show more than the rules allow.
+      <KeyRows slot="show" name="What happens to every request, from any app" code="none" rows={rules} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <FeatureRows id="web-app" title="Use our web app for whatever you do not build">
+    <Fragment slot="intro">Metrics Book comes with a web app. Keep all of it, the parts you want, or none.</Fragment>
+    <FeatureRow id="parts" title="Switch off the parts you replace">
+      If your portal already explains your metrics, switch off our catalog and keep the rest. Switching a part off changes nothing about who may see what.
+      <KeyRows slot="show" name="The web app, with the catalog handed to your portal" code="none" rows={parts}>
+        <Fragment slot="foot">One line in your project's files, or one command: <code>mb shell sections off catalog</code>.</Fragment>
+      </KeyRows>
+    </FeatureRow>
+    <FeatureRow id="links" title="Send every link to your own screens">
+      Alerts, emails and answers link to the metric they mention. Once our page for it is off, the link goes to yours.
+      <KeyRows slot="show" name="Where a link to a metric goes" code="none" rows={resolve}>
+        <Fragment slot="foot">You give the address once, such as <span class="url">https://portal.example.com/metrics/&#123;dataset&#125;/&#123;name&#125;</span>, and every link to a metric fills it in.</Fragment>
+      </KeyRows>
+    </FeatureRow>
+  </FeatureRows>
+
+  <FeatureRows id="limits" title="Know what to plan for before you build">
+    <Fragment slot="intro">These hold for every interface, ours included.</Fragment>
+    <FeatureRow id="plan" title="Plan around one account and paged answers">
+      Today your app asks as one service account, so everyone who uses it sees what that account may see. Draw totals, not raw tables.
+      <KeyRows slot="show" name="What to plan around" code="none" rows={limits} />
+    </FeatureRow>
+  </FeatureRows>
+
+  <WorksWith
+    items={[
+      { name: "anfra", role: "Compiles and runs each query" },
+      { name: "Cerbos", role: "Decides every request, whichever app asks" },
+      { name: "Postgres", role: "Stores the audit log" },
+    ]}
+  />
+
+  <SecurityGrid />
+
+  <Faq items={faq} />
+
+  <Closing />
+</Page>
+
+<style>
+  .url,
+  code {
+    overflow-wrap: anywhere;
+  }
+  .flow {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .apps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .apps li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--space-3) var(--space-4);
+  }
+  .apps b,
+  .api b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .apps span {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .link {
+    display: flex;
+    justify-content: center;
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .link span {
+    padding: 2px var(--space-3);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .api {
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+  .api ul,
+  .way ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .api li,
+  .way li {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .ways.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .way ul {
+    margin: 0 var(--space-4) var(--space-2);
+  }
+  .way li:first-child {
+    border-top: 0;
+  }
+  .way.ours {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .way.ours .file-name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    .apps,
+    .ways,
+    .ways.two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

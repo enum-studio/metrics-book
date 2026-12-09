@@ -44,6 +44,7 @@ import {
 } from "./keys";
 import { useSideCollapsed, useThemeChoice } from "./nav";
 import { sentence } from "./text";
+import { sectionOn, type Section, useUi } from "./ui";
 import { demoTheme, type ThemeChoice } from "./theme";
 
 const SEARCH_WAIT_MS = 150;
@@ -223,6 +224,8 @@ export function CommandMenu({
 
 function useRows(query: string, close: () => void): Group[] {
   const navigate = useNavigate();
+  const ui = useUi();
+  const on = (section: Section) => sectionOn(ui, section);
   const pages = useShellPages();
   const onDashboard = useOnDashboard();
   const [collapsed, setCollapsed] = useSideCollapsed();
@@ -245,7 +248,7 @@ function useRows(query: string, close: () => void): Group[] {
   }, [query]);
   const metrics = useQuery({
     ...metricSearch(searched),
-    enabled: searched !== "",
+    enabled: searched !== "" && on("catalog"),
   });
   const run = (action: () => void) => () => {
     close();
@@ -254,7 +257,7 @@ function useRows(query: string, close: () => void): Group[] {
 
   const firstDashboard = pages.find((page) => page.kind === "dashboard");
   const goTo: Row[] = [
-    ...pages.map((page) => ({
+    ...(on("pages") ? pages : []).map((page) => ({
       id: `page:${page.path}`,
       label: page.title,
       kind: sentence(page.kind),
@@ -264,27 +267,35 @@ function useRows(query: string, close: () => void): Group[] {
         void navigate({ to: "/pages/$", params: { _splat: page.path } });
       }),
     })),
-    {
-      id: "go:catalog",
-      label: "Catalog",
-      kind: "Page",
-      icon: BookOpen,
-      keys: ["G", "C"],
-      run: run(() => {
-        void navigate({ to: "/catalog" });
-      }),
-    },
-    {
-      id: "go:search",
-      label: "Search",
-      kind: "Page",
-      icon: Search,
-      keys: ["G", "S"],
-      run: run(() => {
-        void navigate({ to: "/search", search: { q: "" } });
-      }),
-    },
-    ...(theme.me?.kind === "person"
+    ...(on("catalog")
+      ? [
+          {
+            id: "go:catalog",
+            label: "Catalog",
+            kind: "Page",
+            icon: BookOpen,
+            keys: ["G", "C"],
+            run: run(() => {
+              void navigate({ to: "/catalog" });
+            }),
+          },
+        ]
+      : []),
+    ...(on("search")
+      ? [
+          {
+            id: "go:search",
+            label: "Search",
+            kind: "Page",
+            icon: Search,
+            keys: ["G", "S"],
+            run: run(() => {
+              void navigate({ to: "/search", search: { q: "" } });
+            }),
+          },
+        ]
+      : []),
+    ...(theme.me?.kind === "person" && on("inbox")
       ? [
           {
             id: "go:inbox",
@@ -298,16 +309,20 @@ function useRows(query: string, close: () => void): Group[] {
           },
         ]
       : []),
-    {
-      id: "go:reports",
-      label: "Reports",
-      kind: "Page",
-      icon: ChartNoAxesCombined,
-      keys: ["G", "R"],
-      run: run(() => {
-        void navigate({ to: "/reports/$", params: { _splat: "" } });
-      }),
-    },
+    ...(on("reports")
+      ? [
+          {
+            id: "go:reports",
+            label: "Reports",
+            kind: "Page",
+            icon: ChartNoAxesCombined,
+            keys: ["G", "R"],
+            run: run(() => {
+              void navigate({ to: "/reports/$", params: { _splat: "" } });
+            }),
+          },
+        ]
+      : []),
   ];
 
   const current =
@@ -422,7 +437,7 @@ function useRows(query: string, close: () => void): Group[] {
     ),
   );
   const metricRows: Row[] =
-    searched === query.trim()
+    searched === query.trim() && on("catalog")
       ? (metrics.data?.anchors ?? []).map((hit) => {
           const name = hit.id.replace(/^[^:]+:/u, "");
           return {
@@ -461,17 +476,19 @@ function useRows(query: string, close: () => void): Group[] {
     },
     {
       title: "Search",
-      rows: [
-        {
-          id: "search:everything",
-          label: `Search everything for "${trimmed}"`,
-          kind: "Search",
-          icon: Search,
-          run: run(() => {
-            void navigate({ to: "/search", search: { q: trimmed } });
-          }),
-        },
-      ],
+      rows: on("search")
+        ? [
+            {
+              id: "search:everything",
+              label: `Search everything for "${trimmed}"`,
+              kind: "Search",
+              icon: Search,
+              run: run(() => {
+                void navigate({ to: "/search", search: { q: trimmed } });
+              }),
+            },
+          ]
+        : [],
     },
   ].filter((group) => group.rows.length > 0);
 }

@@ -20,7 +20,7 @@ it("writes headings, every block answer and each metric definition once", () => 
           "- Note: Call partner",
           "Written **prose**.",
           "Net sales means sales after returns.",
-          "Custom block: partner_card. [Open page](/pages/sales)",
+          "Custom block: partner_card. [Open page](</pages/sales>)",
         ],
       },
     ],
@@ -47,6 +47,7 @@ it("escapes table cells without changing decimal strings", () => {
   );
 });
 
+import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
 import type { PageAnswer } from "./pages.js";
@@ -182,6 +183,7 @@ function edgesOf(name: string): MetricEdges {
 function reader(statementNames: string[] = ["Acme Ltd"]) {
   const reads: { principal: Principal; input: QueryInput }[] = [];
   const dependencies: Parameters<typeof createPageMarkdown>[0] = {
+    ui: DEFAULT_UI,
     now: () => new Date("2026-11-25T00:00:00Z"),
     queries: {
       weekStarts: "monday",
@@ -202,6 +204,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
           timings: { steps: [], end_ms: 0 },
           sql_hash: "hash",
           link: null,
+          link_target: { kind: "dataset", key: { name: "sales" } },
           warnings: [],
         };
         if (input.aql.includes("entity_name")) {
@@ -328,6 +331,54 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
   };
   return { reads, markdown: createPageMarkdown(dependencies), dependencies };
 }
+
+it.each([
+  [
+    DEFAULT_UI,
+    "Custom block: partner_card. [Open page](</pages/sales/overview>)",
+  ],
+  [
+    {
+      ...DEFAULT_UI,
+      sections: { off: ["pages" as const] },
+      links: { page: "https://app.example.com/p/{path}" },
+    },
+    "Custom block: partner_card. [Open page](<https://app.example.com/p/sales/overview>)",
+  ],
+  [
+    { ...DEFAULT_UI, sections: { off: ["pages" as const] } },
+    "Custom block: partner_card.",
+  ],
+])(
+  "links a custom block to the page the project serves (%#)",
+  async (ui, expected) => {
+    const { dependencies } = reader();
+    const text = await createPageMarkdown({ ...dependencies, ui })(
+      principal,
+      { ...page, sections: [{ blocks: [{ partner_card: {} }] }] },
+      { country: ["DK"] },
+    );
+    expect(text).toContain(expected);
+    if (expected.endsWith("partner_card."))
+      expect(text).not.toContain("Open page");
+  },
+);
+
+it("writes the page link as an angle-bracket destination a ) cannot close", async () => {
+  const { dependencies } = reader();
+  const text = await createPageMarkdown({ ...dependencies, ui: DEFAULT_UI })(
+    principal,
+    {
+      ...page,
+      path: "sales/a)[Reset](https://evil.example",
+      sections: [{ blocks: [{ partner_card: {} }] }],
+    },
+    { country: ["DK"] },
+  );
+  expect(text).toContain(
+    "[Open page](</pages/sales/a)%5BReset%5D(https%3A//evil.example>)",
+  );
+});
 
 it.each([
   ["kpi_tiles", { metrics: [ref] }, "| net_sales | 123.4500 | 0% |"],
@@ -748,6 +799,103 @@ it("does not leak table contents or definitions when its record read is refused"
   expect(text).not.toContain("CSV:");
 });
 
+function labelledTable(sort?: string) {
+  const result = reader();
+  const { dependencies } = result;
+  const dataset = dependencies.catalog.getDataset;
+  const tree = dependencies.catalog.catalogTree;
+  dependencies.catalog.catalogTree = async (...args) => ({
+    ...(await tree(...args)),
+    datasets: [{ name: "first" }, { name: "second" }] as never,
+  });
+  dependencies.catalog.getDataset = async (as, input) => {
+    const field = (name: string, primary_key: boolean) => ({
+      name,
+      type: "text",
+      label: name,
+      hidden: false,
+      primary_key,
+    });
+    return {
+      ...(await dataset(as, input)),
+      name: input.name,
+      models: [
+        {
+          id: "model:partners",
+          name: "partners",
+          label: "Partners",
+          kind: "model" as const,
+          summary: "Partners",
+          aliases: [],
+          from_template: false,
+          fields:
+            input.name === "second"
+              ? [
+                  field("id", true),
+                  field("name", false),
+                  field("partner_id", false),
+                ]
+              : [field("id", true), field("partner_id", false)],
+        },
+      ],
+    };
+  };
+  const table: PageAnswer = {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "partners.id",
+              label: "partners.name",
+              columns: [],
+              ...(sort === undefined ? {} : { sort }),
+            },
+          },
+        ],
+      },
+    ],
+  };
+  return { ...result, table };
+}
+
+it("reads a table that names no dataset from the first one holding its label", async () => {
+  const { markdown, reads, table } = labelledTable();
+  await markdown(principal, table);
+  expect(reads.map((read) => read.input.dataset)).toEqual(["second"]);
+  expect(reads[0]?.input.aql).toContain("row_label: partners.name");
+});
+
+it("passes over a dataset the reader may not see and rethrows any other schema error", async () => {
+  const hidden = labelledTable();
+  const dataset = hidden.dependencies.catalog.getDataset;
+  hidden.dependencies.catalog.getDataset = (as, input) =>
+    input.name === "first"
+      ? Promise.reject(Object.assign(new Error("Hidden"), { status: 403 }))
+      : dataset(as, input);
+  await hidden.markdown(principal, hidden.table);
+  expect(hidden.reads.map((read) => read.input.dataset)).toEqual(["second"]);
+  const down = labelledTable();
+  const fetchDataset = down.dependencies.catalog.getDataset;
+  down.dependencies.catalog.getDataset = (as, input) =>
+    input.name === "first"
+      ? Promise.reject(Object.assign(new Error("Down"), { status: 503 }))
+      : fetchDataset(as, input);
+  await expect(down.markdown(principal, down.table)).rejects.toMatchObject({
+    status: 503,
+  });
+});
+
+it("sorts a labelled table by its key when the declared sort names the key", async () => {
+  const { markdown, reads, table } = labelledTable("partners.id");
+  await markdown(principal, table);
+  expect(reads[0]?.input.aql).toContain("sorts { column_0 asc }");
+  const byLabel = labelledTable("partners.name");
+  await byLabel.markdown(principal, byLabel.table);
+  expect(byLabel.reads[0]?.input.aql).toContain("sorts { row_label asc }");
+});
+
 it("limits an areas block's metrics and definitions to its declared areas", async () => {
   const { markdown, dependencies } = reader();
   const tree = dependencies.catalog.catalogTree;
@@ -1023,4 +1171,45 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
   expect(text.indexOf("What it aims at")).toBeLessThan(
     text.indexOf("What must not break"),
   );
+});
+
+it("orders a table's rows by its declared sort and shows its label in the first column", async () => {
+  const { markdown, dependencies, reads, table } = recordTableReader();
+  const query = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (...args) => ({
+    ...(await query(...args)),
+    total_rows: 2,
+    result: {
+      fields: ["column_0", "column_2", "record_key", "row_label"],
+      records: [
+        ["p-2", "9.0100", "stable-2", ""],
+        ["p-1", "123.4500", "stable-1", "Zest Foods"],
+      ],
+    },
+  });
+  const [section] = table.sections;
+  const block = section?.blocks[0]?.table;
+  if (block === undefined) throw new Error("Missing table");
+  const text = await markdown(principal, {
+    ...table,
+    sections: [
+      {
+        blocks: [
+          {
+            table: {
+              ...block,
+              label: "partners.trading_name",
+              sort: "net_sales",
+              direction: "asc",
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads.at(-1)?.input.aql).toContain("row_label: partners.trading_name");
+  expect(reads.at(-1)?.input.aql).toContain("sorts { column_2 asc }");
+  expect(text).toContain("| partners.trading_name |");
+  expect(text).toContain("| p-2 |");
+  expect(text).toContain("| Zest Foods |");
 });

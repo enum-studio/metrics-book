@@ -1,3 +1,4 @@
+import { linkTarget } from "./links.js";
 import type pg from "pg";
 import { z } from "zod";
 import type { Principal } from "../access/principal.js";
@@ -80,6 +81,7 @@ export const savedItemShape = z.object({
   created_at: z.iso.datetime({ offset: true }),
   label: z.string(),
   href: z.string().nullable(),
+  link_target: linkTarget.nullable(),
   state: z.enum(["ok", "moved_or_removed"]),
 });
 export const savedShape = z.object({

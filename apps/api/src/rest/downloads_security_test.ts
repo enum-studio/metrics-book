@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -61,6 +62,7 @@ beforeAll(async () => {
   });
   id = (await writer.finish("s")).id;
   queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: store,
     authorizer,

@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../../src/services/ui.js";
 import { createMetricOwners } from "../../src/services/metric-owners.js";
 import {
   acquireSharedAccess,
@@ -925,6 +926,7 @@ export async function startCliStack(
       audit,
     });
     const reportService = createReportService({
+      ui: DEFAULT_UI,
       pool: seeded.pool,
       ...common,
       reports,
@@ -960,7 +962,7 @@ export async function startCliStack(
       await writeFile(
         join(root, "stack.yml"),
         JSON.stringify({
-          format: 2,
+          format: 3,
           name: "ops_cli",
           core: "0.1.0",
           warehouse:
@@ -1116,6 +1118,7 @@ export async function startCliStack(
         ? {
             metricOwners,
             teamCuration: createTeamCuration({
+              ui: DEFAULT_UI,
               pool: api,
               authorizer,
               baseUrl: new URL(baseUrl),
@@ -1147,6 +1150,8 @@ export async function startCliStack(
             queries: runtime.queryService(
               createQueryResultStore(api),
               new URL(baseUrl),
+              undefined,
+              DEFAULT_UI,
             ),
           }),
     });

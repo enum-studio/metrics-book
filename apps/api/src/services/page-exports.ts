@@ -29,6 +29,8 @@ import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog } from "./query.js";
 import type { createPageService } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
+import { linked } from "./links.js";
+import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
 import {
   PAGE_EXPORT_REFUSAL,
@@ -59,7 +61,10 @@ export function createPageExports(deps: {
   authorizer: Authorizer;
   audit: AuditLog;
   pageMarkdown: ReturnType<typeof createPageMarkdown>;
+  /** What the project serves; links follow it. */
+  ui: Ui;
 }) {
+  const { ui } = deps;
   const operations = {
     async get(
       principal: Principal,
@@ -304,13 +309,13 @@ export function createPageExports(deps: {
                 path: page.path,
                 title: page.title,
                 parent: null,
-                link: `/pages/${page.path}`,
+                ...linked(ui, "page", { path: page.path }),
               },
               ...page.subpages.map((sub) => ({
                 path: sub.path,
                 title: sub.title,
                 parent: page.path,
-                link: `/pages/${sub.path}`,
+                ...linked(ui, "page", { path: sub.path }),
               })),
             ]),
         ),
@@ -695,7 +700,12 @@ export function createPageExports(deps: {
           input.parameter,
           { requestId, responseSignal },
         ),
-        link: `/pages/${(input.parameter && page.parameter ? withParameter(path, page.parameter, input.parameter) : path).split("/").map(encodeURIComponent).join("/")}`,
+        ...linked(ui, "page", {
+          path:
+            input.parameter && page.parameter
+              ? withParameter(path, page.parameter, input.parameter)
+              : path,
+        }),
       };
     },
   };

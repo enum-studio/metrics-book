@@ -102,8 +102,12 @@ class Conventions:
 
     @property
     def money_ending(self) -> re.Pattern[str]:
+        # A money ending, then a currency code (_eur) or _local, read with a
+        # currency_code column (docs/standards/naming.md, Currency).
         return re.compile(
-            r"(?:" + "|".join(map(re.escape, self.money_endings)) + r")(?:_[a-z]{3})?$"
+            r"(?:"
+            + "|".join(map(re.escape, self.money_endings))
+            + r")(?:_local|_[a-z]{3})?$"
         )
 
     @property
@@ -486,6 +490,12 @@ FIXED_RULES = (
         "names.length",
         "Relation names up to 51 characters, identifiers up to 63 bytes",
         "Postgres truncates longer names.",
+    ),
+    FixedRule(
+        "models.one_name",
+        "A model's relation is its name: no `alias:`",
+        "The catalog, lineage and `mb check` use the model's name; the "
+        "warehouse, AML `table_name` and every query use its relation.",
     ),
     FixedRule(
         "tags.families",

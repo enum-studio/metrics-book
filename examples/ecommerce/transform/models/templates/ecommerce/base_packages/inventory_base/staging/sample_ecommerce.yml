@@ -9,7 +9,7 @@ anchors:
     tags: ["template:ecommerce"]
 
 models:
-  - name: stg_inventory_base__sample_ecommerce_inventory_snapshots
+  - name: stg_inventory_base__sample_ecommerce_snapshots
     description: |
       ### Description
       One row per stock count from the sample_ecommerce source: a variant in a
@@ -34,7 +34,6 @@ models:
     config:
       <<: *layer
       contract: { enforced: true }
-      alias: stg_inventory_base__sample_ecommerce_snapshots
       meta:
         <<: *layer_meta
         labels: [inventory]

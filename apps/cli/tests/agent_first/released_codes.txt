@@ -351,8 +351,10 @@ pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing
 pages.subpage_nested
+pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
+pages.table_sort
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
@@ -526,6 +528,7 @@ secrets.shared_split
 secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
+semantic.format_invalid
 semantic.importance_required
 semantic.moves_with_form
 semantic.moves_with_repeated
@@ -546,6 +549,11 @@ serving_retirement_unreadable
 shell.home_metric_repeated
 shell.home_metric_unknown
 shell.home_metrics_too_many
+shell.link_kind_unknown
+shell.link_not_https
+shell.link_placeholder
+shell.section_unknown
+shell.sections_without_ui
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length

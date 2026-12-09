@@ -9,6 +9,7 @@ import { type Context, Hono } from "hono";
 import { sessionCookieName, type Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
 import { asksForPage, signInRedirect } from "../http/gate.js";
+import { SECTIONS, type Section, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
   inStaticSessionLookup,
@@ -36,13 +37,56 @@ export const SPA_PATHS: readonly string[] = [
   "/admin/*",
 ];
 
+/** The section each SPA_PATHS entry belongs to: the one place a path is tied to what shell.yml can turn off. */
+export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
+  "/": "home",
+  "/catalog/*": "catalog",
+  "/search": "search",
+  "/inbox": "inbox",
+  "/goals": "goals",
+  "/saved": "saved",
+  "/questions/*": "questions",
+  "/reports/*": "reports",
+  "/pages/*": "pages",
+  "/book/*": "book",
+  "/settings/*": "settings",
+  "/admin/*": "admin",
+};
+
 /**
- * Whether SPA_PATHS answers the path, matched as Hono matches them: `/x/*`
- * takes `/x` and everything under `/x/`. The gate sends a signed-out browser
- * to sign-in from these paths only, and a sign-in returns only to them.
+ * The SPA_PATHS a project's ui block serves: all of them, none when `enabled`
+ * is false, and otherwise those whose section is not in `sections.off`.
  */
-export function isScreenPath(path: string): boolean {
-  return SPA_PATHS.some((route) =>
+export function servedPaths(ui: Ui): readonly string[] {
+  if (!ui.enabled) return [];
+  return SPA_PATHS.filter((path) => {
+    const section = SPA_SECTION_OF[path];
+    return section !== undefined && !ui.sections.off.includes(section);
+  });
+}
+
+/**
+ * Where a browser lands after sign-in with no return path: `/` when home is
+ * served, else the first served section in SECTIONS order, else null (the
+ * project serves no screens).
+ */
+export function landingPath(ui: Ui): string | null {
+  const served = new Set(servedPaths(ui).map((path) => SPA_SECTION_OF[path]));
+  const first = SECTIONS.find((section) => served.has(section));
+  if (first === undefined) return null;
+  const path = SPA_PATHS.find((route) => SPA_SECTION_OF[route] === first);
+  return path?.endsWith("/*") ? path.slice(0, -2) : (path ?? "/");
+}
+
+/**
+ * Whether the served SPA_PATHS answer the path, matched as Hono matches them:
+ * `/x/*` takes `/x` and everything under `/x/`. The gate sends a signed-out
+ * browser to sign-in from these paths only, and a sign-in returns only to
+ * them. A path of a section that is off is no screen: it answers as an unknown
+ * path does.
+ */
+export function isScreenPath(path: string, ui: Ui): boolean {
+  return servedPaths(ui).some((route) =>
     route.endsWith("/*")
       ? path === route.slice(0, -2) || path.startsWith(route.slice(0, -1))
       : path === route,
@@ -196,7 +240,8 @@ export function spaRoutes(
   spa: Spa,
   auth: Auth,
   logger: Logger,
-  modes: readonly [Mode, ...Mode[]] = ["light", "dark"],
+  modes: readonly [Mode, ...Mode[]],
+  ui: Ui,
 ): Hono {
   const routes = new Hono();
   // Each route checks the session itself: a middleware here would be mounted
@@ -229,7 +274,9 @@ export function spaRoutes(
       return { response: c.json({ error: "forbidden" }, 403) };
     return { person };
   };
-  for (const path of SPA_PATHS)
+  // A screen of a section that is off gets no route, so it answers exactly as
+  // a path nothing serves does.
+  for (const path of servedPaths(ui))
     routes.get(path, async (c) => {
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;

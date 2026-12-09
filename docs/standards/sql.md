@@ -158,9 +158,10 @@ Every file follows these conventions:
 
 - **Staging**: take `<source>` from the dlt source name, which is the raw
   schema name without `raw_`. Use the raw table name for `<table>`. A model
-  that unnests a JSON list adds the column's name: the `discount_codes` list
-  on `orders` yields
-  `stg_orders_base__sample_ecommerce_orders_discount_codes`.
+  that unnests a JSON list takes the list's column name for `<table>`: the
+  `discount_codes` list on `orders` yields
+  `stg_orders_base__sample_ecommerce_discount_codes`. Put the table's name in
+  front only when two tables of the source hold a list of that name.
 - **Intermediate**: use a base-form verb for the model's main action:
   `clean`, `find`, `create`, `calculate`, `merge` or `join`. Follow it with
   the context, as in `find_first_orders` or `calculate_order_line_amounts`.
@@ -169,16 +170,20 @@ Every file follows these conventions:
   always names its entity in front and the currency after:
   `int_orders_base__orders_convert_to_eur`. A number in a file or
   subfolder name can make a required sequence clear.
-- **Length**: limit relation names to 51 characters. Postgres truncates at
+- **Length**: limit model names to 51 characters. Postgres truncates at
   63, and dbt adds the 12-character `__dbt__cte__` prefix to unit-test
-  inputs. If a file's patterned name exceeds 51, retain the file name and
-  give it a yml `alias:` within the limit. Keep the layer prefix, package
-  and whole words. For example,
-  `stg_orders_base__sample_ecommerce_refunds_refund_lines` uses
-  `alias: stg_orders_base__sample_ecommerce_refund_lines`. `mb check`
-  rejects longer relation names. All other identifiers dbt sends to the
-  warehouse, including unit tests, columns and a data test's `name:`, must
-  fit within 63 UTF-8 bytes; `mb check` rejects those that do not.
+  inputs. Follow the pattern and choose a short, precise name that fits:
+  keep the layer prefix, package and whole words, and drop words the package
+  or folder already says, rather than adding abbreviations or a cut-off
+  suffix. For example, `stg_orders_base__sample_ecommerce_refunds_refund_lines`
+  becomes `stg_orders_base__sample_ecommerce_refund_lines`. Then keep that one
+  name: do not set a yml `alias:`. An alias gives one model two names: the
+  catalog, lineage and `mb check` use the model's name, while the warehouse,
+  an AML `table_name` and every query use the alias, so a reader of one
+  cannot find the other. `mb check` rejects longer relation names. All other
+  identifiers dbt sends to the warehouse, including unit tests, columns and a
+  data test's `name:`, must fit within 63 UTF-8 bytes; `mb check` rejects
+  those that do not.
 - **Marts**: use the plural name of the thing a row represents. When no
   package owns a mart, omit `<package>__` and use `models/marts/`, as in
   `models/marts/fct_orders.sql`.
@@ -511,8 +516,7 @@ and Snowflake warehouses. DuckDB and Postgres keep their existing checks.
 Write `table_name: 'marts.<model_name>'` in semantic models. The catalog
 still reads the old `'"marts"."<model_name>"'` spelling for existing
 projects, but `dbt_dialect` refuses it for the early access warehouses. Change
-the spelling before switching warehouse, and keep the model name and mart
-alias unchanged.
+the spelling before switching warehouse, and keep the model name unchanged.
 
 SQLFluff lints the SQL dbt compiled, with SQLFluff's raw templater, and
 findings name the source file with compiled SQL line numbers. DuckDB and

@@ -157,7 +157,14 @@ export async function sessionPerson(auth: Auth, headers: Headers) {
   const session = await auth.api.getSession({ headers });
   if (session === null) return null;
   const person = await databaseRolesForUser(auth.deadlinePool, session.user);
-  return person === null ? "removed" : { id: session.user.id, ...person };
+  return person === null
+    ? "removed"
+    : {
+        id: session.user.id,
+        name: session.user.name,
+        email: session.user.email,
+        ...person,
+      };
 }
 
 /**

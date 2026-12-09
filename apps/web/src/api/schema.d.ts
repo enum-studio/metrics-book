@@ -447,6 +447,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/brand.schema.json": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_brand_schema"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/cache": {
     parameters: {
       query?: never;
@@ -1378,6 +1394,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations["get_metric_values"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/openapi.json": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_openapi"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2634,11 +2666,41 @@ export interface components {
           /** @enum {string} */
           kind: "area" | "metric" | "report" | "page";
           label: string;
-          link: string;
+          link: string | null;
+          link_target: {
+            key: {
+              [key: string]: string;
+            };
+            /** @enum {string} */
+            kind:
+              | "metric"
+              | "dataset"
+              | "term"
+              | "model"
+              | "report"
+              | "page"
+              | "question"
+              | "inbox";
+          } | null;
           metric_count?: number;
           metrics?: {
             label: string;
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            } | null;
             target_name: string;
           }[];
           position: number;
@@ -2765,8 +2827,23 @@ export interface components {
     };
     HomeHealthItem: {
       behind: boolean;
-      href: string;
+      href: string | null;
       label: string;
+      link_target: {
+        key: {
+          [key: string]: string;
+        };
+        /** @enum {string} */
+        kind:
+          | "metric"
+          | "dataset"
+          | "term"
+          | "model"
+          | "report"
+          | "page"
+          | "question"
+          | "inbox";
+      } | null;
       metric: string;
       tests_failing: boolean;
     };
@@ -3220,11 +3297,26 @@ export interface components {
         can_verify: boolean;
       };
       resource: {
-        href: string;
+        href: string | null;
         key: string;
         /** @enum {string} */
         kind: "metric" | "dataset" | "page" | "report";
         label: string;
+        link_target: {
+          key: {
+            [key: string]: string;
+          };
+          /** @enum {string} */
+          kind:
+            | "metric"
+            | "dataset"
+            | "term"
+            | "model"
+            | "report"
+            | "page"
+            | "question"
+            | "inbox";
+        } | null;
       };
       routed_to: {
         /** @enum {string} */
@@ -3251,11 +3343,26 @@ export interface components {
       /** Format: uuid */
       id: string;
       resource: {
-        href: string;
+        href: string | null;
         key: string;
         /** @enum {string} */
         kind: "metric" | "dataset" | "page" | "report";
         label: string;
+        link_target: {
+          key: {
+            [key: string]: string;
+          };
+          /** @enum {string} */
+          kind:
+            | "metric"
+            | "dataset"
+            | "term"
+            | "model"
+            | "report"
+            | "page"
+            | "question"
+            | "inbox";
+        } | null;
       };
       routed_to: {
         /** @enum {string} */
@@ -3270,11 +3377,26 @@ export interface components {
     };
     RecentItem: {
       at: string;
-      href: string;
+      href: string | null;
       /** @enum {string} */
       kind:
         "metric" | "page" | "report" | "dataset" | "model" | "term" | "source";
       label: string;
+      link_target: {
+        key: {
+          [key: string]: string;
+        };
+        /** @enum {string} */
+        kind:
+          | "metric"
+          | "dataset"
+          | "term"
+          | "model"
+          | "report"
+          | "page"
+          | "question"
+          | "inbox";
+      } | null;
       target: string;
     };
     RecentRecorded: {
@@ -3848,8 +3970,8 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @enum {string} */
-            return_to: "/" | "/sign-in";
+            /** @description Where the browser goes: the landing a sign-in uses (the home, the first served section or /signed-in), or /sign-in. */
+            return_to: string;
           };
         };
       };
@@ -6794,7 +6916,22 @@ export interface operations {
               group: {
                 [key: string]: string | boolean | null;
               };
-              link: string;
+              link: string | null;
+              link_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              };
               metric: string;
               period: string;
               recipient: string;
@@ -7591,6 +7728,136 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BookArea"];
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_brand_schema: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
         };
       };
       /** @description Invalid input. */
@@ -14329,7 +14596,22 @@ export interface operations {
                 /** @constant */
                 kind: "alert";
                 label?: string;
-                link: string;
+                link: string | null;
+                link_target: {
+                  key: {
+                    [key: string]: string;
+                  };
+                  /** @enum {string} */
+                  kind:
+                    | "metric"
+                    | "dataset"
+                    | "term"
+                    | "model"
+                    | "report"
+                    | "page"
+                    | "question"
+                    | "inbox";
+                };
                 metric: string;
                 period: string;
                 read_at: string | null;
@@ -14883,7 +15165,22 @@ export interface operations {
                   /** @constant */
                   kind: "alert";
                   label?: string;
-                  link: string;
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "inbox";
+                  };
                   metric: string;
                   period: string;
                   read_at: string | null;
@@ -14902,7 +15199,22 @@ export interface operations {
                   id: string;
                   /** @constant */
                   kind: "question";
-                  link: string;
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "inbox";
+                  };
                   /** Format: uuid */
                   question_id: string;
                   read_at: string | null;
@@ -15446,6 +15758,21 @@ export interface operations {
                 | "source"
                 | "view";
               label: string;
+              link_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              } | null;
               position: number;
               /** @enum {string} */
               state: "ok" | "moved_or_removed";
@@ -16335,6 +16662,21 @@ export interface operations {
                 | "term"
                 | "source";
               label: string;
+              link_target: {
+                key: {
+                  [key: string]: string;
+                };
+                /** @enum {string} */
+                kind:
+                  | "metric"
+                  | "dataset"
+                  | "term"
+                  | "model"
+                  | "report"
+                  | "page"
+                  | "question"
+                  | "inbox";
+              } | null;
               /** @enum {string} */
               state: "ok" | "moved_or_removed";
               target: string;
@@ -19634,6 +19976,136 @@ export interface operations {
           "image/png": string;
           "image/svg+xml": string;
           "text/csv": string;
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  get_openapi: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: unknown;
+          };
         };
       };
       /** @description Invalid input. */
@@ -23229,6 +23701,21 @@ export interface operations {
             csv_url: string;
             has_more: boolean;
             link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             /** @description Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked. */
             masked_fields?: {
               field: string;
@@ -24164,11 +24651,26 @@ export interface operations {
               /** Format: date-time */
               requested_at: string;
               resource: {
-                href: string;
+                href: string | null;
                 key: string;
                 /** @enum {string} */
                 kind: "metric" | "dataset" | "page" | "report";
                 label: string;
+                link_target: {
+                  key: {
+                    [key: string]: string;
+                  };
+                  /** @enum {string} */
+                  kind:
+                    | "metric"
+                    | "dataset"
+                    | "term"
+                    | "model"
+                    | "report"
+                    | "page"
+                    | "question"
+                    | "inbox";
+                } | null;
               };
               suggested_section: string;
               trailer: string;
@@ -25559,7 +26061,22 @@ export interface operations {
             };
             label: string;
             labels?: string[];
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             metrics: string[];
             og_image: string | null;
             order?: number | null;
@@ -25708,7 +26225,22 @@ export interface operations {
             };
             label: string;
             labels?: string[];
-            link: string;
+            link: string | null;
+            link_target: {
+              key: {
+                [key: string]: string;
+              };
+              /** @enum {string} */
+              kind:
+                | "metric"
+                | "dataset"
+                | "term"
+                | "model"
+                | "report"
+                | "page"
+                | "question"
+                | "inbox";
+            };
             metrics: string[];
             og_image: string | null;
             order?: number | null;
@@ -26712,6 +27244,28 @@ export interface operations {
                 dataset: string;
                 metric: string;
               }[];
+            };
+            ui: {
+              enabled: boolean;
+              links: {
+                [key: string]: string | null;
+              };
+              sections: {
+                off: (
+                  | "home"
+                  | "catalog"
+                  | "search"
+                  | "inbox"
+                  | "goals"
+                  | "saved"
+                  | "questions"
+                  | "reports"
+                  | "pages"
+                  | "book"
+                  | "settings"
+                  | "admin"
+                )[];
+              };
             };
           };
         };

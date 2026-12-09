@@ -1,6 +1,9 @@
 ---
-// The Notes page, on the product template: a note on a metric's chart, the
-// alert that asks for one, and the routes agents read notes by. Every file is
+// The Notes page, for the people who ask why a number moved and whoever picks
+// their BI tool: the reason kept next to the number, the alert that asks the
+// owner for it, every chart that marks it and the routes agents read notes by.
+// The hero draws the sample project's story in plain words: the alert, the
+// follow-up, the note and the charts that mark it. Every file is
 // in the sample project (examples/ecommerce), and every claim traces to the
 // code: records/annotation.yml, the trend block's markers, the alert's
 // follow-up and its explanation action, the my_metrics MCP tool and
@@ -23,7 +26,15 @@ import { LINKS } from "../../links";
 
 const title = "Notes that say why a number moved | Metrics Book";
 const description =
-  "A note sits on a metric's chart at the days it explains. People see it on every trend of the metric, and agents read it with the metric's values.";
+  "Keep the reason a number moved next to the number. A note sits on the metric's chart at the days it explains, for every reader and every agent.";
+
+// The sample project's story, in plain words.
+const story = [
+  { what: "Net sales fall 10% on the week before", then: "An alert tells the metric's owner." },
+  { what: "The owner gets a follow-up", then: "They close it by writing why it moved." },
+  { what: "The reason becomes a note", then: "Every chart of net sales marks it at those days." },
+  { what: "Agents read it too", then: "An agent gets it with the metric's values." },
+] as const;
 
 const annotation = `attach:
   metrics: <b>any</b>
@@ -96,16 +107,27 @@ const faq = [
 ---
 
 <Page title={title} description={description} path="/plan/notes/">
-  <ProductHero eyebrow="Notes" title="Notes that say why a number moved" link={{ label: "Read the mb records reference", href: `${LINKS.cliCommands}#records` }}>
-    A note sits on a metric's chart at the days it explains. Agents read it with the metric's values.
-    <div class="card file" slot="show">
-      <p class="file-name">records/annotation.yml</p>
-      <pre tabindex="0" aria-label="records/annotation.yml" set:html={hangingLines(annotation)} />
-    </div>
+  <ProductHero
+    eyebrow="Notes"
+    title="Keep the reason a number moved next to the number"
+    cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
+    link={{ label: "Read the mb records reference", href: `${LINKS.cliCommands}#records` }}
+  >
+    When sales drop, the reason often lives in one person's head or a chat thread. A note puts it on the metric's chart at the days it explains, for every reader and every agent.
+    <ol class="steps" slot="show" aria-label="The sample shop's story: net sales fall 10% on the week before and an alert tells the owner; the owner closes the follow-up by writing why; the reason becomes a note on every chart of net sales; agents read it with the metric's values.">
+      {
+        story.map((step) => (
+          <li class="card">
+            <b>{step.what}</b>
+            <span>{step.then}</span>
+          </li>
+        ))
+      }
+    </ol>
   </ProductHero>
 
   <Lead id="alerts" title="Every alert ends with a reason">
-    An alert gives the owner a follow-up. They close it by writing why, and the answer becomes a note.
+    An alert gives the owner a follow-up. They close it by writing why, and the answer becomes a note. Both are short files in your project.
     <Follow slot="thread">When <code>total_net_sales_excl_vat</code> falls 10% in a week, its owner writes down why</Follow>
     <div class="pair" slot="show">
       <div class="card file">
@@ -117,18 +139,25 @@ const faq = [
         <pre tabindex="0" aria-label="actions/close_metric_follow_up.yml" set:html={hangingLines(close)} />
       </div>
     </div>
+    <p class="cap" slot="show">The alert asks the owner for the reason. The action writes the answer as a note.</p>
   </Lead>
 
   <CardGrid id="features" title="Write the reason once, read it everywhere" columns={2}>
     <Fragment slot="intro">A note belongs to the metric, not to one dashboard, so every reader finds it.</Fragment>
-    <FeatureCard id="charts" title="Mark it on every chart">
-      Every trend of the metric marks the note at its week or month, with no setting, as soon as it is written.
-      <div class="card file" slot="show">
-        <p class="file-name">pages/management/overview.yml, shortened</p>
-        <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(trend)} />
-      </div>
+    <FeatureCard id="charts" title="See it on every chart of the metric">
+      Every trend of the metric marks the note at its week or month, with no setting, as soon as it is written. A note can cover one channel or one country, and a chart filtered to it marks it there.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">pages/management/overview.yml, shortened</p>
+          <pre tabindex="0" aria-label="pages/management/overview.yml, shortened" set:html={hangingLines(trend)} />
+        </div>
+        <div class="card file">
+          <p class="file-name">records/annotation.yml, who may write a note and on what</p>
+          <pre tabindex="0" aria-label="records/annotation.yml" set:html={hangingLines(annotation)} />
+        </div>
+      </Fragment>
     </FeatureCard>
-    <FeatureCard id="agents" title="Give agents the reason">
+    <FeatureCard id="agents" title="Give your agent the reason too">
       The my_metrics MCP tool returns recent notes with each metric's values. The API lists notes for any range.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="Reading net sales' notes for October from the API, the answer shortened" set:html={request} />
@@ -138,10 +167,10 @@ const faq = [
   </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="team" title="Write as yourself">Each note is written with your own sign-in and carries your name.</SmallFeature>
-    <SmallFeature icon="check" title="Check and log each write">Cerbos decides each write, and the audit log keeps it.</SmallFeature>
-    <SmallFeature icon="clock" title="Keep every edit">An edit adds a version beside the one before.</SmallFeature>
-    <SmallFeature icon="rows" title="Add notes to orders">The sample project also keeps notes on orders and products.</SmallFeature>
+    <SmallFeature icon="team" title="Know who wrote it">Each note is written with your own sign-in and carries your name.</SmallFeature>
+    <SmallFeature icon="check" title="Control who may write">Cerbos decides each write, and the audit log keeps it.</SmallFeature>
+    <SmallFeature icon="clock" title="See every earlier version">An edit adds a version beside the one before.</SmallFeature>
+    <SmallFeature icon="rows" title="Note an order or a product">The sample project also keeps notes on orders and products.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={[
@@ -167,6 +196,31 @@ const faq = [
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--space-6);
     align-items: start;
+  }
+  .steps {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-3) var(--space-4);
+  }
+  .steps li:last-child {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .steps b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .steps span {
+    font-size: var(--type-ui);
+    color: var(--ink-2);
   }
   @media (max-width: 959px) {
     .pair {

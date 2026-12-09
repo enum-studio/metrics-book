@@ -1,10 +1,14 @@
 ---
-// The Read overview, on the product template: a hero with a capture, one row
-// for each Read item that leads to its own page (/read/dashboards/,
-// /read/goals/, /read/catalog/, /read/guides/), alerts and exports, small
-// features, the guard rails and questions. Every screen is the live demo on
-// sample data. test_product_pages.py holds the page's links, files and wording.
+// The Read overview, for the people who read the numbers and whoever picks
+// their BI tool: a hero with a capture, one row for each Read item that leads
+// to its own page (/read/dashboards/, /read/goals/, /read/catalog/,
+// /read/guides/), alerts and exports, small features, the guard rails and
+// questions. Every screen is the live demo on sample data. The alert is
+// examples/ecommerce/alerts/net_sales_down.yml in plain words; exports,
+// filters, groups, homes and phones are guides/pages.md. test_product_pages.py
+// holds the page's links, files and wording.
 import Closing from "../../components/Closing.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
 import Page from "../../components/Page.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
@@ -15,65 +19,64 @@ import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
-import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
 const title = "Read the numbers your team runs on | Metrics Book";
 const description =
-  "Dashboards, goals, a metric catalog and guides, each a file in your project that reads the same governed metrics.";
+  "Dashboards, goals, a metric catalog and guides that all read one set of defined metrics, so every screen shows the same net sales.";
 
 const items = [
   {
     icon: "layers" as const,
     title: "Dashboards",
-    line: "A short file names the metrics and blocks, and readers pick the period.",
+    line: "Your team's numbers for any period, with the order behind each row.",
     href: LINKS.dashboards,
   },
   {
     icon: "check" as const,
     title: "Goals",
-    line: "One plan a year, each number marked on track, at risk or off track.",
+    line: "Whether each number in the plan is on track, at risk or off track today.",
     href: LINKS.goals,
   },
   {
     icon: "book" as const,
     title: "Metric catalog",
-    line: "What every metric means and how it is computed, for people and agents.",
+    line: "What each metric means, who owns it and whether its data passed its tests.",
     href: LINKS.catalog,
   },
   {
     icon: "rows" as const,
     title: "Guides",
-    line: "Prose with live numbers in it, for how the business works.",
+    line: "How the business makes money, in plain words with live numbers.",
     href: LINKS.guides,
   },
 ];
 
-const alert = `metric: <b>total_net_sales_excl_vat</b>
-when:
-  change: "-10%"
-  against: prior_period
-grain: week
-severity: warning
-notify: [owner]
-follow_up:
-  records: metric_follow_up
-  assign: owner`;
+// The sample project's alert, alerts/net_sales_down.yml, in plain words.
+const alert = [
+  ["When", "net sales fall 10% on the week before"],
+  ["Who hears", "the metric's owner"],
+  ["What follows", "a follow-up for the owner to say why"],
+] as const;
 
 const formats = ["Present mode", "Markdown", "PDF", "PowerPoint", "Table CSV"];
 
 const faq = [
   {
+    q: "Will two pages ever show a different net sales?",
+    a: "Not for the same period and filters. No page holds its own SQL. Each names the metrics it shows, and every metric is defined once, in your project.",
+  },
+  {
     q: "Where do the numbers come from?",
-    a: "From the governed metrics in your project, queried on your own server. A page names its metrics and blocks; it holds no SQL of its own.",
+    a: "From your own data, loaded and modelled on your own server. Each screen asks for its metrics there, with the reader's own access.",
   },
   {
     q: "Who can see a page?",
     a: "A page's <code>audience</code> decides who may open it, and it defaults to everyone. Dataset and row permissions still apply to every number on it, and to every export.",
   },
   {
-    q: "Can my team change a dashboard in the browser?",
-    a: "Pages are files in your project. Your agent edits them, <code>mb check</code> tests them, and they go live when you merge. Admins can pin pages to a team's home in the app.",
+    q: "How does a new dashboard get made?",
+    a: "You ask your agent for it. The agent writes it as a short file in your project, <code>mb check</code> tests it, and it goes live when a person merges it. Admins can pin pages to a team's home in the app.",
   },
   {
     q: "What does the demo show?",
@@ -85,10 +88,10 @@ const faq = [
 <Page title={title} description={description} path="/read/">
   <ProductHero
     eyebrow="Read"
-    title="Dashboards and goals with every number defined once"
+    title="Give your team one version of every number"
     link={{ label: "Read the pages guide", href: LINKS.pagesGuide }}
   >
-    Dashboards, goals, a metric catalog and guides read the same governed metrics. Each is a file in your project.
+    When two dashboards disagree, the meeting is about the numbers instead of the business. Here every screen your team reads uses the same defined metrics, so net sales is the same everywhere.
     <Shot
       slot="show"
       shot="overview"
@@ -97,21 +100,22 @@ const faq = [
     />
   </ProductHero>
 
-  <ItemRows id="items" title="One definition behind every screen your team opens" items={items}>
-    Each screen is a short file your agent writes and mb check tests.
+  <ItemRows id="items" title="Read what you need, from one set of definitions" items={items}>
+    Four ways to read the same numbers, each with a page of its own.
   </ItemRows>
 
   <CardGrid id="act" title="Hear about a move before anyone asks" columns={2}>
-    <Fragment slot="intro">Alerts tell the owner when a number moves, and every page leaves as a file.</Fragment>
-    <FeatureCard title="Alert the owner when a number moves">
-      This rule tells the owner when net sales fall 10% on the week before, and opens a follow-up.
-      <div class="card file" slot="show">
-        <p class="file-name">alerts/net_sales_down.yml</p>
-        <pre tabindex="0" aria-label="alerts/net_sales_down.yml" set:html={hangingLines(alert)} />
-      </div>
+    <Fragment slot="intro">The person who owns a number hears first when it moves, and any page goes with you to the meeting.</Fragment>
+    <FeatureCard title="Tell the owner when a number drops">
+      The owner hears when net sales fall 10% on the week before, and gets a follow-up to say why.
+      <Fragment slot="show">
+        <KeyRows name="The sample shop's net sales alert" code="none" rows={alert}>
+          <Fragment slot="foot">Set in a short file, <code>alerts/net_sales_down.yml</code>, on <code>total_net_sales_excl_vat</code>.</Fragment>
+        </KeyRows>
+      </Fragment>
     </FeatureCard>
-    <FeatureCard title="Export any page in five formats">
-      Every page exports by default, and a block can opt out. The reader's permissions apply to every file.
+    <FeatureCard title="Take any page to the meeting">
+      Present a page on screen, or download it in four formats. Each file holds only what you may see, and a block can opt out.
       <div class="card formats" slot="show">
         <p class="file-name">Export, on every page</p>
         <ul>{formats.map((format) => <li>{format}</li>)}</ul>
@@ -120,9 +124,9 @@ const faq = [
   </CardGrid>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="calendar" title="Share one period filter">Every page takes the period and comparison set once in shell.yml.</SmallFeature>
-    <SmallFeature icon="team" title="Group pages by team">Sidebar groups show each team the pages meant for it.</SmallFeature>
-    <SmallFeature icon="home" title="Pin pages to team homes">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
+    <SmallFeature icon="calendar" title="Pick the period once">Every page offers the same period and comparison.</SmallFeature>
+    <SmallFeature icon="team" title="Find your team's pages">Sidebar groups show each team the pages meant for it.</SmallFeature>
+    <SmallFeature icon="home" title="Start on what you watch">Admins pin pages, metrics and reports to a team's home.</SmallFeature>
     <SmallFeature icon="phone" title="Read every page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
   </CardGrid>
 

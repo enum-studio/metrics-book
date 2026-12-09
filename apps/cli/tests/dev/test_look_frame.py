@@ -50,6 +50,14 @@ def emitted() -> dict[str, object]:
     for mode in own["tokens"].values():
         for name, value in mode.items():
             values.setdefault(name, set()).add(value)
+    # A KPI case the project sets adds one token; every other look leaves it out.
+    for kpi_case in CASES:
+        kit = frame(
+            {"fonts": {"labels": {"kpi_case": kpi_case}}}, resolve("bottle"), {}
+        )
+        for mode in kit["tokens"].values():
+            for name, value in mode.items():
+                values.setdefault(name, set()).add(value)
     for palette in sorted(path.stem for path in CORE.glob("*.yml")):
         colours = resolve(palette)
         for font, shadow, density, case, radius, tooltip in itertools.product(

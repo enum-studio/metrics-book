@@ -7,6 +7,12 @@ import {
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import {
+  tableDataset,
+  passOverHidden,
+  tableDatasetOrder,
+  tableLabel,
+} from "@metrics-book/charts/page-queries";
+import {
   ANONYMOUS_ANSWER_BYTES,
   ANONYMOUS_PAGE_DEADLINE_MS,
   demoRefusal,
@@ -14,13 +20,15 @@ import {
 } from "../http/anonymous-refusals.js";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { linkTo } from "./links.js";
+import type { Ui } from "./ui.js";
 import type { PageAnswer } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
 import type { createAlertService } from "./alerts.js";
-import type { MetricAnswer } from "./catalog-shapes.js";
+import type { DatasetAnswer, MetricAnswer } from "./catalog-shapes.js";
 import type { AreaAnswer, BookAnswer } from "./book.js";
 import {
   explainBridge,
@@ -206,6 +214,8 @@ type Deps = {
   records: Pick<RecordService, "listByKeys">;
   alerts: Pick<ReturnType<typeof createAlertService>, "evaluate">;
   now?: () => Date;
+  /** What the project serves; the page link follows it. */
+  ui: Ui;
 };
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -435,19 +445,42 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "table") {
         if (typeof inputs.rows !== "string") return null;
         const first = named[0];
-        const detail = first ? await metric(first) : null;
-        const date = detail?.values?.date;
-        const declaredDataset =
-          typeof inputs.dataset === "string" ? inputs.dataset : first?.dataset;
-        const candidates = declaredDataset
-          ? [declaredDataset]
-          : (
-              await read(() => deps.catalog.catalogTree(principal))
-            ).datasets.map((entry) => entry.name);
+        const declared = tableDataset(inputs);
+        const catalog =
+          declared === undefined
+            ? (
+                await read(() => deps.catalog.catalogTree(principal))
+              ).datasets.map((entry) => entry.name)
+            : [declared];
+        const schemas = new Map<string, Promise<DatasetAnswer>>();
+        const schemaOf = (dataset: string) => {
+          let schema = schemas.get(dataset);
+          if (schema === undefined) {
+            schema = read(() =>
+              deps.catalog.getDataset(principal, { name: dataset }),
+            );
+            schemas.set(dataset, schema);
+          }
+          return schema;
+        };
+        // The dataset the screen and the API read choose: the first holding
+        // everything the table reads, its filtered fields too.
+        const candidates =
+          declared === undefined
+            ? await tableDatasetOrder(
+                inputs,
+                catalog,
+                schemaOf,
+                input.filters.map((filter) => filter.field),
+              )
+            : catalog;
         for (const dataset of candidates) {
-          const schema = await read(() =>
-            deps.catalog.getDataset(principal, { name: dataset }),
-          );
+          // An unnamed table passes over only a dataset the reader may not see.
+          const schema =
+            declared === undefined
+              ? await schemaOf(dataset).catch(passOverHidden)
+              : await schemaOf(dataset);
+          if (schema === undefined) continue;
           const model = schema.models.find((entry) =>
             entry.fields.some(
               (field) => `${entry.name}.${field.name}` === inputs.rows,
@@ -458,6 +491,10 @@ export function createPageMarkdown(deps: Deps) {
             !schema.dimensions.some((field) => field.name === inputs.rows)
           )
             continue;
+          const detail = first
+            ? await metric({ dataset, metric: first.metric })
+            : null;
+          const date = detail?.values?.date;
           const qualify = (field: string) =>
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =
@@ -522,14 +559,39 @@ export function createPageMarkdown(deps: Deps) {
               : [],
           );
           if (recordColumns.length) dimensions.push(`record_key: ${key}`);
+          // The label reads in the first column instead of the row key.
+          const label = tableLabel(inputs);
+          if (label !== undefined) dimensions.push(`row_label: ${label}`);
           const measures = columns.flatMap((column) =>
             column.kind === "metric"
               ? [`${column.alias}: ${column.expression}`]
               : [],
           );
+          // The rows open in the table's declared order, as on the screen.
+          const sortAlias =
+            label !== undefined && inputs.sort === label
+              ? "row_label"
+              : columns.flatMap((column) =>
+                  column.kind !== "record" && column.name === inputs.sort
+                    ? [column.alias]
+                    : [],
+                )[0];
+          const sortMetric = columns.some(
+            (column) => column.kind === "metric" && column.name === inputs.sort,
+          );
+          const direction =
+            inputs.direction === "asc" || inputs.direction === "desc"
+              ? inputs.direction
+              : sortMetric
+                ? "desc"
+                : "asc";
+          const sorts =
+            sortAlias === undefined
+              ? ""
+              : ` sorts { ${sortAlias} ${direction} }`;
           const answer = await query({
             dataset,
-            aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""} }`,
+            aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
             input,
             limit: 50000,
             page_size:
@@ -553,8 +615,12 @@ export function createPageMarkdown(deps: Deps) {
               : { records: [] };
             records.set(type, result.records);
           }
+          const labelAt = answer.result.fields.indexOf("row_label");
           const rows = answer.result.records.map((row) =>
-            columns.map((column) => {
+            columns.map((column, index) => {
+              const shown = labelAt < 0 ? null : row[labelAt];
+              if (index === 0 && typeof shown === "string" && shown !== "")
+                return shown;
               if (column.kind !== "record")
                 return row[answer.result.fields.indexOf(column.alias)];
               const key = recordKey(
@@ -579,7 +645,9 @@ export function createPageMarkdown(deps: Deps) {
             }),
           );
           text = markdownTable(
-            columns.map((column) => column.name),
+            columns.map((column, index) =>
+              index === 0 && label !== undefined ? label : column.name,
+            ),
             rows,
           );
           text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
@@ -842,7 +910,13 @@ export function createPageMarkdown(deps: Deps) {
               .join("\n\n") +
             "\n\n" +
             text;
-      } else text = `Custom block: ${kind}. [Open page](/pages/${page.path})`;
+      } else {
+        const link = linkTo(deps.ui, "page", { path: page.path });
+        text =
+          link === null
+            ? `Custom block: ${kind}.`
+            : `Custom block: ${kind}. [Open page](<${link.replace(/[<>\\\s]/gu, (c) => encodeURIComponent(c))}>)`;
+      }
       return text;
     }
     const sections = [];

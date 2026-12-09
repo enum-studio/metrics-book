@@ -91,9 +91,11 @@ def test_links_go_somewhere_real(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", PAGES)
-def test_nothing_says_an_install_works_before_0_1(name: str) -> None:
+def test_the_closing_panel_says_nothing_stale(name: str) -> None:
+    # Releases have shipped since 0.1, so no page may say the first is missing.
     words = text(PAGES[name])
-    assert "The first release, 0.1, isn't out yet." in words
+    assert "Open to anyone, with no sign-in and nothing to install." in words
+    assert "isn't out yet" not in words
     assert "pip install" not in words
     assert not re.search(r"sign up|log in", words, re.I)
 
@@ -123,7 +125,7 @@ def test_the_header_reaches_every_product_page(name: str) -> None:
     for item in ("dashboards", "goals", "catalog", "guides"):
         assert f"/read/{item}/" in hrefs
     # Each Ask item has a page of its own (test_ask_pages.py holds them).
-    for item in ("mcp", "cli", "api", "apps", "syncs"):
+    for item in ("mcp", "cli", "api", "apps", "frontend", "syncs"):
         assert f"/ask/{item}/" in hrefs
     for href in ("/plan/budgets/", "/plan/notes/"):
         assert href in hrefs

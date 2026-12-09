@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { grantAccess } from "../../test/database-grants.js";
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { join } from "node:path";
@@ -349,6 +350,7 @@ it("queries as the preview account and one role in audit_event and refuses the s
         assets: new Map(),
       },
       queries: createQueryService({
+        ui: DEFAULT_UI,
         pool,
         logger,
         catalog: loadDatasetCatalog(directory),

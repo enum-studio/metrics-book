@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -226,6 +227,7 @@ beforeAll(async () => {
     })),
   });
   queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {

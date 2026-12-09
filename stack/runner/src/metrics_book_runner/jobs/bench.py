@@ -20,7 +20,12 @@ import yaml
 from metrics_book.project import load_project, parse_yaml
 from metrics_book.record_publish import published_types
 from metrics_book.templates.library import library_root
-from metrics_book_runner.catalog.dbt import generate_artifacts, read_artifacts, read_dbt
+from metrics_book_runner.catalog.dbt import (
+    generate_artifacts,
+    mart_relations,
+    read_artifacts,
+    read_dbt,
+)
 from metrics_book_runner.catalog.graph import downstream_datasets
 from metrics_book_runner.catalog.library import read_library
 from metrics_book_runner.catalog.reports import read_reports
@@ -158,11 +163,7 @@ def catalog(context: JobContext) -> None:
     manifest, tables = read_artifacts(out)
     sources = read_sources(context.project.root, context.warehouse)
     graph = read_dbt(manifest, tables, sources, context.warehouse.sql_dialect).graph
-    aliases = {
-        node["alias"]: node["name"]
-        for node in manifest["nodes"].values()
-        if node["resource_type"] == "model"
-    }
+    aliases = {relation: name for name, relation in mart_relations(manifest).items()}
     graph = read_semantic(context.project.root, graph, mart_aliases=aliases)
     graph = read_terms(context.project.root, graph)
     graph = read_reports(context.project.root, graph)

@@ -225,6 +225,9 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert book_operations <= operations
     quality_operations = {"get_quality", "get_resource_quality"}
     assert quality_operations <= operations
+    # The contract itself: the OpenAPI document and the brand schema.
+    contract_operations = {"get_openapi", "get_brand_schema"}
+    assert contract_operations <= operations
     saved_view_operations = {
         "create_saved_view",
         "list_saved_views",
@@ -260,6 +263,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         - curation_operations
         - sync_operations
         - saved_usage_operations
+        - contract_operations
     )
     assert len(phase_6_operations) == 21
     for name in (
@@ -347,7 +351,8 @@ ANSWERS = json.loads("""{
     "arrow_type":{"type":"decimal","label":"Decimal","precision":38,"scale":2}}],
     "result":{"fields":["total"],"records":[["12345678901234567890.01",
     {"nested":[true,null]}]]},"has_more":false,"timings":{"steps":[],"end_ms":1},
-    "link":null,"warnings":[]}
+    "link":null,"link_target":{"kind":"dataset","key":{"name":"sales"}},
+    "warnings":[]}
 }""")
 for name in ("get_metric", "get_dataset", "get_term", "trace_lineage"):
     ANSWERS[name]["catalog"] = {

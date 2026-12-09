@@ -39,7 +39,7 @@ import type {
 } from "./services/alert-checks.js";
 import type { MetricOwners } from "./services/metric-owners.js";
 import { metricOwnersRoutes } from "./rest/metric-owners.js";
-import type { PageCatalog } from "./access/page-catalog.js";
+import { catalogUi, type PageCatalog } from "./access/page-catalog.js";
 import { syncRoutes } from "./rest/sync.js";
 import { verifyRoutes } from "./rest/verify.js";
 import type { SyncRequests } from "./services/sync-requests.js";
@@ -90,6 +90,7 @@ import {
   challenge,
   createAuthenticate,
   resourcesFor,
+  sessionPerson,
 } from "./auth/authenticate.js";
 import type { ApiKeyRuntime } from "./auth/api-keys.js";
 import {
@@ -111,6 +112,8 @@ import { uniformClientRefusal } from "./auth/service-accounts.js";
 import {
   authorizeReturn,
   DEVICE_PAGE,
+  SIGNED_IN_PAGE,
+  signInLanding,
   inOrder,
   PASSWORD_OPTION,
   SIGN_IN_PAGE_HEADERS,
@@ -151,6 +154,7 @@ import { protectedResourceMetadata } from "./mcp/metadata.js";
 import { serverInfo } from "./mcp/server-info.js";
 import { ServiceError, type QueryService } from "./services/query.js";
 import { meRoutes } from "./rest/me.js";
+import { contractRoutes } from "./rest/contract.js";
 import type { createPreferences } from "./services/preferences.js";
 import { catalogRoutes } from "./rest/catalog.js";
 import { qualityRoutes } from "./rest/quality.js";
@@ -191,6 +195,7 @@ import type { createPageService } from "./services/pages.js";
 import type { RecordService } from "./services/records.js";
 import type { createReportService } from "./services/reports.js";
 import { VERSION } from "./version.js";
+import { signedInPage } from "./auth/signed-in-page.js";
 import { reportFrameRoutes, reportFramePolicy } from "./spa/report-frame.js";
 import { reportPreviewHostRoutes } from "./spa/report-preview.js";
 import { metricsRoutes } from "./ops/metrics-routes.js";
@@ -333,6 +338,9 @@ export function createApp(
       : deps.search?.withReports(deps.reports);
   const brand = deps.brand ?? DEFAULT_BRAND;
   const shown = pageBrand(brand, deps.auth.baseUrl);
+  // What the project's web app serves (catalogUi is the one fallback).
+  const ui = catalogUi(deps.pages);
+  const isScreen = (path: string) => isScreenPath(path, ui);
   const signInHeaders = {
     ...SIGN_IN_PAGE_HEADERS,
     "Content-Security-Policy": shown.signInContentSecurityPolicy,
@@ -471,7 +479,7 @@ export function createApp(
   });
   app.use(originCheck(deps.auth.baseUrl.origin, sessionCookieName(deps.auth)));
   const body = bodyLimit(MAX_BODY_BYTES);
-  app.use(impersonationGuard(deps.auth, body));
+  app.use(impersonationGuard(deps.auth, body, ui));
   const anonymous = deps.auth.anonymous;
   if (anonymous !== null)
     app.use(async (c, next) => {
@@ -511,7 +519,7 @@ export function createApp(
             const variables: Partial<AppEnv["Variables"]> = c.var;
             if (variables.auditPrincipal?.kind === "service_account") refund();
             if (error instanceof HTTPException && error.status === 401) {
-              const redirect = isScreenPath(c.req.path) && asksForPage(c);
+              const redirect = isScreen(c.req.path) && asksForPage(c);
               const response = redirect
                 ? signInRedirect(c)
                 : error.getResponse();
@@ -619,7 +627,7 @@ export function createApp(
     createGate(
       sessionCookieName(deps.auth),
       new Map([[MCP_PATH, challenge(resources.mcp)]]),
-      isScreenPath,
+      isScreen,
       (method, path) =>
         deps.auth.anonymous !== null && anonymousMayReach(method, path),
       publicFontPaths(brand),
@@ -831,6 +839,8 @@ export function createApp(
         crossSite,
       ),
     );
+
+  app.route("/api/v1", contractRoutes(authenticate, resources.api));
 
   if (deps.preferences !== undefined)
     app.route(
@@ -1070,9 +1080,9 @@ export function createApp(
   // table the security tests walk is the one production has.
   app.route(
     "/",
-    spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger, brand.modes),
+    spaRoutes(deps.spa ?? NO_SPA, deps.auth, deps.logger, brand.modes, ui),
   );
-  app.route("/", reportFrameRoutes(deps.auth));
+  app.route("/", reportFrameRoutes(deps.auth, ui));
   app.route(
     "/",
     reportPreviewHostRoutes(
@@ -1133,7 +1143,7 @@ export function createApp(
     return c.html(
       signInPage(signInOptions(context), shown, {
         oauthQuery: signedQueryOf(c.req.url),
-        returnTo: authorizeReturn(c.req.query("return")),
+        returnTo: authorizeReturn(c.req.query("return"), ui),
         refusal: error === undefined ? "" : refusalSentence(error),
         // The page's own words; the query only chooses whether they show.
         ended: c.req.query("ended") === "1",
@@ -1166,7 +1176,7 @@ export function createApp(
         jsonRequest(c, `${AUTH_BASE_PATH}/dev/sign-in`, { email: dev_email }),
       );
       return signedIn.ok
-        ? seeOther(authorizeReturn(return_to) || "/", signedIn)
+        ? seeOther(signInLanding(return_to, ui), signedIn)
         : signedIn;
     }
     // The password form, only while stack.yml declares password.
@@ -1200,7 +1210,7 @@ export function createApp(
         return seeOther(
           field(answer, "redirect") === true && typeof url === "string"
             ? url
-            : authorizeReturn(return_to) || "/",
+            : signInLanding(return_to, ui),
           answered,
         );
       }
@@ -1213,7 +1223,7 @@ export function createApp(
       return c.html(
         signInPage(signInOptions(await deps.auth.$context), shown, {
           oauthQuery: signedQuery,
-          returnTo: authorizeReturn(return_to),
+          returnTo: authorizeReturn(return_to, ui),
           email,
           refusal:
             answered.status === 401
@@ -1233,7 +1243,7 @@ export function createApp(
     const started = await authHandler(
       jsonRequest(c, `${AUTH_BASE_PATH}/sign-in/social`, {
         provider,
-        callbackURL: authorizeReturn(return_to) || "/",
+        callbackURL: signInLanding(return_to, ui),
         // Back from the provider, Better Auth finishes the client's request.
         ...(typeof oauth_query === "string" &&
           oauth_query !== "" && { oauth_query }),
@@ -1385,6 +1395,16 @@ export function createApp(
       status: 303,
       headers: { location: url, "cache-control": "no-store" },
     });
+  });
+
+  // Where a sign-in ends when the project serves no screens (ui.enabled: false).
+  // Not public: it reads the session itself and answers 401 without one.
+  app.get(SIGNED_IN_PAGE, async (c) => {
+    // As every screen route: a person marked removed is refused.
+    const person = await sessionPerson(deps.auth, c.req.raw.headers);
+    if (person === null) return c.json({ error: "unauthorized" }, 401);
+    if (person === "removed") return c.json({ error: "forbidden" }, 403);
+    return c.html(signedInPage(person, shown), 200, consentHeaders);
   });
 
   // Where a person types the code the CLI shows (RFC 8628). Public, because a

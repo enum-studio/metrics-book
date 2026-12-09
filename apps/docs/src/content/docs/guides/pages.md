@@ -39,7 +39,7 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count.
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
@@ -49,6 +49,14 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
+
+## Add tabs with sub pages
+
+A page's sub pages are the files in the folder named after it, shown as tabs under its title. `pages/sales/overview.yml` lists them in tab order with `subpages: [by-country]`, and `pages/sales/overview/by-country.yml` is one. A tab reads the sub page's `tab:` label, or its `page:` title; the parent's tab reads Overview. `mb page add sales/overview/by-country --title "By country"` writes the file and lists it in the parent.
+
+An entity page has tabs the same way. `pages/partners/[partner].yml` lists `subpages: [usage, agreement]`, and `pages/partners/[partner]/usage.yml` is the Usage tab. A tab is read for the same entity: `/pages/partners/P-1/usage` scopes every block to partner `P-1`, exactly as `/pages/partners/P-1` does, and its tab links keep the key. Export one with `mb page export partners/[partner]/usage --markdown --parameter P-1`.
+
+`mb check` refuses a listed sub page with no file (`pages.subpage_missing`), a file the parent does not list (`pages.subpage_unlisted`), a sub page with sub pages of its own (`pages.subpage_nested`), a sub page with an entity parameter of its own, such as `pages/partners/[partner]/[country].yml` (`pages.subpage_entity`), a sub page listed in `shell.yml` (`pages.subpage_in_shell`), and a page in a `[name]` folder whose entity page is missing (`pages.subpage_orphan`). The shell lists the parent, and the sub pages show under it.
 
 ## Add a sidebar group
 
@@ -79,6 +87,22 @@ home:
 ```
 
 A reader sees only the metrics their access lets them see, and a person who has pinned a metric sees their pins instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+
+## Choose what the web app serves
+
+An optional `ui` block in `shell.yml` says which screens the web app serves and where a link goes when our screen for it is off. Every key is optional, and a project without `ui` serves everything.
+
+```yaml
+ui:
+  enabled: true # false serves no screens; the API, MCP and docs stay
+  sections:
+    off: [goals, admin] # home, catalog, search, inbox, goals, saved, questions, reports, pages, book, settings, admin
+  links:
+    metric: https://portal.example.com/metrics/{dataset}/{name}
+    question: null # no link at all
+```
+
+Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({name}), `report` and `page` ({path}) and `question` ({id}). A template is an absolute `https` URL that uses exactly its kind's placeholders, or `null`. `mb check` refuses an unknown section or kind with the nearest name (`shell.section_unknown`, `shell.link_kind_unknown`), `sections` with `enabled: false` (`shell.sections_without_ui`), and a bad template (`shell.link_placeholder`, `shell.link_not_https`). Groups and home may name a section that is off: our web app hides those entries, and a custom frontend still reads them. A link whose section is off and has no template goes out with no link. `GET /api/v1/shell` returns the compiled block as `ui`. [Build your own frontend](/docs/guides/build-your-own-frontend/) covers `mb shell`, links and the contract.
 
 ## Curate a team's home
 

@@ -1,4 +1,5 @@
-import { formatValue } from "@metrics-book/charts";
+import { KindLink } from "../../shell/ui";
+import { formatDifference, formatValue } from "@metrics-book/charts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, Copy } from "lucide-react";
@@ -196,7 +197,10 @@ function SheetValue({
             className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
           >
             {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatValue(Math.abs(delta), format, brand.data)}
+            {formatDifference(delta, format, {
+              ...brand.data,
+              signDisplay: "never",
+            })}
             {comparison !== null &&
               comparison !== 0 &&
               ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
@@ -254,14 +258,23 @@ function MetricSheet({
       }
       footer={
         <>
-          <Link
+          <KindLink
+            kind="metric"
+            values={{ dataset: reference.dataset, name: reference.metric }}
             className="mb-button"
-            to="/catalog/metrics/$dataset/$metric"
-            params={reference}
+            render={(content) => (
+              <Link
+                className="mb-button"
+                to="/catalog/metrics/$dataset/$metric"
+                params={reference}
+              >
+                {content}
+              </Link>
+            )}
           >
             View full page
             <ArrowRight aria-hidden="true" size={14} strokeWidth={2} />
-          </Link>
+          </KindLink>
           <CopyKey value={key} />
         </>
       }

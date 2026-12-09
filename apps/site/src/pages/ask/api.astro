@@ -1,16 +1,20 @@
 ---
-// /ask/api/: the REST API. Routes, bodies, fields and counts come from
-// apps/api/openapi.json, generated from the routes: POST /api/v1/query (its
-// request body and 200 answer), GET /api/v1/query-results/{id}, the Refusal
-// schema and the count of /api/v1 paths. The refusal's text is
+// /ask/api/: the REST API, written for someone who has not met it. Routes,
+// bodies, fields and counts come from apps/api/openapi.json, generated from
+// the routes: POST /api/v1/query (its request body and 200 answer),
+// GET /api/v1/query-results/{id}, the Refusal schema, GET
+// /api/v1/openapi.json and the count of /api/v1 paths. The refusal's text is
 // apps/api/src/services/codes.ts (dataset_not_found). Service accounts and
 // their tokens: apps/docs guides/service-accounts.md and
-// apps/api/src/auth/service-accounts.ts (10 minutes).
+// apps/api/src/auth/service-accounts.ts (10 minutes). The same services,
+// access check and audit log as the connector: apps/docs features/api.md.
 // test_ask_pages.py holds these against the code.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Code from "../../components/ask/Code.astro";
+import Flow from "../../components/ask/Flow.astro";
 import KeyRows from "../../components/ask/KeyRows.astro";
+import Ways from "../../components/ask/Ways.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
@@ -21,9 +25,37 @@ import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "API: the governed metrics for your own tools | Metrics Book";
+const title = "API: the agreed numbers in your own code | Metrics Book";
 const description =
-  "REST routes under /api/v1 for queries, metrics, datasets, search and lineage, described by an OpenAPI document. A script signs in as a service account declared in git.";
+  "Use the numbers your team agreed in your own scripts, notebooks and services, without copying their SQL. One HTTP API, the same answers as the dashboards, your access rules on every call.";
+
+const callers = [
+  { name: "A notebook", where: "in Python or any other language" },
+  { name: "A scheduled script", where: "under its own account" },
+  { name: "Your own service", where: "on a server of yours" },
+] as const;
+
+const ways = [
+  {
+    name: "Copy the SQL into your code",
+    rows: [
+      "Find a query for net sales somewhere",
+      "Keep each copy in step by hand",
+      "Write your own check of who sees what",
+      "Hope it matches the dashboard",
+    ],
+  },
+  {
+    name: "Ask the Metrics Book API",
+    rows: [
+      "Ask for net sales by name",
+      "One definition, reviewed in git",
+      "Your access rules on every call",
+      "The same number as the dashboard",
+    ],
+    ours: true,
+  },
+] as const;
 
 const request = `<b>POST</b> /api/v1/query
 <span class="p">Authorization: Bearer …</span>
@@ -47,12 +79,12 @@ const answer = `{
 }`;
 
 const routes = [
-  ["POST /api/v1/query", "run AQL on a dataset", "query"],
-  ["GET /api/v1/query-results/{id}", "a later page", "get_query_page"],
-  ["GET /api/v1/metrics/{name}", "a metric's definition", "get_metric"],
-  ["GET /api/v1/datasets/{name}", "the fields to query", "get_dataset"],
-  ["GET /api/v1/search", "find by words", "search"],
+  ["GET /api/v1/search", "find a metric by words", "search"],
+  ["GET /api/v1/metrics/{name}", "what it means", "get_metric"],
+  ["GET /api/v1/datasets/{name}", "how to slice it", "get_dataset"],
   ["GET /api/v1/lineage/{node}", "where it comes from", "trace_lineage"],
+  ["POST /api/v1/query", "ask for it", "query"],
+  ["GET /api/v1/query-results/{id}", "a later page", "get_query_page"],
 ] as const;
 
 const account = `- name: reporting
@@ -85,6 +117,10 @@ const refusal = `<b>POST</b> /api/v1/query { "dataset": "ecommerce_salse", … }
 
 const faq = [
   {
+    q: "Which languages can I use?",
+    a: "Any that can send an HTTP request. The API describes itself in an OpenAPI document, so you can generate a typed client for Python, TypeScript and most other languages.",
+  },
+  {
     q: "Is the API the same as the connector?",
     a: "The same services, access check and audit log, so a route and the tool beside it return the same answer. Their tokens differ: a REST token does not open the connector.",
   },
@@ -94,11 +130,11 @@ const faq = [
   },
   {
     q: "Can it run raw SQL?",
-    a: "No. A query is AQL against a named dataset, and raw SQL is refused. Compiled SQL is never returned either; an answer carries its hash.",
+    a: "No. A query names governed metrics and a dataset, in a small query language called AQL, and raw SQL is refused. Compiled SQL is never returned either; an answer carries its hash.",
   },
   {
     q: "Can a script change a metric through the API?",
-    a: "No. No route writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a reviewed pull request.",
+    a: "No. No route writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a pull request a person reviews.",
   },
 ];
 ---
@@ -106,37 +142,62 @@ const faq = [
 <Page title={title} description={description} path="/ask/api/">
   <ProductHero
     eyebrow="API"
-    title="A REST API for your governed metrics"
+    title="Use the agreed numbers in your own scripts and notebooks"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the API reference", href: LINKS.apiAndMcp }}
   >
-    Your scripts, notebooks and apps call the same service as the connector, under /api/v1, and get the same number.
-    <Fragment slot="show">
-      <Code name="A query, as your tool sends it" html={request} />
-      <Code name="The answer, shortened" html={answer} />
-    </Fragment>
+    Call one HTTP API from any language and get the same number as the dashboards, without writing the metric's SQL again. Your access rules apply to every call.
+    <Flow
+      slot="show"
+      label="Your own code"
+      cards={callers}
+      verb="calls"
+      hub={{
+        name: "The Metrics Book API",
+        rows: [
+          "Any metric, broken down any way",
+          "What each metric means and where it comes from",
+          "Results to page through or download as CSV",
+          "Your access rules on every call",
+        ],
+      }}
+      alt="A notebook, a scheduled script and your own service call the Metrics Book API for any metric broken down any way, what each metric means and where it comes from, results to page through or download, with your access rules on every call."
+    />
   </ProductHero>
 
-  <Lead id="how" title="Every route answers like the connector">
-    An OpenAPI document, generated from the routes, describes 134 paths under /api/v1.
+  <Lead id="how" title="Stop copying metric SQL into every script">
+    A notebook that needs net sales usually copies a query from somewhere, and the copies drift apart. With the API, your code asks for the metric by name and gets the definition your team agreed.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> read and queried by your own code</Follow>
-    <KeyRows slot="show" name="Some routes, beside their connector tools" rows={routes} />
+    <Ways slot="show" ways={ways} />
   </Lead>
 
-  <FeatureRows id="features" title="Built for code that runs on its own">
-    <Fragment slot="intro">A script gets its own identity, reads stored results and branches on refusal codes.</Fragment>
-    <FeatureRow id="accounts" title="Give each script its own identity">
-      Declare a service account in git with its own roles; its private key never leaves the caller's machine.
+  <FeatureRows id="features" title="Everything a script or notebook needs">
+    <Fragment slot="intro">The API runs on the same services as the MCP connector, so your code and your AI agent get the same number.</Fragment>
+    <FeatureRow id="ask" title="Ask for any metric, sliced any way">
+      Your code names the metric and how to break it down. The answer carries the values and each column's type.
+      <Fragment slot="show">
+        <Code name="A query, as your code sends it" html={request} />
+        <Code name="The answer, shortened" html={answer} />
+      </Fragment>
+    </FeatureRow>
+    <FeatureRow id="routes" title="Find a metric and read what it means">
+      Search by the words your team uses, then read the definition, the ways to slice it and where its data comes from.
+      <KeyRows slot="show" name="Some routes, beside their connector tools" rows={routes}>
+        <Fragment slot="foot">Generate a typed client: the API's OpenAPI document, at <code>/api/v1/openapi.json</code>, describes 136 paths under /api/v1.</Fragment>
+      </KeyRows>
+    </FeatureRow>
+    <FeatureRow id="accounts" title="Give each script its own login">
+      Declare an account for the script in your project, with only the roles it needs. Its private key never leaves the machine it runs on.
       <Code slot="show" name="access/service_accounts.yml, an example" html={account}>
         A key pair trades for a 10-minute token. An API key lasts at most 90 days, and the server keeps only its digest.
       </Code>
     </FeatureRow>
-    <FeatureRow id="pages" title="Page through a stored result">
+    <FeatureRow id="pages" title="Page through a big result without running it again">
       A result is kept for up to 24 hours, so the next page or the CSV never runs the query again.
       <Code slot="show" name="Reading a later page, shortened" html={pages} />
     </FeatureRow>
-    <FeatureRow id="refusals" title="Branch on a stable refusal code">
-      Every refusal carries a code, a message, and the field, value, rule and suggestion where it is safe to say them.
+    <FeatureRow id="refusals" title="Handle errors your code can act on">
+      A refused call names the problem in a stable code your code can check, with a suggestion that would pass where it is safe to say one.
       <Code slot="show" name="A refused query" html={refusal} />
     </FeatureRow>
   </FeatureRows>
@@ -144,7 +205,7 @@ const faq = [
   <WorksWith
     items={[
       { name: "anfra", role: "Compiles and runs each query" },
-      "Cerbos",
+      { name: "Cerbos", role: "Decides every call" },
       { name: "Postgres", role: "Stores results and the audit log" },
     ]}
   />

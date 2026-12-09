@@ -378,7 +378,7 @@ def settings_override(config: WarehouseConfig) -> WarehouseConfig:
         return config
     try:
         document = {
-            "format": 2,
+            "format": 3,
             "name": "benchmark",
             "core": "0.1.0",
             "warehouse": json.loads(override),

@@ -109,7 +109,8 @@ macro, and every model using it would fail.
 **How each setting matches.** These keep today's meaning:
 
 - A money ending must end every money metric's name, optionally followed by `_`
-  and a three letter currency code. It may appear nowhere else in a metric name.
+  and a three letter currency code, or by `_local` beside a `currency_code`
+  column. It may appear nowhere else in a metric name.
 - A period word is refused as a whole word anywhere in a metric name.
 - `count_prefix`, `latest_prefix` and `opening_prefix` match the start of a name.
 - `ratio_suffix` matches the end of a name. `rate_suffix` matches the end, or
@@ -185,6 +186,7 @@ Naming one of these ids as a key, in `off` or in `exceptions` is refused with
 | `models.unit_tests`, `models.contracts` | Unit tests and enforced mart contracts | They are correctness rules, not style. |
 | `names.snake_case` | `snake_case` names | Names reach JSON, URLs and metric ids. |
 | `names.length` | Relation names up to 51 characters, identifiers up to 63 bytes | Postgres truncates longer names. |
+| `models.one_name` | A model's relation is its name: no `alias:` | The catalog, lineage and `mb check` use the model's name; the warehouse, AML `table_name` and every query use its relation. |
 | `tags.families` | `unit`, `tier`, `direction`, `rollup`, one domain tag, tag spelling | The catalog tree, the metric page, the values page and domain viewer roles read them. |
 | `tags.sensitivity` | Every `sensitivity:` tag is refused; a restricted domain closes a dataset | Older policies closed on the tag and current ones ignore it. |
 | `tags.template` | The template tag | Rule 9 in `AGENTS.md` needs it. |

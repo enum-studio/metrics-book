@@ -144,6 +144,9 @@ The API decides, not the web app's navigation:
 - `/sign-in`, `/consent`, `/device`, `/brand/*`, `/docs` and every `/api`
   route are not sections and are always served. Sign-in and consent stay
   because OAuth needs them even when no screen is served.
+- `/report-frame` is the frame of reports and of every custom block on a page.
+  It is served while `reports` or `pages` is on, and answers as an unknown path
+  when both are off or `enabled` is false.
 - After sign-in, a browser goes to its return path, else `/` when `home` is
   served, else the first served section in the order above. With
   `enabled: false` and no return path, sign-in ends on a short page that says
@@ -173,15 +176,23 @@ Each refusal carries `code`, `field`, the measured value, the rule and a
 | Code | When | Suggestion |
 |---|---|---|
 | `shell.section_unknown` | A name in `sections.off` is not a section | The closest section name |
-| `shell.section_off` | `groups` or `home` names something in a section that is off, such as `{"app": "goals"}` with `goals` off, `"book": true` with `book` off, or `home.metrics` with `home` off | Remove the entry, or turn the section back on |
 | `shell.sections_without_ui` | `enabled: false` with a non-empty `sections.off` | Drop `sections`; nothing is served |
 | `shell.link_kind_unknown` | A `links` key is not a link kind | The closest kind |
-| `shell.link_placeholder` | A template uses a placeholder its kind lacks, or misses a required one | The kind's placeholders |
-| `shell.link_not_https` | A template is not an absolute `https` URL | The template with `https://` |
-| `shell.link_missing` | A section is off while alerts, notifications or answers link to its kinds, and `links` names no template for a kind it owns | One line to add per kind, or accept with `links: {<kind>: null}` |
+| `shell.link_placeholder` | A template uses a placeholder its kind lacks, misses a required one, writes one that is not bare (a format, conversion or index), or has a stray brace | The kind's placeholders |
+| `shell.link_not_https` | A template is not one absolute `https` URL: no literal host, a user name or password, a placeholder in the scheme, host or port, whitespace or a control character, a fragment, or one of `` ( ) [ ] < > \| " ' \ ` ^ `` (brackets only around an IPv6 host) | The template with `https://`, or what to drop |
 
-`shell.link_missing` takes `null` as an explicit answer: the project chose that
-those messages carry no link.
+A section that is off hides its screens and nothing else. Shell groups,
+`{"app": "goals"}`, `book: true` and `home.metrics` stay valid: they are
+navigation data a custom frontend reads from `/api/v1/shell`, and our web app
+hides what is off. No link is made into a section that is off: the resolver
+gives the kind's template or no link, so a missing template cannot make a
+dead link, and `links: {<kind>: null}` means the same as leaving the kind out.
+`ui: {enabled: false}` passes with any shell.
+
+One definition of a valid template holds in Python
+(`apps/cli/src/metrics_book/project/ui.py`, for `mb check`, `mb shell` and the
+notify lane) and in TypeScript (`apps/api/src/services/ui-core.ts`, for the api
+and the web app), and one fixture of templates holds both to it.
 
 ### D7. `mb shell` edits the block
 
@@ -349,8 +360,9 @@ D10, after Martin's decision.
 - A project with `ui: {enabled: false}` passes `mb check`, serves no screen,
   signs people in to MCP through `/sign-in` and `/consent`, and answers every
   `/api/v1` route as before.
-- A project with `goals` off answers 404 on `/goals`, shows no Goals link, and
-  `mb check` refuses `{"app": "goals"}` in its shell groups.
+- A project with `goals` off answers 404 on `/goals` and shows no Goals link,
+  and `mb check` accepts `{"app": "goals"}` in its shell groups, which a custom
+  frontend still reads.
 - An alert email for a project with `catalog` off and a `metric` template links
   to the template; with `metric: null` it carries no link.
 - A planted `fetch("/api/v1/x")` in `apps/web/src` fails the contract test.

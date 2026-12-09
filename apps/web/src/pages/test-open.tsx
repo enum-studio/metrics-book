@@ -74,6 +74,7 @@ export const SHELL: Shell = {
   ],
   exports: [],
   csv: true,
+  ui: { enabled: true, sections: { off: [] }, links: {} },
 };
 
 export const PAGE: Page = {

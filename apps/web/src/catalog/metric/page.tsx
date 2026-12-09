@@ -1,3 +1,5 @@
+import { parseFormat } from "@metrics-book/charts";
+import { KindLink } from "../../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -56,9 +58,17 @@ import "./definition.css";
 
 const LineageEmbed = lazy(() => import("../lineage/embed"));
 
-/** A number format as a reader thinks of it; the raw pattern means nothing to them. */
-function formatName(format: string | null) {
+/**
+ * A number format as a reader thinks of it; the raw pattern means nothing to
+ * them. A format whose sections name a status shows chips; one with
+ * conditions alone shows labels (docs/specs/2026-12-09-conditional-formats.md).
+ */
+export function formatName(format: string | null) {
   if (format === null) return null;
+  const parsed = parseFormat(format);
+  if (parsed.ok && parsed.sections.some((each) => each.status !== null))
+    return "Status";
+  if (parsed.ok && parsed.conditional) return "Labels";
   if (format.includes("%")) return "Percentage";
   if (/[$€£]/u.test(format)) return "Currency";
   return "Number";
@@ -801,13 +811,22 @@ function MetricContent({
                 <ul className="space-y-1">
                   {metric.reports.map((report) => (
                     <li key={report.id}>
-                      <Link
-                        to="/reports/$"
-                        params={{ _splat: report.name }}
+                      <KindLink
+                        kind="report"
+                        values={{ path: report.name }}
                         className="link break-words"
+                        render={(content) => (
+                          <Link
+                            to="/reports/$"
+                            params={{ _splat: report.name }}
+                            className="link break-words"
+                          >
+                            {content}
+                          </Link>
+                        )}
                       >
                         {report.label ?? report.name}
-                      </Link>
+                      </KindLink>
                       <span className="ml-2 text-meta text-ink-muted">
                         Report
                       </span>

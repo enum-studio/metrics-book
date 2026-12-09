@@ -1,12 +1,12 @@
 """Hold the Ask pages to the code they describe, after the site build.
 
 /ask/ is an overview with one row for each item page: /ask/mcp/, /ask/cli/,
-/ask/api/, /ask/apps/ and /ask/syncs/. Each item page names its part in the
-eyebrow and leads with the quickstart and its docs page. What each page
-quotes is read from the code here: the connector's tools and refusal text,
-the CLI's options and refusal, the API's route count, the data app's lines
-and the sync caps. While the core ships no sync adapter, the pages say so;
-once it ships one, they must stop.
+/ask/api/, /ask/apps/, /ask/frontend/ and /ask/syncs/. Each item page names
+its part in the eyebrow and leads with the quickstart and its docs page. What
+each page quotes is read from the code here: the connector's tools and refusal
+text, the CLI's options and refusal, the API's route count, the data app's
+lines, the headless contract and the sync caps. While the core ships no sync
+adapter, the pages say so; once it ships one, they must stop.
 """
 
 import re
@@ -18,7 +18,7 @@ import pytest
 SITE = Path(__file__).parents[2]
 ROOT = SITE.parents[1]
 DIST = SITE / "dist"
-ITEMS = ["mcp", "cli", "api", "apps", "syncs"]
+ITEMS = ["mcp", "cli", "api", "apps", "frontend", "syncs"]
 OVERVIEW = (DIST / "ask/index.html").read_text()
 PAGES = {item: (DIST / "ask" / item / "index.html").read_text() for item in ITEMS}
 EYEBROWS = {
@@ -26,6 +26,7 @@ EYEBROWS = {
     "cli": "CLI",
     "api": "API",
     "apps": "Data apps",
+    "frontend": "Your own UI",
     "syncs": "Syncs",
 }
 ADAPTERS = (ROOT / "apps/cli/src/metrics_book/project/sync_adapters.py").read_text()
@@ -142,6 +143,45 @@ def test_the_data_app_quotes_its_report() -> None:
         assert dataset in page, dataset
 
 
+def test_the_frontend_page_says_what_the_headless_code_does() -> None:
+    page = PAGES["frontend"]
+    words = text(page)
+    spec = (ROOT / "apps/api/openapi.json").read_text()
+    routes = re.findall(r"<code[^>]*>(?:GET|POST) (/api/v1/[^<]+)</code>", page)
+    assert len(routes) >= 8, routes
+    for route in routes:
+        assert f'"{route}": {{' in spec, route
+    assert "/api/v1/openapi.json" in words
+    # The parts it names are sections of the web app, and the command is real.
+    schema = (ROOT / "apps/cli/src/metrics_book/schemas/shell.schema.json").read_text()
+    for section in ("home", "pages", "goals", "catalog", "reports", "settings"):
+        assert f'"{section}"' in schema, section
+    commands = (ROOT / "apps/cli/src/metrics_book/commands/shell.py").read_text()
+    assert re.search(r'@sections_app\.command\(\s*"off"', commands)
+    assert "mb shell sections off catalog" in words
+    engine = (ROOT / "apps/api/src/semantic/engine.ts").read_text()
+    assert "ROW_CAP = { default: 1000, max: 50000 }" in engine
+    assert "1,000 by default and 50,000 at most" in words
+
+
+def test_the_frontend_page_claims_only_what_has_shipped() -> None:
+    words = text(PAGES["frontend"]) + text(OVERVIEW)
+    # Per-person sign-in for apps you build is planned: the page may say it is
+    # coming, never that it works. The npm packages are undecided: not named.
+    assert "per-person sign-in is coming" in words
+    assert "It is coming." in words
+    for claim in (
+        "npm",
+        "@metrics-book/client",
+        "@metrics-book/tokens",
+        "access/apps.yml",
+    ):
+        assert claim not in words, claim
+    # Examples use the reserved example domain, never a real one.
+    hosts = set(re.findall(r"https://([a-z0-9.-]+)/", text(PAGES["frontend"])))
+    assert hosts <= {"portal.example.com"}, hosts
+
+
 def test_syncs_say_only_what_the_adapters_allow() -> None:
     sync = (ROOT / "apps/docs/src/content/docs/reference/cli/sync.md").read_text()
     assert "hard caps of\n512 KiB, 2,000 rows and 32 requests" in sync
@@ -151,7 +191,7 @@ def test_syncs_say_only_what_the_adapters_allow() -> None:
     pages = [text(OVERVIEW), words]
     assert all("CRM" not in page for page in pages)
     if NO_ADAPTER:
-        assert "The core ships no destination adapter yet" in words
+        assert "Metrics Book ships no destination adapter yet" in words
         assert "No adapter ships yet." in text(OVERVIEW)
         codes = ROOT / "apps/cli/src/metrics_book/output/codes.py"
         assert '"sync.adapter_unregistered"' in codes.read_text()

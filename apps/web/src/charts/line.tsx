@@ -1,4 +1,5 @@
 import {
+  formatDifference,
   formatValue,
   type NumberBrand,
   type ValuesAnswer,
@@ -266,7 +267,7 @@ export function LineView({
                         `${line.name}: ${formatValue(line.values[index] ?? null, format, brand)}`,
                     ),
                     ...(a !== null && p !== null
-                      ? [`Variance: ${formatValue(a - p, format, brand)}`]
+                      ? [`Variance: ${formatDifference(a - p, format, brand)}`]
                       : []),
                   ].join("\n"),
                 );

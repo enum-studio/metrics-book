@@ -41,6 +41,9 @@ COPY packages/charts/ packages/charts/
 COPY packages/kit/kit.css packages/kit/
 COPY apps/web/ apps/web/
 COPY stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
+# The sections, link kinds and link templates the web app shares with the api:
+# one file with no imports, so the SPA builds links with the api's own code.
+COPY apps/api/src/services/ui-core.ts apps/api/src/services/
 COPY templates/ecommerce/transform/models/ templates/ecommerce/transform/models/
 COPY templates/ecommerce/transform/sample_models/ templates/ecommerce/transform/sample_models/
 RUN pnpm --filter @metrics-book/web build
@@ -120,6 +123,8 @@ WORKDIR /app
 COPY --from=runtime_deps /repo/node_modules node_modules
 COPY --from=runtime_deps /repo/apps/api/node_modules apps/api/node_modules
 COPY --from=build /repo/apps/api/dist apps/api/dist
+# GET /api/v1/openapi.json serves this file, read from beside dist/.
+COPY --from=build /repo/apps/api/openapi.json apps/api/openapi.json
 # Keep the same relative path from dist as from the source in the checkout.
 COPY --from=build /repo/stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 COPY --from=web /repo/apps/web/dist apps/web/dist

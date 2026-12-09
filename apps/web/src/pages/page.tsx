@@ -1,3 +1,4 @@
+import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -109,9 +110,11 @@ export default function PageScreen() {
         <p className="page-note">
           This page does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog" className="mb-button mt-4">
-          Open the catalog
-        </Link>
+        <SectionOnly section="catalog">
+          <Link to="/catalog" className="mb-button mt-4">
+            Open the catalog
+          </Link>
+        </SectionOnly>
       </>
     );
   if (error !== null) return <ErrorState error={error} />;
@@ -198,7 +201,8 @@ export default function PageScreen() {
           controls={format === undefined ? controls : undefined}
           tabs={
             format === undefined && page.data.family !== null ? (
-              <PageTabs family={page.data.family} open={page.data.path} />
+              // The opened address: an entity page's tab paths carry its key.
+              <PageTabs family={page.data.family} open={path} />
             ) : undefined
           }
           actions={

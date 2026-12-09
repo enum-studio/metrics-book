@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Server } from "node:http";
@@ -96,6 +97,7 @@ const GROSS = {
   metric: "total_gross_sales_excl_vat",
 };
 const METRIC = `metric:${SALES.dataset}.${SALES.metric}`;
+const COUNTRY_FIELD = "fct_orders_base__orders.shipping_country_code";
 const page = (
   path: string,
   audience: PageCatalog["pages"][number]["audience"],
@@ -137,6 +139,14 @@ const NAMING_GUIDE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// An entity page for one market, finance's, with a tab open to everyone:
+// the tab is read for the same market and decided with its parent.
+const MARKET = "markets/[market]";
+const MARKET_GROSS = `${MARKET}/gross`;
+const BY_MARKET = {
+  parameter: "market",
+  dimension: COUNTRY_FIELD,
+} as const;
 const pages: PageCatalog = {
   shell: {
     groups: [
@@ -159,6 +169,18 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    {
+      ...page(MARKET, ["finance_viewer"], [SALES]),
+      ...BY_MARKET,
+      subpages: [MARKET_GROSS],
+      tab: "Overview",
+    },
+    {
+      ...page(MARKET_GROSS, "everyone", [SALES]),
+      ...BY_MARKET,
+      parent: MARKET,
+      tab: "Gross",
+    },
     // Five tile blocks: the first screen's four merge into one query and the
     // fifth runs on its own after them.
     {
@@ -174,7 +196,7 @@ const pages: PageCatalog = {
   alert_rules: [],
 };
 const COUNTRY: RowRule = {
-  field: "fct_orders_base__orders.shipping_country_code",
+  field: COUNTRY_FIELD,
   attribute: "markets",
   table: "marts.fct_orders_base__orders",
   column: "shipping_country_code",
@@ -237,6 +259,7 @@ afterAll(async () => {
 /** A query service as the read's, for a part's own per-block query. */
 const ownQueries = () =>
   createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {
@@ -285,6 +308,7 @@ function services(
   const sql: string[] = [];
   let calls = 0;
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: datasets,
@@ -616,6 +640,80 @@ describe("each planned query", () => {
       [requestId],
     );
     expect(decided.rows).toHaveLength(1);
+  });
+
+  it("decides and scopes an entity page's tab exactly as its parent, for the same entity", async () => {
+    const finance = person(["viewer", "finance_viewer"]);
+    const requestId = randomUUID();
+    const tab = await readLines(finance, "markets/DK/gross", requestId);
+    const parent = await readLines(finance, "markets/DK");
+    // The tab's queries are its parent's. The market is each query's input
+    // filter, as the browser sends it, not part of its AQL, so the proof is
+    // the SQL each one compiled to: the same market filter on every query.
+    expect(tab.plan.queries.map((query) => query.aql)).toEqual(
+      parent.plan.queries.map((query) => query.aql),
+    );
+    expect(tab.plan.queries.length).toBeGreaterThan(0);
+    expect(tab.sql).toHaveLength(tab.plan.queries.length);
+    expect([...tab.sql].sort()).toEqual([...parent.sql].sort());
+    for (const each of tab.sql) {
+      expect(each).toContain("shipping_country_code");
+      expect(each).toContain("'DK'");
+    }
+    const other = await readLines(finance, "markets/SE/gross");
+    expect(other.plan.queries.length).toBeGreaterThan(0);
+    expect(other.sql).toHaveLength(other.plan.queries.length);
+    for (const each of other.sql) {
+      expect(each).toContain("shipping_country_code");
+      expect(each).toContain("'SE'");
+      expect(each).not.toContain("'DK'");
+    }
+    const decided = await migrator.query(
+      "select resource_id from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toEqual([{ resource_id: `page:${MARKET_GROSS}` }]);
+    // The tab's own audience is everyone; its parent is finance's, so a
+    // viewer is refused the tab like a missing page, and the refusal is audited.
+    const refusedId = randomUUID();
+    await expect(
+      readLines(person(["viewer"]), "markets/DK/gross", refusedId),
+    ).rejects.toMatchObject({ code: "page_not_found" });
+    await expect(
+      readLines(person(["viewer"]), "markets/DK"),
+    ).rejects.toMatchObject({ code: "page_not_found" });
+    const denied = await migrator.query(
+      "select resource_id, decision from audit_event where request_id=$1 and resource_kind='page'",
+      [refusedId],
+    );
+    expect(denied.rows).toEqual([
+      { resource_id: `page:${MARKET_GROSS}`, decision: "deny" },
+    ]);
+  });
+
+  it("reads an entity value equal to a tab slug as the parent's entity, and the tab for that value as the tab", async () => {
+    const finance = person(["viewer", "finance_viewer"]);
+    // markets/gross is the market "gross" on the parent page, not the tab.
+    const parentId = randomUUID();
+    const parent = await readLines(finance, "markets/gross", parentId);
+    expect(parent.plan.queries.length).toBeGreaterThan(0);
+    expect(parent.sql).toHaveLength(parent.plan.queries.length);
+    for (const each of parent.sql) expect(each).toContain("'gross'");
+    // markets/gross/gross is the tab "gross" of the market "gross".
+    const tabId = randomUUID();
+    const tab = await readLines(finance, "markets/gross/gross", tabId);
+    expect(tab.sql).toHaveLength(tab.plan.queries.length);
+    expect([...tab.sql].sort()).toEqual([...parent.sql].sort());
+    for (const [requestId, resource] of [
+      [parentId, `page:${MARKET}`],
+      [tabId, `page:${MARKET_GROSS}`],
+    ] as const) {
+      const decided = await migrator.query(
+        "select resource_id from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+        [requestId],
+      );
+      expect(decided.rows).toEqual([{ resource_id: resource }]);
+    }
   });
 
   it("stays a plain filtered select on a row-ruled dataset, which the row-plan proof accepts", async () => {

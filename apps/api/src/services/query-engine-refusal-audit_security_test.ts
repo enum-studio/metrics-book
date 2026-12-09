@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -53,6 +54,7 @@ async function counted() {
     };
   }
   const queries = createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog: {

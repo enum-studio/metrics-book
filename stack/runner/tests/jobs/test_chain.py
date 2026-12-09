@@ -219,8 +219,8 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
             (context.run_id,),
         ).fetchall()
         seen["columns"] = context.connection.execute(
-            "select node_id, tags from policy_tag_lineage_column where run_id = %s "
-            "order by node_id",
+            "select node_id, tags, relation from policy_tag_lineage_column "
+            "where run_id = %s order by node_id",
             (context.run_id,),
         ).fetchall()
         seen["catalog_rows"] = context.connection.execute(
@@ -239,10 +239,14 @@ def test_the_lineage_step_writes_flags_for_the_run_before_its_publish(
     assert seen["catalog_rows"] == (0,)
     # Every column of the run's build is recorded before publish, untagged
     # ones with no tags, so the API never serves a column it has no tags for.
-    recorded = dict(seen["columns"])  # type: ignore[call-overload]
+    recorded = {id: tags for id, tags, _ in seen["columns"]}  # type: ignore[attr-defined]
     assert recorded["dbt_column:fct_orders.order_id"] == []
     assert recorded["raw_column:raw_fixture_orders.orders.order_id"] == []
     assert len(recorded) > 1
+    # A mart's column keeps the relation publish serves it as; a raw one none.
+    served = {id: relation for id, _, relation in seen["columns"]}  # type: ignore[attr-defined]
+    assert served["dbt_column:fct_orders.order_id"] == "fct_orders"
+    assert served["raw_column:raw_fixture_orders.orders.order_id"] is None
     assert FCT_ORDERS in seen["catalog"]
     names = [(step.name, step.kind) for step in steps(outcome.run_id)]
     assert names.index(("policy_tag_lineage", "lineage")) < names.index(

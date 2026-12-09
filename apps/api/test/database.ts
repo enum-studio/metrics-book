@@ -364,6 +364,55 @@ function templateName(): string {
 }
 const TEMPLATE = templateName();
 
+/**
+ * Refuses a database that recorded a migration this checkout no longer has,
+ * as after a branch renumbers its migration past one main took, or after a
+ * switch to an older branch. Drizzle would apply the renumbered file again
+ * and fail halfway with "already exists"; the test stack is disposable, so
+ * the cure is to rebuild it.
+ */
+export async function refuseStaleMigrations(
+  migratorUrl: string,
+): Promise<void> {
+  const journal = z
+    .object({
+      entries: z.array(z.object({ when: z.number(), tag: z.string() })),
+    })
+    .parse(
+      JSON.parse(readFileSync(join(MIGRATIONS, "meta/_journal.json"), "utf8")),
+    );
+  const known = new Set(journal.entries.map((entry) => String(entry.when)));
+  const client = new pg.Client({ connectionString: migratorUrl });
+  await client.connect();
+  let unknown: string[];
+  try {
+    const applied = await client.query<{ created_at: string }>(
+      "select created_at::text from drizzle.__drizzle_migrations order by created_at",
+    );
+    unknown = applied.rows
+      .map((row) => row.created_at)
+      .filter((when) => !known.has(when));
+  } catch (error) {
+    // A database never migrated has no drizzle schema yet: nothing is stale.
+    if (
+      error instanceof pg.DatabaseError &&
+      (error.code === "42P01" || error.code === "3F000")
+    )
+      return;
+    throw error;
+  } finally {
+    await client.end();
+  }
+  if (unknown.length === 0) return;
+  const database = new URL(migratorUrl).pathname.slice(1);
+  throw new Error(
+    `migrations.stale_test_database: database ${database} recorded ${String(unknown.length)} migration(s) that drizzle/meta/_journal.json no longer lists (when ${unknown.join(", ")}), as after a renumbered migration or a branch switch. ` +
+      (process.env.DATABASE_URL
+        ? "Rebuild the database DATABASE_URL names, then retry."
+        : `Run \`pnpm --dir apps/api db:test:down\` to remove Compose project ${local.project} once no other test run in this checkout uses it, then retry.`),
+  );
+}
+
 let publishedCerbos: string | undefined;
 export function cerbosUrl(): URL {
   if (process.env.CERBOS_URL) return new URL(process.env.CERBOS_URL);
@@ -379,6 +428,13 @@ export function cerbosUrl(): URL {
     slot === 1 ? "cerbos" : "cerbos_worker",
     "3592",
   ).trim();
+  if (!publishedCerbos) {
+    const service = slot === 1 ? "cerbos" : `cerbos_worker ${String(slot - 1)}`;
+    publishedCerbos = undefined;
+    throw new Error(
+      `cerbos.port_unpublished: Compose project ${local.project} runs ${service} without a published port 3592, so the tests cannot reach it. Run \`pnpm --dir apps/api db:test:down\` once no other test run in this checkout uses it, then retry.`,
+    );
+  }
   return new URL(`http://${publishedCerbos}`);
 }
 

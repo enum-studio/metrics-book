@@ -1,3 +1,4 @@
+import { DEFAULT_UI } from "./ui.js";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -64,6 +65,7 @@ async function service(
     rowJoins: () => joins,
   };
   return createQueryService({
+    ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
     catalog,

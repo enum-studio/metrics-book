@@ -187,11 +187,11 @@
     "is_variant_for_sale",
     "net_sales_excl_vat_eur"
   ],
-  "int_ecommerce_high_level__calculate_daily_variant_movements": [
+  "int_ecommerce_high_level__calculate_daily_movements": [
     "calendar_date",
     "net_sales_after_refunds_excl_vat_eur"
   ],
-  "int_ecommerce_high_level__calculate_expected_return_rates": [
+  "int_ecommerce_high_level__calculate_return_rates": [
     "product_category",
     "shipping_country_code",
     "month_start_date"
@@ -209,7 +209,7 @@
     "net_sales_after_refunds_excl_vat_eur",
     "data_start_date"
   ],
-  "int_ecommerce_high_level__find_order_line_unit_costs": [
+  "int_ecommerce_high_level__find_line_unit_costs": [
     "order_created_date",
     "shipping_country_code",
     "is_first_order",
@@ -238,7 +238,7 @@
     "net_sales_excl_vat_eur",
     "discounts_excl_vat_eur"
   ],
-  "int_orders_base__calculate_order_line_refunds_and_returns": [
+  "int_orders_base__calculate_line_refunds_and_returns": [
     "refunded_quantity",
     "unsent_quantity",
     "refunds_excl_vat_eur",
@@ -279,7 +279,7 @@
     "units_on_hand",
     "unit_cost_excl_vat_eur"
   ],
-  "stg_inventory_base__sample_ecommerce_inventory_snapshots": [
+  "stg_inventory_base__sample_ecommerce_snapshots": [
     "stock_snapshot_date",
     "units_on_hand",
     "unit_cost_excl_vat_eur"
@@ -386,7 +386,7 @@
     "is_test_order",
     "subtotal_incl_vat_eur"
   ],
-  "stg_orders_base__sample_ecommerce_orders_discount_codes": [
+  "stg_orders_base__sample_ecommerce_discount_codes": [
     "discount_code_type",
     "discount_code_amount_incl_vat_eur"
   ],
@@ -394,7 +394,7 @@
     "refund_created_date",
     "shipping_refund_incl_vat_eur"
   ],
-  "stg_orders_base__sample_ecommerce_refunds_refund_lines": [
+  "stg_orders_base__sample_ecommerce_refund_lines": [
     "refunded_quantity",
     "refund_incl_vat_eur",
     "refund_vat_eur"
@@ -457,7 +457,7 @@
     "store_visits"
   ],
   "stg_stores_base__store_visits": ["store_visit_date", "store_visits"],
-  "stg_web_analytics_base__sample_ecommerce_web_sessions": [
+  "stg_web_analytics_base__sample_ecommerce_sessions": [
     "session_date",
     "channel",
     "device",

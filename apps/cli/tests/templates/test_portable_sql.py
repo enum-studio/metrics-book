@@ -299,6 +299,9 @@ def test_models_compile_portably_with_existing_targets_unchanged(
 def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
     baseline = json.loads(BASELINE.read_text())
     parts = ("models/templates/ecommerce", "macros/templates/ecommerce")
+    # The project's fills name the staging models each build defines, so each
+    # build takes the fills of its own commit.
+    adapters = "macros/staging_adapters.sql"
     # The baseline is a commit of this repository's history: a shallow clone, or
     # a history that starts after it, cannot build it. Say so, not a git error.
     known = subprocess.run(
@@ -318,7 +321,7 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
             "git",
             "archive",
             baseline["commit"],
-            *(f"examples/ecommerce/transform/{part}" for part in parts),
+            *(f"examples/ecommerce/transform/{part}" for part in (*parts, adapters)),
         ],
         cwd=REPO,
     )
@@ -364,6 +367,7 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
                 # An overlay would leave duplicate dbt models after a folder move.
                 shutil.rmtree(project / part)
                 shutil.copytree(source / part, project / part)
+            shutil.copyfile(source / adapters, project / adapters)
             # The chain's load job publishes every `publish: true` record type
             # before dbt runs (jobs/load.py through record_publish.record_source),
             # so raw_records.budget exists typed and empty before the first budget.

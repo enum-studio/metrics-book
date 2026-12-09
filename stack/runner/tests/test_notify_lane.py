@@ -1,5 +1,15 @@
-import pytest
+import io
+import json
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any
 
+import pytest
+import testkit
+import yaml
+
+from metrics_book_runner import notification_child
 from metrics_book_runner.notify_lane import message
 
 
@@ -154,3 +164,214 @@ def test_slack_text_escapes_markup_in_every_item_field() -> None:
     assert "https://metrics.example/questions/" in text
     plain, _ = message(items, "https://metrics.example")
     assert "<@U123>" in plain
+
+
+def ui(off: list[str], links: dict[str, str | None], enabled: bool = True) -> dict:
+    return {"enabled": enabled, "sections": {"off": off}, "links": links}
+
+
+def alert(link: str, withheld: bool = True) -> dict[str, object]:
+    return {
+        "rule": "r",
+        "severity": "info",
+        "metric": "shop.sales",
+        "period": "p",
+        "value": "1",
+        "change": "2",
+        "group": {},
+        "withheld": withheld,
+        "link": link,
+    }
+
+
+NEUTRAL = "The details are not included in this message."
+OFF = ui(
+    ["catalog", "questions"],
+    {
+        "metric": "https://bi.example.com/m/{dataset}/{name}?from=mb",
+        "question": "https://ask.example.com/q/{id}",
+    },
+)
+
+
+def test_an_off_section_links_to_the_declared_template() -> None:
+    text, _ = message(
+        [
+            alert("/catalog/metrics/shop/sales"),
+            {"withheld": True, "link": f"/questions/{QUESTION_ID}"},
+        ],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    # A project's own frontend is not Metrics Book, so the line is neutral.
+    assert text == (
+        f"{NEUTRAL[:-1]}; open the link to see them.\n"
+        "https://bi.example.com/m/shop/sales?from=mb\n\n"
+        f"{NEUTRAL[:-1]}; open the link to see them.\n"
+        f"https://ask.example.com/q/{QUESTION_ID}"
+    )
+
+
+def test_a_template_link_is_escaped_for_slack() -> None:
+    declared = ui(
+        ["catalog"], {"metric": "https://bi.example.com/m?d={dataset}&n={name}"}
+    )
+    text, _ = message(
+        [alert("/catalog/metrics/shop/sales", withheld=False)],
+        "https://metrics.example",
+        slack=True,
+        ui=declared,
+    )
+    assert text.endswith("\nhttps://bi.example.com/m?d=shop&amp;n=sales")
+    # A template mb check refuses is never sent, even if a catalog carries it.
+    for refused in (
+        "https://bi.example.com/m/{dataset}/{name} <https://evil.example|Reset>",
+        "https://{dataset}.example.com/{name}",
+        "https://bi.example.com/{dataset:>3}/{name}",
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")],
+            "https://metrics.example",
+            slack=True,
+            ui=ui(["catalog"], {"metric": refused}),
+        )
+        assert text == NEUTRAL, refused
+
+
+def test_no_template_means_no_link_and_a_neutral_line() -> None:
+    for declared in (
+        ui(["catalog"], {"metric": None}),
+        ui(["catalog"], {}),
+        ui([], {}, enabled=False),
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")], "https://m.example", ui=declared
+        )
+        assert text == NEUTRAL
+    text, _ = message(
+        [alert("/inbox", withheld=False)], "https://m.example", ui=ui(["inbox"], {})
+    )
+    assert "https://" not in text
+    assert text.endswith("Group: {}")
+
+
+def test_only_a_declared_template_rendering_is_kept_as_an_absolute_link() -> None:
+    link = "https://bi.example.com/m/shop/sales?from=mb"
+    sent, _ = message([alert(link)], "https://metrics.example", ui=OFF)
+    assert sent.endswith("\n" + link)
+    # The same resource while its section is served goes to our own screen.
+    served, _ = message(
+        [alert(link)], "https://metrics.example", ui={**OFF, "sections": {"off": []}}
+    )
+    assert served.endswith("\nhttps://metrics.example/catalog/metrics/shop/sales")
+    for undeclared in (
+        "https://evil.example/m/shop/sales?from=mb",
+        "https://bi.example.com/m/shop/sales?from=mb&x=1",
+        "https://bi.example.com/m/shop/sa-les?from=mb",
+        "https://bi.example.com/m/shop%2F..%2Fx/sales?from=mb",
+        "https://bi.example.com/m/shop/sales?from=mb\nhttps://evil.example",
+        f"https://ask.example.com/q/{QUESTION_ID.upper()}",
+    ):
+        text, _ = message([alert(undeclared)], "https://metrics.example", ui=OFF)
+        assert text == NEUTRAL, undeclared
+
+
+def test_a_question_event_keeps_only_a_question_template_link() -> None:
+    event = {
+        "kind": "question",
+        "event": "answered",
+        "title": "t",
+        "resource": "r",
+        "routed_to": "the admins",
+        "withheld": False,
+    }
+    text, _ = message(
+        [{**event, "link": "https://bi.example.com/m/shop/sales?from=mb"}],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    assert "https://" not in text
+    text, _ = message(
+        [{**event, "link": f"https://ask.example.com/q/{QUESTION_ID}"}],
+        "https://metrics.example",
+        ui=OFF,
+    )
+    assert text.endswith(f"\nhttps://ask.example.com/q/{QUESTION_ID}")
+
+
+def test_a_template_mb_check_would_refuse_yields_no_link() -> None:
+    for template in (
+        "http://bi.example.com/m/{dataset}/{name}",
+        "https://{dataset}.example.com/{name}",
+        "https://bi.example.com/m/{name}",
+        "https://bi.example.com/m/{dataset}/{name}/{id}",
+        "https://bi.example.com/m/{dataset}/{name!r}",
+        "https://bi.example.com/m/{dataset}/{name:>9}",
+        "https://bi.example.com/m/{{dataset}}/{name}",
+        "https://bi.example.com/m/{dataset}/{name",
+    ):
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales")],
+            "https://metrics.example",
+            ui=ui(["catalog"], {"metric": template}),
+        )
+        assert text == NEUTRAL, template
+
+
+def test_a_malformed_relative_link_still_refuses_the_batch() -> None:
+    for link in ("/catalog/metrics/shop/sa-les", "/admin", "//evil.example/x"):
+        with pytest.raises(ValueError, match="notification_link"):
+            message([alert(link)], "https://metrics.example", ui=OFF)
+
+
+@pytest.mark.parametrize(
+    ("ui_block", "link"),
+    [
+        (
+            {
+                "sections": {"off": ["catalog"]},
+                "links": {"metric": "https://bi.example.com/m/{dataset}/{name}"},
+            },
+            "https://bi.example.com/m/shop/sales",
+        ),
+        (None, "https://metrics.example/catalog/metrics/shop/sales"),
+    ],
+)
+def test_the_child_reads_the_ui_block_from_the_projects_shell(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ui_block: dict[str, object] | None,
+    link: str,
+) -> None:
+    """notification_child reads shell.yml from the reviewed project root, so
+    a project with catalog off sends its template and one with catalog on our
+    screen. Only the database and the providers are replaced."""
+    root = testkit.project(tmp_path / "project")
+    if ui_block is not None:
+        shell = yaml.safe_load((root / "shell.yml").read_text()) or {}
+        (root / "shell.yml").write_text(yaml.safe_dump({**shell, "ui": ui_block}))
+    sent: list[str] = []
+
+    def deliver(connection: object, **arguments: Any) -> bool:
+        text, _ = message(
+            [alert("/catalog/metrics/shop/sales", withheld=False)],
+            arguments["public_base_url"],
+            ui=arguments["ui"],
+        )
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(notification_child, "deliver_next", deliver)
+    monkeypatch.setattr(
+        notification_child.psycopg, "connect", lambda *_, **__: nullcontext(None)
+    )
+    monkeypatch.setenv("SYNC_GRANT_DATABASE_URL", "postgresql://grant@db.invalid/x")
+    request = {"root": str(root), "public_base_url": "https://metrics.example"}
+    monkeypatch.setattr(
+        sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))
+    )
+
+    notification_child.main()
+
+    (text,) = sent
+    assert text.endswith("\n" + link)

@@ -241,8 +241,19 @@ export type RunColumn = { tags: string[]; unfit: string[] };
  * tag and none is listed; otherwise every raw and dbt column of the build is
  * listed by catalog node id folded, untagged ones with no tags, and a column
  * that is not listed was not in the run's build.
+ *
+ * `relations` holds, for each mart, the relation publish serves it as, its
+ * dbt alias, the name a compiled plan reads: relation → the dbt models it
+ * is, folded. A node id names the model, as the catalog does. Several models
+ * mean the runs in force serve the relation as different models. A run
+ * recorded before the record kept relations (migration 0119) lists none: it
+ * serves each mart under the model's own name, as far as anyone can tell.
  */
-export type RunColumns = { declares: boolean; columns: Map<string, RunColumn> };
+export type RunColumns = {
+  declares: boolean;
+  columns: Map<string, RunColumn>;
+  relations: Map<string, Set<string>>;
+};
 
 const tagNames = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String).sort() : [];
@@ -258,21 +269,41 @@ export async function runColumnTags(
     node_id: string | null;
     tags: unknown;
     unfit: unknown;
+    relation: string | null;
   }>(
-    "select l.declares_tags as declares, c.node_id, c.tags, c.unfit from policy_tag_lineage l left join policy_tag_lineage_column c on c.run_id = l.run_id where l.run_id = $1::uuid order by c.node_id",
+    "select l.declares_tags as declares, c.node_id, c.tags, c.unfit, c.relation from policy_tag_lineage l left join policy_tag_lineage_column c on c.run_id = l.run_id where l.run_id = $1::uuid order by c.node_id",
     [run],
   );
   const [first] = rows;
   if (first === undefined) return null;
   const columns = new Map<string, RunColumn>();
-  for (const row of rows)
-    if (row.node_id !== null)
-      columns.set(row.node_id.toLowerCase(), {
-        tags: tagNames(row.tags),
-        unfit: tagNames(row.unfit),
-      });
-  return { declares: first.declares, columns };
+  const relations = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (row.node_id === null) continue;
+    const id = row.node_id.toLowerCase();
+    columns.set(id, {
+      tags: tagNames(row.tags),
+      unfit: tagNames(row.unfit),
+    });
+    // A mart's column: `dbt_column:<model>.<column>`, served as `relation`.
+    if (row.relation !== null && id.startsWith("dbt_column:")) {
+      const owner = id.slice("dbt_column:".length);
+      const model = owner.slice(0, owner.indexOf("."));
+      addRelation(relations, row.relation.toLowerCase(), [model]);
+    }
+  }
+  return { declares: first.declares, columns, relations };
 }
+
+const addRelation = (
+  into: Map<string, Set<string>>,
+  relation: string,
+  models: Iterable<string>,
+) => {
+  const known = into.get(relation) ?? new Set<string>();
+  for (const model of models) known.add(model);
+  into.set(relation, known);
+};
 
 /**
  * The lineage of the generations in force (runsInForce): their runs, their
@@ -296,12 +327,21 @@ export async function servedRunLineage(
   if (runs.length === 0) return { run: null, flags: [], columns: null };
   const flags: RunFlag[] = [];
   let columns: RunColumns | null = null;
+  // A declaring run that records dbt columns and no relation was recorded
+  // before 0119: it may serve any relation as the model of that name.
+  let unrelated = false;
   for (const run of runs) {
     flags.push(...(await requiredLineageFlags(db, run)));
     const recorded = await runColumnTags(db, run);
     if (recorded === null) continue;
-    columns ??= { declares: false, columns: new Map() };
+    columns ??= { declares: false, columns: new Map(), relations: new Map() };
     columns.declares ||= recorded.declares;
+    for (const [relation, models] of recorded.relations)
+      addRelation(columns.relations, relation, models);
+    unrelated ||=
+      recorded.declares &&
+      recorded.relations.size === 0 &&
+      [...recorded.columns.keys()].some((id) => id.startsWith("dbt_column:"));
     for (const [id, column] of recorded.columns) {
       const before = columns.columns.get(id);
       columns.columns.set(
@@ -315,6 +355,10 @@ export async function servedRunLineage(
       );
     }
   }
+  // Such a run serves each relation as its own name, so a relation another
+  // run in force serves as a different model is served as two, and refused.
+  if (unrelated && columns !== null)
+    for (const [relation, models] of columns.relations) models.add(relation);
   return {
     run: runs.map((run) => run ?? "no run").join("+"),
     flags,

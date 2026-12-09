@@ -1,3 +1,4 @@
+import { KindLink } from "../../../shell/ui";
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -57,20 +58,29 @@ function AlertItem({
           : "rounded border border-border bg-surface p-3 text-ink"
       }
     >
-      <Link
-        to="/catalog/metrics/$dataset/$metric"
-        params={{ dataset: metric.dataset, metric: metric.metric }}
-        title={metric.metric}
-        // The card's title stands alone, so a phone gives it a 44 px row; a
-        // compact line's link sits in its sentence.
-        className={
-          compact
-            ? "underline"
-            : "underline pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
-        }
+      <KindLink
+        kind="metric"
+        values={{ dataset: metric.dataset, name: metric.metric }}
+        className="underline"
+        render={(content) => (
+          <Link
+            to="/catalog/metrics/$dataset/$metric"
+            params={{ dataset: metric.dataset, metric: metric.metric }}
+            title={metric.metric}
+            // The card's title stands alone, so a phone gives it a 44 px row; a
+            // compact line's link sits in its sentence.
+            className={
+              compact
+                ? "underline"
+                : "underline pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
+            }
+          >
+            {content}
+          </Link>
+        )}
       >
         {readable(metric.metric)}
-      </Link>
+      </KindLink>
       {Object.entries(group.by).map(([dimension, value]) => (
         <span key={dimension} className="ml-2" title={dimension}>
           {readable(dimension)}: {value === null ? "(blank)" : String(value)}

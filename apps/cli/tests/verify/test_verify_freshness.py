@@ -273,7 +273,7 @@ def test_deep_json_is_a_structured_baseline_refusal(api: Api, tmp_path: Path) ->
 def test_an_escaped_readonly_name_still_selects_the_access_check(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "stack.yml").write_text("format: 2\n")
+    (tmp_path / "stack.yml").write_text("format: 3\n")
     (tmp_path / "access").mkdir()
     path = tmp_path / "access/service_accounts.yml"
     path.write_text(

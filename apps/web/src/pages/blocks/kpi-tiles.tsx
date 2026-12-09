@@ -1,5 +1,8 @@
+import { KindLink } from "../../shell/ui";
 import {
   changeText,
+  formatDifference,
+  formatStatus,
   formatValue,
   type NumberBrand,
 } from "@metrics-book/charts";
@@ -25,6 +28,7 @@ import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Loading } from "../../shell/states";
+import { StatusChip } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -93,7 +97,7 @@ export function changeHint({
   const lead =
     delta === 0
       ? `Level with ${before} ${when}.`
-      : `${delta > 0 ? "Up" : "Down"} ${formatValue(Math.abs(delta), format, brand)} on ${before} ${when}.`;
+      : `${delta > 0 ? "Up" : "Down"} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;
@@ -104,7 +108,7 @@ export function changeHint({
       gap = { date: point.date, difference };
   }
   if (gap === null || gap.difference === 0) return lead;
-  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${gap.difference > 0 ? "+" : "-"}${formatValue(Math.abs(gap.difference), format, brand)}.`;
+  return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${formatDifference(gap.difference, format, { ...brand, signDisplay: "exceptZero" })}.`;
 }
 
 /** Below this a value fits a narrow tile in full. */
@@ -255,25 +259,34 @@ function TileView({
       data-at={atPoint === undefined ? undefined : ""}
       className="mb-kpi relative"
     >
-      <Link
-        ref={link}
-        to="/catalog/metrics/$dataset/$metric"
-        params={{ dataset: metric.dataset, metric: metric.metric }}
-        data-kpi-link
-        aria-describedby={hint === null ? undefined : hintId}
+      <KindLink
+        kind="metric"
+        values={{ dataset: metric.dataset, name: metric.metric }}
         className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
-        onClick={(event) => {
-          if (
-            event.defaultPrevented ||
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return;
-          startMorph(key, event.currentTarget);
-        }}
+        render={(content) => (
+          <Link
+            ref={link}
+            to="/catalog/metrics/$dataset/$metric"
+            params={{ dataset: metric.dataset, metric: metric.metric }}
+            data-kpi-link
+            aria-describedby={hint === null ? undefined : hintId}
+            className="kpi-link flex min-w-0 flex-col gap-1 self-stretch"
+            onClick={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              startMorph(key, event.currentTarget);
+            }}
+          >
+            {content}
+          </Link>
+        )}
       >
         <p data-kpi-label data-morph="name" className="mb-kpi-label">
           {label}
@@ -284,16 +297,18 @@ function TileView({
           title={compact === null ? undefined : full}
           className="mb-kpi-value"
         >
-          {compact === null ? (
-            full
-          ) : (
-            <>
-              <span data-value-full>{full}</span>
-              <span data-value-compact aria-hidden="true">
-                {compact}
-              </span>
-            </>
-          )}
+          <StatusChip status={formatStatus(value, format)}>
+            {compact === null ? (
+              full
+            ) : (
+              <>
+                <span data-value-full>{full}</span>
+                <span data-value-compact aria-hidden="true">
+                  {compact}
+                </span>
+              </>
+            )}
+          </StatusChip>
         </p>
         {delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
           // The brand's inline change: the arrow and the figure in the
@@ -309,7 +324,10 @@ function TileView({
               {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
               {percent !== null
                 ? changeText(percent, brand)
-                : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${formatValue(Math.abs(delta), format, brand)}`}
+                : formatDifference(delta, format, {
+                    ...brand,
+                    signDisplay: "exceptZero",
+                  })}
             </span>{" "}
             <span data-kpi-against className="text-ink-muted">
               {filters.compare === "prior_year"
@@ -331,7 +349,10 @@ function TileView({
                 between them, never inside one. */}
             <span>
               {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-              {formatValue(Math.abs(delta), format, brand)}
+              {formatDifference(delta, format, {
+                ...brand,
+                signDisplay: "never",
+              })}
             </span>
             {percent !== null && (
               <>
@@ -354,7 +375,7 @@ function TileView({
             {`Week of ${calendarDate(atPoint.date, "week")}`}
           </span>
         )}
-      </Link>
+      </KindLink>
       {value === null && <FilteredNoData />}
       {spark.length > 1 && (
         <Sparkline spark={spark} label={label} format={format} brand={brand} />

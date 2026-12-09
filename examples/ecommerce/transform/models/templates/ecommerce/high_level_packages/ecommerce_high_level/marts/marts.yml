@@ -751,12 +751,12 @@ unit_tests:
     model: fct_ecommerce_high_level__order_line_profits
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__find_order_line_unit_costs')
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
         format: csv
         rows: |
           order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,unit_cost_excl_vat_eur
           oli_1,2025-03-15,DK,apparel,5,1,2,10.00
-      - input: ref('int_ecommerce_high_level__calculate_expected_return_rates')
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
         format: csv
         rows: |
           product_category,shipping_country_code,month_start_date,expected_return_rate
@@ -779,14 +779,14 @@ unit_tests:
     model: fct_ecommerce_high_level__order_line_profits
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__find_order_line_unit_costs')
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
         format: csv
         rows: |
           order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
           oli_1,2025-03-15,DK,apparel,1,0,0,100.00,0.00,10.00
           oli_2,2025-03-16,DK,apparel,1,0,0,100.00,100.00,10.00
           oli_3,2025-03-16,DK,gift_card,1,0,0,50.00,0.00,0.00
-      - input: ref('int_ecommerce_high_level__calculate_expected_return_rates')
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
         format: csv
         rows: |
           product_category,shipping_country_code,month_start_date,expected_return_rate
@@ -811,13 +811,13 @@ unit_tests:
     model: fct_ecommerce_high_level__order_line_profits
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__find_order_line_unit_costs')
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
         format: csv
         rows: |
           order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
           oli_1,2025-04-01,DK,apparel,2,0,0,100.00,0.00,20.00
           oli_2,2025-03-31,DK,apparel,2,0,1,100.00,50.00,20.00
-      - input: ref('int_ecommerce_high_level__calculate_expected_return_rates')
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
         format: csv
         rows: |
           product_category,shipping_country_code,month_start_date,expected_return_rate
@@ -843,13 +843,13 @@ unit_tests:
     model: fct_ecommerce_high_level__order_line_profits
     config: { tags: ["template:ecommerce"] }
     given:
-      - input: ref('int_ecommerce_high_level__find_order_line_unit_costs')
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
         format: csv
         rows: |
           order_line_id,order_created_date,shipping_country_code,product_category,customer_type,is_first_order,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
           oli_1,2025-03-15,DK,apparel,new,true,1,0,0,100.00,0.00,10.00
           oli_2,2025-03-15,DK,apparel,unidentified,false,1,0,0,100.00,0.00,
-      - input: ref('int_ecommerce_high_level__calculate_expected_return_rates')
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
         format: csv
         rows: |
           product_category,shipping_country_code,month_start_date,expected_return_rate

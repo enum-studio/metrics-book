@@ -1,18 +1,25 @@
 ---
-// /ask/: the overview of the Ask group. One row for each item in the
-// header's Ask menu, each linking to its own page (src/pages/ask/*.astro),
-// where the facts and their sources sit. What is said here is a summary of
-// those pages and comes from the same code and docs:
+// /ask/: the overview of the Ask group, written for someone who has not met
+// Metrics Book. One row for each item in the header's Ask menu, each linking
+// to its own page (src/pages/ask/*.astro), where the facts and their sources
+// sit. What is said here is a summary of those pages and comes from the same
+// code and docs:
+// - every way asks the same services, access check and audit log: apps/docs
+//   features/api.md and features/cli.md;
 // - the connector: apps/docs guides/connecting-mcp.md and
 //   reference/api-and-mcp.md (no tool writes a definition, the get_metric
-//   answer's fields as in apps/api/openapi.json);
-// - mb: apps/cli (one JSON document, exit 0, 1 or 2);
-// - data apps: apps/cli help_topics/reports.md;
+//   answer's fields as in apps/api/openapi.json, the calls in the order the
+//   guide gives);
+// - data apps: apps/cli help_topics/reports.md and apps/docs
+//   features/data-apps.md (a flash report or a planner);
+// - your own UI: apps/docs guides/build-your-own-frontend.md;
 // - syncs: apps/cli project/sync_adapters.py, whose ADAPTERS is empty.
 // test_product_pages.py and test_ask_pages.py hold the overview's links.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Code from "../../components/ask/Code.astro";
+import Flow from "../../components/ask/Flow.astro";
+import Ways from "../../components/ask/Ways.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import Follow from "../../components/product/Follow.astro";
@@ -25,40 +32,74 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Ask the governed metrics from anywhere | Metrics Book";
+const title = "Ask: the same number wherever you ask | Metrics Book";
 const description =
-  "The MCP connector, the mb CLI, the API and data apps reach the same metrics through one query service, as the person asking.";
+  "Ask your AI agent, a terminal, your own code or a small team app for a metric, and get the same number from each, under the same access rules.";
 
 const items = [
   {
     icon: "code",
     title: "MCP connector",
-    line: "Your agent reads each metric's definition before it queries, and sees only what you may see.",
+    line: "Ask Claude, Codex or Cursor a business question and get the number your team defined.",
     href: LINKS.askMcp,
   },
   {
     icon: "terminal",
     title: "CLI",
-    line: "The same answers in a terminal or a script, as one JSON document, with refusals that say what would pass.",
+    line: "Your coding agent or a scheduled script gets the same answers in a terminal.",
     href: LINKS.askCli,
   },
   {
     icon: "server",
     title: "API",
-    line: "REST routes under /api/v1 for your own tools, with service accounts declared in git.",
+    line: "Use the agreed numbers in your own scripts, notebooks and services, without copying their SQL.",
     href: LINKS.askApi,
   },
   {
     icon: "layers",
     title: "Data apps",
-    line: "Small HTML apps your agent writes on the governed metrics, compiled by mb check before they ship.",
+    line: "A small tool for your team, such as a flash report, written by your agent and checked before anyone opens it.",
     href: LINKS.askApps,
+  },
+  {
+    icon: "home",
+    title: "Your own UI",
+    line: "Build any interface you want, in your own design, on the APIs our web app uses.",
+    href: LINKS.askFrontend,
   },
   {
     icon: "download",
     title: "Syncs",
-    line: "Published marts to another tool's API, reviewed in git. No adapter ships yet.",
+    line: "Send trusted rows into the tools your team works in. It previews only today. No adapter ships yet.",
     href: LINKS.askSyncs,
+  },
+] as const;
+
+const askers = [
+  { name: "Your AI agent", where: "Claude, Codex or Cursor" },
+  { name: "Your code", where: "a script, a notebook or a terminal" },
+  { name: "Your team's tools", where: "a small app or your own UI" },
+] as const;
+
+const ways = [
+  {
+    name: "Each tool on its own",
+    rows: [
+      "A BI tool with its own formula",
+      "A script with a copied query",
+      "An AI agent writing SQL on raw tables",
+      "Three numbers for net sales",
+    ],
+  },
+  {
+    name: "Every tool asks Metrics Book",
+    rows: [
+      "One definition of net sales, reviewed in git",
+      "The same access rules for every tool",
+      "Every request in one audit log",
+      "One number for net sales",
+    ],
+    ours: true,
   },
 ] as const;
 
@@ -84,19 +125,19 @@ const answer = `<span class="p">get_metric</span> { "name": "total_net_sales_exc
 const faq = [
   {
     q: "Which way should I use?",
-    a: "Your agent uses the MCP connector or the CLI. Your own code uses the API. A tool for people that the built-in Pages do not cover is a data app. All four ask the same service.",
+    a: "Ask from your AI agent with the MCP connector, or with the CLI when it works in a terminal. Your own code uses the API. A tool for people that the built-in dashboards do not cover is a data app. All of them ask the same service.",
   },
   {
     q: "Does every way see the same data?",
-    a: "Yes. Each request runs as the person or service account asking, Cerbos decides it before the engine runs, and it is written to the audit log.",
+    a: "Yes. Each request runs as the person or service account asking. Cerbos, an open-source access engine, decides it against your rules before any query runs, and it is written to the audit log.",
   },
   {
     q: "Can any of them change a metric?",
-    a: "No. No tool, route or screen writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a reviewed pull request.",
+    a: "No. No tool, route or screen writes or deletes a metric, term, report, policy or pipeline. Those change in git, through a pull request a person reviews.",
   },
   {
     q: "Can they run raw SQL?",
-    a: "No. A query is AQL against a named dataset, and raw SQL is refused. That keeps every answer on the governed definitions.",
+    a: "No. A question names governed metrics and a dataset, in a small query language called AQL, and raw SQL is refused. That keeps every answer on your team's definitions.",
   },
   {
     q: "Where does the data live?",
@@ -108,26 +149,41 @@ const faq = [
 <Page title={title} description={description} path="/ask/">
   <ProductHero
     eyebrow="Ask"
-    title="Governed answers in every agent and tool"
+    title="Get the same number wherever you ask for it"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Connect your agent", href: LINKS.connectMcp }}
   >
-    The MCP connector, the CLI, the API and data apps ask one query service, so every tool gets the same number.
-    <Fragment slot="show">
-      <Code name="The calls an agent makes to answer net sales" html={calls} />
-      <p class="cap">The connector's own tools and inputs, in the order its docs give.</p>
-    </Fragment>
+    Ask your AI agent, a terminal, your own code or a small team app. Each one reads the same definition, so net sales is one number everywhere.
+    <Flow
+      slot="show"
+      label="Wherever you ask"
+      cards={askers}
+      verb="all ask"
+      hub={{
+        name: "Metrics Book",
+        rows: ["One definition of each metric", "Your rules on who may see what", "One audit log of every request"],
+      }}
+      alt="Your AI agent, your code and your team's tools all ask Metrics Book, which holds one definition of each metric, your rules on who may see what, and one audit log of every request."
+    />
   </ProductHero>
 
-  <ItemRows id="ways" title="The same number in every tool" items={[...items]}>
+  <Lead id="why" title="Stop getting a different number from every tool">
+    When each tool computes a metric its own way, the numbers disagree and someone spends the meeting finding out why. Define each metric once, and let every tool ask for it.
+    <Follow slot="thread"><code>total_net_sales_excl_vat</code>, one number in every tool on this page</Follow>
+    <Ways slot="show" ways={ways} />
+  </Lead>
+
+  <ItemRows id="ways" title="Pick the way that fits who is asking" items={[...items]}>
     Each way asks the same service, as the person asking, through the same access check and audit log.
   </ItemRows>
 
-  <Lead id="answers" title="Every answer carries its definition">
-    Before it queries, an agent reads what a metric measures, when to use it, its formula and how fresh it is.
-    <Follow slot="thread"><code>total_net_sales_excl_vat</code> as your agent reads it, and as your team does</Follow>
+  <Lead id="answers" title="Know what a number means before you use it">
+    Each answer comes with its definition: what the metric measures, when to use it, its formula, who owns it and how fresh it is. Your agent reads it before it asks, and your team reads the same words in the catalog.
     <div class="pair" slot="show">
-      <Code name="The connector's get_metric answer, shortened" html={answer} />
+      <div class="stack">
+        <Code name="What an agent does to answer 'what were net sales?'" html={calls} />
+        <Code name="The definition it reads first, shortened" html={answer} />
+      </div>
       <Shot
         shot="catalog"
         alt="The catalog entry for Total net sales excl VAT: what it measures, when to use it, what it is not the same as, its formula, freshness and owners."
@@ -136,10 +192,10 @@ const faq = [
   </Lead>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="lock" title="Run every query as you">Cerbos decides each request before the engine runs.</SmallFeature>
-    <SmallFeature icon="warning" title="Fix a request from its refusal">A stable code, the field and a suggestion that would pass.</SmallFeature>
-    <SmallFeature icon="code" title="Query in AQL, never raw SQL">Every query names a dataset and its governed metrics.</SmallFeature>
-    <SmallFeature icon="clock" title="Sign in with one-hour tokens">A connector token lasts one hour and works only there.</SmallFeature>
+    <SmallFeature icon="lock" title="See only what you may see">Your access rules decide every request before any data is read.</SmallFeature>
+    <SmallFeature icon="warning" title="Fix a question from its answer">A refused request says what was wrong and what would pass.</SmallFeature>
+    <SmallFeature icon="code" title="Ask for metrics, never raw tables">Every question names governed metrics. Raw SQL is refused.</SmallFeature>
+    <SmallFeature icon="branch" title="Change definitions only through review">No tool changes a metric. That happens in git, in a pull request.</SmallFeature>
   </CardGrid>
 
   <WorksWith
@@ -148,7 +204,7 @@ const faq = [
       { name: "Codex", role: "Connects over MCP or runs mb" },
       { name: "Cursor", role: "Connects over MCP or runs mb" },
       { name: "anfra", role: "Compiles and runs each query" },
-      "Cerbos",
+      { name: "Cerbos", role: "Decides every request" },
       { name: "dlt", role: "Delivers syncs, once adapters ship" },
     ]}
   />
@@ -166,6 +222,11 @@ const faq = [
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     gap: var(--space-6);
     align-items: start;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
   }
   @media (max-width: 959px) {
     .pair {
