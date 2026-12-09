@@ -9,17 +9,52 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
-## 0.2.0 (2026-12-09)
+## 0.2.2 (2026-12-09)
 
-Project format 2: the design kit's warnings become refusals, so every page,
-report and custom block a project's agent writes is held to the kit, and
-text fields get an edge people can see. To upgrade: `mb upgrade 0.2.0`.
+Project format 2. To upgrade: `mb upgrade 0.2.2`.
+
+- Let a shell page entry name its sidebar icon ([#229](https://github.com/enum-studio/metrics-book/pull/229))
+- Expect mb init's model folder READMEs in the anonymous sample check ([#228](https://github.com/enum-studio/metrics-book/pull/228))
+- Show the current app in every picture on the site ([#226](https://github.com/enum-studio/metrics-book/pull/226))
+- Narrow a period annotation's notes by breakdown name, and prove notes stay out where they must ([#223](https://github.com/enum-studio/metrics-book/pull/223))
+- Signal the main thread in the upgrade fault driver ([#222](https://github.com/enum-studio/metrics-book/pull/222))
+- Show a tab's last answers at once, fresh for a window the project sets ([#221](https://github.com/enum-studio/metrics-book/pull/221))
+- Show annotations wherever a metric is read, and on the charts they belong to ([#220](https://github.com/enum-studio/metrics-book/pull/220))
+- Serve the brand's favicons at the site root ([#218](https://github.com/enum-studio/metrics-book/pull/218))
+
+## 0.2.1 (2026-12-09)
+
+The first published release of project format 2, with the C library patched
+in every image. It carries everything in 0.2.0, which was tagged but never
+published: the release scan found CVE-2026-136270 in its images. Project
+format 2. To upgrade: `mb upgrade 0.2.1`.
 
 ### Before you upgrade
 
-This core refuses a format 1 project with "run mb upgrade". `mb upgrade 0.2.0`
+From 0.1.x, read [0.2.0's notes](/docs/changelog/#020-2026-12-09) first.
+This core refuses a format 1 project until `mb upgrade 0.2.1` moves it to
+format 2, and the migration lists what is left for the project's agent to fix.
+
+### Security
+
+- **glibc patched against CVE-2026-136270** (HIGH) in the api, jobs and
+  anfra images: `libc6` and `libc-bin` 2.41-12+deb13u6, from Debian's signed
+  security archive.
+  ([#214](https://github.com/enum-studio/metrics-book/pull/214))
+
+## 0.2.0 (2026-12-09)
+
+Not published: install 0.2.1, which carries all of it.
+
+Project format 2: the design kit's warnings become refusals, so every page,
+report and custom block a project's agent writes is held to the kit, and
+text fields get an edge people can see. To upgrade: `mb upgrade 0.2.1`.
+
+### Before you upgrade
+
+This core refuses a format 1 project with "run mb upgrade". `mb upgrade 0.2.1`
 moves it to format 2 on a copy and applies all of it or none;
-`mb upgrade 0.2.0 --dry-run` shows the diff first. The migration:
+`mb upgrade 0.2.1 --dry-run` shows the diff first. The migration:
 
 - moves the palette's `input` colour, the edge of text fields, selects and
   checkboxes, to the nearest colour at its hue that reaches 3:1 on `surface`.

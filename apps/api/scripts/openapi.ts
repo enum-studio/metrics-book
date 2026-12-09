@@ -187,6 +187,7 @@ export const openApiApp = createApp({
     allows: notCalled,
     mayViewPage: notCalled,
     linkPages: notCalled,
+    getCache: notCalled,
     getShell: notCalled,
     getPage: notCalled,
   },
@@ -195,6 +196,7 @@ export const openApiApp = createApp({
   recordService: {
     listByKeys: notCalled,
     listByAttachment: notCalled,
+    metricNotes: notCalled,
     history: notCalled,
   },
   pagePreviews: { get: notCalled, recordRefusal: notCalled },
@@ -386,6 +388,7 @@ export const contractDependencies = {
     allows: invalidInput,
     mayViewPage: invalidInput,
     linkPages: invalidInput,
+    getCache: invalidInput,
     getShell: invalidInput,
     getPage: invalidInput,
   },
@@ -394,6 +397,7 @@ export const contractDependencies = {
   recordService: {
     listByKeys: invalidInput,
     listByAttachment: invalidInput,
+    metricNotes: invalidInput,
     history: invalidInput,
   },
   pagePreviews: {

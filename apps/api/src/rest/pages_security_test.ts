@@ -231,6 +231,35 @@ it("answers 401 on both routes without a credential", async () => {
   }
 });
 
+it("answers the answer cache only with a credential, and only a digest and the window", async () => {
+  const built = build([]);
+  const app = application(built.auth, real, {
+    ...catalog,
+    shell: { ...catalog.shell, cache: { fresh_seconds: 900 } },
+  });
+  expect((await get(app, "/cache")).status).toBe(401);
+  const viewer = await signIn(built, ["viewer"]);
+  const first = await get(app, "/cache", viewer);
+  expect(first.status).toBe(200);
+  expect(first.headers.get("cache-control")).toBe("no-store");
+  const answer = (await first.json()) as Record<string, unknown>;
+  expect(Object.keys(answer).sort()).toEqual(["fresh_seconds", "version"]);
+  expect(answer.fresh_seconds).toBe(900);
+  expect(answer.version).toMatch(/^[0-9a-f]{32}$/);
+  // The same reader asks again and gets the same version; another reader,
+  // with other roles, gets another.
+  expect(await body(await get(app, "/cache", viewer))).toEqual(answer);
+  const admin = await body(
+    await get(app, "/cache", await signIn(built, ["admin"])),
+  );
+  expect(admin.version).not.toBe(answer.version);
+  // A catalog built before the setting keeps the default window.
+  const older = application(built.auth);
+  expect((await body(await get(older, "/cache", viewer))).fresh_seconds).toBe(
+    300,
+  );
+});
+
 it("lists only the pages a person may view and drops an emptied group", async () => {
   const built = build([]);
   const app = application(built.auth);
@@ -254,6 +283,7 @@ it("lists only the pages a person may view and drops an emptied group", async ()
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -1409,6 +1439,7 @@ it("lists in the shell only the sub pages the person may view", async () => {
           kind: "dashboard",
           subpages: [],
           badge: null,
+          icon: null,
         },
       ],
     },
@@ -1423,6 +1454,7 @@ it("lists in the shell only the sub pages the person may view", async () => {
             { path: byMarket, title: "Profit by market", tab: "By market" },
           ],
           badge: null,
+          icon: null,
         },
       ],
     },

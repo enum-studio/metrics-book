@@ -355,6 +355,7 @@ pages.unknown_area
 pages.unknown_block
 pages.unknown_dimension
 pages.unknown_filter
+pages.unknown_icon
 pages.unknown_metric
 pages.unknown_page
 pages.unknown_record_type
@@ -455,6 +456,7 @@ records.follow_up_action_required
 records.invalid
 records.key_not_unique
 records.key_other_model
+records.metric_qualified
 records.metrics_any
 records.number_scale
 records.period_closed

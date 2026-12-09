@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { z } from "zod";
 import { session, type Principal } from "../access/principal.js";
-import { needsConsent } from "../auth/oauth.js";
+import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
 import {
   alertCondition,

@@ -14,6 +14,7 @@ import type { CatalogService } from "./catalog.js";
 import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { PageDataFreshness } from "./page-freshness.js";
 import { invalidName } from "./audit-name.js";
+import { answerVersion, FRESH_SECONDS } from "./answer-version.js";
 import { auditedRead } from "./audited-read.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { recordDatasets } from "./records.js";
@@ -32,6 +33,8 @@ type ShellEntry = {
   subpages: { path: string; title: string; tab: string }[];
   reading_minutes?: number;
   badge: { metric: string; dataset: string } | null;
+  /** A lucide icon name `mb check` has allowed, or null for the web's guess. */
+  icon: string | null;
   app?: "goals";
 };
 
@@ -303,6 +306,14 @@ export function createPageService({
         },
         requestId,
       ),
+    /**
+     * How long the reader's browser may show an answer again without asking,
+     * and the version that ends it early. Reads no data: not audited.
+     */
+    getCache: async (principal: Principal) => ({
+      version: await answerVersion(pool, principal),
+      fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
+    }),
     getShell: (principal: Principal, requestId?: string) =>
       auditedRead(
         audit,
@@ -340,6 +351,7 @@ export function createPageService({
                           kind: "dashboard" as const,
                           subpages: [],
                           badge: null,
+                          icon: null,
                           app: entry.app,
                         },
                       ];
@@ -367,6 +379,8 @@ export function createPageService({
                       badge !== undefined && datasets.has(badge.dataset)
                         ? badge
                         : null,
+                    icon:
+                      typeof entry === "string" ? null : (entry.icon ?? null),
                   },
                 ];
               }),

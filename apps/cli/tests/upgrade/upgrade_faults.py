@@ -1,4 +1,12 @@
-"""Run the review's sigclean, two and rb2 faults in an isolated CLI process."""
+"""Run the review's sigclean, two and rb2 faults in an isolated CLI process.
+
+Each fault signals the main thread with signal.raise_signal, never the process
+with os.kill. The upgrade blocks signals in the main thread only, so a signal
+sent to the process goes to one of the other threads the imports start. Python
+runs its handler when the scheduler next wakes that thread; on a busy machine
+that comes after the upgrade restored the default handler, and the process dies
+of SIGTERM after its check ran.
+"""
 
 import errno
 import os
@@ -47,8 +55,8 @@ def replace(source: str | Path, target: str | Path, **options: Any) -> None:
     if CASE == "two" and counts["replace"] == NUMBER:
         both = {signal.SIGINT, signal.SIGTERM}
         signal.pthread_sigmask(signal.SIG_BLOCK, both)
-        os.kill(os.getpid(), signal.SIGINT)
-        os.kill(os.getpid(), signal.SIGTERM)
+        signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGTERM)
         signal.pthread_sigmask(signal.SIG_UNBLOCK, both)
 
 
@@ -61,7 +69,7 @@ def unlink(path: str | Path, **options: Any) -> None:
         counts["unlink"] += 1
         if counts["unlink"] == 1:
             if CASE == "sigclean":
-                os.kill(os.getpid(), NUMBER)
+                signal.raise_signal(NUMBER)
             if CASE in ("cleanup", "rollback_cleanup"):
                 raise OSError(errno.EIO, "injected cleanup failure")
     original_unlink(path, **options)
@@ -73,7 +81,7 @@ if CASE == "preview":
 
     def apply(copy: Path, plan: Any) -> Any:
         print(copy, file=sys.stderr, flush=True)
-        os.kill(os.getpid(), NUMBER)
+        signal.raise_signal(NUMBER)
         return original_apply(copy, plan)
 
     command.apply_upgrade = apply

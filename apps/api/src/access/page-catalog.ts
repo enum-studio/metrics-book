@@ -46,7 +46,11 @@ const shell = z.strictObject({
           z.union([
             name,
             z.strictObject({ app: z.literal("goals") }),
-            z.strictObject({ page: name, badge: metric.optional() }),
+            z.strictObject({
+              page: name,
+              badge: metric.optional(),
+              icon: name.optional(),
+            }),
           ]),
         ),
       }),
@@ -60,6 +64,10 @@ const shell = z.strictObject({
   home: z.strictObject({ metrics: z.array(metric).max(8) }).optional(),
   exports: exportsSchema,
   csv: z.boolean(),
+  /** shell.yml `cache`; a catalog built before it has none, read as 300. */
+  cache: z
+    .strictObject({ fresh_seconds: z.number().int().min(0).max(3600) })
+    .optional(),
 });
 const inputs = z
   .object({

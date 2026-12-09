@@ -873,6 +873,7 @@ PAGES_SUBPAGE_UNLISTED: Final = "pages.subpage_unlisted"
 PAGES_SUBPAGE_NESTED: Final = "pages.subpage_nested"
 PAGES_SUBPAGE_ENTITY: Final = "pages.subpage_entity"
 PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
+PAGES_UNKNOWN_ICON: Final = "pages.unknown_icon"
 PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_AREA_TOO_LONG: Final = "pages.area_too_long"
 PAGES_BOOK_GROUP_REPEATED: Final = "pages.book_group_repeated"
@@ -913,6 +914,7 @@ RECORDS_PERIOD_CLOSED: Final = "records.period_closed"
 RECORDS_SPLIT_AND_TOTAL: Final = "records.split_and_total"
 RECORDS_SPLIT_CONFLICT: Final = "records.split_conflict"
 RECORDS_SPLIT_VALUE_CASE: Final = "records.split_value_case"
+RECORDS_METRIC_QUALIFIED: Final = "records.metric_qualified"
 
 ACTIONS_CODES: Final = (
     ACTIONS_BATCH_DUPLICATE,
@@ -940,6 +942,7 @@ ACTIONS_CODES: Final = (
     RECORDS_SPLIT_AND_TOTAL,
     RECORDS_SPLIT_CONFLICT,
     RECORDS_SPLIT_VALUE_CASE,
+    RECORDS_METRIC_QUALIFIED,
     RECORDS_PERIOD_OVERLAPS,
     RECORDS_PERIOD_CLOSED,
 )

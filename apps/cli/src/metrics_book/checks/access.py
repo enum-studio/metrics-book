@@ -12,7 +12,7 @@ from metrics_book.checks.files import is_test_fixture, project_root
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.dbt_packages import pinned_lock
-from metrics_book.init import COPIED, FOLDERS, access_files
+from metrics_book.init import COPIED, FOLDERS, MODEL_READMES, access_files
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import (
@@ -164,6 +164,12 @@ def check_root(root: Path) -> list[dict[str, object]]:
         }
         expected.update({key: value.encode() for key, value in access_files().items()})
         expected.update({f"{folder}/.gitkeep": b"" for folder in FOLDERS})
+        expected.update(
+            {
+                target: (ASSETS / "project" / source).read_bytes()
+                for target, source in MODEL_READMES.items()
+            }
+        )
         expected["transform/dbt_project.yml"] = (
             (ASSETS / "project/transform_dbt_project.yml")
             .read_text()

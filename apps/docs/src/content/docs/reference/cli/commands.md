@@ -775,7 +775,7 @@ mb actions run [OPTIONS] NAME
 **Options**
 
 - `--entity-key VALUE`: Entity key for a new record.
-- `--metric VALUE`: Metric for a new annotation.
+- `--metric VALUE`: Bare METRIC name for a new annotation, without its dataset.
 - `--from VALUE`: First date (YYYY-MM-DD).
 - `--to VALUE`: Last date of a range.
 - `--narrow VALUE`: dimension=value; repeat as needed.
@@ -795,7 +795,7 @@ mb actions run add_note --entity-key P1 --field text=Called --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.period_overlaps`, `records.period_closed`, `usage`.
 
 ### `mb actions status`
 
@@ -821,7 +821,7 @@ mb actions status <send_id> --wait --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.period_overlaps`, `records.period_closed`, `usage`.
 
 ## agents
 
@@ -1628,7 +1628,7 @@ mb budgets list total_net_sales_excl_vat --year 2027 --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.period_overlaps`, `records.period_closed`, `usage`.
 
 ### `mb budgets owners`
 
@@ -1684,7 +1684,7 @@ mb budgets set number_of_orders --grain month --from 2027-01 --values 12,11
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.period_overlaps`, `records.period_closed`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `access.owner_cannot_query`, `access.person_required`, `access.admin_required`, `access.scope_required`, `access.stale_revision`, `access.assignment_exists`, `access.last_admin`, `access.self_suspend`, `access.invitation_expired`, `access.target_unavailable`, `access.impersonation_read_only`, `access.recovery_local_only`, `access.password_sign_in_off`, `access.password_no_assignment`, `access.password_other_provider`, `project.unusable`, `budgets.metric_unlisted`, `actions.batch_duplicate`, `actions.batch_size`, `action_not_found`, `actions.field_unknown`, `actions.field_required`, `actions.connection_not_yet`, `records.field_unknown`, `records.field_required`, `records.field_type`, `records.field_too_long`, `records.field_out_of_range`, `records.field_scale`, `records.choice_unknown`, `records.person_unknown`, `records.type_retired`, `records.type_unknown`, `records.target_invalid`, `records.record_unknown`, `records.edit_own`, `records.edit_none`, `records.follow_up_action_required`, `records.period_taken`, `records.split_and_total`, `records.split_conflict`, `records.split_value_case`, `records.metric_qualified`, `records.period_overlaps`, `records.period_closed`, `usage`.
 
 ## `mb build`
 
@@ -4164,7 +4164,12 @@ mb records list [OPTIONS] TYPE
 
 **Options**
 
-- `--key VALUE`: An entity key to read; repeat for up to 200 keys. Required.
+- `--key VALUE`: An entity key to read; repeat for up to 200 keys.
+- `--metric VALUE`: Bare metric name, for an attach type such as annotation.
+- `--from VALUE`: First date, YYYY-MM-DD.
+- `--to VALUE`: Last date, YYYY-MM-DD.
+- `--narrow VALUE`: dimension=value to narrow on; repeat as needed.
+- `--include-narrower`: Also show records narrowed on a dimension not filtered here. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
@@ -4176,7 +4181,7 @@ mb records list partner_note --key P-1042 --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `records.metric_qualified`, `usage`.
 
 ### `mb records orphans`
 

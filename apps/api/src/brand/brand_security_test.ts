@@ -13,7 +13,7 @@ import { createAuth } from "../auth/auth.js";
 import { CONTENT_SECURITY_POLICY } from "../http/security-headers.js";
 import { logger } from "../../test/log-sink.js";
 import { loadBrand } from "./load.js";
-import { BRAND_FILE_TYPES, BRAND_PATHS } from "./paths.js";
+import { BRAND_FILE_TYPES, BRAND_PATHS, ROOT_ICONS } from "./paths.js";
 
 const pool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => pool.end());
@@ -169,6 +169,42 @@ describe("the brand files the api serves", () => {
     const head = await app.request("/brand/mark.svg", { method: "HEAD" });
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
+  });
+
+  it.each(ROOT_ICONS)(
+    "serves %s at the root as well, the same answer as under /brand/, with no credential",
+    async (name) => {
+      const [root, branded] = await Promise.all([
+        get(`/${name}`),
+        get(`/brand/${name}`),
+      ]);
+      expect(root.status).toBe(branded.status);
+      if (!BAKED.has(name)) {
+        expect(root.status).toBe(404);
+        return;
+      }
+      expect(root.status).toBe(200);
+      for (const header of [
+        "content-type",
+        "content-security-policy",
+        "x-content-type-options",
+        "cache-control",
+        "etag",
+      ])
+        expect(root.headers.get(header), header).toBe(
+          branded.headers.get(header),
+        );
+      expect(Buffer.from(await root.arrayBuffer())).toEqual(
+        Buffer.from(await branded.arrayBuffer()),
+      );
+    },
+  );
+
+  it("serves no other brand file at the root", async () => {
+    for (const name of Object.keys(BRAND_FILE_TYPES).filter(
+      (each) => !ROOT_ICONS.includes(each),
+    ))
+      expect((await get(`/${name}`)).status, name).toBe(401);
   });
 
   it("needs no credential, and takes none to serve a different answer", async () => {

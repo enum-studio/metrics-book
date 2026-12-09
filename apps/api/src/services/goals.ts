@@ -601,7 +601,7 @@ export function createGoalsService(deps: {
               splitInfo.set(node.metric, null);
               continue;
             }
-            // Attachment reads select starts. Include a yearly budget and an ISO week crossing January.
+            // Attachment reads select overlapping periods, so budgets that began before the year come too; keep those that reach it.
             let result;
             try {
               result = await deps.records.listByAttachment(

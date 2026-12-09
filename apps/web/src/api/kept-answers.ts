@@ -1,0 +1,363 @@
+import {
+  dehydrate,
+  hashKey,
+  hydrate,
+  type DehydratedState,
+  type Query,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { meQuery } from "./account";
+import type { Account } from "./account-reference";
+import { applyFreshWindow, cacheQuery } from "./answer-cache";
+
+/**
+ * A tab keeps its answers across a reload. Each answer is keyed as its screen
+ * asked it, filter values included, so every page and filter combination is
+ * kept on its own. The answers sit in this tab's sessionStorage, so no other
+ * tab reads them. They come back only for the account that kept them,
+ * checked against a fresh `/api/v1/me` before anything renders, so another
+ * person's sign-in or a view as someone else never shows a previous
+ * account's answers. When the version (`/api/v1/cache`) is the one they were
+ * read under, an answer inside the project's fresh window is shown without
+ * asking the api; otherwise every answer is shown and asked again. Sign-out,
+ * an ended session and the start or end of a view remove them
+ * (`forgetKept`).
+ */
+export const KEPT_KEY = "mb-kept-answers";
+
+/** An answer read longer ago than this is not put back. */
+export const KEPT_FOR_MS = 60 * 60 * 1000;
+
+/** Writes wait this long after a change, so a burst of answers writes once. */
+const WRITE_AFTER_MS = 1000;
+
+/**
+ * Queries never kept: whom the tab views as and the version must always be
+ * asked afresh, and the admin screens' people, access and audit are not
+ * worth a reload's speed.
+ */
+const NEVER_KEPT = new Set([
+  "answer-cache",
+  "viewing-as",
+  "access",
+  "alert-recipient-directory",
+  "audit",
+  "people",
+  "service-accounts",
+]);
+
+/** Set once the tab leaves its account: nothing is kept after that. */
+let forgotten = false;
+
+type Kept = {
+  owner: string;
+  build: string;
+  /** The version the answers were read under; null when it was not known. */
+  version: string | null;
+  /**
+   * Answers whose query sets a window of its own: put back, they are asked
+   * again, since the project's window is the only one a restore honours.
+   */
+  own_window: string[];
+  saved_at: number;
+  state: DehydratedState;
+};
+
+/** The account a kept answer belongs to. */
+export function ownerOf(me: Account) {
+  return `${me.kind}:${me.id}`;
+}
+
+/**
+ * The build these answers were read by. In a production build the module's
+ * own address carries its content hash, so a new release starts empty
+ * instead of handing old shapes to new code.
+ */
+const BUILD = import.meta.url;
+
+/** The one wrapper the stored JSON uses: a Map's entries. */
+const MAP = "__mb_map__";
+
+class NotKeepable extends Error {}
+
+/**
+ * The answer as JSON can carry it: plain values, arrays, plain objects and
+ * Maps, which a page read holds. An object property that is undefined is
+ * left out, as JSON does. Anything else (a Date, a class, an error) throws:
+ * that answer is not kept.
+ */
+export function encode(value: unknown, depth = 0): unknown {
+  if (depth > 64) throw new NotKeepable();
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new NotKeepable();
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((item) => encode(item, depth + 1));
+  if (value instanceof Map)
+    return {
+      [MAP]: [...(value as Map<unknown, unknown>)].map(([key, item]) => [
+        encode(key, depth + 1),
+        encode(item, depth + 1),
+      ]),
+    };
+  if (typeof value !== "object") throw new NotKeepable();
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) throw new NotKeepable();
+  if (Object.hasOwn(value, MAP)) throw new NotKeepable();
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => [key, encode(item, depth + 1)]),
+  );
+}
+
+/** The answer back from its stored JSON; throws on anything encode never writes. */
+export function decode(value: unknown, depth = 0): unknown {
+  if (depth > 64) throw new NotKeepable();
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new NotKeepable();
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((item) => decode(item, depth + 1));
+  if (typeof value !== "object") throw new NotKeepable();
+  const entries = Object.entries(value);
+  if (Object.hasOwn(value, MAP)) {
+    const pairs: unknown = Reflect.get(value, MAP);
+    if (entries.length !== 1 || !Array.isArray(pairs)) throw new NotKeepable();
+    return new Map(
+      pairs.map((pair: unknown) => {
+        if (!Array.isArray(pair) || pair.length !== 2) throw new NotKeepable();
+        return [decode(pair[0], depth + 1), decode(pair[1], depth + 1)];
+      }),
+    );
+  }
+  return Object.fromEntries(
+    entries.map(([key, item]) => [key, decode(item, depth + 1)]),
+  );
+}
+
+function neverKept(key: readonly unknown[]) {
+  const head = key[0];
+  return typeof head === "string" && NEVER_KEPT.has(head);
+}
+
+/**
+ * The answer's stored form, or undefined when it is not kept. A query has its
+ * own say as `meta: { keep: (data) => boolean }`: a page read is kept only
+ * once it has read everything.
+ */
+function storedForm(query: Query): unknown {
+  if (
+    query.state.status !== "success" ||
+    // A query read with staleTime "static" is never asked again once it has
+    // data, so putting it back would skip the api. client.query() leaves its
+    // staleTime on the query, though not in its type.
+    Reflect.get(query.options, "staleTime") === "static" ||
+    query.isStatic() ||
+    neverKept(query.queryKey)
+  )
+    return undefined;
+  const keep = query.meta?.keep as ((data: unknown) => unknown) | undefined;
+  if (typeof keep === "function" && keep(query.state.data) !== true)
+    return undefined;
+  try {
+    return encode(query.state.data);
+  } catch {
+    return undefined;
+  }
+}
+
+function read(storage: Storage, now: number): Kept | null {
+  let kept: Partial<Kept> | null;
+  try {
+    const text = storage.getItem(KEPT_KEY);
+    if (text === null) return null;
+    kept = JSON.parse(text) as Partial<Kept> | null;
+  } catch {
+    kept = null;
+  }
+  if (
+    typeof kept?.owner === "string" &&
+    kept.build === BUILD &&
+    (typeof kept.version === "string" || kept.version === null) &&
+    Array.isArray(kept.own_window) &&
+    kept.own_window.every((hash) => typeof hash === "string") &&
+    typeof kept.saved_at === "number" &&
+    now - kept.saved_at <= KEPT_FOR_MS &&
+    Array.isArray(kept.state?.queries)
+  )
+    return kept as Kept;
+  storage.removeItem(KEPT_KEY);
+  return null;
+}
+
+type Restored = DehydratedState["queries"][number];
+
+/** A stored query as it was kept, checked again: storage is not trusted. */
+function restorable(query: Restored, now: number): Restored | null {
+  if (
+    !Array.isArray(query.queryKey) ||
+    query.queryHash !== hashKey(query.queryKey) ||
+    query.queryHash === hashKey(meQuery.queryKey) ||
+    neverKept(query.queryKey) ||
+    query.state.status !== "success" ||
+    !(now - query.state.dataUpdatedAt <= KEPT_FOR_MS)
+  )
+    return null;
+  try {
+    return {
+      ...query,
+      state: { ...query.state, data: decode(query.state.data) },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Puts the tab's kept answers back into `client` when the signed-in account
+ * is the one that kept them. Asks `/api/v1/me` and `/api/v1/cache` first,
+ * and only when there is something to put back, so a tab with nothing kept
+ * renders as before. Under the same version, an answer read inside the fresh
+ * window is shown without asking; under another or an unknown version,
+ * every answer put back is marked stale, so its screen asks again. When an
+ * ask fails, the answer put back is dropped rather than shown beside the
+ * error. Returns the version the tab now reads under.
+ */
+export async function restoreKept(
+  client: QueryClient,
+  storage: Storage = sessionStorage,
+  now = Date.now(),
+): Promise<string | null> {
+  const kept = read(storage, now);
+  if (kept === null) return null;
+  const [me, cache] = await Promise.allSettled([
+    client.query(meQuery),
+    client.query(cacheQuery),
+  ]);
+  if (me.status === "rejected" || ownerOf(me.value) !== kept.owner) {
+    storage.removeItem(KEPT_KEY);
+    return null;
+  }
+  const version = cache.status === "fulfilled" ? cache.value.version : null;
+  if (cache.status === "fulfilled")
+    applyFreshWindow(client, cache.value.fresh_seconds);
+  const restored = kept.state.queries.flatMap((query) => {
+    const checked = restorable(query, now);
+    return checked === null ? [] : [checked];
+  });
+  hydrate(client, { mutations: [], queries: restored });
+  const unasked = new Set(restored.map((query) => query.queryHash));
+  const sameVersion = version !== null && version === kept.version;
+  const ownWindow = new Set(kept.own_window);
+  await client.invalidateQueries({
+    predicate: (query) =>
+      unasked.has(query.queryHash) &&
+      (!sameVersion || ownWindow.has(query.queryHash)),
+    refetchType: "none",
+  });
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || !unasked.has(event.query.queryHash)) return;
+    if (event.action.type === "success") unasked.delete(event.query.queryHash);
+    if (event.action.type !== "error") return;
+    unasked.delete(event.query.queryHash);
+    // A refused or failed ask must not leave the kept answer on screen.
+    event.query.setState({ data: undefined, dataUpdatedAt: 0 });
+  });
+  if (unasked.size === 0) unsubscribe();
+  return version;
+}
+
+/**
+ * Removes the tab's kept answers and keeps nothing more until the page goes
+ * away. Called as the tab leaves its account: sign-out, an ended session, the
+ * start or end of a view as someone else.
+ */
+export function forgetKept(storage: Storage = sessionStorage) {
+  forgotten = true;
+  storage.removeItem(KEPT_KEY);
+}
+
+function write(client: QueryClient, storage: Storage, now: number) {
+  const me = client.getQueryData(meQuery.queryKey);
+  // A cleared client has signed out: what was kept goes with it.
+  if (forgotten || me === undefined) {
+    storage.removeItem(KEPT_KEY);
+    return;
+  }
+  const stored = new Map<string, unknown>();
+  const window: unknown = client.getDefaultOptions().queries?.staleTime;
+  const ownWindow: string[] = [];
+  const queries = dehydrate(client, {
+    shouldDehydrateQuery: (query) => {
+      const form = storedForm(query);
+      if (form === undefined) return false;
+      stored.set(query.queryHash, form);
+      // A window given as a function, as a page read's is, counts as what it
+      // gives for this answer now.
+      const own: unknown = Reflect.get(query.options, "staleTime");
+      const resolved: unknown =
+        typeof own === "function"
+          ? (own as (query: Query) => unknown)(query)
+          : own;
+      if (resolved !== window) ownWindow.push(query.queryHash);
+      return true;
+    },
+    shouldDehydrateMutation: () => false,
+  })
+    .queries.map((query) => ({
+      ...query,
+      state: { ...query.state, data: stored.get(query.queryHash) },
+    }))
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  const version = client.getQueryData(cacheQuery.queryKey)?.version ?? null;
+  // When the tab's storage is full, the oldest answers go first.
+  while (queries.length > 0) {
+    const kept: Kept = {
+      owner: ownerOf(me),
+      build: BUILD,
+      version,
+      own_window: ownWindow,
+      saved_at: now,
+      state: { mutations: [], queries },
+    };
+    try {
+      storage.setItem(KEPT_KEY, JSON.stringify(kept));
+      return;
+    } catch {
+      queries.pop();
+    }
+  }
+  storage.removeItem(KEPT_KEY);
+}
+
+/**
+ * Keeps the client's answers in the tab from now on: after each change, at
+ * most once a second, and once more as the page goes away. Returns a stop.
+ */
+export function keepAnswers(
+  client: QueryClient,
+  storage: Storage = sessionStorage,
+) {
+  forgotten = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    write(client, storage, Date.now());
+  };
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" && event.type !== "removed") return;
+    timer ??= setTimeout(flush, WRITE_AFTER_MS);
+  });
+  window.addEventListener("pagehide", flush);
+  return () => {
+    unsubscribe();
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", flush);
+  };
+}

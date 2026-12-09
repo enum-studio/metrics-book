@@ -24,7 +24,6 @@ import {
 import { jwt } from "better-auth/plugins/jwt";
 import type { ProjectAccess } from "../access/project-access.js";
 import {
-  accountOfClient,
   KEY_CLAIM,
   ROLE_CLAIM,
   SERVICE_ACCOUNT_TOKEN_SECONDS,
@@ -32,6 +31,7 @@ import {
   signingKeyOfRequest,
   signingRoleOfRequest,
 } from "./service-accounts.js";
+import { CLI_CLIENT_ID, needsConsent } from "./client-ids.js";
 import { connectionEnded } from "./revocation.js";
 import { AUTHORIZE_RETURN } from "./sign-in-page.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
@@ -103,16 +103,7 @@ const REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
  */
 export const CONNECTOR_SECONDS = 30 * 24 * 60 * 60;
 
-/**
- * Whether tokens of this client rest on a consent a person gave. The CLI's
- * come from the device flow, which makes none, and a service account's have
- * no person.
- */
-export const needsConsent = (clientId: string) =>
-  clientId !== CLI_CLIENT_ID && accountOfClient(clientId) === null;
-
-/** The CLI's client: public, native, the device and refresh grants, linked to /api/v1 only. */
-export const CLI_CLIENT_ID = "mb-cli";
+export { CLI_CLIENT_ID, needsConsent };
 /**
  * RFC 8628 6.1: eight letters of its base-20 alphabet (no vowels, so no
  * words), case and dashes ignored on entry: 20^8, about 2.6e10 codes. A guess

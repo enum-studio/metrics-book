@@ -163,6 +163,10 @@ _ALLOWED = {
 }
 
 
+# A dimension is a field name, often qualified: narrow.orders.country.
+NARROW_KEY = r"^narrow\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$"
+
+
 def _protocol() -> RefusalError:
     return refuse(
         codes.REMOTE_PROTOCOL,
@@ -363,6 +367,11 @@ def validate_request(
         "additionalProperties": False,
         "required": [name for name, p in expected.items() if p.get("required") is True],
     }
+    if operation_id == "list_records":
+        # One narrow.<dimension>=<value> key per narrowed dimension.
+        query_schema["patternProperties"] = {
+            NARROW_KEY: {"type": "string", "minLength": 1, "maxLength": 1024}
+        }
     values: JsonObject = {
         key: json_value(value) for key, value in (parameters or {}).items()
     }

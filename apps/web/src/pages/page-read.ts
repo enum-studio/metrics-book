@@ -8,6 +8,7 @@ import {
   type QueryState,
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
+import { freshWindow } from "../api/answer-cache";
 import { api, ApiError, failed, read } from "../api/client";
 import type { operations } from "../api/schema";
 import { rendererPagePath } from "./data";
@@ -153,7 +154,11 @@ export function applyLine(
   }
 }
 
-let generations = 0;
+/**
+ * Generations count up from the time the page loaded, so a read kept across
+ * a reload never shares a generation with a read made after it.
+ */
+let generations = Date.now() * 1000;
 
 /** A read that has not answered anything yet. */
 export const startSnapshot = (): PageReadSnapshot => ({
@@ -163,9 +168,6 @@ export const startSnapshot = (): PageReadSnapshot => ({
   stop: null,
   queries: null,
 });
-
-/** How long a finished read stays fresh, as every other query in the app. */
-const FRESH_MS = 30_000;
 
 export type PageReadKey = readonly [
   "pages",
@@ -202,6 +204,8 @@ export const pageReadQuery = (
     retry: false,
     // The snapshot holds Maps; nothing in it is worth comparing deeply.
     structuralSharing: false,
+    // Kept across a reload only once the read has everything.
+    meta: { keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done" },
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
@@ -241,7 +245,7 @@ export const pageReadQuery = (
   });
 
 const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
-  snapshot?.phase === "reading" ? 0 : FRESH_MS;
+  snapshot?.phase === "reading" ? 0 : freshWindow();
 
 /**
  * Reads the page again when its read failed or went stale and nothing is

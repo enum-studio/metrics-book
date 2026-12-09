@@ -416,7 +416,61 @@ file and grants no read or write operation.
   person and only once they are known. A session that ends without sign
   out leaves its entry in the browser until the next person's first write
   replaces it, but that person's pages never read it. Sign-out and the start
-  or end of a view remove the entry. A badge or
+  or end of a view remove the entry. The SPA keeps the answers it read in
+  the tab's `sessionStorage` so a reload shows them at once
+  (`apps/web/src/api/kept-answers.ts`), each keyed as its screen asked it,
+  filter values and reader included. They are the answers the api already
+  decided, audited and masked for that account, as JSON (a page read's Maps
+  as entry lists). Never kept: whom the tab views as, the admin screens'
+  people, access, service accounts, recipients and audit, a page read that
+  has not finished, and a query read as `staleTime: "static"`, which would
+  not be asked again. A reload puts them back only after a fresh
+  `/api/v1/me` names the same account, before anything renders; a different
+  account, an ended session or a failed check drops them all. An answer read
+  more than an hour before is not put back, and a new release drops them.
+  Inside the project's fresh window (`shell.yml` `cache.fresh_seconds`, 0 to
+  3600, default 300) an answer is shown again without asking the api, so no
+  Cerbos decision or audit row is made for that showing: the answer was
+  decided and audited when it was read, and only that tab shows it again.
+  The window also applies to in-memory answers as the 30 s default did
+  before. It ends early when `GET /api/v1/cache` answers another version:
+  a digest of the served run and its time, the newest passed catalog sync,
+  the api process and the reader's own kind, id, roles and row rule values.
+  The route needs a credential, reads no data, writes no audit row, names
+  none of those values, and is open to a view as someone else like the
+  shell. The tab asks it every minute while visible and on returning to it,
+  so a publish or a change to the reader's access shows within a minute; a
+  revocation through Cerbos policy alone reaches the tab with the deploy
+  that ships it. Outside the window, or under another version, a kept answer
+  is shown and asked again; if that ask fails, a 403 included, the answer
+  put back is dropped rather than shown beside the error. Sign-out, an ended
+  session's redirect and the start or end of a view remove the entry and
+  keep nothing more on that page.
+  Accepted by Martin on 9 December 2026: the api marks these answers
+  `no-store`, but the kept copy sits unencrypted in the browser profile,
+  which browsers write to disk to restore a session or a closed tab. Until
+  sign-out it is readable by script on this origin (the CSP allows scripts
+  from self only) and by anyone who can open the profile. The hour limits
+  only what a reload puts back: the bytes stay in the profile until the tab
+  writes over them, signs out, or is closed and no longer restorable.
+  Showing an answer again inside the fresh window without a new decision
+  was asked for by Martin the same day: a revocation is bounded by the
+  minute's version check, not by the window. A second tab of the same
+  browser shares the session cookie: when that tab signs in as someone else or starts a view, this tab
+  can read the new account's answers into memory before its own `/me` is
+  asked again, and keep them under the old account's name. That mix existed
+  in memory before. Kept answers carry it across a reload, and when the
+  first account signs in again within the window before this tab's next
+  version check, the version matches and the mixed answers show as fresh
+  until the window ends. This tab's next check, on focus or within a
+  minute, sees the other account's version and asks every answer again.
+  An answer whose screen sets a window of its own (the shell, home tiles,
+  filter options) is asked again after every reload, so `fresh_seconds`
+  bounds what a reload shows without asking. The version assumes one api
+  process: several would each salt it differently and ask every answer
+  again each minute, which fails safe. The anonymous demo does not check
+  the version; its answers keep the default window in memory and are asked
+  again after a reload. A badge or
   block naming a dataset the person may not describe is left out, and a
   section it empties. The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
@@ -9732,6 +9786,17 @@ Tests: `apps/api/src/rest/questions_security_test.ts`.
   questions out because it decides no pages. They carry the answerer's and
   verifier's display names, not emails. Anonymous visitors and export
   renderers get none.
+- **Annotations in `get_metric` and the values answer.** Both carry a
+  metric's notes in `annotations`, read through the same audited
+  `listByAttachment` as `GET /api/v1/records/annotation`: Cerbos decides the
+  type and the metric's datasets, row rules decide each note, and every read
+  writes `record_read` to `audit_event`. A reader who may not read the type
+  gets an empty list, never an error. Note text is what people with the type's
+  write role wrote; the tool and field descriptions say it is data and not
+  instructions. Anonymous visitors and export renderers get none, as with
+  verified answers. `include_narrower=true` on the records route also answers
+  notes narrowed on a dimension the query leaves unfiltered; it only adds to
+  the narrowing match, and the row-rule clause still applies to every record.
 - **Docs gaps closed by a build.** `question_docs_close_by_commit(ids uuid[],
   commit text)` is SECURITY DEFINER with `search_path` fixed, EXECUTE revoked
   from PUBLIC and granted to `jobs_rw` only. It moves at most 1000 named
@@ -9793,11 +9858,12 @@ aggregate audit failures still refuse their reads.
 The notification service reads one page of at most 50 unread entries, scoped to
 selected metric keys. `alerts_truncated` marks another unread page. Withheld
 notifications do not appear. Records use the records read service's record-type
-and dataset decisions. Annotation creation time is filtered to the last 30 days
-in SQL, independently of the annotated date. Open follow-ups and annotations
-are each limited to ten per metric, with exact omitted counts. The store filters
-status and creation time and bounds returned rows before record fields reach
-the API. Free text remains inside each record's labelled `fields` object.
+and dataset decisions. Annotations are the `annotation` records whose dates
+overlap the answered values window, newest first, read as `get_metric` and the
+values answer read them; open follow-ups are read whatever their dates. Each is
+limited to ten per metric, with exact omitted counts. The store filters status,
+dates and narrowing and bounds returned rows before record fields reach the
+API. Free text remains inside each record's labelled `fields` object.
 Page links use one batched page visibility read per request, without full page
 reads or repeated catalog trees. Catalog documentation retains hidden-reference
 redaction. Notification, page and record audit rows share the check-in's request ID.

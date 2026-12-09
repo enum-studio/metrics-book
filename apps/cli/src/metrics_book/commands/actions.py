@@ -78,7 +78,10 @@ def run(
         str | None, typer.Option(help="Entity key for a new record.")
     ] = None,
     metric: Annotated[
-        str | None, typer.Option(help="Metric for a new annotation.")
+        str | None,
+        typer.Option(
+            help="Bare METRIC name for a new annotation, without its dataset."
+        ),
     ] = None,
     from_date: Annotated[
         str | None, typer.Option("--from", help="First date (YYYY-MM-DD).")
@@ -118,6 +121,9 @@ def run(
     Never retries a write. After a lost reply, inspect the records and audit.
 
     Example: mb actions run add_note --entity-key P1 --field text=Called --json
+    Annotation: mb actions run add_annotation --metric revenue --from 2026-11-01
+    --field text=Launch (the bare metric name; records.metric_qualified refuses
+    dataset.metric).
     """
     if (
         sum(item is not None for item in (entity_key, record_id, metric)) != 1

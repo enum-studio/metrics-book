@@ -12,7 +12,7 @@ import {
   type RecordOwnerInputs,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
-import { needsConsent } from "../auth/oauth.js";
+import { needsConsent } from "../auth/client-ids.js";
 import { checkBudgetItems, checkBudgetValue } from "./budget-input.js";
 import { RECORD_CODES } from "./codes.js";
 import { ServiceError, unavailable } from "./query.js";
@@ -809,51 +809,62 @@ export function createRecordStore(
       return rows;
     },
 
-    /** The current, shown records attached to the metric, bounded in SQL for check-ins. */
+    /**
+     * The current, shown records attached to the metric whose range overlaps
+     * from..to, oldest first or newest first, bounded in SQL for check-ins.
+     */
     async currentByAttachment(
       type: string,
       metric: string,
       from: string,
       to: string,
       bounds: {
-        created_from?: string;
-        created_to?: string;
         status?: "open";
         limit?: number;
+        /** The newest dates first, so a limit keeps the latest notes. */
+        newest?: boolean;
+        /**
+         * Without narrower, a record matches when the query's narrowing holds
+         * all of its own. With narrower, a record also matches when it is
+         * narrowed on a dimension the query does not filter: it is hidden only
+         * when the query selects another value of one of its dimensions.
+         */
         narrow?: Record<string, string>;
+        narrower?: boolean;
         /** Each rule needs one of its narrow keys to hold an allowed value; a total holds none. */
         rowRules?: readonly NarrowRowRule[];
       } = {},
     ): Promise<(StoredRecord & { matched_count: string })[]> {
+      const order = bounds.newest === true ? "desc" : "asc";
       const { rows } = await pool.query<
         StoredRecord & { matched_count: string }
       >(
         `select ${RECORD_COLUMNS},count(*) over()::text as matched_count from record r
          cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v
-         where r.type=$1 and r.attach_metric=$2 and r.attach_from between $3::date and $4::date and not v.hidden
-         and ($5::timestamptz is null or r.created_at >= $5::timestamptz)
-         and ($6::timestamptz is null or r.created_at <= $6::timestamptz)
-         and ($7::text is null or v.fields->>'status'=$7)
-         and ($9::jsonb is null or $9::jsonb @> r.narrow)
+         where r.type=$1 and r.attach_metric=$2 and not v.hidden
+         and r.attach_from <= $4::date and coalesce(r.attach_to, r.attach_from) >= $3::date
+         and ($5::text is null or v.fields->>'status'=$5)
+         and ($7::jsonb is null or (case when $9::boolean
+           then not exists (select from jsonb_each_text(r.narrow) n where $7::jsonb ? n.key and $7::jsonb->>n.key <> n.value)
+           else $7::jsonb @> r.narrow end))
          and not exists (
-           select from jsonb_to_recordset($10::jsonb) as rule(keys jsonb, "values" jsonb)
+           select from jsonb_to_recordset($8::jsonb) as rule(keys jsonb, "values" jsonb)
            where not exists (
              select from jsonb_array_elements_text(rule.keys) as k(key)
              where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
            )
          )
-         order by r.attach_from,r.created_at,r.id limit $8`,
+         order by r.attach_from ${order},r.created_at ${order},r.id ${order} limit $6`,
         [
           type,
           metric,
           from,
           to,
-          bounds.created_from ?? null,
-          bounds.created_to ?? null,
           bounds.status ?? null,
           bounds.limit ?? null,
           bounds.narrow === undefined ? null : JSON.stringify(bounds.narrow),
           JSON.stringify(bounds.rowRules ?? []),
+          bounds.narrower === true,
         ],
       );
       return rows;

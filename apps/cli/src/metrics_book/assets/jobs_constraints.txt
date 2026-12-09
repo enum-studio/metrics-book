@@ -51,8 +51,8 @@ markupsafe==3.0.4
 mashumaro==3.17
 mdurl==0.1.2
 metricflow==0.213.0
-metrics-book==0.2.0
-metrics-book-runner==0.2.0
+metrics-book==0.2.2
+metrics-book-runner==0.2.2
 more-itertools==10.8.0
 msgpack==1.2.3
 networkx==3.7
