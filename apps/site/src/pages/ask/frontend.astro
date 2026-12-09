@@ -57,7 +57,7 @@ const commands = `<span class="p">$</span> mb shell sections off catalog goals
 
 const resolve = [
   ["Our screen", "while the catalog section is on"],
-  ["Your template", "https://portal.example.com/metrics/ecommerce_sales/total_net_sales_excl_vat, once it is off"],
+  ["Your template", "the address you declared, once it is off"],
   ["No link", "when it is off and you declared no template"],
 ] as const;
 
@@ -105,7 +105,7 @@ const faq = [
   },
   {
     q: "Can a page in a browser call the API directly?",
-    a: "No. The API serves no cross-origin calls, and the web app's session cookie works on the stack's own origin only. Run a small server of your own that holds the service account.",
+    a: "Not yet. Today the API serves no cross-origin calls, and the web app's session cookie works on the stack's own origin only, so run a small server of your own that holds the service account. Browser calls from a project's own declared origins come with per-person sign-in.",
   },
   {
     q: "Does turning a section off turn off the API?",
@@ -153,7 +153,7 @@ const faq = [
     <FeatureRow id="links" title="Send each link to your own screen">
       Alerts and answers link to your address for a resource once our screen for it is off, and carry no link when you declared none.
       <KeyRows slot="show" name="A link to a metric, in this order" code="none" rows={resolve}>
-        <Fragment slot="foot">Every answer with a link also names the resource, as a kind and a key, so your frontend can build its own. Email and Slack carry only a link you declared.</Fragment>
+        <Fragment slot="foot">With <code>metric: https://portal.example.com/metrics/&#123;dataset&#125;/&#123;name&#125;</code>, a link to <code>total_net_sales_excl_vat</code> goes to <span class="url">https://portal.example.com/metrics/ecommerce_sales/total_net_sales_excl_vat</span>. Every answer with a link also names the resource, as a kind and a key, so your frontend can build its own. Email and Slack carry only a link you declared.</Fragment>
       </KeyRows>
     </FeatureRow>
     <FeatureRow id="access" title="Leave every rule in the API">
@@ -194,3 +194,10 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .url,
+  code {
+    overflow-wrap: anywhere;
+  }
+</style>
