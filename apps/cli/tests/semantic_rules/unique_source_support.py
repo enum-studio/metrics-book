@@ -22,6 +22,12 @@ MARKETS = "dim_ecommerce_high_level__markets"
 # A dimension whose rows map many to one onto the dates: each promotion starts on
 # one day for one channel.
 PROMOTIONS = "dim_ecommerce_high_level__promotions"
+# A diamond: orders reach the regions directly by where they are delivered, and
+# through their customers, who live in a region and belong to a segment.
+X_ORDERS = "fct_x__orders"
+CUSTOMERS = "dim_x__customers"
+REGIONS = "dim_x__regions"
+SEGMENTS = "dim_x__segments"
 
 SPEND_CHANNEL = f"{SPEND}.channel > {CHANNELS}.channel"
 SPEND_DATE = f"{SPEND}.ad_spend_date > {DATES}.calendar_date"
@@ -32,6 +38,7 @@ TARGETS_DATE = f"{TARGETS}.target_date > {DATES}.calendar_date"
 TARGETS_DATE_GE = f"{TARGETS}.target_date >= {DATES}.calendar_date"
 TARGETS_DATE_LE = f"{TARGETS}.target_date <= {DATES}.calendar_date"
 TARGETS_DATE_NE = f"{TARGETS}.target_date != {DATES}.calendar_date"
+TARGETS_DATE_LT = f"{TARGETS}.target_date < {DATES}.calendar_date"
 TARGETS_DATE_ONE = f"{TARGETS}.target_date - {DATES}.calendar_date"
 DATES_TARGETS_ONE = f"{DATES}.calendar_date - {TARGETS}.target_date"
 FISCAL_DATES_ONE = f"{FISCAL}.calendar_date - {DATES}.calendar_date"
@@ -45,6 +52,14 @@ ORDERS_MARKET = f"{ORDERS}.market > {MARKETS}.market"
 PROMOTIONS_CHANNEL = f"{PROMOTIONS}.channel > {CHANNELS}.channel"
 PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
 PROMOTIONS_DATE_GE = f"{PROMOTIONS}.start_date >= {DATES}.calendar_date"
+PROMOTIONS_DATE_LT = f"{PROMOTIONS}.start_date < {DATES}.calendar_date"
+CUSTOMERS_REGION = f"{CUSTOMERS}.region > {REGIONS}.region"
+DIAMOND = (
+    f"{X_ORDERS}.customer_id > {CUSTOMERS}.customer_id",
+    CUSTOMERS_REGION,
+    f"{CUSTOMERS}.segment > {SEGMENTS}.segment",
+    f"{X_ORDERS}.delivery_region > {REGIONS}.region",
+)
 
 LISTED = (
     f"unique({DATES}.calendar_date) | select(x: coalesce(sum("
@@ -79,6 +94,11 @@ GROUP_FORM = re.compile(r"Start it with (?P<own>\S+) \| group\((?P<listed>[^)]*)
 GROUPED = (
     f"{SPEND} | group({DATES}.calendar_date) | select(x: sum("
     f"{SPEND}.marketing_spend_excl_vat_eur)) | avg(x)"
+)
+# Each segment's order amount, averaged over the segments.
+BY_SEGMENT = (
+    f"unique({SEGMENTS}.segment) | select(x: coalesce(sum({X_ORDERS}.amount), 0)) "
+    "| avg(x)"
 )
 
 
@@ -129,6 +149,15 @@ COLUMNS = {
         ("target_date", "date"),
         ("channel", "text"),
     ),
+    X_ORDERS: (
+        ("order_id", "text"),
+        ("customer_id", "text"),
+        ("delivery_region", "text"),
+        ("amount", "number"),
+    ),
+    CUSTOMERS: (("customer_id", "text"), ("region", "text"), ("segment", "text")),
+    REGIONS: (("region", "text"),),
+    SEGMENTS: (("segment", "text"),),
 }
 MODELS = {name: model(name, *columns) for name, columns in COLUMNS.items()}
 
@@ -250,6 +279,13 @@ CASES = {
         TARGETS,
         {"average_daily_spend": AVERAGE},
     ),
+    # anfra shows < as one_to_one too, as written: not a > read backwards.
+    "targets_with_dates_lt": Case(
+        [CHANNELS, TARGETS, DATES, SPEND],
+        [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_LT)],
+        TARGETS,
+        {"average_daily_spend": AVERAGE},
+    ),
     "targets_with_dates_one": Case(
         [CHANNELS, TARGETS, DATES, SPEND],
         [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_ONE)],
@@ -299,6 +335,12 @@ CASES = {
     "dates_through_promotions_ge": Case(
         [CHANNELS, DATES, PROMOTIONS, SPEND],
         [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_GE), *SPEND_JOINS],
+        DATES,
+        {"average_daily_spend": AVERAGE},
+    ),
+    "dates_through_promotions_lt": Case(
+        [CHANNELS, DATES, PROMOTIONS, SPEND],
+        [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_LT), *SPEND_JOINS],
         DATES,
         {"average_daily_spend": AVERAGE},
     ),
@@ -369,6 +411,17 @@ CASES = {
         ],
         ORDERS,
         {"average_daily_spend": CHAIN},
+    ),
+    # The customers reach the segments and the regions in two joins, so anfra
+    # lists their (region, segment) pairs. The orders reach the segments through
+    # them but the regions directly, by where they were delivered: the pairs
+    # they meet are not the customers'.
+    "diamond": Case(
+        [X_ORDERS, CUSTOMERS, REGIONS, SEGMENTS],
+        [join(text) for text in DIAMOND],
+        CUSTOMERS,
+        {"average_daily_spend": BY_SEGMENT},
+        REGIONS,
     ),
 }
 

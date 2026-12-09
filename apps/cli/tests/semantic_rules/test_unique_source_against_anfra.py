@@ -21,14 +21,22 @@ from metrics_book.semantic_rules.unique_source import (
     unique_source_warnings,
 )
 
-from .semantic_rules_support import DATA_SOURCES, anfra_answer, write_files
+from .semantic_rules_support import (
+    DATA_SOURCES,
+    anfra_answer,
+    anfra_show,
+    write_files,
+)
 from .unique_source_support import (
     CASES,
     CHANNELS,
     COLUMNS,
+    CUSTOMERS,
     DATES,
     MARKETS,
     PROMOTIONS,
+    REGIONS,
+    SEGMENTS,
     SPEND,
     TARGETS,
     Case,
@@ -112,10 +120,24 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         "orders_listed_first_dates_targets_one",
     ):
         assert TARGETS in joined[(name, "average_daily_spend", CHANNELS)]
-    # And the promotions, by the comparison join, on theirs.
-    key = ("dates_through_promotions_ge", "average_daily_spend", CHANNELS)
-    assert joined[key][0] == DATES
-    assert PROMOTIONS in joined[key]
+    # And the promotions, by the comparison join, on theirs, < included.
+    for name in ("dates_through_promotions_ge", "dates_through_promotions_lt"):
+        key = (name, "average_daily_spend", CHANNELS)
+        assert joined[key][0] == DATES
+        assert PROMOTIONS in joined[key]
+    # anfra reads < as the comparisons: one_to_one as written, not a > backwards.
+    (less,) = [
+        r
+        for r in anfra_show(repo, "targets_with_dates_lt", anfra_tool)["relationships"]
+        if r["from"] == f"{TARGETS}.target_date"
+    ]
+    assert (less["to"], less["type"]) == (f"{DATES}.calendar_date", "one_to_one")
+    # The diamond: the customers are read first and joined to both, though the
+    # orders reach the regions without them.
+    key = ("diamond", "average_daily_spend", REGIONS)
+    assert joined[key][0] == CUSTOMERS
+    assert set(joined[key]) == {CUSTOMERS, REGIONS, SEGMENTS}
+    assert key in warned
     # Without a breakdown unique() lists the dates themselves, and the group form
     # lists the fact's own rows: both are silent.
     orders = "orders_listed_first"

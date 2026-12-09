@@ -18,6 +18,8 @@ from .unique_source_support import (
     AVERAGE,
     CASES,
     CHANNELS,
+    CUSTOMERS,
+    CUSTOMERS_REGION,
     DATES,
     DATES_TARGETS_ONE,
     FISCAL,
@@ -31,11 +33,14 @@ from .unique_source_support import (
     PROMOTIONS_CHANNEL,
     PROMOTIONS_DATE,
     PROMOTIONS_DATE_GE,
+    REGIONS,
+    SEGMENTS,
     SPEND,
     SPEND_DATE,
     SPEND_JOINS,
     TARGETS,
     TARGETS_DATE,
+    X_ORDERS,
     Case,
     applied,
     files,
@@ -105,6 +110,8 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("chain_union", ORDERS),
         ("dates_listed_before_targets_one", TARGETS),
         ("dates_through_promotions_ge", PROMOTIONS),
+        ("dates_through_promotions_lt", PROMOTIONS),
+        ("diamond", CUSTOMERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first_dates_targets_one", TARGETS),
@@ -113,6 +120,7 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("targets_with_dates", TARGETS),
         ("targets_with_dates_ge", TARGETS),
         ("targets_with_dates_le", TARGETS),
+        ("targets_with_dates_lt", TARGETS),
         ("targets_with_dates_ne", TARGETS),
         ("targets_with_dates_one", TARGETS),
         ("targets_with_dates_one_dates_first", TARGETS),
@@ -220,6 +228,28 @@ def test_a_dimension_ranked_first_on_the_metrics_own_joins_stays_silent(
     assert warnings(tmp_path, cases) == []
 
 
+def test_a_dimension_the_fact_bypasses_on_its_way_to_the_breakdown_is_named(
+    tmp_path: Path,
+) -> None:
+    """The customers sit on the orders' way to the segments, but the orders reach
+    the regions directly: the customers' (region, segment) pairs are not the
+    pairs the orders meet, so the customers are named."""
+    cases = {"diamond": CASES["diamond"]}
+    readings = {r.breakdown: r for r in unique_readings(blocks(tmp_path, cases))}
+    assert readings[REGIONS].ranked == (CUSTOMERS, X_ORDERS)
+    assert readings[REGIONS].lists == CUSTOMERS
+    # By the customers themselves they list their own rows.
+    assert readings[CUSTOMERS].lists is None
+    (found,) = warnings(tmp_path, cases)
+    assert found.what == (
+        f"metric average_daily_spend: by {REGIONS}, unique({SEGMENTS}.segment) "
+        f"lists the rows of {CUSTOMERS}, not {X_ORDERS}"
+    )
+    assert found.suggestion.endswith(
+        f"with_relationships(relationship({CUSTOMERS_REGION}, false))"
+    )
+
+
 def test_a_comparison_join_on_the_way_decides_the_list(tmp_path: Path) -> None:
     """The dates reach the channels through the promotions. Joined by a
     comparison, each date meets a range of promotions, so each channel lists
@@ -272,7 +302,17 @@ def test_every_suggestion_applied_is_silent(tmp_path: Path) -> None:
     (market,) = [w for w in found if value(w)["dataset"] == "by_channel_and_market"]
     assert value(market)["breakdowns"] == [CHANNELS, MARKETS]
     assert warnings(tmp_path / "fixed", fixed) == []
-    readings = list(unique_readings(blocks(tmp_path / "read", fixed)))
+    # Under each breakdown a warning named, the fixed metric reads its own fact.
+    named = {
+        (value(w)["dataset"], breakdown)
+        for w in found
+        for breakdown in value(w)["breakdowns"]  # type: ignore[attr-defined]
+    }
+    readings = [
+        r
+        for r in unique_readings(blocks(tmp_path / "read", fixed))
+        if (r.dataset.name, r.breakdown) in named
+    ]
     assert readings
     assert all(r.ranked[0] in r.reads for r in readings)
 
@@ -313,7 +353,7 @@ def test_a_comparison_join_is_pinned_as_the_one_to_one_anfra_takes(
 ) -> None:
     """anfra refuses >=, <= and != inside with_relationships and takes -."""
     found = {value(w)["dataset"]: w.suggestion for w in warnings(tmp_path)}
-    for operator in ("ge", "le", "ne"):
+    for operator in ("ge", "le", "ne", "lt"):
         assert found[f"targets_with_dates_{operator}"].endswith(
             f"relationship({TARGETS}.target_date - {DATES}.calendar_date, false))"
         )

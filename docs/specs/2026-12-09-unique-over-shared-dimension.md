@@ -102,11 +102,13 @@ kind of scan `metricSources` in the API already runs for query warnings.
    check is silent when the pick is a fact the metric reads. Otherwise it
    warns when the pick's shortest paths to U and B pass through a fact the
    metric does not read, or reach a model other than U and B by a comparison
-   join (`>=`, `<=`, `!=`, `<`), and names that model. With no such model on
-   the way, it is silent when the pick is U or B, a dimension that reaches U
-   through equality one_to_one joins (`-`, `=`, `==`) only, or a dimension on
-   the metric's own fact's shortest path to U that reaches U through `>`
-   joins only. It warns when the pick is another fact or another dimension
+   join (`>=`, `<=`, `!=`, `<`), and names that model. anfra shows `<` as a
+   one_to_one from the side written first, like the other comparisons, not as
+   a `>` read backwards. With no such model on the way, it is silent when the
+   pick is U or B, a dimension that reaches U through equality one_to_one
+   joins (`-`, `=`, `==`) only, or a dimension that reaches U through `>`
+   joins only and through which the metric's own fact reaches U and B on its
+   shortest paths. It warns when the pick is another fact or another dimension
    whose rows map many to one onto U's. It gives one finding
    per metric or measure, dataset, `unique()` fields, listed model and pick,
    listing every such B; its `own` and `candidates` are those of the first
@@ -222,21 +224,26 @@ Each was run on the pinned image, and the check follows the result.
   went silent. With only dimensions on the way:
   - U or B lists its own rows: silent, the rows the metric lists with no
     breakdown.
-  - A dimension one_to_one with U, such as the fiscal dates, lists U's rows
-    one for one: silent.
+  - A dimension joined to U by `-`, `=` or `==`, such as the fiscal dates,
+    lists the U rows it has a partner for: silent. A partner missing some of
+    U's rows narrows the list, and the check does not catch it.
   - A dimension many to one onto U lists its own rows, which cover U only
     where every U row has one. A promotions dimension (`start_date > dates`,
     `channel > channels`) listed first lists each channel's promotion start
     days, a subset the metric did not ask for. The check cannot see whether
     its rows cover
     U, so it warns and names it.
-  - A dimension on the metric's own fact's shortest path to U, reaching U
-    through `>` joins only, lists U's rows the fact can reach and more, the
-    superset U itself lists as the pick: silent. The dates read first for
-    `unique(months)` by fiscal period list every calendar month, and ad
-    spend reaches the months only through the dates. The cost: such a
-    dimension that does not cover U is not caught. The promotions are not on
-    ad spend's way to the dates, so they still warn.
+  - A dimension reaching U through `>` joins only, through which the
+    metric's own fact reaches U and B on its shortest paths, lists the pairs
+    the fact can reach and more, the superset U itself lists as the pick:
+    silent. The dates read first for `unique(months)` by fiscal period list
+    every calendar month, and ad spend reaches the months and the fiscal
+    periods only through the dates. The cost: such a dimension that does not
+    cover U is not caught. The promotions are not on ad spend's way to the
+    dates, so they still warn. Nor is a dimension the fact passes on its way
+    to U but not to B: orders reach a segment through their customer and a
+    region by where they were delivered, so the customers' own (region,
+    segment) pairs are not the orders', and the customers warn.
   The contract test compiles every breakdown the check reads, the silent
   ones too, and fails if anfra reads `FROM` another model or joins other
   models in its first CTE than the pick's shortest paths. A wrong silence

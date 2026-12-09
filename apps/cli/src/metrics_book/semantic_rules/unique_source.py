@@ -25,11 +25,13 @@ from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import Problem
 
 # The operators anfra shows as many_to_one (>) and as one_to_one, the comparisons
-# >=, <= and != among them. Proved in test_unique_source_against_anfra.py: a fact
-# joined to a dimension by any of them is listed like one joined by >.
+# >=, <=, != and < among them, each from the side written first: < is not a >
+# read backwards. Proved in test_unique_source_against_anfra.py: a fact joined to
+# a dimension by any of them is listed like one joined by >.
 ONE_TO_ONE = ("-", "<", "=", "==", ">=", "<=", "!=")
-# The one_to_one joins that map rows one for one. A comparison never does: each
-# row on one side meets a range of rows on the other.
+# The one_to_one joins that declare rows one for one. A comparison does not: its
+# rows on one side meet a range of rows on the other, though the pinned anfra
+# compiles it as an equality.
 EQUAL = ("-", "=", "==")
 COMPARISON = tuple(operator for operator in ONE_TO_ONE if operator not in EQUAL)
 # a.x <operator> b.y as _source spaces it: each operator character a token.
@@ -243,8 +245,9 @@ def _lists(
     Without one, a wanted model lists its own rows, and so does a dimension
     joined to the unique() models by equality one_to_one joins: each of its rows
     is one of theirs. So does a dimension on the metric's own fact's way to the
-    unique() models, many to one onto them: it lists their rows the fact reaches
-    and more, as the unique() model itself does. Another fact, or another
+    unique() models and to the breakdown, many to one onto the unique() models:
+    the fact reaches both through it, so it lists the pairs the fact reaches and
+    more, as the unique() model itself does. Another fact, or another
     dimension whose rows map many to one onto theirs, lists its own rows instead
     of the metric's."""
     if pick in reads - wanted:
@@ -271,8 +274,14 @@ def _lists(
     }
     if operators <= set(EQUAL):
         return None
-    own_way = _models(dataset, _paths(arrows, own[0], targets) or set()) if own else ()
-    if pick in own_way and operators == {">"}:
+    # The pick must sit on the fact's way to every wanted model, the breakdown
+    # too: a fact that reaches the breakdown another way meets pairs the pick
+    # does not list.
+    on_own_way = bool(own) and all(
+        pick in _models(dataset, _paths(arrows, own[0], {model}) or set())
+        for model in wanted
+    )
+    if on_own_way and operators == {">"}:
         return None
     return pick
 

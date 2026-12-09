@@ -80,14 +80,15 @@ the metric sums. A one_to_one join counts both ways, whichever side it is
 written from, and the dimensions compete too. A model lists only its rows
 that join each model on its way to the breakdown, so a dimension that
 reaches it through a fact lists that fact's days. A filter does not switch
-it; a breakdown does. A comparison join (`>=`, `<=`, `!=`) on the way meets a
-range of rows, so the model it reaches decides the list too.
+it; a breakdown does. A comparison join (`>=`, `<=`, `!=`, `<`) on the way
+meets a range of rows, so the model it reaches decides the list too.
 `mb check` warns with `semantic.unique_source_other_fact`
 unless the model is the metric's own fact, or reaches the breakdown through
 no other fact (a `fct_` model, or the project's fact-mart prefix) and no
 comparison join, and is the `unique()` model, the breakdown, a dimension
-joined to the `unique()` model by `-`, or a dimension on the metric's own
-fact's way to it. One finding per metric, dataset, `unique()` fields and
+joined to the `unique()` model by `-`, or a dimension through which the
+metric's own fact reaches both the `unique()` model and the breakdown.
+One finding per metric, dataset, `unique()` fields and
 listed model, with every breakdown that lists it, and the `own` and
 `candidates` of the first.
 anfra tracks the rule at https://github.com/holistics/anfra/issues/210.
