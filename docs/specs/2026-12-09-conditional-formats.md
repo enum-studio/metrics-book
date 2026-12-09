@@ -35,41 +35,57 @@ fourth section formats a text value, where `@` stands for the text, with
 conditions or without, as in Excel; it takes no condition. A text value with
 no fourth section is refused by the renderer, as before conditional formats.
 
-A negative section receives the number without its sign, as Excel does, and
-shows the `-` or `+` its body writes, in place: `#,##0;-#,##0` shows -5 as
-`-5`, `0.0%;-0.0%` shows -0.5 as `-50.0%`, `[$€]#,##0.00;-[$€]#,##0.00`
-shows -5 as `-€5.00`, and `#,##0;(#,##0)` shows `(5)`. A sign inside a
-currency bracket, an exponent or `_` and `*` spacing is no literal. Every
-other section, a single-section format's included, shows the number with its
-own sign.
-
-A number never shows two signs. Excel puts a negative number's minus in
-front of a section's whole text, so it can show two: measured on LibreOffice
-26.8, which follows Excel's rules here, `+0.0%` shows -0.05 as `-+5.0%`, `-0`
-shows -5 as `--5` and `[<5]-0.0` shows -3 as `--3.0`. A section whose
-condition admits only negatives, `[<0]-0.0;0.0`, already shows -5 as `-5.0`
-there. A reader takes a doubled sign for a typo, so Metrics Book writes one,
-decided by the sign written nearest before the number:
-
-- `+` shows the value's sign always, in its place: `+0.0%` shows 0.05 as
-  `+5.0%`, -0.05 as `-5.0%` and 0, which has no sign, as `0.0%` (Excel
-  `+0.0%`).
-- `-` is the sign itself, so the number shows without its own: `[<0]-0.0;0.0`
-  shows -5 as `-5.0`, and `-0` shows -5 as `-5`. A section that writes `-`
-  shows a positive value with it too, as Excel does.
-- With neither, a negative number's own minus leads the section's text, as
-  in Excel: `"€"#,##0` shows -5 as `-€5`.
-- Signs and spaces written together before the number count as one, the
-  nearest; a sign after the number stays after it (`0-`).
-
-Quoted text and escaped characters before the number stay before it, as in
-Excel: `#,##0;"minus "#,##0` shows -5 as `minus 5` and `#,##0;\-#,##0` as
-`-5`. Text after the number follows it after a space, as before.
-
 With a condition in any section, the first section whose condition matches
 wins and shows the signed number. A section without a condition matches
 everything, so it belongs last as the fallback. A value no section matches
 shows as a plain number, never another section's label.
+
+### Signs
+
+A number shows at most one sign, and it is the value's own. Excel puts a
+negative number's minus in front of a section's whole text, so it can show
+two: measured on LibreOffice 26.8, which follows Excel's rules here, `+0.0%`
+shows -0.05 as `-+5.0%`, `-0` shows -5 as `--5` and `[<5]-0.0` shows -3 as
+`--3.0`. A reader takes a doubled sign for a typo, and a `+` written into the
+format must never show a loss as a gain. So the format says where the sign
+goes, and the number says which sign it is:
+
+- **Where.** The format's sign is the last `+` or `-` outside quotes before
+  the first digit placeholder, whatever text sits between it and the number:
+  `+"€"#,##0` writes the sign, then `€`, then the number, so it shows 5 as
+  `+€5` and -5 as `-€5`. An escaped `\-` or `\+` there is the sign too
+  (`#,##0;\-#,##0` shows -5 as `-5`). It leaves the format's text, and any
+  other unquoted sign before the number is dropped. A body that writes no
+  sign puts the number's sign before all of its text, as Excel does:
+  `"€"#,##0` shows -5 as `-€5`. A sign inside quotes, inside a currency
+  bracket, in an exponent or after the number (`0-`) is the format's own
+  text and shows as written.
+- **Which.** The renderer writes the number with
+  `Intl.NumberFormat#formatToParts` and takes the sign only from its
+  `minusSign` or `plusSign` part, never from the format's character. So the
+  symbol is the locale's, with any bidi mark Intl writes beside it: sv-SE
+  shows `"€"#,##0` -5 as `−€5`, with U+2212, and he-IL keeps the
+  left-to-right mark before its `-`.
+- **Whether.** A caller's `signDisplay`, `never`, `exceptZero` or `always`,
+  decides whether a sign shows. Without one, a `+` in the format shows a sign
+  on every value but zero: `+0.0%` shows 0.05 as `+5.0%`, -0.05 as `-5.0%`
+  and 0 as `0.0%`. Otherwise Intl's auto applies: a negative value shows its
+  minus and a positive one none, so `-"€"0` shows 5 as `€5`.
+
+Without conditions, a negative section receives the number without its
+sign, as Excel does, and the `-` it writes is the sign: `#,##0;-#,##0` shows
+-5 as `-5`, `0.0%;-0.0%` shows -0.5 as `-50.0%`,
+`[$€]#,##0.00;-[$€]#,##0.00` shows -5 as `-€5.00` and
+`+"€"#,##0;-"€"#,##0;"€"0` shows -5 as `-€5`. A negative section that writes
+no sign shows none, and `#,##0;(#,##0)` shows `(5)`, parentheses and no
+minus. A caller's `never` still drops the sign or the parentheses: `5`.
+Every other section, a single-section format's included, shows the number
+with its own sign. A section with a condition shows the signed number:
+`[<0]-"€"0.0;0.0` shows -5 as `-€5.0`.
+
+Quoted text and escaped characters before the number stay before it, as in
+Excel: `#,##0;"minus "#,##0` shows -5 as `minus 5`. Text after the number
+follows it after a space and stays whole: `0" - -"` shows -5 as `-5 - -`.
 
 A difference between two values, such as a KPI tile's change, its biggest
 gap, a sheet's change, a chart's variance and a budget's variance, is no
@@ -77,10 +93,11 @@ level, so a label such as "Watch" would misread it. `formatDifference`
 writes it through the first number section with no condition and not text
 alone, or as a plain number when there is none, with that section's sign
 rules: `+0.0%;-0.0%;0.0%` shows ±0.05 as `+5.0%` and `-5.0%`, and 0 as
-`0.0%`. A caller that shows the direction itself passes `signDisplay`, which
-then owns the sign and drops the format's: a KPI tile's pill, its hint and a
-sheet's change sit beside an arrow or Up and Down and pass `never`; a tile's
-inline change and its biggest gap pass `exceptZero`. Null stays
+`0.0%`, and `+"€"#,##0;-"€"#,##0;"€"0` shows -5 as `-€5`. A caller that
+shows the direction itself passes `signDisplay`, which then decides whether
+the sign shows while the format still places it: a KPI tile's pill, its hint
+and a sheet's change sit beside an arrow or Up and Down and pass `never`; a
+tile's inline change and its biggest gap pass `exceptZero`. Null stays
 "No value". A format a renderer cannot read renders as if the metric had no
 format: the number, never a wrong label. A section no value reaches is
 refused by `mb check` but stops no renderer.

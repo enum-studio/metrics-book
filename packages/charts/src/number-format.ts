@@ -269,28 +269,41 @@ export const bodyText = (body: string, value?: string) => {
 };
 
 /**
- * A body's pattern, what it writes before its number and its text after.
- * Before the first digit, quoted text, escapes, spaces and the pattern's own
- * `+` and `-` stay in place, as Excel shows them: `"minus "#,##0` and
- * `\-#,##0`. Quoted text and escapes after it follow the number. A currency
- * bracket and `_` or `*` spacing write nothing here.
+ * A body's pattern, the text it writes before its number and its text after,
+ * and the sign it writes before its number. Before the first digit, quoted
+ * text, escapes and spaces stay in place, as Excel shows them:
+ * `"minus "#,##0`. The last `+` or `-` outside quotes before the first digit,
+ * `\-` and `\+` included, is the sign, where the number's own sign goes
+ * (docs/specs/2026-12-09-conditional-formats.md, Signs): `before` is the text
+ * ahead of it, `between` the text from it to the number, as `+"€"#,##0`
+ * writes `+` then `€`. Any other sign there is dropped, so a number shows
+ * one. Quoted text and escapes after the number follow it. A currency bracket
+ * and `_` or `*` spacing write nothing here.
  */
 export const bodyParts = (body: string) => {
   let pattern = "";
-  let prefix = "";
+  let before = "";
+  let between = "";
+  let sign: "+" | "-" | null = null;
   const literals: string[] = [];
   let quoted: string | null = null;
   let number = false;
   const write = (text: string) => {
     if (number) literals.push(text);
-    else prefix += text;
+    else between += text;
+  };
+  const signed = (character: string) => {
+    before += between;
+    between = "";
+    sign = character === "+" ? "+" : "-";
   };
   for (let at = 0; at < body.length; at++) {
     const character = body[at] ?? "";
     const next = body[at + 1] ?? "";
     if (character === "\\") {
-      if (quoted === null) write(next);
-      else quoted += next;
+      if (quoted !== null) quoted += next;
+      else if (!number && (next === "+" || next === "-")) signed(next);
+      else write(next);
       at++;
     } else if (character === '"') {
       if (quoted === null) quoted = "";
@@ -309,13 +322,17 @@ export const bodyParts = (body: string) => {
       at++;
     } else {
       if (/[0#?]/.test(character)) number = true;
-      if (!number && /[\s+-]/.test(character)) prefix += character;
+      if (!number && (character === "+" || character === "-"))
+        signed(character);
+      else if (!number && /\s/.test(character)) between += character;
       pattern += character;
     }
   }
   return {
     pattern,
-    prefix,
+    before: sign === null ? "" : before,
+    sign: sign as "+" | "-" | null,
+    between,
     suffix: literals
       .map((each) => each.trim())
       .filter(Boolean)

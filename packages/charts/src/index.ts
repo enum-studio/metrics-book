@@ -206,47 +206,80 @@ const CURRENCY_SYMBOLS = new Map([
 
 type FormatOptions = Intl.NumberFormatOptions & NumberBrand;
 
-type SignDisplay = Intl.NumberFormatOptions["signDisplay"];
+type Part = Intl.NumberFormatPart;
+
+const BIDI = /^[\u200e\u200f\u061c]+$/u;
 
 /**
- * What a section writes before its number, and the sign the number then
- * shows. The sign written nearest the number is the only one: a `+` shows
- * the value's own sign there, `+5` and `-5`, and zero without one; a `-` is
- * the sign itself, so the number shows without its own. With neither, the
- * number's own sign leads the text, as Excel writes `"€"0` -5 as `-€5`. A
- * caller's signDisplay, as a change written beside an arrow, owns the sign
- * and drops the format's.
+ * The sign Intl writes for a number, read from its parts: the minus or plus
+ * part with the bidi marks beside it, in the locale's own symbols (U+2212 in
+ * sv-SE, U+200E then `-` in he-IL), and the number without them. Null sign when
+ * Intl writes none.
  */
-const leading = (
-  prefix: string,
-  caller: SignDisplay,
-): { text: string; signDisplay: SignDisplay; first: boolean } => {
-  const run = /[\s+-]*$/.exec(prefix)?.[0] ?? "";
-  const at = run.search(/[+-]/);
-  if (at < 0) return { text: prefix, signDisplay: caller, first: true };
-  const head = prefix.slice(0, prefix.length - run.length) + run.slice(0, at);
-  if (caller !== undefined)
-    return { text: head, signDisplay: caller, first: true };
-  if (run.replace(/[^+-]/g, "").endsWith("+"))
-    return { text: head, signDisplay: "exceptZero", first: false };
+const signed = (parts: Part[]) => {
+  const text = (some: Part[]) => some.map((part) => part.value).join("");
+  const all = text(parts);
+  const at = parts.findIndex(
+    (part) => part.type === "minusSign" || part.type === "plusSign",
+  );
+  if (at < 0) return { sign: null, all, rest: all };
+  const bidi = (part: Part | undefined) =>
+    part?.type === "literal" && BIDI.test(part.value);
+  let start = at;
+  let end = at + 1;
+  while (bidi(parts[start - 1])) start--;
+  while (bidi(parts[end])) end++;
   return {
-    text: `${head}-${run.slice(run.lastIndexOf("-") + 1)}`,
-    signDisplay: "never",
-    first: false,
+    sign: text(parts.slice(start, end)),
+    all,
+    rest: text([...parts.slice(0, start), ...parts.slice(end)]),
   };
 };
 
-/** A number through one section's body, or with no format when body is null. */
+/**
+ * Whether a section shows a sign, as Intl's signDisplay
+ * (docs/specs/2026-12-09-conditional-formats.md, Signs). The caller's own
+ * decides; without one, a negative section shows a negative value's sign only
+ * where it writes one or its parentheses, and a `+` before the number shows a
+ * sign on every value but zero.
+ */
+const signDisplay = (
+  caller: Intl.NumberFormatOptions["signDisplay"],
+  written: "+" | "-" | null,
+  negative: boolean,
+  parentheses: boolean,
+): Intl.NumberFormatOptions["signDisplay"] =>
+  caller !== undefined && caller !== "auto"
+    ? caller
+    : negative
+      ? written !== null || parentheses
+        ? "auto"
+        : "never"
+      : written === "+"
+        ? "exceptZero"
+        : "auto";
+
+/**
+ * A number through one section's body, or with no format when body is null,
+ * with at most one sign. The sign is Intl's minus or plus part for the value,
+ * never the format's character. It stands where the body writes its sign;
+ * with none, before the body's text, or where Intl puts it when the body
+ * writes no text before the number. `negative` is Excel's negative section:
+ * it shows the value without its sign unless it writes one, and
+ * `(#,##0)` shows the value in parentheses instead.
+ */
 const numberText = (
   value: `${number}` | number,
   body: string | null,
   options: FormatOptions,
+  negative = false,
 ) => {
-  const { pattern, prefix, suffix } =
+  const { pattern, before, sign, between, suffix } =
     body === null
-      ? { pattern: undefined, prefix: "", suffix: "" }
+      ? { pattern: undefined, before: "", sign: null, between: "", suffix: "" }
       : bodyParts(body);
-  const lead = leading(prefix, options.signDisplay);
+  const parentheses =
+    negative && pattern !== undefined && parenthesised(pattern);
   const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
   const marker =
     pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
@@ -257,45 +290,50 @@ const numberText = (
       : (CURRENCY_SYMBOLS.get(marker ?? "") ??
         (CURRENCIES.has(marker ?? "") ? marker : undefined));
   const literal = currency === undefined && marker !== undefined ? marker : "";
-  const formatted = new Intl.NumberFormat(options.locale, {
-    minimumFractionDigits:
-      options.notation === "compact"
-        ? 0
-        : Math.min(100, (fractions.match(/0/g) ?? []).length),
-    maximumFractionDigits:
-      options.notation === "compact"
-        ? currency !== undefined ||
-          (body !== null && fractions === "" && !pattern?.includes("%"))
+  const shown = signed(
+    new Intl.NumberFormat(options.locale, {
+      minimumFractionDigits:
+        options.notation === "compact"
           ? 0
-          : 12
-        : body === null
-          ? 2
-          : Math.min(100, fractions.length),
-    style:
-      currency !== undefined
-        ? "currency"
-        : pattern?.includes("%")
-          ? "percent"
-          : "decimal",
-    ...options,
-    currency,
-    signDisplay: lead.signDisplay,
-  }).format(value);
-  const after =
-    pattern === undefined || options.signDisplay !== undefined
-      ? ""
-      : trailingSigns(pattern);
-  const sign = /^[+-]/.exec(formatted)?.[0] ?? "";
+          : Math.min(100, (fractions.match(/0/g) ?? []).length),
+      maximumFractionDigits:
+        options.notation === "compact"
+          ? currency !== undefined ||
+            (body !== null && fractions === "" && !pattern?.includes("%"))
+            ? 0
+            : 12
+          : body === null
+            ? 2
+            : Math.min(100, fractions.length),
+      style:
+        currency !== undefined
+          ? "currency"
+          : pattern?.includes("%")
+            ? "percent"
+            : "decimal",
+      ...options,
+      currency,
+      signDisplay: signDisplay(
+        options.signDisplay,
+        sign,
+        negative,
+        parentheses,
+      ),
+    }).formatToParts(value),
+  );
+  const mark = parentheses ? "" : (shown.sign ?? "");
   const number =
-    lead.first && sign !== "" && lead.text.trim() !== ""
-      ? `${sign}${lead.text}${formatted.slice(1)}`
-      : `${lead.text}${formatted}`;
-  // However a format's text and signs fall, no number shows two signs.
-  return [`${number}${after}`, literal, suffix]
+    sign !== null
+      ? `${before}${mark}${between}${shown.rest}`
+      : between.trim() === "" && !parentheses
+        ? `${between}${shown.all}`
+        : `${mark}${between}${shown.rest}`;
+  const after = pattern === undefined ? "" : trailingSigns(pattern);
+  const text = [`${number}${after}`, literal, suffix]
     .filter(Boolean)
     .join(" ")
-    .replace(/[+-](?:\s*[+-])+/g, (signs) => signs.at(-1) ?? "")
     .trim();
+  return parentheses && shown.sign !== null ? `(${text})` : text;
 };
 
 const readable = (format: string | null) => {
@@ -324,19 +362,9 @@ export const formatValue = (
   const chosen = parsed === null ? null : sectionFor(parsed, Number(value));
   if (chosen === null) return numberText(value, null, options);
   const { section } = chosen;
-  // A caller's signDisplay owns the sign: the number keeps it, unbracketed.
-  const unsigned = chosen.unsigned && options.signDisplay === undefined;
   if (section.text) return bodyText(section.body);
   if (section.body.trim() === "") return "";
-  const shown = !unsigned
-    ? value
-    : typeof value === "string"
-      ? (value.replace(/^[+-]/, "") as `${number}`)
-      : Math.abs(value);
-  const text = numberText(shown, section.body, options);
-  return unsigned && parenthesised(bodyParts(section.body).pattern)
-    ? `(${text})`
-    : text;
+  return numberText(value, section.body, options, chosen.unsigned);
 };
 
 /**
