@@ -3087,8 +3087,8 @@ from runtime resolution to the merge.
   publish, not from its catalog sync. Both can only mask or refuse more: a
   run's tag that git publishes no mask for is denied. In a run whose record
   declares a tag, a query that reads a relation, by its own name or as the
-  mart of an AML model (never by its alias alone), with no recorded column is
-  refused with `catalog_unavailable`, and a sync that reads a column with no
+  mart of an AML model (never by its SQL alias alone), with no recorded column
+  is refused with `catalog_unavailable`, and a sync that reads a column with no
   record is refused with `sync.snapshot_unavailable`, its recorded refusal
   naming the column in `field` and the source run in `value` (migration
   0098). The query check is also
@@ -3251,6 +3251,20 @@ from runtime resolution to the merge.
   affected. In a project that declares a tag, a rollback to a generation
   from before the upgrade is refused with `policy_tags.rollback_unrecorded`
   (migration 0100), since serving it would refuse every exit again.
+- **Marts served under a dbt alias, 9 December 2026.** publish serves a mart
+  under its dbt alias, which AML's `table_name` and every compiled plan read,
+  while the record names each column by its dbt model. Until migration 0117 a
+  query on an aliased mart was refused as unrecorded. The step now keeps,
+  beside each mart column, the relation publish serves it as
+  (`policy_tag_lineage_column.relation`, written only through
+  `policy_tag_lineage_record`), and a query resolves a plan's relation through
+  the runs in force before the catalog: it is checked against and masked by
+  that model's record, and the catalog's tags for the model are added, never
+  replaced. A relation the runs in force serve as different models is refused.
+  A run recorded before 0117 keeps no relation, so while one is in force every
+  aliased relation counts as served under its own name too, and is refused
+  when the two differ. Syncs name their model by dbt unique id and are
+  unaffected.
 - **The tool writes what the check asks.** `mb tags apply <tag> <column>
   --downstream` and `--upstream` write the tag along the lineage, all or none,
   and list what they cannot trace under `needs_review` instead of writing it.

@@ -245,7 +245,9 @@ export type RunColumn = { tags: string[]; unfit: string[] };
  * `relations` holds, for each mart, the relation publish serves it as, its
  * dbt alias, the name a compiled plan reads: relation → the dbt models it
  * is, folded. A node id names the model, as the catalog does. Several models
- * mean the runs in force serve the relation as different models.
+ * mean the runs in force serve the relation as different models. A run
+ * recorded before the record kept relations (migration 0117) lists none: it
+ * serves each mart under the model's own name, as far as anyone can tell.
  */
 export type RunColumns = {
   declares: boolean;
@@ -325,6 +327,9 @@ export async function servedRunLineage(
   if (runs.length === 0) return { run: null, flags: [], columns: null };
   const flags: RunFlag[] = [];
   let columns: RunColumns | null = null;
+  // A declaring run that records dbt columns and no relation was recorded
+  // before 0117: it may serve any relation as the model of that name.
+  let unrelated = false;
   for (const run of runs) {
     flags.push(...(await requiredLineageFlags(db, run)));
     const recorded = await runColumnTags(db, run);
@@ -333,6 +338,10 @@ export async function servedRunLineage(
     columns.declares ||= recorded.declares;
     for (const [relation, models] of recorded.relations)
       addRelation(columns.relations, relation, models);
+    unrelated ||=
+      recorded.declares &&
+      recorded.relations.size === 0 &&
+      [...recorded.columns.keys()].some((id) => id.startsWith("dbt_column:"));
     for (const [id, column] of recorded.columns) {
       const before = columns.columns.get(id);
       columns.columns.set(
@@ -346,6 +355,10 @@ export async function servedRunLineage(
       );
     }
   }
+  // Such a run serves each relation as its own name, so a relation another
+  // run in force serves as a different model is served as two, and refused.
+  if (unrelated && columns !== null)
+    for (const [relation, models] of columns.relations) models.add(relation);
   return {
     run: runs.map((run) => run ?? "no run").join("+"),
     flags,

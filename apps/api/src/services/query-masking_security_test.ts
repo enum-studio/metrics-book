@@ -1252,6 +1252,32 @@ describe("a mart served under its dbt alias", () => {
     }
   });
 
+  it("refuses the mart while a run in force recorded before relations were kept serves it under its own name", async () => {
+    // A rollback to, or the first publish after, a run recorded before
+    // migration 0117: that run's record keeps no relation, so its generation
+    // may serve the relation as the model of that name.
+    const served = await serveFlaggedRun(
+      migrator,
+      {},
+      await aliasedColumns(MODEL, orders),
+    );
+    const before = await serveFlaggedRun(migrator, {}, { pending: true });
+    try {
+      for (const principal of [viewer(), admin()]) {
+        const { queries, asked } = services();
+        const refused = await refusal(
+          queries.queryDataset(principal, { dataset, aql: byCustomer }),
+        );
+        expect(refused).toMatchObject({ status: 503, code: "unavailable" });
+        expect((refused as Error).message).toContain(orders);
+        expect(asked.rows).toBe(0);
+      }
+    } finally {
+      await before.drop();
+      await served.drop();
+    }
+  });
+
   it("refuses the mart while the runs in force serve it as different models", async () => {
     const served = await serveFlaggedRun(
       migrator,
