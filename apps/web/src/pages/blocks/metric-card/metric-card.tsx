@@ -191,7 +191,7 @@ export function MetricCardContent({
           </ul>
           {!all && moves.length > show && (
             <button
-              className="button mt-3"
+              className="mb-button mt-3"
               onClick={() => {
                 setAll(true);
               }}

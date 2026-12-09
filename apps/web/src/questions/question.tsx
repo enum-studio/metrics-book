@@ -69,10 +69,14 @@ function EditAnswer({
       />
       <Refused error={save.error} />
       <div className="flex gap-2">
-        <button type="submit" className="button" disabled={save.isPending}>
+        <button
+          type="submit"
+          className="mb-button primary"
+          disabled={save.isPending}
+        >
           Save
         </button>
-        <button type="button" className="button" onClick={onDone}>
+        <button type="button" className="mb-button" onClick={onDone}>
           Cancel
         </button>
       </div>
@@ -137,7 +141,7 @@ function AnswerItem({ answer }: { answer: QuestionAnswer }) {
           {answer.can_verify && !answer.verified && (
             <button
               type="button"
-              className="button"
+              className="mb-button"
               disabled={verify.isPending}
               onClick={() => {
                 verify.mutate(true);
@@ -150,7 +154,7 @@ function AnswerItem({ answer }: { answer: QuestionAnswer }) {
           {answer.can_verify && answer.verified && (
             <button
               type="button"
-              className="button"
+              className="mb-button"
               disabled={verify.isPending}
               onClick={() => {
                 verify.mutate(false);
@@ -227,7 +231,11 @@ function ReplyForm({ question }: { question: Question }) {
       />
       <Refused error={post.error} />
       <div className="flex justify-end">
-        <button type="submit" className="button" disabled={post.isPending}>
+        <button
+          type="submit"
+          className="mb-button primary"
+          disabled={post.isPending}
+        >
           Post answer
         </button>
       </div>
@@ -282,7 +290,7 @@ function Docs({ question }: { question: Question }) {
         {permissions.can_close_docs && (
           <button
             type="button"
-            className="button"
+            className="mb-button"
             disabled={close.isPending}
             onClick={() => {
               close.mutate(undefined);
@@ -307,7 +315,7 @@ function Docs({ question }: { question: Question }) {
       </span>
       <button
         type="button"
-        className="button"
+        className="mb-button"
         disabled={request.isPending}
         onClick={() => {
           request.mutate(undefined);
@@ -374,10 +382,14 @@ function EditQuestion({
       />
       <Refused error={save.error} />
       <div className="flex gap-2">
-        <button type="submit" className="button" disabled={save.isPending}>
+        <button
+          type="submit"
+          className="mb-button primary"
+          disabled={save.isPending}
+        >
           Save
         </button>
-        <button type="button" className="button" onClick={onDone}>
+        <button type="button" className="mb-button" onClick={onDone}>
           Cancel
         </button>
       </div>
@@ -466,7 +478,7 @@ export function QuestionView({ question }: { question: Question }) {
                 {permissions.can_edit && (
                   <button
                     type="button"
-                    className="button"
+                    className="mb-button"
                     onClick={() => {
                       setEditing(true);
                     }}
@@ -478,7 +490,7 @@ export function QuestionView({ question }: { question: Question }) {
                   (confirm ? (
                     <button
                       type="button"
-                      className="button"
+                      className="mb-button"
                       disabled={remove.isPending}
                       onClick={() => {
                         remove.mutate(undefined);
@@ -489,7 +501,7 @@ export function QuestionView({ question }: { question: Question }) {
                   ) : (
                     <button
                       type="button"
-                      className="button"
+                      className="mb-button"
                       onClick={() => {
                         setConfirm(true);
                       }}
@@ -547,7 +559,11 @@ export default function QuestionPage() {
         <p className="page-note">
           It was deleted, or you may not see what it is about.
         </p>
-        <Link to="/questions" search={{ tab: "all" }} className="button mt-4">
+        <Link
+          to="/questions"
+          search={{ tab: "all" }}
+          className="mb-button mt-4"
+        >
           All questions
         </Link>
       </>

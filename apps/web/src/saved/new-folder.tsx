@@ -15,7 +15,7 @@ export function NewFolder({
   parent,
   folders,
   label,
-  className = "button",
+  className = "mb-button",
 }: {
   parent: SavedFolder | null;
   folders: readonly SavedFolder[];
@@ -88,7 +88,7 @@ export function NewFolder({
           />
           <button
             type="submit"
-            className="button"
+            className="mb-button primary"
             disabled={name.trim() === "" || createFolder.isPending}
           >
             Create

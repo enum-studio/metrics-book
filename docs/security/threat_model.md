@@ -39,7 +39,7 @@ archives.
 | Report previews | `report_preview` holds real numbers in the app database; the renderer removes obsolete rows after a passed batch; the backup job excludes its data | an old render or a backup reveals numbers under superseded access |
 | Catalog row previews | `catalog_model_preview` holds at most 50 rows and 12 reviewed fields per allowed model or raw table, under the current catalog and warehouse publication. Backups exclude its data. A column's policy tags decide what each reader sees of it, per request: the API decides the tags of the columns it would show once through Cerbos, computes each mask on the server with the query service's functions and key, and records the decision in the request's `audit_event`. A column whose tags the reader may unmask shows real values. A `deny` mask, a tag whose mask does not fit the column, a tag with no `policy_tag` node and a `pii` flag no `pii` tag stands for keep the column out. Stored rows are never masked, so the stored body holds the real values of every column it holds | a row, private field, or superseded warehouse generation reaches a reader who may only see relation metadata; a tagged column's real value reaches a reader who may not unmask its tag |
 | Model column profiles | `catalog_model_profile` holds the latest successful aggregates for up to 12 approved columns (8 KiB) in customer projects. The synthetic sample project uses separate `catalog_demo_profile_binding` rows for aggregate capture, with at most 128 columns and 128 KiB per relation. The binding identifies the serving publication, catalog sync, columns and dataset scope. It carries no preview rows. The raw-table profile endpoint only reads saved synthetic results. The API rechecks current column visibility and all contributing datasets before disclosure. `catalog_model_profile_history` retains aggregates for up to 20 publications per model. A private database trigger maintains history while the API role only reads it. One job is active at a time. History uses the current model's approved dataset and column scope. The API withholds small typed count breakdowns and sensitive format inferences. Exact numeric cut points and time bounds are saved only for approved synthetic fields or compatible declared numeric/time roles on approved real preview columns. Reads recheck current role and withhold small bucket splits. Key multiplicity, text lengths and format validity carry counts only. Backups exclude saved profiles, profile history and demo bindings. Each read renders the stored profile per reader: a column with a tag masked for the reader shows only its null, non-null and distinct counts, with no classification, metric, top value, distribution, minimum or maximum; a column with a `deny` or unfit tag, a `pii` flag no `pii` tag stands for, or no catalog node is left out, even of a profile stored before it was withheld; a reader who may unmask every tag sees everything. The tags are decided once per request and recorded in `audit_event`; the profile never stores a masked value | a row value or an aggregate for a restricted contributor appears in a persisted result; a sample, top value or range of a masked column reaches a reader who may not unmask it |
-| dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
+| dbt tests and their results | `catalog_dbt_test` holds each test attached to one model, replaced with the catalog; its arguments can hold data values, such as `accepted_values` lists. `dbt_test_result` holds dbt's status, failure count and message per test per build, from `run_results.json` only: the runner never reads failing rows, and keeps the message only for `fail` and `warn` in dbt's fixed form, `Got N results, configured to fail if != 0`, after removing NUL and lone surrogates, redacting and cutting it to 500 characters. Any other message, such as an `error`'s database error quoting a value, is stored as null; operators read it in the run's redacted dbt output. Bench runs record no results. Results older than 90 days are deleted in the recording transaction, except each test's newest; the database stamps `recorded_at`. jobs_rw inserts and deletes, api_rw only reads, and backups include both like the catalog and run records. `catalog_model_test_scope` holds, for every tested model, the contributing datasets the catalog sync computed (`model_dataset_scope`, ancestors included), bound to that sync; a model with a hidden ancestor or one in no dataset gets no row. The same roles apply and backups include it. `catalog_dbt_test.datasets` holds each test's own scope, written in the same transaction: the union of every node in the test's manifest `depends_on.nodes`, a relationships target included (`scopes_of_tests`), null when one cannot be named. `catalog_dbt_test.description` holds the test's yml description or a singular test's leading Jinja comment, redacted. `catalog_dbt_test_sql` holds a test's published SQL with the datasets it requires, replaced with the tests and left out of backups as `catalog_model_sql` is | a failure count, message or accepted value seen by a reader who may only see that a test failed; a result kept past retention or back-dated into it; a scope narrower than the model's ancestors or the test's dependencies, or one from another sync or git SHA, granting details |
 | Password hashes and set-password links | `password_credential` (scrypt, N=16384, r=16, p=1, 64-byte key, 16-byte salt) and `password_link` (SHA-256 digests of 32-byte tokens, 24 hours, single use); `access_owner` owns both, `api_rw` reaches them only through four SECURITY DEFINER functions (`password_link_issue`, `password_link_email`, `password_link_redeem` and `password_hash_of`; a fifth, `password_link_issue_local`, is granted only to `migrator` for the CLI's local links), backups exclude their data, and `backup_reader` holds MAINTAIN alone, so pg_dump locks them but reads no hash or digest | a stolen hash is guessed offline; a live link sets a person's password and signs in as them |
 | CSV link tokens | `csv_url` in REST and MCP answers; only SHA-256 digests and credential bindings in `query_result_link` | anyone holding the URL can download that result for up to 15 minutes while the owner's access holds |
 | Availability | the one VM | the morning numbers do not arrive |
@@ -2269,8 +2269,29 @@ Crossing: authorization questions, the api's reads and writes.
   every node in its manifest `depends_on.nodes` with ancestors). Seeing the
   target in the catalog is not enough. A test whose dependencies the catalog
   could not name has no scope and stays at status, and so does a singular
-  test, whose SQL the catalog does not hold, so nothing proves the fields it
-  reads safe. Every other test gets details only when the manifest
+  test: nothing proves the fields its SQL reads safe.
+  Each test's description is documentation and is shown with the test at
+  every level, as a column's is. A yml `description` is stored whatever
+  `publish_model_sql` says, and backups keep it with the catalog. A singular
+  test's leading Jinja comment is part of its SQL, so the runner stores it as
+  the description only where SQL publication is on (`publish_model_sql` or
+  the public demo); with it off the API and the screen never hold it
+  (`drop_unpublished_comments`). Secrets are redacted from both, and the
+  author keeps data values out of them. A test's SQL (`code`) follows the model SQL route below: the
+  project's opt-in, the proof of literal SQL with manifest-bound `ref()` and
+  `source()` in a private project, compiled code only for a reviewed test, a
+  signed-in person outside MCP, every required dataset (the tested model's
+  and each dependency's scope) describable with no row rules in the
+  deployment or the catalog, and the current catalog at the deployed commit.
+  The API also keeps back a published SQL whose words name a hidden,
+  restricted, PII or lineage-flagged column, a PII model, or a column whose
+  policy tag is masked for the reader, as it keeps back a test's arguments.
+  Raw tables and raw columns count too: a SQL that calls `source()` is
+  checked against every raw column it names, whichever table holds it, and
+  the runner publishes none over a source marked PII or hidden. A column
+  name of more than one word is looked for anywhere in the text. As on the
+  model SQL route, the literals in a published SQL need `describe` only: the
+  project's opt-in is what publishes them. Every other test gets details only when the manifest
   positively proves its whole read set (`model_authority.py`
   `trusted_test`): it is dbt's own `unique`, `not_null`, `accepted_values`
   or `relationships` in namespace null or `dbt`; it runs only stock macros,
@@ -10013,3 +10034,91 @@ a database refusal produces a deny, not a preceding allow. Downgrade fails team
 deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
+
+## dlt's working files and columns left out before the load, 8 December 2026
+
+**dlt's working files moved from memory to the build volume's disk.** The load
+child kept them in the jobs container's `/tmp`, a 512 MiB tmpfs. Every byte
+there counted against the container's memory limit, and a source past 512 MiB
+failed. They now live under `LOAD_SCRATCH_URI`, `file:///data/build/scratch` on
+the build volume, which only jobs mounts. The worker (uid 1001) makes one
+folder per load and, inside it, one per package for the child (uid 1000), both
+group 1000. The scratch root is mode 2750, the load's folder 3770 with the
+sticky bit and the package's folder 2770, so a child adds nothing to the root,
+and in the load's folder it can add entries but not rename or delete the
+worker's. One package's code can therefore make a later package's step fail by
+taking its folder's name. It cannot forge that package's report: the package's
+own child writes it, and the worker follows no link when it reads it.
+
+The build volume's top folder belongs to uid 1000, so a child can still rename
+the scratch root and put another folder or a link in its place. The worker
+trusts no path there for that reason. It opens the root without following a
+link and refuses one it does not own, and before it sets the root's mode it
+refuses a private folder or one holding anything but loads' folders, such as
+another of the worker's moved into its place. It makes, measures and removes folders
+through the open descriptors, and before it uses a path it checks that the path
+still names the folder it holds, so a moved tree stops the load
+(`pipeline_scratch_security_test.py`). A moved tree is left for the operator to
+remove.
+
+When a package's step ends, however it ends, a core helper running as uid 1000
+and no project code removes the package's folder first, since a folder a source
+made with `tempfile` is mode 0700 and the worker cannot enter it; the worker
+then removes what is left. The helper goes by path, with no more than a child's
+own rights. A load removes the folders a killed load left the same way, while it
+holds the build lock. Removal does not follow links. A folder the worker cannot
+read is not counted against the ceiling; the floor, read from the whole volume,
+still counts it.
+
+The worker stops a package's child once its folder passes
+`LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
+`LOAD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
+`load.disk_floor`. Both are host settings with defaults, as restore's are.
+
+What changed for an attacker: raw records now rest on the VM's disk while a
+package loads, as the DuckDB build file already does. They were in memory,
+which a host with swap could also write to disk. Encryption at rest is the
+host's disk encryption (deploy/vm.md); the stack adds none.
+
+**A package can leave a column out or pseudonymize it before the load.** Its
+`pipeline.yml` names the columns, and the load child adds a map first in each
+named resource's pipe, so neither the clear value nor the dropped column
+reaches dlt's files, the warehouse or the backups. Pseudonyms are a keyed
+HMAC-SHA256 under the core secret `PIPELINES_PSEUDONYMIZE_KEY`, derived by
+HKDF with its own label, so they never equal a sync's masks.
+
+- The jobs build lane holds the key and the three `LOAD_*` settings, admitted by
+  name (`lane_environment.py`); the sync, observer and scheduler lanes do not.
+- Of the lane's children, the key reaches only that of a package whose
+  pipeline.yml pseudonymizes:
+  `run_watched_step` passes a named secret only from `STEP_SECRET_NAMES` for
+  the step's kind, and refuses any other (`pipeline_key_security_test.py`). The
+  child derives its key and takes the value out of its environment before it
+  imports the package. The value stays readable in the child's
+  `/proc/self/environ`, as its source's credentials do. The package's code runs in that process and could read the
+  derived key from memory. It already holds its source's credentials there, and
+  `pipelines/` is reviewed code under CODEOWNERS.
+- A pseudonym is still personal data. Anyone with the key can confirm a guessed
+  email or phone number. If the key leaks, rotate it and reload each source that
+  pseudonymizes. A pseudonymized column keeps its `pii` tag, and masking still
+  applies on the way out.
+- A column dropped or pseudonymized after earlier loads keeps its clear values
+  in the rows already loaded, until the source is reloaded in full and its raw
+  tables are listed in `warehouse_drops.yml`.
+- The load refuses a drop or pseudonym that would break the load or leak
+  through another path: a resource the source lacks, a dropped key, cursor or
+  hinted column, and a pseudonymized cursor or typed column. A cursor dlt
+  binds only when the generator starts is checked at the resource's first
+  item. A column name with dlt's nested `__` is refused in pipeline.yml: the
+  map sees only top-level fields, so it would match nothing and load the
+  clear value.
+- A file the source writes itself and hands to dlt as it is
+  (`dlt.mark.with_file_import`) never passes through the map. The source
+  leaves the dropped columns out where it writes the file, and the map reads
+  the file's Parquet schema and its hints and refuses the file if a dropped
+  column is still there. Any other format, and any pseudonym, is refused for
+  such a file.
+- The child's `TMPDIR` is a folder inside its package's scratch, so a
+  source's own temporary files sit on the build volume under the same ceiling
+  and removal, not in the in-memory `/tmp`. DuckDB reads no `TMPDIR`; the
+  standard tells a source's own DuckDB to put its `temp_directory` there.

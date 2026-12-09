@@ -6,6 +6,7 @@ import { formatValue } from "@metrics-book/charts";
 import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { sentence, readable } from "../../../shell/text";
 import { accountQueryReference } from "../../../api/account-reference";
@@ -288,19 +289,21 @@ export default function Table(props: BlockProps) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <fieldset className="segmented flex-wrap" aria-label="Segments">
-          {choices.map((entry) => (
-            <button
-              key={entry.value}
-              aria-current={segment === entry.value ? "page" : undefined}
-              onClick={() => {
-                set({ segment: entry.value, page: undefined });
-              }}
-            >
-              {entry.title} ({searched.filter(entry.matches).length})
-            </button>
-          ))}
-        </fieldset>
+        <div className="edge-strip">
+          <fieldset className="mb-segmented flex-wrap" aria-label="Segments">
+            {choices.map((entry) => (
+              <button
+                key={entry.value}
+                aria-current={segment === entry.value ? "page" : undefined}
+                onClick={() => {
+                  set({ segment: entry.value, page: undefined });
+                }}
+              >
+                {entry.title} ({searched.filter(entry.matches).length})
+              </button>
+            ))}
+          </fieldset>
+        </div>
         {inputs.search === true && (
           <input
             className="field min-w-0"
@@ -314,7 +317,7 @@ export default function Table(props: BlockProps) {
           />
         )}
         {csv && (
-          <a className="button" href={answer.data.csv} download>
+          <a className="mb-button" href={answer.data.csv} download>
             Download CSV
           </a>
         )}
@@ -344,7 +347,7 @@ export default function Table(props: BlockProps) {
           ))}
         </Select>
         <button
-          className="button"
+          className="mb-button"
           onClick={() => {
             set({ direction: descending ? "asc" : "desc" });
           }}
@@ -359,7 +362,7 @@ export default function Table(props: BlockProps) {
             label: label(column.name),
             className:
               column.kind === "metric" || column.show === "count"
-                ? "text-right tabular-nums"
+                ? "mb-table-num"
                 : undefined,
             sort:
               sort === column.name
@@ -388,10 +391,11 @@ export default function Table(props: BlockProps) {
         {shown.map((row) => (
           <DataRow
             key={text(row[key])}
+            linked={typeof inputs.link === "string"}
             cells={declared.map((column, index) =>
               index === 0 && typeof inputs.link === "string" ? (
                 <Link
-                  className="link"
+                  className={`link ${LINK_CARD_TARGET}`}
                   to="/pages/$"
                   params={{
                     _splat: inputs.link.replace(
@@ -412,7 +416,7 @@ export default function Table(props: BlockProps) {
                 <div className="flex flex-wrap gap-2">
                   {actions.map((entry) => (
                     <button
-                      className="button"
+                      className="mb-button"
                       key={entry.name}
                       onClick={() => {
                         if (privateViewer !== null)
@@ -447,7 +451,7 @@ export default function Table(props: BlockProps) {
             { label: "Next", page: current + 1 },
           ].map((step) => (
             <button
-              className="button"
+              className="mb-button"
               key={step.label}
               disabled={step.page < 0 || step.page > last}
               onClick={() => {

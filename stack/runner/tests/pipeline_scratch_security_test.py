@@ -1,0 +1,107 @@
+"""A pipeline's child cannot turn the worker's work in the scratch tree onto
+anything outside it. On the stack the tree's parent belongs to the child's uid,
+so the child can rename the scratch root and put links in its place."""
+
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+from runner_support import write_project
+
+from metrics_book.project import load_project
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import load
+
+
+def swap_scratch(root: Path, outside: Path) -> None:
+    """What a child can do while it runs: move the scratch root away and put
+    one of its own in place, whose load folder is a link."""
+    (name,) = [entry.name for entry in root.iterdir()]
+    root.rename(root.with_name("moved"))
+    root.mkdir()
+    (root / name).symlink_to(outside)
+
+
+def decoy(tmp_path: Path) -> Path:
+    outside = tmp_path / "outside"
+    (outside / "shop").mkdir(parents=True)
+    (outside / "shop/kept").write_text("not scratch")
+    return outside
+
+
+@pytest.mark.parametrize("step_fails", [False, True])
+def test_a_moved_scratch_root_stops_the_load_and_deletes_nothing_outside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step_fails: bool
+) -> None:
+    project = write_project(tmp_path / "project")
+    (project / "pipelines/shop").mkdir(parents=True)
+    (project / "pipelines/shop/__init__.py").write_text("")
+    root = (tmp_path / "scratch").resolve()
+    outside = decoy(tmp_path)
+    monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
+    monkeypatch.setenv(load.DISK_FLOOR, "0")
+
+    def run_watched_step(*arguments: Any, **options: Any) -> None:
+        swap_scratch(root, outside)
+        if step_fails:
+            raise RuntimeError("step failed")
+
+    job = SimpleNamespace(
+        project=load_project(project),
+        warehouse=SimpleNamespace(refuse_unsafe_build_file=lambda: None),
+        run_watched_step=run_watched_step,
+    )
+
+    expected = RuntimeError if step_fails else load.PipelineError
+    with pytest.raises(expected, match="step failed" if step_fails else "was moved"):
+        load.run(cast(JobContext, job))
+
+    assert (outside / "shop/kept").read_text() == "not scratch"
+    # The package's folder was removed where the worker made it.
+    assert not list((tmp_path / "moved").glob(f"{load.SCRATCH_PREFIX}*"))
+
+
+@pytest.mark.parametrize(("mode", "entry"), [(0o700, None), (0o755, "run")])
+def test_another_folder_in_the_scratch_roots_place_keeps_its_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: int, entry: str | None
+) -> None:
+    root = tmp_path / "scratch"
+    root.mkdir()
+    if entry:
+        (root / entry).mkdir()
+    root.chmod(mode)
+    monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
+    monkeypatch.setattr(load, "is_worker", lambda: True)
+
+    with pytest.raises(load.PipelineError, match="not a load's scratch root"):
+        load.scratch_root()
+    assert root.stat().st_mode & 0o7777 == mode
+
+
+def test_the_runner_takes_its_own_scratch_root_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "scratch"
+    monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
+    monkeypatch.setattr(load, "is_worker", lambda: True)
+
+    load.scratch_root()
+    (root / f"{load.SCRATCH_PREFIX}left").mkdir()
+    load.scratch_root()
+
+    assert root.stat().st_mode & 0o777 == 0o750
+
+
+def test_a_scratch_root_the_runner_does_not_own_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "scratch"
+    root.mkdir()
+    monkeypatch.setenv(load.SCRATCH_URI, root.as_uri())
+    owner = os.geteuid()
+    monkeypatch.setattr(load.os, "geteuid", lambda: owner + 1)
+
+    with pytest.raises(load.PipelineError, match="does not own"):
+        load.scratch_root()

@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Annotated, Any, cast
 
 import typer
@@ -118,6 +119,35 @@ def _build_lines(label: str, build: dict[str, Any] | None, time_key: str) -> lis
     return lines
 
 
+# Control characters a description or SQL from git must not send to the
+# terminal: C0 but tab and newline, DEL and C1.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _indented(text: str) -> list[str]:
+    return [f"    {_CONTROL.sub('', line)}".rstrip() for line in text.splitlines()]
+
+
+def _test_lines(test: dict[str, Any], full: bool, sql: bool) -> list[str]:
+    """The test's line, its description under it, and with sql its
+    published dbt code and compiled SQL."""
+    lines = [_test_line(test, full)]
+    if test.get("description") is not None:
+        lines += _indented(test["description"])
+    code = test.get("code")
+    if sql:
+        if code is None:
+            lines.append("    SQL not published, or not shown to you")
+        else:
+            for key, label in (
+                ("raw_code", "dbt code"),
+                ("compiled_code", "compiled SQL"),
+            ):
+                if code[key] is not None:
+                    lines += [f"    {label}:", *_indented(code[key])]
+    return lines
+
+
 def _test_line(test: dict[str, Any], full: bool) -> str:
     latest, served = test["latest"], test["served"]
     status = latest["status"] if latest else None
@@ -135,7 +165,7 @@ def _test_line(test: dict[str, Any], full: bool) -> str:
     return "  ".join(parts)
 
 
-def _tests_text(data: dict[str, Any], failing: bool) -> str:
+def _tests_text(data: dict[str, Any], failing: bool, sql: bool = False) -> str:
     full = data["details"] == "full"
     lines = [
         *_build_lines("latest build", data["latest_build"], "finished_at"),
@@ -143,7 +173,7 @@ def _tests_text(data: dict[str, Any], failing: bool) -> str:
     ]
     if data["details_reason"] is not None:
         lines.append(DETAILS_NOTES[data["details_reason"]])
-    lines += [_test_line(test, full) for test in data["tests"]]
+    lines += [line for test in data["tests"] for line in _test_lines(test, full, sql)]
     if not data["tests"]:
         lines.append("No failing tests." if failing else "No tests.")
     return "\n".join(lines)
@@ -159,10 +189,17 @@ def tests(
     failing: Annotated[
         bool, typer.Option(help="Keep tests that fail or error in the latest build.")
     ] = False,
+    sql: Annotated[
+        bool,
+        typer.Option(
+            "--sql", help="Print each test's published dbt code and compiled SQL."
+        ),
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Read a model's dbt test results from the latest and the served build.
+    """Read a model's dbt tests: what each checks, its results in the latest
+    and the served build, and its SQL where the project publishes model SQL.
 
     Example: mb model tests fct_orders --failing --json
     """
@@ -190,5 +227,5 @@ def tests(
         "model tests",
         result,
         json_output=json_output,
-        text=_tests_text(data, failing),
+        text=_tests_text(data, failing, sql),
     )

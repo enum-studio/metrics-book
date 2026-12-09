@@ -383,6 +383,7 @@ def running_job(
         "BACKUP_DATABASE_URL": "synthetic_backup_value_for_proc_test",
         "OPENAI_API_KEY": "synthetic_embedding_token",
         "GATUS_TOKEN": "synthetic_reporting_token",
+        "PIPELINES_PSEUDONYMIZE_KEY": "synthetic_pseudonymize_key_for_proc_test",
         SECRET_NAME: "synthetic_source_token",
     }
     secrets.update(extra_secrets or {})
@@ -2264,3 +2265,67 @@ for _ in range(200):
         ]
         assert len(refused) == 1, len(refused)
         assert "count=1" in refused[0]
+
+
+LEAVING_PIPELINE = """\
+import tempfile
+from pathlib import Path
+
+import dlt
+
+
+@dlt.source
+def source():
+    # Mode 0700 and the child's own: the worker cannot enter it.
+    Path(tempfile.mkdtemp(), 'kept').write_text('x')
+
+    @dlt.resource
+    def rows():
+        yield [{'id': 1, 'email': 'someone@example.com'}]
+
+    return rows
+"""
+
+
+def test_a_load_leaves_nothing_in_its_scratch_even_a_sources_private_folder(
+    database: Database, tmp_path: Path, jobs_image: str
+) -> None:
+    volume = f"{container_name()}_build_{uuid4().hex}"
+    try:
+        with running_job(
+            database,
+            tmp_path,
+            jobs_image,
+            command=("run", "load"),
+            scripts={
+                "pipelines/leaving/__init__.py": LEAVING_PIPELINE,
+                # Passes only if the key reaches this child.
+                "pipelines/leaving/pipeline.yml": "resources:\n"
+                "  rows: {pseudonymize: [email]}\n",
+            },
+            security_options=(
+                f"--mount=type=volume,source={volume},target=/data/build",
+            ),
+            extra_environment={
+                "LOAD_SCRATCH_URI": "file:///data/build/scratch",
+                "LOAD_DISK_FLOOR_BYTES": "0",
+            },
+        ) as (name, connection):
+            docker("wait", name)
+            assert connection.execute(
+                "select status, error from run where job = 'load'"
+            ).fetchall() == [("passed", None)]
+            left = docker(
+                "run",
+                "--rm",
+                "--user=0:0",
+                "--entrypoint=find",
+                f"--mount=type=volume,source={volume},target=/data/build",
+                jobs_image,
+                "/data/build/scratch",
+                "-printf",
+                "%u %m %P\\n",
+            )
+            assert left.split() == ["worker", "2750"]
+    finally:
+        docker("volume", "rm", "--force", volume)

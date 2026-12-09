@@ -205,7 +205,7 @@ export function ModelColumns({
               )}
               <button
                 aria-describedby={restriction ? restrictionId : undefined}
-                className="button"
+                className="mb-button"
                 type="button"
                 disabled={busy || latest.data?.can_request !== true}
                 onClick={() => {

@@ -45,7 +45,7 @@
   @apply border-t border-border;
 }
 .fold > summary {
-  @apply grid min-h-12 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-sunken sm:grid-cols-[10.5rem_minmax(0,1fr)_auto];
+  @apply grid min-h-12 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 hover:bg-state-hover sm:grid-cols-[10.5rem_minmax(0,1fr)_auto];
 }
 .fold > summary::-webkit-details-marker,
 .side-fold > summary::-webkit-details-marker {
@@ -62,7 +62,7 @@
   @apply col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1;
 }
 .fold-chevron {
-  @apply shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-reduce:transition-none;
+  @apply shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-(--mb-duration-short) motion-safe:ease-(--mb-ease) motion-reduce:transition-none;
 }
 details[open] > summary .fold-chevron {
   @apply rotate-180;

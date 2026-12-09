@@ -12,7 +12,12 @@ import {
 import type * as apiClient from "../../api/client";
 import { close, openAt } from "../../pages/test-open";
 import { lineageQuery, rootOnly } from "../lineage/queries";
-import { detailsNote, testBuildsText, testsBadgeText } from "./tests";
+import {
+  checkSentence,
+  detailsNote,
+  testBuildsText,
+  testsBadgeText,
+} from "./tests";
 
 // The generated client, through whatever fetch the test stubs.
 vi.mock("../../api/client", async (importOriginal) => {
@@ -134,7 +139,7 @@ const answer = (over: Partial<ModelTests> = {}): ModelTests => ({
       served: null,
       history: [],
     },
-  ],
+  ].map((test) => ({ description: null, code: null, ...test }) as ModelTest),
   ...over,
 });
 const parsed = answer;
@@ -327,6 +332,13 @@ function seed(client: QueryClient, data: ModelTests) {
 }
 const main = () => document.querySelector("main");
 const text = () => main()?.textContent ?? "";
+/** The fold-out button of the first test row of that name. */
+const toggle = (test: string) =>
+  Array.from(
+    main()?.querySelectorAll<HTMLButtonElement>("button.test-toggle") ?? [],
+  ).find((button) => button.textContent === test);
+const details = (test: string) =>
+  main()?.querySelector(`[role="group"][aria-label="Details of ${test}"]`);
 
 it("shows the badge in the model header and nothing without tests", async () => {
   await open("documentation", parsed());
@@ -414,7 +426,12 @@ it("shows counts, messages, arguments and the served status at the full level", 
   expect(body).toContain("→ dim_customers.customer_id");
   expect(body).toContain("37 failing rows");
   expect(body).toContain("Got 37 results, configured to fail if != 0");
-  expect(body).toContain("values: placed, shipped");
+  // A passing test stays folded until a reader opens it.
+  expect(body).not.toContain("values: placed, shipped");
+  act(() => {
+    toggle("accepted_values")?.click();
+  });
+  expect(text()).toContain("values: placed, shipped");
   expect(body).not.toContain("Failure counts and messages");
   expect(body).toContain("Latest build 28 Nov 2026, 14:03 UTC 0b9c0000");
   expect(body).toContain("Served build 28 Nov 2026, 13:05 UTC 7f1e0000");
@@ -743,4 +760,171 @@ it("fetches the tests once for the badge, the Columns view and the Tests view", 
     expect(text()).toContain("37 failing rows");
   });
   expect(requests).toEqual(["?history=10"]);
+});
+
+it("opens a failing or warning test and keeps a passing one folded", async () => {
+  await open("tests", parsed());
+  expect(toggle("relationships")?.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle("row_count_matches")?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(toggle("not_null")?.getAttribute("aria-expanded")).toBe("false");
+  expect(details("not_null")).toBeNull();
+  const relationships = details("relationships")?.textContent ?? "";
+  expect(relationships).toContain(
+    "Every customer_id value matches customer_id in dim_customers.",
+  );
+  expect(relationships).toContain("37 failing rows");
+  expect(relationships).toContain("The catalog keeps the count, not the rows");
+  expect(relationships).toContain("dbt: Got 37 results");
+});
+
+it("folds a passing test out to what it checks", async () => {
+  await open("tests", parsed());
+  const button = toggle("not_null");
+  act(() => {
+    button?.click();
+  });
+  expect(button?.getAttribute("aria-expanded")).toBe("true");
+  const group = details("not_null");
+  expect(button?.getAttribute("aria-controls")).toBe(group?.id);
+  const body = group?.textContent ?? "";
+  expect(body).toContain("No description.");
+  expect(body).toContain("customer_id is never null.");
+  expect(body).toContain("fct_orders.customer_id");
+  expect(body).toContain("not_null (dbt)");
+  expect(body).toContain("error: a failure stops publish");
+  expect(body).toContain("0 failing rows");
+  expect(body).toContain("This test's SQL is not shown.");
+  // A business screen carries no config key or file to edit.
+  expect(body).not.toContain("stack.yml");
+  expect(body).not.toContain("yml");
+  act(() => {
+    button?.click();
+  });
+  expect(details("not_null")).toBeNull();
+});
+
+it("folds out a row when its row is clicked anywhere", async () => {
+  await open("tests", parsed());
+  const row = toggle("not_null")?.closest("tr");
+  act(() => {
+    row?.querySelector("td")?.click();
+  });
+  expect(toggle("not_null")?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("shows a singular test's description and its published SQL", async () => {
+  const singular: ModelTest = {
+    id: "test.columns_match",
+    column: null,
+    name: "assert_columns_match_the_yml",
+    namespace: null,
+    kind: "singular",
+    severity: "error",
+    target: null,
+    arguments: {},
+    description: "Every column the model's yml declares exists in the model.",
+    code: {
+      raw_code: "select name from {{ ref('fct_orders') }} where false",
+      compiled_code: 'select name from "db"."marts"."fct_orders" where false',
+    },
+    latest: result("pass"),
+    served: null,
+    history: [],
+  };
+  await open("tests", parsed({ tests: [singular] }));
+  act(() => {
+    toggle("assert_columns_match_the_yml")?.click();
+  });
+  const group = details("assert_columns_match_the_yml");
+  const body = group?.textContent ?? "";
+  expect(body).toContain(
+    "Every column the model's yml declares exists in the model.",
+  );
+  expect(body).toContain("Singular test: a SQL file of its own");
+  expect(body).toContain("Its query returns the rows that break its rule.");
+  expect(group?.querySelector("pre")?.textContent).toBe(
+    "select name from {{ ref('fct_orders') }} where false",
+  );
+  const compiled = Array.from(group?.querySelectorAll("button") ?? []).find(
+    (button) => button.textContent === "Compiled SQL",
+  );
+  act(() => {
+    compiled?.click();
+  });
+  expect(
+    group?.querySelector('pre[aria-label^="Compiled SQL"]')?.textContent,
+  ).toBe('select name from "db"."marts"."fct_orders" where false');
+});
+
+it("says why no test of the model shows failing rows", async () => {
+  const withheld = (value: ModelTest["latest"]) =>
+    value === null ? null : { ...value, failures: null, message: null };
+  await open(
+    "tests",
+    parsed({
+      details: "status",
+      details_reason: "no_scope",
+      tests: answer().tests.map((test) => ({
+        ...test,
+        arguments: null,
+        latest: withheld(test.latest),
+      })),
+    }),
+  );
+  expect(details("relationships")?.textContent).toContain(
+    "Failure counts and messages are not shown for this model because its upstream datasets could not be determined.",
+  );
+});
+
+it("says when one test's failing rows are not shown at the full level", async () => {
+  const withheld = (value: ModelTest["latest"]) =>
+    value === null ? null : { ...value, failures: null, message: null };
+  await open(
+    "tests",
+    parsed({
+      tests: answer().tests.map((test) =>
+        test.name === "relationships"
+          ? { ...test, arguments: null, latest: withheld(test.latest) }
+          : test,
+      ),
+    }),
+  );
+  expect(details("relationships")?.textContent).toContain(
+    "Failing rows are not shown for this test",
+  );
+});
+
+it.each([
+  ["unique", { name: "unique" }, "Every value of customer_id is unique."],
+  [
+    "accepted_values without its list",
+    { name: "accepted_values", arguments: null },
+    "customer_id only holds the test's accepted values.",
+  ],
+  [
+    "relationships without a resolved target",
+    { name: "relationships", target: null },
+    "Every customer_id value matches a row in another model.",
+  ],
+  [
+    "a package test",
+    { name: "expression_is_true", namespace: "dbt_utils" },
+    "The expression_is_true test from dbt_utils.",
+  ],
+  [
+    "a project's own generic test",
+    { name: "is_positive" },
+    "The project's own is_positive test.",
+  ],
+  [
+    "a model-level test",
+    { name: "unique", column: null },
+    "Every value of the column is unique.",
+  ],
+])("says what a test checks: %s", (_case, over, sentence) => {
+  const base = answer().tests[3];
+  if (base === undefined) throw new Error("fixture");
+  expect(checkSentence({ ...base, ...over })).toBe(sentence);
 });

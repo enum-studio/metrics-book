@@ -53,7 +53,7 @@ export function FollowingList({
               onUnfollow && (
                 <button
                   type="button"
-                  className="button"
+                  className="mb-button"
                   disabled={pending}
                   aria-label={`Unfollow ${metric}`}
                   onClick={() => {
@@ -72,7 +72,7 @@ export function FollowingList({
 }
 export function BrowseMetrics() {
   return (
-    <Link to="/catalog" className="button self-start">
+    <Link to="/catalog" className="mb-button self-start">
       Browse metrics
     </Link>
   );

@@ -14,18 +14,22 @@ on its command line. A source's own arguments and secrets reach it as
 """
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
+import shutil
+import stat
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from secrets import token_hex
 from typing import TYPE_CHECKING, Any
 
 import dlt
@@ -34,15 +38,35 @@ from dlt.common.pipeline import StepInfo
 from dlt.common.schema.utils import get_root_table
 from dlt.extract import DltSource
 
+from metrics_book.output import codes
 from metrics_book.project import load_project
+from metrics_book.project.pipelines import (
+    PSEUDONYMIZE_KEY,
+    PipelineSettings,
+    load_pipeline_settings,
+)
 from metrics_book.record_publish import (
     published_period_types,
     published_types,
     record_source,
 )
-from metrics_book_runner.artifacts import ArtifactError, fields, read_json
-from metrics_book_runner.context import JobContext, validate_pipeline_packages
-from metrics_book_runner.identity import share_directory
+from metrics_book_runner.artifacts import (
+    DIRECTORY_FLAGS,
+    ArtifactError,
+    fields,
+    read_json,
+)
+from metrics_book_runner.artifacts import directory as open_directory
+from metrics_book_runner.context import (
+    JobContext,
+    remove_as_child,
+    validate_pipeline_packages,
+)
+from metrics_book_runner.descendants import DescendantsSurvived, refuse_after_failure
+from metrics_book_runner.identity import is_worker
+from metrics_book_runner.pipeline_privacy import apply as apply_column_maps
+from metrics_book_runner.pipeline_privacy import settings_key
+from metrics_book_runner.refusals import StepRefusal, refusal_in
 from metrics_book_runner.warehouses import load_warehouse
 
 if TYPE_CHECKING:
@@ -50,6 +74,32 @@ if TYPE_CHECKING:
 
 MODULE = "metrics_book_runner.jobs.load"
 PIPELINES_FOLDER = "pipelines"
+# Where dlt keeps its files while it works: a folder on disk, so dlt spills to
+# disk and not into the container's memory. Unset, as on a developer machine,
+# it is the system's temporary folder. docs/decisions/runner.md, dlt in
+# production, says why each limit is what it is.
+SCRATCH_URI = "LOAD_SCRATCH_URI"
+DISK_FLOOR = "LOAD_DISK_FLOOR_BYTES"
+SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
+DEFAULT_DISK_FLOOR_BYTES = 2 * 1024**3
+DEFAULT_SCRATCH_CEILING_BYTES = 8 * 1024**3
+SCRATCH_PREFIX = "mb_load_"
+# How often a running load's scratch is measured, in seconds.
+WATCH_INTERVAL_SECONDS = 2.0
+# The worker's folders in the scratch tree, all group 1000, setgid. A child
+# enters the root and adds nothing; in a load's folder, sticky, it adds entries
+# and renames none of the worker's; in a package's folder it works freely.
+SCRATCH_ROOT_MODE = 0o2750
+LOAD_FOLDER_MODE = 0o3770
+PACKAGE_FOLDER_MODE = 0o2770
+# dlt settings the core decides for every package. Load packages are deleted
+# once loaded, and so are a merge's staging copies; normalize runs in the
+# child's own process, never a pool that multiplies its memory.
+CORE_DLT_SETTINGS: Mapping[str, str] = {
+    "LOAD__DELETE_COMPLETED_JOBS": "true",
+    "LOAD__TRUNCATE_STAGING_DATASET": "true",
+    "NORMALIZE__WORKERS": "1",
+}
 
 
 class PipelineError(Exception):
@@ -72,6 +122,9 @@ class ResourceReport:
     load_ms: int
     rows: int  # rows of the resource's own table, as normalize counted them
     tables: dict[str, int]  # rows of every table the resource writes, children too
+    # Records each pipeline.yml column was dropped or pseudonymized in, by
+    # column; empty when the resource names none.
+    before_load: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
     def wall_ms(self) -> int:
@@ -80,13 +133,22 @@ class ResourceReport:
 
 def run(context: JobContext) -> None:
     root = context.project.root
-    with tempfile.TemporaryDirectory(prefix="mb_load_") as directory:
-        work = Path(directory).resolve()
-        share_directory(work)
+    scratch = scratch_root()
+    floor = byte_setting(DISK_FLOOR, DEFAULT_DISK_FLOOR_BYTES)
+    ceiling = byte_setting(SCRATCH_CEILING, DEFAULT_SCRATCH_CEILING_BYTES)
+    if scratch is not None:
+        # The load holds the build lock, so no other load is using these.
+        remove_stale_scratch(scratch)
+    with load_folder(scratch) as (work, work_fd):
         packages = find_packages(root / PIPELINES_FOLDER)
         validate_pipeline_packages(packages)
         if "records" in packages:
             raise PipelineError("pipelines.reserved_name: rename pipelines/records")
+        # Every package's settings are read before the first one loads, so a
+        # bad pipeline.yml stops the load before it changes the warehouse.
+        settings = {
+            package: load_pipeline_settings(root, package) for package in packages
+        }
         definitions = published_types(root)
         if definitions:
             packages.append("records")
@@ -94,50 +156,96 @@ def run(context: JobContext) -> None:
             result = work / f"{package}.json"
             source_path = f"pipelines/{package}/__init__.py"
             context.warehouse.refuse_unsafe_build_file()
-            record_arguments: list[str] = []
-            if package == "records":
-                inputs = work / "records"
-                started, tick = datetime.now(UTC), time.monotonic()
-                status, rows = "failed", None
-                try:
-                    rows = write_record_inputs(inputs, definitions)
-                    status = "passed"
-                finally:
-                    context.record_step(
-                        "records_read",
-                        "dlt_pipeline",
-                        started_at=started,
-                        wall_ms=round((time.monotonic() - tick) * 1000),
-                        status=status,
-                        rows=rows,
-                        detail={"original_file_path": "records", "phase": "extract"},
-                    )
-                record_arguments = ["--records-input", str(inputs)]
-            context.run_step(
-                package,
-                "dlt_pipeline",
-                [
-                    sys.executable,
-                    "-m",
-                    MODULE,
-                    "--child",
+            refuse_below_floor(work_fd, floor)
+            # An earlier package's child could have moved the folder; every
+            # path below is used only while it still names the one held open.
+            refuse_moved(work, work_fd)
+            package_work = work / package
+            package_fd = shared_folder(work_fd, package)
+            os.close(shared_folder(package_fd, "tmp"))
+            package_settings = settings.get(package, PipelineSettings())
+            try:
+                record_arguments: list[str] = []
+                if package == "records":
+                    inputs = package_work / "records"
+                    started, tick = datetime.now(UTC), time.monotonic()
+                    status, rows = "failed", None
+                    try:
+                        rows = write_record_inputs(inputs, definitions)
+                        status = "passed"
+                    finally:
+                        context.record_step(
+                            "records_read",
+                            "dlt_pipeline",
+                            started_at=started,
+                            wall_ms=round((time.monotonic() - tick) * 1000),
+                            status=status,
+                            rows=rows,
+                            detail={
+                                "original_file_path": "records",
+                                "phase": "extract",
+                            },
+                        )
+                    record_arguments = ["--records-input", str(inputs)]
+                context.run_watched_step(
                     package,
-                    "--project-root",
-                    str(root),
-                    "--result",
-                    str(result),
-                    *record_arguments,
-                ],
-                env={
-                    # The runner's container has no home to keep dlt's state in.
-                    # Starting empty is right: dlt restores a pipeline's state
-                    # and schema from the destination.
-                    "DLT_DATA_DIR": str(work / "dlt"),
-                    # No tool of the stack calls home.
-                    "RUNTIME__DLTHUB_TELEMETRY": "false",
-                },
-            )
+                    "dlt_pipeline",
+                    [
+                        sys.executable,
+                        "-m",
+                        MODULE,
+                        "--child",
+                        package,
+                        "--project-root",
+                        str(root),
+                        "--result",
+                        str(result),
+                        *record_arguments,
+                    ],
+                    env={
+                        # dlt's working folder: on disk, this package's own,
+                        # removed once the package is done. Starting empty is
+                        # right: dlt restores a pipeline's state and schema
+                        # from the destination.
+                        "DLT_DATA_DIR": str(package_work / "dlt"),
+                        # No tool of the stack calls home.
+                        "RUNTIME__DLTHUB_TELEMETRY": "false",
+                        # A source's own temporary files go to disk beside
+                        # dlt's and count the same. DuckDB reads no TMPDIR: a
+                        # source points its temp_directory here itself.
+                        "TMPDIR": str(package_work / "tmp"),
+                    },
+                    timeout_seconds=package_settings.timeout_minutes * 60,
+                    watch=ScratchWatch(work_fd, package_fd, floor, ceiling),
+                    secrets=package_secrets(package_settings),
+                )
+            finally:
+                os.close(package_fd)
+                # After a failed cleanup something may still write there. It
+                # is left to the one removal of the load's folder, which says
+                # so if it cannot.
+                with contextlib.suppress(DescendantsSurvived):
+                    refuse_after_failure()
+                    remove_scratch(work, work_fd, [package])
+            refuse_moved(work, work_fd)
             for report in read_reports(result):
+                if not before_load_named(report, package_settings):
+                    raise ArtifactError(
+                        "resource report counts columns its pipeline.yml does not name"
+                    )
+                detail: dict[str, object] = {
+                    "original_file_path": (
+                        f"records/{report.name}.yml"
+                        if package == "records"
+                        else source_path
+                    ),
+                    "extract_ms": report.extract_ms,
+                    "normalize_ms": report.normalize_ms,
+                    "load_ms": report.load_ms,
+                    "tables": report.tables,
+                }
+                if report.before_load:
+                    detail["before_load"] = report.before_load
                 context.record_step(
                     f"{package}.{report.name}",
                     "dlt_resource",
@@ -145,18 +253,216 @@ def run(context: JobContext) -> None:
                     wall_ms=report.wall_ms,
                     status="passed",
                     rows=report.rows,
-                    detail={
-                        "original_file_path": (
-                            f"records/{report.name}.yml"
-                            if package == "records"
-                            else source_path
-                        ),
-                        "extract_ms": report.extract_ms,
-                        "normalize_ms": report.normalize_ms,
-                        "load_ms": report.load_ms,
-                        "tables": report.tables,
-                    },
+                    detail=detail,
                 )
+
+
+def scratch_root() -> Path | None:
+    """The folder LOAD_SCRATCH_URI names, made if missing; None when unset.
+
+    On the stack its parent, the build volume's top folder, belongs to the
+    child's uid, which can therefore rename it and put another folder or a
+    link in its place. So it counts only while the worker owns it."""
+    uri = os.environ.get(SCRATCH_URI)
+    if not uri:
+        return None
+    if not uri.startswith("file:///"):
+        raise PipelineError(f"{SCRATCH_URI} must be a local file URI")
+    path = Path.from_uri(uri)
+    if path.is_symlink():
+        raise PipelineError(f"{SCRATCH_URI} must not be a symlink")
+    created = False
+    with contextlib.suppress(FileExistsError):
+        path.mkdir()
+        created = True
+    path = path.parent.resolve() / path.name
+    with scratch_directory(path) as descriptor:
+        if is_worker():
+            if not created:
+                refuse_another_folder(descriptor)
+            os.fchmod(descriptor, SCRATCH_ROOT_MODE)
+    return path
+
+
+def refuse_another_folder(descriptor: int) -> None:
+    """A child can rename another of the worker's folders, such as a build's
+    private evidence, into the scratch root's place. Changing its mode would
+    open it, so a private folder or one holding other things is refused."""
+    private = not stat.S_IMODE(os.fstat(descriptor).st_mode) & 0o077
+    names = os.listdir(descriptor)
+    if private or any(not name.startswith(SCRATCH_PREFIX) for name in names):
+        raise PipelineError(
+            f"{SCRATCH_URI} names a folder that is not a load's scratch root; "
+            "point it at a folder of its own, after checking what is in this one"
+        )
+
+
+@contextlib.contextmanager
+def scratch_directory(path: Path) -> Iterator[int]:
+    """The scratch root, opened without following a link, owned by this user."""
+    try:
+        descriptor = os.open(path, DIRECTORY_FLAGS)
+    except OSError as error:
+        raise PipelineError(f"{SCRATCH_URI} must be a folder, not a link") from error
+    try:
+        if os.fstat(descriptor).st_uid != os.geteuid():
+            raise PipelineError(
+                f"{SCRATCH_URI} names a folder the runner does not own; remove "
+                "it and rerun, after finding what made it"
+            )
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def shared_folder(parent: int, name: str) -> int:
+    """Makes a folder the child's uid writes in, under an open folder."""
+    os.mkdir(name, dir_fd=parent)
+    descriptor = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+    if is_worker():
+        os.fchmod(descriptor, PACKAGE_FOLDER_MODE)
+    return descriptor
+
+
+@contextlib.contextmanager
+def load_folder(root: Path | None) -> Iterator[tuple[Path, int]]:
+    """This load's own folder and a descriptor of it. The worker makes,
+    measures and removes through descriptors, so a child that moves a folder
+    above cannot turn those onto another one."""
+    with ExitStack() as stack:
+        if root is None:
+            parent = Path(tempfile.gettempdir()).resolve()
+            parent_fd = os.open(parent, DIRECTORY_FLAGS)
+            stack.callback(os.close, parent_fd)
+        else:
+            parent = root
+            parent_fd = stack.enter_context(scratch_directory(root))
+        name = f"{SCRATCH_PREFIX}{token_hex(8)}"
+        os.mkdir(name, 0o700, dir_fd=parent_fd)
+        # A removal that fails, as under a source that still writes, is raised.
+        stack.callback(shutil.rmtree, name, dir_fd=parent_fd)
+        work_fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent_fd)
+        stack.callback(os.close, work_fd)
+        if is_worker():
+            os.fchmod(work_fd, LOAD_FOLDER_MODE)
+        yield parent / name, work_fd
+
+
+def refuse_moved(path: Path, descriptor: int) -> None:
+    """Stops the load once path, walked without following a link, no longer
+    names the folder the worker holds open."""
+    with contextlib.suppress(ArtifactError), open_directory(path) as current:
+        if os.path.samestat(os.fstat(current), os.fstat(descriptor)):
+            return
+    raise PipelineError(
+        "the load's scratch folder was moved while a pipeline ran; check the "
+        f"pipeline's code, remove the folder {SCRATCH_URI} names and rerun"
+    )
+
+
+def byte_setting(name: str, default: int) -> int:
+    text = os.environ.get(name)
+    if not text:
+        return default
+    if not text.isdigit():
+        raise PipelineError(f"{name} must be a whole number of bytes")
+    return int(text)
+
+
+def remove_stale_scratch(root: Path) -> None:
+    """Removes what an earlier load left when it was killed mid-run."""
+    with scratch_directory(root) as descriptor:
+        stale = [
+            name
+            for name in os.listdir(descriptor)
+            if name.startswith(SCRATCH_PREFIX)
+            and stat.S_ISDIR(
+                os.stat(name, dir_fd=descriptor, follow_symlinks=False).st_mode
+            )
+        ]
+        remove_scratch(root, descriptor, stale)
+
+
+def remove_scratch(parent: Path, descriptor: int, names: Sequence[str]) -> None:
+    """Removes folders under an open one, never following a link. A folder the
+    source made with tempfile is its own uid's and mode 0700, which the worker
+    cannot enter, so on the stack the child's uid removes first, by path,
+    running no project code and able to delete nothing a child could not. The
+    worker then removes what is left through the descriptor."""
+    if not names:
+        return
+    if is_worker():
+        remove_as_child([str(parent / name) for name in names])
+    for name in names:
+        shutil.rmtree(name, ignore_errors=True, dir_fd=descriptor)
+
+
+def free_bytes(folder: int) -> int:
+    stats = os.statvfs(folder)
+    return stats.f_bavail * stats.f_frsize
+
+
+def used_bytes(folder: int) -> int:
+    """The disk the files under an open folder take, without following links."""
+    total = 0
+    # A folder removed while measured ends the walk; the next poll measures.
+    with contextlib.suppress(OSError):
+        for _, directories, files, current in os.fwalk(".", dir_fd=folder):
+            for name in (*directories, *files):
+                with contextlib.suppress(OSError):
+                    info = os.stat(name, dir_fd=current, follow_symlinks=False)
+                    total += info.st_blocks * 512
+    return total
+
+
+def floor_refusal(free: int, floor: int) -> StepRefusal:
+    return StepRefusal(
+        codes.LOAD_DISK_FLOOR,
+        field=DISK_FLOOR,
+        value=free,
+        rule=f"A load keeps at least {floor} bytes of its disk free",
+        suggestion="Free disk on the host or give the build volume more, then "
+        f"rerun; an operator can lower {DISK_FLOOR} (deploy/vm.md).",
+    )
+
+
+def refuse_below_floor(work: int, floor: int) -> None:
+    free = free_bytes(work)
+    if free < floor:
+        raise floor_refusal(free, floor)
+
+
+@dataclass
+class ScratchWatch:
+    """Polled by run_step while a package loads: stops it once dlt's files
+    pass the ceiling, or the disk under them falls below the floor."""
+
+    work: int  # descriptors of the load's folder and the package's
+    package_work: int
+    floor: int
+    ceiling: int
+    clock: Callable[[], float] = time.monotonic
+    checked: float = float("-inf")
+
+    def __call__(self) -> None:
+        now = self.clock()
+        if now - self.checked < WATCH_INTERVAL_SECONDS:
+            return
+        self.checked = now
+        used = used_bytes(self.package_work)
+        if used > self.ceiling:
+            raise StepRefusal(
+                codes.LOAD_SCRATCH_CEILING,
+                field=SCRATCH_CEILING,
+                value=used,
+                rule=f"A pipeline's working files take at most {self.ceiling} bytes",
+                suggestion="Load less at once: an incremental cursor, a smaller "
+                "first window or fewer columns (pipeline.yml drop). An operator "
+                f"can raise {SCRATCH_CEILING} (deploy/vm.md).",
+            )
+        free = free_bytes(self.work)
+        if free < self.floor:
+            raise floor_refusal(free, self.floor)
 
 
 def find_packages(pipelines: Path) -> list[str]:
@@ -179,20 +485,77 @@ def read_reports(result: Path) -> list[ResourceReport]:
         "load_ms": int,
         "rows": int,
         "tables": dict,
+        "before_load": dict,
     }
     for value in document["resources"]:
         report = fields(value, shape)
-        if set(report) != set(shape) or any(
-            type(count) is not int for count in report["tables"].values()
+        if (
+            set(report) != set(shape)
+            or any(type(count) is not int for count in report["tables"].values())
+            or not valid_before_load(report["before_load"])
         ):
             raise ArtifactError("resource report has an invalid shape")
         reports.append(ResourceReport(**report))
     return reports
 
 
+def valid_before_load(value: dict[str, object]) -> bool:
+    return set(value) <= {"drop", "pseudonymize"} and all(
+        isinstance(counts, dict)
+        and all(
+            isinstance(column, str) and type(count) is int
+            for column, count in counts.items()
+        )
+        for counts in value.values()
+    )
+
+
+def package_secrets(settings: PipelineSettings) -> tuple[str, ...]:
+    """The secrets a package's child receives: the pseudonymize key, only
+    when its pipeline.yml pseudonymizes a column."""
+    return (PSEUDONYMIZE_KEY,) if settings.pseudonymizes else ()
+
+
+def before_load_named(report: ResourceReport, settings: PipelineSettings) -> bool:
+    """The child counts only the columns the package's pipeline.yml names."""
+    columns = settings.resources.get(report.name)
+    named = {
+        "drop": set(columns.drop) if columns else set(),
+        "pseudonymize": set(columns.pseudonymize) if columns else set(),
+    }
+    return all(
+        set(counts) <= named[kind]
+        for kind, counts in report.before_load.items()
+        if isinstance(counts, dict)
+    )
+
+
+def configure_dlt(settings: PipelineSettings) -> None:
+    """Sets the core's dlt settings and the package's own, before dlt reads
+    its configuration. Environment variables are dlt's first provider."""
+    os.environ.update(CORE_DLT_SETTINGS)
+    package = {
+        "DATA_WRITER__BUFFER_MAX_ITEMS": settings.buffer_max_items,
+        "DATA_WRITER__FILE_MAX_BYTES": settings.file_max_bytes,
+        "EXTRACT__WORKERS": settings.extract_workers,
+    }
+    os.environ.update({k: str(v) for k, v in package.items() if v is not None})
+
+
 def load_in_child(
     package: str, project_root: Path, result: Path, records_input: Path | None = None
 ) -> None:
+    settings = (
+        PipelineSettings()
+        if records_input is not None
+        else load_pipeline_settings(project_root, package)
+    )
+    configure_dlt(settings)
+    # Derived and out of the environment before any project code runs; the
+    # value stays readable in /proc/self/environ, as the source's own
+    # credentials do.
+    key = settings_key(settings, os.environ.get("PIPELINES_PSEUDONYMIZE_KEY"))
+    os.environ.pop(PSEUDONYMIZE_KEY, None)
     if records_input is not None:
         data = record_source(
             records_input,
@@ -215,6 +578,7 @@ def load_in_child(
             f"{PIPELINES_FOLDER}/{package}: source() returned "
             f"{type(data).__name__}, not a dlt source; decorate it with @dlt.source"
         )
+    maps = apply_column_maps(data, settings, key)
     warehouse = load_warehouse(load_project(project_root).stack.warehouse)
     pipeline = dlt.pipeline(
         pipeline_name=package,
@@ -228,7 +592,12 @@ def load_in_child(
         # in the pinned dlt, breaking empty JSONL tables on DuckDB.
         loaded = pipeline.run(data)
     loaded.raise_on_failed_jobs()
-    reports = report_resources(pipeline, data)
+    reports = [
+        replace(report, before_load=maps[report.name].counts.as_detail())
+        if report.name in maps
+        else report
+        for report in report_resources(pipeline, data)
+    ]
     result.write_text(json.dumps({"resources": [asdict(r) for r in reports]}))
 
 
@@ -355,12 +724,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--result", required=True, type=Path)
     parser.add_argument("--records-input", type=Path)
     arguments = parser.parse_args(argv)
-    load_in_child(
-        arguments.child,
-        arguments.project_root,
-        arguments.result,
-        arguments.records_input,
-    )
+    try:
+        load_in_child(
+            arguments.child,
+            arguments.project_root,
+            arguments.result,
+            arguments.records_input,
+        )
+    except Exception as error:
+        refusal = refusal_in(error)
+        if refusal is None:
+            raise
+        print(refusal.json(), file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

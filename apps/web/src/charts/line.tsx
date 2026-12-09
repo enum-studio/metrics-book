@@ -397,6 +397,20 @@ export function LineView({
         brand,
       })
     : label;
+  // A full chart says what it shows in one visible line under its title,
+  // as the kit's chart rule asks; a sparkline's tile says it already.
+  const shown = lines.find((line) => line.previous !== true);
+  const caption =
+    sparkline || shown === undefined
+      ? null
+      : rangeSummary({
+          label: shown.name,
+          categories,
+          values: shown.values,
+          dateGrain,
+          format,
+          brand,
+        });
   const hideTip = () => {
     stepped.current = null;
     chartRef.current?.dispatchAction({ type: "hideTip" });
@@ -435,15 +449,30 @@ export function LineView({
       className={sparkline ? "h-8 min-w-0" : "h-72 min-w-0"}
     />
   );
-  if (!zoomable) return chart;
+  const summaryLine =
+    caption === null ? null : (
+      <p data-mb-summary className="mb-1 text-meta text-ink-secondary">
+        {caption}
+      </p>
+    );
+  if (!zoomable)
+    return summaryLine === null ? (
+      chart
+    ) : (
+      <div className="min-w-0">
+        {summaryLine}
+        {chart}
+      </div>
+    );
   return (
     <div className="relative min-w-0">
+      {summaryLine}
       {chart}
       {zoomed && (
         <button
           type="button"
           data-zoom-reset
-          className="button absolute top-0 right-0 z-10 text-meta"
+          className="mb-button absolute top-0 right-0 z-10"
           onClick={() => {
             chartRef.current?.dispatchAction({
               type: "dataZoom",

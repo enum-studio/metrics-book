@@ -131,7 +131,7 @@ export default function BookOverview() {
               {others.map((guide) => (
                 <li
                   key={guide.path}
-                  className="relative flex items-center gap-3 p-3 hover:bg-sunken"
+                  className="relative flex items-center gap-3 p-3 hover:bg-state-hover"
                 >
                   <BookOpenText
                     size={16}

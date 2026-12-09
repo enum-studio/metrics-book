@@ -113,7 +113,7 @@ export function MetricFailure({ error }: { error: unknown }) {
       <>
         <h1 className="page-title">Metric not found</h1>
         <p className="page-note">{error.message}</p>
-        <a href="/catalog" className="button mt-4">
+        <a href="/catalog" className="mb-button mt-4">
           Go to the catalog
         </a>
       </>
@@ -278,7 +278,7 @@ function View({ metric }: { metric: Metric }) {
       {member !== undefined && (
         <button
           type="button"
-          className="button"
+          className="mb-button"
           aria-label={`Clear ${memberLabel(member)}`}
           onClick={() => {
             change({ member: undefined });
@@ -301,7 +301,7 @@ function View({ metric }: { metric: Metric }) {
               />
               {through}
             </div>
-            <a className="button" href={data.csv_url} download="values.csv">
+            <a className="mb-button" href={data.csv_url} download="values.csv">
               <Download size={15} strokeWidth={1.75} aria-hidden="true" />
               Download CSV
             </a>

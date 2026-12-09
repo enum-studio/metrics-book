@@ -181,6 +181,13 @@ it("pages rows, links by their key, scales bars, joins records by key and downlo
       .querySelector("a[href='/pages/sales/a']")
       ?.classList.contains("link"),
   ).toBe(true);
+  // Each row is its title's link as a card: one stretched link, buttons lifted above it.
+  const linked = document.querySelectorAll("tr.data-row.link-card");
+  expect(linked.length).toBe(document.querySelectorAll(".data-row").length);
+  expect(linked[0]?.querySelectorAll("a.link-card-target")).toHaveLength(1);
+  expect(
+    linked[0]?.querySelector("th.data-title a.link-card-target"),
+  ).not.toBeNull();
   expect(document.querySelectorAll(".data-row")[0]?.textContent).toContain(
     "Call again",
   );
@@ -251,12 +258,10 @@ it("formats currency cells and aligns the metric header and values", async () =>
   expect(document.querySelectorAll(".data-row")[1]?.textContent).toContain(
     "€0.00",
   );
+  // A number column is the kit's: right aligned in tabular figures.
   expect(
     document.querySelector("th[aria-sort=descending]")?.className,
-  ).toContain("text-right");
-  expect(
-    document.querySelector("th[aria-sort=descending]")?.className,
-  ).toContain("tabular-nums");
+  ).toContain("mb-table-num");
   expect(
     document.querySelector("[data-bar]")?.parentElement?.className,
   ).toContain("justify-end");

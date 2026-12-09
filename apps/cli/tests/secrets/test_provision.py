@@ -38,6 +38,7 @@ GENERATED = {
     ),
     ("victoriametrics", "VICTORIAMETRICS_ADMIN_KEY"),
     ("jobs", "SYNC_MASKING_KEY"),
+    ("jobs", "PIPELINES_PSEUDONYMIZE_KEY"),
 }
 # What a postgres warehouse needs and a duckdb one does not.
 WAREHOUSE_LOGINS = {

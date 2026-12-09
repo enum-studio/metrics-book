@@ -347,6 +347,78 @@ fixture at scale 0.2 and end date 2026-06-30 measured these results.
 All three runs loaded the same row counts. The last passed the existing
 720 MiB limit.
 
+## dlt in production
+
+**dlt keeps its working files on the build volume's disk, one folder per
+package, deleted when the package ends. The core decides how dlt runs; the
+operator sets the disk limits and the jobs memory; a package's
+`pipeline.yml` tunes four settings and names the columns it leaves out or
+pseudonymizes.** Decided 8 December 2026, with dlt 1.31.0.
+
+Found: the load child's `DLT_DATA_DIR` was a temporary folder in `/tmp`, the
+jobs container's 512 MiB tmpfs. dlt spills its buffers to files, but those
+files were memory too, counted against the jobs limit beside DuckDB and the
+worker, and a source that extracted more than 512 MiB failed with no space
+left. Completed load packages stayed until the whole load ended, so the
+folder held every package's files at once.
+
+What the core decides, for every package:
+
+| Setting | Value | Why |
+|---|---|---|
+| `DLT_DATA_DIR` | `LOAD_SCRATCH_URI/mb_load_*/<package>/dlt` | On disk: dlt spills there without spending memory. Deleted when the package's step ends; a load removes what a killed load left. Starting empty is right, since dlt restores state and schema from the destination. |
+| `LOAD__DELETE_COMPLETED_JOBS` | `true` | A loaded package's files go at once. |
+| `LOAD__TRUNCATE_STAGING_DATASET` | `true` | A merge's staging copy of the rows does not stay in the warehouse. |
+| `NORMALIZE__WORKERS` | `1` | Normalize runs in the child's process. A pool multiplies its memory on a 2-CPU container. |
+| load workers | 1 on DuckDB, 4 on Postgres | Measured above, in `dlt_destination()`. |
+| DuckDB `memory_limit` in the load | the dbt build's budget, `duckdb_memory_limit` | Without it DuckDB takes 80% of the container beside dlt itself. The load and the build never run at once. DuckDB spills to `build.duckdb.tmp`, on the same disk. |
+| file format | `jsonl` on DuckDB, `insert_values` on Postgres | Measured above. |
+
+What the operator sets, on the host (deploy/vm.md):
+
+- `MB_JOBS_MEMORY`: the jobs container's memory, as before.
+- `LOAD_SCRATCH_CEILING_BYTES`, default 8 GiB: the most one package's dlt
+  files may take. Past it the worker stops the child (`load.scratch_ceiling`).
+- `LOAD_DISK_FLOOR_BYTES`, default 2 GiB: the free space a load keeps on the
+  build volume's disk, checked before each package and while it runs
+  (`load.disk_floor`). The defaults match restore's floor and ceiling.
+- `LOAD_SCRATCH_URI`: where the files go; the build volume by default.
+
+Each is a ceiling, never a reservation: an idle jobs container holds none of
+it, and the scratch folder is empty between loads.
+
+What a package sets in `pipelines/<name>/pipeline.yml`
+(docs/standards/pipelines.md): `timeout_minutes` (default 360, so a hung
+source no longer blocks every later run), `buffer_max_items`,
+`file_max_bytes`, `extract_workers`, and the columns to drop or pseudonymize
+before the load. These depend on the source: how wide its records are, how
+long its first load takes, whether its resources run in parallel. Everything
+else refuses with `pipelines.settings_invalid`, because a project that tunes
+normalize workers or load workers can push the container past its memory.
+
+The step's environment stays an allowlist. The load child sets the dlt
+settings itself, before dlt reads its configuration, so a project's files
+reach no other dlt setting. The host's `SOURCES__<PACKAGE>__*` variables
+still reach the package's child, as before, and dlt reads its per-source
+sections from them; they are the operator's, set outside the project.
+
+Not done: `stop_grace_period`. dlt drains a load on SIGTERM, but the worker
+stops its children itself when it is stopped and records the run, and the
+next run loads from the state in the destination. `file_max_bytes` has no
+core default: rotation changes no data and lets dlt delete a loaded file
+sooner, but its effect on the load's memory was not measured. The load's DuckDB connection
+has no `max_temp_directory_size`: DuckDB spills next to the build file, on the
+build volume the floor watch reads, so the floor bounds it. A build file on
+another volume would need that cap. Jobs' CPUs stay fixed in compose; an
+`MB_JOBS_CPUS` beside `MB_JOBS_MEMORY` would let one sizing rule scale both.
+
+Measure again, on the VM in a quiet window, when dlt or DuckDB is bumped, and
+before changing a default here: the load child's peak RSS in the table above
+never counted the tmpfs, so it undercounted the cgroup's charge for a load.
+This stops being right when jobs moves to its own machine or the build to
+DuckLake (Build volume, spec): then the working folder belongs on that
+machine's disk or in object storage, through `LOAD_SCRATCH_URI`.
+
 ## The dbt child's memory
 
 DuckDB's dbt profile limits its buffer manager to the smaller of 60% of the jobs

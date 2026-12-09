@@ -376,7 +376,7 @@ export default function MetricAbout() {
         <p className="page-note">
           This metric does not exist, or you do not have access to it.
         </p>
-        <Link to="/catalog" className="button mt-4">
+        <Link to="/catalog" className="mb-button mt-4">
           Go to the catalog
         </Link>
       </>

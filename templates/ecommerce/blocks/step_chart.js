@@ -38,7 +38,8 @@ figure.style.cssText =
   "margin:0;height:100vh;display:flex;flex-direction:column";
 const picker = document.createElement("select");
 picker.setAttribute("aria-label", "Metric");
-picker.style.cssText = "margin:0.5rem 0.75rem 0;max-width:calc(100% - 1.5rem)";
+picker.style.cssText =
+  "margin:var(--mb-space-2) var(--mb-space-3) 0;max-width:calc(100% - 2 * var(--mb-space-3))";
 entries.forEach(({ label }, index) => picker.add(new Option(label, index)));
 if (entries.length > 1) figure.append(picker);
 const plot = node("svg", {
@@ -152,11 +153,17 @@ function line(points, name, scales, numbers, dashed = false) {
   return group;
 }
 
-function draw() {
-  const entry = entries[Number(picker.value || "0")];
+// The plot's size, read after the caption is set: the caption's lines take
+// their share of the frame first, so the drawing never scales to fit.
+function measure() {
   const width = Math.max(240, plot.clientWidth);
   const height = Math.max(120, plot.clientHeight);
   plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  return { width, height };
+}
+
+function draw() {
+  const entry = entries[Number(picker.value || "0")];
   const title = node(
     "title",
     { id: "trend-title" },
@@ -173,6 +180,7 @@ function draw() {
     const empty = "No values in this period.";
     description.textContent = empty;
     caption.textContent = empty;
+    const { width, height } = measure();
     plot.append(
       node(
         "text",
@@ -198,6 +206,7 @@ function draw() {
   ]
     .filter(Boolean)
     .join(" ");
+  const { width, height } = measure();
 
   const ticks = axis(observations.map(({ value }) => value));
   const left = 62;
@@ -234,14 +243,22 @@ function draw() {
       ),
     );
   }
-  const step = Math.max(
-    1,
-    Math.ceil((current.length - 1) / (width < 480 ? 2 : 5)),
-  );
+  // Thin the dates by the room each label needs, so no two ever touch at any
+  // width: a label's width at 11 px with a gap, measured on the drawn
+  // spacing (a longer comparison period squeezes the current one), and the
+  // last date, drawn from its right end, keeps a label and a half clear.
+  const dates = current.map((point) => shortDate.format(point.date));
+  const slot = Math.max(...dates.map((date) => date.length)) * 6.5 + 12;
+  const end = x(current.at(-1).offset);
+  const spacing =
+    current.length > 1
+      ? (end - x(current[0].offset)) / (current.length - 1)
+      : 0;
+  const step = spacing > 0 ? Math.max(1, Math.ceil(slot / spacing)) : 1;
   current.forEach((point, index) => {
     if (
       index !== current.length - 1 &&
-      (index % step !== 0 || current.length - 1 - index < step / 2)
+      (index % step !== 0 || end - x(point.offset) < slot * 1.5)
     )
       return;
     labels.append(

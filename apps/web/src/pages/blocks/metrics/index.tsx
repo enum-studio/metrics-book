@@ -150,7 +150,7 @@ function Metrics({
       {hidden && (
         <button
           type="button"
-          className="button"
+          className="mb-button"
           aria-expanded={expanded}
           onClick={() => {
             setExpanded(!expanded);

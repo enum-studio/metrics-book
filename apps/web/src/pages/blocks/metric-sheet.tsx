@@ -142,7 +142,7 @@ function CopyKey({ value }: { value: string }) {
   return (
     <button
       type="button"
-      className="button"
+      className="mb-button"
       onClick={() => {
         copy.mutate();
       }}
@@ -255,7 +255,7 @@ function MetricSheet({
       footer={
         <>
           <Link
-            className="button"
+            className="mb-button"
             to="/catalog/metrics/$dataset/$metric"
             params={reference}
           >

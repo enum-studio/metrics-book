@@ -1,0 +1,140 @@
+"""A pipeline package's pipeline.yml, as the load job and mb check read it."""
+
+from pathlib import Path
+
+import pytest
+
+from metrics_book.checks.project_files import pipeline_settings_findings
+from metrics_book.output import codes
+from metrics_book.project.pipelines import (
+    DEFAULT_TIMEOUT_MINUTES,
+    PipelineSettings,
+    PipelineSettingsError,
+    ResourceColumns,
+    load_pipeline_settings,
+)
+
+
+def package(root: Path, text: str | None, name: str = "shop") -> Path:
+    folder = root / "pipelines" / name
+    folder.mkdir(parents=True)
+    (folder / "__init__.py").write_text("")
+    if text is not None:
+        (folder / "pipeline.yml").write_text(text)
+    return root
+
+
+def test_a_package_without_the_file_runs_on_the_core_defaults(tmp_path: Path) -> None:
+    settings = load_pipeline_settings(package(tmp_path, None), "shop")
+
+    assert settings == PipelineSettings()
+    assert settings.timeout_minutes == DEFAULT_TIMEOUT_MINUTES
+    assert not settings.pseudonymizes
+
+
+def test_the_file_sets_the_knobs_and_the_columns(tmp_path: Path) -> None:
+    root = package(
+        tmp_path,
+        "timeout_minutes: 90\n"
+        "buffer_max_items: 1000\n"
+        "file_max_bytes: 67108864\n"
+        "extract_workers: 2\n"
+        "resources:\n"
+        "  customers:\n"
+        "    drop: [notes, avatar_base64]\n"
+        "    pseudonymize: [email]\n",
+    )
+
+    settings = load_pipeline_settings(root, "shop")
+
+    assert settings == PipelineSettings(
+        timeout_minutes=90,
+        buffer_max_items=1000,
+        file_max_bytes=64 * 2**20,
+        extract_workers=2,
+        resources={
+            "customers": ResourceColumns(
+                drop=("notes", "avatar_base64"), pseudonymize=("email",)
+            )
+        },
+    )
+    assert settings.pseudonymizes
+
+
+@pytest.mark.parametrize(
+    ("text", "field", "value"),
+    [
+        ("normalize_workers: 4\n", "normalize_workers", "normalize_workers"),
+        ("timeout_minutes: 0\n", "timeout_minutes", 0),
+        ("buffer_max_items: true\n", "buffer_max_items", "bool"),
+        ("file_max_bytes: 1024\n", "file_max_bytes", 1024),
+        ("resources: [customers]\n", "resources", "list"),
+        ("resources:\n  Customers: {drop: [a]}\n", "resources.Customers", "Customers"),
+        ("resources:\n  customers: {}\n", "resources.customers", "dict"),
+        ("resources:\n  customers: {mask: [a]}\n", "resources.customers.mask", "mask"),
+        ("resources:\n  customers: {drop: []}\n", "resources.customers.drop", "list"),
+        (
+            "resources:\n  customers: {drop: [firstName]}\n",
+            "resources.customers.drop",
+            "firstName",
+        ),
+        (
+            "resources:\n  customers: {pseudonymize: [customer__email]}\n",
+            "resources.customers.pseudonymize",
+            "customer__email",
+        ),
+        (
+            "resources:\n  customers: {drop: [_dlt_id]}\n",
+            "resources.customers.drop",
+            "_dlt_id",
+        ),
+        (
+            "resources:\n  customers: {drop: [a, a]}\n",
+            "resources.customers.drop",
+            "a",
+        ),
+        (
+            "resources:\n  customers: {drop: [email], pseudonymize: [email]}\n",
+            "resources.customers",
+            "email",
+        ),
+    ],
+)
+def test_a_wrong_setting_refuses_with_the_field_and_a_suggestion(
+    tmp_path: Path, text: str, field: str, value: object
+) -> None:
+    with pytest.raises(PipelineSettingsError) as raised:
+        load_pipeline_settings(package(tmp_path, text), "shop")
+
+    refusal = raised.value.refusal
+    assert refusal.code == codes.PIPELINES_SETTINGS_INVALID
+    assert refusal.field == f"pipelines/shop/pipeline.yml:{field}"
+    assert refusal.value == value
+    assert refusal.suggestion
+
+
+def test_a_linked_file_is_refused(tmp_path: Path) -> None:
+    root = package(tmp_path, None)
+    (tmp_path / "elsewhere.yml").write_text("timeout_minutes: 5\n")
+    (root / "pipelines/shop/pipeline.yml").symlink_to(tmp_path / "elsewhere.yml")
+
+    with pytest.raises(PipelineSettingsError, match="regular file"):
+        load_pipeline_settings(root, "shop")
+
+
+def test_mb_check_reports_each_refusal_against_its_file(tmp_path: Path) -> None:
+    root = package(tmp_path, "extract_workers: 99\n")
+    package(root, "resources:\n  orders:\n    drop: [notes]\n", name="ads")
+
+    (finding,) = pipeline_settings_findings(root)
+
+    assert finding["file"] == str(root / "pipelines/shop/pipeline.yml")
+    assert finding["code"] == codes.PIPELINES_SETTINGS_INVALID
+    assert finding["field"] == "pipelines/shop/pipeline.yml:extract_workers"
+
+
+def test_mb_check_reports_yaml_that_does_not_parse(tmp_path: Path) -> None:
+    (finding,) = pipeline_settings_findings(package(tmp_path, "resources: [\n"))
+
+    assert finding["code"] == codes.PIPELINES_SETTINGS_INVALID
+    assert "pipelines/shop/pipeline.yml" in str(finding["what"])

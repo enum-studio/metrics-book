@@ -91,14 +91,26 @@ For example, `fct_orders` has 18 tests. The 14:00 build failed the `relationship
 
 Everyone who can see the model sees each test and whether it passed. Failure counts, dbt's message and the test's arguments can reveal data. They need query access to every dataset the test reads, without row restrictions. For a `relationships` test that includes the model it points to. Tests on personal data, singular tests and generic tests other than dbt's own `unique`, `not_null`, `accepted_values` and `relationships` only show their status, since nothing in the catalog proves which fields they read. That includes your project's own generic tests and package tests such as `dbt_utils`. A reader without that access sees that the test failed, but not how many rows failed.
 
+Select a test's name, or anywhere on its row, to fold it out. A test that failed or warned in the latest build starts open. The folded-out test shows:
+
+- its description, from `description:` on the test in its yml, or, with `publish_model_sql: true`, from a `{# comment #}` at the top of a singular test's SQL file (with it off the comment is not published, so use `description:` in yml);
+- what it checks in one sentence, the model and column it tests, its type and what its severity does;
+- the latest run: its status and time, and for a reader with the access above, how many rows failed and dbt's message;
+- its SQL, where the project publishes it.
+
+The catalog keeps how many rows failed, not the rows. Run the test's SQL against the warehouse to see them. A description is shown to everyone who sees the test, whether or not SQL is published, so keep data values out of it.
+
+A test's SQL follows the model SQL settings in `stack.yml`. With `publish_model_sql: true`, a singular test whose SQL is plain SQL with `ref()` and `source()`, after the comment that describes it, shows its dbt code. A test that calls `config()` in its file publishes none: set its severity in yml. Its compiled SQL also needs `publish_compiled_model_sql: true` and `meta: {publish_compiled_sql: true}` in the test's config. A generic test's dbt code is a macro call, so the catalog publishes none for it; the fold-out says what it checks instead. A reader sees a test's SQL only when they may see every dataset behind the model and the models the test reads, none with row restrictions, and the SQL names no column whose values are hidden from them.
+
 Agents and scripts get the same answer from the command line:
 
 ```sh
 mb model tests fct_orders --json
 mb model tests fct_orders --failing
+mb model tests fct_orders --sql
 ```
 
-`--failing` keeps the tests that fail or error in the latest build. `--json` prints every count and status as one document.
+`--failing` keeps the tests that fail or error in the latest build. `--sql` prints each test's published SQL under it. `--json` prints every count, status, description and published SQL as one document.
 
 ## Preview a change locally
 

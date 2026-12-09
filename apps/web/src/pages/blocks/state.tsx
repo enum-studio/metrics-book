@@ -37,7 +37,7 @@ export function BlockFailure({ error }: { error: unknown }) {
 
 function ClearFiltersAction({ clear }: { clear: () => void }) {
   return (
-    <button type="button" className="button" onClick={clear}>
+    <button type="button" className="mb-button" onClick={clear}>
       Clear filters
     </button>
   );

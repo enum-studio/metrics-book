@@ -267,7 +267,7 @@ it("quiets Edit and Delete on an answer and keeps Mark as the answer a button", 
     ...document.querySelectorAll("[data-answer='a1'] button"),
   ].map((button) => [button.textContent.trim(), button.className]);
   expect(buttons).toEqual([
-    ["Mark as the answer", "button"],
+    ["Mark as the answer", "mb-button"],
     ["Edit", "link"],
     ["Delete answer", "link"],
   ]);

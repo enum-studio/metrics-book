@@ -285,7 +285,11 @@ export default function ReportDefinition() {
         <p className="page-note">
           This report does not exist, or you do not have access to it.
         </p>
-        <Link to="/reports/$" params={{ _splat: "" }} className="button mt-4">
+        <Link
+          to="/reports/$"
+          params={{ _splat: "" }}
+          className="mb-button mt-4"
+        >
           Open the reports
         </Link>
       </>
@@ -323,7 +327,7 @@ export default function ReportDefinition() {
         <Link
           to="/reports/$"
           params={{ _splat: data.path }}
-          className="button button-primary shrink-0"
+          className="mb-button primary shrink-0"
         >
           <Expand size={15} strokeWidth={1.75} aria-hidden="true" />
           Open full screen

@@ -549,7 +549,7 @@ def test_pipeline_database_failure_keeps_original_exception(
     from metrics_book_runner.jobs import load
 
     class AbortedContext(JobContext):
-        def run_step(self, *args: object, **kwargs: object) -> NoReturn:
+        def run_watched_step(self, *args: object, **kwargs: object) -> NoReturn:
             self.connection.execute("select 1 / 0")
             pytest.fail("division by zero did not abort the transaction")
 

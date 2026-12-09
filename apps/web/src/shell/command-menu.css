@@ -120,7 +120,7 @@
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (width < 640px) {
   .command-row {
     min-block-size: var(--tap);
   }

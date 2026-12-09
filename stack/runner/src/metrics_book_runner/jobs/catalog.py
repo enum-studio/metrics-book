@@ -23,6 +23,7 @@ from metrics_book.templates.library import library_root
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.dbt import (
     Artifact,
+    drop_unpublished_comments,
     generate_artifacts,
     read_artifacts,
     read_dbt,
@@ -52,7 +53,10 @@ from metrics_book_runner.catalog.model_preview import (
     collect_demo_profile_bindings,
     collect_model_previews,
 )
-from metrics_book_runner.catalog.model_sql import model_sql_publication
+from metrics_book_runner.catalog.model_sql import (
+    model_sql_publication,
+    test_sql_publication,
+)
 from metrics_book_runner.catalog.policy_tags import POLICY_TAG, apply_policy_tags
 from metrics_book_runner.catalog.reports import read_reports
 from metrics_book_runner.catalog.search_text import lineage_parents, search_text
@@ -164,9 +168,12 @@ def hash_inputs(
         # [] for none, so an unchanged project gets the marker the API's
         # filter reach needs rewritten.
         "uncatalogued_joins": b"1",
+        # 3: each dbt test also stores its description and SQL.
+        # 4: a singular test's comment description is kept only with SQL
+        # publication.
         "model_sql_publication": encoded(
             [
-                2,
+                4,
                 context.project.stack.publish_model_sql,
                 context.project.stack.publish_compiled_model_sql,
                 public_demo,
@@ -343,6 +350,18 @@ def run(context: JobContext) -> None:
             public_demo=public_demo,
             private_compiled=context.project.stack.publish_compiled_model_sql,
         )
+        test_sql = test_sql_publication(
+            manifest,
+            transform.tests,
+            graph,
+            model_scopes,
+            physical_scopes,
+            context.warehouse.sql_dialect,
+            context.redact,
+            enabled=context.project.stack.publish_model_sql,
+            public_demo=public_demo,
+            private_compiled=context.project.stack.publish_compiled_model_sql,
+        )
         manifest_secrets = load_manifest(context.project.root).applying_to(
             context.project.stack
         )
@@ -428,9 +447,13 @@ def run(context: JobContext) -> None:
             warnings=warnings,
             redact=context.redact,
             model_sql=model_sql,
+            test_sql=test_sql,
             model_previews=model_previews,
             demo_profile_bindings=demo_profile_bindings,
-            dbt_tests=transform.tests,
+            dbt_tests=drop_unpublished_comments(
+                transform.tests,
+                publishes_sql=context.project.stack.publish_model_sql or public_demo,
+            ),
             model_test_scopes=model_test_scopes,
             dbt_test_scopes=dbt_test_scopes,
             labels=tuple(declared_labels.values()),

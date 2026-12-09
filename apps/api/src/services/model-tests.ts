@@ -47,6 +47,7 @@ export const TEST_STATUSES = [
 ] as const;
 export type TestStatus = (typeof TEST_STATUSES)[number];
 type Counts = Record<TestStatus, number>;
+export type TestSql = { raw_code: string | null; compiled_code: string | null };
 type Result = {
   run_id: string;
   status: TestStatus;
@@ -86,6 +87,13 @@ export type ModelTestsAnswer = {
     severity: string;
     target: { model: string; column: string } | null;
     arguments: Record<string, unknown> | null;
+    /** The test's yml description or a singular test's leading Jinja comment. */
+    description: string | null;
+    /**
+     * The test's SQL as the catalog published it under the project's model
+     * SQL settings, or null: not published, or not for this reader.
+     */
+    code: TestSql | null;
     latest: Result | null;
     served: Result | null;
     history: { run_id: string; status: TestStatus; recorded_at: string }[];
@@ -109,7 +117,8 @@ const MODEL = `select attrs @> '{"pii": true}'::jsonb as pii
 // lists a model's columns by name in the database's collation (lineage.ts
 // columns), so that is the columns' catalog order.
 const TESTS = `select id, column_name, test_name, namespace, kind, severity, arguments,
-           datasets, effective_column, scope_rule, target_model, target_column
+           datasets, effective_column, scope_rule, target_model, target_column,
+           description
       from catalog_dbt_test
      where model_id = $1
      order by column_name is not null, column_name,
@@ -172,6 +181,41 @@ const COLUMNS = `select model.spelled as model, named.spelled as name,
       join (select spelled, ${FOLD("spelled")} as folded
               from unnest($2::text[]) as words(spelled)) as named
         on ${FOLD("catalog_node.name")} = named.folded`;
+// What a published SQL may read that COLUMNS cannot find by word alone: the
+// raw tables and raw columns of its sources, and a column of any kind whose
+// name is more than one word. Each row carries the words ($2) that name it and
+// its relation (a raw table, or a column's table or model), and whether the
+// caller sees it, as NODES decides it.
+const SQL_READS = `with spoken as (
+        select ${FOLD("spelled")} as folded, array_agg(spelled) as spelled
+          from unnest($2::text[]) as words(spelled)
+         group by 1
+      )
+    select kind, name, relation,
+           coalesce(named.spelled, '{}') as named_by,
+           coalesce(related.spelled, '{}') as relation_named_by,
+           (case when kind = 'raw_table'
+                then attrs @> '{"pii": true}'::jsonb
+                else attrs @> '{"pii": true}'::jsonb
+                  and not (coalesce(attrs->'policy_tags', '[]'::jsonb) @> '["pii"]'::jsonb)
+                  and not jsonb_exists(coalesce(attrs->'declassified', '{}'::jsonb), 'pii')
+                or ${FLAGGED}
+           end) as pii,
+           coalesce(attrs->'policy_tags', '[]'::jsonb) as tags,
+           (${VISIBLE}
+            and not (attrs @> '{"hidden": true}'::jsonb)) as visible
+      from (select catalog_node.*,
+                   split_part(
+                     substr(id, case kind when 'raw_table' then 11 else 12 end),
+                     '.',
+                     case kind when 'dbt_column' then 1 else 2 end
+                   ) as relation
+              from catalog_node
+             where kind in ('raw_table', 'raw_column', 'dbt_column')) as catalog_node
+      left join spoken as named on named.folded = ${FOLD("catalog_node.name")}
+      left join spoken as related on related.folded = ${FOLD("catalog_node.relation")}
+     where name !~ '^[[:alnum:]_]+$'
+        or (kind <> 'dbt_column' and named.folded is not null)`;
 // The contributing datasets the current catalog sync, at this git SHA,
 // computed for a tested model (model_authority.py model_dataset_scope), and
 // that sync's git SHA.
@@ -179,6 +223,36 @@ const TEST_SCOPE = `select s.datasets, c.git_sha
       from catalog_model_test_scope s
       join (${CURRENT_CATALOG}) c on c.id = s.sync_id and c.git_sha = $2
      where s.model_id = $1`;
+// The SQL the catalog published for the tests of model $1, as model-sql.ts
+// reads a model's: only from the current passed catalog sync at the api's git
+// SHA ($2), only a sample publication for an anonymous visitor ($3), compiled
+// code only where the project and the row allow it ($4 the sample deployment,
+// $5 reviewed compilations enabled), and only when every dataset the
+// publication requires is one the caller may describe ($6, which holds no
+// dataset with row rules) and the catalog's own policy node for it is shown
+// and states no row rules.
+const TEST_SQL = `select s.test_id, s.raw_code,
+           case when ($4::boolean and s.public_demo)
+                  or ($5::boolean and s.compiled_reviewed)
+             then s.compiled_code end as compiled_code
+      from catalog_dbt_test_sql s
+      join catalog_dbt_test t on t.id = s.test_id
+     where t.model_id = $1
+       and s.git_sha = $2
+       and s.git_sha = (
+         select git_sha from catalog_sync where status = 'passed'
+         order by finished_at desc nulls last, started_at desc limit 1
+       )
+       and (not $3::boolean or s.public_demo)
+       and not exists (
+         select 1 from unnest(s.required_datasets) as membership(name)
+         left join catalog_node policy on policy.id = 'dataset:' || membership.name
+         where membership.name is null or membership.name <> all($6::text[])
+           or policy.kind is distinct from 'dataset'
+           or policy.name is distinct from membership.name
+           or policy.attrs @> '{"hidden": true}'::jsonb
+           or policy.attrs->'row_scoped' is distinct from 'false'::jsonb
+       )`;
 // The newest non-bench run that built the model $1: a dbt_model step named by
 // the model's dbt unique_id, as transform.py record_models writes one after
 // its dbt build step, with status passed (dbt's `success`), whatever tests
@@ -246,6 +320,7 @@ type TestRow = {
    */
   target_model: string | null;
   target_column: string | null;
+  description: string | null;
 };
 type ResultRow = {
   run_id: string;
@@ -315,7 +390,10 @@ function said(test: TestRow): Said {
     ),
   };
 }
-// A source() the runner could not turn into its raw table's id.
+const ONE_WORD = new RegExp(`^(?:${WORD.source})$`, "u");
+
+// A source() the runner could not turn into its raw table's id, or one a
+// published SQL reads.
 const SOURCE_CALL = /\bsource\s*\(/u;
 const RAW_TABLE = "raw_table:";
 
@@ -492,6 +570,11 @@ export function createModelTestsService(deps: {
   publicDemo: boolean;
   /** Keys opaqueTestId; derived from AUTH_SECRET in main.ts. */
   testIdKey: Uint8Array;
+  /**
+   * The project's stack.yml publish_model_sql and publish_compiled_model_sql,
+   * which govern a test's SQL as they govern a model's. Off when left out.
+   */
+  publishSql?: { raw: boolean; compiled: boolean };
 }) {
   /** One request's reads, against one snapshot: latest, served and history agree. */
   const snapshot = <T>(work: (db: Queryable) => Promise<T>) =>
@@ -576,6 +659,71 @@ export function createModelTestsService(deps: {
           const defined = (await db.query<TestRow>(TESTS, [modelId])).rows.map(
             said,
           );
+          // A test's SQL, as model-sql.ts decides a model's: a signed-in
+          // person in a project that publishes SQL, or a visitor of the
+          // sample deployment, reading only datasets free of row rules.
+          // mayReadModelData above already refused service accounts,
+          // impersonation, exports, previews and alert tests. SQL text stays
+          // out of MCP (docs/security/threat_model.md).
+          const anonymous = principal.kind === "anonymous";
+          const rowRules = deps.catalog.rowRules?.bind(deps.catalog);
+          const sqlEnabled = deps.publishSql?.raw === true;
+          const published = new Map<string, TestSql>();
+          if (
+            defined.length > 0 &&
+            principal.via !== "mcp" &&
+            rowRules !== undefined &&
+            (anonymous ? deps.publicDemo : sqlEnabled || deps.publicDemo)
+          )
+            for (const row of (
+              await db.query<{
+                test_id: string;
+                raw_code: string | null;
+                compiled_code: string | null;
+              }>(TEST_SQL, [
+                modelId,
+                deps.gitSha,
+                anonymous || !sqlEnabled,
+                deps.publicDemo,
+                !anonymous && sqlEnabled && deps.publishSql?.compiled === true,
+                allowed.filter((dataset) => rowRules(dataset).length === 0),
+              ])
+            ).rows)
+              if (row.raw_code !== null || row.compiled_code !== null)
+                published.set(row.test_id, {
+                  raw_code: row.raw_code,
+                  compiled_code: row.compiled_code,
+                });
+          // What a published SQL names: every word of its text, with the
+          // test's column and the column its macro reads. Its SQL is shown
+          // only when no word names a model or column the caller may not
+          // see, a PII or flagged column, or a column whose policy tag is
+          // masked for the caller, as an argument would keep details back.
+          const coded = new Map<string, Said>(
+            defined.flatMap((spoken): [string, Said][] => {
+              const code = published.get(spoken.test.id);
+              if (code === undefined) return [];
+              return [
+                [
+                  spoken.test.id,
+                  {
+                    test: spoken.test,
+                    values: spoken.values,
+                    words: new Set([
+                      ...spoken.words,
+                      ...[code.raw_code, code.compiled_code].flatMap(
+                        (text) => text?.match(WORD) ?? [],
+                      ),
+                      ...[
+                        spoken.test.column_name,
+                        spoken.test.effective_column,
+                      ].filter((word) => word !== null),
+                    ]),
+                  },
+                ],
+              ];
+            }),
+          );
           // Every column of this model and of every model an argument may
           // name, so a hidden, restricted or PII column is found however an
           // argument spells it.
@@ -592,6 +740,7 @@ export function createModelTestsService(deps: {
                 ...new Set([
                   name,
                   ...defined.flatMap(({ words }) => [...words]),
+                  ...[...coded.values()].flatMap(({ words }) => [...words]),
                 ]),
               ],
               flaggedIds,
@@ -625,6 +774,10 @@ export function createModelTestsService(deps: {
                         ? []
                         : [`dbt_column:${name}.${test.effective_column}`],
                     ),
+                    // Every model a published SQL may name.
+                    ...[...coded.values()].flatMap(({ words }) =>
+                      [...words].map((word) => `dbt_model:${word}`),
+                    ),
                     // The target as the runner resolved it, which may be
                     // spelled otherwise than the arguments.
                     ...defined.flatMap(({ test }) => {
@@ -644,6 +797,57 @@ export function createModelTestsService(deps: {
           );
           /** A catalog node by id as a test spells it, matched as NODES folds it. */
           const node = (id: string) => folded.get(id);
+          const reads =
+            coded.size === 0
+              ? []
+              : (
+                  await db.query<{
+                    kind: string;
+                    name: string;
+                    relation: string;
+                    named_by: string[];
+                    relation_named_by: string[];
+                    pii: boolean;
+                    tags: unknown;
+                    visible: boolean;
+                  }>(SQL_READS, [
+                    allowed,
+                    [
+                      ...new Set([
+                        name,
+                        ...[...coded.values()].flatMap(({ words }) => [
+                          ...words,
+                        ]),
+                      ]),
+                    ],
+                    flaggedIds,
+                  ])
+                ).rows;
+          /**
+           * The raw tables, raw columns and many-word columns a test's SQL
+           * names. A source() may name its table otherwise than the
+           * warehouse does, so a SQL that calls one is checked against every
+           * raw column it names.
+           */
+          const readsOf = (id: string) => {
+            const code = published.get(id);
+            const words = coded.get(id)?.words;
+            if (code === undefined || words === undefined) return [];
+            const text = `${code.raw_code ?? ""}\n${code.compiled_code ?? ""}`;
+            const sourced = SOURCE_CALL.test(text);
+            const lower = text.toLowerCase();
+            const spoken = (list: string[]) =>
+              list.some((word) => words.has(word));
+            return reads.filter(
+              (row) =>
+                (row.kind === "dbt_column"
+                  ? row.relation === name || spoken(row.relation_named_by)
+                  : sourced || spoken(row.relation_named_by)) &&
+                (ONE_WORD.test(row.name)
+                  ? spoken(row.named_by)
+                  : lower.includes(row.name.toLowerCase())),
+            );
+          };
           // A test on a column the caller cannot see in the catalog is left
           // out, and so is one whose arguments name a model, column or raw
           // table the caller cannot see: dbt writes those names into the
@@ -706,11 +910,36 @@ export function createModelTestsService(deps: {
               )
               .flatMap((column) => tagged(column.tags)),
           ];
-          const decision = full
-            ? await decideTags(deps.authorizer, principal, [
-                ...new Set(tests.flatMap(read)),
-              ])
-            : null;
+          // The tags of what each shown test's published SQL names.
+          const readBySql = (spoken: Said) => {
+            const code = coded.get(spoken.test.id);
+            return code === undefined
+              ? []
+              : [
+                  ...[...code.words].flatMap((word) =>
+                    tagged(node(`dbt_model:${word}`)?.tags),
+                  ),
+                  ...columns
+                    .filter(
+                      (column) =>
+                        (column.model === name ||
+                          code.words.has(column.model)) &&
+                        code.words.has(column.name),
+                    )
+                    .flatMap((column) => tagged(column.tags)),
+                  ...readsOf(spoken.test.id).flatMap((row) => tagged(row.tags)),
+                ];
+          };
+          const sqlShown = tests.some(({ test }) => coded.has(test.id));
+          const decision =
+            full || sqlShown
+              ? await decideTags(deps.authorizer, principal, [
+                  ...new Set([
+                    ...(full ? tests.flatMap(read) : []),
+                    ...tests.flatMap(readBySql),
+                  ]),
+                ])
+              : null;
           const masking =
             decision !== null &&
             decision.masked.size + decision.unmasked.size > 0
@@ -801,7 +1030,7 @@ export function createModelTestsService(deps: {
           // no test detail is held back silently.
           const prefix = `${name.toLowerCase()}.`;
           const named = new Set(
-            defined.flatMap(({ test, words }) =>
+            [...defined, ...coded.values()].flatMap(({ test, words }) =>
               [test.column_name, test.effective_column, ...words].flatMap(
                 (word) =>
                   word === null ? [] : [`${prefix}${word.toLowerCase()}`],
@@ -893,6 +1122,29 @@ export function createModelTestsService(deps: {
                 !names(spoken, (column) => column.pii || covered(column.tags));
               // The stored scope is the catalog's at its git SHA, so only a
               // result of a build of that commit shows its count and message.
+              // Its SQL when published for this reader and naming nothing
+              // the reader may not see in full.
+              const code = coded.get(test.id);
+              const sql =
+                code !== undefined &&
+                !model.pii &&
+                !readsOf(test.id).some(
+                  (row) => !row.visible || row.pii || covered(row.tags),
+                ) &&
+                [...code.words].every((word) => {
+                  const named = node(`dbt_model:${word}`);
+                  return (
+                    named === undefined ||
+                    (named.visible && !named.pii && !covered(named.tags))
+                  );
+                }) &&
+                !names(
+                  code,
+                  (column) =>
+                    !column.visible || column.pii || covered(column.tags),
+                )
+                  ? (published.get(test.id) ?? null)
+                  : null;
               const counted = (row: ResultRow) =>
                 detailed && row.git_sha === tested?.git_sha;
               const result = (row: ResultRow | undefined): Result | null =>
@@ -916,6 +1168,8 @@ export function createModelTestsService(deps: {
                 severity: test.severity,
                 target,
                 arguments: detailed ? test.arguments : null,
+                description: test.description,
+                code: sql,
                 // The test's result in the latest build: a partial build
                 // that did not run it leaves it without one.
                 latest: result(

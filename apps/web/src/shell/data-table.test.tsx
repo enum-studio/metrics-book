@@ -115,9 +115,11 @@ it("writes a column's card label out in place of its drawn label", () => {
   expect(cell?.classList.contains("data-carded")).toBe(true);
   expect(cell?.querySelector(".data-card-label [data-card]")).not.toBeNull();
   expect(cell?.querySelector(".data-value")?.textContent).toBe("h_3f9a");
-  expect(document.querySelector("thead th:last-child")?.textContent).toBe(
-    "email head",
-  );
+  // The drawn heading shows on the table; cards name the column by its
+  // label alone, with no control to tab onto.
+  const th = document.querySelector("thead th:last-child");
+  expect(th?.querySelector(".data-heading")?.textContent).toBe("email head");
+  expect(th?.querySelector(".data-heading-text")?.textContent).toBe("email");
 });
 
 it("opens a linked row through its title's one link and leaves the rest alone", () => {
