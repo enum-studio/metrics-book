@@ -1,9 +1,13 @@
 ---
-// Build > Standards. The standards a project carries and the checks that hold
-// a change to them, from real runs on core 0.1.0 in a project made by mb init
-// with the e-commerce template: `mb check --only semantic_rules --json` after
-// adding a metric named net_sales_yoy, and `mb conventions apply` with a good
-// and a bad conventions.yml. test_build_pages.py holds the quotes to the code.
+// Build > Standards, written for someone who has not met them: the problem (an
+// agent that names and writes things differently every session), three names
+// judged by the naming standard, then the standards, AGENTS.md and the house
+// style as proof. The quotes are real runs on core 0.1.0 in a project made by
+// mb init with the e-commerce template: `mb check --only semantic_rules --json`
+// after adding a metric named net_sales_yoy, and `mb conventions apply` with a
+// good and a bad conventions.yml. The hero's names are the template's metrics
+// and the refusal semantic_rules/rules.py gives. test_build_pages.py holds the
+// quotes to the code.
 import CardGrid from "../../components/product/CardGrid.astro";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -18,9 +22,16 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Standards: the rules your agent follows | Metrics Book";
+const title = "Standards: the same names and SQL from every agent session | Metrics Book";
 const description =
-  "Naming, SQL, modelling and pipeline standards come with each project, and mb check holds every change to them.";
+  "Written rules for naming, SQL, modelling and pipelines come with each project, sit where your agent reads them, and a change that breaks one is refused.";
+
+// The hero: three names an agent might propose, judged by the naming standard.
+const names = [
+  { name: "net_sales_yoy", ok: false, why: "A period comparison is not a metric. Compare periods in the query." },
+  { name: "total_net_sales_excl_vat", ok: true, why: "A money metric says whether VAT is in." },
+  { name: "number_of_orders", ok: true, why: "A count starts with number_of_." },
+] as const;
 
 const finding = `<span class="p">$</span> mb check --only semantic_rules --json
 {
@@ -139,41 +150,54 @@ const faq = [
 <Page title={title} description={description} path="/build/standards/">
   <ProductHero
     eyebrow="Standards"
-    title={["Written standards", "your agent follows on every change"]}
+    title={["Get the same names and SQL", "from every session"]}
     cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
     link={{ label: "The standards", href: LINKS.standards }}
   >
-    Naming, SQL, modelling and pipeline standards come with each project, and mb check refuses a change that breaks
-    them.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="A naming finding from mb check, shortened" set:html={finding} />
-      <p><span class="tag">exit 1</span>The finding names the file, the line, the rule and what to do. Output shortened.</p>
+    Rules for naming, SQL, modelling and pipelines come written down with each project. Your agent reads them before it
+    starts, and a change that breaks one is refused.
+    <div class="names" slot="show">
+      <p class="label">Three metric names your agent might propose</p>
+      <ul>
+        {
+          names.map((row) => (
+            <li class="card">
+              <code>{row.name}</code>
+              <span class:list={["tag", { quiet: !row.ok }]}>{row.ok ? "Passes" : "Refused"}</span>
+              <p>{row.why}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="label">The same rules in every session, checked on every change</p>
     </div>
   </ProductHero>
 
-  <FeatureRows id="how" title="Every change lands the same way">
+  <FeatureRows id="how" title="Every change follows the same rules">
     <Fragment slot="intro">
-      Without written rules an agent decides names, layers and tests again each session; here the checks read the
-      rules it reads.
+      Without written rules an agent decides names, layers and tests again in each session. Here the rules sit in the
+      project, and the checks read the same rules your agent reads.
     </Fragment>
-    <FeatureRow id="pinned" title="Pin seven standards to your version">
-      <code>mb init</code> copies the core's standards into the project, and they change only when you upgrade.
-      <NameList slot="show" label=".metrics_book/standards/" rows={standards} />
+    <FeatureRow id="pinned" title="Start with the standards already written">
+      Every project comes with seven: naming, SQL, modelling, page speed, pipelines, Python and TypeScript. They change
+      only when you upgrade, so a rule never shifts under you.
+      <NameList slot="show" label="The seven standards, in .metrics_book/standards/" rows={standards} />
     </FeatureRow>
-    <FeatureRow id="read-first" title="Read the right standard first">
-      <code>AGENTS.md</code> names the standard for each kind of work, so a new model starts from the SQL standard.
+    <FeatureRow id="read-first" title="Point your agent at the right rule for each job">
+      <code>AGENTS.md</code>, the file every agent reads first, names the standard for each kind of work. A new model
+      starts from the SQL standard, not from the agent's habits.
       <div class="card file" slot="show">
-        <p class="file-name">AGENTS.md, shortened</p>
+        <p class="file-name">AGENTS.md, shortened: which standard to read first</p>
         <pre tabindex="0" aria-label="The standards table in AGENTS.md, shortened" set:html={table} />
       </div>
     </FeatureRow>
-    <FeatureRow id="names" title="Name metrics by what they count">
+    <FeatureRow id="names" title="Know what a metric counts from its name">
       A money metric ends in <code>_excl_vat</code> or <code>_incl_vat</code>, a count starts with
       <code>number_of_</code>, and a period comparison is never a metric.
       <Fragment slot="show">
         <Follow><code>total_net_sales_excl_vat</code> passes the naming standard; <code>net_sales_yoy</code> does not</Follow>
         <NameList
-          label="Naming rules mb check applies"
+          label="Naming rules the checks apply"
           rows={[
             ["metrics.money_endings", "_excl_vat, _incl_vat"],
             ["metrics.count_prefix", "number_of_"],
@@ -182,39 +206,43 @@ const faq = [
             ["models.prefixes", "stg_, int_, then fct_ and dim_ for marts"],
           ]}
         />
+        <div class="term">
+          <pre tabindex="0" aria-label="A naming finding from mb check, shortened" set:html={finding} />
+          <p><span class="tag">exit 1</span>The finding names the file, the line, the rule and what to do. Output shortened.</p>
+        </div>
       </Fragment>
     </FeatureRow>
     <FeatureRow id="house-style" title="Set your house style in one file">
-      Put your line length, prefixes or required tags in <code>conventions.yml</code>, and mb shows what each change
-      would fail.
+      Prefer longer lines or your own table prefixes? Write them in <code>conventions.yml</code>. Before you apply it,
+      you see how many files each new rule would fail.
       <Fragment slot="show">
         <div class="card file">
-          <p class="file-name">conventions.yml</p>
+          <p class="file-name">conventions.yml, your house style</p>
           <pre tabindex="0" aria-label="conventions.yml" set:html={conventions} />
         </div>
         <div class="term">
           <pre tabindex="0" aria-label="mb conventions apply's answer, shortened" set:html={applied} />
+          <p><span class="tag">exit 0</span>A dry run: no file fails the new rules, and nothing is written yet.</p>
         </div>
       </Fragment>
     </FeatureRow>
-    <FeatureRow id="fixed" title="Keep correctness rules fixed">
-      A setting a rule does not allow is refused with a value that would pass, and rules that keep numbers right never
-      change.
+    <FeatureRow id="fixed" title="Trust that the rules behind right numbers stay on">
+      Style is yours to change. Rules that keep numbers right or data safe are not, and a setting outside what a rule
+      allows is refused with one that would pass.
       <Fragment slot="show">
+        <NameList label="Rules you cannot change, with their reasons, shortened" rows={fixed} />
         <div class="term">
           <pre tabindex="0" aria-label="A refused conventions.yml" set:html={refusal} />
-          <p><span class="tag">exit 1</span>Nothing is written.</p>
+          <p><span class="tag">exit 1</span>A line length of 240 is refused, and nothing is written.</p>
         </div>
-        <NameList label="Fixed rules, with their reasons, shortened" rows={fixed} />
       </Fragment>
     </FeatureRow>
   </FeatureRows>
 
-  <CardGrid id="more" columns={4}>
-    <SmallFeature icon="book" title="Keep standards in the project">Standards sit in the project, not on a wiki.</SmallFeature>
-    <SmallFeature icon="check" title="Enforce every rule mb can"><code>mb check</code> enforces every rule it can.</SmallFeature>
-    <SmallFeature icon="code" title="Format with one command"><code>mb fmt</code> formats the SQL, the Python and the rest.</SmallFeature>
-    <SmallFeature icon="branch" title="Change the style in review">A new house style is a pull request like any other.</SmallFeature>
+  <CardGrid id="more" columns={3}>
+    <SmallFeature icon="book" title="Keep the rules in the project">The standards sit beside your work, not on a wiki.</SmallFeature>
+    <SmallFeature icon="code" title="Format every file with one command"><code>mb fmt</code> formats the SQL, the Python and the rest.</SmallFeature>
+    <SmallFeature icon="branch" title="Change the style through review">A new house style is a pull request like any other.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={["dbt Core", "dlt", "anfra", "Claude Code", "Codex", "Cursor"]} />
@@ -225,3 +253,41 @@ const faq = [
 
   <Closing />
 </Page>
+
+<style>
+  .names {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .label {
+    margin: 0;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .names ul {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .names li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .names code {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .names p {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+</style>

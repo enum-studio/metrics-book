@@ -1,10 +1,13 @@
 ---
-// Build > Templates and skills. From real runs on core 0.1.0 in a project made
-// by mb init: `mb templates install ecommerce --json` and
-// `mb templates remove ecommerce --dry-run --json`, both shortened. The skills
-// are the core's own (apps/cli/src/metrics_book/assets/skills) and the
-// third-party ones the core's skills.lock.yml pins. test_build_pages.py holds
-// each quote to the code.
+// Build > Templates and skills, written for someone who has not met them: the
+// problem (a blank project gives an agent nothing to copy), the demo's overview
+// built from the template, then the files and output as proof. The quotes are
+// real runs on core 0.1.0 in a project made by mb init: `mb templates install
+// ecommerce --json` and `mb templates remove ecommerce --dry-run --json`, both
+// shortened. The live demo runs the sample project, which is this template
+// installed (examples/ecommerce). The skills are the core's own
+// (apps/cli/src/metrics_book/assets/skills) and the third-party ones the
+// core's skills.lock.yml pins. test_build_pages.py holds each quote to the code.
 import CardGrid from "../../components/product/CardGrid.astro";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -15,13 +18,14 @@ import Follow from "../../components/product/Follow.astro";
 import NameList from "../../components/product/NameList.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import SecurityGrid from "../../components/product/SecurityGrid.astro";
+import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Templates and skills: a working start for each job | Metrics Book";
+const title = "Templates and skills: start from a working BI project | Metrics Book";
 const description =
-  "The e-commerce template is a working slice from source to dashboard, labelled and removable. Skills take your agent through each job.";
+  "Start with sample data, tested models, metrics and dashboards that already work, and give your agent a guide for each job. Take the template out cleanly when you are ready.";
 
 const install = `<span class="p">$</span> mb templates install ecommerce --json
 {
@@ -132,62 +136,73 @@ const faq = [
 <Page title={title} description={description} path="/build/templates/">
   <ProductHero
     eyebrow="Templates and skills"
-    title={["Templates and skills", "that give your agent a working start"]}
+    title={["Start from a BI project that works", "not a blank folder"]}
     cta={{ label: "Read the quickstart", href: LINKS.quickstart }}
     link={{ label: "Templates guide", href: LINKS.templatesGuide }}
   >
-    The e-commerce template brings a tested slice from source to dashboard, and skills walk your agent through each
-    job.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="mb templates install's answer, shortened" set:html={install} />
-      <p><span class="tag">exit 0</span>Every file it copies is recorded with its hash. Output shortened.</p>
-    </div>
+    The e-commerce template gives you sample data, tested models, metrics and dashboards on day one. Skills then guide
+    your agent through each job, and the template comes out cleanly when you no longer need it.
+    <Shot
+      slot="show"
+      shot="overview"
+      eager
+      alt="The Management overview page in the live demo, from the e-commerce template on its sample data: four headline numbers, period and comparison filters, and monthly net sales against the prior year."
+    />
   </ProductHero>
 
   <FeatureRows id="how" title="Start from something that works">
     <Fragment slot="intro">
-      A blank project gives an agent nothing to copy; a template gives it a tested example of every layer.
+      A blank project gives an agent nothing to copy, so it invents a pattern each time. A template gives it a tested
+      example of every layer to follow.
     </Fragment>
-    <FeatureRow id="slice" title="Install a slice from source to dashboard">
-      One install brings a sample source, models, metrics, terms and pages, so every page has numbers on day one.
+    <FeatureRow id="slice" title="See numbers on every page on day one">
+      One command brings a sample source, models with tests, metrics, business terms and dashboards. The data is
+      invented, so you can look around before you connect your own.
       <Fragment slot="show">
         <Follow><code>total_net_sales_excl_vat</code> comes with the template, from its source to the overview</Follow>
         <NameList label="What the e-commerce template brings" rows={inside} />
+        <div class="term">
+          <pre tabindex="0" aria-label="mb templates install's answer, shortened" set:html={install} />
+          <p><span class="tag">exit 0</span>One command, and every file it copies is recorded. Output shortened.</p>
+        </div>
       </Fragment>
     </FeatureRow>
-    <FeatureRow id="labelled" title="Tell the template from your work">
-      Each dataset and metric carries the template's tag, and a lock file records the hash of every file copied.
+    <FeatureRow id="labelled" title="Tell the template from your own work">
+      Every dataset and metric from the template carries its label, and each file it copied is recorded with a
+      fingerprint. You, your agent and the checks can always see what came from the template and what you changed.
       <div class="card file" slot="show">
-        <p class="file-name">the template's tag and its lock, shortened</p>
+        <p class="file-name">the template's label on a metric, and the record of what it copied, shortened</p>
         <pre tabindex="0" aria-label="The template tag on a metric, and templates.lock.yml" set:html={labelled} />
       </div>
     </FeatureRow>
-    <FeatureRow id="remove" title="Remove it in one command">
-      mb removes only the files it installed and you have not changed, and the project still passes its checks.
+    <FeatureRow id="remove" title="Take it out cleanly when you are ready">
+      Removing the template deletes only the files it installed that you have not changed, and the project still passes
+      its checks.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="mb templates remove's plan, shortened" set:html={remove} />
-        <p><span class="tag">exit 0</span>A dry run: the diff, nothing written. Output shortened.</p>
+        <p><span class="tag">exit 0</span>A dry run: the plan, nothing removed yet. Output shortened.</p>
       </div>
     </FeatureRow>
-    <FeatureRow id="skills" title="Follow a skill for each job">
-      Skills that come with mb walk your agent through a job: what to ask, what to reuse and what to test.
+    <FeatureRow id="skills" title="Give your agent a guide for each job">
+      A skill is a short guide an agent follows step by step: what to ask, what to reuse and what to test. Metrics Book
+      brings its own, for each job from a new source to a tested metric.
       <NameList slot="show" label="Skills that come with mb" rows={skills} />
     </FeatureRow>
-    <FeatureRow id="third-party" title="Pin skills from DuckDB and dbt Labs">
-      Skills from <a href={LINKS.duckdbSkills}>DuckDB</a> and <a href={LINKS.dbtAgentSkills}>dbt Labs</a> install
-      at a fixed commit, and <code>mb skills sync --update</code> shows a newer one's diff first.
+    <FeatureRow id="third-party" title="Add skills from DuckDB and dbt Labs, at a version you chose">
+      Skills from the teams behind <a href={LINKS.duckdbSkills}>DuckDB</a> and <a href={LINKS.dbtAgentSkills}>dbt</a>
+      install at a fixed version. A newer one shows its changes before you take it.
       <div class="card file" slot="show">
-        <p class="file-name">skills.lock.yml, shortened</p>
+        <p class="file-name">skills.lock.yml, shortened: each skill pinned to one commit</p>
         <pre tabindex="0" aria-label="skills.lock.yml, shortened" set:html={lock} />
       </div>
     </FeatureRow>
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="layers" title="Copy one piece"><code>mb templates copy</code> takes single items.</SmallFeature>
-    <SmallFeature icon="book" title="Learn how a template defines things"><code>mb templates guide</code> shows how it defines things.</SmallFeature>
-    <SmallFeature icon="lock" title="Keep every file you changed">mb never overwrites a file you changed.</SmallFeature>
-    <SmallFeature icon="code" title="Preview each install as a diff"><code>--dry-run</code> shows an install or removal as a diff.</SmallFeature>
+    <SmallFeature icon="layers" title="Copy just the parts you want"><code>mb templates copy</code> takes single items.</SmallFeature>
+    <SmallFeature icon="book" title="Write templates for your business"><code>mb templates guide</code> shows your agent how a template defines things.</SmallFeature>
+    <SmallFeature icon="lock" title="Keep every file you changed">mb never overwrites or removes a file you changed unless you ask.</SmallFeature>
+    <SmallFeature icon="code" title="Preview before anything changes"><code>--dry-run</code> shows an install or removal first.</SmallFeature>
   </CardGrid>
 
   <WorksWith items={["dlt", "dbt Core", "DuckDB", "Postgres", "anfra", "Claude Code", "Codex", "Cursor"]} />
