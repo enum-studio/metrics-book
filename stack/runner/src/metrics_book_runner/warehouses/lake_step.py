@@ -79,6 +79,7 @@ SMALL_FILE_BYTES = 128 * 1024**2
 # A rewrite holds the old and the new file until the next prepare cleans up.
 OPTION_REFUSED = "lake.option_refused"
 PARSE_PREFIX = ".parse-"
+IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
 
 
 def refuse(code: str, message: str) -> NoReturn:
@@ -143,9 +144,8 @@ def attach(folder: Path, extension: str, memory: str, threads: int) -> Any:
         "autoload_known_extensions": False,
         "allow_community_extensions": False,
         "temp_directory": str(folder / "spill"),
+        "extension_directory": extension,
     }
-    if extension != "-":
-        config["extension_directory"] = extension
     connection = duckdb.connect(config=config)
     connection.load_extension("ducklake")
     connection.execute(
@@ -189,6 +189,24 @@ def live_files(connection: Any) -> dict[str, list[tuple[str, int]]]:
             refuse("lake.prepare_refused", f"the catalog names {path[:80]!r}")
         marts.setdefault(name, []).append((path, int(size)))
     return marts
+
+
+def remove_unserved(connection: Any, channel: Channel) -> None:
+    """Removes the lake's tables that the served generation does not serve. A table
+    that left the manifest is nothing publish reads, and the restore could not
+    fetch its files: they are in no generation. dbt builds it again if it returns."""
+    channel.send({"op": "marts"})
+    served = set(json.loads(channel.frame(CHUNK)))
+    tables = connection.execute(
+        "select table_name from information_schema.tables "
+        f"where table_catalog = {quote(ALIAS)} and table_schema = ?",
+        [SCHEMA],
+    ).fetchall()
+    for (name,) in tables:
+        if name not in served:
+            if not IDENTIFIER.fullmatch(name):
+                refuse("lake.prepare_refused", f"the lake has a table named {name!r}")
+            connection.execute(f"drop table {ALIAS}.{SCHEMA}.{name}")
 
 
 def missing_files(
@@ -288,6 +306,8 @@ def prepare(arguments: list[str]) -> None:
             for option, value in SET_AT_CREATION:
                 connection.execute(f"call {ALIAS}.set_option(?, ?)", [option, value])
             connection.execute(f"create schema if not exists {ALIAS}.{SCHEMA}")
+        if size != 0:
+            remove_unserved(connection, channel)
         marts = live_files(connection)
         if wanted := missing_files(folder_path, marts):
             restore_file(folder_path, channel, marts, wanted)
@@ -311,7 +331,9 @@ def prepare(arguments: list[str]) -> None:
         connection.execute(
             f"call ducklake_delete_orphaned_files({quote(ALIAS)}, cleanup_all => true)"
         )
-        connection.execute(f"checkpoint {ALIAS}")
+        # No `checkpoint`: with auto_compact on it runs the full merge, which
+        # rewrites every file under the target size each run. Closing the
+        # connection checkpoints the catalog file.
     finally:
         connection.close()
 
@@ -382,7 +404,6 @@ def maintain(arguments: list[str]) -> None:
                 connection.execute(
                     "call " + call.format(quote(ALIAS), quote(table), quote(SCHEMA))
                 )
-        connection.execute(f"checkpoint {ALIAS}")
     finally:
         connection.close()
 

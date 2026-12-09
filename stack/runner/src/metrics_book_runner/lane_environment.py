@@ -71,6 +71,9 @@ BUILD = (
             # docs/specs/2026-12-09-ducklake-marts.md); the warehouse validates them.
             "LAKE_URI",
             "LAKE_CATALOG_MAX_BYTES",
+            # Where the jobs image bakes the pinned DuckLake extension. Without it
+            # dbt-duckdb would fetch the extension while a build runs (D9).
+            "MB_DUCKDB_EXTENSION_DIR",
             "ANFRA_CONFIG_URI",
             "MB_RUNNER_REQUEST_SOCKET",
             "MB_SYNC_ENABLED",

@@ -111,3 +111,40 @@ def test_project_image_inherits_and_leaves_the_extension_alone() -> None:
     assert "/opt/duckdb" not in project
     assert "MB_DUCKDB_EXTENSION_DIR" not in project
     assert "ducklake" not in project.lower()
+
+
+def test_the_image_loads_the_extension_from_its_baked_folder(runner_image: str) -> None:
+    """Docker. As the step identity, with autoload and autoinstall off, `ducklake`
+    loads and its path is under /opt/duckdb: the image fetches nothing (D9)."""
+    from testkit.postgres import container_name, docker
+
+    script = """
+import os, duckdb
+folder = os.environ['MB_DUCKDB_EXTENSION_DIR']
+connection = duckdb.connect(config={'extension_directory': folder,
+    'autoinstall_known_extensions': False, 'autoload_known_extensions': False,
+    'allow_community_extensions': False})
+connection.load_extension('ducklake')
+path, = connection.execute(
+    "select install_path from duckdb_extensions() where extension_name = 'ducklake'"
+).fetchone()
+assert path.startswith('/opt/duckdb/'), path
+print('checked')
+"""
+    assert (
+        docker(
+            "run",
+            "--rm",
+            "--init",
+            "--pids-limit=256",
+            f"--name={container_name()}_extension",
+            "--user=1000:1000",
+            "--network=none",
+            "--entrypoint=python",
+            runner_image,
+            "-I",
+            "-c",
+            script,
+        ).strip()
+        == "checked"
+    )

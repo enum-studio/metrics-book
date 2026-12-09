@@ -210,7 +210,9 @@ def test_publish_reads_its_materialization_requirement(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     requirement = tmp_path / "publish_materialization.json"
-    requirement.write_text(json.dumps({duckdb_warehouse.type: "table"}))
+    # The shipped requirement is none: any table mart publishes. A requirement the
+    # manifest's tables do not meet leaves nothing to publish.
+    requirement.write_text(json.dumps({duckdb_warehouse.type: "external"}))
     monkeypatch.setattr(
         "metrics_book_runner.warehouses.__file__", str(tmp_path / "__init__.py")
     )

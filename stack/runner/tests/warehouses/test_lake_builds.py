@@ -1,5 +1,6 @@
 """What a build starts from, and what prune and a lost lake leave (spec D3, D6, D15)."""
 
+import os
 import uuid
 from pathlib import Path
 
@@ -102,6 +103,30 @@ def test_a_lost_lake_is_rebuilt_from_the_served_generation(
     assert served_rows(warehouse, "select net_sales from marts.fct_orders") == [(2,)]
 
 
+def test_a_lost_lake_with_a_table_that_left_the_manifest_still_restores(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    import shutil
+
+    warehouse = duckdb_warehouse
+    # A mart nobody serves any more: dbt never drops it, and no generation holds
+    # its files, so a restore must not ask for them (accepted deviation b, D15).
+    built_lake(warehouse, {**orders(1), "old_mart": "select 1 as x"})
+    publish(warehouse, A)
+    shutil.rmtree(warehouse.lake.folder)
+    prepare(warehouse)
+    assert lake_rows(warehouse, SALES) == [(1,)]
+    tables = lake_rows(
+        warehouse,
+        "select table_name from information_schema.tables "
+        "where table_catalog = 'lake' and table_schema = 'marts'",
+    )
+    assert tables == [("fct_orders",)]
+    built_lake(warehouse, orders(2), prepared=False)
+    publish(warehouse, B)
+    assert served_rows(warehouse, "select net_sales from marts.fct_orders") == [(2,)]
+
+
 def test_a_lost_data_file_is_copied_back_from_the_served_generation(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
@@ -127,3 +152,89 @@ def test_a_write_ahead_log_planted_between_runs_does_not_replay(
     assert not planted.exists()
     assert lake_rows(warehouse, SALES) == [(1,)]
     assert orders_manifest(tmp_path / "manifest.json")
+
+
+def run_maintain_in_process(
+    warehouse: DuckdbWarehouse, small_file_bytes: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The maintain step with a threshold of the test's choosing, behind a real
+    supervisor channel. A real run needs a file over 128 MiB to show the same."""
+    import socket
+
+    from lake_support import attach
+
+    from metrics_book_runner.warehouses import lake_step, lake_steps
+
+    class NothingServed:
+        def catalog(self, limit: int) -> None:
+            return None
+
+    supervisor, step = socket.socketpair()
+    server = lake_steps.Server(
+        supervisor,
+        NothingServed(),  # type: ignore[arg-type]
+        catalog_limit=1 << 30,
+        folder=warehouse.lake.folder,
+        floor=0,
+    )
+    server.start()
+    monkeypatch.setattr(lake_step, "SMALL_FILE_BYTES", small_file_bytes)
+    try:
+        with attach(warehouse):
+            pass
+        from testkit import ducklake
+
+        lake_step.maintain(
+            [
+                str(warehouse.lake.folder),
+                str(os.dup(step.fileno())),
+                str(ducklake.extension_directory()),
+                "512MB",
+                "1",
+                "[]",
+            ]
+        )
+    finally:
+        server.stop.set()
+        step.close()
+        server.join(timeout=10)
+
+
+def live_data_files(warehouse: DuckdbWarehouse) -> int:
+    return int(
+        lake_rows(
+            warehouse,
+            "select count(*) from __ducklake_metadata_lake.ducklake_data_file "
+            "where end_snapshot is null",
+        )[0][0]
+    )
+
+
+def test_maintain_leaves_a_file_over_the_small_file_threshold_alone(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A checkpoint with auto_compact on merges every file under the 512 MiB target
+    # on each run. The step merges only files under SMALL_FILE_BYTES, so a file
+    # above it is never rewritten (D4, D6).
+    from lake_support import attach
+
+    warehouse = duckdb_warehouse
+    built_lake(warehouse, orders(1), maintained=False)
+    with attach(warehouse) as connection:
+        connection.execute("insert into lake.marts.fct_orders select 'o2', 2")
+    assert live_data_files(warehouse) == 2
+    run_maintain_in_process(warehouse, 1, monkeypatch)
+    assert live_data_files(warehouse) == 2
+
+
+def test_maintain_merges_files_under_the_small_file_threshold(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lake_support import attach
+
+    warehouse = duckdb_warehouse
+    built_lake(warehouse, orders(1), maintained=False)
+    with attach(warehouse) as connection:
+        connection.execute("insert into lake.marts.fct_orders select 'o2', 2")
+    run_maintain_in_process(warehouse, 128 * 1024**2, monkeypatch)
+    assert live_data_files(warehouse) == 1

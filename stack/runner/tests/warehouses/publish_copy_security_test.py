@@ -97,7 +97,12 @@ def lake_file(
     return path, item
 
 
-def copy(root: Path, items: list[dict[str, object]], staged: Path | None) -> object:
+def copy(
+    root: Path,
+    items: list[dict[str, object]],
+    staged: Path | None,
+    owner: int | None = None,
+) -> object:
     """run_publish_copy over items, walked from root, copied into staged or hashed
     in place when staged is None."""
     parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -109,7 +114,7 @@ def copy(root: Path, items: list[dict[str, object]], staged: Path | None) -> obj
                 root=parent,
                 staged=target,
                 files=items,
-                owner=os.getuid(),
+                owner=os.getuid() if owner is None else owner,
                 max_bytes=1024,
                 margin_bytes=0,
             )
@@ -210,15 +215,14 @@ def test_copy_child_refuses_a_size_the_catalog_does_not_record(
     assert not any((staged / "fct_orders").iterdir())
 
 
-@pytest.mark.skipif(os.getuid() != 0, reason="needs root to plant a foreign owner")
 def test_copy_child_refuses_a_file_another_uid_owns(tmp_path: Path) -> None:
-    """NOT RUN on the Mac: proves the owner check where the suite runs as root."""
+    """The child expects the step's uid. A file owned by anyone else, here by the
+    running user while the child expects another, is refused with no root needed."""
     lake, staged = tmp_path / "lake", tmp_path / "staged"
-    path, item = lake_file(lake)
+    _, item = lake_file(lake)
     (staged / "fct_orders").mkdir(parents=True)
-    os.chown(path, 4242, 4242)
     with pytest.raises(WarehouseError) as caught:
-        copy(lake, [item], staged)
+        copy(lake, [item], staged, owner=os.getuid() + 1)
     refusal = json.loads(str(caught.value))
     assert (refusal["code"], refusal["field"]) == (
         "export_changed",

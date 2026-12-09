@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -439,8 +439,9 @@ COPY_REQUEST_REFUSALS = {
 
 COPY_REFUSALS = {
     "export_bounds": (
-        "The served marts must fit warehouse.settings.export_max_bytes.",
-        "Raise export_max_bytes in stack.yml or make the served marts smaller.",
+        "The files one publish copies must fit warehouse.settings.export_max_bytes.",
+        "Raise export_max_bytes in stack.yml, or partition the large marts so "
+        "fewer files change per run.",
     ),
     "export_disk_space": (
         "Free space must cover every file to copy plus a margin of 1 GiB.",
@@ -552,14 +553,26 @@ def run_publish_copy(
     answer: bytearray | None = None
     with CHILD_LOCK:
         process = start_child(
-            [sys.executable, "-I", str(COPY_SCRIPT), json.dumps(copy_request)],
+            [sys.executable, "-I", str(COPY_SCRIPT)],
             environment={"PATH": os.defpath},
             maintenance=True,
+            stdin=PIPE,
             stdout=PIPE,
             pass_fds=descriptors,
             new_session=True,
         )
-        assert process.stdout is not None
+        assert process.stdout is not None and process.stdin is not None
+        stdin = process.stdin
+        payload = json.dumps(copy_request).encode()
+
+        def send() -> None:
+            # On stdin, not in argv: Linux caps one argument at 128 KiB, which a
+            # day-partitioned mart's file list passes at about 750 files. A thread
+            # keeps a child that never reads from holding this call past its stall.
+            with stdin, suppress(OSError):
+                stdin.write(payload)
+
+        threading.Thread(target=send, daemon=True).start()
         try:
             with process.stdout, selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)
@@ -1309,8 +1322,7 @@ class DuckdbWarehouse(PruningWarehouse):
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
         }
-        if (folder := lake.extension_directory()) is not None:
-            options["extension_directory"] = folder
+        options["extension_directory"] = lake.extension_directory()
         return {
             "type": "duckdb",
             "path": str(self.build_path),
@@ -1527,6 +1539,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self._lake_step("maintain", context)
 
     def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None:
+        refuse_marts_outside_the_lake(manifest)
         """A selected build stops, before publish, when a mart of the manifest is
         not in the lake: it was skipped and nothing ever built it. The catalog is
         read the way publish reads it (frozen copy, uid 1000 parser, allowlist)."""
@@ -2269,6 +2282,8 @@ class DuckdbWarehouse(PruningWarehouse):
                 raise WarehouseError("empty manifest disagrees with built marts")
             names = () if empty else manifest_marts(manifest, materialized=required)
             names = tuple(ddl.identifier(name) for name in names)
+            if not empty:
+                refuse_marts_outside_the_lake(manifest)
             if not empty and not names:
                 raise WarehouseError("publish_no_marts: manifest names no marts")
             exports = self._exports(names, manifest, export_models)
@@ -2417,6 +2432,8 @@ class DuckdbWarehouse(PruningWarehouse):
         path = self.marts.resolve() / source.run_id
         reader = None
         descriptors: list[int] = []
+        # One descriptor per file of the mart stays open for the whole read.
+        publish_copy.raise_open_file_limit()
         try:
             with directory(path.absolute()) as parent:
 
@@ -2769,6 +2786,9 @@ class DuckdbWarehouse(PruningWarehouse):
         )
         owner = identity.current_uid()
         root = self.marts.resolve()
+        # A killed publish leaves a staging folder whose links count against
+        # every shared file; one that is still running holds its lock and stays.
+        self.remove_stale_staging()
         try:
             with directory((root / run).absolute()) as parent:
                 record = read_publication(parent)
@@ -2887,7 +2907,7 @@ class DuckdbWarehouse(PruningWarehouse):
             yield overrides
 
     def benchmark_size_bytes(self) -> int:
-        return size(self.build_path) + size_once(self.lake.folder, set())
+        return size(self.build_path) + lake_size(self.lake.folder, set())
 
     def storage(self) -> StorageReport:
         parts: list[StoragePart] = []
@@ -2897,10 +2917,10 @@ class DuckdbWarehouse(PruningWarehouse):
             )
         # A hardlinked file is one inode in several generations: it counts once.
         counted: set[tuple[int, int]] = set()
-        if self.lake.folder.exists():
+        if self.lake.folder.is_dir() and not self.lake.folder.is_symlink():
             parts.append(
                 StoragePart(
-                    "lake", str(self.lake.folder), size_once(self.lake.folder, counted)
+                    "lake", str(self.lake.folder), lake_size(self.lake.folder, counted)
                 )
             )
         parts.extend(
@@ -3173,10 +3193,41 @@ def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:
     return marts
 
 
+def refuse_marts_outside_the_lake(manifest: Mapping[str, object] | None) -> None:
+    """Every mart of the manifest is a table of `lake.marts`. A project that edits
+    its database or schema macro can build a mart into the build file instead; the
+    lake would then still hold an old table of that name, and publish would serve
+    it as the new run."""
+    nodes = manifest.get("nodes") if manifest is not None else None
+    for unique_id in manifest_mart_nodes(manifest):
+        node = nodes[unique_id] if isinstance(nodes, Mapping) else {}
+        # dbt writes both into every node; a hand-built node that names neither
+        # says nothing against the lake, and one that names another place does.
+        database = node.get("database", lake.ALIAS)
+        schema = node.get("schema", lake.MARTS_SCHEMA)
+        if database != lake.ALIAS or schema != lake.MARTS_SCHEMA:
+            raise lake.lake_refused(
+                f"nodes.{unique_id}",
+                f"{database}.{schema}",
+                f"A mart is built into {lake.ALIAS}.{lake.MARTS_SCHEMA}.",
+            )
+
+
 def size(path: Path) -> int:
     if path.is_file():
         return path.stat().st_size
     return sum(entry.stat().st_size for entry in path.rglob("*") if entry.is_file())
+
+
+def lake_size(folder: Path, counted: set[tuple[int, int]]) -> int:
+    """The lake's bytes, or none when a step has put a link where its folder is:
+    the folder is the step's, so a size must never follow what it points at."""
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            return 0
+    except OSError:
+        return 0
+    return size_once(folder, counted)
 
 
 def size_once(path: Path, counted: set[tuple[int, int]]) -> int:

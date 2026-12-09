@@ -492,3 +492,93 @@ def test_rollback_refuses_an_export_copy_with_a_second_link(
     with pytest.raises(WarehouseError, match="export_unsealed_generation"):
         lake.rollback()
     assert lake.current_run() == second
+
+
+@pytest.mark.parametrize(
+    ("database", "schema"),
+    [("build", "marts"), ("lake", "staging"), ("main", "main"), ("lake", "")],
+    ids=["build_file", "other_schema", "main", "empty_schema"],
+)
+def test_publish_refuses_a_mart_built_outside_lake_marts(
+    lake: DuckdbWarehouse, database: str, schema: str
+) -> None:
+    # A project that edits its database macro can build a mart into the build file;
+    # the lake still holds an older table of that name and would be served instead.
+    manifest = copy.deepcopy(PUBLISH_MANIFEST)
+    node = manifest["nodes"]["model.acme.fct_orders"]  # type: ignore[index]
+    node["database"], node["schema"] = database, schema
+    run = str(uuid.uuid4())
+    with pytest.raises(WarehouseRefusal) as refusal:
+        lake.publish(run, export_models=(), manifest=manifest)
+    assert refusal.value.code == "publish.lake_refused"
+    assert not (lake.marts / run).exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        'x"; select 1; --',
+        "Order_Id",
+        "ORDER_ID",
+        "bestillingsnummer\u00e6",
+        "\u0430bc",
+        "a b",
+        "a-b",
+        "",
+        "1abc",
+        "net_sales",
+    ],
+    ids=[
+        "quote_and_sql",
+        "mixed_case",
+        "upper_case",
+        "unicode_letter",
+        "cyrillic_lookalike",
+        "space",
+        "dash",
+        "empty",
+        "leading_digit",
+        "duplicate_of_another_column",
+    ],
+)
+def test_publish_refuses_a_hostile_or_duplicate_column_name(
+    lake: DuckdbWarehouse, name: str
+) -> None:
+    catalog(
+        lake,
+        "update ducklake_column set column_name = $name where column_name = 'order_id'",
+        name=name,
+    )
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+@pytest.mark.parametrize("column_id", [0, 2**31, -1, 2**63 - 1])
+def test_publish_refuses_a_column_id_outside_int32(
+    lake: DuckdbWarehouse, column_id: int
+) -> None:
+    catalog(
+        lake,
+        "update ducklake_column set column_id = $id where column_name = 'order_id'",
+        id=column_id,
+    )
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+def test_publish_refuses_a_duplicate_column_id(lake: DuckdbWarehouse) -> None:
+    catalog(
+        lake,
+        "update ducklake_column set column_id = (select column_id from "
+        "ducklake_column where column_name = 'net_sales') "
+        "where column_name = 'order_id'",
+    )
+    assert refused(lake).startswith("marts.fct_orders")
+
+
+def test_publish_refuses_two_live_marts_schemas(lake: DuckdbWarehouse) -> None:
+    catalog(
+        lake,
+        "insert into ducklake_schema select max(schema_id) + 1, uuid(), "
+        "begin_snapshot, null, 'marts', 'other/', true from ducklake_schema "
+        "where schema_name = 'marts' group by begin_snapshot",
+    )
+    assert refused(lake)

@@ -9,7 +9,7 @@ from warehouses_support import PUBLISH_MANIFEST
 
 from metrics_book_runner import disk_floor
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import WarehouseRefusal
+from metrics_book_runner.warehouses import WarehouseRefusal, lake
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 A = str(uuid.uuid4())
@@ -86,3 +86,18 @@ def test_a_step_stops_with_the_disk_floor_when_free_space_is_under_it(
         operation(duckdb_warehouse)  # type: ignore[operator]
     assert refused.value.code == "build.disk_floor"
     assert refused.value.refused.value == 999_999
+
+
+@pytest.mark.parametrize("value", [None, "", "relative/extensions"])
+def test_a_missing_or_relative_extension_folder_refuses_before_any_fetch(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    # Without the baked folder, dbt-duckdb would install the extension over the
+    # network into the step's home while a build runs (D9).
+    if value is None:
+        monkeypatch.delenv("MB_DUCKDB_EXTENSION_DIR", raising=False)
+    else:
+        monkeypatch.setenv("MB_DUCKDB_EXTENSION_DIR", value)
+    with pytest.raises(WarehouseRefusal) as refusal:
+        lake.extension_directory()
+    assert refusal.value.code == "lake.option_refused"

@@ -42,7 +42,6 @@ WAREHOUSE = DuckdbWarehouse(
 )
 # The lake sits in its own folder on the build store, never under the marts.
 LAKE_FOLDER = ROOT / "build/lake"
-EXTENSIONS = "/opt/duckdb/extensions"
 # Each build is a real DuckLake build: lake_prepare restores the served
 # generation's catalog, a uid 1000 child replaces these marts the way dbt does,
 # and lake_maintain compacts. `kept` is never rebuilt after the first build, so
@@ -164,7 +163,7 @@ def build(shape: str) -> None:
                 __file__,
                 "lake_writes",
                 shape,
-                lake.extension_directory() or EXTENSIONS,
+                lake.extension_directory(),
             ]
         ),
         check=True,

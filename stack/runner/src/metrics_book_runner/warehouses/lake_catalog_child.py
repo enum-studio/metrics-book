@@ -157,6 +157,7 @@ def main(argv: list[str]) -> None:
                     "enable_external_access": False,
                     "autoload_known_extensions": False,
                     "autoinstall_known_extensions": False,
+                    "allow_community_extensions": False,
                 },
             )
         except duckdb.Error:

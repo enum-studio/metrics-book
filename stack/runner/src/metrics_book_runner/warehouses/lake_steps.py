@@ -84,6 +84,13 @@ class Served:
             raise ArtifactError("a sealed catalog is a regular file within its cap")
         return descriptor
 
+    def names(self) -> list[str]:
+        """The marts the served generation records, which are the only tables of
+        the restored lake a step may keep."""
+        if self.record is None:
+            return []
+        return sorted(self.record["files"])
+
     def file(self, mart: str, index: int) -> tuple[int, str, int]:
         """A served file's descriptor, its lake path and its size, by position in
         the record: the only way a step names a file."""
@@ -232,6 +239,8 @@ class Server(threading.Thread):
                         self.stream(descriptor, size)
                     finally:
                         os.close(descriptor)
+            case "marts":
+                self.frame(json.dumps(self.served.names()).encode())
             case "space":
                 needed = request["needed"]
                 if type(needed) is not int or needed < 0:
@@ -336,7 +345,7 @@ def run_lake_step(
             if (snapshot := snapshot_of(marts, run, owner)) is not None
         }
     )
-    extension = lake.extension_directory() or "-"
+    extension = lake.extension_directory()
     paths = [existing(settings.folder), existing(build_path.parent), *watch_paths]
     supervisor, child = socket.socketpair()
     with ExitStack() as stack:

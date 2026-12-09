@@ -2451,6 +2451,40 @@ def copy_child(tmp_path: Path, body: str) -> Path:
     return script
 
 
+def test_a_copy_request_over_the_argument_limit_reaches_the_child_on_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Linux refuses one argument over 128 KiB; a day-partitioned mart passes that
+    # at about 750 files. The request goes over stdin, never through argv.
+    script = copy_child(
+        tmp_path,
+        "import json\n"
+        "assert len(sys.argv) == 1, sys.argv\n"
+        "request = json.loads(sys.stdin.read())\n"
+        "files = {i['mart'] + '/' + i['file']: {'size': i['size'], "
+        "'sha256': 'a' * 64 if i['hash'] else ''} for i in request['files']}\n"
+        "os.write(1, b'\\n' + json.dumps({'files': files}).encode() + b'\\n')\n",
+    )
+    monkeypatch.setattr(duckdb_module, "COPY_SCRIPT", script)
+    request = copy_request(0)
+    request["staged"] = None
+    request["files"] = [
+        {
+            "mart": "fct_orders",
+            "file": f"{index}.parquet",
+            "path": ["fct_orders", "x" * 120, f"{index}.parquet"],
+            "size": 0,
+            "hash": True,
+        }
+        for index in range(2000)
+    ]
+    assert len(json.dumps(request)) > 300_000
+    with directory(tmp_path) as parent:
+        request["root"] = parent
+        answer = duckdb_module.run_publish_copy(request)
+    assert len(answer) == 2000
+
+
 def test_silent_copy_child_is_killed_at_the_stall_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

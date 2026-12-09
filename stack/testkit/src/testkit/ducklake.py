@@ -38,6 +38,21 @@ def extension_directory() -> Path:
             f"{pins['duckdb_version']}; sync the environment with uv sync"
         )
     name = platform_name()
+    pinned = pins["platforms"].get(name)
+    if pinned is None:
+        raise RuntimeError(
+            f"the jobs image pins no ducklake extension for {name}; add its sha256 "
+            "to stack/runner/ducklake_extension.json before testing on it"
+        )
+
+    def verify(folder: Path) -> None:
+        installed = folder / f"v{version}" / name / "ducklake.duckdb_extension"
+        digest = hashlib.sha256(installed.read_bytes()).hexdigest()
+        if digest != pinned["sha256"]:
+            raise RuntimeError(
+                f"the installed ducklake extension is {digest}, not the "
+                f"{pinned['sha256']} the jobs image pins"
+            )
 
     def build(folder: Path) -> None:
         connection = duckdb.connect(
@@ -49,13 +64,9 @@ def extension_directory() -> Path:
         )
         connection.execute("install ducklake")
         connection.close()
-        installed = folder / f"v{version}" / name / "ducklake.duckdb_extension"
-        digest = hashlib.sha256(installed.read_bytes()).hexdigest()
-        pinned = pins["platforms"].get(name)
-        if pinned is not None and digest != pinned["sha256"]:
-            raise RuntimeError(
-                f"the installed ducklake extension is {digest}, not the "
-                f"{pinned['sha256']} the jobs image pins"
-            )
+        verify(folder)
 
-    return cache.entry("ducklake", cache.digest(version, name), build)
+    folder = cache.entry("ducklake", cache.digest(version, name), build)
+    # A cached folder is checked on every use, not only when it was built.
+    verify(folder)
+    return folder

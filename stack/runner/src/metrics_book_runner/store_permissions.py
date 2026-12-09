@@ -60,6 +60,36 @@ def root_acl(descriptor: int, permissions: int, *, default: bool = False) -> Non
         setter(path, attribute, expected)
 
 
+PROTECTED_HARDLINKS = "/proc/sys/fs/protected_hardlinks"
+
+
+def refuse_foreign_entries_without_protected_hardlinks(
+    path: str, owner: int, *, setting: str = PROTECTED_HARDLINKS
+) -> list[str]:
+    """Entries a step made under the old marts root (mode 3770) stay its own, and
+    this process cannot take them: only root can chown. Such a folder is harmless
+    while the kernel refuses a hardlink to a file its maker neither owns nor can
+    write; with `fs.protected_hardlinks` off, a step could link sealed inodes into
+    it and make rollback and sync reads refuse (D11). Returns the foreign names and
+    refuses when there are any and the setting is not 1."""
+    foreign = [
+        name for name in os.listdir(path) if os.lstat(f"{path}/{name}").st_uid != owner
+    ]
+    if not foreign:
+        return []
+    try:
+        enabled = Path(setting).read_text().strip() == "1"
+    except OSError:
+        enabled = False
+    if not enabled:
+        raise PermissionError(
+            "The marts root holds entries a step made under the old root, and "
+            "fs.protected_hardlinks is not 1. Set it to 1 on the host, or remove "
+            f"these entries as root: {', '.join(sorted(foreign)[:5])}"
+        )
+    return foreign
+
+
 def main() -> None:
     marts = os.environ.get("MARTS_URI")
     for uri in os.environ["RUNNER_SHARED_STORE_URIS"].split():
@@ -100,6 +130,8 @@ def main() -> None:
                 # Closing access first also frees space occupied by legacy ACL entries.
                 root_acl(descriptor, 5 if preserve else 0)
                 root_acl(descriptor, 0, default=True)
+            if uri == marts:
+                refuse_foreign_entries_without_protected_hardlinks(path, os.geteuid())
             mode = MARTS_ROOT_MODE if uri == marts else SHARED_STORE_MODE
             if stat.S_IMODE(os.fstat(descriptor).st_mode) != mode:
                 os.chmod(path, mode)
