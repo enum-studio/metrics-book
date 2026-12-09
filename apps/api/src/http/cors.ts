@@ -54,10 +54,14 @@ export function declaredAppCors(
     const headers = new Headers(c.res.headers);
     headers.set("access-control-allow-origin", origin);
     headers.append("vary", "Origin");
-    c.res = new Response(c.res.body, {
+    const answer = new Response(c.res.body, {
       status: c.res.status,
       statusText: c.res.statusText,
       headers,
     });
+    // Hono's setter copies the old response's headers over the new one's,
+    // which would drop Origin from Vary: clear it first.
+    c.res = undefined;
+    c.res = answer;
   };
 }

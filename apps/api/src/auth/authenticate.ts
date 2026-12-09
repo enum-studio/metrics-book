@@ -365,8 +365,9 @@ export function createAuthenticate(
     )
       throw invalid();
     // A declared app's token is for /api/v1 alone, while the project still
-    // declares the app, and holds no scope beyond its declaration. A
-    // connector's token never reaches /api/v1 (its audience is /api/mcp).
+    // declares the app, and holds no scope beyond its declaration. (A
+    // connector's token never reaches /api/v1: its audience is /api/mcp, and
+    // no connector is linked to the /api/v1 resource.)
     const app = appOfClient(azp);
     if (app !== null) {
       const declared = auth.access.apps?.get(app);
@@ -382,7 +383,7 @@ export function createAuthenticate(
           )
       )
         throw invalid();
-    } else if (resource.via === "api" && needsConsent(azp)) throw invalid();
+    }
     // A service account's token is its own client's: no person, so no session,
     // and 10 minutes at most. Any other token is a person's: the CLI's with
     // the session that approved it, a connector's with that session until it

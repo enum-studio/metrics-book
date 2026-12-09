@@ -78,6 +78,7 @@ import {
 } from "./config.js";
 import { oauthResources } from "./auth/oauth.js";
 import { syncServiceAccounts } from "./auth/service-accounts.js";
+import { syncDeclaredApps } from "./auth/declared-apps.js";
 import { ensureSigningKey } from "./http/signing-key.js";
 import { createLogger } from "./log.js";
 import { loadDocs, type DocsSite } from "./spa/docs.js";
@@ -555,6 +556,14 @@ await syncServiceAccounts(
   pool,
   config.access,
   Object.values(oauthResources(config.publicBaseUrl)),
+).catch(refuseToStart);
+// The clients of the project's declared apps (access/apps.yml) follow it the
+// same way: made or changed when declared, and removed with every consent and
+// token when gone.
+await syncDeclaredApps(
+  pool,
+  config.access,
+  oauthResources(config.publicBaseUrl).api,
 ).catch(refuseToStart);
 
 const act = createAdminActions({

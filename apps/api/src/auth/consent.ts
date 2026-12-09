@@ -2,6 +2,7 @@ import { isCimdClientIdUrlCandidate } from "@better-auth/cimd";
 import { isAPIError } from "better-auth/api";
 import type { Auth } from "./auth.js";
 import type { ConsentRequest } from "./consent-page.js";
+import { appOfClient } from "./client-ids.js";
 
 /**
  * What the consent page shows, read from the provider's signed query and the
@@ -28,9 +29,12 @@ export async function readConsentRequest(
       client: {
         id: clientId,
         name: client.client_name ?? null,
-        registeredBy: isCimdClientIdUrlCandidate(clientId)
-          ? "metadata"
-          : "self",
+        registeredBy:
+          appOfClient(clientId) !== null
+            ? "declared"
+            : isCimdClientIdUrlCandidate(clientId)
+              ? "metadata"
+              : "self",
       },
       redirectUri,
       scopes: (query.get("scope") ?? "").split(" ").filter((s) => s !== ""),
