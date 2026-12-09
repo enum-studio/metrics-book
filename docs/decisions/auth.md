@@ -429,8 +429,8 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   every request, where a write route is refused too. Personal writes wait
   for their own decision.
 - **No audit log and no operations.** An app reads what the person may read,
-  minus the audit log and the stack's operations, which an app token is
-  refused like a connector's, whatever the person's roles. Those reads stay
+  minus the admin reads (the audit log, People and the usage report) and the
+  stack's operations, which an app token is refused like a connector's, whatever the person's roles. Those reads stay
   with a browser session and `mb`: a script on an app's origin, or a
   compromised app server holding refresh tokens, must not get an admin's
   view of every principal or an operator's view of the stack.
@@ -452,8 +452,8 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   sends or reads with our session cookie cross-origin: a request from a
   declared origin that carries the cookie gets no CORS headers, and a write
   with it is refused by the origin check, so an app calls only with its own
-  token. Revocation is not served cross-origin: no browser app needs it yet,
-  and a person ends a connection under Settings.
+  token. Revocation is not served at all: a browser app drops both tokens on
+  sign-out, and the person or an admin ends the grant under Settings.
 - **Taken exactly as written.** A redirect URI or origin that a browser
   parses to another string (a backslash, a missing `//`, a Unicode host) is
   refused by `mb check` and at start, so it goes where a reviewer reads it

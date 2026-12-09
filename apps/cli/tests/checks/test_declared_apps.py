@@ -175,6 +175,14 @@ def test_a_safe_declaration_passes_the_check_and_the_loader(tmp_path: Path) -> N
             "https://xn--bcher-kva.example/cb",
         ),
         (
+            # A browser writes an IPv4-mapped host in hex, so the api refuses
+            # this dotted form; mb check must not pass it.
+            with_(redirect_uris=["https://[::ffff:1.2.3.4]/cb"]),
+            codes.APPS_REDIRECT_INVALID,
+            "apps[0].redirect_uris[0]",
+            "https://portal.example.com/auth/callback",
+        ),
+        (
             with_(origins=["https://evil.example\\@portal.example.com"]),
             codes.APPS_ORIGIN_NOT_BARE,
             "apps[0].origins[0]",

@@ -101,7 +101,7 @@ The API refuses the same at start, and also what only the deployment knows: an o
 
    The answer holds an `access_token` for an hour and, with `offline_access`, a `refresh_token`.
 
-3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the audit log and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
+3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the admin reads (the audit log, People and the usage report) and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
 
 4. **Refresh.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token; the old one stops working. The grant lasts 30 days from the sign-in. It ends earlier when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
 

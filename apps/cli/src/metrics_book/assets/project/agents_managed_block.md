@@ -526,7 +526,10 @@ in `access/apps.yml`: a `name`, its exact `redirect_uris`, the browser
 `/api/v1` only, read only, with that person's access, row rules and masking.
 `mb check` refuses a redirect URI or origin that is not https (except
 `http://localhost` and `http://127.0.0.1`), a wildcard, an origin with a path,
-a repeated name and any other scope (`apps.*` codes). An app removed from the
+a repeated name and any other scope (`apps.*` codes). Each value must be
+exactly what a browser reads: punycode for an international host, a path in
+every redirect URI. The api also refuses `http://localhost` and
+`http://127.0.0.1` at start when its own address is https. An app removed from the
 file stops working at its next request after deploy. A script or server that
 needs no person uses a service account instead. In full: the docs guide
 "Build your own frontend".

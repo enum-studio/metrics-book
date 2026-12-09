@@ -73,9 +73,12 @@ def _host_as_read(host: str) -> str | None:
     literal that does not parse, a punycode label that does not decode."""
     if host.startswith("["):
         try:
-            return f"[{ipaddress.IPv6Address(host[1:-1]).compressed}]"
+            address = ipaddress.IPv6Address(host[1:-1])
         except ValueError:
             return None
+        # A browser writes an IPv4-mapped address in hex (::ffff:102:304),
+        # Python keeps the dotted form: say nothing rather than disagree.
+        return None if address.ipv4_mapped else f"[{address.compressed}]"
     host = host.lower()
     labels = host.split(".")
     last = labels[-2] if labels[-1] == "" and len(labels) > 1 else labels[-1]
