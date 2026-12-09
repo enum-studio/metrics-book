@@ -63,6 +63,35 @@ ADD --checksum=sha256:4ae22576a78223d8ccdf5f3b3660a5cbb5288416bf0ca96afc4a36d195
 # hadolint ignore=DL3006
 FROM tools_${TARGETARCH} AS tools
 
+# The DuckLake extension for DuckDB 1.5.6, fetched here at build and never at
+# runtime: the archive is pinned by sha256, the decompressed file is checked
+# again, and the runner turns autoinstall and autoload off. The digests are the
+# ones in stack/runner/ducklake_extension.json, which the local-install check
+# and stack/testkit read.
+FROM scratch AS ducklake_archive_amd64
+ADD --checksum=sha256:38da09c6a8949ff41fdd711d677d5d877f24d93fca5d33e15590f046a86d1214 --chmod=0644 \
+  https://extensions.duckdb.org/v1.5.6/linux_amd64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
+FROM scratch AS ducklake_archive_arm64
+ADD --checksum=sha256:2adc22ad439044ba11ac96a66529f8ae5091b2601b0a246eeaf29fba3dae4442 --chmod=0644 \
+  https://extensions.duckdb.org/v1.5.6/linux_arm64/ducklake.duckdb_extension.gz /ducklake.duckdb_extension.gz
+# The stage is named by the target architecture, so no tag can be read here.
+# hadolint ignore=DL3006
+FROM ducklake_archive_${TARGETARCH} AS ducklake_archive
+
+# Decompressing reads bytes and runs no target code, so it runs on the build platform.
+FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS ducklake_extension
+ARG TARGETARCH
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+RUN --mount=from=ducklake_archive,target=/archive \
+  case "$TARGETARCH" in \
+    amd64) sum=ea906a0ffba2dabe96935e8ca19b5214b50640490a27db9139e86c5d369edb64 ;; \
+    arm64) sum=f108bf02c7576f8d7aa32a600046edaa006400d63435ad0478fa35c43a27a646 ;; \
+    *) echo "no DuckLake extension pinned for $TARGETARCH" >&2; exit 1 ;; \
+  esac \
+  && mkdir /out \
+  && gzip -dc /archive/ducklake.duckdb_extension.gz > /out/ducklake.duckdb_extension \
+  && echo "$sum  /out/ducklake.duckdb_extension" | sha256sum --check -
+
 # Debian trixie base digests checked 2026-11-20.
 # The third-party dependencies alone. This venv changes only with the lock, so
 # its layers stay cached across commits; the chromium stage and the runtime
@@ -239,6 +268,15 @@ RUN cp -a --update=none /opt/postgres-tools/usr/. /usr/ \
   && rm -rf /opt/postgres-tools
 COPY --from=secret_tools /out/ /usr/local/bin/
 COPY --from=tools /supercronic /usr/local/bin/
+# DuckDB's extension_directory holds v<version>/<platform>/<name>.duckdb_extension.
+# Root owns the folders (0755) and the file (0444), so no job user can replace it.
+ARG TARGETARCH
+RUN mkdir -p "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}" \
+  && chmod 0755 /opt/duckdb /opt/duckdb/extensions /opt/duckdb/extensions/v1.5.6 \
+    "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}"
+COPY --from=ducklake_extension --chown=0:0 --chmod=0444 /out/ducklake.duckdb_extension \
+  /opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}/ducklake.duckdb_extension
+ENV MB_DUCKDB_EXTENSION_DIR=/opt/duckdb/extensions
 COPY --from=deps /app/.venv /app/.venv
 COPY --chmod=755 stack/secrets/anfra_render.sh /usr/local/bin/anfra_render.sh
 RUN --mount=from=report_browser,source=/out,target=/opt/chromium-runtime,ro \
