@@ -4,7 +4,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { close, openAt, SHELL } from "../pages/test-open";
 import { shellQuery } from "../pages/data";
-import { KindLink, kindOfHref, pathOn, sectionOfPath, type Ui } from "./ui";
+import {
+  HrefLink,
+  KindLink,
+  kindOfHref,
+  pathOn,
+  sectionOfPath,
+  type Ui,
+} from "./ui";
 
 afterEach(close);
 
@@ -115,4 +122,32 @@ it("shows a metric as plain text when the catalog is off and the link is null", 
     expect(element?.textContent).toBe("Net sales");
     document.body.replaceChildren();
   }
+});
+
+function hrefLink(href: string | null) {
+  const client = new QueryClient();
+  client.setQueryData(shellQuery.queryKey, { ...SHELL, ui: ui([]) });
+  const host = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    createRoot(host).render(
+      <QueryClientProvider client={client}>
+        <HrefLink href={href} className="row">
+          Net sales
+        </HrefLink>
+      </QueryClientProvider>,
+    );
+  });
+  return host.firstElementChild;
+}
+
+it("shows a link the api resolved as it is: a template leaves the app, null is text", () => {
+  const external = hrefLink("https://app.example.com/m/shop/net_sales");
+  expect(external?.tagName).toBe("A");
+  expect(external?.getAttribute("href")).toBe(
+    "https://app.example.com/m/shop/net_sales",
+  );
+  expect(external?.getAttribute("rel")).toBe("noreferrer");
+  const none = hrefLink(null);
+  expect(none?.tagName).toBe("SPAN");
+  expect(none?.textContent).toBe("Net sales");
 });

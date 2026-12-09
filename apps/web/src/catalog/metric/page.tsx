@@ -1,3 +1,4 @@
+import { KindLink } from "../../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -801,13 +802,22 @@ function MetricContent({
                 <ul className="space-y-1">
                   {metric.reports.map((report) => (
                     <li key={report.id}>
-                      <Link
-                        to="/reports/$"
-                        params={{ _splat: report.name }}
+                      <KindLink
+                        kind="report"
+                        values={{ path: report.name }}
                         className="link break-words"
+                        render={(content) => (
+                          <Link
+                            to="/reports/$"
+                            params={{ _splat: report.name }}
+                            className="link break-words"
+                          >
+                            {content}
+                          </Link>
+                        )}
                       >
                         {report.label ?? report.name}
-                      </Link>
+                      </KindLink>
                       <span className="ml-2 text-meta text-ink-muted">
                         Report
                       </span>

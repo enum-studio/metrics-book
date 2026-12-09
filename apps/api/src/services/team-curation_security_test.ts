@@ -1,3 +1,4 @@
+import { DEFAULT_UI, type Ui } from "./ui.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -19,6 +20,7 @@ let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
 let pool: pg.Pool;
 let service: ReturnType<typeof createTeamCuration>;
+let deps: Parameters<typeof createTeamCuration>[0];
 let authorizer: Authorizer;
 const heldConnections: number[] = [];
 const reports = new Map<string, Report>();
@@ -94,7 +96,7 @@ beforeAll(async () => {
       return answer;
     },
   };
-  service = createTeamCuration({
+  deps = {
     pool,
     authorizer,
     baseUrl: new URL("http://localhost:3000"),
@@ -116,7 +118,8 @@ beforeAll(async () => {
           ? [{ path: "sales/overview", title: "Sales overview" }]
           : [],
       ),
-  });
+  };
+  service = createTeamCuration(deps);
 });
 afterAll(async () => {
   await Promise.all([pool.end(), owner.end()]);
@@ -984,7 +987,37 @@ it("opens a curated Page for an authorized reader and hides its title and path f
       ...page,
       label: "Sales overview",
       link: "/pages/sales/overview",
+      link_target: { kind: "page", key: { path: "sales/overview" } },
     }),
+  ]);
+  // With the pages section off, the slot links to the project's template, or
+  // to nothing when the project names none; the target stays.
+  const slotLinks = async (ui: Ui) =>
+    (
+      await createTeamCuration({ ...deps, ui }).read(
+        actor,
+        randomUUID(),
+        "sales_viewer",
+        { manage: "true" },
+      )
+    ).sections[0]?.items.map((item) => [
+      "link" in item ? item.link : undefined,
+      "link_target" in item ? item.link_target : undefined,
+    ]);
+  const off = { ...DEFAULT_UI, sections: { off: ["pages" as const] } };
+  expect(
+    await slotLinks({
+      ...off,
+      links: { page: "https://app.example.com/p/{path}" },
+    }),
+  ).toEqual([
+    [
+      "https://app.example.com/p/sales/overview",
+      { kind: "page", key: { path: "sales/overview" } },
+    ],
+  ]);
+  expect(await slotLinks(off)).toEqual([
+    [null, { kind: "page", key: { path: "sales/overview" } }],
   ]);
   const hidden = await service.read(member, randomUUID(), undefined, {});
   expect(JSON.stringify(hidden)).not.toContain("Sales overview");

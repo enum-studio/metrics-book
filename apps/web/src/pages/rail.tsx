@@ -1,3 +1,4 @@
+import { useSectionOn } from "../shell/ui";
 import {
   Activity,
   BookOpenText,
@@ -158,6 +159,7 @@ function PageGroup({
   viewer: string;
 }) {
   const path = useLocation({ select: (location) => location.pathname });
+  const goalsOn = useSectionOn("goals");
   const lists = useId();
   const [collapsed, setCollapsed] = useRailPreference(
     `group:${viewer}:${group.name}`,
@@ -198,6 +200,7 @@ function PageGroup({
       >
         {expanded &&
           group.pages.map((page) => {
+            if (page.app === "goals" && !goalsOn) return null;
             if (page.app === "goals")
               return (
                 <li key="app:goals" className="flex items-center">

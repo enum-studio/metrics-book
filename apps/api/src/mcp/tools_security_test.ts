@@ -2467,10 +2467,17 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
   expect(read.structuredContent).toEqual({
     markdown: await exported.text(),
     link: `/pages/${path}`,
+    link_target: { kind: "page", key: { path } },
   });
   const listed = await call("viewer", "get_page");
   expect(listed.structuredContent.pages).toEqual([
-    { path, title: "sales", parent: null, link: `/pages/${path}` },
+    {
+      path,
+      title: "sales",
+      parent: null,
+      link: `/pages/${path}`,
+      link_target: { kind: "page", key: { path } },
+    },
   ]);
   const finance = `${fixture.prefix}/finance`;
   const sub = `${finance}/by-market`;
@@ -2485,12 +2492,14 @@ it("returns the REST export's Markdown and lists only visible pages without a pa
       title: "finance",
       parent: null,
       link: `/pages/${finance}`,
+      link_target: { kind: "page", key: { path: finance } },
     },
     {
       path: sub,
       title: "finance/by-market",
       parent: finance,
       link: `/pages/${sub}`,
+      link_target: { kind: "page", key: { path: sub } },
     },
   ]);
   const subRead = await call("finance_viewer", "get_page", { path: sub });

@@ -47,6 +47,16 @@ carry a link the project did not declare. Spec:
   template while it is off, nothing otherwise. A withheld item without a link
   says "The details are not included in this message." instead of "open
   Metrics Book to see it".
+- **Every answer link goes through `linkTo`.** Questions, pins, saved items,
+  Home and recents, team curation, reports, the page list and export, the
+  query answer, My Metrics and the page Markdown all resolve the same way. A
+  link that Markdown carries is written as a plain label when the result is
+  `null`. Where an answer already named its link `href`, the target is
+  `href_target`; elsewhere it is `link_target`. A data source, a catalog area
+  and the book have no link kind: ours while their section is served, else
+  `null`, and no target. A query answer's link is the dataset's address with
+  the query on our screen and the dataset template alone when the section is
+  off. A saved view's parameters ride on our page only.
 
 ## Why not the alternatives
 

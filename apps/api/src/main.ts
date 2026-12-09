@@ -223,6 +223,8 @@ try {
 } catch (error) {
   refuseToStart(error);
 }
+// What the web app serves, as mb build compiled it; every link follows it.
+const ui = pages.shell.ui ?? DEFAULT_UI;
 // The brand mb build baked is read once too, and a file that is not what the
 // build made stops the start rather than being served.
 let brand: Brand;
@@ -305,6 +307,7 @@ const reportService = createReportService({
   ...services,
   reports,
   projectRoot: config.projectRoot,
+  ui,
 });
 const {
   source_repository: sourceRepository,
@@ -373,6 +376,7 @@ const queries = ops.queryService(
   queryResults,
   config.publicBaseUrl,
   maskingKey(config.authSecret),
+  ui,
 );
 const actionService = createActionService({
   queries,
@@ -434,6 +438,7 @@ const questions = createQuestions({
   linkPages: pageService.linkPages,
   mayViewPage: pageService.mayViewPage,
   notificationChannels: enabledNotifications,
+  ui,
 });
 const notificationDelivery = createNotificationDelivery({
   gitSha: config.gitSha,
@@ -472,6 +477,7 @@ const teamCuration = createTeamCuration({
   catalog,
   reports,
   linkPages: pageService.linkPages,
+  ui,
 });
 
 const targetResolver = createTargetResolver({
@@ -481,6 +487,7 @@ const targetResolver = createTargetResolver({
   reports,
   pagePaths: () => pages.pages.map((page) => page.path),
   linkPages: pageService.linkPages,
+  ui,
 });
 
 // The OIDC issuer is checked once, with a deadline, and what is checked is
@@ -574,7 +581,7 @@ const notifications = createNotifications(limiterPool, {
   datasets: catalog,
   audit,
   questionsVisibleTo: questions.visibleTo,
-  ui: pages.shell.ui ?? DEFAULT_UI,
+  ui,
 });
 const myMetrics = createMyMetrics({
   pool: limiterPool,
@@ -746,11 +753,13 @@ const app = createApp({
     pageService,
     authorizer,
     audit,
+    ui,
     pageMarkdown: createPageMarkdown({
       queries,
       catalog: catalogService,
       records: recordService,
       alerts: alertService,
+      ui,
     }),
   }),
   recordService,

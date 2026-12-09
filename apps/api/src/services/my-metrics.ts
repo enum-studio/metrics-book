@@ -1,3 +1,5 @@
+import { linkTo } from "./links.js";
+import { DEFAULT_UI } from "./ui.js";
 import { randomUUID } from "node:crypto";
 import type { ValuesAnswer } from "@metrics-book/charts";
 import type { Pool } from "pg";
@@ -337,10 +339,12 @@ export function createMyMetrics(deps: {
                   deps.pages.alert_rules,
                 ),
               )
-              .map(
-                (page) =>
-                  `/pages/${page.path.split("/").map(encodeURIComponent).join("/")}`,
-              ),
+              .flatMap((page) => {
+                const link = linkTo(deps.pages.shell.ui ?? DEFAULT_UI, "page", {
+                  path: page.path,
+                });
+                return link === null ? [] : [link];
+              }),
           });
           const bytes = myMetricsBytes({
             metrics,

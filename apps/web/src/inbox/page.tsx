@@ -14,6 +14,7 @@ import { calendarDate, dayHeading, localDay } from "../shell/dates";
 import { EmptyState, Loading } from "../shell/states";
 import { BlockFailure } from "../pages/blocks/state";
 import { readable, sentence } from "../shell/text";
+import { AnswerLink } from "../shell/ui";
 import { inboxQuery } from "./data";
 
 type Notification =
@@ -33,14 +34,14 @@ export function questionHeadline(item: QuestionEvent): string {
 function QuestionCells({ item }: { item: QuestionEvent }) {
   return (
     <>
-      <a
+      <AnswerLink
         href={item.link}
         data-inbox-question={item.event}
-        className={`col-start-1 row-start-1 flex min-w-0 items-center gap-2 underline ${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
+        className={`col-start-1 row-start-1 flex min-w-0 items-center gap-2 ${item.link === null ? "" : "underline "}${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
       >
         <CircleHelp size={16} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0 truncate">{questionHeadline(item)}</span>
-      </a>
+      </AnswerLink>
       <p className="col-start-1 row-start-2 min-w-0 text-meta text-ink-secondary lg:col-start-2 lg:row-start-1">
         Question
         {item.withheld || item.resource_label === null
@@ -182,13 +183,13 @@ export default function Alerts() {
                     <QuestionCells item={item} />
                   ) : (
                     <>
-                      <a
+                      <AnswerLink
                         href={item.link}
                         title={item.metric}
-                        className={`col-start-1 row-start-1 min-w-0 underline ${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
+                        className={`col-start-1 row-start-1 min-w-0 ${item.link === null ? "" : "underline "}${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
                       >
                         {readable(item.metric.split(".").slice(1).join("."))}
-                      </a>
+                      </AnswerLink>
                       <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
                         <p className="text-meta text-ink-secondary">
                           <span data-inbox-severity={item.severity}>

@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
+import { linkTarget } from "../services/links.js";
 import type { createReportService } from "../services/reports.js";
 import {
   describe,
@@ -16,7 +17,8 @@ const reportAnswer = z.object({
   path: z.string(),
   label: z.string(),
   description: z.string(),
-  link: z.string(),
+  link: z.string().nullable(),
+  link_target: linkTarget,
   answers: z.string(),
   datasets: z.array(z.string()),
   metrics: z.array(z.string()),

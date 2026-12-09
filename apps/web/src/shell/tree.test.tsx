@@ -133,6 +133,7 @@ const REPORT: Report = {
   datasets: [],
   metrics: [],
   link: "/reports/executive/flash.html",
+  link_target: { kind: "report", key: { path: "executive/flash.html" } },
   answers: "How the shop is doing.",
 };
 

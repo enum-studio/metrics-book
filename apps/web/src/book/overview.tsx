@@ -1,3 +1,4 @@
+import { KindLink } from "../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BookOpenText } from "lucide-react";
@@ -75,13 +76,22 @@ export default function BookOverview() {
           >
             <span className="text-meta text-ink-muted">Start here</span>
             <h2 className="text-heading font-semibold">
-              <Link
-                to="/pages/$"
-                params={{ _splat: start.path }}
+              <KindLink
+                kind="page"
+                values={{ path: start.path }}
                 className="after:absolute after:inset-0 hover:underline"
+                render={(content) => (
+                  <Link
+                    to="/pages/$"
+                    params={{ _splat: start.path }}
+                    className="after:absolute after:inset-0 hover:underline"
+                  >
+                    {content}
+                  </Link>
+                )}
               >
                 {start.title}
-              </Link>
+              </KindLink>
             </h2>
             <p className="max-w-(--measure) text-ink-secondary">
               {start.subtitle}
@@ -140,13 +150,22 @@ export default function BookOverview() {
                     className="shrink-0 text-ink-muted"
                   />
                   <span className="min-w-0 grow">
-                    <Link
-                      to="/pages/$"
-                      params={{ _splat: guide.path }}
+                    <KindLink
+                      kind="page"
+                      values={{ path: guide.path }}
                       className="font-medium after:absolute after:inset-0"
+                      render={(content) => (
+                        <Link
+                          to="/pages/$"
+                          params={{ _splat: guide.path }}
+                          className="font-medium after:absolute after:inset-0"
+                        >
+                          {content}
+                        </Link>
+                      )}
                     >
                       {guide.title}
-                    </Link>
+                    </KindLink>
                     <span className="block text-ink-secondary">
                       {guide.subtitle}
                     </span>

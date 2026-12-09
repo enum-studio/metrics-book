@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import {
   DEFAULT_UI,
   LINK_KINDS,
@@ -13,9 +13,14 @@ import { shellQuery } from "../pages/data";
 
 export type { LinkKind, Section, Ui };
 
-/** What the stack serves: everything on until the shell says otherwise. */
+/**
+ * What the stack serves: everything on until the shell says otherwise. It
+ * reads the shell the shell route already loaded and never fetches it, so a
+ * link in a block adds no request, and a render with no shell route (an
+ * export's page) shows everything.
+ */
 export function useUi(): Ui {
-  return uiOf(useQuery(shellQuery).data);
+  return uiOf(useQuery({ ...shellQuery, enabled: false }).data);
 }
 
 /** The shell's `ui`, or everything on for a shell that has none. */
@@ -123,23 +128,58 @@ export function kindOfHref(
   return undefined;
 }
 
-/** A link to a stored in-app address: as `KindLink` for a definition, else gated by its section. */
+/** An absolute address: the project's own template, which leaves the app. */
+const isExternal = (href: string) => /^https:\/\//iu.test(href);
+
+/**
+ * A link an answer carries, as the api resolved it: our screen's path, the
+ * project's template (an external link), or null (plain text).
+ */
+export function AnswerLink({
+  href,
+  children,
+  ...rest
+}: Omit<ComponentPropsWithoutRef<"a">, "href"> & { href: string | null }) {
+  if (href === null) return <span {...rest}>{children}</span>;
+  return (
+    <a href={href} {...(isExternal(href) && { rel: "noreferrer" })} {...rest}>
+      {children}
+    </a>
+  );
+}
+
+/**
+ * A link to a stored address. The api resolves it: null is plain text and a
+ * template is an external link. Our own path is as `KindLink` for a
+ * definition, else gated by its section.
+ */
 export function HrefLink({
   href,
   className,
-  render = (content) => (
-    <Link to={href} className={className}>
-      {content}
-    </Link>
-  ),
+  render: draw,
   children,
 }: {
-  href: string;
+  href: string | null;
   className?: string;
   render?: (content: ReactNode) => ReactElement;
   children: ReactNode;
 }) {
   const ui = useUi();
+  if (href === null) return <span className={className}>{children}</span>;
+  if (isExternal(href))
+    return (
+      <a href={href} rel="noreferrer" className={className}>
+        {children}
+      </a>
+    );
+  const to = href;
+  const render =
+    draw ??
+    ((content: ReactNode) => (
+      <Link to={to} className={className}>
+        {content}
+      </Link>
+    ));
   const known = kindOfHref(href);
   if (known !== undefined)
     return (
