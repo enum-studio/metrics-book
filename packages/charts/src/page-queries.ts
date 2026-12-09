@@ -32,9 +32,15 @@ export const scalarsAql = (
 ) =>
   `explore { measures { ${metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } filters { ${rangeFilter(date, range)} } }`;
 
-/** A statement's label: the display dimension of the page's entity, at most two rows. */
-export const statementQuery = (label: string) => ({
-  aql: `explore { dimensions { entity_name: ${label} } }`,
+/**
+ * A statement's label: the display dimension of the page's entity, and the
+ * entity's facts printed under it as `fact_0` onwards, at most two rows.
+ */
+export const statementQuery = (
+  label: string,
+  facts: readonly string[] = [],
+) => ({
+  aql: `explore { dimensions { entity_name: ${label}${facts.map((fact, index) => `, fact_${String(index)}: ${fact}`).join("")} } }`,
   limit: 2,
   page_size: 2,
 });
@@ -43,6 +49,10 @@ export const statementQuery = (label: string) => ({
 export const statementLabel = (label: unknown): label is string =>
   typeof label === "string" &&
   /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(label);
+
+/** The facts a statement names: entity dimensions, `model.field`, at most four. */
+export const statementFacts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter(statementLabel).slice(0, 4) : [];
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
@@ -112,7 +122,17 @@ export type TableColumn = {
   dataset?: string;
   type?: string;
   show?: unknown;
+  /** The column's heading when the page names one: display text, 1 to 60 characters. */
+  label?: string;
 };
+
+/** A column's declared heading; `mb check` refuses an empty or long one, so a page that got past it reads the text as written. */
+const headingOf = (value: unknown): { label?: string } =>
+  typeof value === "string" &&
+  value.trim() !== "" &&
+  Array.from(value).length <= 60
+    ? { label: value }
+    : {};
 
 /** A table block's columns: its rows dimension first, then each declared column. */
 export const columnsOf = (
@@ -133,10 +153,18 @@ export const columnsOf = (
           bar: column.bar === true,
           dataset:
             typeof column.dataset === "string" ? column.dataset : undefined,
+          ...headingOf(column.label),
         },
       ];
     if (typeof column.dimension === "string")
-      return [{ name: column.dimension, kind: "dimension", bar: false }];
+      return [
+        {
+          name: column.dimension,
+          kind: "dimension",
+          bar: false,
+          ...headingOf(column.label),
+        },
+      ];
     if (typeof column.record === "string")
       return [
         {

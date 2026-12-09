@@ -10,6 +10,7 @@ import {
   partNames,
   readPlansTable,
   seriesAql,
+  statementFacts,
   statementLabel,
   statementQuery,
   tableDataset,
@@ -321,7 +322,10 @@ export async function pageAsks(
           ),
         );
       asks.push(
-        own(partNames.statement, { dataset, ...statementQuery(label) }),
+        own(partNames.statement, {
+          dataset,
+          ...statementQuery(label, statementFacts(inputs.facts)),
+        }),
       );
     } else if (
       drawnByScript(inputs) &&

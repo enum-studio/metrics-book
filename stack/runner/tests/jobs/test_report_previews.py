@@ -151,6 +151,11 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         "/brand/brand.json",
         "/brand/look.css",
         "/brand/palette.css",
+        # A printed statement's masthead draws the project's own logo.
+        "/brand/logo.svg",
+        "/brand/logo.png",
+        "/brand/logo-dark.svg",
+        "/brand/logo-dark.png",
         "/brand/fonts/body-regular.woff2",
         "/brand/fonts/body-700.woff",
         "/brand/fonts/body-regular.ttf",
@@ -207,6 +212,15 @@ def test_page_preview_allowlist_is_exact(tmp_path: Path) -> None:
         "/api/v1/metrics/template:ecommerce/metric:orders.net_sales",
         "/api/v1/records/annotation/history",
         "/page-preview/extra",
+        # Only the four logo files print: no other brand image, no look-alike.
+        "/brand/mark.svg",
+        "/brand/social.png",
+        "/brand/sign-in.jpg",
+        "/brand/logo.gif",
+        "/brand/logo.svg/extra",
+        "/brand/../logo.svg",
+        "/brand/Logo.svg",
+        "/brand/logo-light.svg",
     ):
         assert not policy.allowed("GET", path), path
 

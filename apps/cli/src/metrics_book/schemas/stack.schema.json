@@ -431,6 +431,10 @@
           "description": "A URL or an email address.",
           "type": "string"
         },
+        "statement_footer": {
+          "description": "The line printed at the foot of every page of an exported entity statement, such as a confidentiality notice. Up to 200 characters; the page number is always added. Without it the footer holds only the page number.",
+          "type": "string"
+        },
         "modes": {
           "description": "The modes the product offers: [light, dark] (the default), [light] or [dark].",
           "type": "array",

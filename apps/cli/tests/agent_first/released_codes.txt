@@ -335,6 +335,8 @@ pages.block_export_off
 pages.book_group_repeated
 pages.book_too_long
 pages.bridge_needs_sum
+pages.column_label_empty
+pages.column_label_long
 pages.drivers_needs_product
 pages.entity_parameter
 pages.exists
@@ -343,6 +345,7 @@ pages.export_off
 pages.link_parameter
 pages.notice_value
 pages.reserved_path
+pages.statement_fact
 pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing
@@ -565,6 +568,8 @@ staging_contract.reads_adapter_directly
 staging_contract.sample_mixed
 staging_contract.type_differs
 staging_contract.unfilled
+statement_footer_control_character
+statement_footer_length
 support_invalid
 svg_attribute
 svg_doctype

@@ -1,0 +1,76 @@
+/*
+ * A page with a statement, exported as a PDF, is a document (print-mode.ts):
+ * its tables in order with no controls, nothing that only a screen needs, and
+ * the footer of the brand on every page. Everything here is display. The page
+ * asks the api for exactly what it asked before.
+ */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block;
+  }
+
+  /* The sheet is the paper: its margin is the page's. */
+  main.preview-sheet:has([data-print]) {
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* The entity is named by the statement, and a reader has no use for the key. */
+  [data-print] [data-parameter-title],
+  [data-print] [data-reading-time],
+  /* A statement is the entity's own record: no change against a prior period. A status chip is the value itself and stays. */
+  [data-print] .mb-change {
+    display: none;
+  }
+
+  /* Sections flow one after another; a table breaks between rows, never inside one. */
+  body:has([data-print]) main.preview-sheet > .block-stack > section {
+    break-inside: auto;
+  }
+  body:has([data-print]) main.preview-sheet > .block-stack > section + section {
+    break-before: auto;
+  }
+  [data-print] .mb-section-title {
+    break-after: avoid;
+  }
+
+  [data-print-logo] img {
+    display: block;
+    max-height: 14mm;
+    max-width: 60mm;
+    margin-bottom: var(--space-3);
+  }
+  .print-brand-name {
+    font-weight: 600;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+    font-variant-numeric: tabular-nums;
+  }
+  .print-table thead {
+    display: table-header-group;
+  }
+  .print-table tr {
+    break-inside: avoid;
+  }
+  .print-table th,
+  .print-table td {
+    padding: 3pt 6pt;
+    text-align: left;
+    border-bottom: 0.5pt solid var(--mb-border);
+  }
+  .print-table th {
+    color: var(--mb-ink-secondary);
+    font-weight: 600;
+  }
+  .print-table .print-num {
+    text-align: right;
+  }
+}

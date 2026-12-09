@@ -92,6 +92,9 @@ export const brandDocumentSchema = z.looseObject(
         "is not a plain https: or mailto: link",
       )
       .describe("An https: or mailto: link, or an empty string."),
+    statement_footer: text()
+      .optional()
+      .describe("The line printed at the foot of a printed statement."),
     own_logo: z
       .boolean()
       .optional()

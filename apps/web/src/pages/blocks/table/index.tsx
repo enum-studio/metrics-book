@@ -37,6 +37,7 @@ import {
   type TableRow,
 } from "./data";
 import { partSource, useBlockRead } from "../../page-read";
+import { isEmptyValue, usePrintMode, useReportEmpty } from "../../print-mode";
 import {
   usePageMetricDescriptors,
   usePageViewer,
@@ -57,6 +58,8 @@ export default function Table(props: BlockProps) {
   const descriptors = usePageMetricDescriptors(viewer);
   const privateViewer =
     viewer == null || viewer === "anonymous" ? null : viewer;
+  // A page drawn as a printed document: the table prints as a table, whole and in order.
+  const print = usePrintMode();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
   const declared = columnsOf(inputs).filter(
@@ -96,6 +99,10 @@ export default function Table(props: BlockProps) {
   // declared sort on the rows key still orders by the key.
   const sortName = (column: (typeof declared)[number], index: number) =>
     index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+  // A column's heading: the page's own words when it gives them, else the
+  // name in words. Display only: sorting, CSV and the catalog keep the name.
+  const heading = (column: (typeof declared)[number], index: number) =>
+    column.label ?? label(sortName(column, index));
   const sortable = declared.map(sortName);
   const requested = text(state[`${prefix}sort`]);
   const requestedSort =
@@ -108,7 +115,11 @@ export default function Table(props: BlockProps) {
   const sort =
     requestedSort ||
     declaredSort ||
-    declared.find((column) => column.kind === "metric")?.name ||
+    // Printed with no sort of its own, a table keeps its rows in their own
+    // order, the dates first to last, not the biggest metric first.
+    (print === null
+      ? declared.find((column) => column.kind === "metric")?.name
+      : undefined) ||
     text(inputs.rows);
   const sortsMetric = declared.some(
     (column) => column.kind === "metric" && column.name === sort,
@@ -122,7 +133,7 @@ export default function Table(props: BlockProps) {
           ? inputs.direction === undefined
             ? sortsMetric
             : inputs.direction === "desc"
-          : true;
+          : print === null;
   const pageNumber = Math.max(0, Number(state[`${prefix}page`] ?? 0));
   const set = (values: Readonly<Record<string, string | undefined>>) => {
     void navigate({
@@ -169,6 +180,25 @@ export default function Table(props: BlockProps) {
       : []),
   ];
   const rows = answer.data?.rows ?? [];
+  // A printed table leaves out a column with no value in any row, and the
+  // block is left out when only its row key remains. A zero is a value.
+  const printed =
+    print === null
+      ? declared
+      : declared.filter(
+          (column, index) =>
+            index === 0 ||
+            column.kind === "record" ||
+            rows.some((row) => !isEmptyValue(row[column.name])),
+        );
+  useReportEmpty(
+    place === undefined
+      ? undefined
+      : `${String(place.section)}.${String(place.block)}`,
+    print !== null &&
+      answer.data !== undefined &&
+      (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
+  );
   const searched = rows.filter(
     (row) =>
       declared.some(
@@ -205,9 +235,9 @@ export default function Table(props: BlockProps) {
   const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
   const current = Math.min(pageNumber, last);
   const pageRows = sorted.slice(current * size, (current + 1) * size);
-  const keys = (sort.startsWith("record:") ? selected : pageRows).map((row) =>
-    text(row[key]),
-  );
+  const keys = (
+    sort.startsWith("record:") || print !== null ? selected : pageRows
+  ).map((row) => text(row[key]));
   const recordColumns = declared.filter((column) => column.kind === "record");
   const reads = [
     ...new Set(recordColumns.map((column) => text(column.type))),
@@ -244,11 +274,15 @@ export default function Table(props: BlockProps) {
       );
     }
   }
-  const shown = sort.startsWith("record:")
-    ? ordered(selected, (row) =>
-        recordValues.get(`${sort}:${text(row[key])}`),
-      ).slice(current * size, (current + 1) * size)
-    : pageRows;
+  const byRecord = sort.startsWith("record:")
+    ? ordered(selected, (row) => recordValues.get(`${sort}:${text(row[key])}`))
+    : sorted;
+  const shown =
+    print !== null
+      ? byRecord
+      : sort.startsWith("record:")
+        ? byRecord.slice(current * size, (current + 1) * size)
+        : pageRows;
   const actions =
     privateViewer === null
       ? []
@@ -265,7 +299,9 @@ export default function Table(props: BlockProps) {
   if (error) return <BlockFailure error={error} />;
   if (!answer.data || !brand.data) return <Loading what="the table" />;
   if (!rows.length)
-    return <BlockEmpty filtered>No rows in this period.</BlockEmpty>;
+    return print === null ? (
+      <BlockEmpty filtered>No rows in this period.</BlockEmpty>
+    ) : null;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const cell = (
@@ -352,6 +388,49 @@ export default function Table(props: BlockProps) {
       formatted
     );
   };
+  if (print !== null) {
+    // Left out of the page once its section is; its rows are not drawn.
+    if (declared.length > 1 && printed.length === 1) return null;
+    return (
+      <table className="print-table" aria-label="Rows">
+        <thead>
+          <tr>
+            {printed.map((column) => (
+              <th
+                key={column.name}
+                scope="col"
+                className={
+                  column.kind === "metric" || column.show === "count"
+                    ? "print-num"
+                    : undefined
+                }
+              >
+                {heading(column, declared.indexOf(column))}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) => (
+            <tr key={text(row[key])}>
+              {printed.map((column) => (
+                <td
+                  key={column.name}
+                  className={
+                    column.kind === "metric" || column.show === "count"
+                      ? "print-num"
+                      : undefined
+                  }
+                >
+                  {cell(row, column, declared.indexOf(column))}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -408,7 +487,7 @@ export default function Table(props: BlockProps) {
           <option value="">Default order</option>
           {declared.map((column, index) => (
             <option key={column.name} value={sortName(column, index)}>
-              {label(sortName(column, index))}
+              {heading(column, index)}
             </option>
           ))}
         </Select>
@@ -427,7 +506,7 @@ export default function Table(props: BlockProps) {
           ...declared.map((column, index): Column => {
             const name = sortName(column, index);
             return {
-              label: label(name),
+              label: heading(column, index),
               className:
                 column.kind === "metric" || column.show === "count"
                   ? "mb-table-num"
@@ -448,7 +527,7 @@ export default function Table(props: BlockProps) {
                     });
                   }}
                 >
-                  {label(name)}
+                  {heading(column, index)}
                 </button>
               ),
             };

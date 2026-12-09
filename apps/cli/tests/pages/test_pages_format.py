@@ -285,6 +285,71 @@ def test_reference_refusals(
         assert match.field.endswith(".rows") and match.value == "partners.country"
 
 
+def test_a_column_takes_a_heading_of_one_to_sixty_characters(
+    page_project: Path,
+) -> None:
+    def columns(label: object) -> list[dict[str, object]]:
+        return [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": [
+                        {"metric": "number_of_partners", "label": label},
+                        {"dimension": "country", "label": "Country"},
+                    ],
+                }
+            }
+        ]
+
+    write_page(page_project, columns("Partners"))
+    assert not [p for p in findings(page_project) if p.code.startswith("pages.column")]
+    for label, code in (
+        ("", "pages.column_label_empty"),
+        ("   ", "pages.column_label_empty"),
+        ("\ufeff", "pages.column_label_empty"),
+        ("a\u202eb", "pages.column_label_empty"),
+        ("x" * 61, "pages.column_label_long"),
+    ):
+        write_page(page_project, columns(label))
+        (problem,) = [p for p in findings(page_project) if p.code == code]
+        assert problem.field.endswith("columns.0.label") or "label" in problem.field
+        assert problem.rule.startswith("A column label needs 1 to 60 characters")
+        assert problem.suggestion
+
+
+def test_a_statement_prints_facts_of_its_entity_only(page_project: Path) -> None:
+    def statement(**inputs: object) -> list[dict[str, object]]:
+        return [
+            {"statement": {"label": "partners.partner", "dataset": "sales", **inputs}}
+        ]
+
+    entity = page_project / "pages/partners/[partner].yml"
+    document = yaml.safe_load(entity.read_text())
+    document["sections"] = [{"blocks": statement(facts=["partners.country"])}]
+    entity.write_text(yaml.safe_dump(document))
+    assert not [p for p in findings(page_project) if p.code.startswith("pages.")]
+    document["sections"] = [{"blocks": statement(facts=["partners.countri"])}]
+    entity.write_text(yaml.safe_dump(document))
+    (problem,) = [
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    ]
+    assert problem.value == "partners.countri"
+    (page_project / "semantic/models/visits.aml").write_text(
+        "Model visits { dimension visit_date { type: 'date' } }"
+    )
+    document["sections"] = [{"blocks": statement(facts=["visits.visit_date"])}]
+    entity.write_text(yaml.safe_dump(document))
+    (problem,) = [
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    ]
+    assert problem.value == "visits.visit_date"
+    document["sections"] = [
+        {"blocks": [{"statement": {"facts": ["partners.country"]}}]}
+    ]
+    entity.write_text(yaml.safe_dump(document))
+    assert [p.code for p in findings(page_project)] == ["pages.statement_fact"]
+
+
 @pytest.mark.parametrize(
     "kind,default,suggestion",
     [

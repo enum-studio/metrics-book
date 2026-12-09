@@ -477,6 +477,49 @@ describe("a page's blocks as asks", () => {
     ).toMatchObject([{ part: "statement", error: { code: "invalid_query" } }]);
   });
 
+  it("reads a statement's facts in the label's own query, on the same filters", async () => {
+    const parameter = { dimension: "orders.id", value: "42" };
+    const { asks } = await pageAsks(
+      context(
+        [
+          {
+            statement: {
+              label: "orders.customer",
+              dataset: "sales",
+              // Only entity dimensions of the `model.field` form, four at most.
+              facts: [
+                "orders.country",
+                "bad fact; drop",
+                "orders.segment",
+                "orders.a",
+                "orders.b",
+                "orders.c",
+              ],
+            },
+          },
+        ],
+        { parameter },
+      ),
+      lookups,
+    );
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({
+      part: "statement",
+      ...statementQuery("orders.customer", [
+        "orders.country",
+        "orders.segment",
+        "orders.a",
+        "orders.b",
+      ]),
+      input: {
+        filters: [
+          filter,
+          { field: "orders.id", operator: "is", values: ["42"] },
+        ],
+      },
+    });
+  });
+
   it("asks an equation's terms and its sum as guide figures over the figure period", async () => {
     const { asks } = await pageAsks(
       context([{ equation: { metric: SALES } }]),

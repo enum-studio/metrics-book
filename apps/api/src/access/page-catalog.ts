@@ -10,6 +10,19 @@ const name = z.string().min(1);
 /** A definition's labels: they organize and never decide access. */
 const labels = z.array(z.string().regex(LABEL_NAME)).max(20);
 const metric = z.strictObject({ metric: name, dataset: name });
+/** A column's printed heading: 1 to 60 characters, as `mb check` holds it. */
+const heading = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) => Array.from(value).length <= 60,
+    "is longer than 60 characters",
+  )
+  .refine(
+    (value) => !/[\p{Cc}\p{Cf}]/u.test(value),
+    "holds a control or invisible character",
+  );
 /** The grains a period record attaches to, as Postgres checks them. */
 export const RECORD_GRAINS = [
   "day",
@@ -88,8 +101,11 @@ const inputs = z
       .array(
         z.union([
           name,
-          metric.extend({ bar: z.boolean().optional() }),
-          z.strictObject({ dimension: name }),
+          metric.extend({
+            bar: z.boolean().optional(),
+            label: heading.optional(),
+          }),
+          z.strictObject({ dimension: name, label: heading.optional() }),
           z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
         ]),
       )
