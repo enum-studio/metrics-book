@@ -14,7 +14,12 @@ from playwright.sync_api import Browser, sync_playwright
 
 from metrics_book.kit.render import shot_findings
 from metrics_book.palettes.colour import contrast
-from metrics_book_runner.jobs.kit_preview import SCRIPT, measure_frames, settle
+from metrics_book_runner.jobs.kit_preview import (
+    SCRIPT,
+    measure_frames,
+    settle,
+    zoom_frames,
+)
 
 STEP_CHART = (
     Path(__file__).resolve().parents[4] / "templates/ecommerce/blocks/step_chart.js"
@@ -81,8 +86,7 @@ def measured(
         frames = measure_frames(page, script)
         zoomed: list[dict[str, Any]] = []
         if (width, height) == (1280, 800):
-            for frame in page.frames:
-                frame.evaluate(script, {"op": "zoom"})
+            zoom_frames(page, script)
             settle(page)
             zoomed = measure_frames(page, script)
     finally:

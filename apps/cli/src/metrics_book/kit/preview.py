@@ -20,7 +20,13 @@ from pathlib import Path
 from metrics_book.dev import DevError, stack
 from metrics_book.dev.process import Executor
 from metrics_book.dev.workspace import Workspace
-from metrics_book.kit.render import PROJECT, SIZE_NAMES, UNMEASURED, folder_name
+from metrics_book.kit.render import (
+    PROJECT,
+    SIZE_NAMES,
+    SPECIMEN,
+    UNMEASURED,
+    folder_name,
+)
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.page_catalog import page_catalog_json
@@ -30,7 +36,7 @@ STATE = Path(".metrics_book/state/kit-preview")
 MEASUREMENTS = "measurements.json"
 MEASUREMENTS_MAX_BYTES = 16 * 1024 * 1024
 STEP_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
-PNG_FILE = re.compile(r"\d{3,4}x\d{3,4}-(light|dark)\.png")
+PNG_FILE = re.compile(r"(?:kit-|sign-in-)?\d{3,4}x\d{3,4}-(light|dark)\.png")
 NO_STACK = refuse(
     codes.KIT_PREVIEW_NO_STACK,
     "mb kit preview starts nothing; the local dev stack must be running.",
@@ -79,7 +85,7 @@ def preview(
     running the chain and asking again.
     """
     root = workspace.project.root
-    kind = target_kind(root, target)
+    kind = "specimen" if target == SPECIMEN else target_kind(root, target)
     asked = list(dict.fromkeys(sizes)) or list(SIZE_NAMES)
     folder = STATE / folder_name(kind, target)
     unlinked(root, folder / MEASUREMENTS)
@@ -138,7 +144,9 @@ def preview(
                         waiting,
                         f"The kit_preview run was still going after {timeout} s; "
                         "it continues.",
-                        f"mb kit preview {target} --request {waiting} --json",
+                        "mb kit preview "
+                        + ("--specimen" if kind == "specimen" else target)
+                        + f" --request {waiting} --json",
                     )
                 ],
                 details={"chain": chain, "job": error.details},

@@ -639,6 +639,74 @@ def explanation_datasets(answer: Any) -> set[str]:
     }
 
 
+BRAND_FONT = (
+    r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?"
+    r"\.(?:woff2|woff|ttf|otf)"
+)
+# A project's own font file is fulfilled only as the font its name says.
+FONT_TYPES = {
+    "woff2": "font/woff2",
+    "woff": "font/woff",
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+}
+
+
+def font_refused(path: str, response: Any) -> bool:
+    """Whether a /brand/fonts/ answer is anything but the font its name says."""
+    if re.fullmatch(BRAND_FONT, path) is None:
+        return False
+    kind = str(response.headers.get("content-type", "")).split(";")[0]
+    return kind.strip().lower() != FONT_TYPES[path.rsplit(".", 1)[-1]]
+
+
+# The kit specimen's pages (jobs/kit_preview): the kit sheet and the sign-in.
+SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
+# The pages opened at PUBLIC_BASE_URL, the origin their content policies name:
+# the sign-in, and report and page previews, whose frame policy names the
+# project's own fonts there (design kit, K2 and K7). The kit sheet is not.
+PUBLIC_KINDS = frozenset({"sign_in", "report", "page"})
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def public_origin(value: str) -> str:
+    """PUBLIC_BASE_URL as the origin a browser writes, or "" if it is not one.
+
+    The value is written as Chromium writes a URL's origin: the scheme and
+    host in lower case, an international name in punycode, and the scheme's
+    default port dropped. A host or port a browser could not open is "", so
+    the sign-in refuses (preview_host_refused) and a preview stays at the
+    api. The stdlib codec is IDNA 2003 and Chromium's UTS 46, so a name they
+    write apart (such as one with "ß") never matches: it fails closed.
+    """
+    url = urlsplit(value.rstrip("/"))
+    if (
+        url.scheme not in {"http", "https"}
+        or not url.hostname
+        or "@" in url.netloc
+        or url.path
+        or url.query
+        or url.fragment
+    ):
+        return ""
+    try:
+        port = url.port
+        host = url.hostname.encode("idna").decode("ascii").lower()
+    except (ValueError, UnicodeError):
+        return ""
+    if ":" in host:
+        if re.fullmatch(r"[0-9a-f:.]+", host) is None:
+            return ""
+        host = "[" + host + "]"
+    elif re.fullmatch(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?", host) is None:
+        return ""
+    if port is not None and port != DEFAULT_PORTS[url.scheme]:
+        host += ":" + str(port)
+    return url.scheme + "://" + host
+
+
 class BrowserRequests:
     def __init__(
         self,
@@ -649,8 +717,16 @@ class BrowserRequests:
         kind: str = "report",
         alert_rules: tuple[str, ...] | None = None,
         page: str = "",
+        public: str = "",
     ) -> None:
         self.kind = kind
+        # The sign-in page, and a report or page preview, is opened at
+        # PUBLIC_BASE_URL, the origin its content policy names, and every
+        # request to exactly that origin is read from the api at the same
+        # path, under the same checks (design kit, K2 and K7). Only a bare
+        # origin is accepted: a path, query, fragment or userinfo leaves the
+        # sign-in unreachable and a preview at the api's own origin.
+        self.public = public_origin(public) if kind in PUBLIC_KINDS else ""
         # The rendered page's own read, its path matched literally.
         self.read_path = f"/api/v1/pages/{page}/read" if kind == "page" and page else ""
         self.alert_rules = None if alert_rules is None else frozenset(alert_rules)
@@ -716,8 +792,9 @@ class BrowserRequests:
         """
         url = urlsplit(value)
         path = unquote(url.path)
+        origin = url.scheme + "://" + url.netloc
         return (
-            url.scheme + "://" + url.netloc == self.origin
+            (origin == self.origin or (self.public != "" and origin == self.public))
             and method == "POST"
             and (
                 path == "/api/v1/query"
@@ -726,7 +803,9 @@ class BrowserRequests:
             and failure == "net::ERR_ABORTED"
         )
 
-    def allowed(self, method: str, path: str) -> bool:
+    def allowed(self, method: str, path: str, query: str = "") -> bool:
+        if self.kind in SPECIMEN_KINDS:
+            return self.specimen_allowed(method, path, query)
         if method == "POST":
             return path == "/api/v1/query" or (
                 self.read_path != "" and path == self.read_path
@@ -765,14 +844,63 @@ class BrowserRequests:
                     # A guide's bridge and drivers blocks; handle binds both
                     # the asked metric and every line to declared datasets.
                     EXPLAIN_PATH,
-                    r"/brand/fonts/[a-z0-9]+(?:-[a-z0-9]+)*-(?:[1-9]00|regular|bold)(?:-italic)?\.(?:woff2|woff|ttf|otf)",
+                    BRAND_FONT,
                 )
             )
         return path in {"/report-preview", "/report-preview-frame"} or any(
             re.fullmatch(pattern, path)
             for pattern in (
                 r"/report-preview/assets/[A-Za-z0-9_.-]+\.(?:js|css|woff2)",
+                # A report's or custom block's font block names the project's
+                # own font files (design kit, K2).
+                BRAND_FONT,
                 r"/api/v1/reports/(?!.*\.\.)[^\\\x00-\x1f]+\.html(?:/definition)?",
+            )
+        )
+
+    def specimen_allowed(self, method: str, path: str, query: str) -> bool:
+        """The kit specimen's two pages (design kit, K7) and what each loads.
+
+        /kit-preview is the page preview's build at its own path, with the
+        theme its one query; it reads the public brand files and no data.
+        /sign-in is the api's public page, read with no query and no session.
+        No query, record, catalog or report route is allowed for either.
+        """
+        if method != "GET" or "\\" in path or ".." in path:
+            return False
+        if any(segment in {"", "."} for segment in path.split("/")[1:]):
+            return False
+        if self.kind == "kit":
+            if path == "/kit-preview":
+                return query in {"theme=light", "theme=dark"}
+            return not query and (
+                path in {"/brand/brand.json", "/brand/look.css", "/brand/palette.css"}
+                or any(
+                    re.fullmatch(pattern, path)
+                    for pattern in (
+                        r"/page-preview/assets/[A-Za-z0-9_-]+\.(?:js|css|woff2)",
+                        BRAND_FONT,
+                    )
+                )
+            )
+        if path == "/sign-in":
+            return not query
+        return not query and (
+            path
+            in {
+                "/brand/access.css",
+                "/brand/look.css",
+                "/brand/palette.css",
+                "/brand/favicon.svg",
+                "/brand/favicon.ico",
+                "/brand/apple-touch-icon.png",
+            }
+            or any(
+                re.fullmatch(pattern, path)
+                for pattern in (
+                    r"/brand/[A-Za-z0-9_-]+\.(?:svg|png|webp|jpg|jpeg)",
+                    BRAND_FONT,
+                )
             )
         )
 
@@ -791,9 +919,51 @@ class BrowserRequests:
             return
         url = urlsplit(request.url)
         path = unquote(url.path)
-        if url.scheme + "://" + url.netloc == self.origin and self.allowed(
-            request.method, path
+        origin = url.scheme + "://" + url.netloc
+        if (self.kind in SPECIMEN_KINDS or re.fullmatch(BRAND_FONT, path)) and (
+            path != url.path or (re.fullmatch(BRAND_FONT, path) and url.query)
         ):
+            # The specimen's paths and a font's are plain; an encoded form or
+            # a font with a query is a look-alike.
+            self.block(request.url)
+            route.abort()
+            return
+        if (
+            self.kind in SPECIMEN_KINDS
+            and self.public
+            and origin == self.public
+            and self.allowed(request.method, path, url.query)
+        ):
+            # The public origin's one rewrite: the same path at the api.
+            response = self.fetch(route, request, url=self.origin + url.path)
+            if response.status != 200 or font_refused(path, response):
+                self.block(request.url)
+                response.dispose()
+                route.abort()
+                return
+            route.fulfill(response=response)
+            response.dispose()
+            return
+        # A report or page preview at the public origin: each request is the
+        # same path and query at the api, under every check below.
+        rewrite = (
+            {"url": self.origin + url.path + ("?" + url.query if url.query else "")}
+            if self.kind not in SPECIMEN_KINDS and self.public and origin == self.public
+            else {}
+        )
+        if (origin == self.origin or rewrite) and self.allowed(
+            request.method, path, url.query
+        ):
+            if self.kind in SPECIMEN_KINDS:
+                response = self.fetch(route, request)
+                if response.status != 200 or font_refused(path, response):
+                    self.block(request.url)
+                    response.dispose()
+                    route.abort()
+                    return
+                route.fulfill(response=response)
+                response.dispose()
+                return
             if path == "/api/v1/alerts" and self.alert_rules is not None:
                 asked = parse_qs(url.query).get("rules", [])
                 if len(asked) != 1 or not set(asked[0].split(",")) <= self.alert_rules:
@@ -806,7 +976,7 @@ class BrowserRequests:
                 route.abort()
                 return
             if request.method == "POST" and path == self.read_path:
-                self.handle_read(route, request)
+                self.handle_read(route, request, **rewrite)
                 return
             if request.method == "POST":
                 try:
@@ -830,9 +1000,14 @@ class BrowserRequests:
                 self.fail("preview_dataset_undeclared", request.method, path)
                 route.abort()
                 return
-            response = self.fetch(route, request)
+            response = self.fetch(route, request, **rewrite)
             if 300 <= response.status < 400:
                 self.block(urljoin(request.url, response.headers.get("location", "")))
+                response.dispose()
+                route.abort()
+                return
+            if font_refused(path, response):
+                self.block(request.url)
                 response.dispose()
                 route.abort()
                 return
@@ -909,14 +1084,19 @@ class BrowserRequests:
                         "referer",
                     }
                 },
-                "authorization": "Bearer " + self.token,
+                # The sign-in page is opened as anyone sees it: no session.
+                **(
+                    {}
+                    if self.kind == "sign_in"
+                    else {"authorization": "Bearer " + self.token}
+                ),
             },
             max_redirects=0,
             timeout=60000,
             **overrides,
         )
 
-    def handle_read(self, route: Route, request: Request) -> None:
+    def handle_read(self, route: Route, request: Request, **rewrite: str) -> None:
         """The page's one read: its plan's datasets are checked before it runs.
 
         The read's lines do not name their datasets, so the same body is asked
@@ -932,7 +1112,9 @@ class BrowserRequests:
             self.fail("preview_request_blocked", "POST", self.read_path, "body")
             route.abort()
             return
-        plan = self.fetch(route, request, post_data=json.dumps({**body, "plan": True}))
+        plan = self.fetch(
+            route, request, post_data=json.dumps({**body, "plan": True}), **rewrite
+        )
         if plan.status != 200:
             error = api_error(plan.body())
             self.fail(
@@ -969,7 +1151,7 @@ class BrowserRequests:
             )
             route.abort()
             return
-        response = self.fetch(route, request)
+        response = self.fetch(route, request, **rewrite)
         if 300 <= response.status < 400:
             self.block(urljoin(request.url, response.headers.get("location", "")))
             response.dispose()
@@ -1028,6 +1210,7 @@ def render(
     output_format: str = "png",
     filters: dict[str, object] | None = None,
     alert_rules: tuple[str, ...] | None = None,
+    public: str = "",
 ) -> bytes:
     if output_format not in {"png", "pdf", "pptx"} or (
         output_format != "png" and kind != "page"
@@ -1057,6 +1240,7 @@ def render(
                 output_format,
                 filters,
                 alert_rules,
+                public=public,
             )
         finally:
             browser.close()
@@ -1089,6 +1273,7 @@ def render_targets(
                         tuple(target["datasets"]),
                         target["kind"],
                         alert_rules=tuple(target.get("alert_rules", [])),
+                        public=str(target.get("public", "")),
                     )
                     if len(output) > OUTPUT_MAX_BYTES:
                         raise ValueError("preview_output_too_large")
@@ -1162,6 +1347,7 @@ def render_page(
     after_settle: Callable[[Page], None] | None = None,
     console: list[str] | None = None,
     main_console: list[str] | None = None,
+    public: str = "",
 ) -> bytes:
     # viewport, after_settle and console serve the kit render (jobs/kit_preview):
     # one of its fixed sizes, its measuring script after the shot, and the
@@ -1187,7 +1373,7 @@ def render_page(
     pending: list[tuple[str, object]] = []
     try:
         policy = BrowserRequests(
-            api, token, assets, datasets, kind, alert_rules, page=path
+            api, token, assets, datasets, kind, alert_rules, page=path, public=public
         )
 
         def guard(route: Route) -> None:
@@ -1201,6 +1387,8 @@ def render_page(
                 if not shutting_down:
                     raise
 
+        if kind == "sign_in" and not policy.public:
+            raise ValueError("preview_host_refused")
         context.route("**/*", guard)
         page = context.new_page()
         if main_console is not None:
@@ -1252,7 +1440,16 @@ def render_page(
             page.on("console", logged)
         try:
             response = page.goto(
-                api
+                # The specimen's pages (K7): the kit sheet with its theme alone,
+                # and the sign-in page at its public address, as anyone opens
+                # it, read from the api by the public origin's rewrite. A
+                # report or page preview opens at its public address too, so
+                # it is drawn under the policy production serves (K2).
+                api + "/kit-preview?" + urlencode({"theme": theme})
+                if kind == "kit"
+                else policy.public + "/sign-in"
+                if kind == "sign_in"
+                else (policy.public or api)
                 + ("/page-preview?" if kind == "page" else "/report-preview?")
                 + urlencode(
                     {
@@ -1272,21 +1469,32 @@ def render_page(
             )
             if response is None or response.status != 200:
                 raise ValueError("preview_host_refused")
-            marker = (
-                page.locator("body[data-page-settled]")
-                if kind == "page"
-                else page.frame_locator("iframe").locator("body[data-report-settled]")
-            )
-            with expose_page_drawings(page) if kind == "page" else nullcontext():
-                marker.wait_for(timeout=remaining(90000))
-            if (
-                marker.get_attribute(
-                    "data-page-settled" if kind == "page" else "data-report-settled",
-                    timeout=remaining(30000),
+            if kind == "sign_in":
+                # The api's page runs no script; it is drawn once it and its
+                # fonts have loaded.
+                page.wait_for_load_state("load", timeout=remaining(60000))
+                page.wait_for_function(
+                    "document.fonts.status === 'loaded'", timeout=remaining(30000)
                 )
-                != "passed"
-            ):
-                raise ValueError(policy.last_failure or "preview_query_failed")
+            else:
+                drawn = kind in {"page", "kit"}
+                marker = (
+                    page.locator("body[data-page-settled]")
+                    if drawn
+                    else page.frame_locator("iframe").locator(
+                        "body[data-report-settled]"
+                    )
+                )
+                with expose_page_drawings(page) if kind == "page" else nullcontext():
+                    marker.wait_for(timeout=remaining(90000))
+                if (
+                    marker.get_attribute(
+                        "data-page-settled" if drawn else "data-report-settled",
+                        timeout=remaining(30000),
+                    )
+                    != "passed"
+                ):
+                    raise ValueError(policy.last_failure or "preview_query_failed")
             if output_format == "pptx":
                 from metrics_book_runner.page_powerpoint import (
                     capture_powerpoint,
@@ -1877,6 +2085,7 @@ def run(context: JobContext) -> None:
                                         "datasets": later["datasets"],
                                         "kind": later.get("kind", "report"),
                                         "alert_rules": later_rules,
+                                        "public": public,
                                     }
                                 )
                         results = children.enter_context(

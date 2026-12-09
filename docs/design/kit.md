@@ -23,9 +23,10 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   `kit.look.duplicate`, `kit.look.stale`), never a refusal, so a core
   upgrade that changes a token does not fail a project. The template lock
   strips it with the palette block.
-- **The font block** loads every pinned face the look names. A block that
-  loads only `brand.font`, as every block did before, is a warning
-  (`brand.font_block_faces`) until `mb fmt` rewrites it.
+- **The font block** loads every pinned face the look names and the
+  project's own font files. A block that differs from the one `mb fmt` writes
+  is a warning (`brand.font_block_faces`), never a failure, until `mb fmt`
+  rewrites it.
 - **Custom blocks** get the same tokens. `mb build` writes them into
   brand.json as `kit`, with the pinned font stylesheets, and the host writes
   them into each block's frame: the first mode on `:root`, what dark changes
@@ -77,8 +78,21 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   project's (a report, a custom block's frame, a page block's own text)
   refuse; the core's (the shell's controls, links, tables and charts) are listed
   as information and leave the exit code alone. They are not part of
-  `mb check`. The
-  specimen page (`--specimen`, K7) and the own-font proof come next.
+  `mb check`. The measuring script runs in an isolated world in each
+  frame, so a report's own script cannot patch what it reads.
+- **The specimen** of K7: `mb kit preview --specimen` shoots `/kit-preview`
+  (`apps/web/src/pages/kit-specimen.tsx`, in the page preview's build), every
+  K3 component in the project's look with each state beside its rest state
+  and fixed sample text, and the api's `/sign-in`, through the same job,
+  sizes and modes. The sign-in is opened at `PUBLIC_BASE_URL`, the origin
+  its unchanged content policy names, and the renderer reads that one
+  origin's requests from the api. Its findings are the core's. `mb brand preview` draws
+  only files and numbers: the icons, the logo and mark in each mode, the
+  social image and a swatch sheet of every role by group, with a ratio and
+  a pass or fail mark only where a rule holds it (text 4.5:1, graphics 3:1). Every render loads a project's own font
+  files from `/brand/fonts/`, by GET and as a font only. A report's font
+  block and a custom block's frame name each own file there as an
+  `@font-face` at its root-relative address.
 - **The kit's palette rules**, as warnings in `mb check`, `mb brand check`
   and `mb brand theme`: `input` at 3:1 and `ink` at 7:1 on `surface`, and
   lighter raised grounds in dark mode (`palettes/rules.py`, `warnings`).
@@ -203,11 +217,19 @@ it opens in.
 
 ## Two decisions in step 2
 
-**A report draws a project's own font files in the `font` pin.** A report is
-written before it is deployed, so it cannot name the api's `/brand/fonts/`
-address yet. Until a report can, each role whose face is the project's own
-files falls back to `brand.font` there, and `mb check` warns
-`brand.font_report_fallback`. The SPA draws the own files as before.
+**A report draws a project's own font files from `/brand/fonts/`.** Step 2
+drew them in the `font` pin, since a report is written before it is
+deployed. Step 6 names each file as an `@font-face` at the root-relative
+`/brand/fonts/<file>`, in a report's font block and a custom block's frame
+alike, so `brand.font_report_fallback` is gone. In a person's browser the
+address resolves at `PUBLIC_BASE_URL`, which the report frame policies name
+in `font-src`. The renderer opens report and page previews at
+`PUBLIC_BASE_URL` too, reading that one origin's requests from the api, so a
+preview draws the own faces under the same policy. A page export (PDF or
+PPTX) renders at the api's own origin, which the frame policy does not name,
+so its reports load no own fonts and draw the fallback. A font block written
+before is a warning,
+`brand.font_block_faces`.
 
 **The look block is written only from a look that passes its rules.** The
 block sits inside the report's `<style>`, from settings anyone with a commit
