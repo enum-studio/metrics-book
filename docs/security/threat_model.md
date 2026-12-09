@@ -10242,8 +10242,10 @@ still counts it.
 
 The worker stops a package's child once its folder passes
 `LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
-`LOAD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
-`load.disk_floor`. Both are host settings with defaults, as restore's are.
+`BUILD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
+`build.disk_floor`. Both are host settings with defaults, as restore's are.
+The same floor guards the dbt build, `lake_prepare` and `lake_maintain`, on
+the build volume and on `LAKE_URI`'s disk.
 
 What changed for an attacker: raw records now rest on the VM's disk while a
 package loads, as the DuckDB build file already does. They were in memory,
