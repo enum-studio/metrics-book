@@ -1,49 +1,71 @@
 ---
-// The Govern group page: the hero, then one row per item, each linking to its
-// own page (/govern/access/, /govern/audit/, /govern/masking/,
-// /govern/server/), and the questions that span them. The capture is the live
-// demo on sample data, as an anonymous visitor sees it. The claims behind
-// each row are on the item page it links to.
+// The Govern group page, written for the person who must say yes before an
+// agent touches company data: the hero, a warehouse key beside a person's
+// access, then the four questions they ask as one row per item, each answered
+// and linking to its own page (/govern/access/, /govern/audit/,
+// /govern/masking/, /govern/server/), and the questions that span them. The
+// capture is the live demo on sample data, as an anonymous visitor sees it.
+// Each answer is a claim its item page makes and traces to the code: access is
+// docs/concepts/security.md ("Decisions by Cerbos"), the log is its "Audit",
+// masking is the column policy tags spec
+// (docs/specs/2026-11-28-column-policy-tags-and-masking.md), and the server is
+// stack/compose.yml (only the api publishes a port). The warehouse-key card
+// says only what any shared key does, nothing about any product.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import Faq from "../../components/product/Faq.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
+import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import Shot from "../../components/product/Shot.astro";
 import { LINKS } from "../../links";
 
-const title = "Govern what your agent reads | Metrics Book";
+const title = "Govern: let agents read company data, safely | Metrics Book";
 const description =
-  "People sign in as themselves, and an agent asks as the person using it. Cerbos decides each request, and the decision is logged before an answer goes out.";
+  "An agent sees only what the person using it may see. Every request is checked and logged before an answer goes out, columns you mark as personal stay masked, and it all runs on your server.";
 
-const tag = `tags:
-  pii:
-    mask: <b>sha256</b>
-    aggregates: <b>count_only</b>`;
+const ways = [
+  {
+    name: "An agent with a warehouse key",
+    rows: [
+      "Reads every table the key can read",
+      "The log names the key, not the person",
+      "Personal columns come back as the key sees them",
+    ],
+  },
+  {
+    name: "An agent on Metrics Book",
+    rows: [
+      "Reads only what the person using it may see",
+      "Every request on record under that person's name",
+      "Columns you mark as personal stay masked for people who may not see them",
+    ],
+  },
+] as const;
 
 const items = [
   {
     icon: "team",
-    title: "Access",
-    line: "Who may read each dataset, decided by Cerbos on every request from policies in git.",
+    title: "Can an agent see data it should not?",
+    line: "No. It asks as the person using it, and each request is checked against your access rules before any data is read.",
     href: LINKS.governAccess,
   },
   {
     icon: "rows",
-    title: "Audit log",
-    line: "Every request, allowed or refused, on record before an answer goes out.",
+    title: "Who saw what?",
+    line: "The audit log says. Every request, allowed or refused, is on record before an answer goes out.",
     href: LINKS.governAudit,
   },
   {
     icon: "lock",
-    title: "Masking",
-    line: "Personal columns come back hashed unless a policy lets the reader see them.",
+    title: "Is personal data safe?",
+    line: "A column you mark as personal comes back masked, computed on your server, to anyone your rules do not let see it.",
     href: LINKS.governMasking,
   },
   {
     icon: "server",
-    title: "Your server",
-    line: "The whole stack on one Linux VM, with only the API facing the internet.",
+    title: "Where does our data live?",
+    line: "On one Linux server you control. The whole stack runs there, and only its API faces the internet.",
     href: LINKS.governServer,
   },
 ] as const;
@@ -51,7 +73,7 @@ const items = [
 const faq = [
   {
     q: "Does an agent hold a warehouse key?",
-    a: "No. It signs in over MCP with OAuth as the person using it, and gets what that person may see. A service account has its own key.",
+    a: "No. It signs in over MCP, the protocol agents use to connect to tools, as the person using it, and gets what that person may see. A service account has its own key.",
   },
   {
     q: "Who can change who sees what?",
@@ -75,26 +97,70 @@ const faq = [
 <Page title={title} description={description} path={LINKS.govern}>
   <ProductHero
     eyebrow="Govern"
-    title="Governance built in, for people and their agents"
+    title="Let agents read company data without losing control"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the security model", href: LINKS.securityModel }}
   >
-    People sign in as themselves, and an agent asks as the person using it.
+    An agent sees only what the person using it may see. Every request is checked and logged before an answer goes out.
     <Shot
       slot="show"
       shot="access"
       eager
       alt="The Customers dataset's Access tab in the live demo: you can read it, its domain is customers, and Customer email, tagged pii, is hashed for you."
     />
-    <div class="card file" slot="show">
-      <p class="file-name">access/policy_tags.yml, shortened</p>
-      <pre tabindex="0" aria-label="access/policy_tags.yml, shortened" set:html={tag} />
-    </div>
   </ProductHero>
 
-  <ItemRows id="govern" title="Hand the work to an agent and keep control" items={[...items]} />
+  <Lead id="why" title="Give an agent a person's access, not a warehouse key">
+    The quick way to let an agent answer questions is a key to the warehouse. Then it reads everything the key can, and nobody can say for whom.
+    <div class="ways" slot="show">
+      {
+        ways.map((way, index) => (
+          <div class:list={["card", "way", { ours: index === 1 }]}>
+            <p class="file-name">{way.name}</p>
+            <ul>{way.rows.map((row) => <li>{row}</li>)}</ul>
+          </div>
+        ))
+      }
+    </div>
+  </Lead>
+
+  <ItemRows id="govern" title="Answer the four questions before you say yes" items={[...items]} />
 
   <Faq items={faq} />
 
   <Closing />
 </Page>
+
+<style>
+  .ways {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .way ul {
+    margin: 0 var(--space-4) var(--space-2);
+    padding: 0;
+    list-style: none;
+  }
+  .way li {
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-ui);
+    color: var(--ink-2);
+  }
+  .way li:first-child {
+    border-top: 0;
+  }
+  .way.ours {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .way.ours .file-name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    .ways {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

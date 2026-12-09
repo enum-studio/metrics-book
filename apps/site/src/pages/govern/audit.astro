@@ -1,5 +1,6 @@
 ---
-// Govern, Audit log. Every claim traces to the code: audit_event's columns
+// Govern, Audit log, written for the person who must answer "who saw what?".
+// Every claim traces to the code: audit_event's columns
 // (apps/api/src/db/schema.ts), written by audit_writer, which may only insert
 // and cannot read, while api_rw only reads (apps/api/drizzle/0009_audit_event.sql);
 // the decision is written before anfra is called and the result after, under
@@ -7,11 +8,14 @@
 // be decided or recorded is refused (docs/guides/access-policies.md); access
 // changes and their audit row are one transaction and View as records both
 // people (docs/decisions/people_access.md); masking decisions are kept per
-// request (column policy tags spec, decision 3); the admin screen's filters
-// (apps/web/src/admin/audit.tsx) and mb ops audit's
-// (apps/cli/src/metrics_book/ops/audit.py), both behind read_audit.
+// request (column policy tags spec, decision 3); a CSV download is a row of
+// its own; the admin screen's filters (apps/web/src/admin/audit.tsx) and mb ops
+// audit's (apps/cli/src/metrics_book/ops/audit.py), both behind read_audit.
+// The hero's rows are the access page's sample people in plain words: Sam and
+// Maya through an agent (src/lib/gate.ts) and the report_preview account.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import KeyRows from "../../components/ask/KeyRows.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
@@ -24,26 +28,20 @@ import SmallFeature from "../../components/product/SmallFeature.astro";
 import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
-const title = "Audit log: every request on record | Metrics Book";
+const title = "Audit log: see who asked for what | Metrics Book";
 const description =
-  "Every data request, allowed or refused, is a row in the audit log before an answer goes out. Admins read it on a screen or from the CLI.";
+  "Every data request, allowed or refused, is written to the audit log before an answer goes out. Admins read it on a screen or from the command line.";
 
-const read = `<span class="p">$</span> mb ops audit \\
-    --decision deny --json
-<span class="p"># newest first, shortened</span>
-{"events": [{
-  "principal_id": "sam",
-  "via": "<b>mcp</b>",
-  "action": "query",
-  "dataset":
-    "ecommerce_profit",
-  "decision": "<b>deny</b>",
-  "reason": "policy"
-}]}`;
+const log = [
+  ["Sam, through an agent", "asked for profit", "refused"],
+  ["Maya, through an agent", "asked for profit", "allowed"],
+  ["Maya, in the browser", "downloaded sales as a CSV", "allowed"],
+  ["report_preview, a service account", "asked for sales", "allowed"],
+] as const;
 
 const trace = [
-  ["1", "decision", "Cerbos allows Ana to query ecommerce_sales", "written before anfra is asked"],
-  ["2", "result", "the answer: its rows, bytes and time", "written after anfra answers"],
+  ["1", "decision", "Ana may query ecommerce_sales", "written before the query runs"],
+  ["2", "result", "the answer's rows, bytes and time", "written after it answers"],
 ];
 
 const columns = [
@@ -62,29 +60,33 @@ const grants = `<span class="k">grant insert</span> on audit_event
 <span class="k">grant select</span> on audit_event
   to api_rw;`;
 
-const filters = [
-  ["--principal", "one person or service account"],
-  ["--decision", "allow or deny"],
-  ["--dataset", "one dataset"],
-  ["--status", "how the request ended"],
-  ["--from, --to", "a time window"],
-  ["--cursor", "the next page"],
-];
-
 const change = `<span class="p">$</span> mb access assignments revoke \\
     &lt;id&gt; --revision 3 --json
 <span class="p"># the change and its audit row
 # commit together, or neither
 # does</span>`;
 
+const read = `<span class="p">$</span> mb ops audit \\
+    --decision deny --json
+<span class="p"># newest first, shortened</span>
+{"events": [{
+  "principal_id": "sam",
+  "via": "<b>mcp</b>",
+  "action": "query",
+  "dataset":
+    "ecommerce_profit",
+  "decision": "<b>deny</b>",
+  "reason": "policy"
+}]}`;
+
 const faq = [
   {
     q: "Who can read the audit log?",
-    a: "A person with the admin role, through the admin screen, <code>mb ops audit</code> or <code>GET /api/v1/admin/audit</code>. Reading it is a permission of its own, <code>read_audit</code>, decided by Cerbos like any other.",
+    a: "A person with the admin role, through the admin screen, <code>mb ops audit</code> or <code>GET /api/v1/admin/audit</code>. Reading it is a permission of its own, <code>read_audit</code>, decided by Cerbos like any other request.",
   },
   {
     q: "Can anyone change a row?",
-    a: "The role that writes the log may add rows and do nothing else, not even read them back. The role the API reads it with cannot write it.",
+    a: "The database role that writes the log may add rows and do nothing else, not even read them back. The role the API reads it with cannot write it.",
   },
   {
     q: "Does it keep the query itself?",
@@ -104,21 +106,22 @@ const faq = [
 <Page title={title} description={description} path={LINKS.governAudit}>
   <ProductHero
     eyebrow="Audit log"
-    title="An audit log of every request, allowed or refused"
+    title="See who asked for what, and what they got"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read how audit works", href: LINKS.auditDocs }}
   >
-    Each data request, allowed or refused, is a row before an answer goes out. Read it on a screen or from the CLI.
-    <div class="term" slot="show">
-      <pre tabindex="0" aria-label="Reading refused requests with mb ops audit" set:html={read} />
-    </div>
+    Every data request, allowed or refused, is written to the audit log before an answer goes out. Read it on a screen or from the command line.
+    <Fragment slot="show">
+      <KeyRows name="The audit log, in plain words" code="none" rows={log} />
+      <p class="cap">Requests from people, their agents and service accounts all land in one log.</p>
+    </Fragment>
   </ProductHero>
 
-  <Lead id="record" title="On record before the answer goes out">
-    Each answered request leaves two rows: the decision before the metric layer is asked, and the result after.
+  <Lead id="record" title="Know a request is on record before anyone sees the answer">
+    Each answered request leaves two rows: the decision before the data is read, and the result after.
     <Follow slot="thread">Ana asks for <code>total_net_sales_excl_vat</code>: one request, two rows</Follow>
     <div class="card file" slot="show">
-      <p class="file-name">audit_event, one request</p>
+      <p class="file-name">One request in the log</p>
       <ol class="rows">
         {
           trace.map(([n, kind, what, when]) => (
@@ -134,9 +137,9 @@ const faq = [
     </div>
   </Lead>
 
-  <FeatureRows id="how" title="Every row says who asked and what Cerbos decided">
-    <FeatureRow title="Record each decision, allow or deny" id="columns">
-      A row names who asked, the route they came by, the dataset and the rule behind the decision.
+  <FeatureRows id="how" title="Answer an auditor from one log">
+    <FeatureRow title="See who asked, how, and what was decided" id="columns">
+      Each row names the person or account, how they came, such as through an agent or the browser, what they asked for and the rule behind the decision.
       <div class="card file" slot="show">
         <p class="file-name">audit_event, some of its columns</p>
         <ul class="rows">
@@ -151,45 +154,49 @@ const faq = [
         </ul>
       </div>
     </FeatureRow>
-    <FeatureRow title="Add rows, never change them" id="writer">
-      The log's own database role may only insert: it cannot read the log back, change a row or delete one.
-      <div class="card file" slot="show">
-        <p class="file-name">the audit_event migration, its grants</p>
-        <pre tabindex="0" aria-label="The audit_event grants" set:html={grants} />
-      </div>
+    <FeatureRow title="Keep an append-only record of every request" id="writer">
+      The database role that writes the log may only add rows. It cannot read the log back, change a row or delete one. The API reads the log with a role that cannot write it.
+      <Fragment slot="show">
+        <div class="card file">
+          <p class="file-name">the grants on the audit log, from its migration</p>
+          <pre tabindex="0" aria-label="The audit log's grants" set:html={grants} />
+        </div>
+        <p class="cap">Two roles, each with one right: one adds rows, the other reads them.</p>
+      </Fragment>
     </FeatureRow>
-    <FeatureRow title="Refuse what cannot be recorded" id="refused">
-      A request that cannot be recorded is refused, and an access change commits together with its row.
+    <FeatureRow title="Send no answer without its record" id="refused">
+      If the log cannot be written, the request is refused. A change to someone's access and its row in the log commit together, or neither does.
       <div class="term" slot="show">
         <pre tabindex="0" aria-label="An access change and its audit row" set:html={change} />
       </div>
     </FeatureRow>
-    <FeatureRow title="Filter the log where you work" id="read">
-      Filter by person, decision, route and time on the admin screen, or page through <code>mb ops audit --json</code>.
-      <div class="card file" slot="show">
-        <p class="file-name">mb ops audit, its filters</p>
-        <ul class="rows">
-          {
-            filters.map(([name, what]) => (
-              <li>
-                <code>{name}</code>
-                {what}
-              </li>
-            ))
-          }
-        </ul>
-      </div>
+    <FeatureRow title="Find a request where you already work" id="read">
+      Filter by person, decision, route and time on the admin screen, or page through the log from the command line.
+      <Fragment slot="show">
+        <div class="term">
+          <pre tabindex="0" aria-label="Reading refused requests with mb ops audit" set:html={read} />
+        </div>
+        <p class="cap">From the command line, filter by person, decision, dataset, how the request ended and a time window.</p>
+      </Fragment>
     </FeatureRow>
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="team" title="Record both people in View as">The admin and the person they view as are both on record.</SmallFeature>
-    <SmallFeature icon="lock" title="Keep masking on record">Each request lists the tags it showed and the tags it masked.</SmallFeature>
-    <SmallFeature icon="download" title="Count every download">A CSV link's download is a row of its own.</SmallFeature>
-    <SmallFeature icon="code" title="Keep hashes, not queries">The query is kept as a hash, and the rows not at all.</SmallFeature>
+    <SmallFeature icon="team" title="See when an admin viewed as someone">The admin and the person they viewed as are both on record.</SmallFeature>
+    <SmallFeature icon="lock" title="See what each answer unmasked">Each request lists the tags it showed and the tags it masked.</SmallFeature>
+    <SmallFeature icon="download" title="Count every download">A CSV download is a row of its own.</SmallFeature>
+    <SmallFeature icon="code" title="Keep no copy of the data">The query is kept as a hash, and the rows not at all.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["Postgres", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
+  <WorksWith
+    items={[
+      { name: "Postgres", role: "Stores the audit log" },
+      { name: "Cerbos", role: "Makes each decision the log records" },
+      "Claude Code",
+      "Codex",
+      "Cursor",
+    ]}
+  />
 
   <SecurityGrid />
 
