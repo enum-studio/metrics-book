@@ -3,7 +3,7 @@
 # turns off. Project format 2; mb check validates it.
 format: 2
 name: format_fixture
-core: 0.1.2
+core: 0.2.0
 warehouse:
   type: duckdb
   settings: {}
