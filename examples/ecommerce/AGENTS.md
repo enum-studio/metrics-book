@@ -891,9 +891,15 @@ under its title. `pages/partners/overview.yml` lists them in tab order with
 `subpages: [by-country]`, and `pages/partners/overview/by-country.yml` is one.
 Its tab reads its `tab:` label, or its `page:` title; the parent's tab reads
 Overview. A sub page is an ordinary page with its own filters, but no sub pages
-of its own. `mb check` refuses a listed file that is missing
+of its own. An entity page has tabs the same way: `pages/partners/[partner].yml`
+lists `subpages: [usage]`, and `pages/partners/[partner]/usage.yml` is read for
+the same partner at `/pages/partners/P-1/usage`, scoped by the parameter like
+its parent; pass `--parameter P-1` with its path to `mb page export`.
+`mb check` refuses a listed file that is missing
 (`pages.subpage_missing`), a file the parent does not list
-(`pages.subpage_unlisted`) and a second level (`pages.subpage_nested`).
+(`pages.subpage_unlisted`), a second level (`pages.subpage_nested`) and a sub
+page with an entity parameter of its own (`pages.subpage_entity`), and a page in
+a `[name]` folder whose entity page is missing (`pages.subpage_orphan`).
 `mb page list --json` gives each page's `parent` and `subpages`. In the browser,
 a filter value set on one page fills the same filter on the next page that
 declares it; agents pass filters on every call.
