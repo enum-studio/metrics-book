@@ -3,7 +3,7 @@ title: Build your own frontend
 description: Serve the web app whole, turn off sections, or replace it with a frontend of your own that reads the same governed contract.
 ---
 
-Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so every frontend sees exactly what its credential may see. Today a custom frontend calls as a service account, so it shows every viewer what that account may see.
+Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so every frontend sees exactly what its credential may see. A frontend the project declares as an app signs each person in and shows them their own numbers; one that calls as a service account shows every viewer what that account may see.
 
 ## Three layers
 
@@ -55,11 +55,59 @@ A running stack serves its own contract. Both routes need any credential; a sign
 
 Generate a typed client from the first. Use the second to check what `/brand/brand.json` holds. Before 1.0 the contract can change in any release, and the release notes list every removed or changed operation.
 
-## Sign in as a service account today
+## Sign each person in as a declared app
 
-A frontend that runs on a server of its own authenticates as a [service account](/docs/guides/service-accounts/). Declare it in `access/service_accounts.yml`, create its key, and call `/api/v1` with the token the key earns. The [API reference](/docs/reference/api-and-mcp/#credentials-and-refusals) lists the credential kinds.
+A frontend that shows each person their own numbers signs them in. Declare it in `access/apps.yml`:
 
-No cross-origin browser calls are served. The web app's session cookie works on the stack's own origin only, so a frontend in a browser needs a small server of its own that holds the service account. Apps that sign in each person under their own access, with a declared list of allowed origins, arrive in a later phase.
+```yaml
+apps:
+  - name: portal
+    redirect_uris: [https://portal.example.com/auth/callback]
+    origins: [https://portal.example.com] # optional: browser calls from this origin
+    scopes: [metrics:read, offline_access]
+```
+
+The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only and reads only. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh. `origins` are the browser origins allowed to call `/api/v1` and the token endpoint across origins. Leave it out for an app whose calls come from its own server.
+
+`mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except `http://localhost` and `http://127.0.0.1` on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. The API refuses the same at start, and also an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), which the project files do not name. Deploy, and the API makes, changes or removes the client to match the file.
+
+1. **Send the person to sign in.** Make a random `code_verifier` and its SHA-256 `code_challenge`, keep the verifier, and redirect the browser:
+
+   ```text
+   https://metrics.example.com/api/auth/oauth2/authorize
+     ?response_type=code
+     &client_id=app:portal
+     &redirect_uri=https://portal.example.com/auth/callback
+     &scope=metrics:read offline_access
+     &resource=https://metrics.example.com/api/v1
+     &code_challenge=<challenge>
+     &code_challenge_method=S256
+     &state=<random>
+   ```
+
+   The person signs in to Metrics Book and allows the app on the consent page, which names it. A redirect URI that is not exactly a declared one, a missing or `plain` challenge, another resource or a scope beyond the declaration is refused.
+
+2. **Exchange the code.** The browser comes back to your redirect URI with `code` and `state`. Check `state`, then post the code with the verifier:
+
+   ```sh
+   curl -X POST https://metrics.example.com/api/auth/oauth2/token \
+     -d grant_type=authorization_code -d client_id=app:portal \
+     -d redirect_uri=https://portal.example.com/auth/callback \
+     -d code=<code> -d code_verifier=<verifier> \
+     -d resource=https://metrics.example.com/api/v1
+   ```
+
+   The answer holds an `access_token` for an hour and, with `offline_access`, a `refresh_token`.
+
+3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`.
+
+4. **Refresh.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token; the old one stops working. The grant lasts 30 days from the sign-in. It ends earlier when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
+
+From a browser, both the token endpoint and `/api/v1` answer the declared origins with `Access-Control-Allow-Origin` set to that origin, never `*`, and never allow credentials. The allowed request headers are `Authorization` and `Content-Type`. A request from a declared origin that carries the Metrics Book session cookie is refused, so an app always calls with its own token.
+
+## Sign in as a service account
+
+A frontend that runs on a server of its own and shows every viewer the same numbers authenticates as a [service account](/docs/guides/service-accounts/). Declare it in `access/service_accounts.yml`, create its key, and call `/api/v1` with the token the key earns. The [API reference](/docs/reference/api-and-mcp/#credentials-and-refusals) lists the credential kinds. Keep the key on your server: a browser never holds it.
 
 ## Worked example: a portal for the catalog
 
@@ -71,7 +119,7 @@ mb shell links set metric "https://portal.example.com/metrics/{dataset}/{name}"
 mb check
 ```
 
-Without the `metric` template, alerts about metrics would go out with no link. After the deploy, `/catalog` answers 404 and an alert about `orders` points at `https://portal.example.com/metrics/ecommerce_sales/orders`. The portal reads the metric's definition from `GET /api/v1/metrics/{name}` as its service account.
+Without the `metric` template, alerts about metrics would go out with no link. After the deploy, `/catalog` answers 404 and an alert about `orders` points at `https://portal.example.com/metrics/ecommerce_sales/orders`. The portal signs each reader in as the declared app `portal` and reads the metric's definition from `GET /api/v1/metrics/{name}` with that person's token.
 
 ## What a custom frontend can and cannot do
 
@@ -80,7 +128,7 @@ It can query any metric by any dimension the asker may see, with `POST /query`. 
 The limits are the same for every frontend, ours included:
 
 - Data comes only through the semantic layer. There is no raw SQL and no warehouse access. A number nobody has modelled gets modelled in dbt or anfra first.
-- Access is decided for whoever asks. A service account asks for every viewer, so every viewer sees what that account may see.
+- Access is decided for whoever asks. A declared app asks as the person signed in, so each person sees their own numbers. A service account asks for every viewer, so every viewer sees what that account may see. A declared app reads only; writes go through our screens, the CLI or a service account.
 - A query returns 1,000 rows by default and at most 50,000, paged. Aggregate before drawing, or use the CSV download for bulk.
 - Nothing is pushed. Data changes when the project's jobs run, so poll on that schedule. Metric and page answers carry their freshness.
 - Definitions change in git. No route writes a metric, term, report, policy or pipeline.

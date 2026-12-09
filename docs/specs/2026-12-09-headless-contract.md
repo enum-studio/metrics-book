@@ -236,28 +236,46 @@ apps:
   - name: portal
     redirect_uris: [https://portal.example.com/auth/callback]
     origins: [https://portal.example.com]   # optional: browser calls from this origin
-    scopes: [data:read]
+    scopes: [metrics:read, offline_access]
 ```
 
-- Authorization code with PKCE (S256) only, as a public client. The person signs
-  in and consents on our `/consent` page, as MCP connectors do today.
+- Each app is the OAuth client `app:<name>`, made, changed and removed by the
+  api at start from the declaration. Authorization code with PKCE (S256) only,
+  as a public client with exact redirect URIs. The person signs in and
+  consents on our `/consent` page, which names the app, as MCP connectors do
+  today. A database constraint (migration 0120) keeps dynamic registration
+  and metadata-document clients from taking an `app:` id.
 - The token's audience is `/api/v1`, with the existing verification in
-  `authenticate.ts`: signature, audience, `azp` naming a declared app, a live
-  session, a live consent and the person's current grant.
-- Read scopes only. No write scope, and never `access:write`, which stays with
-  the CLI device flow. Personal writes such as alerts and saved items are
-  scopes for a later decision.
-- `origins` is the CORS allowlist for that app's browser calls, with
-  `Authorization` only and no credentials mode, so the session cookie is never
-  sent cross-origin. An app without `origins` is server-side only.
-- `mb check` refuses a non-https redirect URI or origin (except `localhost`), a
-  wildcard, and an origin that is the stack's own.
+  `authenticate.ts`: signature, audience, `azp` naming an app the project
+  still declares, a live consent and the person's current grant. Like an MCP
+  connector's token since #224, it does not need a live Metrics Book session:
+  after the person's session ends it keeps working on its live consent and
+  grant, at most 30 days from the sign-in. Changed on 9 December 2026 from "a
+  live session": a portal must not sign people out when their Metrics Book
+  session ends. Ending the connection, sign out everywhere, a rule that no
+  longer names the person, or removing the app from `access/apps.yml` still
+  ends it at the next request.
+- Read scopes only: at most `metrics:read`, `offline_access` and `profile`.
+  No write scope, and never `access:write`, which stays with the CLI device
+  flow, refused at authorize, at the token endpoint and again on every
+  request, where a write route is refused too. Personal writes such as alerts
+  and saved items are scopes for a later decision.
+- `origins` is the CORS allowlist for that app's browser calls, on `/api/v1/*`
+  and the token endpoint only, with `Authorization` and `Content-Type` only
+  and no credentials mode, so the session cookie is never sent cross-origin;
+  a request from a declared origin that carries it anyway is refused. An app
+  without `origins` is server-side only.
+- `mb check` refuses a non-https redirect URI or origin (except `localhost`
+  and `127.0.0.1`), a wildcard, an origin with a path, a repeated name and a
+  scope beyond the ceiling. The project files do not name the stack's own
+  origin, so the api refuses an origin or redirect URI on it at start.
 
 This moves trust boundary B1 and the CORS line in `origin-check.ts`. It needs a
 security review, an update to `docs/security/threat_model.md`, a new section
 in `docs/decisions/auth.md`, and `*_security_test` files for the token audience,
-the scope ceiling and CORS. Phase 1 ships without it: server-side consumers use
-service accounts until then.
+the scope ceiling and CORS. Phase 1 shipped without it. Phase 2 adds it:
+`apps/api/src/auth/declared-apps_security_test.ts`, the "Declared apps act as
+the person signed in" section of `docs/decisions/auth.md` and threat model B1.
 
 Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on. The declaration in
@@ -307,8 +325,10 @@ The limits are the same for every frontend, ours included:
 1. Data comes only through the semantic layer (rule 4). There is no raw SQL
    and no warehouse access; a number nobody has modelled gets modelled in dbt
    or anfra first.
-2. Access is decided for whoever asks. Until D9, a third-party app asks as a
-   service account, so every viewer sees what that account may see.
+2. Access is decided for whoever asks. A declared app (D9) asks as the person
+   signed in, so each person sees their own numbers, and reads only; a
+   frontend that calls as a service account shows every viewer what that
+   account may see.
 3. A query returns 1,000 rows by default and at most 50,000 (`ROW_CAP` in
    `apps/api/src/semantic/engine.ts`), paged. Aggregate before drawing, or use
    the CSV download for bulk.
