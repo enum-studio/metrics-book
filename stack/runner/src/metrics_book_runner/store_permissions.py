@@ -203,6 +203,9 @@ def settle_marts_root(
     """Removes the step identity's emptied entries, then refuses whatever foreign
     entry stays unless `fs.protected_hardlinks` is 1. Returns the names removed."""
     removed = remove_emptied_step_entries(descriptor, step=step)
+    # Logged before the guard, which may refuse, so a refused start still says
+    # what it removed.
+    report("removed step entries from the marts root", removed)
     refuse_foreign_entries_without_protected_hardlinks(path, owner, setting=setting)
     return removed
 
@@ -233,12 +236,7 @@ def main() -> None:
         try:
             if os.fstat(descriptor).st_uid != os.geteuid():
                 raise PermissionError("Only the marts root's owner settles it")
-            report(
-                "removed step entries from the marts root",
-                settle_marts_root(
-                    descriptor, f"/proc/self/fd/{descriptor}", os.geteuid()
-                ),
-            )
+            settle_marts_root(descriptor, f"/proc/self/fd/{descriptor}", os.geteuid())
         finally:
             os.close(descriptor)
         return
