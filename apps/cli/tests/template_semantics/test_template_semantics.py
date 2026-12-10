@@ -15,6 +15,7 @@ import testkit
 import yaml
 from cli_support import minimal_compose
 
+from metrics_book import lake
 from metrics_book.template_semantics.__main__ import main
 from metrics_book.template_semantics.check import check_semantic, query_error
 from metrics_book.template_semantics.tree import read_tree
@@ -511,17 +512,21 @@ def publish_and_serve(base: Path) -> str:
     run, then prepare serving for anfra into base/anfra_config. Returns the run."""
     run = str(uuid.uuid4())
     marts = base / "build/marts"
-    (marts / run).mkdir(parents=True)
-    with duckdb.connect() as connection:
-        connection.sql("SELECT 7 AS orders").write_parquet(
-            str(marts / run / "daily.parquet")
+    marts.mkdir(parents=True)
+    # dbt writes a mart as a table of the lake beside the build file (format 4).
+    folder = lake.folder_of(base / "build/build.duckdb")
+    lake.prepare(folder)
+    with lake.connect(folder) as connection:
+        connection.execute(
+            f"create table {lake.ALIAS}.{lake.SCHEMA}.daily as select 7 as orders"
         )
+    lake.maintain(folder)
     mart = {
         "resource_type": "model",
         "package_name": "shop",
         "alias": "daily",
         "fqn": ["shop", "marts", "daily"],
-        "config": {"materialized": "external"},
+        "config": {"materialized": "table"},
         "columns": {"orders": {"name": "orders", "data_type": "bigint"}},
     }
     manifest = {"metadata": {"project_name": "shop"}, "nodes": {"daily": mart}}
