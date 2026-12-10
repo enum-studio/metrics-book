@@ -119,7 +119,7 @@ For a change against the comparison.
 
 For a value its metric's format names a status for, such as Watch or At risk.
 
-- Do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through.
+- Do: the formatted value as its text; data-status better, warning or worse, from the [status:...] tag of the format section the value shows through; inside mb-kpi-value it draws as a dot and the word, one step below the value, or at the value's size with data-figure when the section shows a figure; the tile's change line under it is muted, with no data-outcome.
 - Don't: a status the format does not name; colour without the word.
 - Variants: `radius.chip`, by `--mb-radius-chip`.
 

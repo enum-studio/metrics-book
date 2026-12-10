@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { pointTooltip, verdict } from "./change";
+import { changeArrow, pointTooltip, verdict } from "./change";
 
 const BRAND = { locale: "en-GB", currency: "EUR" };
 
@@ -61,4 +61,15 @@ it("leaves out the change without a comparison value, and the verdict without a 
   expect(verdict(0.2, null)).toBeNull();
   expect(verdict(0, "higher")).toBe("flat");
   expect(verdict(-0.2, "lower")).toBe("better");
+});
+
+it("calls a change flat when its relative size rounds to zero at the shown precision", () => {
+  expect(verdict(276, "higher", 0.00049)).toBe("flat");
+  expect(verdict(-276, "higher", -0.00049)).toBe("flat");
+  expect(verdict(-276, "higher", -0.00051)).toBe("worse");
+  expect(verdict(276, null, 0.00049)).toBe("flat");
+  expect(verdict(276, "higher")).toBe("better");
+  expect(changeArrow(-276, verdict(-276, "higher", -0.00049))).toBe("");
+  expect(changeArrow(-276, verdict(-276, "higher", -0.00051))).toBe("↓ ");
+  expect(changeArrow(276, verdict(276, null, 0.01))).toBe("↑ ");
 });

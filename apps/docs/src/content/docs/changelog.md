@@ -28,6 +28,15 @@ now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
 before you upgrade.
 
+### Design kit
+
+- **The status colours are derived as one family.** Better, warning and worse,
+  with their soft grounds, change in every core palette and in every palette
+  that extends one. `mb brand theme` no longer writes them: the palette
+  resolver derives them on read and the theme reports their contrast. After
+  upgrading, run `mb fmt` to refresh each report's palette block
+  (`palette.report.stale` names the reports that need it).
+
 ## 0.3.2 (2026-12-09)
 
 Money metrics can end in `_local`, and KPI labels can keep their own case.

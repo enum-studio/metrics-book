@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { markdownTable, renderPageMarkdown } from "./page-markdown.js";
+import {
+  changeText,
+  markdownTable,
+  renderPageMarkdown,
+} from "./page-markdown.js";
 
 it("writes headings, every block answer and each metric definition once", () => {
   const markdown = renderPageMarkdown(
@@ -1171,6 +1175,12 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
   expect(text.indexOf("What it aims at")).toBeLessThan(
     text.indexOf("What must not break"),
   );
+});
+
+it("writes a change that rounds to zero as 0.0%, never -0.0%", () => {
+  expect(changeText(99.99, 100)).toBe("0.0%");
+  expect(changeText(100.04, 100)).toBe("0.0%");
+  expect(changeText(99.9, 100)).toBe("-0.1%");
 });
 
 it("orders a table's rows by its declared sort and shows its label in the first column", async () => {

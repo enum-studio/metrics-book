@@ -1,6 +1,7 @@
 """Which palette a project uses: its stack.yml's name, found in the project's palettes/
 folder first and then the core's, with `extends` and per-mode overrides applied."""
 
+from collections.abc import Mapping
 from difflib import get_close_matches
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.palettes import GRADIENT_ROLES, MODES, ROLES, Palette
 from metrics_book.palettes.colour import contrast
+from metrics_book.palettes.status import TRIO_ROLES, trio
 from metrics_book.palettes.suggest import nearest_passing
 from metrics_book.project import (
     DEFAULT_PALETTE,
@@ -99,10 +101,20 @@ def resolve(
     """
     resolved = _resolve(name, root, asked_by, (), modes)
     # Defaults only once the chain is merged, so a palette that changes its
-    # accent also changes a gradient it does not name.
-    return {
-        mode: {**{role: colours["accent"] for role in GRADIENT_ROLES}, **colours}
-        for mode, colours in resolved.items()
+    # accent also changes a gradient it does not name, and one that changes its
+    # surface gets the status colours derived on that surface.
+    return {mode: _with_defaults(mode, colours) for mode, colours in resolved.items()}
+
+
+def _with_defaults(mode: str, colours: Mapping[str, str]) -> dict[str, str]:
+    """colours with the gradient first and the status roles it lacks last, so the
+    roles keep the spec's order."""
+    filled = {role: colours["accent"] for role in GRADIENT_ROLES} | dict(colours)
+    derived = trio(mode, colours["surface"])
+    return filled | {
+        role: derived[role]
+        for role in ROLES
+        if role in TRIO_ROLES and role not in filled
     }
 
 
@@ -182,7 +194,7 @@ def _resolve(
             else:
                 merged[mode][role] = value.lower()
         for role in ROLES:
-            if role not in merged[mode]:
+            if role not in merged[mode] and role not in TRIO_ROLES:
                 raise PaletteError(
                     f"{shown}: {mode} has no {role}",
                     shown,

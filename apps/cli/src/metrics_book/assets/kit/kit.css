@@ -268,6 +268,29 @@
   background: var(--_soft, var(--mb-sunken));
 }
 
+/* A tile's headline status: a dot and the word in its colour, one step
+   below the value. A chip that large reads as a button. A status that
+   shows a figure (data-figure) keeps the value's size. */
+.mb-kpi-value > .mb-status {
+  padding: 0;
+  background: none;
+}
+
+.mb-kpi-value > .mb-status:not([data-figure]) {
+  font-size: var(--mb-type-heading);
+}
+
+.mb-kpi-value > .mb-status::before {
+  display: inline-block;
+  inline-size: var(--mb-space-2);
+  block-size: var(--mb-space-2);
+  margin-inline-end: var(--mb-space-2);
+  border-radius: var(--mb-radius-pill);
+  background: currentColor;
+  vertical-align: middle;
+  content: "";
+}
+
 /* Trend: a metric over time. The plot stretches to the width at a fixed
    height and keeps its strokes; the axis labels are HTML below it, so
    they never shrink with the drawing. */
