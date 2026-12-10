@@ -479,6 +479,8 @@ it("refuses service accounts as the personal metrics service does", async () => 
   expect((await from(app, "/api/v1/goals")).status).toBe(401);
 });
 const GROSS = "ecommerce_sales.total_gross_sales_excl_vat";
+const AOV_NAME = "average_order_value_excl_vat";
+const AOV = `ecommerce_sales.${AOV_NAME}`;
 const DENMARK = () => ({
   ...person(["viewer"]),
   attributes: { markets: ["DK"] },
@@ -974,36 +976,103 @@ it("withholds a goal whose batch row rules refuse and keeps every other goal", a
 
 it("stops a batch at its first refused window and keeps the freshness it read", async () => {
   await withCountryRule(async (scoped) => {
-    // By its fact date, net sales' freshness proves its scan; its value does not.
+    // Average order value divides two aggregates in an outer select, which the
+    // row-plan verifier cannot prove. Its freshness, by the orders' own date,
+    // is one scan of the ruled fact, which it can. Net sales no longer serves
+    // here: since anfra 0.25.0 it compiles to one scan (the next test).
+    // A goal on it, with net sales' goal settings, read by the orders' own date.
+    await migrator.query(
+      "insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) select $1,'metric','semantic',$2,dataset,datasets,jsonb_set(attrs,'{values,date}',to_jsonb($3::text)) from catalog_node where id=$4",
+      [
+        `metric:${AOV}`,
+        AOV_NAME,
+        "fct_orders_base__orders.order_created_date",
+        `metric:${SALES}`,
+      ],
+    );
+    try {
+      pages.goals = [{ ...company(), root: AOV, tree: node(AOV) }];
+      // The budget offers its country split as it offers net sales'.
+      const [budget] = pages.record_types;
+      if (budget?.split_by) budget.split_by[AOV_NAME] = ["country"];
+      const { app, goals, reads, queries } = application(scoped);
+      const asked: string[] = [];
+      const queryDataset = queries.queryDataset.bind(queries);
+      vi.spyOn(queries, "queryDataset").mockImplementation((...args) => {
+        asked.push(args[1].aql);
+        return queryDataset(...args);
+      });
+      const answer = await goals(DENMARK(), {
+        year: 2026,
+        split: [`${AOV}:country`],
+      });
+      expect(answer.tree[0]).toMatchObject({
+        unavailable: true,
+        so_far: null,
+        last_year: null,
+        status: null,
+      });
+      expect(answer.splits[0]).toMatchObject({ unavailable: true, rows: [] });
+      expect(answer.period.through).not.toBeNull();
+      expect(asked).toEqual([
+        expect.stringContaining("through: max("),
+        expect.stringContaining(`m0: ${AOV_NAME}`),
+      ]);
+      expect(reads).toEqual([asked[0]]);
+      // The route a reader calls withholds the window the same way.
+      const cookie = await signIn(fixture.built, ["viewer"], {
+        markets: ["DK"],
+      });
+      const response = await from(app, "/api/v1/goals?year=2026", {
+        headers: { cookie },
+      });
+      expect(response.status).toBe(200);
+      expect(goalsAnswer.parse(await response.json()).tree[0]).toMatchObject({
+        unavailable: true,
+        so_far: null,
+        last_year: null,
+        status: null,
+      });
+    } finally {
+      await migrator.query("delete from catalog_node where id=$1", [
+        `metric:${AOV}`,
+      ]);
+    }
+  });
+});
+
+it("answers net sales to a row-ruled reader from that reader's rows alone", async () => {
+  await withCountryRule(async (scoped) => {
+    // Since anfra 0.25.0, net sales compiles to one scan of the order lines
+    // joined to the ruled orders, refunds included, so the verifier proves it
+    // and the batch is served. Each reader's total is their countries' alone.
     await migrator.query(
       "update catalog_node set attrs=jsonb_set(attrs,'{values,date}',to_jsonb($2::text)) where id=$1",
       [`metric:${SALES}`, "fct_orders_base__orders.order_created_date"],
     );
     pages.goals = [{ ...company(), root: SALES, tree: node(SALES) }];
-    const { goals, reads, queries } = application(scoped);
-    const asked: string[] = [];
-    const queryDataset = queries.queryDataset.bind(queries);
-    vi.spyOn(queries, "queryDataset").mockImplementation((...args) => {
-      asked.push(args[1].aql);
-      return queryDataset(...args);
-    });
-    const answer = await goals(DENMARK(), {
-      year: 2026,
-      split: [`${SALES}:country`],
-    });
-    expect(answer.tree[0]).toMatchObject({
-      unavailable: true,
-      so_far: null,
-      last_year: null,
-      status: null,
-    });
-    expect(answer.splits[0]).toMatchObject({ unavailable: true, rows: [] });
-    expect(answer.period.through).not.toBeNull();
-    expect(asked).toEqual([
-      expect.stringContaining("through: max("),
-      expect.stringContaining("m0: total_net_sales_excl_vat"),
-    ]);
-    expect(reads).toEqual([asked[0]]);
+    const { goals } = application(scoped);
+    const read = async (markets: string[]) => {
+      const answer = await goals(
+        { ...person(["viewer"]), attributes: { markets } },
+        { year: 2026, split: [`${SALES}:country`] },
+      );
+      expect(answer.tree[0]?.unavailable).toBe(false);
+      expect(answer.splits[0]?.unavailable).toBe(false);
+      return answer;
+    };
+    const denmark = await read(["DK"]);
+    const sweden = await read(["SE"]);
+    const both = await read(["DK", "SE"]);
+    const countries = (answer: typeof both) =>
+      (answer.splits[0]?.rows ?? []).map((row) => row.value).sort();
+    expect(countries(denmark)).toEqual(["DK"]);
+    expect(countries(sweden)).toEqual(["SE"]);
+    expect(countries(both)).toEqual(["DK", "SE"]);
+    const total = (answer: typeof both) => Number(answer.tree[0]?.so_far);
+    expect(total(denmark)).toBeGreaterThan(0);
+    expect(total(sweden)).toBeGreaterThan(0);
+    expect(total(denmark) + total(sweden)).toBeCloseTo(total(both), 6);
   });
 });
 

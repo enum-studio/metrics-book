@@ -28,6 +28,18 @@ now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
 before you upgrade.
 
+### For contributors
+
+- The goals security test of a withheld window passes again. It was red
+  since 0.2.0: anfra 0.25.0's compiler v2
+  ([#204](https://github.com/enum-studio/metrics-book/pull/204)) reads net
+  sales in one scan of the reader's own rows, which the row-plan verifier
+  proves, so the refusal the test expected no longer came. Nothing leaked: a
+  row-ruled reader got their own countries' total. The test now withholds
+  average order value, which the verifier still refuses under a row rule, and
+  checks the route too. A new test pins that a row-ruled reader's net sales
+  come from their own countries' rows alone.
+
 ## 0.4.1 (2026-12-10)
 
 The first published release of everything listed under 0.4.0. The v0.4.0 tag
