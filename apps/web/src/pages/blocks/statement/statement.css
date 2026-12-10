@@ -1,10 +1,12 @@
 @page statement-a4 {
   size: A4;
   margin: 16mm;
+  background: var(--mb-surface);
 }
 @page statement-letter {
   size: letter;
   margin: 16mm;
+  background: var(--mb-surface);
 }
 @media print {
   body:has([data-statement-size="a4"]) {

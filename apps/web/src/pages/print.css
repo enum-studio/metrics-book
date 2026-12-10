@@ -30,10 +30,10 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
     display: block;
   }
 
-  /* The paper is white to its edge: a tinted page ground would show below the last row of a short last page. */
+  /* The paper is the sheet's own colour to its edge, in either theme: the page ground would show below the last row of a short last page. */
   html:has([data-print]),
   body:has([data-print]) {
-    background: #fff;
+    background: var(--mb-surface);
   }
 
   /* The sheet is the paper: its margin is the page's. */

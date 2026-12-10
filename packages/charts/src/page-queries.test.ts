@@ -91,6 +91,10 @@ describe("page block queries", () => {
       limit: 2,
       page_size: 2,
     });
+    // Whatever a page's file holds, only dimension names reach the query.
+    expect(statementQuery("orders.customer_name", ["x; drop", 3]).aql).toBe(
+      statementQuery("orders.customer_name").aql,
+    );
     expect(statementFacts(["orders.country", "x; drop", 3, "a.b"])).toEqual([
       "orders.country",
       "a.b",

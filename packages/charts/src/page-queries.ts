@@ -38,19 +38,6 @@ export const scalarsAql = (
 ) =>
   `explore { measures { ${metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } filters { ${rangeFilter(date, range)} } }`;
 
-/**
- * A statement's label: the display dimension of the page's entity, and the
- * entity's facts printed under it as `fact_0` onwards, at most two rows.
- */
-export const statementQuery = (
-  label: string,
-  facts: readonly string[] = [],
-) => ({
-  aql: `explore { dimensions { entity_name: ${label}${facts.map((fact, index) => `, fact_${String(index)}: ${fact}`).join("")} } }`,
-  limit: 2,
-  page_size: 2,
-});
-
 /** Whether a statement label names a declared entity dimension, `model.field`. */
 export const statementLabel = (label: unknown): label is string =>
   typeof label === "string" &&
@@ -59,6 +46,18 @@ export const statementLabel = (label: unknown): label is string =>
 /** The facts a statement names: entity dimensions, `model.field`, at most four. */
 export const statementFacts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter(statementLabel).slice(0, 4) : [];
+
+/**
+ * A statement's label: the display dimension of the page's entity, and the
+ * entity's facts printed under it as `fact_0` onwards, at most two rows.
+ */
+export const statementQuery = (label: string, facts?: unknown) => ({
+  aql: `explore { dimensions { entity_name: ${label}${statementFacts(facts)
+    .map((fact, index) => `, fact_${String(index)}: ${fact}`)
+    .join("")} } }`,
+  limit: 2,
+  page_size: 2,
+});
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
