@@ -3,6 +3,7 @@ import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { OpsAction, OpsContext } from "./ops-contracts.js";
 import { ServiceError, unavailable } from "./query.js";
+import { appOfClient } from "../auth/client-ids.js";
 
 export const auditTarget = (value: string) =>
   /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{40}|[0-9a-f]{64})$/.exec(
@@ -98,17 +99,23 @@ export function createOpsAction(deps: {
       if (!emergencyRollback) {
         await charge();
       }
+      // An MCP connector and a declared app (access/apps.yml) act for a
+      // person in a client of someone else's making: neither reads or runs
+      // the stack's operations, whatever the person's roles.
+      const delegated =
+        context.principal.via === "mcp"
+          ? "mcp"
+          : context.principal.client_id !== null &&
+              appOfClient(context.principal.client_id) !== null
+            ? "app"
+            : null;
       if (
-        context.principal.via === "mcp" ||
+        delegated !== null ||
         (["queue", "rollback"].includes(action) &&
           context.principal.kind !== "person")
       ) {
         if (emergencyRollback) await charge();
-        await record(
-          "deny",
-          "forbidden",
-          context.principal.via === "mcp" ? "mcp" : "service_account",
-        );
+        await record("deny", "forbidden", delegated ?? "service_account");
         throw forbidden();
       }
       let allowed: boolean | undefined;

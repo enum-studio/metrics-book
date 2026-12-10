@@ -55,6 +55,7 @@ export function account(
 }
 export const ACCESS: ProjectAccess = {
   assignments: [],
+  apps: new Map(),
   serviceAccounts: new Map(
     [
       account("sync_customers", ["customers_exporter", "crm_viewer"]),

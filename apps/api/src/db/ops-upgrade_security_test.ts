@@ -109,7 +109,11 @@ async function upgrade(
             devSignIn: true,
             trustedProxies: [],
             logger,
-            access: { assignments: [], serviceAccounts: new Map() },
+            access: {
+              assignments: [],
+              serviceAccounts: new Map(),
+              apps: new Map(),
+            },
             providers: {},
           }),
         }).request("/health")
@@ -564,6 +568,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0118_connector_grant_writes",
     "0119_policy_tag_lineage_relation",
     "0120_page_export_note_masking",
+    "0121_declared_apps",
   ]);
   await upgrade(
     async (db) => {

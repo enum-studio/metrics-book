@@ -717,11 +717,49 @@ file and grants no read or write operation.
   sends none. The token endpoint and the device-code endpoint
   (`ORIGIN_EXEMPT_PATHS`, two exact paths, never a prefix) are exempt from
   that second rule only: a missing `Origin` passes there, a sent foreign one
-  is refused. No CORS is served. Every page with a POST form is served under
+  is refused. The one other origin that passes is a declared app's
+  (`access/apps.yml`), and only on a request without the session cookie: to
+  the token endpoint, or to `/api/v1/*` with a bearer token whose (unverified)
+  `azp` is an app that declares that origin; the route then verifies it. An
+  API key, a page export's token, the CLI's token or another app's token from
+  that origin is refused like any other. A declared origin with the cookie is
+  refused like any other. CORS is served to the
+  declared origins alone (below). Every page with a POST form is served under
   a Referrer-Policy that makes the browser send the real `Origin`
   (`same-origin` or the api's default), because `no-referrer` makes it
   `null`, which is refused. A provider that answers by form POST to a
   callback names its own origin and is refused too; none is configured.
+- A declared app (`access/apps.yml`, `apps/api/src/auth/declared-apps.ts`)
+  is the public OAuth client `app:<name>` that the api makes, changes and
+  removes at start from the declaration; removing one deletes its consents,
+  tokens and pending codes in the same transaction. A check constraint
+  (migration 0121) holds its shape and refuses the prefix to every other
+  client, so dynamic registration and a metadata document cannot take one.
+  Authorize and token requests for it must name the `/api/v1` resource alone,
+  PKCE with `S256`, a declared redirect URI exactly, and scopes within its
+  declaration and the ceiling `metrics:read`, `offline_access`, `profile`;
+  a repeated `client_id` is refused at both, so the guards and the provider
+  read the same client, and `enforcePerClientResources` is set explicitly.
+  A redirect URI or origin that parses to anything but the declared string is
+  refused by `mb check` and at start, and so is plain-http loopback while
+  `PUBLIC_BASE_URL` is https. The audit log and the ops routes refuse an
+  app's token as they do a connector's.
+  `authenticate.ts` checks on every request that the app is still declared,
+  that the token is for `/api/v1` and holds no other scope, and that the
+  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read); the
+  person's consent, grant, roles, row rules and masking apply as for a
+  connector's token, and like one it outlives the person's session on its
+  live consent, at most 30 days from the sign-in. `apps/api/src/http/cors.ts`
+  serves CORS only to a declared origin, only on `/api/v1/*` and the token
+  endpoint, only without the session cookie, and on `/api/v1/*` only for a
+  bearer token of an app that declares that origin: the exact origin, never `*`,
+  `Vary: Origin`, `Authorization` and `Content-Type` as request headers, and
+  never `Access-Control-Allow-Credentials`, so no browser reads an answer made
+  with the cookie. A preflight from a declared origin is answered 204 with no
+  credential check; any other origin gets no CORS headers.
+  `declared-apps_security_test.ts` proves the audience, the scope ceiling,
+  PKCE and redirects, CORS, registration and removal; the row rule test in
+  `mcp/tools_security_test.ts` proves an app's token sees the person's rows.
 - The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
   `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
   is cross-site, an empty or unknown value included. `none`, a person's own
@@ -7775,6 +7813,7 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
+| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, and removing the app from `access/apps.yml` ends every grant at the next deploy; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
 | B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |

@@ -139,6 +139,7 @@ import { brandRoutes, publicFontPaths } from "./brand/routes.js";
 import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
+import { declaredAppCors } from "./http/cors.js";
 import { isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
@@ -417,6 +418,12 @@ export function createApp(
           },
     ),
   );
+  // CORS for the origins of the project's declared apps (access/apps.yml),
+  // on /api/v1 and the token endpoint only, for an app's own token, after
+  // the log so a preflight is logged, and before every limit and check, so a
+  // refusal carries it too and the app can read why.
+  const declaredApps = () => deps.auth.access.apps;
+  app.use(declaredAppCors(declaredApps, sessionCookieName(deps.auth)));
   // Capture refusals made before the route, including the credential gate.
   const previews = deps.reportPreviews;
   for (const [previews, pattern] of [
@@ -477,7 +484,13 @@ export function createApp(
       return c.json({ error: "uri_too_long" }, 414);
     return next();
   });
-  app.use(originCheck(deps.auth.baseUrl.origin, sessionCookieName(deps.auth)));
+  app.use(
+    originCheck(
+      deps.auth.baseUrl.origin,
+      sessionCookieName(deps.auth),
+      declaredApps,
+    ),
+  );
   const body = bodyLimit(MAX_BODY_BYTES);
   app.use(impersonationGuard(deps.auth, body, ui));
   const anonymous = deps.auth.anonymous;

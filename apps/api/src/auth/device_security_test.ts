@@ -546,7 +546,11 @@ describe("the CLI's device sign-in", () => {
         // bucket of its own and a rerun inside the window is not counted.
         trustedProxies: ["127.0.0.1"],
         logger,
-        access: { assignments: [], serviceAccounts: new Map() },
+        access: {
+          assignments: [],
+          serviceAccounts: new Map(),
+          apps: new Map(),
+        },
         providers: {},
       });
       const stalledApp = createApp({

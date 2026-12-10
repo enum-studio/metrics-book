@@ -9,6 +9,7 @@ semantic/**/.*/**/*
 # anonymous.yml stays excluded: mb build supplies it through the checked build argument.
 !access/assignments.yml
 !access/service_accounts.yml
+!access/apps.yml
 !stack.yml
 !secrets
 # !secrets re-includes every file below it, so the folder is emptied again and

@@ -25,11 +25,27 @@ EXPECTED_LINE = re.compile(
     r'"Checked snapshots 0017 to (\d+), migrations through (\d+)"'
 )
 MIN_LIST = 10
+# Function, view and grant migrations keep the preceding table snapshot, so
+# the checker's snapshot range stops at the last migration outside this set.
+FUNCTION_ONLY = re.compile(r"FUNCTION_ONLY_MIGRATIONS = new Set\(\[([^\]]*)\]\)")
 
 
 def journal_tags() -> list[str]:
     entries = json.loads(JOURNAL.read_text(encoding="utf-8"))["entries"]
     return [entry["tag"] for entry in entries]
+
+
+def last_snapshot_index(last: int) -> int:
+    text = (API / LISTS[0]).read_text(encoding="utf-8")
+    match = FUNCTION_ONLY.search(text)
+    assert match, (
+        f"apps/api/{LISTS[0]}: FUNCTION_ONLY_MIGRATIONS not found. Restore it "
+        "or update this test's pattern."
+    )
+    function_only = {int(n) for n in re.findall(r"\d+", match[1])}
+    while last in function_only:
+        last -= 1
+    return last
 
 
 def runs_of_entries(text: str) -> list[list[str]]:
@@ -92,16 +108,18 @@ def test_pinned_list_ends_at_journal_last_tag_without_gap(relative: str) -> None
     assert problems(relative, journal) == []
 
 
-def test_expected_line_names_the_last_index() -> None:
+def test_expected_line_names_the_last_snapshot_and_index() -> None:
     relative = "src/db/check-ops-migrations.test.ts"
     text = (API / relative).read_text(encoding="utf-8")
     match = EXPECTED_LINE.search(text)
     last = len(journal_tags()) - 1
+    snapshot = last_snapshot_index(last)
     assert match, (
         f"apps/api/{relative}: expected line `Checked snapshots 0017 to N, "
-        "migrations through N` not found."
+        "migrations through M` not found."
     )
-    assert (int(match[1]), int(match[2])) == (last, last), (
-        f"apps/api/{relative}: expected line names {match[1]} and {match[2]}, "
-        f"the journal ends at {last}. Fix: change both to {last}."
+    assert (int(match[1]), int(match[2])) == (snapshot, last), (
+        f"apps/api/{relative}: expected line names {match[1]} and {match[2]}; "
+        f"the journal ends at {last} and its last table snapshot is {snapshot}. "
+        f"Fix: `Checked snapshots 0017 to {snapshot}, migrations through {last}`."
     )

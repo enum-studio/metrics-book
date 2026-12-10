@@ -699,7 +699,7 @@ describe("when the database stalls", () => {
         devSignIn: false,
         trustedProxies: ["127.0.0.1"],
         logger,
-        access: { assignments, serviceAccounts: new Map() },
+        access: { assignments, serviceAccounts: new Map(), apps: new Map() },
         providers: {},
       }),
     });

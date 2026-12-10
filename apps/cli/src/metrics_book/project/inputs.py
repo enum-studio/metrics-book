@@ -49,6 +49,7 @@ PROJECT_FILES = (
     "warehouse_drops.yml",
     "access/assignments.yml",
     "access/service_accounts.yml",
+    "access/apps.yml",
 )
 
 

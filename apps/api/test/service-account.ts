@@ -112,6 +112,7 @@ export function build(
   const access = {
     assignments: people,
     serviceAccounts: new Map(declarations.map((each) => [each.name, each])),
+    apps: new Map(),
   };
   const act = createAdminActions({
     baseUrl: new URL(BASE),

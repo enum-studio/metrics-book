@@ -100,7 +100,7 @@ ENV MB_SECRETS_PROVIDER=${SECRETS_PROVIDER} \
   MB_INFISICAL_ENV=${INFISICAL_ENV} \
   MB_INFISICAL_DOMAIN=${INFISICAL_DOMAIN}
 # The project's commit, not the core's: it is what a deploy and mb verify compare.
-# PROJECT_ROOT is the project: the api reads service_accounts.yml and
+# PROJECT_ROOT is the project: the api reads service_accounts.yml, apps.yml and
 # anonymous policy there, once at start.
 ENV GIT_SHA=${GIT_SHA} \
   PROJECT_ROOT=/project
@@ -163,6 +163,8 @@ COPY --from=brand --chmod=u=rwX,go=rX / /project/brand/
 # carry only the required service declarations.
 COPY --chmod=u=rwX,go=rX access/assignments.ym[l] /project/access/assignments.yml
 COPY --chmod=u=rwX,go=rX access/service_accounts.yml /project/access/service_accounts.yml
+# access/apps.yml is optional: a project without it declares no app.
+COPY --chmod=u=rwX,go=rX access/apps.ym[l] /project/access/apps.yml
 COPY stack.yml /project/stack.yml
 # The api's encrypted secrets (the dockerignore lets no other file in), which
 # with_secrets.sh decrypts at start under the sops provider. The api's user owns
