@@ -12,6 +12,7 @@ import {
   partNames,
   tableLabel,
   tableRecordKey,
+  type TableColumn,
 } from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
@@ -391,20 +392,25 @@ export default function Table(props: BlockProps) {
   if (print !== null) {
     // Left out of the page once its section is; its rows are not drawn.
     if (declared.length > 1 && printed.length === 1) return null;
+    // A date reads on one line: a break at its hyphens would split it.
+    const kept = (column: TableColumn) =>
+      column.kind === "metric" || column.show === "count"
+        ? "print-num"
+        : column.kind === "dimension" &&
+            shown.length > 0 &&
+            shown.every((row) =>
+              /^\d{4}-\d{2}(?:-\d{2})?(?:[ T][\d:.]+Z?)?$/u.test(
+                text(row[column.name]),
+              ),
+            )
+          ? "print-nowrap"
+          : undefined;
     return (
       <table className="print-table" aria-label="Rows">
         <thead>
           <tr>
             {printed.map((column) => (
-              <th
-                key={column.name}
-                scope="col"
-                className={
-                  column.kind === "metric" || column.show === "count"
-                    ? "print-num"
-                    : undefined
-                }
-              >
+              <th key={column.name} scope="col" className={kept(column)}>
                 {heading(column, declared.indexOf(column))}
               </th>
             ))}
@@ -414,14 +420,7 @@ export default function Table(props: BlockProps) {
           {shown.map((row) => (
             <tr key={text(row[key])}>
               {printed.map((column) => (
-                <td
-                  key={column.name}
-                  className={
-                    column.kind === "metric" || column.show === "count"
-                      ? "print-num"
-                      : undefined
-                  }
-                >
+                <td key={column.name} className={kept(column)}>
                   {cell(row, column, declared.indexOf(column))}
                 </td>
               ))}

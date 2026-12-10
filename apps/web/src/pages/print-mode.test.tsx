@@ -158,9 +158,10 @@ it("puts the brand's footer in the page margin, written as one CSS string", asyn
       'Confidential "draft" \\ for the partner only.',
     ),
   );
-  const rule = document.querySelector("style")?.textContent ?? "";
-  expect(rule).toContain("@page statement-a4");
-  expect(rule).toContain('content: "Confidential \\"draft\\" \\\\ for');
+  // Set through the style object: an inline style element is refused by the page's policy.
+  expect(
+    document.documentElement.style.getPropertyValue("--mb-statement-footer"),
+  ).toBe('"Confidential \\"draft\\" \\\\ for the partner only."');
 });
 
 it("knows which pages print as documents", () => {

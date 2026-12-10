@@ -1,5 +1,6 @@
 import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { cssString, issuedOn, usePrintMode } from "../../print-mode";
@@ -42,13 +43,24 @@ function Issued() {
   );
 }
 
-/** The brand's line at the foot of every printed page, in the page box the print rules leave beside the page number. */
-function PrintFooter({ size }: { size: string }) {
+/**
+ * The brand's line at the foot of every printed page. The page's content
+ * security policy refuses an inline style element, so the text goes in a custom
+ * property on the root, set through the style object, and statement.css puts
+ * it in the left page box beside the page number.
+ */
+function PrintFooter() {
   const { data: brand } = useQuery(brandQuery);
-  if (brand === undefined || brand.statementFooter === "") return null;
-  return (
-    <style>{`@page statement-${size} { @bottom-left { content: ${cssString(brand.statementFooter)}; font-size: 8pt; color: var(--mb-ink-secondary); } }`}</style>
-  );
+  const footer = brand?.statementFooter ?? "";
+  useEffect(() => {
+    if (footer === "") return;
+    const root = document.documentElement;
+    root.style.setProperty("--mb-statement-footer", cssString(footer));
+    return () => {
+      root.style.removeProperty("--mb-statement-footer");
+    };
+  }, [footer]);
+  return null;
 }
 
 function StatementHeader({
@@ -75,7 +87,7 @@ function StatementHeader({
         </p>
       )}
       {print !== null && <Issued />}
-      {print !== null && <PrintFooter size={size} />}
+      {print !== null && <PrintFooter />}
     </header>
   );
 }
