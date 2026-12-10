@@ -149,6 +149,8 @@ export function createPageExportRender(auth: Auth) {
         const input = pageReadInput.safeParse(body);
         if (
           !input.success ||
+          // An export reads its whole page: a space's block read is not its own.
+          input.data.blocks !== undefined ||
           !isDeepStrictEqual(input.data.filters ?? {}, row.filters) ||
           (input.data.parameter !== undefined &&
             input.data.parameter !== row.parameter)

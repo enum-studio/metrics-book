@@ -6,7 +6,7 @@ import typer
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
-from metrics_book.remote import JsonObject
+from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.client import ApiClient, remote_client
 from metrics_book.remote.options import DryRunOption, JsonOption, UrlOption
 from metrics_book.remote.people_content import (
@@ -39,8 +39,8 @@ FolderOption = Annotated[
 app = typer.Typer(
     invoke_without_command=True,
     help=(
-        "Your pins and saved folders: list them, file resources in folders, "
-        "pin them. Uses your own sign-in."
+        "Your space, pins and sections (saved folders): list them, file "
+        "resources in sections, pin them. Uses your own sign-in."
     ),
 )
 folder = typer.Typer(help="Make, rename, move and delete your saved folders.")
@@ -148,6 +148,117 @@ def saved(
     data = result.details["data"]
     assert isinstance(data, dict)
     _answer("saved", result, json_output, _listing_text(data))
+
+
+def _dicts(value: object) -> list[JsonObject]:
+    return (
+        [each for each in value if isinstance(each, dict)]
+        if isinstance(value, list)
+        else []
+    )
+
+
+def _values(rows: list[JsonObject]) -> list[JsonValue]:
+    values: list[JsonValue] = []
+    values.extend(rows)
+    return values
+
+
+def _order(row: JsonObject, then: str) -> tuple[int, str]:
+    position = row.get("position")
+    return (position if isinstance(position, int) else 0, str(row.get(then, "")))
+
+
+def _space(saved: JsonObject) -> JsonObject:
+    """The space as the web draws it: sections in order, each with its items in
+    order and its sub-sections, then what sits in no section."""
+    folders = _dicts(saved.get("folders"))
+    items = _dicts(saved.get("items"))
+
+    def items_in(folder: object) -> list[JsonObject]:
+        own = [each for each in items if each.get("folder_id") == folder]
+        return sorted(
+            own,
+            key=lambda each: _order(each, "created_at"),
+        )
+
+    def section(folder: JsonObject) -> JsonObject:
+        kids = sorted(
+            (each for each in folders if each.get("parent_id") == folder.get("id")),
+            key=lambda each: _order(each, "name"),
+        )
+        return {
+            "id": folder.get("id"),
+            "name": folder.get("name"),
+            "items": _values(items_in(folder.get("id"))),
+            "sections": _values([section(kid) for kid in kids]),
+        }
+
+    top = sorted(
+        (each for each in folders if each.get("parent_id") is None),
+        key=lambda each: _order(each, "name"),
+    )
+    return {
+        "sections": _values([section(each) for each in top]),
+        "unsorted": _values(items_in(None)),
+    }
+
+
+def _item_line(item: JsonObject) -> str:
+    block = item.get("block")
+    where = ""
+    if isinstance(block, dict):
+        filters = block.get("filters")
+        kept = (
+            "the page's filters"
+            if not isinstance(filters, dict)
+            else ", ".join(f"{k}={v}" for k, v in filters.items()) or "no filters"
+        )
+        where = f"  ({block.get('page')} {block.get('place')}, {kept})"
+    state = "" if item.get("state") == "ok" else "  [moved or removed]"
+    return f"{item.get('kind')}  {item.get('label')}{where}{state}"
+
+
+def _space_text(space: JsonObject) -> str:
+    lines: list[str] = []
+
+    def write_section(section: JsonObject, depth: int) -> None:
+        indent = "  " * depth
+        lines.append(f"{indent}{section.get('name')}")
+        own = _dicts(section.get("items"))
+        lines.extend(f"{indent}  {_item_line(each)}" for each in own)
+        if not own and not section.get("sections"):
+            lines.append(f"{indent}  (empty)")
+        for kid in _dicts(section.get("sections")):
+            write_section(kid, depth + 1)
+
+    for each in _dicts(space.get("sections")):
+        write_section(each, 0)
+    unsorted = space.get("unsorted")
+    if isinstance(unsorted, list) and unsorted:
+        write_section({"name": "Not in a section", "items": unsorted}, 0)
+    return (
+        "\n".join(lines)
+        or "Your space is empty. Make a section with mb saved folder create."
+    )
+
+
+@app.command("space")
+@refusing("saved space", SAVED_CODES)
+def space(url: UrlOption = None, json_output: JsonOption = False) -> None:
+    """Your space as the web shows it: your sections in order, each with its
+    items (pages, reports, metrics and page blocks) and sub-sections. A block
+    names its page, its place and the filters it keeps; one you can no longer
+    read is left out.
+
+    Example: mb saved space --json
+    """
+    result = read(remote_client(url), "list_saved")
+    data = result.details["data"]
+    assert isinstance(data, dict)
+    shaped = _space(data)
+    result.details["data"] = shaped
+    _answer("saved space", result, json_output, _space_text(shaped))
 
 
 @app.command("add")

@@ -28,8 +28,11 @@ export const PIN_KINDS = [
   "source",
   "view",
 ] as const;
-/** What a folder can hold: every pin kind but a saved view. */
-export const SAVED_KINDS = PIN_KINDS.filter((kind) => kind !== "view");
+/** What a folder can hold: every pin kind but a saved view, and a page's block. */
+export const SAVED_KINDS = [
+  ...PIN_KINDS.filter((kind) => kind !== "view"),
+  "block",
+] as const;
 export const PIN_LIMIT = 50;
 
 const targetText = z.string().min(1).max(1024);

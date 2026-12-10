@@ -74,7 +74,19 @@ def changed_files(root: Path) -> list[Path]:
 
 
 def staged_files(root: Path) -> list[Path]:
-    staged = _git(root, "diff", "--name-only", "--no-renames", "-z", "--cached")
+    """Files the commit being made changes: the index against HEAD.
+
+    A merge in progress, such as main merged into a branch, is measured from
+    MERGE_HEAD instead: the files where the staged tree differs from what is
+    being merged in. That is the branch's own work plus any conflict
+    resolution, the set plain `mb check` takes from the merge base with main.
+    What main changed was checked on main.
+    """
+    merge_head = _git(root, "rev-parse", "--git-path", "MERGE_HEAD").strip()
+    against = ["MERGE_HEAD"] if (root / merge_head).is_file() else []
+    staged = _git(
+        root, "diff", "--name-only", "--no-renames", "-z", "--cached", *against
+    )
     return _paths(root, staged)
 
 

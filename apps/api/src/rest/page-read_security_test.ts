@@ -1336,3 +1336,94 @@ describe("the stream's send rule", () => {
     expect((await reader.read()).done).toBe(true);
   });
 });
+
+// A block in a person's space reads through this same route, with `blocks`
+// naming its place (docs/specs/2026-12-10-your-space.md, Y2): the page is
+// decided first, and only that block's queries run, each decided and audited.
+describe("a block read from a person's space", () => {
+  it("runs only the named block's queries, each decided and audited, linked to the read", async () => {
+    const { app } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const answer = await read(
+      app(),
+      "sales/long",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["4.0"] },
+    );
+    expect(answer.status).toBe(200);
+    const requestId = answer.headers.get("x-request-id");
+    const lines = await ndjson(answer);
+    expect(lines).toEqual([
+      expect.objectContaining({ block: "4.0", part: "tile:0:current" }),
+      expect.objectContaining({ block: "4.0", part: "tile:0:comparison" }),
+      expect.objectContaining({ done: true, queries: 1 }),
+    ]);
+    const decided = await migrator.query(
+      "select 1 from audit_event where request_id::text=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toHaveLength(1);
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id::text=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(1);
+    const own = await migrator.query<{ status: string }>(
+      "select status from audit_event where request_id::text=$1 and action='query' order by at",
+      [linked.rows[0]?.resource_id],
+    );
+    expect(own.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    const plan = await read(
+      app(),
+      "sales/long",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["1.0", "2.0"], plan: true },
+    );
+    const planned = (await plan.json()) as {
+      queries: { parts: { block: string }[] }[];
+    };
+    expect(
+      new Set(
+        planned.queries.flatMap((query) => query.parts.map((p) => p.block)),
+      ),
+    ).toEqual(new Set(["1.0", "2.0"]));
+  });
+
+  it("refuses the block of a page the reader may not open, before any query", async () => {
+    const { app, sql } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const refused = await read(
+      app(),
+      "finance/costs",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["0.0"] },
+    );
+    expect([403, 404]).toContain(refused.status);
+    expect(await refused.text()).not.toContain(COGS.metric);
+    expect(sql).toEqual([]);
+  });
+
+  it("reads nothing for a place that is not on the page, and refuses a malformed one", async () => {
+    const { app, sql } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const none = await read(
+      app(),
+      "sales/overview",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["9.9"] },
+    );
+    expect(await ndjson(none)).toEqual([
+      expect.objectContaining({ done: true, queries: 0 }),
+    ]);
+    expect(sql).toEqual([]);
+    for (const blocks of [["0"], ["0.0; drop"], [], Array(21).fill("0.0")]) {
+      const bad = await read(
+        app(),
+        "sales/overview",
+        { cookie: viewer, origin: BASE },
+        { blocks },
+      );
+      expect(bad.status).toBe(400);
+    }
+  });
+});

@@ -1726,7 +1726,7 @@ mb check [OPTIONS]
 **Options**
 
 - `--only VALUE`: Run named checks and dependencies; repeat: --only ruff_check.
-- `--staged`: Check the staged files instead of the branch's changes. Default: `false`.
+- `--staged`: Check the staged files instead of the branch's changes. During a merge, the staged files that differ from MERGE_HEAD. Default: `false`.
 - `--all`: Check every file and scan local builds. Fixable HIGH/CRITICAL fail; unfixed HIGH warn, unfixed CRITICAL need a reviewed core exception. Missing builds warn. In the core, a full run keeps every *_security_test file and the e2e groups that hold one; the other pytest apps/cli, pytest stack/runner and web stack files and e2e groups wait for MB_TEST_ROTATION=all, and --json lists them under left_out_by_design and security_only. Default: `false`.
 - `--area`: Run every test of each changed area instead of the light set. A project always does. Default: `false`.
 - `--no-docker`: Leave Docker tests out of the core light set. Default: `false`.
@@ -4662,6 +4662,31 @@ mb saved remove [OPTIONS] KIND TARGET
 
 ```bash
 mb saved remove metric sales.net_sales --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
+### `mb saved space`
+
+Your space as the web shows it: your sections in order, each with its items (pages, reports, metrics and page blocks) and sub-sections. A block names its page, its place and the filters it keeps; one you can no longer read is left out.
+
+**Usage**
+
+```text
+mb saved space [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved space --json
 ```
 
 **Refusal codes**

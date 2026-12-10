@@ -16,6 +16,9 @@ export const SAVED: Saved = {
     {
       kind: "metric",
       target: "shop.sales",
+      position: 0,
+      name: null,
+      block: null,
       folder_id: "f2",
       created_at: "2026-11-29T10:00:00.000Z",
       label: "Sales",
@@ -26,6 +29,9 @@ export const SAVED: Saved = {
     {
       kind: "page",
       target: "sales/overview",
+      position: 0,
+      name: null,
+      block: null,
       folder_id: "f1",
       created_at: "2026-11-28T10:00:00.000Z",
       label: "Sales overview",
@@ -36,6 +42,9 @@ export const SAVED: Saved = {
     {
       kind: "report",
       target: "gone.html",
+      position: 0,
+      name: null,
+      block: null,
       folder_id: "f3",
       created_at: "2026-11-01T10:00:00.000Z",
       label: "gone.html",

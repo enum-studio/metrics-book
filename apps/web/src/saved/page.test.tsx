@@ -3,7 +3,10 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import { close, openAt } from "../pages/test-open";
-import { savedQuery } from "./queries";
+import { pageQuery } from "../pages/data";
+import type { Page } from "../pages/data";
+import { PAGE } from "../pages/test-open";
+import { savedQuery, type Saved } from "./queries";
 import {
   answer,
   mockReads,
@@ -34,100 +37,90 @@ const click = async (element: Element | null | undefined) => {
 };
 const text = (selector: string) =>
   [...document.querySelectorAll(selector)].map((each) => each.textContent);
-const tree = () =>
-  document.querySelector("aside nav[aria-label='Saved folders']");
+/** The sidebar's Your space: a group per section, like a team's pages. */
+const tree = () => document.querySelector("aside nav[aria-label='Your space']");
 const popButton = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(".pop button")].find(
     (each) => each.textContent.includes(label),
   );
 const menuFor = (label: string) =>
   document.querySelector(`button[aria-label="Options for ${label}"]`);
-
-it("shows All saved, Pinned, then the folders with counts, in the sidebar", async () => {
-  await show();
-  const links = [...(tree()?.querySelectorAll("a") ?? [])];
-  expect(links.map((each) => each.textContent)).toEqual([
-    "All saved3",
-    "Pinned2",
-    "Q4 review2",
-    "To read1",
-  ]);
-  expect(links.map((each) => each.getAttribute("href"))).toEqual([
-    "/saved",
-    "/saved?folder=pinned",
-    "/saved?folder=f1",
-    "/saved?folder=f3",
-  ]);
-  expect(links.map((each) => each.getAttribute("aria-current"))).toEqual([
-    "page",
-    null,
-    null,
-    null,
-  ]);
-  expect(tree()?.closest("aside")?.getAttribute("aria-label")).toBe(
-    "Navigation",
+const sections = () =>
+  [...document.querySelectorAll("main section.space-section")].map((each) =>
+    each.getAttribute("aria-label"),
   );
-  expect(tree()?.querySelector("p")?.textContent).toBe("Saved");
+
+it("lists each section in the sidebar as a group, with no second list", async () => {
+  await show();
+  const groups = [...(tree()?.querySelectorAll("section") ?? [])];
+  expect(groups.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Q4 review",
+    "To read",
+  ]);
   expect(
-    document.querySelectorAll("nav[aria-label='Saved folders']"),
-  ).toHaveLength(1);
-  expect(document.querySelector("h1")?.textContent).toBe("Saved");
+    document.querySelector("aside nav[aria-label='Your space sections']"),
+  ).toBeNull();
+  expect(document.querySelector("h1")?.textContent).toBe("Your space");
 });
 
-it("lists every item under All saved, with its folder and the removed one named", async () => {
+it("draws every section in order with its items and sub-sections, a removed one named", async () => {
   await show();
-  expect(text(".sv-list .sv-text")).toEqual([
-    "Q4 reviewFolder · 2 saved",
-    "To readFolder · 1 saved",
-    "SalesMetric",
-    "Sales overviewPage",
+  expect(sections()).toEqual(["Q4 review", "Board pack", "To read"]);
+  expect(
+    [...document.querySelectorAll("main h2, main h3")].map(
+      (each) => `${each.tagName} ${each.textContent}`,
+    ),
+  ).toEqual(["H2 Q4 review", "H3 Board pack", "H2 To read"]);
+  expect(text("#section-f1 > ul .sv-text")).toEqual(["Sales overviewPage"]);
+  expect(text("#section-f2 .sv-text")).toEqual(["SalesMetric"]);
+  expect(text("#section-f3 .sv-text")).toEqual([
     "Moved or removedgone.html is no longer in the catalog.",
   ]);
-  expect(text(".sv-where")).toEqual(["Board pack", "Q4 review"]);
-  const link = document.querySelector<HTMLAnchorElement>(
-    ".sv-list a.font-medium[href^='/catalog']",
-  );
-  expect(link?.getAttribute("href")).toBe("/catalog/metrics/shop/sales");
+  expect(
+    document.querySelector("#section-f2 a.font-medium")?.getAttribute("href"),
+  ).toBe("/catalog/metrics/shop/sales");
 });
 
-it("opens the folder in the URL: its name, count line, sub-folders and items", async () => {
+it("keeps the order the person gave, and lists what sits in no section last", async () => {
+  const [metric, page, report] = SAVED.items;
+  if (!metric || !page || !report) throw new Error("no fixture");
+  await show("/saved", {
+    ...SAVED,
+    items: [
+      { ...metric, folder_id: "f3", position: 1 },
+      { ...report, position: 0 },
+      { ...page, folder_id: null, position: 0 },
+    ],
+  });
+  expect(text("#section-f3 .sv-text")).toEqual([
+    "Moved or removedgone.html is no longer in the catalog.",
+    "SalesMetric",
+  ]);
+  expect(sections().at(-1)).toBe("Not in a section");
+  expect(text("#section-none .sv-text")).toEqual(["Sales overviewPage"]);
+});
+
+it("opens one section in the URL under its name, with a way back", async () => {
   await show("/saved?folder=f1");
   expect(document.querySelector("h1")?.textContent).toBe("Q4 review");
-  expect(document.querySelector(".page-note")?.textContent).toBe(
-    "2 saved · 1 folder inside",
-  );
-  expect(text(".sv-list .sv-text")).toEqual([
-    "Board packFolder · 1 saved",
-    "Sales overviewPage",
-  ]);
-  const open = tree()?.querySelector("[aria-current=page]");
-  expect(open?.textContent).toContain("Q4 review");
-  expect(open?.getAttribute("href")).toBe("/saved?folder=f1");
+  expect(
+    document.querySelector("main .page-note a")?.getAttribute("href"),
+  ).toBe("/saved");
+  expect(document.querySelector("main h2")).toBeNull();
+  expect(document.querySelector("main h3")?.textContent).toBe("Board pack");
 });
 
-it("opens a nested folder's parents in the tree and marks it, with no breadcrumb or picker", async () => {
-  await show("/saved?folder=f2");
-  const links = [...(tree()?.querySelectorAll("a") ?? [])];
-  expect(links.map((each) => each.getAttribute("href"))).toContain(
-    "/saved?folder=f2",
-  );
-  expect(tree()?.querySelector("[aria-current=page]")?.textContent).toContain(
-    "Board pack",
-  );
-  expect(document.querySelector("nav[aria-label=Breadcrumb]")).toBeNull();
-  expect(document.querySelector("button.sv-pick")).toBeNull();
-});
-
-it("changes the URL when a folder is chosen in the tree", async () => {
+it("opens a sub-section from its row in the sidebar, marked as open", async () => {
   const { router } = await show();
-  await click(tree()?.querySelector("a[href='/saved?folder=f3']"));
-  expect(router.state.location.search).toEqual({ folder: "f3" });
-  expect(document.querySelector("h1")?.textContent).toBe("To read");
-  await click(tree()?.querySelector("a[href='/saved']"));
-  expect(router.state.location.search).toEqual({});
+  await click(tree()?.querySelector("a[href='/saved?folder=f2']"));
+  expect(router.state.location.search).toEqual({ folder: "f2" });
+  expect(document.querySelector("h1")?.textContent).toBe("Board pack");
+  expect(
+    tree()?.querySelector("[aria-current=page]")?.getAttribute("href"),
+  ).toBe("/saved?folder=f2");
 });
 
-it("has the tree in the menu drawer on a phone", async () => {
+it("has the sections in the menu drawer on a phone", async () => {
   await show("/saved?folder=f3");
   const open = document.querySelector<HTMLButtonElement>(
     'button[aria-label="Open the navigation"]',
@@ -142,42 +135,46 @@ it("has the tree in the menu drawer on a phone", async () => {
     },
   });
   await click(open);
-  const inDrawer = drawer.querySelector("nav[aria-label='Saved folders']");
-  expect(inDrawer?.querySelector("[aria-current=page]")?.textContent).toContain(
-    "To read",
-  );
+  const inDrawer = drawer.querySelector("nav[aria-label='Your space']");
+  expect(
+    [...(inDrawer?.querySelectorAll("section") ?? [])].map((each) =>
+      each.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Q4 review", "To read"]);
 });
 
-it("shows no Saved folders on another page", async () => {
+it("keeps the sections in the sidebar on every other page", async () => {
   await openAt("/catalog", (client) => {
     seedSaved(client);
   });
-  expect(document.querySelector("nav[aria-label='Saved folders']")).toBeNull();
+  expect(tree()?.querySelectorAll("section")).toHaveLength(2);
 });
 
-it("says how to fill an empty folder", async () => {
+it("says how to fill an empty section, and how to start a space", async () => {
   await show("/saved?folder=f3", {
     ...SAVED,
     items: [],
     folders: SAVED.folders.map((each) => ({ ...each, count: 0 })),
   });
-  expect(document.querySelector("[data-empty-state]")?.textContent).toContain(
-    "Nothing in To read yet",
+  expect(document.querySelector(".space-empty")?.textContent).toContain(
+    "pick To read",
   );
+  close();
+  await show("/saved", { ...SAVED, items: [], folders: [] });
   expect(document.querySelector("[data-empty-state]")?.textContent).toContain(
-    "Press Save",
+    "Make your first section",
   );
 });
 
-it("says a folder is gone when the URL names one that is not", async () => {
+it("says a section is gone when the URL names one that is not", async () => {
   await show("/saved?folder=nope");
-  expect(document.querySelector("h1")?.textContent).toBe("Folder not found");
+  expect(document.querySelector("h1")?.textContent).toBe("Section not found");
 });
 
 it("says while it loads", async () => {
   await openAt("/saved");
   expect(document.querySelector("[data-loading]")?.textContent).toContain(
-    "your saved items",
+    "Your space",
   );
 });
 
@@ -218,32 +215,68 @@ it("shows an error with a way to retry", async () => {
   );
 });
 
-it("moves an item to another folder, and Undo moves it back", async () => {
-  const put = vi.spyOn(api, "PUT").mockResolvedValue(
-    answer(200, {
-      changed: true,
-      kind: "metric",
-      target: "shop.sales",
-      folder_id: "f3",
-    }),
-  );
+const changed = (body: object) =>
+  answer(200, {
+    changed: true,
+    folder_id: null,
+    position: 0,
+    name: null,
+    ...body,
+  });
+
+it("moves an item to another section, and Undo moves it back", async () => {
+  const patch = vi
+    .spyOn(api, "PATCH")
+    .mockResolvedValue(
+      changed({ kind: "metric", target: "shop.sales", folder_id: "f3" }),
+    );
   await show();
   await click(menuFor("Sales"));
-  expect(popButton("Remove from Saved")).toBeDefined();
+  expect(popButton("Remove from Your space")).toBeDefined();
   await click(popButton("To read"));
-  expect(put).toHaveBeenCalledWith("/api/v1/me/saved/items", {
+  expect(patch).toHaveBeenCalledWith("/api/v1/me/saved/items", {
     body: { kind: "metric", target: "shop.sales", folder_id: "f3" },
   });
   expect(document.querySelector(".saved-undo")?.textContent).toContain(
     "Moved Sales to To read",
   );
   await click(document.querySelector(".saved-undo button"));
-  expect(put).toHaveBeenLastCalledWith("/api/v1/me/saved/items", {
+  expect(patch).toHaveBeenLastCalledWith("/api/v1/me/saved/items", {
     body: { kind: "metric", target: "shop.sales", folder_id: "f2" },
   });
 });
 
-it("removes an item, and Undo files it back in its folder", async () => {
+it("moves an item down its section, and renames it", async () => {
+  const [metric, page] = SAVED.items;
+  if (!metric || !page) throw new Error("no fixture");
+  const both = {
+    ...SAVED,
+    items: [
+      { ...page, position: 0 },
+      { ...metric, folder_id: "f1", position: 1 },
+    ],
+  };
+  const patch = vi
+    .spyOn(api, "PATCH")
+    .mockResolvedValue(changed({ kind: "page", target: "sales/overview" }));
+  await show("/saved", both);
+  await click(menuFor("Sales overview"));
+  expect(popButton("Move up")?.disabled).toBe(true);
+  await click(popButton("Move down"));
+  expect(patch).toHaveBeenCalledWith("/api/v1/me/saved/items", {
+    body: { kind: "page", target: "sales/overview", index: 1 },
+  });
+  await click(menuFor("Sales"));
+  const field = document.querySelector<HTMLInputElement>(".pop input");
+  if (field === null) throw new Error("no name field");
+  type(field, " Monday sales ");
+  await click(popButton("Rename"));
+  expect(patch).toHaveBeenLastCalledWith("/api/v1/me/saved/items", {
+    body: { kind: "metric", target: "shop.sales", name: "Monday sales" },
+  });
+});
+
+it("removes an item, and Undo files it back in its section", async () => {
   const del = vi
     .spyOn(api, "DELETE")
     .mockResolvedValue(answer(200, { removed: true }));
@@ -257,7 +290,7 @@ it("removes an item, and Undo files it back in its folder", async () => {
   );
   await show();
   await click(menuFor("Sales overview"));
-  await click(popButton("Remove from Saved"));
+  await click(popButton("Remove from Your space"));
   expect(del).toHaveBeenCalledWith("/api/v1/me/saved/items", {
     params: { query: { kind: "page", target: "sales/overview" } },
   });
@@ -270,23 +303,8 @@ it("removes an item, and Undo files it back in its folder", async () => {
   });
 });
 
-it("removes a target that moved or was removed", async () => {
-  const del = vi
-    .spyOn(api, "DELETE")
-    .mockResolvedValue(answer(200, { removed: true }));
-  await show();
-  await click(
-    [...document.querySelectorAll<HTMLButtonElement>(".sv-row button")].find(
-      (each) => each.textContent === "Remove",
-    ),
-  );
-  expect(del).toHaveBeenCalledWith("/api/v1/me/saved/items", {
-    params: { query: { kind: "report", target: "gone.html" } },
-  });
-});
-
 it("shows the refusal when a move is refused", async () => {
-  vi.spyOn(api, "PUT").mockRejectedValue(
+  vi.spyOn(api, "PATCH").mockRejectedValue(
     new ApiError(404, "saved.folder_unavailable", "That folder is gone."),
   );
   await show();
@@ -297,98 +315,57 @@ it("shows the refusal when a move is refused", async () => {
   );
 });
 
-it("deletes the open folder, goes to its parent, and Undo restores it", async () => {
+it("moves a section down, renames it, and deletes it with Undo", async () => {
   const undo = {
-    folder: { id: "f2", name: "Board pack", parent_id: "f1", position: 0 },
-    folder_ids: ["f2"],
-    items: [{ kind: "metric", target: "shop.sales" }],
+    folder: { id: "f3", name: "To read", parent_id: null, position: 1 },
+    folder_ids: ["f3"],
+    items: [{ kind: "report", target: "gone.html" }],
   };
+  const patch = vi
+    .spyOn(api, "PATCH")
+    .mockResolvedValue(answer(200, { ...SAVED.folders[0], position: 1 }));
   const del = vi
     .spyOn(api, "DELETE")
     .mockResolvedValue(answer(200, { removed: true, undo }));
   const post = vi.spyOn(api, "POST").mockResolvedValue(
     answer(200, {
       restored: true,
-      previous_id: "f2",
-      folder: {
-        id: "f8",
-        name: "Board pack",
-        parent_id: "f1",
-        position: 0,
-        count: 1,
-      },
+      previous_id: "f3",
+      folder: { ...undo.folder, id: "f8", count: 1 },
     }),
   );
-  const { router } = await show("/saved?folder=f2");
-  await click(menuFor("Board pack"));
-  expect(popButton("Delete folder")?.textContent).toContain(
-    "Its 1 saved items move to Q4 review",
-  );
-  await click(popButton("Delete folder"));
-  expect(del).toHaveBeenCalledWith("/api/v1/me/saved/folders/{id}", {
-    params: { path: { id: "f2" } },
+  await show();
+  await click(menuFor("Q4 review"));
+  expect(popButton("Move up")?.disabled).toBe(true);
+  await click(popButton("Move down"));
+  expect(patch).toHaveBeenCalledWith("/api/v1/me/saved/folders/{id}", {
+    params: { path: { id: "f1" } },
+    body: { index: 1 },
   });
-  expect(router.state.location.search).toEqual({ folder: "f1" });
-  expect(document.querySelector(".saved-undo")?.textContent).toContain(
-    "Deleted Board pack",
+  await click(menuFor("To read"));
+  const field = document.querySelector<HTMLInputElement>(".pop input");
+  if (field === null) throw new Error("no name field");
+  type(field, " Later ");
+  await click(popButton("Rename"));
+  expect(patch).toHaveBeenLastCalledWith("/api/v1/me/saved/folders/{id}", {
+    params: { path: { id: "f3" } },
+    body: { name: "Later" },
+  });
+  await click(menuFor("To read"));
+  expect(popButton("Delete section")?.textContent).toContain(
+    "Its 1 items move to Not in a section",
   );
+  await click(popButton("Delete section"));
+  expect(del).toHaveBeenCalledWith("/api/v1/me/saved/folders/{id}", {
+    params: { path: { id: "f3" } },
+  });
   await click(document.querySelector(".saved-undo button"));
   expect(post).toHaveBeenCalledWith("/api/v1/me/saved/folders/restore", {
     body: { undo },
   });
-  expect(router.state.location.search).toEqual({ folder: "f8" });
 });
 
-it("keeps the person where they went when a deleted folder comes back under a new id", async () => {
-  const undo = {
-    folder: { id: "f2", name: "Board pack", parent_id: "f1", position: 0 },
-    folder_ids: ["f2"],
-    items: [],
-  };
-  vi.spyOn(api, "DELETE").mockResolvedValue(
-    answer(200, { removed: true, undo }),
-  );
-  vi.spyOn(api, "POST").mockResolvedValue(
-    answer(200, {
-      restored: true,
-      previous_id: "f2",
-      folder: {
-        id: "f8",
-        name: "Board pack",
-        parent_id: "f1",
-        position: 0,
-        count: 0,
-      },
-    }),
-  );
-  const { router } = await show("/saved?folder=f2");
-  await click(menuFor("Board pack"));
-  await click(popButton("Delete folder"));
-  await act(async () => {
-    await router.navigate({ to: "/saved", search: { folder: "f3" } });
-  });
-  await click(document.querySelector(".saved-undo button"));
-  expect(router.state.location.search).toEqual({ folder: "f3" });
-});
-
-it("renames the open folder", async () => {
-  const patch = vi
-    .spyOn(api, "PATCH")
-    .mockResolvedValue(answer(200, { ...SAVED.folders[2], name: "Later" }));
-  await show("/saved?folder=f3");
-  await click(menuFor("To read"));
-  const field = document.querySelector<HTMLInputElement>(".pop input");
-  if (field === null) throw new Error("no name field");
-  expect(field.value).toBe("To read");
-  type(field, " Later ");
-  await click(popButton("Rename"));
-  expect(patch).toHaveBeenCalledWith("/api/v1/me/saved/folders/{id}", {
-    params: { path: { id: "f3" } },
-    body: { name: "Later" },
-  });
-});
-
-it("shows the refusal when a folder name is taken", async () => {
+it("shows the refusal when a section name is taken", async () => {
   vi.spyOn(api, "POST").mockRejectedValue(
     new ApiError(
       409,
@@ -406,8 +383,8 @@ it("shows the refusal when a folder name is taken", async () => {
   );
   await show();
   await click(
-    [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === "New folder",
+    [...document.querySelectorAll("main button")].find(
+      (each) => each.textContent === "New section",
     ),
   );
   const field = document.querySelector<HTMLInputElement>(".pop input");
@@ -419,7 +396,7 @@ it("shows the refusal when a folder name is taken", async () => {
   );
 });
 
-it("makes a folder inside the open one and opens it", async () => {
+it("makes a section inside the open one and opens it", async () => {
   const post = vi.spyOn(api, "POST").mockResolvedValue(
     answer(200, {
       id: "f9",
@@ -432,7 +409,7 @@ it("makes a folder inside the open one and opens it", async () => {
   const { router } = await show("/saved?folder=f3");
   await click(
     [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === "New folder inside",
+      (each) => each.textContent === "New section inside",
     ),
   );
   const field = document.querySelector<HTMLInputElement>(".pop input");
@@ -445,7 +422,7 @@ it("makes a folder inside the open one and opens it", async () => {
   expect(router.state.location.search).toEqual({ folder: "f9" });
 });
 
-it("will not make a folder inside one that is three deep", async () => {
+it("will not make a section inside one that is three deep", async () => {
   const deep = {
     ...SAVED,
     folders: [
@@ -455,10 +432,9 @@ it("will not make a folder inside one that is three deep", async () => {
   };
   await show("/saved?folder=f4", deep);
   const inside = [...document.querySelectorAll("button")].find(
-    (each) => each.textContent === "New folder inside",
+    (each) => each.textContent === "New section inside",
   );
   expect(inside?.disabled).toBe(true);
-  expect(inside?.title).toBe("Folders go three deep");
 });
 
 it("lists the pins under Pinned, with the removed one named", async () => {
@@ -489,78 +465,67 @@ it("lists the pins under Pinned, with the removed one named", async () => {
   await settle();
   expect(document.querySelector("h1")?.textContent).toBe("Pinned");
   expect(text(".sv-list .sv-text")).toEqual([
-    "SalesMetric",
-    "Moved or removedgone.html is no longer in the catalog.",
+    "Salesmetric",
+    "gone.htmlMoved or removed",
   ]);
-  expect(document.querySelector(".sv-more")).toBeNull();
 });
 
-it("says in the sidebar while the folders load", async () => {
-  await openAt("/saved");
-  expect(tree()?.textContent).toContain("Loading folders");
-});
-
-it("says in the sidebar when the folders could not load", async () => {
-  await openAt("/saved", (client: QueryClient) => {
-    client
-      .getQueryCache()
-      .build(client, { queryKey: savedQuery.queryKey })
-      .setState({
-        status: "error",
-        error: new ApiError(500, "internal", "Saved is down."),
-      });
-  });
-  expect(tree()?.textContent).toContain("The folders could not load.");
-});
-
-it("shows only All saved and Pinned in the sidebar before any folder exists", async () => {
-  await show("/saved", { folders: [], items: [], pinned_count: 0 });
-  expect(
-    [...(tree()?.querySelectorAll("a") ?? [])].map((each) => each.textContent),
-  ).toEqual(["All saved0", "Pinned0"]);
-});
-
-const LONE = {
-  ...SAVED,
-  items: [],
-  folders: [
-    { id: "f1", name: "Q4 review", parent_id: null, position: 0, count: 0 },
-    { id: "f2", name: "Board pack", parent_id: "f1", position: 0, count: 0 },
+const BLOCK_PAGE: Page = {
+  ...PAGE,
+  sections: [
+    { title: "Trend", blocks: [{ kpi_tiles: { metrics: ["shop.sales"] } }] },
   ],
 };
-
-it("keeps a folder with one sub-folder and no items its own row, in the body font", async () => {
-  await show("/saved", LONE);
-  const rows = [...(tree()?.querySelectorAll("[role=treeitem]") ?? [])];
-  expect(rows.map((each) => each.getAttribute("data-path"))).toEqual(["f1"]);
-  const name = rows[0]?.querySelector("a span.truncate");
-  expect(name?.textContent).toBe("Q4 review");
-  expect(name?.classList.contains("font-mono")).toBe(false);
+const withBlock = (filters: Record<string, string> | null): Saved => ({
+  ...SAVED,
+  items: [
+    {
+      kind: "block",
+      target: "6a1d3c52-0000-4000-8000-000000000001",
+      position: 0,
+      name: null,
+      block: {
+        page: "sales/overview",
+        place: "0.0",
+        kind: "kpi_tiles",
+        filters,
+      },
+      folder_id: "f3",
+      created_at: "2026-12-10T10:00:00.000Z",
+      label: "Kpi tiles on Sales overview",
+      href: "/pages/sales/overview",
+      link_target: { kind: "page", key: { path: "sales/overview" } },
+      state: "ok",
+    },
+  ],
 });
 
-it("shows the top-level folders at the root, with a count line", async () => {
-  await show("/saved", LONE);
-  expect(document.querySelector(".page-note")?.textContent).toBe(
-    "0 saved in 2 folders",
-  );
-  expect(text(".sv-list .sv-text")).toEqual(["Q4 reviewFolder · 0 saved"]);
-  expect(document.querySelector("[data-empty-state]")).toBeNull();
-});
-
-it("says how to fill the root without a folder to pick", async () => {
-  await show("/saved", { ...SAVED, items: [], folders: [] });
-  const empty = document.querySelector("[data-empty-state]")?.textContent;
-  expect(empty).toContain("Only you see what you save.");
-  expect(empty).toMatch(/Press Save on a metric, a page or a dataset\.$/u);
-  expect(empty).not.toContain("pick this folder");
-  expect(document.querySelector(".page-note")).toBeNull();
-});
-
-it("shows no count line on an empty folder", async () => {
-  await show("/saved?folder=f3", {
-    ...SAVED,
-    items: [],
-    folders: SAVED.folders.map((each) => ({ ...each, count: 0 })),
+it("draws a block from its page, saying which filters it keeps", async () => {
+  mockReads(NONE, withBlock({ country: "DK" }));
+  await openAt("/saved?folder=f3", (client) => {
+    seedSaved(client, withBlock({ country: "DK" }));
+    client.setQueryData(pageQuery("sales/overview").queryKey, BLOCK_PAGE);
   });
-  expect(document.querySelector(".page-note")).toBeNull();
+  const block = document.querySelector(".space-block");
+  expect(block?.getAttribute("aria-label")).toBe("Kpi tiles on Sales overview");
+  expect(block?.querySelector(".sv-sub-line")?.textContent).toBe(
+    "Sales overview · Country: DK",
+  );
+  expect(block?.querySelector("[data-block=kpi_tiles]")).not.toBeNull();
+});
+
+it("draws nothing of a block whose page the person can no longer open", async () => {
+  mockReads(NONE, withBlock(null));
+  await openAt("/saved?folder=f3", (client) => {
+    seedSaved(client, withBlock(null));
+    client
+      .getQueryCache()
+      .build(client, { queryKey: pageQuery("sales/overview").queryKey })
+      .setState({
+        status: "error",
+        error: new ApiError(404, "not_found", "No such page."),
+      });
+  });
+  expect(document.querySelector(".space-block")).toBeNull();
+  expect(document.querySelector("[data-block]")).toBeNull();
 });

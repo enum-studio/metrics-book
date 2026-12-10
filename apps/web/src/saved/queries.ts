@@ -24,7 +24,8 @@ export type SavedState = Json<"get_saved_state">;
 export type FolderUndo = Json<"delete_saved_folder">["undo"];
 
 /** Every resource kind is a saved and pin kind of the api, `source` included. */
-const apiKind = (kind: ResourceKind): SavedItem["kind"] => kind;
+const apiKind = (kind: ResourceKind): Exclude<SavedItem["kind"], "block"> =>
+  kind;
 
 /** Folders nest this deep, as the api's trigger enforces. */
 export const FOLDER_DEPTH = 3;
@@ -83,7 +84,15 @@ export function folderPath(folders: readonly SavedFolder[], id: string) {
   return path;
 }
 
-type Target = { kind: ResourceKind; target: string };
+type Target = { kind: ResourceKind | "block"; target: string };
+/** A block of a page as the space keeps it. */
+export type BlockInput = {
+  page: string;
+  place: string;
+  filters: Record<string, string | string[]> | null;
+  folder: string | null;
+  name?: string | null;
+};
 /** A pin's kind is a resource kind or a saved view. */
 type PinTarget = Pick<Pin, "kind" | "target">;
 
@@ -119,7 +128,11 @@ export function useSavedActions() {
     }: Target & { folder: string | null }) =>
       read(
         api.PUT("/api/v1/me/saved/items", {
-          body: { kind: apiKind(kind), target, folder_id: folder },
+          body: {
+            kind: kind === "block" ? kind : apiKind(kind),
+            target,
+            folder_id: folder,
+          },
         }),
       ),
     onSettled,
@@ -128,7 +141,54 @@ export function useSavedActions() {
     mutationFn: ({ kind, target }: Target) =>
       read(
         api.DELETE("/api/v1/me/saved/items", {
-          params: { query: { kind: apiKind(kind), target } },
+          params: {
+            query: { kind: kind === "block" ? kind : apiKind(kind), target },
+          },
+        }),
+      ),
+    onSettled,
+  });
+  /** Puts one block of a page in a section. */
+  const addBlock = useMutation({
+    mutationFn: ({ page, place, filters, folder, name }: BlockInput) =>
+      read(
+        api.POST("/api/v1/me/saved/blocks", {
+          body: {
+            page,
+            place,
+            filters,
+            folder_id: folder,
+            ...(name == null ? {} : { name }),
+          },
+        }),
+      ),
+    onSettled,
+  });
+  /** Moves an item to a section or a place in it, or renames it. */
+  const updateItem = useMutation({
+    mutationFn: ({
+      kind,
+      target,
+      ...change
+    }: Pick<SavedItem, "kind" | "target"> & {
+      folder_id?: string | null;
+      index?: number;
+      name?: string | null;
+    }) =>
+      read(
+        api.PATCH("/api/v1/me/saved/items", {
+          body: { kind, target, ...change },
+        }),
+      ),
+    onSettled,
+  });
+  /** Puts a section at a place among its siblings. */
+  const placeFolder = useMutation({
+    mutationFn: ({ id, index }: { id: string; index: number }) =>
+      read(
+        api.PATCH("/api/v1/me/saved/folders/{id}", {
+          params: { path: { id } },
+          body: { index },
         }),
       ),
     onSettled,
@@ -171,6 +231,9 @@ export function useSavedActions() {
     unpin,
     file,
     unfile,
+    addBlock,
+    updateItem,
+    placeFolder,
     createFolder,
     renameFolder,
     deleteFolder,
