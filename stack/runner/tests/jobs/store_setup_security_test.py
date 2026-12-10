@@ -128,7 +128,8 @@ assert os.geteuid() == 1001
 if os.environ['ROOT_RESTART']=='again':
     assert any(n.startswith('user.fill') for n in os.listxattr(p))
 assert (p.stat().st_uid,p.stat().st_gid,p.stat().st_mode & 0o7777)==(1001,1000,0o2750)
-assert (p/'old/file').stat().st_uid == 1000
+# The step's own folder from the old root is gone, not handed back.
+assert not os.path.lexists(p/'old')
 for line in Path('/proc/self/status').read_text().splitlines():
     if line.startswith('Cap'): assert int(line.split()[1],16)&1 == 0
 install_published_input_acl(p)
@@ -223,6 +224,94 @@ print('upgraded and attacks denied')
             )
     finally:
         docker("volume", "rm", volume, config)
+
+
+LEGACY_STEP_ENTRIES = r"""
+import os, subprocess, sys
+from pathlib import Path
+from metrics_book_runner.identity import secure_shared_stores
+p = Path('/data/marts')
+def as_uid(uid, code):
+    subprocess.run(['/usr/bin/setpriv', f'--reuid={uid}', '--regid=1000',
+        '--clear-groups', '--inh-caps=-all', '--ambient-caps=-all', '--',
+        sys.executable, '-I', '-c', code], check=True)
+# The root as the old runner left it: the supervisor's, mode 3770, one sealed
+# generation in it.
+os.chown(p, 1001, 1000)
+as_uid(1001, '''
+from pathlib import Path
+p = Path('/data/marts')
+p.chmod(0o3770)
+g = p / 'generation'
+g.mkdir()
+(g / '0.parquet').write_text('sealed')
+(g / '0.parquet').chmod(0o640)
+g.chmod(0o2750)
+''')
+# What a step could make there: a run folder it locked itself out of, with links
+# to the generation, and loose entries of every kind.
+as_uid(1000, '''
+import os
+from pathlib import Path
+p = Path('/data/marts')
+s = p / 'step_run'
+(s / 'read_only/inner').mkdir(parents=True)
+(s / 'read_only/inner/file').write_text('x')
+(s / 'read_only').chmod(0o500)
+(s / 'to_generation').symlink_to(p / 'generation')
+(s / 'to_file').symlink_to(p / 'generation/0.parquet')
+s.chmod(0o1500)
+(p / 'loose').write_text('x')
+(p / 'link_to_generation').symlink_to(p / 'generation')
+os.mkfifo(p / 'fifo')
+''')
+os.environ['MARTS_URI'] = p.as_uri()
+for restart in (1, 2):
+    secure_shared_stores()
+as_uid(1001, '''
+import os
+from pathlib import Path
+p = Path('/data/marts')
+assert sorted(os.listdir(p)) == ['generation'], os.listdir(p)
+root = p.stat()
+assert (root.st_uid, root.st_gid, root.st_mode & 0o7777) == (1001, 1000, 0o2750)
+g = (p / 'generation').stat()
+assert (g.st_uid, g.st_mode & 0o7777) == (1001, 0o2750)
+f = p / 'generation/0.parquet'
+assert f.read_text() == 'sealed'
+assert (f.stat().st_uid, f.stat().st_mode & 0o7777, f.stat().st_nlink) == (
+    1001, 0o640, 1)
+print('legacy step entries removed')
+''')
+"""
+
+
+def test_bootstrap_removes_a_steps_entries_from_an_old_root(uid_image):
+    """A volume from before the root lost group write holds what a step made
+    there. Bootstrap removes it with no capability: the step identity empties its
+    own folders, the root's owner removes the rest. No link is followed, the
+    sealed generation keeps its bytes, and a restart changes nothing."""
+    name = container_name() + "_legacy_entries"
+    volume = docker("volume", "create", "--name=" + name).strip()
+    try:
+        output = docker(
+            "run",
+            "--rm",
+            "--init",
+            "--pids-limit=256",
+            "--network=none",
+            "--name=" + name,
+            *[option for option in WORKER_OPTIONS if option != "--cap-add=KILL"],
+            "--volume=" + volume + ":/data/marts",
+            "--entrypoint=python",
+            uid_image,
+            "-I",
+            "-c",
+            LEGACY_STEP_ENTRIES,
+        )
+        assert "legacy step entries removed" in output
+    finally:
+        docker("volume", "rm", volume)
 
 
 def test_bootstrap_refuses_a_symlink_store_root(uid_image):

@@ -84,13 +84,10 @@ from raw_shop.orders
 
 Warehouse = DuckdbWarehouse | PostgresWarehouse
 
-# The project's own schema and database macros, as the transform fixture of the
-# job tests keeps them: dbt attaches the lake the runner prepared and sends only
+# The schema and database macros mb init writes, which the transform fixture of
+# the job tests links to: dbt attaches the lake the runner prepared and sends only
 # models of a marts folder to it (docs/specs/2026-12-09-ducklake-marts.md, D8).
-PROJECT_MACROS = (
-    Path(__file__).parents[1]
-    / "jobs/fixtures/transform/macros/generate_schema_name.sql"
-)
+PROJECT_MACROS = ASSETS / "project/generate_schema_name.sql"
 
 
 def start_build(warehouse: DuckdbWarehouse) -> None:
