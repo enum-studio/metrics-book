@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { generateOpenApiDocument } from "../../scripts/openapi.js";
 import { APP_SCOPE_CEILING } from "../auth/client-ids.js";
 import { ACCESS_WRITE_SCOPE, OPS_WRITE_SCOPE } from "../auth/oauth.js";
+import { SERVICE_CODES } from "../services/codes.js";
 import { SCOPE_DESCRIPTIONS, TAGS, tagFor } from "./openapi-contract.js";
 import { REFUSAL_CODES } from "./validation.js";
 
@@ -239,7 +240,8 @@ describe("the OpenAPI document as a published contract", () => {
     expect(schemas["Refusal"]?.properties.error.enum).toEqual([
       ...REFUSAL_CODES,
     ]);
-    // The docs table is a copy: every code it names is a code the API can answer.
+    // The docs table is a copy: it names every code the API can answer, once,
+    // and no other.
     const table = await readFile(
       resolve(
         import.meta.dirname,
@@ -250,11 +252,7 @@ describe("the OpenAPI document as a published contract", () => {
     const documented = [...table.matchAll(/^\| `([^`]+)` \|/gmu)].map(
       (match) => match[1] ?? "",
     );
-    expect(documented.length).toBeGreaterThan(50);
-    expect(
-      documented.filter(
-        (code) => !(REFUSAL_CODES as readonly string[]).includes(code),
-      ),
-    ).toEqual([]);
+    expect(new Set(documented).size).toBe(documented.length);
+    expect([...documented].sort()).toEqual([...SERVICE_CODES].sort());
   });
 });
