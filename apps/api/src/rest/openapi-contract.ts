@@ -229,7 +229,7 @@ export function securityRequirements(
 ): Record<string, string[]>[] {
   const appReads = readsOnlyRequest(method, path);
   const requirements: Record<string, string[]>[] = [];
-  if (who === "any") requirements.push({ bearerAuth: [] });
+  if (who === "any" || who === "no_app") requirements.push({ bearerAuth: [] });
   if (who === "session_or_app_profile")
     requirements.push({ oauth2: ["profile"] });
   else if (
@@ -238,7 +238,12 @@ export function securityRequirements(
     extraScopes.length === 0
   )
     requirements.push({ oauth2: [resource.scope] });
-  if (who === "any" || who === "person" || who === "own_sign_in")
+  if (
+    who === "any" ||
+    who === "no_app" ||
+    who === "person" ||
+    who === "own_sign_in"
+  )
     requirements.push({ cliToken: [resource.scope, ...extraScopes] });
   if (resource.sessionCookie) requirements.push({ sessionCookie: [] });
   return requirements;

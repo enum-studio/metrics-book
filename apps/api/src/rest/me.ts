@@ -33,7 +33,7 @@ export function meRoutes(
 ) {
   const routes = new Hono<AppEnv>();
   // A browser session for both routes. Reading the profile also takes a
-  // declared app's token that holds `profile`; the write stays session-only.
+  // declared app's token that holds `profile`; the theme takes a session alone.
   const credential =
     (read: boolean): MiddlewareHandler<AppEnv> =>
     async (c, next) => {

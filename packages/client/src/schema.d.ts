@@ -4563,6 +4563,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -4804,6 +4813,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -4940,6 +4958,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -5042,6 +5069,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -5158,6 +5194,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -5260,6 +5305,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -5376,6 +5430,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -5490,6 +5553,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -5571,6 +5643,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -5683,6 +5764,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -5835,6 +5925,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -5962,6 +6061,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -6058,6 +6166,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -6188,6 +6305,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -6299,6 +6425,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -6451,6 +6586,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -6564,6 +6708,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -6665,6 +6818,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -6831,6 +6993,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -6994,6 +7165,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -7104,6 +7284,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -7233,6 +7422,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -7343,6 +7541,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -7457,6 +7664,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -7559,6 +7775,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -7664,6 +7889,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -7747,6 +7981,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -7833,6 +8076,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -7969,6 +8221,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -8146,6 +8407,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -8274,6 +8544,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -8620,6 +8899,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -8735,6 +9023,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -8841,6 +9138,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -9041,6 +9347,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -9169,6 +9484,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -9515,6 +9839,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -9669,6 +10002,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -9781,6 +10123,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -9958,6 +10309,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -10051,6 +10411,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -10188,6 +10557,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -10302,6 +10680,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -10405,6 +10792,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -10512,6 +10908,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -10806,6 +11211,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -10909,6 +11323,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -11019,6 +11442,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -11116,6 +11548,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -11257,6 +11698,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -11855,6 +12305,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -11946,6 +12405,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -12056,6 +12524,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -12288,6 +12765,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -12449,6 +12935,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -12564,6 +13059,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -12645,6 +13149,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -12759,6 +13272,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -12840,6 +13362,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -12954,6 +13485,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -13066,6 +13606,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -13147,6 +13696,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -13263,6 +13821,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -13438,6 +14005,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -13569,6 +14145,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -13743,6 +14328,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -13928,6 +14522,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -14011,6 +14614,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -14105,6 +14717,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -14219,6 +14840,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -14337,6 +14967,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -14472,6 +15111,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -14602,6 +15250,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -14725,6 +15382,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -14854,6 +15520,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -14977,6 +15652,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -15109,6 +15793,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -15247,6 +15940,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -15370,6 +16072,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -15524,6 +16235,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -15662,6 +16382,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -15798,6 +16527,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -15941,6 +16679,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -16063,6 +16810,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -16210,6 +16966,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -16326,6 +17091,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -16418,6 +17192,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -16554,6 +17337,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -16667,6 +17459,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -16799,6 +17600,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -16912,6 +17722,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -17030,6 +17849,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -17786,6 +18614,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -17913,6 +18750,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -18025,6 +18871,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -18126,6 +18981,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -18416,6 +19280,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -20033,6 +20906,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -20249,6 +21131,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -20373,6 +21264,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -20601,6 +21501,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -20762,6 +21671,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -20871,6 +21789,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -21244,6 +22171,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -21385,6 +22321,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -21820,6 +22765,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -21932,6 +22886,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -22041,6 +23004,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -22163,6 +23135,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -22267,6 +23248,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -22405,6 +23395,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -22518,6 +23517,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -22619,6 +23627,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -22734,6 +23751,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -22864,6 +23890,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -22991,6 +24026,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23103,6 +24147,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23213,6 +24266,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -23365,6 +24427,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23508,6 +24579,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23623,6 +24703,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -23762,6 +24851,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23872,6 +24970,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -23977,6 +25084,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -24117,6 +25233,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -24198,6 +25323,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -24326,6 +25460,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -24437,6 +25580,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -24604,6 +25756,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -24687,6 +25848,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -24790,6 +25960,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -24917,6 +26096,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -25040,6 +26228,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -25306,6 +26503,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -25425,6 +26631,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -25694,6 +26909,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -25867,6 +27091,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -26009,6 +27242,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -26110,6 +27352,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */
@@ -26216,6 +27467,15 @@ export interface operations {
             | components["schemas"]["AuthRefusal"];
         };
       };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
       /** @description A required service is unavailable. */
       503: {
         headers: {
@@ -26308,6 +27568,15 @@ export interface operations {
           "application/json":
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
         };
       };
       /** @description A required service is unavailable. */

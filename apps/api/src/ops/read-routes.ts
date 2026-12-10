@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { answer } from "../admin/routes.js";
@@ -30,6 +31,19 @@ import {
   opsTopReport,
   opsWhoami,
 } from "./components.js";
+
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers(
+  "no_app",
+  "ops_check",
+  "ops_diff",
+  "ops_disk_report",
+  "ops_doctor",
+  "ops_queries",
+  "ops_run",
+  "ops_top",
+  "ops_whoami",
+);
 
 const SINCE = {
   name: "since",

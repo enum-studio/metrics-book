@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { type Context, type Input, Hono } from "hono";
 import { describeRoute, resolver, uniqueSymbol } from "hono-openapi";
 import { z } from "zod";
@@ -26,6 +27,15 @@ import {
   revokedApiKey,
   revokedKey,
 } from "./shapes.js";
+
+// Who may call these (createAdminActions in services/admin-action.ts decides): a person's own browser session or the CLI, never a service account or another client.
+callers(
+  "own_sign_in",
+  "add_service_account_key",
+  "revoke_service_account_key",
+  "create_service_account_api_key",
+  "revoke_service_account_api_key",
+);
 
 /** An anonymous principal has the same response as an absent credential. */
 export function credentialRefusal(

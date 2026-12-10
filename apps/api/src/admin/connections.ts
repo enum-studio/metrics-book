@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -10,6 +11,9 @@ import {
   connectionList,
   revokedConnection,
 } from "./shapes.js";
+
+// Who may call these (createAdminActions in services/admin-action.ts decides): a person's own browser session or the CLI, never a service account or another client.
+callers("own_sign_in", "list_connections", "revoke_connection", "read_audit");
 
 /**
  * /api/v1/admin/connections and /api/v1/admin/audit: thin adapters over the

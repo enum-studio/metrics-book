@@ -246,7 +246,10 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *
  * - any: a person's session, the CLI, a declared app on a read, a service
  *   account. The default.
- * - person: the same without a service account; the service refuses any
+ * - no_app: the same without a declared app: a person's session, the CLI or
+ *   a service account. The stack's operations refuse a client of someone
+ *   else's making (ops-action.ts).
+ * - person: any without a service account; the service refuses any
  *   principal that is not a person.
  * - own_sign_in: a person's own browser session or the CLI (ownSignIn in
  *   services/pins.ts and its copies).
@@ -255,7 +258,12 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *   holds profile (viaAppWithProfile in services/preferences.ts).
  */
 export type Callers =
-  "any" | "person" | "own_sign_in" | "session" | "session_or_app_profile";
+  | "any"
+  | "no_app"
+  | "person"
+  | "own_sign_in"
+  | "session"
+  | "session_or_app_profile";
 
 /** The operations whose callers a route module declares (Callers); any other takes "any". */
 export const operationCallers = new Map<string, Callers>();

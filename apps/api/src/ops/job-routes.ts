@@ -29,6 +29,8 @@ import { opsEnqueueBody, opsRequest } from "./components.js";
 
 // Who may call these (queueCredentialAllowed in services/ops-action.ts decides): a person's browser session or the CLI holding ops:write, which no other client holds.
 callers("person", "ops_enqueue_job");
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "ops_request", "ops_rollback_current");
 
 const JOB = z.enum([
   "ops_explain",

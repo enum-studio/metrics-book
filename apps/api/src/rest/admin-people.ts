@@ -26,8 +26,18 @@ import {
   type AdminPeople,
 } from "../services/admin-people.js";
 
-// Who may call these (createPersonAccess in services/access-management.ts decides): a person's own browser session or the CLI.
-callers("own_sign_in", "change_access", "issue_password_link");
+// Who may call these (createPersonAccess in services/access-management.ts and createAdminActions in services/admin-action.ts decide): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "change_access",
+  "issue_password_link",
+  "list_access_assignments",
+  "list_access_invitations",
+  "list_people",
+  "set_person_title",
+  "access_test",
+  "list_service_accounts",
+);
 
 export function adminPeopleRoutes(
   authenticate: Authenticate,

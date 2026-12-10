@@ -31,8 +31,9 @@ export function requireSession(
 /**
  * Whether a person reads through a declared app's token (access/apps.yml,
  * an app:<name> client) for /api/v1 that holds `profile`. Such a token may
- * read the person's own profile (GET /api/v1/me) and nothing else of theirs
- * that a session alone reaches: every personal write stays session-only. A
+ * read the person's own profile (GET /api/v1/me) and nothing else of theirs:
+ * their own lists and every personal write stay with their own sign-in, a
+ * browser session or the CLI, and the theme with a session alone. A
  * connector's, the CLI's or a service account's token is no app's, and an
  * app's token without `profile` is refused like them.
  */

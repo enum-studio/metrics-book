@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import type { AppEnv } from "../app.js";
@@ -13,6 +14,9 @@ import {
   validate,
 } from "../rest/validation.js";
 import type { OpsMetrics } from "../services/ops-metrics.js";
+
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "ops_metrics");
 
 export function metricsRoutes(
   authenticate: Authenticate,

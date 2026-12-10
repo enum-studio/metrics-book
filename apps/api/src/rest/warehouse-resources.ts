@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import type { OperationDoc } from "./validation.js";
 import { Hono, type Context } from "hono";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
@@ -8,6 +9,14 @@ import {
   warehouseResourcesShape,
   type WarehouseResources,
 } from "../services/warehouse-resources.js";
+
+// Who may call these (requireOAuthGrant in services/warehouse-resources.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "get_warehouse_resources",
+  "set_warehouse_resources",
+  "reset_warehouse_resources",
+);
 
 export function warehouseResourceRoutes(
   authenticate: Authenticate,

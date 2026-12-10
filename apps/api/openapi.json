@@ -7514,9 +7514,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -7685,12 +7682,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -8029,12 +8020,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -8427,12 +8412,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -8560,12 +8539,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -8734,9 +8707,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -9107,12 +9077,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -9307,9 +9271,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -9509,12 +9470,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -9713,9 +9668,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -9891,9 +9843,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -10148,9 +10097,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -10327,9 +10273,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -10489,12 +10432,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -18490,12 +18427,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -18737,9 +18668,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -35721,9 +35649,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -35982,9 +35907,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -36247,9 +36169,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -36462,9 +36381,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -36924,9 +36840,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -37194,9 +37107,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -37545,9 +37455,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -37851,9 +37758,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -38112,9 +38016,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -38386,9 +38287,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -38549,9 +38447,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -38766,9 +38661,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -47045,9 +46937,6 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -47173,12 +47062,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -47367,9 +47250,6 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          },
           {
             "cliToken": ["metrics:read"]
           },
@@ -51351,9 +51231,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]

@@ -154,6 +154,18 @@ describe("the OpenAPI document as a published contract", () => {
         { cliToken: ["metrics:read"] },
         { sessionCookie: [] },
       ]);
+    // The admin routes are a person's, through their session or the CLI, and
+    // the stack's operations refuse a declared app (and a connector).
+    for (const id of ["read_audit", "list_people", "add_service_account_key"])
+      expect(by(id)?.security, id).toEqual([
+        { cliToken: ["metrics:read"] },
+        { sessionCookie: [] },
+      ]);
+    expect(by("ops_whoami")?.security).toEqual([
+      { bearerAuth: [] },
+      { cliToken: ["metrics:read"] },
+      { sessionCookie: [] },
+    ]);
     // The profile: the session, or a declared app's token holding profile.
     expect(by("get_me")?.security).toEqual([
       { oauth2: ["profile"] },
@@ -198,6 +210,8 @@ describe("the OpenAPI document as a published contract", () => {
         "get_goals",
       ]),
     );
+    // The rest list their own answers and reach no engine: the impersonation
+    // routes of the sign-in, and the Prometheus scrape.
     expect(
       found
         .filter(
@@ -205,8 +219,14 @@ describe("the OpenAPI document as a published contract", () => {
             (operation.security ?? []).length > 0 &&
             !("502" in operation.responses),
         )
-        .map(({ operation }) => operation.operationId),
-    ).toEqual([]);
+        .map(({ operation }) => operation.operationId)
+        .sort(),
+    ).toEqual([
+      "context_impersonation",
+      "ops_metrics",
+      "start_impersonation",
+      "stop_impersonation",
+    ]);
   });
 
   it("types a refusal's error as the union of the refusal codes, pinned to the sources", async () => {

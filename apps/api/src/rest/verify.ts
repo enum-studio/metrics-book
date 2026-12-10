@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -9,6 +10,9 @@ import {
   reviewReport,
   type ReviewReport,
 } from "../services/sync-review-verifier.js";
+
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers("no_app", "read_sync_review");
 
 /** 14 mounts at /api/v1/verify; 16 supplies only the read closure, never the verifier. */
 export function verifyRoutes(
