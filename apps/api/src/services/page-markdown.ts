@@ -1,3 +1,4 @@
+import type { NumberBrand } from "@metrics-book/charts";
 import {
   guideRanges,
   pageFilters,
@@ -18,6 +19,19 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
+import {
+  PIVOT_MAX_COLUMNS,
+  PIVOT_MAX_ROWS,
+  pivotAliases,
+  pivotDataset,
+  pivotHeading,
+  pivotLabel,
+  pivotText,
+  pivotWholeRows,
+  pivotOf,
+  pivotQuery,
+  type PivotPart,
+} from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
@@ -43,7 +57,7 @@ const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   return (typeof value === "string" ? value : JSON.stringify(value))
     .replaceAll("|", "\\|")
-    .replaceAll(/\r?\n/g, " ");
+    .replaceAll(/[\r\n]+/g, " ");
 };
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
@@ -222,6 +236,8 @@ type Deps = {
   now?: () => Date;
   /** What the project serves; the page link follows it. */
   ui: Ui;
+  /** The locale and currency a formatted number is written in. */
+  brand: NumberBrand;
 };
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -516,7 +532,10 @@ export function createPageMarkdown(deps: Deps) {
                 type: string;
                 show: "latest" | "count";
               };
-          const columns = [inputs.rows, ...(inputs.columns ?? [])]
+          const columns = [
+            inputs.rows,
+            ...(Array.isArray(inputs.columns) ? inputs.columns : []),
+          ]
             .filter(
               (column) =>
                 !anonymous ||
@@ -659,6 +678,107 @@ export function createPageMarkdown(deps: Deps) {
           text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           break;
         }
+      } else if (kind === "pivot") {
+        // Each metric as its own grid, rows down and columns across, through
+        // the builder the page read and the browser send.
+        const pivot = pivotOf(inputs);
+        const dataset = pivot === null ? null : pivotDataset(pivot);
+        if (pivot === null || dataset === null) return null;
+        const grids: string[] = [];
+        for (const ref of pivot.metrics) {
+          const detail = await metric({ dataset, metric: ref.metric });
+          const date = detail.values?.date;
+          const write = (value: unknown) =>
+            pivotText(value, detail.format, deps.brand);
+          const alias = pivotAliases(pivot, ref.metric);
+          const read = async (part: PivotPart) => {
+            const answer = await query({
+              dataset,
+              ...pivotQuery(
+                pivot,
+                ref.metric,
+                date ?? null,
+                applied.range,
+                part,
+                { anonymous },
+              ),
+              input,
+            });
+            const { fields, records } = answer.result;
+            const at = (row: readonly unknown[], name: string) =>
+              row[fields.indexOf(name)];
+            return {
+              answer,
+              cells: records.map((row) => ({
+                r: pivotLabel(at(row, alias.r)),
+                c: pivotLabel(at(row, alias.c)),
+                v: at(row, alias.v),
+              })),
+            };
+          };
+          const { answer, cells: first } = await read("cells");
+          // Only the first page is read. When the answer holds more cells, its
+          // last row may be cut through, so it is left out like the browser does.
+          const cut = answer.result.records.length < answer.total_rows;
+          const cells = cut ? pivotWholeRows(first) : first;
+          const byLabel = (left: string, right: string) =>
+            left.localeCompare(right, undefined, { numeric: true });
+          const rows = [...new Set(cells.map((entry) => entry.r))].sort(
+            byLabel,
+          );
+          const columns = [...new Set(cells.map((entry) => entry.c))].sort(
+            byLabel,
+          );
+          const values = new Map(
+            cells.map((entry) => [`${entry.r}\u0000${entry.c}`, entry.v]),
+          );
+          const shownColumns = columns.slice(0, PIVOT_MAX_COLUMNS);
+          const shownRows = rows.slice(0, PIVOT_MAX_ROWS);
+          // Each total is its own query: a rate or a distinct count does not add up.
+          const totals = pivot.totals
+            ? {
+                rows: new Map(
+                  (await read("rows")).cells.map((entry) => [entry.r, entry.v]),
+                ),
+                columns: new Map(
+                  (await read("columns")).cells.map((entry) => [
+                    entry.c,
+                    entry.v,
+                  ]),
+                ),
+                grand: (await read("grand")).cells[0]?.v,
+              }
+            : null;
+          const body = shownRows.map((row) => [
+            row,
+            ...shownColumns.map((column) =>
+              write(values.get(`${row}\u0000${column}`)),
+            ),
+            ...(totals === null ? [] : [write(totals.rows.get(row))]),
+          ]);
+          const grid = `### ${ref.metric}\n\n${markdownTable(
+            [
+              pivotHeading(pivot.rows),
+              ...shownColumns,
+              ...(totals === null ? [] : ["Total"]),
+            ],
+            totals === null
+              ? body
+              : [
+                  ...body,
+                  [
+                    "Total",
+                    ...shownColumns.map((column) =>
+                      write(totals.columns.get(column)),
+                    ),
+                    write(totals.grand),
+                  ],
+                ],
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row and column." : ""}${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          checkPending(grid);
+          grids.push(grid);
+        }
+        text = grids.join("\n\n");
       } else if (kind === "alerts") {
         const rules = Array.isArray(inputs.rules)
           ? inputs.rules.filter(

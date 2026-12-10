@@ -1,0 +1,346 @@
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  partNames,
+  pivotHeading,
+  pivotMetricPlanned,
+  pivotOf,
+  pivotParts,
+  pivotText,
+  ANONYMOUS_PIVOT_CELLS,
+  PIVOT_MAX_CELLS,
+  type Pivot,
+} from "@metrics-book/charts/page-queries";
+import { brandQuery } from "../../../shell/brand";
+import { Select } from "../../../shell/page";
+import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
+import { partSource, useBlockRead } from "../../page-read";
+import { usePageDefinition } from "../records/data";
+import { BlockEmpty, BlockFailure } from "../state";
+import type { BlockProps } from "../types";
+import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import {
+  pivotGrid,
+  pivotLabel,
+  pivotNumber,
+  pivotPartQuery,
+  type PivotCell,
+} from "./data";
+import "./pivot.css";
+
+/**
+ * One metric by two dimensions: rows down, columns across, each cell coloured
+ * by its value. One metric shows at a time; the others are a picker.
+ */
+export default function PivotBlock(props: BlockProps) {
+  const { inputs, filters, parameter } = props;
+  const pivot = pivotOf(inputs);
+  const page = usePageDefinition();
+  const viewer = usePageViewer(true);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const read = useBlockRead();
+  const brand = useQuery(brandQuery);
+  const [chosen, setChosen] = useState(0);
+  const index = Math.min(chosen, Math.max(0, (pivot?.metrics.length ?? 1) - 1));
+  // The page read answers the metric the pivot opens on; a picked one reads
+  // its own, as a trend's other tabs do.
+  const planned = pivotMetricPlanned(index);
+  const answers = useQueries({
+    queries: pivotParts(pivot ?? { totals: false }).map((part) => {
+      const query = pivotPartQuery(
+        inputs,
+        index,
+        part,
+        filters,
+        parameter,
+        viewer ?? undefined,
+        descriptors,
+        planned
+          ? partSource(read ?? undefined, partNames.pivot(index, part))
+          : undefined,
+      );
+      return viewer == null || (planned && read === null)
+        ? { ...query, enabled: false }
+        : query;
+    }),
+  });
+  if (pivot === null)
+    return (
+      <BlockFailure
+        error={
+          new Error(
+            "The pivot needs rows and columns as model.field dimensions and at least one metric. Run mb check.",
+          )
+        }
+      />
+    );
+  const error =
+    answers.find((answer) => answer.error)?.error ?? brand.error ?? null;
+  if (error) return <BlockFailure error={error} />;
+  const [cells, ...totals] = answers.map((answer) => answer.data);
+  if (cells === undefined || !brand.data || totals.includes(undefined))
+    return <Loading what="the pivot" />;
+  const csv =
+    typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <MetricPicker pivot={pivot} index={index} choose={setChosen} />
+        {csv && cells.cells.length > 0 && (
+          <a className="mb-button" href={cells.csv} download>
+            Download CSV
+          </a>
+        )}
+      </div>
+      {cells.cells.length === 0 ? (
+        <BlockEmpty filtered>No values in this period.</BlockEmpty>
+      ) : (
+        <PivotGrid
+          pivot={pivot}
+          metric={pivot.metrics[index]?.metric ?? ""}
+          cells={cells.cells}
+          partial={cells.partial}
+          truncated={cells.truncated}
+          limit={cells.limit}
+          capped={cells.capped}
+          totals={
+            pivot.totals
+              ? {
+                  rows: totals[0]?.cells ?? [],
+                  columns: totals[1]?.cells ?? [],
+                  grand: totals[2]?.cells ?? [],
+                }
+              : null
+          }
+          format={(value) => pivotText(value, cells.format, brand.data)}
+        />
+      )}
+    </div>
+  );
+}
+
+function MetricPicker({
+  pivot,
+  index,
+  choose,
+}: {
+  pivot: Pivot;
+  index: number;
+  choose: (index: number) => void;
+}) {
+  const { metrics } = pivot;
+  if (metrics.length < 2) return null;
+  if (metrics.length > 3)
+    return (
+      <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
+        Metric
+        <Select
+          className="min-w-0 max-w-full"
+          value={index}
+          onChange={(event) => {
+            choose(Number(event.target.value));
+          }}
+        >
+          {metrics.map((each, at) => (
+            <option key={each.metric} value={at}>
+              {readable(each.metric)}
+            </option>
+          ))}
+        </Select>
+      </label>
+    );
+  return (
+    <div
+      role="tablist"
+      aria-label="Metric"
+      className="mb-segmented max-w-full flex-wrap"
+    >
+      {metrics.map((each, at) => (
+        <button
+          key={each.metric}
+          type="button"
+          role="tab"
+          title={each.metric}
+          aria-selected={at === index}
+          onClick={() => {
+            choose(at);
+          }}
+        >
+          {readable(each.metric)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The grid: a table that scrolls sideways inside its card, its row headings
+ * held at the left edge. A cell with no answer row stays empty, never 0, and
+ * only numbers take a colour.
+ */
+export function PivotGrid({
+  pivot,
+  metric,
+  cells,
+  partial,
+  truncated,
+  limit = PIVOT_MAX_CELLS,
+  capped = false,
+  totals,
+  format,
+}: {
+  pivot: Pick<Pivot, "rows" | "columns" | "heat">;
+  metric: string;
+  cells: readonly PivotCell[];
+  /** The browser read only the first rows of the answer. */
+  partial: boolean;
+  /** The answer stopped at its cell limit, so its CSV did too. */
+  truncated: boolean;
+  /** The cells that limit is, when it is not the signed-in one. */
+  limit?: number;
+  /** The public demo's cap on cells cut the answer. */
+  capped?: boolean;
+  totals: {
+    rows: readonly PivotCell[];
+    columns: readonly PivotCell[];
+    grand: readonly PivotCell[];
+  } | null;
+  format: (value: unknown) => string;
+}) {
+  // A capped read holds the first rows of an answer sorted by row, too.
+  const first = partial || capped;
+  const grid = pivotGrid(cells, {
+    partial: first,
+    // The column totals are read in full, so they name every column.
+    columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
+  });
+  const byRow = new Map(
+    (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell.v]),
+  );
+  const byColumn = new Map(
+    (totals?.columns ?? []).map((cell) => [pivotLabel(cell.c), cell.v]),
+  );
+  // A partial read stopped at a row past the cap, so rows are cut.
+  const cutRows = first || grid.cut.rows > grid.rows.length;
+  const cutColumns = grid.cut.columns > grid.columns.length;
+  const caption = `${readable(metric)} by ${pivotHeading(pivot.rows).toLowerCase()} and ${pivotHeading(pivot.columns).toLowerCase()}`;
+  return (
+    <div className="space-y-2">
+      {capped && (
+        <p className="text-meta text-ink-secondary" data-pivot-capped>
+          The public demo shows the first{" "}
+          {ANONYMOUS_PIVOT_CELLS.toLocaleString("en-US")} cells of this pivot.
+          Narrow the period or a filter to see the rest.
+        </p>
+      )}
+      {(cutRows || cutColumns) && (
+        <p className="text-meta text-ink-secondary" data-pivot-cut>
+          {`The grid shows ${[
+            cutRows
+              ? first
+                ? `the first ${String(grid.rows.length)} rows`
+                : `the first ${String(grid.rows.length)} of ${String(grid.cut.rows)} rows`
+              : "",
+            cutColumns
+              ? grid.columnsKnown
+                ? `the first ${String(grid.columns.length)} of ${String(grid.cut.columns)} columns`
+                : `the first ${String(grid.columns.length)} columns`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" and ")}; the CSV has ${
+            capped
+              ? "the demo's cells"
+              : truncated
+                ? `the first ${limit.toLocaleString("en-US")} cells`
+                : "every cell"
+          }.${totals ? " Totals cover every row and column." : ""}`}
+        </p>
+      )}
+      <div className="mb-pivot-frame">
+        <div
+          className="mb-pivot"
+          // The grid scrolls; a keyboard reaches it to scroll it.
+          tabIndex={0}
+          role="region"
+          aria-label={caption}
+        >
+          <table data-heat={pivot.heat ? "on" : "off"}>
+            <caption className="sr-only">{caption}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="mb-pivot-corner">
+                  <span className="mb-pivot-axis" title={pivot.rows}>
+                    {pivotHeading(pivot.rows)}
+                  </span>
+                  <span className="mb-pivot-axis" title={pivot.columns}>
+                    {pivotHeading(pivot.columns)}
+                  </span>
+                </th>
+                {grid.columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column}
+                  </th>
+                ))}
+                {totals && (
+                  <th scope="col" className="mb-pivot-total">
+                    Total
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {grid.rows.map((row) => (
+                <tr key={row}>
+                  <th scope="row">{row}</th>
+                  {grid.columns.map((column) => {
+                    const value = grid.value(row, column);
+                    // A cell with no answer row, or a null one, takes no heat
+                    // and no ground of its own: it keeps the grid's surface,
+                    // which in dark mode sits inside the ramp, so a mark and
+                    // its name say it is empty.
+                    if (!grid.has(row, column) || value == null)
+                      return (
+                        <td key={column} data-empty="" aria-label="No value">
+                          <span aria-hidden="true">-</span>
+                        </td>
+                      );
+                    const step = pivot.heat ? grid.heat(value) : null;
+                    return (
+                      <td
+                        key={column}
+                        data-step={step ?? undefined}
+                        data-text={pivotNumber(value) === null ? "" : undefined}
+                      >
+                        {format(value)}
+                      </td>
+                    );
+                  })}
+                  {totals && (
+                    <td className="mb-pivot-total">{format(byRow.get(row))}</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+            {totals && (
+              <tfoot>
+                <tr>
+                  <th scope="row">Total</th>
+                  {grid.columns.map((column) => (
+                    <td key={column} className="mb-pivot-total">
+                      {format(byColumn.get(column))}
+                    </td>
+                  ))}
+                  <td className="mb-pivot-total">
+                    {format(totals.grand[0]?.v)}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

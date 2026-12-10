@@ -8,6 +8,10 @@ import {
   columnsOf,
   drawnByScript,
   partNames,
+  pivotDataset,
+  pivotOf,
+  pivotParts,
+  pivotQuery,
   readPlansTable,
   seriesAql,
   statementLabel,
@@ -301,6 +305,20 @@ export async function pageAsks(
     } else if (kind === "table") {
       const table = await refusing(partNames.table, tableAsk(inputs));
       if (table !== null) asks.push(own(partNames.table, table));
+    } else if (kind === "pivot") {
+      let planned;
+      try {
+        planned = await pivotAsks(inputs);
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        // Every part the block reads is refused, not only its cells.
+        for (const part of pivotParts(
+          pivotOf(inputs) ?? { totals: inputs.totals === true },
+        ))
+          refused.push({ ...at, part: partNames.pivot(0, part), error });
+        return;
+      }
+      for (const { part, ask } of planned) asks.push(own(part, ask));
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;
@@ -441,6 +459,39 @@ export async function pageAsks(
         suggestion: "Name a dimension of the table's metric's dataset.",
       },
     );
+  }
+
+  /**
+   * A pivot's first metric, the one it opens on: its cells and, with totals
+   * on, each total, all on the pivot's one dataset. Its other metrics read in
+   * the browser once picked (`pivotMetricPlanned`).
+   */
+  async function pivotAsks(inputs: Readonly<Record<string, unknown>>) {
+    const pivot = pivotOf(inputs);
+    const dataset = pivot === null ? null : pivotDataset(pivot);
+    const first = pivot?.metrics[0];
+    if (pivot === null || dataset === null || first === undefined)
+      throw new ServiceError(
+        400,
+        "invalid_query",
+        "The pivot needs two model.field dimensions, its metrics and one dataset that holds them.",
+        undefined,
+        {
+          field: "dataset",
+          rule: "A pivot reads one dataset holding its rows, columns and metrics.",
+          suggestion: "Run mb check and set the pivot's dataset.",
+        },
+      );
+    const date = await dateOf({ dataset, metric: first.metric });
+    return pivotParts(pivot).map((part) => ({
+      part: partNames.pivot(0, part),
+      ask: {
+        dataset,
+        ...pivotQuery(pivot, first.metric, date, context.filters.range, part, {
+          anonymous: context.anonymous,
+        }),
+      },
+    }));
   }
 }
 
