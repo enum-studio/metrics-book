@@ -140,7 +140,7 @@ import { bodyLimit } from "./http/body-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { declaredAppCors } from "./http/cors.js";
-import { isCrossSite } from "./http/same-origin.js";
+import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
   MCP_PATH,
@@ -376,7 +376,9 @@ export function createApp(
   // The browser's headers first, so every answer carries them, a refusal or a
   // 404 too. The log next, so a request turned away is logged. Then the
   // limits, so no route, Better Auth included, reads a longer URL or body, and
-  // the origin check, before a body from another site is read. Static docs
+  // the origin check, before a body from another site is read. The origin
+  // check itself reads at most 16 KiB of a copy of a declared app's token or
+  // revocation form, for its client_id (http/origin-check.ts). Static docs
   // precede the gate; public-paths_security_test.ts checks every route.
   app.use(
     securityHeaders(
@@ -419,9 +421,11 @@ export function createApp(
     ),
   );
   // CORS for the origins of the project's declared apps (access/apps.yml),
-  // on /api/v1 and the token endpoint only, for an app's own token, after
-  // the log so a preflight is logged, and before every limit and check, so a
-  // refusal carries it too and the app can read why.
+  // on /api/v1, the token and revocation endpoints and the authorization
+  // server metadata only, for an app's own token or client_id, after the log
+  // so a preflight is logged, and around every limit and check, so a refusal
+  // carries it too and the app can read why. It decides once the route has
+  // answered and reads no body itself: the origin check reads the client_id.
   const declaredApps = () => deps.auth.access.apps;
   app.use(declaredAppCors(declaredApps, sessionCookieName(deps.auth)));
   // Capture refusals made before the route, including the credential gate.
@@ -692,7 +696,7 @@ export function createApp(
   // Each route checks its own credential, a person's token or session, and the
   // service asks Cerbos for the admin action and writes the audit rows.
   const crossSite = (c: Context) =>
-    crossSiteRefusal(c, "An admin request can only be made");
+    cookieCrossSiteRefusal(c, "An admin request can only be made");
   if (deps.serviceAccountKeys !== undefined)
     app.route(
       "/api/v1/admin",
@@ -862,7 +866,8 @@ export function createApp(
         authenticate,
         resources.api,
         deps.preferences,
-        (c) => crossSiteRefusal(c, "A preferences request can only be made"),
+        (c) =>
+          cookieCrossSiteRefusal(c, "A preferences request can only be made"),
         deps.auth.anonymousLimits?.pageReads,
       ),
     );
@@ -1584,6 +1589,19 @@ function seeOther(location: string, answered: Response): Response {
 export function crossSiteRefusal(c: Context, what: string): Response | null {
   if (!isCrossSite(c)) return null;
   return c.json({ error: `${what} from this site's own page.` }, 403);
+}
+
+/**
+ * The cross-site rule of a data route: crossSiteRefusal for a request the
+ * session cookie may decide. One with a bearer credential never uses the
+ * cookie (bearerCredential, http/same-origin.ts), so it passes from any site:
+ * a declared app's page sends its own token from its own origin.
+ */
+export function cookieCrossSiteRefusal(
+  c: Context,
+  what: string,
+): Response | null {
+  return bearerCredential(c) ? null : crossSiteRefusal(c, what);
 }
 
 /**

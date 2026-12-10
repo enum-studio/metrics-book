@@ -5,7 +5,8 @@ export const STACK = new URL(
   import.meta.env.VITE_METRICS_BOOK_URL ?? "http://localhost:8787",
 );
 
-// access/apps.yml declares the app `custom_frontend`; its OAuth client is
+// apps.yml in this folder declares the app `custom_frontend`, for a reader to
+// copy into their project's access/apps.yml; its OAuth client is
 // `app:custom_frontend`.
 export const CLIENT_ID = "app:custom_frontend";
 

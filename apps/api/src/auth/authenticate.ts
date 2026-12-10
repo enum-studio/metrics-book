@@ -696,11 +696,19 @@ export async function credentialPrincipal(
  * holds read scopes only and writes nothing.
  */
 function readsOnly(c: Context): boolean {
-  const { method } = c.req;
-  if (method === "GET" || method === "HEAD") return true;
-  const path = new URL(c.req.url).pathname;
+  return readsOnlyRequest(c.req.method, new URL(c.req.url).pathname);
+}
+
+/**
+ * readsOnly by method and path, which the OpenAPI document uses too, so it
+ * lists a declared app's token on exactly the operations this lets through
+ * (an OpenAPI path such as /api/v1/pages/{path}/read matches as sent).
+ */
+export function readsOnlyRequest(method: string, path: string): boolean {
+  const upper = method.toUpperCase();
+  if (upper === "GET" || upper === "HEAD") return true;
   return (
-    method === "POST" &&
+    upper === "POST" &&
     (path === "/api/v1/query" || /^\/api\/v1\/pages\/.+\/read$/u.test(path))
   );
 }

@@ -1329,7 +1329,7 @@ describe("the authorization server's routes", () => {
       });
       expect(response.status).toBe(400);
       expect(await json(response)).toMatchObject({
-        error: "unauthorized_client",
+        error: "invalid_client",
       });
     }
     expect((await refresh(NATIVE, String(tokens.refresh_token))).status).toBe(

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,11 @@ it("builds the example into a static site", async () => {
       build: { outDir, emptyOutDir: true },
     });
     expect(existsSync(join(outDir, "index.html"))).toBe(true);
+    // The page may call itself and the stack config.ts names, nothing else.
+    const page = readFileSync(join(outDir, "index.html"), "utf8");
+    expect(page.replaceAll("&#39;", "'")).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://localhost:8787;`,
+    );
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

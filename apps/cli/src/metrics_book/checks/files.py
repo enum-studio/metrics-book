@@ -45,10 +45,13 @@ def is_dbt_package_file(path: Path) -> bool:
 
 
 def is_prettier_file(path: Path) -> bool:
+    # Prettier refuses a link named on its command line; the file it points
+    # to is checked where it lives.
     return (
         path.suffix.casefold() in PRETTIER_SUFFIXES
         and path.name.casefold() not in GENERATED_FILES
         and not is_dbt_package_file(path)
+        and not path.is_symlink()
     )
 
 

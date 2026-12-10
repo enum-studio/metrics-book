@@ -1,0 +1,13 @@
+# The declaration of this example, to copy into the access/apps.yml of the
+# project your local stack runs (in the core's checkout, that is
+# examples/ecommerce). It becomes the public OAuth client app:custom_frontend.
+#
+# Its plain http loopback addresses work only while the stack itself is served
+# over http, as `mb dev up` serves it. A stack served over https refuses to
+# start with them, so never commit this to a project you deploy: declare the
+# app's https addresses there instead.
+apps:
+  - name: custom_frontend
+    redirect_uris: [http://localhost:5173/callback]
+    origins: [http://localhost:5173]
+    scopes: [metrics:read, profile, offline_access]

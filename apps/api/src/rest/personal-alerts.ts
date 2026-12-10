@@ -13,12 +13,22 @@ import {
   type createPersonalAlerts,
 } from "../services/personal-alerts.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (requireOwnAccount in services/personal-alerts.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "list_alert_recipients",
+  "list_personal_alerts",
+  "create_personal_alert",
+  "remove_personal_alert",
+);
 
 export function personalAlertRoutes(
   authenticate: Authenticate,

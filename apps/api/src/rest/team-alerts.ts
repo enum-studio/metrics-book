@@ -12,7 +12,16 @@ import {
   teamAlertMuteResult,
   type TeamAlerts,
 } from "../services/team-alerts.js";
-import { describe, validate, jsonBody, type RestEnv } from "./validation.js";
+import {
+  callers,
+  describe,
+  validate,
+  jsonBody,
+  type RestEnv,
+} from "./validation.js";
+
+// Who may call these (currentPerson in services/team-alerts.ts decides): a person's own browser session or the CLI.
+callers("own_sign_in", "mute_team_alert");
 const query = z.strictObject({
   dry_run: z.enum(["true", "false"]).default("false"),
 });

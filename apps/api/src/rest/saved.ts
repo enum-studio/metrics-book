@@ -22,12 +22,28 @@ import {
   type Saved,
 } from "../services/saved.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (createGate in services/pins.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "list_saved",
+  "get_saved_state",
+  "save_block",
+  "create_saved_folder",
+  "restore_saved_folder",
+  "delete_saved_folder",
+  "update_saved_folder",
+  "remove_saved_item",
+  "update_saved_item",
+  "save_item",
+);
 
 /** A person's own saved folders and the items filed in them. */
 export function savedRoutes(

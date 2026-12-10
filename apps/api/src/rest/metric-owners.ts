@@ -1,4 +1,4 @@
-import type { OperationDoc } from "./validation.js";
+import { callers, type OperationDoc } from "./validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -12,6 +12,18 @@ import {
   type MetricOwners,
 } from "../services/metric-owners.js";
 import { z } from "zod";
+
+// Who may call these (createPersonAccess in services/access-management.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "list_metric_owners",
+  "get_metric_owners",
+  "set_metric_owner",
+  "unset_metric_owner",
+  "list_metric_follows",
+  "follow_metric",
+  "unfollow_metric",
+);
 export async function metricPeopleBody(c: Context): Promise<unknown> {
   try {
     return await c.req.json<unknown>();

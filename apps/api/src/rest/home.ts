@@ -12,12 +12,16 @@ import {
   type Recents,
 } from "../services/recents.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (services/pins.ts createGate and services/recents.ts decide): a person's own browser session or the CLI.
+callers("own_sign_in", "record_visit", "set_home_preferences");
 
 /**
  * A person's own writes for their home: a visit for Recent and the kinds

@@ -114,6 +114,18 @@ def test_a_file_a_tool_writes_is_not_a_prettier_or_yaml_file(name: str) -> None:
     assert not is_yaml(path)
 
 
+def test_a_link_is_no_prettier_file(tmp_path: Path) -> None:
+    # Prettier refuses a link named on its command line; it checks the
+    # file the link points to where that file lives.
+    target = tmp_path / "openapi.json"
+    target.write_text("{}\n")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+
+    assert is_prettier_file(target)
+    assert not is_prettier_file(link)
+
+
 @pytest.mark.parametrize("name", ["packages", "dependencies", "package-lock"])
 def test_package_yaml_bypasses_tools_only_in_transform(name: str) -> None:
     for folder in ("pipelines", "transform/nested"):

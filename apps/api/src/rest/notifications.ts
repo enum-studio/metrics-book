@@ -4,7 +4,16 @@ import type { Context } from "hono";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { createNotifications, inboxAnswer } from "../services/alert-checks.js";
-import { describe, validate, type RestEnv } from "./validation.js";
+import { callers, describe, validate, type RestEnv } from "./validation.js";
+
+// Who may call these (person in services/alert-checks.ts decides): a person, through any of their credentials.
+callers(
+  "person",
+  "list_notifications",
+  "count_notifications",
+  "read_notifications",
+  "read_notification",
+);
 export function notificationRoutes(
   authenticate: Authenticate,
   resource: Resource,

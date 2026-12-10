@@ -56,6 +56,11 @@ rules:
       include:
         - "apps/api/**"
       exclude:
+        # Tests call the api the way a custom frontend does, through the
+        # published client, to prove the contract; they ship nothing. The api's
+        # own code, everything else under apps/api, stays refused.
+        - "apps/api/**/*.test.ts"
+        - "apps/api/**/*_security_test.ts"
         - "**/node_modules/**"
     metadata:
       spec: "docs/security/threat_model.md, B3"

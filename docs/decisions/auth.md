@@ -426,9 +426,10 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 - **`/api/v1` only, read only.** The token's audience is the REST API, never
   `/api/mcp`; its scopes are at most `metrics:read`, `offline_access` and
   `profile`, refused beyond that at authorize, at the token endpoint and on
-  every request, where a write route is refused too. Personal writes (pins,
-  saved items, home choices, alerts, follows, preferences) stay with a
-  browser session.
+  every request, where a write route is refused too. A person's own lists
+  (pins, saved items, recents, home choices), read or written, and every
+  personal write (alerts, follows, preferences) stay with the person's own
+  sign-in: a browser session or the CLI.
 - **`profile` reads the person's own profile.** A token that holds it reads
   `GET /api/v1/me`, the same answer the person's session gets and nothing
   about anyone else, so an app can show who signed in. A token without it,
@@ -455,26 +456,50 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   `revoke_connection` before and after), so the access token fails at its
   next request and the refresh token is refused. Ending only the access
   token would need a deny list per token, and RFC 7009 lets a server end the
-  grant behind it. An app's own token, another app's, an expired one and one
-  never issued get the same empty 200, so the answer never says whether a
-  token exists, and only the app's own has an effect. Any other client, the
-  CLI, a connector, a service account or an app no longer declared, is
-  refused with `unauthorized_client` before its token is read: their
-  connections end under Settings or through `mb`. Better Auth's
-  own revocation handler never runs, since it keeps the consent and cannot
-  end a JWT.
+  grant behind it. An app's own token, another app's, an expired one, one
+  from a grant already ended, a rotated refresh token and one never issued
+  get the same empty 200, so the answer never says whether a token exists,
+  and only the app's own token of its live grant has an effect: an access
+  token kept from an ended grant cannot end the grant the person makes
+  next. Any other client, the CLI, a connector, a service account or an app
+  no longer declared, is refused with `invalid_client` and 400 before its
+  token is read: their connections end under Settings or through `mb`. RFC
+  7009 section 2.2.1 answers errors as RFC 6749 section 5.2 does, where a
+  client the server cannot authenticate is `invalid_client` (400 when it
+  sent no Authorization header, as the token endpoint answers an undeclared
+  app); `unauthorized_client` is for an authenticated client asking for a
+  grant type it may not use. Better Auth's own revocation handler never
+  runs, since it keeps the consent and cannot end a JWT.
+- **Only a revocation that ends a grant is audited.** A refused revocation,
+  or one that ends nothing, names no verified actor: the `client_id` is
+  public and the token is not the sender's own live one, so an audit row
+  would name a person who did not act, and anyone could add rows to the
+  audit log. The request log keeps each request with its status. Stops being
+  right: if revocation ever takes a client credential, which would name who
+  asked.
 - **CORS for an app's own token from its declared origins, without
-  credentials.** On `/api/v1/*`, the token endpoint and the revocation
-  endpoint only. On `/api/v1` the answer is readable cross-origin only when
-  the bearer is a token of an app that declares the request's origin. At
-  the token and revocation endpoints, which a public client calls with no
-  credential header, it is readable only when the form's one `client_id`
-  names an app that declares the origin: app A's page that sends app B's
-  `client_id` cannot read what B's client was given. The api reads that
-  from a copy of the body, at most 16 KiB, so the route reads it as sent.
-  The origin check lets any declared origin reach those two endpoints,
-  since they answer only to the code, verifier or token in the form, never
-  to a cookie. The api reads the token's `azp`
+  credentials.** On `/api/v1/*`, the token endpoint, the revocation endpoint
+  and the authorization server metadata only. On `/api/v1` the answer is
+  readable cross-origin only when the bearer is a token of an app that
+  declares the request's origin. At the token and revocation endpoints,
+  which a public client calls with no credential header, the origin check
+  lets a declared origin through only when the form's one `client_id` names
+  an app that declares that origin, and the answer is readable only then:
+  app A's page cannot refresh, exchange or revoke with app B's `client_id`,
+  so it can neither read nor rotate nor end what B's client was given. A
+  form with no `client_id`, a repeated one, another kind of client's or one
+  longer than 16 KiB is refused there with `origin_refused`. The origin
+  check reads that from a copy of the body, at most 16 KiB and only from a
+  declared app's origin without the session cookie, so the route reads it
+  as sent and nothing else from another site is read before the check
+  passes; CORS decides once the route has answered and reads no body. The
+  metadata (`/.well-known/oauth-authorization-server/api/auth` and the same
+  document under `/api/auth`) is public and the same for everyone; it gets
+  CORS for a declared origin, so an app's page can discover the endpoints
+  with a standard OAuth library. We chose the declared origins over `*`:
+  `*` would expose nothing more, but one rule (CORS for declared origins
+  and for nothing else) is easier to review than an exception, and no
+  undeclared page can sign anyone in anyway. The api reads the token's `azp`
   without trusting it, which is enough: CORS decides only readability, and the
   route still verifies the token, so a forged `azp` buys a readable refusal.
   An API key, the CLI's token or another app's token from a declared origin
@@ -485,6 +510,17 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   declared origin that carries the cookie gets no CORS headers, and a write
   with it is refused by the origin check, so an app calls only with its own
   token.
+- **The cross-site rule guards the cookie, not a bearer token.** Routes
+  that refuse a request whose `Sec-Fetch-Site` is not `same-origin`
+  (`http/same-origin.ts`, `cookieCrossSiteRefusal` in `app.ts`) do so only
+  when the request names no bearer credential. A browser sends that header
+  with every fetch, so an app's page on `localhost:5173` against a stack on
+  `localhost:8787` (same-site) or on its own domain (cross-site) would
+  otherwise be refused on `/me` and `/query`. A request with a bearer token
+  is decided by that token alone and never by the cookie, and another
+  site's page cannot make a browser send a token it does not hold, so the
+  rule has nothing to guard there. The sign-in, consent, password and device
+  forms keep the rule for every request.
 - **Taken exactly as written.** A redirect URI or origin that a browser
   parses to another string (a backslash, a missing `//`, a Unicode host) is
   refused by `mb check` and at start, so it goes where a reviewer reads it
@@ -492,7 +528,7 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 - **What only the deployment knows is refused at start.** The project files
   do not name `PUBLIC_BASE_URL`, so `mb check` cannot refuse an app on the
   stack's own origin, which would run as our own pages do, nor plain-http
-  loopback (`http://localhost`, `http://127.0.0.1`) on a stack served over
+  loopback (`http://localhost`, `http://127.0.0.1`, `http://[::1]`) on a stack served over
   https, where any local program could take the code. The api refuses both.
 
 Stops being right: when Better Auth or MCP's authorization profile gives

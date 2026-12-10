@@ -522,6 +522,11 @@ export async function generateOpenApiDocument() {
             description: SECURITY_SCHEMES_DESCRIPTIONS.bearerAuth,
           },
           oauth2: oauth2Scheme(),
+          cliToken: {
+            type: "http",
+            scheme: "bearer",
+            description: SECURITY_SCHEMES_DESCRIPTIONS.cliToken,
+          },
           sessionCookie: {
             type: "apiKey",
             in: "cookie",

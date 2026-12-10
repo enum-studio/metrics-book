@@ -104,6 +104,23 @@ export async function finishSignIn(callback: URL): Promise<void> {
 }
 
 /**
+ * Finishes the sign-in on the redirect URI, then takes the code, the state or
+ * the error the stack sent out of the address bar and the history, whether
+ * the sign-in worked or not: a reload must not send a used code again, and a
+ * refusal such as access_denied must not stay in the address.
+ */
+export async function finishSignInHere(page: {
+  location: { href: string };
+  history: { replaceState(data: unknown, unused: string, url: string): void };
+}): Promise<void> {
+  try {
+    await finishSignIn(new URL(page.location.href));
+  } finally {
+    page.history.replaceState(null, "", "/");
+  }
+}
+
+/**
  * The current access token, refreshed first when it has under a minute left.
  * createApi awaits it before every request.
  */
@@ -146,16 +163,21 @@ export async function signOut(): Promise<void> {
   await Promise.allSettled([refreshing]);
   const ending = tokens;
   tokens = undefined;
-  if (ending?.refresh === undefined) return;
+  if (ending === undefined) return;
   const as = await authorizationServer();
-  // RFC 7009. Revoking the refresh token ends the whole grant, so the access
-  // token stops working at its next request too.
+  // RFC 7009. Either token ends the whole grant at the stack, so the other
+  // stops working too. Without offline_access there is no refresh token: the
+  // access token is the one to send then.
+  const [token, hint] =
+    ending.refresh === undefined
+      ? [ending.access, "access_token"]
+      : [ending.refresh, "refresh_token"];
   const response = await oauth.revocationRequest(
     as,
     client,
     clientAuth,
-    ending.refresh,
-    { additionalParameters: { token_type_hint: "refresh_token" }, ...http },
+    token,
+    { additionalParameters: { token_type_hint: hint }, ...http },
   );
   await oauth.processRevocationResponse(response);
 }

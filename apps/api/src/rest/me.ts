@@ -10,7 +10,19 @@ import {
   THEME_SUGGESTION,
   themeChoice,
 } from "../services/preferences.js";
-import { describe, emptyQuery, jsonBody, validate } from "./validation.js";
+import {
+  callers,
+  describe,
+  emptyQuery,
+  jsonBody,
+  validate,
+} from "./validation.js";
+
+// Who may call these, as preferences.requireSession decides: the profile, a
+// browser session or a declared app's token holding profile
+// (viaAppWithProfile); the theme, a browser session alone.
+callers("session_or_app_profile", "get_me");
+callers("session", "set_preferences");
 
 export function meRoutes(
   authenticate: Authenticate,
@@ -45,7 +57,6 @@ export function meRoutes(
     "/me",
     credential(true),
     describe("get_me", "Get the signed-in person's profile", profile),
-    describeRoute({ security: [{ bearerAuth: [] }, { sessionCookie: [] }] }),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -76,7 +87,6 @@ export function meRoutes(
       THEME_SUGGESTION,
     ),
     describeRoute({
-      security: [{ sessionCookie: [] }],
       requestBody: {
         required: true,
         content: {

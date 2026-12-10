@@ -9,7 +9,7 @@ import type { AuditLog } from "../audit/audit-log.js";
 import { endGrant } from "../services/connections.js";
 import { appOfClient } from "./client-ids.js";
 import { ACCESS_TOKEN_SECONDS } from "./oauth.js";
-import { CLOCK_TOLERANCE_SECONDS } from "./revocation.js";
+import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
 
 /** Where the provider serves revocation, under AUTH_BASE_PATH (routes.ts). */
 export const REVOKE_PATH = "/oauth2/revoke";
@@ -44,11 +44,19 @@ const refusal = (error: string, description: string) =>
  * This hook answers every request to the path, so the provider's own
  * revocation, which keeps the consent and cannot end a JWT, never runs. A
  * client that is not a declared app (a connector, the CLI, a service account,
- * an app the project no longer declares) is refused with unauthorized_client
+ * an app the project no longer declares) is refused with invalid_client
  * before the token is read, and nothing changes. For a declared app the answer
  * is 200 with no body whether the token was its own live token, another
- * client's, expired or never issued, so the answer never says whether a token
- * exists; only the app's own token has an effect.
+ * client's, expired, from a grant already ended, a rotated refresh token or
+ * never issued, so the answer never says whether a token exists; only the
+ * app's own token of its live grant has an effect. So a token kept from an
+ * ended grant cannot end the grant the person makes next.
+ *
+ * Only a revocation that ends a grant is audited. A refused one, or one that
+ * ends nothing, names no verified actor: the client_id is public and the
+ * token is not the sender's own live one, so a row would name a person who
+ * did not act, and anyone could add rows. The request log has each with its
+ * status (docs/decisions/auth.md, declared apps).
  */
 export function appRevocation(deps: AppRevocationDeps): BetterAuthPlugin {
   return {
@@ -74,9 +82,14 @@ export function appRevocation(deps: AppRevocationDeps): BetterAuthPlugin {
             if (clientIds.length !== 1 || clientId === "")
               throw refusal("invalid_request", "client_id is required, once.");
             const app = appOfClient(clientId);
+            // RFC 7009 2.2.1 answers errors as RFC 6749 5.2 does: a client
+            // this endpoint cannot authenticate is invalid_client, with 400
+            // since none sent an Authorization header, as the token endpoint
+            // answers an undeclared app. unauthorized_client is for a client
+            // that did authenticate and asked for a grant type it may not use.
             if (app === null || !deps.access.apps.has(app))
               throw refusal(
-                "unauthorized_client",
+                "invalid_client",
                 "Token revocation is served to the apps the project declares in access/apps.yml. Any other connection is ended under Settings.",
               );
             const tokens = form.getAll("token");
@@ -112,13 +125,16 @@ export function appRevocation(deps: AppRevocationDeps): BetterAuthPlugin {
   };
 }
 
-/** The grant a refresh token belongs to, rotated ones included, or null. */
+/**
+ * The grant a live refresh token belongs to, or null. A rotated one is
+ * revoked, and works no more at the token endpoint, so it ends nothing here.
+ */
 async function ofRefreshToken(
   pool: Pool,
   token: string,
 ): Promise<Grant | null> {
   const { rows } = await pool.query<{ user_id: string; client_id: string }>(
-    "select user_id, client_id from oauth_refresh_token where token = $1",
+    "select user_id, client_id from oauth_refresh_token where token = $1 and revoked is null",
     [createHash("sha256").update(token).digest("base64url")],
   );
   const row = rows[0];
@@ -128,9 +144,12 @@ async function ofRefreshToken(
 }
 
 /**
- * The grant an access token belongs to, or null: a token this issuer signed
- * for /api/v1, with a key it still publishes, that has not expired. Its
- * signature is checked, so a forged token can name no one's grant.
+ * The live grant an access token belongs to, or null: a token this issuer
+ * signed for /api/v1, with a key it still publishes, that has not expired,
+ * and whose grant has not ended since it was issued (connectionEnded, as
+ * authenticate checks at every request). Its signature is checked, so a
+ * forged token can name no one's grant, and a token kept from an ended grant
+ * names none, so it cannot end the grant the person made next.
  */
 async function ofAccessToken(
   keys: () => Promise<
@@ -142,7 +161,7 @@ async function ofAccessToken(
     }[]
   >,
   token: string,
-  deps: Pick<AppRevocationDeps, "issuer" | "apiResource">,
+  deps: Pick<AppRevocationDeps, "issuer" | "apiResource" | "pool">,
 ): Promise<Grant | null> {
   if (token.split(".").length !== 3) return null;
   const cutoff = Date.now() - ACCESS_TOKEN_SECONDS * 1000;
@@ -161,6 +180,8 @@ async function ofAccessToken(
         };
       }),
   });
+  let grant: Grant;
+  let issuedAt: Date;
   try {
     const { payload } = await jwtVerify(token, published, {
       algorithms: ["EdDSA"],
@@ -171,13 +192,25 @@ async function ofAccessToken(
       maxTokenAge: ACCESS_TOKEN_SECONDS,
       requiredClaims: ["exp", "iat", "sub", "azp"],
     });
-    const { sub, azp } = payload;
-    return typeof sub === "string" && typeof azp === "string"
-      ? { userId: sub, clientId: azp }
-      : null;
+    const { sub, azp, iat } = payload;
+    if (
+      typeof sub !== "string" ||
+      typeof azp !== "string" ||
+      typeof iat !== "number"
+    )
+      return null;
+    grant = { userId: sub, clientId: azp };
+    issuedAt = new Date(iat * 1000);
   } catch {
     return null;
   }
+  // An app's grant rests on a consent, and its revocation row has no session.
+  const ended = await connectionEnded(
+    deps.pool,
+    { ...grant, sessionId: null, consentRequired: true },
+    issuedAt,
+  );
+  return ended ? null : grant;
 }
 
 /** Ends the grant and records it, as a person's revoke under Settings is recorded. */

@@ -11,12 +11,21 @@ import {
   type SavedViews,
 } from "../services/saved-views.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (requireOwnSignIn in services/saved-views.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "list_saved_views",
+  "create_saved_view",
+  "remove_saved_view",
+);
 
 /** A person's own saved views of a page: list, add and delete. */
 export function savedViewRoutes(

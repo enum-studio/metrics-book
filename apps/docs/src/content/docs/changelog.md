@@ -75,18 +75,39 @@ another path, for example `pages/team/guides.yml`. Pages under
   shows it.
 - A declared app's token that holds `profile` reads `GET /api/v1/me`: the
   signed-in person's own profile, the same answer their session gets. The
-  OpenAPI document lists a bearer token for that route. Every personal write
-  stays with a browser session.
+  OpenAPI document lists the `oauth2` scheme with `profile` for that route.
+  The person's own pins, saved items, recents and home choices, and every
+  personal write, stay with their own sign-in: a browser session or the CLI.
 - A declared app can end its own grant at the token revocation endpoint
   (RFC 7009), `POST /api/auth/oauth2/revoke`, which the authorization server
   metadata names as `revocation_endpoint`. Send `client_id` and either token
   as a form; the whole grant ends, as ending the connection under Settings
-  does, and the answer is an empty 200 whatever the token. Other clients are
-  refused with `unauthorized_client`.
-- At the token endpoint, a declared app's page reads the answer only when the
-  form's `client_id` is that app's own and the app declares the page's
-  origin. A page that sent another app's `client_id`, or none, got CORS
-  headers before.
+  does, and the answer is an empty 200 whatever the token. A token from a
+  grant that already ended, or a rotated refresh token, ends nothing. Other
+  clients are refused with `invalid_client`, as RFC 6749 section 5.2 names a
+  client the server cannot authenticate.
+- At the token and revocation endpoints, a request from a declared app's
+  page must name that app's own `client_id`, once: one naming another app,
+  another kind of client or none is refused with `origin_refused`, so one
+  app's page can neither refresh nor end another app's grant. A page that
+  sent another app's `client_id`, or none, reached the endpoint before.
+- The authorization server metadata answers a declared app's origin with
+  CORS, so a browser app can discover the endpoints with a standard OAuth
+  library. It answered no browser on another origin before.
+- A declared app's page calls `GET /api/v1/me`, `POST /api/v1/query` and the
+  other routes its token may use from its own origin. Those routes refused
+  any request whose `Sec-Fetch-Site` was not `same-origin`, a bearer token's
+  included, so a browser app on another origin or port got 403. The rule
+  guards only the session cookie.
+- `access/apps.yml` takes `http://[::1]` as loopback at start, as `mb check`
+  and the typed client already did.
+- `examples/ecommerce` declares no app. The custom frontend example ships its
+  declaration in `examples/custom-frontend/apps.yml`, to copy into the
+  project a local stack runs: its plain http addresses would stop a stack
+  served over https.
+- `@metrics-book/client` sets `detail.error` for every refusal code of the
+  API, a rate limit's included, and resolves
+  `@metrics-book/client/openapi.json` inside the repository's workspace too.
 
 ### Monitoring
 

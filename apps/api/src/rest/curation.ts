@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -11,6 +12,15 @@ import {
   type TeamCuration,
 } from "../services/team-curation.js";
 import { personalHome, type Home } from "../services/home.js";
+
+// Who may call these (createPersonAccess in services/access-management.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "get_own_home",
+  "list_curated_teams",
+  "get_curated_team",
+  "change_team_curation",
+);
 
 /** The person's home: their team's curated sections and, with a home service, the personal sections. */
 const ownHome = curationRead.extend(personalHome.partial().shape).meta({

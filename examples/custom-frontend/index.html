@@ -3,6 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      vite.config.ts adds a Content-Security-Policy meta tag here, with the
+      stack's origin in it: the page runs only its own scripts and talks only
+      to itself and the stack, so a script someone slips in cannot send the
+      person's token anywhere else.
+    -->
     <title>Custom frontend for Metrics Book</title>
   </head>
   <body>

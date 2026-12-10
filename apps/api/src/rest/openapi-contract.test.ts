@@ -82,6 +82,7 @@ describe("the OpenAPI document as a published contract", () => {
     ).securitySchemes;
     expect(Object.keys(schemes).sort()).toEqual([
       "bearerAuth",
+      "cliToken",
       "oauth2",
       "sessionCookie",
     ]);
@@ -90,20 +91,28 @@ describe("the OpenAPI document as a published contract", () => {
     const flow = schemes["oauth2"]?.flows?.authorizationCode;
     expect(flow?.authorizationUrl).toBe("/api/auth/oauth2/authorize");
     expect(flow?.tokenUrl).toBe("/api/auth/oauth2/token");
-    // A declared app holds the ceiling's scopes; the CLI adds the two writes.
+    // The authorization code flow is a declared app's: the ceiling's scopes
+    // alone. The two write scopes come from the device flow, for the CLI, and
+    // its scheme's description names them.
     expect(Object.keys(flow?.scopes ?? {}).sort()).toEqual(
-      [...APP_SCOPE_CEILING, OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE].sort(),
+      [...APP_SCOPE_CEILING].sort(),
     );
     expect(Object.keys(SCOPE_DESCRIPTIONS).sort()).toEqual(
-      Object.keys(flow?.scopes ?? {}).sort(),
+      [...APP_SCOPE_CEILING, OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE].sort(),
     );
+    for (const scope of [OPS_WRITE_SCOPE, ACCESS_WRITE_SCOPE])
+      expect(schemes["cliToken"]?.description).toContain(scope);
     for (const { operation } of found) {
       expect(operation.security?.length).toBeGreaterThanOrEqual(0);
       for (const requirement of operation.security ?? [])
         for (const [name, scopes] of Object.entries(requirement)) {
           expect(Object.keys(schemes)).toContain(name);
           for (const scope of scopes)
-            expect(Object.keys(flow?.scopes ?? {})).toContain(scope);
+            expect(
+              Object.keys(
+                name === "oauth2" ? (flow?.scopes ?? {}) : SCOPE_DESCRIPTIONS,
+              ),
+            ).toContain(scope);
         }
     }
   });
@@ -112,19 +121,45 @@ describe("the OpenAPI document as a published contract", () => {
     const { found } = await operations();
     const by = (id: string) =>
       found.find(({ operation }) => operation.operationId === id)?.operation;
-    // A read accepts a token, an OAuth token for metrics:read and the session.
+    // A shared read accepts every credential: a service account's, a
+    // declared app's token for metrics:read, the CLI's and the session.
     expect(by("get_metric")?.security).toEqual([
       { bearerAuth: [] },
       { oauth2: ["metrics:read"] },
+      { cliToken: ["metrics:read"] },
       { sessionCookie: [] },
     ]);
-    // Queuing a job and changing access name the write scope their service checks.
-    expect(by("ops_enqueue_job")?.security).toContainEqual({
-      oauth2: ["metrics:read", OPS_WRITE_SCOPE],
+    // A write a service account may make, but never a declared app.
+    expect(by("create_saved_view")?.security).not.toContainEqual({
+      oauth2: ["metrics:read"],
     });
-    expect(by("change_access")?.security).toContainEqual({
-      oauth2: ["metrics:read", ACCESS_WRITE_SCOPE],
-    });
+    // Queuing a job and changing access are a person's, through the CLI's
+    // token with the write scope their service checks, or the session.
+    expect(by("ops_enqueue_job")?.security).toEqual([
+      { cliToken: ["metrics:read", OPS_WRITE_SCOPE] },
+      { sessionCookie: [] },
+    ]);
+    for (const id of [
+      "change_access",
+      "issue_password_link",
+      "change_team_curation",
+    ])
+      expect(by(id)?.security, id).toEqual([
+        { cliToken: ["metrics:read", ACCESS_WRITE_SCOPE] },
+        { sessionCookie: [] },
+      ]);
+    // The person's own lists take their own sign-in, read or written.
+    for (const id of ["list_pins", "add_pin", "list_saved"])
+      expect(by(id)?.security, id).toEqual([
+        { cliToken: ["metrics:read"] },
+        { sessionCookie: [] },
+      ]);
+    // The profile: the session, or a declared app's token holding profile.
+    expect(by("get_me")?.security).toEqual([
+      { oauth2: ["profile"] },
+      { sessionCookie: [] },
+    ]);
+    expect(by("set_preferences")?.security).toEqual([{ sessionCookie: [] }]);
     // A download link is its own credential.
     expect(by("download_query_link")?.security).toEqual([]);
   });
@@ -147,16 +182,31 @@ describe("the OpenAPI document as a published contract", () => {
     }
     const plain = found.find(({ path }) => path === "/api/v1/shell");
     expect(Object.keys(plain?.operation.responses ?? {})).toEqual(
-      ["200", "400", "401", "403", "429", "500", "503"].sort(),
+      ["200", "400", "401", "403", "429", "500", "502", "503"].sort(),
     );
-    // Only what reaches the query engine lists a 502.
+    // A route reaches the query engine through services that do not show
+    // it, so every operation that reads a credential keeps 502: these reach
+    // it, get_goals through queryDataset in services/goals.ts.
     const bad = found
       .filter(({ operation }) => "502" in operation.responses)
       .map(({ operation }) => operation.operationId);
     expect(bad).toEqual(
-      expect.arrayContaining(["query", "get_metric_values", "read_page"]),
+      expect.arrayContaining([
+        "query",
+        "get_metric_values",
+        "read_page",
+        "get_goals",
+      ]),
     );
-    expect(bad).not.toContain("list_pins");
+    expect(
+      found
+        .filter(
+          ({ operation }) =>
+            (operation.security ?? []).length > 0 &&
+            !("502" in operation.responses),
+        )
+        .map(({ operation }) => operation.operationId),
+    ).toEqual([]);
   });
 
   it("types a refusal's error as the union of the refusal codes, pinned to the sources", async () => {

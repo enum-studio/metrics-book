@@ -237,6 +237,34 @@ export function operationDoc(doc: OperationDoc) {
 /** An operation only a browser session may call (the code that checks it is `requireSession`). */
 export const SESSION_ONLY = [{ sessionCookie: [] }];
 
+/**
+ * Who may call an operation, beyond what authenticate.ts decides for every
+ * route (a declared app's token only reads, readsOnlyRequest): the check its
+ * service makes. The OpenAPI document's security is built from it
+ * (openapi-contract.ts), and openapi-callers_security_test.ts calls a sample
+ * of each kind through the API with every credential.
+ *
+ * - any: a person's session, the CLI, a declared app on a read, a service
+ *   account. The default.
+ * - person: the same without a service account; the service refuses any
+ *   principal that is not a person.
+ * - own_sign_in: a person's own browser session or the CLI (ownSignIn in
+ *   services/pins.ts and its copies).
+ * - session: a person's browser session alone (requireSession).
+ * - session_or_app_profile: a browser session, or a declared app's token that
+ *   holds profile (viaAppWithProfile in services/preferences.ts).
+ */
+export type Callers =
+  "any" | "person" | "own_sign_in" | "session" | "session_or_app_profile";
+
+/** The operations whose callers a route module declares (Callers); any other takes "any". */
+export const operationCallers = new Map<string, Callers>();
+
+/** Declares who may call these operations, beside the routes that serve them. */
+export function callers(kind: Callers, ...operationIds: string[]): void {
+  for (const id of operationIds) operationCallers.set(id, kind);
+}
+
 /** The statuses the method, body and parameters cannot predict. */
 export type ExtraStatus = 409 | 502;
 

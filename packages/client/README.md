@@ -14,7 +14,7 @@ The full walk-through, from declaring your app to the sign-in flow, is [Build yo
 
 Pass `token`, a function that returns the current access token. It is called and awaited before every request, so it can return a refreshed token. The request carries `Authorization: Bearer <token>` and never a cookie. `createApi` throws if `baseUrl` is not `https`, except plain `http` to `localhost`, `127.0.0.1` or `[::1]` for development, so a token never travels in the clear. If your `token` function throws, `read()` throws that same error, not an `ApiError`.
 
-A declared app's token holds `profile`, `offline_access` and `metrics:read`. With them it reads `GET /api/v1/me` (the person's profile, needs `profile`) and every read route the person's roles let them read (needs `metrics:read`). It writes nothing: pins, saved items, home choices, alerts and follows stay in the stack's own pages. A service account's token reads through its roles.
+A declared app's token holds `profile`, `offline_access` and `metrics:read`. With them it reads `GET /api/v1/me` (the person's profile, needs `profile`) and the shared read routes the person's roles let them read, the catalog, metrics, pages, reports and queries (needs `metrics:read`). It reads and writes nothing of the person's own: pins, saved items, recents and home choices, read or changed, and alerts, follows and preferences take the person's own sign-in, a browser session or the CLI. A service account's token reads through its roles.
 
 ```ts
 import { createApi, read } from "@metrics-book/client";
@@ -43,7 +43,7 @@ Without `token`, the client sends the session cookie (`credentials: "include"`).
 
 ## Handle a refusal by its code
 
-`read` returns the data of a call that succeeded and throws an `ApiError` otherwise. Match on `kind`, the API's stable code, then follow the suggestion:
+`read` returns the data of a call that succeeded and throws an `ApiError` otherwise. Match on `detail.error`, the API's stable code, then follow the suggestion:
 
 ```ts
 import { ApiError, read } from "@metrics-book/client";
@@ -63,6 +63,12 @@ try {
     case "rate_limited":
       // Wait error.retryAfter seconds, then try again.
       break;
+    case undefined:
+      // Not one of the API's refusal codes: a token the API refused
+      // ("invalid_token"), an answer refused before any route
+      // ("origin_refused", "body_too_large", "uri_too_long"), or no answer.
+      // error.kind carries that code, or "unreachable" or "unknown".
+      break;
     default:
       error.status; // 403, or 0 when no answer came
       error.kind; // the code as a string; "unreachable" or "unknown" with no answer of the API's
@@ -72,7 +78,7 @@ try {
 }
 ```
 
-`error.detail?.error` is typed as the union of the API's refusal codes (`RefusalCode`), so the compiler checks each `case` against the contract of the version you installed. It is absent when the answer was not the API's own refusal, such as a sign-in refusal or a proxy's error page; `kind` still carries a code or "unknown". `failed(status, body)` turns any body the API answered with into the same `ApiError`.
+`error.detail?.error` is typed as the union of the API's refusal codes (`RefusalCode`), so the compiler checks each `case` against the contract of the version you installed. It is set whenever the answer's `error` is one of those codes, a rate limit's included, and absent otherwise, such as for a sign-in refusal or a proxy's error page; `kind` still carries the code as a string, or "unknown". `isRefusalCode(code)` tells the two apart. `failed(status, body)` turns any body the API answered with into the same `ApiError`.
 
 The package's own sentences (no answer, an answer with no reason, a read-only view) are neutral. Pass your own as `Wording`, the last argument of `read` and `failed`, to speak to your users.
 
@@ -81,13 +87,13 @@ The package's own sentences (no answer, an answer with no reason, a read-only vi
 The OpenAPI document of the installed version ships in the package, so a generator reads it from `node_modules` with no credential and no running stack:
 
 ```sh
-npx openapi-typescript node_modules/@metrics-book/client/openapi.json -o schema.d.ts
+npx openapi-typescript "$(node -p 'require.resolve("@metrics-book/client/openapi.json")')" -o schema.d.ts
 ```
 
-In code, `import document from "@metrics-book/client/openapi.json"` (with `with { type: "json" }`) resolves the same file. The types the package exports, `paths`, `components` and `operations`, are generated from it.
+The package's export map names where the file is (`dist/openapi.json` in the tarball), so ask Node for the path rather than writing one. In code, `import document from "@metrics-book/client/openapi.json"` (with `with { type: "json" }`) resolves the same file. The types the package exports, `paths`, `components` and `operations`, are generated from it.
 
 ## In the Metrics Book repository
 
-`src/schema.d.ts` is generated: run `pnpm --filter @metrics-book/client gen:api` after the OpenAPI document changes, and `gen:api --check` to see that it is current. `pnpm --filter @metrics-book/web gen:api` runs the same command.
+`src/schema.d.ts` and `src/refusal-codes.ts` are generated: run `pnpm --filter @metrics-book/client gen:api` after the OpenAPI document changes, and `gen:api --check` to see that they are current. `pnpm --filter @metrics-book/web gen:api` runs the same command.
 
-The web app imports this package's TypeScript source, with no build step first. The repository's `package.json` points `exports` at `src/`, and `publishConfig.exports` points the published one at `dist/`: `pnpm pack` swaps them, so the tarball npm publishes holds only the compiled `dist/`, with `dist/openapi.json` copied from `apps/api/openapi.json` at pack time. That keeps Vite, Vitest and TypeScript in `apps/web` on their defaults, as with `@metrics-book/charts`. `src/package.test.ts` packs the tarball, checks that its `openapi.json` equals the checked-in one, installs it in a folder outside the workspace and imports and type-checks it there.
+The web app imports this package's TypeScript source, with no build step first. The repository's `package.json` points `exports` at `src/`, and `./openapi.json` at a link to `apps/api/openapi.json`, and `publishConfig.exports` points the published one at `dist/`: `pnpm pack` swaps them, so the tarball npm publishes holds only the compiled `dist/`, with `dist/openapi.json` copied from `apps/api/openapi.json` at pack time. That keeps Vite, Vitest and TypeScript in `apps/web` on their defaults, as with `@metrics-book/charts`. `src/package.test.ts` packs the tarball, checks that its `openapi.json` equals the checked-in one, installs it in a folder outside the workspace and imports and type-checks it there.

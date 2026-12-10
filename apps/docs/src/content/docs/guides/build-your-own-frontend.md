@@ -18,7 +18,7 @@ Metrics Book runs headless. The web app is one client of the API, and a project 
 
    You should see both finish without errors.
 
-2. **Declare the app.** The example project already declares it in `examples/ecommerce/access/apps.yml`. In a project of your own, add the same entry:
+2. **Declare the app.** Copy `examples/custom-frontend/apps.yml` into the `access/apps.yml` of the project your local stack runs. In the core's checkout that is `examples/ecommerce/access/apps.yml`; keep the change on your machine.
 
    ```yaml
    apps:
@@ -28,7 +28,7 @@ Metrics Book runs headless. The web app is one client of the API, and a project 
        scopes: [metrics:read, profile, offline_access]
    ```
 
-   Then run `uv run mb check`. You should see it pass. Plain `http` on `localhost` is for a stack on your machine only: a stack served over `https` refuses to start with it.
+   Then run `uv run mb check` in that project. You should see it pass. Plain `http` on `localhost` is for a stack on your machine only: a stack served over `https` refuses to start with it, so never commit this entry to a project you deploy. Declare the app's `https` addresses there instead.
 
 3. **Start a stack on your machine.**
 
@@ -242,10 +242,10 @@ Cerbos decides every data request for whoever asks, and the [API reference](/doc
 
 A declared app calls as the person signed in:
 
-- It reads every `/api/v1` read route the person may read: `GET` routes, `POST /api/v1/query` and a page read, with the person's roles, row rules and masking, audited as theirs.
+- It reads the shared `/api/v1` read routes the person may read: the catalog, metrics, datasets, pages and reports, `POST /api/v1/query` and a page read, with the person's roles, row rules and masking, audited as theirs.
 - It reads `GET /api/v1/me`, who signed in, when it holds `profile`.
 - It ends its own grant at the revocation endpoint.
-- It writes nothing. Pins, saved items, home choices, alerts and follows change only in the person's own browser session, and any other write answers 403.
+- It reads and writes nothing of the person's own: pins, saved items, recents and home choices, read or changed, and alerts, follows and preferences, take the person's own sign-in, a browser session or the CLI. Those answer 403 to an app's token, and so does every other write.
 - It never reads the admin routes (the audit log, People and the usage report) or the stack's operations, even for an admin or an operator, and its token is refused at `/api/mcp`.
 
 A service account calls as itself, for every viewer:

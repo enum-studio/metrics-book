@@ -11,6 +11,7 @@ import { bodyLimit } from "../http/body-limit.js";
 import { originCheck } from "../http/origin-check.js";
 import { sameOrigin } from "../http/same-origin.js";
 import {
+  callers,
   authMessageRefusal,
   authRefusal,
   bodyTooLargeRefusal,
@@ -25,6 +26,9 @@ import type { OpsContext } from "../services/ops-contracts.js";
 import type { OpsJobs } from "../services/ops-jobs.js";
 import { ServiceError } from "../services/query.js";
 import { opsEnqueueBody, opsRequest } from "./components.js";
+
+// Who may call these (queueCredentialAllowed in services/ops-action.ts decides): a person's browser session or the CLI holding ops:write, which no other client holds.
+callers("person", "ops_enqueue_job");
 
 const JOB = z.enum([
   "ops_explain",

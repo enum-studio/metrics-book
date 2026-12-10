@@ -35,12 +35,15 @@ import {
 import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { signInAudit } from "../../test/sign-in-audit.js";
-import { createApi, read } from "../../../../packages/client/src/index.js";
+import { ApiError, createApi, read } from "@metrics-book/client";
+import type { Principal } from "../access/principal.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createApp } from "../app.js";
+import type { createPageService } from "../services/pages.js";
 import { createPreferences } from "../services/preferences.js";
+import type { QueryService } from "../services/query.js";
 import { MCP_WRITE_SCOPES } from "./requested-scope.js";
-import { ServiceError } from "../services/service-error.js";
+import { ServiceError, notFound } from "../services/service-error.js";
 
 // A declared app (access/apps.yml, docs/decisions/auth.md): a public client
 // app:<name> with PKCE, a token for /api/v1 alone and read scopes only, CORS
@@ -752,6 +755,125 @@ describe("CORS", () => {
     );
   });
 
+  it("refuses another app's client_id from an app's origin before the route: the other app's refresh token neither rotates nor ends", async () => {
+    const app = await declareApp();
+    const other = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const others = await appTokens(other);
+    for (const [what, answered] of [
+      [
+        "a refresh",
+        await tokenRequest(
+          {
+            grant_type: "refresh_token",
+            client_id: other.client,
+            refresh_token: others.refreshToken,
+            resource: API,
+          },
+          { origin },
+        ),
+      ],
+      [
+        "a revocation",
+        await send("/api/auth/oauth2/revoke", {
+          method: "POST",
+          headers: {
+            origin,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            client_id: other.client,
+            token: others.refreshToken,
+          }).toString(),
+        }),
+      ],
+      [
+        "a form with no client_id",
+        await tokenRequest(
+          {
+            grant_type: "refresh_token",
+            refresh_token: others.refreshToken,
+            resource: API,
+          },
+          { origin },
+        ),
+      ],
+      [
+        "a form longer than the origin check reads",
+        await tokenRequest(
+          {
+            grant_type: "refresh_token",
+            client_id: app.client,
+            refresh_token: others.refreshToken,
+            resource: API,
+            padding: "x".repeat(17 * 1024),
+          },
+          { origin },
+        ),
+      ],
+    ] as const) {
+      expect(answered.status, what).toBe(403);
+      expect(await json(answered), what).toMatchObject({
+        error: "origin_refused",
+      });
+      expect(answered.headers.get("access-control-allow-origin"), what).toBe(
+        null,
+      );
+    }
+    await nextSecond();
+    expect((await whoami(others.accessToken)).status).toBe(200);
+    expect((await refreshOf(other, others.refreshToken)).status).toBe(200);
+  });
+
+  it("serves the authorization server metadata to a declared origin and to no other, so an app's page can discover the endpoints", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    for (const path of [
+      "/.well-known/oauth-authorization-server/api/auth",
+      "/api/auth/.well-known/oauth-authorization-server",
+    ]) {
+      const read = await send(path, {
+        headers: { origin, accept: "application/json" },
+      });
+      expect(read.status, path).toBe(200);
+      expect(read.headers.get("access-control-allow-origin"), path).toBe(
+        origin,
+      );
+      expect(
+        read.headers.get("access-control-allow-credentials"),
+        path,
+      ).toBeNull();
+      expect(read.headers.get("vary"), path).toMatch(/\bOrigin\b/u);
+      expect((await json(read)).issuer, path).toBe(`${BASE}/api/auth`);
+      const asked = await send(path, {
+        method: "OPTIONS",
+        headers: { origin, "access-control-request-method": "GET" },
+      });
+      expect(asked.status, path).toBe(204);
+      expect(asked.headers.get("access-control-allow-methods"), path).toBe(
+        "GET, HEAD",
+      );
+      for (const [what, headers] of [
+        ["an undeclared origin", { origin: "https://undeclared.example.com" }],
+        ["no origin", {}],
+        ["our session cookie", { origin, cookie: (await signIn()).cookie }],
+      ] as const) {
+        const answered = await send(path, { headers });
+        expect(
+          answered.headers.get("access-control-allow-origin"),
+          `${path} ${what}`,
+        ).toBeNull();
+      }
+    }
+    // The other well-known documents are for connectors, which are no
+    // browser page: none gets CORS.
+    const resource = await send(
+      "/.well-known/oauth-protected-resource/api/mcp",
+      { headers: { origin } },
+    );
+    expect(resource.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
   it("gives an undeclared origin no CORS headers, a preflight included", async () => {
     const app = await declareApp();
     const tokens = await appTokens(app);
@@ -1323,6 +1445,51 @@ describe("a declared app's revocation (RFC 7009)", () => {
     );
   });
 
+  it("lets no access token kept from an ended grant end the grant the person makes next", async () => {
+    const app = await declareApp();
+    const first = await appTokens(app);
+    // The first grant's access token, an hour from expiry and issued two
+    // minutes ago, before the grant ended.
+    const now = Math.floor(Date.now() / 1000);
+    const kept = await forge(first, { iat: now - 120, exp: now + 3000 });
+    expect(
+      (await revoke({ client_id: app.client, token: first.refreshToken }))
+        .status,
+    ).toBe(200);
+    // The first grant ended a minute ago, so the next one is clear of the
+    // clock tolerance that refuses tokens issued just after a revocation.
+    await migrator.query(
+      `update oauth_revocation set revoked_at = revoked_at - interval '1 minute'
+       where user_id = $1 and client_id = $2`,
+      [String(first.claims.sub), app.client],
+    );
+    const next = await appTokens(app, SCOPE, first);
+    expect((await whoami(next.accessToken)).status).toBe(200);
+
+    const answered = await revoke({ client_id: app.client, token: kept });
+    expect([answered.status, await answered.text()]).toEqual([200, ""]);
+    expect((await whoami(next.accessToken)).status).toBe(200);
+    expect((await refreshOf(app, next.refreshToken)).status).toBe(200);
+    expect(await consentsOf(app.client)).toBe(1);
+  });
+
+  it("lets a rotated refresh token end nothing", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    const rotated = await refreshOf(app, tokens.refreshToken);
+    expect(rotated.status).toBe(200);
+    const live = await json(rotated);
+    const answered = await revoke({
+      client_id: app.client,
+      token: tokens.refreshToken,
+      token_type_hint: "refresh_token",
+    });
+    expect([answered.status, await answered.text()]).toEqual([200, ""]);
+    expect((await whoami(String(live.access_token))).status).toBe(200);
+    expect((await refreshOf(app, String(live.refresh_token))).status).toBe(200);
+    expect(await consentsOf(app.client)).toBe(1);
+  });
+
   it("answers another app's token, an expired one and one never issued alike, and ends nothing", async () => {
     const app = await declareApp();
     const other = await declareApp();
@@ -1375,7 +1542,7 @@ describe("a declared app's revocation (RFC 7009)", () => {
       }
       expect(answers[0]?.[0], client).toBe(400);
       expect(answers[0]?.[1], client).toMatchObject({
-        error: "unauthorized_client",
+        error: "invalid_client",
       });
       for (const answer of answers) expect(answer, client).toEqual(answers[0]);
     }
@@ -1448,4 +1615,195 @@ describe("a declared app's revocation (RFC 7009)", () => {
     expect(elsewhere.status).toBe(403);
     expect(elsewhere.headers.get("access-control-allow-origin")).toBeNull();
   });
+});
+
+describe("a declared app's page in a browser, through the published client", () => {
+  // The query and page services stand in for the engine: each records who
+  // reached it, so a 403 from a cross-site rule cannot pass for a read.
+  const reached: { route: string; principal: Principal }[] = [];
+  const queries = {
+    queryDataset: (principal: Principal) => {
+      reached.push({ route: "query", principal });
+      return Promise.reject(notFound("dataset_not_found"));
+    },
+  } as unknown as QueryService;
+  const pageService = {
+    getPage: (principal: Principal, path: string) => {
+      reached.push({ route: "page", principal });
+      return Promise.resolve({ path });
+    },
+  } as unknown as ReturnType<typeof createPageService>;
+  const stack = createApp({
+    pool,
+    auth,
+    gitSha: "declared-apps",
+    logger,
+    preferences: createPreferences({
+      pool,
+      authorizer: createAuthorizer(cerbosUrl()),
+      audit: signInAudit,
+    }),
+    queries,
+    pageService,
+  });
+
+  /** The stack on a real socket, for the length of `use`. */
+  async function served<T>(use: (origin: string) => Promise<T>): Promise<T> {
+    const server = serve({
+      fetch: stack.fetch,
+      port: 0,
+      hostname: "127.0.0.1",
+    });
+    try {
+      await new Promise((resolve) => server.once("listening", resolve));
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("expected a TCP address");
+      return await use(`http://127.0.0.1:${String(address.port)}`);
+    } finally {
+      server.close();
+    }
+  }
+
+  it.each(["same-site", "cross-site"])(
+    "discovers, signs in with PKCE, reads /me, a query and a page, and revokes, with the headers a %s page sends",
+    async (site) => {
+      const app = await declareApp();
+      const origin = app.origins?.[0] ?? "";
+      // What a browser puts on every fetch from the app's page: its origin,
+      // where the request comes from, CORS mode and no cookie (credentials
+      // are never sent cross-origin to a CORS answer without them). Each
+      // request comes through the trusted proxy from an address of its own.
+      const browser = () => ({
+        origin,
+        "sec-fetch-site": site,
+        "sec-fetch-mode": "cors",
+        "sec-fetch-dest": "empty",
+        "x-forwarded-for": freshAddress(),
+      });
+      await served(async (base) => {
+        const at = (url: string) => new URL(new URL(url).pathname, base);
+        const discovered = await fetch(
+          `${base}/.well-known/oauth-authorization-server/api/auth`,
+          { headers: { ...browser(), accept: "application/json" } },
+        );
+        expect(discovered.status).toBe(200);
+        expect(discovered.headers.get("access-control-allow-origin")).toBe(
+          origin,
+        );
+        const metadata = await json(discovered);
+
+        // The sign-in and consent are the stack's own pages, in the person's
+        // own session: a navigation, not a fetch from the app's page.
+        const person = await signIn();
+        const { code, verifier } = await approve(
+          app.client,
+          person.cookie,
+          `profile ${SCOPE}`,
+          API,
+        );
+        const exchanged = await fetch(at(String(metadata.token_endpoint)), {
+          method: "POST",
+          headers: {
+            ...browser(),
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            client_id: app.client,
+            redirect_uri: APP_REDIRECT,
+            code,
+            code_verifier: verifier,
+            resource: API,
+          }),
+        });
+        expect(exchanged.status).toBe(200);
+        expect(exchanged.headers.get("access-control-allow-origin")).toBe(
+          origin,
+        );
+        const tokens = await json(exchanged);
+
+        const api = createApi({
+          baseUrl: base,
+          token: () => String(tokens.access_token),
+          fetch: (request) => {
+            for (const [name, value] of Object.entries(browser()))
+              request.headers.set(name, value);
+            return fetch(request);
+          },
+        });
+        const me = await api.GET("/api/v1/me");
+        expect(me.response.status).toBe(200);
+        expect(me.response.headers.get("access-control-allow-origin")).toBe(
+          origin,
+        );
+        expect(me.data).toMatchObject({ kind: "person", email: person.email });
+        // The query reached the service as the person, through the app: its
+        // refusal is the service's own, not the cross-site rule's.
+        const queried = await read(
+          api.POST("/api/v1/query", {
+            body: {
+              dataset: "ecommerce_sales",
+              aql: "explore { measures { total_net_sales_excl_vat } }",
+            },
+          }),
+        ).catch((error: unknown) => error);
+        expect(queried).toBeInstanceOf(ApiError);
+        expect((queried as ApiError).detail?.error).toBe("dataset_not_found");
+        expect(
+          await read(
+            api.GET("/api/v1/pages/{path}", {
+              params: { path: { path: "overview" } },
+            }),
+          ),
+        ).toEqual({ path: "overview" });
+        const ours = reached.filter(
+          ({ principal }) => principal.client_id === app.client,
+        );
+        expect(ours.map(({ route }) => route)).toEqual(["query", "page"]);
+        for (const { principal } of ours)
+          expect([principal.kind, principal.via]).toEqual(["person", "api"]);
+
+        // The person's own cookie from the same page is still refused: the
+        // cross-site rule guards it.
+        const withCookie = (path: string, init: RequestInit = {}) =>
+          fetch(`${base}${path}`, {
+            ...init,
+            headers: {
+              ...browser(),
+              cookie: person.cookie,
+              "content-type": "application/json",
+            },
+          });
+        expect((await withCookie("/api/v1/me")).status).toBe(403);
+        expect(
+          (
+            await withCookie("/api/v1/query", {
+              method: "POST",
+              body: JSON.stringify({ dataset: "ecommerce_sales", aql: "x" }),
+            })
+          ).status,
+        ).toBe(403);
+
+        // Sign-out: the refresh token ends the grant, and the access token
+        // stops at its next request.
+        await nextSecond();
+        const revoked = await fetch(at(String(metadata.revocation_endpoint)), {
+          method: "POST",
+          headers: {
+            ...browser(),
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            client_id: app.client,
+            token: String(tokens.refresh_token),
+            token_type_hint: "refresh_token",
+          }),
+        });
+        expect(revoked.status).toBe(200);
+        expect(revoked.headers.get("access-control-allow-origin")).toBe(origin);
+        expect((await api.GET("/api/v1/me")).response.status).toBe(401);
+      });
+    },
+  );
 });

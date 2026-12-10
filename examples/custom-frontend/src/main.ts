@@ -1,7 +1,7 @@
 import { ApiError, createApi, read } from "@metrics-book/client";
 import {
   accessToken,
-  finishSignIn,
+  finishSignInHere,
   signIn,
   signOut,
   signedIn,
@@ -72,11 +72,8 @@ async function render(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  if (window.location.pathname === "/callback") {
-    await finishSignIn(new URL(window.location.href));
-    // Take the code and state out of the address bar and the history.
-    window.history.replaceState(null, "", "/");
-  }
+  // Back from the stack's sign-in: finish it, and clear the address either way.
+  if (window.location.pathname === "/callback") await finishSignInHere(window);
   await render();
 }
 

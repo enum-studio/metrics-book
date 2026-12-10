@@ -1,4 +1,5 @@
 import createClient from "openapi-fetch";
+import { REFUSAL_CODES } from "./refusal-codes.js";
 import type { components, paths } from "./schema.js";
 
 export type { Client, MethodResponse } from "openapi-fetch";
@@ -17,6 +18,13 @@ export type {
  * list.
  */
 export type RefusalCode = components["schemas"]["Refusal"]["error"];
+
+const KNOWN_CODES: ReadonlySet<string> = new Set(REFUSAL_CODES);
+
+/** Whether `code` is one of the API's refusal codes (RefusalCode). */
+export function isRefusalCode(code: string): code is RefusalCode {
+  return KNOWN_CODES.has(code);
+}
 
 export interface Refusal {
   /** The API's own code when the answer is its refusal; absent for any other answer. */
@@ -86,9 +94,11 @@ export interface ApiOptions {
 }
 
 /**
- * The plain-http origins a token may go to: this machine's own. mb check holds
- * the same list as LOCAL_HOSTS in apps/cli/src/metrics_book/project/apps.py,
- * for the redirect URIs of a declared app; keep the two equal.
+ * The plain-http origins a token may go to: this machine's own. The same list
+ * is LOCAL_HOSTS in apps/cli/src/metrics_book/project/apps.py (mb check) and
+ * in apps/api/src/access/declared-apps.ts (the api at start), for the redirect
+ * URIs and origins of a declared app; apps/api/src/access/declared-apps.test.ts
+ * keeps the three equal.
  */
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -194,10 +204,10 @@ export function failed(
     const message = text(body, "message");
     const value: unknown = Reflect.get(body, "value");
     const detail: Refusal = {
-      // Only the API's own refusal has a suggestion key beside its code.
-      ...(error !== undefined &&
-        message !== undefined &&
-        Reflect.has(body, "suggestion") && { error: error as RefusalCode }),
+      // The API's own code, whether or not the body has a suggestion beside
+      // it (a rate limit has none); any other body's `error`, such as an
+      // OAuth error, stays out, so `error` is always a RefusalCode.
+      ...(error !== undefined && isRefusalCode(error) && { error }),
       field: text(body, "field") ?? null,
       value:
         typeof value === "string" ||

@@ -11,6 +11,8 @@ const metadata = {
   authorization_response_iss_parameter_supported: true,
 };
 let posted: URLSearchParams[] = [];
+// Whether the sign-in grants a refresh token, as it does with offline_access.
+let offline = true;
 
 async function stack(url: string, init?: RequestInit): Promise<Response> {
   if (
@@ -27,7 +29,7 @@ async function stack(url: string, init?: RequestInit): Promise<Response> {
       access_token: "access-1",
       token_type: "Bearer",
       expires_in: 30,
-      refresh_token: "refresh-1",
+      ...(offline && { refresh_token: "refresh-1" }),
     });
   // Answer the refresh a moment later, so parallel callers overlap.
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -62,6 +64,7 @@ async function signedInAuth() {
 describe("the example's sign-in", () => {
   beforeEach(() => {
     posted = [];
+    offline = true;
     vi.resetModules();
     vi.stubGlobal("fetch", vi.fn(stack));
   });
@@ -116,5 +119,48 @@ describe("the example's sign-in", () => {
       token_type_hint: "refresh_token",
     });
     await expect(auth.accessToken()).rejects.toThrow("Sign in first.");
+  });
+
+  it("clears the address after a refused sign-in too, and passes the refusal on", async () => {
+    const values = new Map([
+      ["code_verifier", "verifier-from-sign-in"],
+      ["state", "state-from-sign-in"],
+    ]);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      removeItem: (key: string) => values.delete(key),
+    });
+    const auth = await import("./auth.ts");
+    const callback = new URL("http://localhost:5173/callback");
+    callback.search = new URLSearchParams({
+      error: "access_denied",
+      state: "state-from-sign-in",
+      iss: issuer,
+    }).toString();
+    const replaced: string[] = [];
+
+    await expect(
+      auth.finishSignInHere({
+        location: { href: callback.href },
+        history: { replaceState: (_data, _unused, url) => replaced.push(url) },
+      }),
+    ).rejects.toThrow();
+
+    expect(replaced).toEqual(["/"]);
+    expect(auth.signedIn()).toBe(false);
+  });
+
+  it("signs out by revoking the access token when the grant has no refresh token", async () => {
+    offline = false;
+    const auth = await signedInAuth();
+
+    await auth.signOut();
+
+    expect(auth.signedIn()).toBe(false);
+    expect(Object.fromEntries(posted.at(-1) ?? [])).toMatchObject({
+      client_id: "app:custom_frontend",
+      token: "access-1",
+      token_type_hint: "access_token",
+    });
   });
 });

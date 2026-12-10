@@ -26,6 +26,8 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/
 COPY packages/charts/package.json packages/charts/
+# The api's tests import the client as a workspace devDependency.
+COPY packages/client/package.json packages/client/
 
 # The SPA: pnpm build checks the source for VITE_ variables, then vite writes
 # dist/, which src/main.ts loads at start from SPA_DIR.
@@ -33,7 +35,6 @@ FROM pnpm AS web
 COPY apps/web/package.json apps/web/
 COPY packages/tokens/package.json packages/tokens/
 COPY packages/kit/package.json packages/kit/
-COPY packages/client/package.json packages/client/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   pnpm install --frozen-lockfile --filter @metrics-book/web...
 COPY packages/tokens/ packages/tokens/

@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type AppDeclaration, checkApps } from "./declared-apps.js";
+import {
+  type AppDeclaration,
+  checkApps,
+  LOCAL_HOSTS,
+} from "./declared-apps.js";
 
 // The api refuses at start what mb check refuses
 // (apps/cli/tests/checks/test_declared_apps.py), and what only the deployment
@@ -22,8 +26,9 @@ const LOCAL: AppDeclaration = {
   redirect_uris: [
     "http://localhost:5173/auth/callback",
     "http://127.0.0.1:8080/callback",
+    "http://[::1]:5173/callback",
   ],
-  origins: ["http://localhost:5173"],
+  origins: ["http://localhost:5173", "http://[::1]:5173"],
   scopes: ["metrics:read"],
 };
 const OWN = new URL("https://metrics.example.com");
@@ -62,6 +67,8 @@ describe("checkApps", () => {
     [{ redirect_uris: ["http://127.0.0.1:8080/callback"] }],
     [{ origins: ["http://localhost:5173"] }],
     [{ origins: ["http://127.0.0.1:8080"] }],
+    [{ redirect_uris: ["http://[::1]:5173/callback"] }],
+    [{ origins: ["http://[::1]:5173"] }],
   ])(
     "refuses plain http on loopback when PUBLIC_BASE_URL is https: %j",
     (app) => {
@@ -141,6 +148,33 @@ describe("checkApps", () => {
       refusal({ redirect_uris: [`${OWN.origin}/callback`] }, OWN),
     ).toContain("(apps.own_origin)");
     expect(refusal({ origins: [OWN.origin] })).toBeNull();
+  });
+
+  it("means by loopback what mb check and createApi mean: localhost, 127.0.0.1 and [::1]", () => {
+    const read = (path: string) =>
+      readFileSync(new URL(path, import.meta.url), "utf8");
+    // The quoted hosts of each copy's one list, brackets dropped: Python's
+    // urlsplit reads the host of http://[::1] as "::1", URL as "[::1]".
+    const hosts = (source: string, list: RegExp) =>
+      [...(list.exec(source)?.[1] ?? "").matchAll(/"([^"]+)"/gu)]
+        .map((match) => (match[1] ?? "").replace(/^\[(.*)\]$/u, "$1"))
+        .sort();
+    const api = [...LOCAL_HOSTS]
+      .map((host) => host.replace(/^\[(.*)\]$/u, "$1"))
+      .sort();
+    expect(api).toEqual(["127.0.0.1", "::1", "localhost"]);
+    expect(
+      hosts(
+        read("../../../cli/src/metrics_book/project/apps.py"),
+        /^LOCAL_HOSTS: Final = \(([^)]*)\)/mu,
+      ),
+    ).toEqual(api);
+    expect(
+      hosts(
+        read("../../../../packages/client/src/index.ts"),
+        /^const LOOPBACK = new Set\(\[(.*)\]\);$/mu,
+      ),
+    ).toEqual(api);
   });
 
   it("holds the same schema as mb check", () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // dist/ is what npm ships: tsc compiles src/, and the generated schema.d.ts,
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 // OpenAPI document is copied too, as the export
 // `@metrics-book/client/openapi.json`, so a frontend can run openapi-typescript
 // (or any generator) on a file from node_modules, with no credential.
+// src/package.test.ts packs the package and checks the copy against the api's.
 const root = fileURLToPath(new URL("..", import.meta.url));
 const document = fileURLToPath(
   new URL("../../../apps/api/openapi.json", import.meta.url),
@@ -18,5 +19,3 @@ execFileSync("tsc", ["--project", "tsconfig.build.json"], {
 });
 copyFileSync(`${root}src/schema.d.ts`, `${root}dist/schema.d.ts`);
 copyFileSync(document, `${root}dist/openapi.json`);
-if (!readFileSync(document).equals(readFileSync(`${root}dist/openapi.json`)))
-  throw new Error("dist/openapi.json differs from apps/api/openapi.json.");

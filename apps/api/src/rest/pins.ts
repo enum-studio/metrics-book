@@ -9,12 +9,16 @@ import {
   type Pins,
 } from "../services/pins.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (createGate in services/pins.ts decides): a person's own browser session or the CLI.
+callers("own_sign_in", "list_pins", "add_pin", "remove_pin", "reorder_pins");
 
 /** A person's own pins: read, add, reorder and remove. */
 export function pinRoutes(

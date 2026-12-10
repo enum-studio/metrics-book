@@ -1,5 +1,5 @@
 import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
-import type { OperationDoc } from "./validation.js";
+import { callers, type OperationDoc } from "./validation.js";
 import { metricPeopleBody } from "./metric-owners.js";
 import { metricPeopleResult, titleBody } from "../services/metric-owners.js";
 import {
@@ -25,6 +25,9 @@ import {
   serviceAccountsResult,
   type AdminPeople,
 } from "../services/admin-people.js";
+
+// Who may call these (createPersonAccess in services/access-management.ts decides): a person's own browser session or the CLI.
+callers("own_sign_in", "change_access", "issue_password_link");
 
 export function adminPeopleRoutes(
   authenticate: Authenticate,

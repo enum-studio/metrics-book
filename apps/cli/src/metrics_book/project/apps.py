@@ -26,9 +26,11 @@ FILE: Final = "access/apps.yml"
 # What an app may ask for. apps/api/src/auth/client-ids.ts holds the same list.
 SCOPE_CEILING: Final = ("profile", "offline_access", "metrics:read")
 # The loopback hosts plain http may name, on any port: localhost, 127.0.0.1 and
-# [::1] (urlsplit reads the host of http://[::1]:5173 as "::1"). The client
-# package holds the same list as LOOPBACK in packages/client/src/index.ts, for
-# the tokens createApi sends; keep the two equal.
+# [::1] (urlsplit reads the host of http://[::1]:5173 as "::1"). The same list
+# is LOCAL_HOSTS in apps/api/src/access/declared-apps.ts, which the api checks
+# at start, and LOOPBACK in packages/client/src/index.ts, for the tokens
+# createApi sends; apps/api/src/access/declared-apps.test.ts keeps the three
+# equal.
 LOCAL_HOSTS: Final = ("localhost", "127.0.0.1", "::1")
 
 # The plain form of an http(s) URL: lowercase scheme, a host of ASCII

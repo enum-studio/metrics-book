@@ -58,6 +58,8 @@ NPM_PACKAGES: dict[str, tuple[str, ...] | None] = {
         "dist/index.d.ts",
         "dist/index.js",
         "dist/openapi.json",
+        "dist/refusal-codes.d.ts",
+        "dist/refusal-codes.js",
         "dist/schema.d.ts",
     ),
     "packages/tokens": None,

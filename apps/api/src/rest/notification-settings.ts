@@ -7,12 +7,20 @@ import {
   notificationSettingsShape,
 } from "../services/notification-settings.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (services/notification-settings.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "get_notification_settings",
+  "set_notification_settings",
+);
 export function notificationSettingsRoutes(
   authenticate: Authenticate,
   resource: Resource,
