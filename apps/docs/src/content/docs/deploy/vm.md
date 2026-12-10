@@ -92,7 +92,7 @@ prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=c
 Set `MB_JOBS_MEMORY` in `/etc/metrics-book/acme.env`, which `dc` reads, only to raise the jobs container's memory limit above its default `2560m`. Jobs is where dlt and dbt run.
 The value must fit the VM: at most the VM's memory less 5,408 MiB for the other services and 512 MiB for the OS and proxy, and 128 MiB less again with the warehouse gateway. A 16 GB VM can give jobs `6g`.
 Never set it to `0` or a negative number: `0` makes Compose drop the memory limit of jobs entirely, and every service must keep a limit.
-A dbt build on DuckDB takes the smaller of 60% of the limit and the limit less 1 GiB, so `6g` gives DuckDB about 3.6 GiB.
+A dbt build on DuckDB gives DuckDB the limit less `DUCKDB_HEADROOM_BYTES` (default 1 GiB), so `6g` gives DuckDB 5 GiB. The headroom holds dbt itself and memory DuckDB does not count; it must be at least 512 MiB and leave DuckDB 512 MiB, or the build stops with `build.duckdb_headroom`. Raise it only if a build is killed for memory while DuckDB stays inside its budget.
 Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:

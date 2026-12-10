@@ -14,6 +14,7 @@ PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"
 PIPELINES_PSEUDONYMIZE_VALUE: Final = "pipelines.pseudonymize_value"
 LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
 BUILD_DISK_FLOOR: Final = "build.disk_floor"
+BUILD_DUCKDB_HEADROOM: Final = "build.duckdb_headroom"
 # The DuckLake lake behind the duckdb warehouse's marts
 # (docs/specs/2026-12-09-ducklake-marts.md).
 PUBLISH_LAKE_REFUSED: Final = "publish.lake_refused"

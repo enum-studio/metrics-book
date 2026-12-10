@@ -117,6 +117,7 @@ NOT_SECRETS = {
     ),
     "LOAD_SCRATCH_URI": "a path on the build volume where dlt keeps its working files",
     "BUILD_DISK_FLOOR_BYTES": "minimum free bytes a build step keeps on its disks",
+    "DUCKDB_HEADROOM_BYTES": "jobs memory a duckdb build leaves outside DuckDB",
     "LAKE_URI": "the folder the lake's catalog and marts live in",
     "LAKE_CATALOG_MAX_BYTES": "the most bytes of the lake's catalog publish reads",
     "LOAD_SCRATCH_CEILING_BYTES": "maximum bytes one pipeline's working files take",

@@ -277,6 +277,10 @@ RUN mkdir -p "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}" \
 COPY --from=ducklake_extension --chown=0:0 --chmod=0444 /out/ducklake.duckdb_extension \
   /opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}/ducklake.duckdb_extension
 ENV MB_DUCKDB_EXTENSION_DIR=/opt/duckdb/extensions
+# DuckDB's allocator returns freed memory at once. By default it keeps freed
+# pages resident, uncounted by memory_limit, and a scale-1 dbt build held
+# 800 MiB of them and was killed in the jobs container (docs/decisions/runner.md).
+ENV DUCKDB_JE_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0
 COPY --from=deps /app/.venv /app/.venv
 COPY --chmod=755 stack/secrets/anfra_render.sh /usr/local/bin/anfra_render.sh
 RUN --mount=from=report_browser,source=/out,target=/opt/chromium-runtime,ro \

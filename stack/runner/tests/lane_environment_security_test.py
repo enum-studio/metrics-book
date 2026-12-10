@@ -107,6 +107,8 @@ def test_supervisor_launches_only_the_lane_inputs(
         "LAKE_URI": "file:///lake",
         "LAKE_CATALOG_MAX_BYTES": "1073741824",
         "BUILD_DISK_FLOOR_BYTES": "1073741824",
+        # DuckDB's budget is read in the build lane (dbt_profile).
+        "DUCKDB_HEADROOM_BYTES": "1073741824",
     }
     serving = {"MARTS_URI": "file:///marts", "ANFRA_CONFIG_URI": "file:///serving"}
     reporting = {"GATUS_TOKEN": "synthetic"}
@@ -452,7 +454,11 @@ def test_lane_entry_refuses_an_unset_console_context(
 
 @pytest.mark.parametrize("lane", ["build", "sync", "observer"])
 def test_python_lanes_preserve_image_runtime_flags(lane: str) -> None:
-    flags = dict.fromkeys(("PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE"), "1")
+    flags = {
+        **dict.fromkeys(("PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE"), "1"),
+        # The jobs image's DuckDB allocator policy (stack/runner/Dockerfile).
+        "DUCKDB_JE_MALLOC_CONF": "dirty_decay_ms:0,muzzy_decay_ms:0",
+    }
     assert lane_environment(lane, None, {**flags, "FUTURE_SECRET": "synthetic"}) == {
         **flags,
         "MB_LANE": lane,
