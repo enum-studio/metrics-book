@@ -161,8 +161,10 @@ def test_every_page_has_a_markdown_copy() -> None:
         text = copy.read_text()
         [title] = re.findall(r"^title: (.+)$", source(page).read_text(), re.M)[:1]
         assert text.startswith(f"# {title.strip().strip(chr(34))}\n"), page
-        # No MDX import or component survives into a copy.
-        assert not re.search(r"^import |^<[A-Z]", text, re.M), page
+        # No MDX import or component survives into a copy. A code example may
+        # import, such as a TypeScript one: fenced blocks are left out.
+        prose = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+        assert not re.search(r"^import |^<[A-Z]", prose, re.M), page
 
 
 def test_llms_full_holds_every_page() -> None:

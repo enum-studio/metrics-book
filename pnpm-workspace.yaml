@@ -4,6 +4,7 @@ packages:
   - apps/site
   - apps/web
   - packages/charts
+  - packages/client
   - packages/kit
   - packages/tokens
 

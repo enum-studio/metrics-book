@@ -20,8 +20,17 @@ SOURCES = (
     "apps/cli/src/metrics_book/__init__.py",
     "stack/runner/pyproject.toml",
     "apps/api/package.json",
+    "packages/client/package.json",
+    "packages/tokens/package.json",
     "examples/ecommerce/stack.yml",
 )
+ROOT = Path(__file__).resolve().parents[4]
+
+
+def test_every_version_source_is_tested_and_the_repository_keeps_one_version():
+    assert tuple(release.VERSION_SOURCES) == SOURCES
+    versions = {path: release.read_version(ROOT, path) for path in SOURCES}
+    assert len(set(versions.values())) == 1, versions
 
 
 class RecordingRunner:
@@ -138,7 +147,7 @@ def test_prepare(tmp_path, dry_run):
     else:
         assert [call[0] for call in runner.calls] == [
             ["pnpm", "--filter", "@metrics-book/api", "openapi"],
-            ["pnpm", "--filter", "@metrics-book/web", "gen:api"],
+            ["pnpm", "--filter", "@metrics-book/client", "gen:api"],
             ["uv", "lock"],
             ["uv", "run", "python", "apps/cli/scripts/sync_assets.py"],
             ["uv", "run", "python", "apps/cli/scripts/sync_pypi_readme.py"],

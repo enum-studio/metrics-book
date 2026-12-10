@@ -672,7 +672,7 @@ Node 24 on PATH:
 pnpm --filter @metrics-book/api exec vitest run src/rest/cli-harness.test.ts
 pnpm --filter @metrics-book/api exec vitest run src/rest/cli-
 pnpm --filter @metrics-book/api openapi --check
-pnpm --filter @metrics-book/web gen:api --check
+pnpm --filter @metrics-book/client gen:api --check
 ```
 
 The second command includes every remote-command security file. Normal

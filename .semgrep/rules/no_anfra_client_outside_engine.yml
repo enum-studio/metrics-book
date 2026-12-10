@@ -11,6 +11,9 @@ rules:
       - pattern-either:
           - pattern: import "$MODULE"
           - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
           - pattern: import("$MODULE")
           - pattern: require("$MODULE")
       - metavariable-regex:
@@ -21,11 +24,36 @@ rules:
         - "apps/**"
       exclude:
         - "apps/api/src/semantic/engine.ts"
-        # The SPA's client of the api's own /api/v1, typed by its generated
-        # schema. It runs in the person's browser, which cannot reach anfra: only
-        # the api can, on the private query network.
-        - "/apps/web/src/api/client.ts"
         - "/apps/web/src/reports/**"
+        - "**/node_modules/**"
+    metadata:
+      spec: "docs/security/threat_model.md, B3"
+  # The SPA reaches /api/v1 through @metrics-book/client, which wraps
+  # openapi-fetch in the person's browser, where anfra is out of reach. In the
+  # api the same import would be an openapi-fetch client outside engine.ts.
+  - id: no-typed-client-in-api
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      @metrics-book/client wraps openapi-fetch, and only
+      apps/api/src/semantic/engine.ts makes a client in the api (threat model
+      B3). The api serves /api/v1; it never calls it. Use the service layer.
+    patterns:
+      - pattern-either:
+          - pattern: import "$MODULE"
+          - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
+          - pattern: import("$MODULE")
+          - pattern: require("$MODULE")
+      - metavariable-regex:
+          metavariable: $MODULE
+          regex: ^@metrics-book/client(/.*)?$|(^|.*/)node_modules/@metrics-book/client(/.*)?$|(^|.*/)packages/client(/.*)?$
+    paths:
+      include:
+        - "apps/api/**"
+      exclude:
         - "**/node_modules/**"
     metadata:
       spec: "docs/security/threat_model.md, B3"
@@ -37,6 +65,9 @@ rules:
       - pattern-either:
           - pattern: import "$MODULE"
           - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
           - pattern: import("$MODULE")
           - pattern: require("$MODULE")
       - metavariable-regex:

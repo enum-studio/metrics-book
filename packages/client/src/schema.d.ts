@@ -3,7 +3,6 @@
  * Do not make direct changes to the file.
  */
 
-import type warehouseProviderMetadata from "../../../../stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json";
 export interface paths {
   "/api/auth/impersonation/context": {
     parameters: {
@@ -3265,14 +3264,7 @@ export interface components {
     PasswordLinkRequest: {
       email: string;
     };
-    QueryValue:
-      | string
-      | boolean
-      | null
-      | components["schemas"]["QueryValue"][]
-      | {
-          [key: string]: components["schemas"]["QueryValue"];
-        };
+    QueryValue: QueryValue;
     Question: {
       answer_count: number;
       answers: components["schemas"]["Answer"][];
@@ -3647,7 +3639,7 @@ export interface components {
       soft_percent: number;
     };
     /** @enum {string} */
-    WarehouseResourceProvider: keyof typeof warehouseProviderMetadata.warehouses;
+    WarehouseResourceProvider: "duckdb" | "bigquery" | "snowflake" | "postgres";
     WarehouseResources: {
       configured: boolean;
       policy: components["schemas"]["WarehouseResourcePolicy"];
@@ -3661,42 +3653,10 @@ export interface components {
       };
       warehouse: components["schemas"]["WarehouseResourceProvider"];
     };
-    __schema0:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema0"][]
-      | {
-          [key: string]: components["schemas"]["__schema0"];
-        };
-    __schema1:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema1"][]
-      | {
-          [key: string]: components["schemas"]["__schema1"];
-        };
-    __schema2:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema2"][]
-      | {
-          [key: string]: components["schemas"]["__schema2"];
-        };
-    __schema3:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema3"][]
-      | {
-          [key: string]: components["schemas"]["__schema3"];
-        };
+    __schema0: __schema0;
+    __schema1: __schema1;
+    __schema2: __schema2;
+    __schema3: __schema3;
   };
   responses: never;
   parameters: never;
@@ -29442,3 +29402,48 @@ export interface operations {
     };
   };
 }
+
+export type QueryValue =
+  | string
+  | boolean
+  | null
+  | QueryValue[]
+  | {
+      [key: string]: QueryValue;
+    };
+export type __schema0 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema0[]
+  | {
+      [key: string]: __schema0;
+    };
+export type __schema1 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema1[]
+  | {
+      [key: string]: __schema1;
+    };
+export type __schema2 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema2[]
+  | {
+      [key: string]: __schema2;
+    };
+export type __schema3 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema3[]
+  | {
+      [key: string]: __schema3;
+    };

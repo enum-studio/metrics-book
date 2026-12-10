@@ -13,8 +13,8 @@ export default defineConfig([
     "**/target/**",
     "**/dbt_packages/**",
     ".metrics_book/state/**",
-    // The SPA's OpenAPI types are generated and can contain lint-invalid unions.
-    "apps/web/src/api/schema.d.ts",
+    // The /api/v1 types are generated and can contain lint-invalid unions.
+    "packages/client/src/schema.d.ts",
     ".claude/worktrees/**",
   ]),
   {
