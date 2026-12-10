@@ -118,7 +118,10 @@ kind of scan `metricSources` in the API already runs for query warnings.
    fact on that walk the metric does not read is named. It gives one finding
    per metric or measure, dataset, `unique()` fields, listed model and pick,
    listing every such B; its `own` and `candidates` are those of the first
-   B.
+   B. That holds when every such B gets a pin and their pins together clear
+   them all, or when none gets one. Otherwise it gives one finding per B,
+   each with one B in `breakdowns`, its own `own`, `candidates` and
+   suggestion, and a pin only where that B's pin clears it alone.
 2. An upstream issue asks anfra to document the rule, or to refuse the tie as
    path ambiguity does, and to let a positive `with_relationships` choose the
    source. It is
@@ -187,6 +190,32 @@ alone. When the model it names reaches no `unique()` model or breakdown
 outside the fact's joins, such as orders on the returns' way that reach no
 date, the pin switches off the pick's own joins instead. With several
 breakdowns the text line names them all, `by a, b,`.
+
+A pin is printed only where the check, reading the definition back with
+the pin applied, finds the breakdown listing no other fact and the metric's
+own fact among the models anfra's first CTE joins; where it then finds no
+reading under that breakdown at all, the fact must still reach U and B,
+and anfra reads FROM it. So a pin that cuts the fact off is not printed, nor
+one that leaves the pick a model whose way misses the fact: the check is
+silent on a dimension one to one with U, but when that dimension carries B
+itself, such as promotions joined to the dates by `>=` and to the channels,
+anfra lists the dimension's (B, day) pairs. This changes what the
+suggestion offers, never whether the check warns. The contract recording
+compiles every printed pin of its shapes, and of the random datasets that
+print one, and fails unless the metric's fact is the first fact read.
+
+Where no pin is printed, the suggestion is the `group` form alone when the
+fact can start one, else one of two texts. When every way the fact has to
+some of U and B passes through a model a pin would take out:
+`No single with_relationships pin fixes it: <fact> reaches <models> only
+through <listed> or <other>, so the joins switched off to take <listed> and
+<other> out also take every way <fact> has to <models>` (`a join` and
+`takes the only way` for one model). Otherwise:
+`No single with_relationships pin fixes it: <fact> is not the fact anfra
+lists by <breakdowns>, and no with_relationships pin the check can write
+makes it so`. Either may end with the stated form below. Neither names a
+join to add: a join from the fact to the models it lacks, applied, still
+left anfra listing another model's rows in about half the shapes probed.
 
 When the listed model is a dimension, the suggestion ends with a third form
 for a metric that means to list it, such as one row per channel per day:

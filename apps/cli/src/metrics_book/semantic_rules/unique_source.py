@@ -186,10 +186,11 @@ def _warning(readings: list[UniqueReading], pin: list[str]) -> Problem:
 
 
 def _no_pin(readings: list[UniqueReading], own: str) -> str:
-    """What to do where no pin the check can write frees the metric's own fact.
-    Where every way it has to some wanted model passes through a model a pin
-    would take out, it names those models and the missing joins; else it claims
-    no join is missing."""
+    """Why no pin the check can write frees the metric's own fact. Where every
+    way it has to some wanted model passes through a model a pin would take out,
+    it names those models; else it says only that no pin makes it the fact
+    listed. It names no join to add: a join added to the fact may still leave
+    anfra listing another model's rows."""
     cut = ", ".join(dict.fromkeys(m for r in readings for m in r.unreached))
     through = list(dict.fromkeys(m for r in readings for m in r.through))
     if not (cut and through):
@@ -205,7 +206,7 @@ def _no_pin(readings: list[UniqueReading], own: str) -> str:
         f"through {' or '.join(through)}, so {'a join' if one else 'the joins'} "
         f"switched off to take {' and '.join(through)} out also "
         f"{'takes the only way' if one else 'take every way'} {own} has to "
-        f"{cut}. Join {own} to {cut} directly to give it rows of its own"
+        f"{cut}"
     )
 
 
@@ -214,15 +215,29 @@ def _clears(
 ) -> bool:
     """Whether the pin, added to the definition as the warning writes it and
     read back the way the check reads any definition, leaves the reading's
-    breakdown listing no other fact."""
-    field, dataset = reading.field, reading.dataset
+    breakdown listing no other fact, with the metric's own fact among the
+    models anfra's first CTE joins. A pin that cuts that fact off, or leaves a
+    pick whose way misses it, is refused though the check would be silent:
+    anfra then lists rows the fact does not join, such as those of a dimension
+    one to one with the unique() model that carries the breakdown itself. With
+    no reading left, the pinned joins must still let the fact reach every
+    wanted model: anfra then reads FROM it."""
+    field, dataset, own = reading.field, reading.dataset, reading.reads[0]
     source = _source(f"{field.definition} | with_relationships({', '.join(pin)})")
     targets = {word.split(".")[0] for word in reading.unique} & set(dataset.models)
-    return not any(
-        again.breakdown == reading.breakdown and again.reads and again.lists
-        for again in _by_breakdown(
+    again = [
+        found
+        for found in _by_breakdown(
             field, dataset, source, reading.unique, targets, set(reading.read), is_fact
         )
+        if found.breakdown == reading.breakdown
+    ]
+    if not again:
+        arrows = _arrows(dataset, _active(dataset, source), many_to_many=True)
+        return _paths(arrows, own, {*targets, reading.breakdown}) is not None
+    return all(
+        own in found.reads and own in found.joined and found.lists is None
+        for found in again
     )
 
 
@@ -287,12 +302,8 @@ def _by_breakdown(
     reads: set[str],
     is_fact: Callable[[str], bool],
 ) -> Iterator[UniqueReading]:
-    off, on = _pins(dataset, source)
-    active = {
-        index
-        for index, join in enumerate(dataset.relationships)
-        if (join[4] or index in on) and index not in off
-    }
+    active = _active(dataset, source)
+    on = _pins(dataset, source)[1]
     for breakdown in _one_sides(dataset, _arrows(dataset, active)):
         if breakdown in targets:
             continue
@@ -345,6 +356,17 @@ def _by_breakdown(
             through,
             frozenset(reads),
         )
+
+
+def _active(dataset: AmlBlock, source: str) -> set[int]:
+    """The dataset joins in force for a definition: those active, and those its
+    with_relationships(...) switches on, less those it switches off."""
+    off, on = _pins(dataset, source)
+    return {
+        index
+        for index, join in enumerate(dataset.relationships)
+        if (join[4] or index in on) and index not in off
+    }
 
 
 def _unreached(

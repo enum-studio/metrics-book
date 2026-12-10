@@ -5,7 +5,9 @@ pinned anfra's first CTE reads under the channels (its FROM first), and the same
 for the check's printed pin applied; "refused" where anfra refuses the shape. The
 fast test agent_first/test_unique_source_shapes.py checks the warnings against it
 without Docker. This one recompiles every shape and fails, naming each shape that
-changed, when an anfra upgrade picks or joins another way. Needs docker and the
+changed, when an anfra upgrade picks or joins another way, and fails, recording
+or not, when a printed pin compiles with another fact read before the metric's
+own. Needs docker and the
 pinned image; the test fails, never skips, without them.
 
 To regenerate the recording after an intended anfra change, run
@@ -35,6 +37,7 @@ from .unique_source_shapes import (
     dump_recording,
     load_recording,
     pinned_cases,
+    pins_not_own_first,
     recorded_cases,
     short,
 )
@@ -99,6 +102,9 @@ def test_every_recorded_shape_still_reads_as_recorded(
                 section_jobs.values(),
             )
             now[section] = dict(zip(section_jobs, answers, strict=True))
+    # Every printed pin, applied, compiles with the metric's own fact read before
+    # any other fact, recording or not.
+    assert pins_not_own_first(warnings, now["pins"]) == []
     if os.environ.get("MB_RECORD_UNIQUE_SHAPES") == "1":
         RECORDING.write_text(dump_recording(now))
         return

@@ -27,6 +27,7 @@ from .unique_source_support import (
     DATES,
     DATES_TARGETS_ONE,
     FISCAL,
+    FLIGHT_AVERAGE,
     FLIGHTS,
     FLIGHTS_CHANNEL,
     IN_FORCE,
@@ -58,7 +59,9 @@ from .unique_source_support import (
     STATE_FORM,
     STATED,
     TARGETS,
+    TARGETS_CHANNEL,
     TARGETS_DATE,
+    TARGETS_DATE_NE,
     X_ORDERS,
     Case,
     applied,
@@ -762,8 +765,7 @@ def test_a_fact_no_pin_can_free_is_still_warned(tmp_path: Path) -> None:
     assert found.suggestion == (
         f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS}, {DATES} only through "
         f"{ORDERS}, so a join switched off to take {ORDERS} out also takes the "
-        f"only way {FLIGHTS} has to {CHANNELS}, {DATES}. Join {FLIGHTS} to "
-        f"{CHANNELS}, {DATES} directly to give it rows of its own"
+        f"only way {FLIGHTS} has to {CHANNELS}, {DATES}"
     )
 
 
@@ -771,8 +773,8 @@ def test_the_no_pin_warning_names_only_what_the_fact_cannot_reach(
     tmp_path: Path,
 ) -> None:
     """The flights are in force on the dates already: what they reach only
-    through the orders is the channels, so the warning asks for that join, not
-    for one to the dates."""
+    through the orders is the channels, so the warning names those, not the
+    dates. It advises no join: anfra may list another model's rows after one."""
     (found,) = [
         w
         for w in warnings(tmp_path)
@@ -781,10 +783,8 @@ def test_the_no_pin_warning_names_only_what_the_fact_cannot_reach(
     assert found.suggestion == (
         f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS} only through {ORDERS}, so a "
         f"join switched off to take {ORDERS} out also takes the only way "
-        f"{FLIGHTS} has to {CHANNELS}. Join {FLIGHTS} to {CHANNELS} directly to "
-        "give it rows of its own"
+        f"{FLIGHTS} has to {CHANNELS}"
     )
-    assert DATES not in found.suggestion.split("Join")[1]
 
 
 def test_the_no_pin_warning_names_every_model_a_pin_would_take_out(
@@ -793,7 +793,7 @@ def test_the_no_pin_warning_names_every_model_a_pin_would_take_out(
     """The flights are in force on the dates. anfra lists the promotions' days,
     or ad spend's; with those switched off it lists those of the orders or the
     daily targets, the flights' only way to the channels. The warning names that
-    way and the join to the channels, not one to the dates the flights have."""
+    way and the channels, not the dates the flights reach already."""
     found = {
         value(w)["dataset"]: w
         for w in warnings(tmp_path)
@@ -811,8 +811,7 @@ def test_the_no_pin_warning_names_every_model_a_pin_would_take_out(
         assert found[name].suggestion.partition(STATE_FORM)[0] == (
             f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS} only through {way}, so a "
             f"join switched off to take {way} out also takes the only way "
-            f"{FLIGHTS} has to {CHANNELS}. Join {FLIGHTS} to {CHANNELS} directly "
-            "to give it rows of its own"
+            f"{FLIGHTS} has to {CHANNELS}"
         )
 
 
@@ -839,6 +838,63 @@ def test_a_pin_the_check_reads_back_otherwise_is_not_printed(
         f"{CHANNELS}, and no with_relationships pin the check can write makes it "
         "so",
     }
+
+
+def test_a_pin_that_leaves_a_one_to_one_partner_carrying_the_breakdown_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """The daily targets are listed first. With their join to the dates switched
+    off, anfra reads FROM the dates through the promotions, one to one with them
+    by >=, to the channels: the promotions' (channel, day) pairs, which the
+    flights, in force on the dates, do not join. The check is silent there, but
+    the flights are not on that way, so no pin is printed (fuzz draws s4 z415
+    and s5 z1061, recorded against anfra)."""
+    case = Case(
+        [TARGETS, DATES, FLIGHTS, PROMOTIONS, CHANNELS],
+        [
+            join(TARGETS_CHANNEL),
+            join(PROMOTIONS_DATE_GE),
+            join(PROMOTIONS_CHANNEL),
+            join(IN_FORCE, one_way=False),
+            join(TARGETS_DATE_NE),
+        ],
+        TARGETS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    )
+    (found,) = warnings(tmp_path, {"ge": case})
+    assert (value(found)["lists"], value(found)["own"]) == (TARGETS, [FLIGHTS])
+    assert found.suggestion == (
+        f"{NO_PIN_FORM}{FLIGHTS} is not the fact anfra lists by {CHANNELS}, and no "
+        "with_relationships pin the check can write makes it so"
+    )
+
+
+def test_a_pin_that_cuts_the_metrics_own_fact_off_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """The promotions reach the dates by > and >= on the same columns. The pin
+    the check would write names the > join by its columns, which reads back as
+    the >= one: the flights then reach no channel, and the check, reading
+    nothing of theirs, would call the pin a fix (fuzz draw s4 z983). It prints
+    none."""
+    case = Case(
+        [CHANNELS, FLIGHTS, PROMOTIONS, DATES],
+        [
+            join(PROMOTIONS_CHANNEL),
+            join(PROMOTIONS_DATE),
+            join(PROMOTIONS_DATE_GE),
+            join(IN_FORCE, one_way=False),
+        ],
+        PROMOTIONS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    )
+    (found,) = warnings(tmp_path, {"twice": case})
+    assert (value(found)["lists"], value(found)["own"]) == (PROMOTIONS, [FLIGHTS])
+    assert (
+        "with_relationships(relationship"
+        not in found.suggestion.partition(STATE_FORM)[0]
+    )
+    assert found.suggestion.startswith(NO_PIN_FORM)
 
 
 def test_a_pin_is_offered_only_by_the_breakdowns_it_clears(tmp_path: Path) -> None:

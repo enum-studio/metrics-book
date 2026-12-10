@@ -4,10 +4,10 @@ the static rules a warning's text must obey.
 `exhaustive_shapes` is every combination of the flights' and orders' joins to the
 channels and the dates (none, many_to_one or many_to_many), the flights-orders
 link, the order of the joins and of `models:`. `recorded_cases` adds the
-channel-broken-down rows of CASES. `shapes_recording.json` holds, once per
-compiled shape, which models anfra's first CTE reads (its FROM first) with and
-without the check's pin, or "refused". `fuzz_cases` draws random datasets from
-the CASES' joins.
+channel-broken-down rows of CASES and the RECORDED_DRAWS of the fuzz.
+`shapes_recording.json` holds, once per compiled shape, which models anfra's
+first CTE reads (its FROM first) with and without the check's pin, or
+"refused". `fuzz_cases` draws random datasets from the CASES' joins.
 """
 
 import itertools
@@ -19,8 +19,10 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+from metrics_book.conventions.model import DEFAULTS
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.rules import Problem
+from metrics_book.semantic_rules.unique_source import fact_test
 
 from . import unique_source_support as s
 from .unique_source_support import Case
@@ -77,10 +79,14 @@ def exhaustive_shapes() -> dict[str, Case]:
 
 
 def recorded_cases() -> dict[str, Case]:
-    """The cases the recording holds: the CASES broken down by the channels, and
-    the exhaustive shapes."""
+    """The cases the recording holds: the CASES broken down by the channels, the
+    exhaustive shapes and the RECORDED_DRAWS, each as s<seed>_z<draw>."""
     cases = {k: v for k, v in s.CASES.items() if v.breakdown == CHANNELS}
-    return {**cases, **exhaustive_shapes()}
+    cases.update(exhaustive_shapes())
+    for seed, names in RECORDED_DRAWS.items():
+        drawn = dict(fuzz_cases(seed))
+        cases.update({f"s{seed}_{name}": drawn[name] for name in names})
+    return cases
 
 
 def short(model: str) -> str:
@@ -136,7 +142,31 @@ def pinned_cases(
     return fixed, pins
 
 
-# The static rule of the no-pin text, as nopin_check.py applied it.
+def pins_not_own_first(
+    warnings: Iterable[Problem], compiled: dict[str, Any]
+) -> list[tuple[str, object, str]]:
+    """Each printed pin whose compiled channel CTE (`compiled`, by "dataset|
+    metric", short names as the recording writes them) is refused, or does not
+    read the metric's own fact before every other fact."""
+    full = {short(model): model for model in s.COLUMNS}
+    is_fact = fact_test(DEFAULTS)
+    own = {
+        f"{p.value['dataset']}|{str(p.name).split('.')[-1]}": p.value["own"][0]
+        for p in warnings
+        if isinstance(p.value, dict) and CHANNELS in p.value["breakdowns"]
+    }
+    wrong: list[tuple[str, object, str]] = []
+    for key, cte in compiled.items():
+        if cte == REFUSED:
+            wrong.append((key, cte, own[key]))
+            continue
+        facts = [m for m in (full[name] for name in cte) if is_fact(m)]
+        if not facts or facts[0] != own[key]:
+            wrong.append((key, cte, own[key]))
+    return wrong
+
+
+# The static rule of the no-pin text.
 
 
 def reach(dataset: AmlBlock, start: str, skip: Iterable[str]) -> set[str]:
@@ -162,33 +192,32 @@ def reach(dataset: AmlBlock, start: str, skip: Iterable[str]) -> set[str]:
 def no_pin_errors(blocks: Iterable[AmlBlock], problem: Problem) -> list[str]:
     """Why a "No single with_relationships pin" text is false, empty when true.
 
-    "OWN reaches A, B only through X or Y ... Join OWN to A, B directly" is true
-    when no active join links OWN with A or B, OWN reaches none of them once X and
-    Y are taken out, and does reach each of them with X and Y kept, through each
-    of X and Y. The other form, "OWN is not the fact anfra lists", states no
-    join and is left to the anfra recording."""
+    "OWN reaches A, B only through X or Y, so ... OWN has to A, B" is true when
+    OWN reaches none of them once X and Y are taken out, and does reach each of
+    them with X and Y kept, through each of X and Y. The other form, "OWN is not
+    the fact anfra lists", states no join and is left to the anfra recording.
+    Neither may advise a join to add: one added to OWN can leave anfra listing
+    another model's rows, so a text that goes on after either form is false."""
     assert isinstance(problem.value, dict)
     dataset = next(b for b in blocks if b.name == problem.value["dataset"])
-    text = problem.suggestion.split(s.NO_PIN_FORM, 1)[1]
-    if " is not the fact anfra lists by " in text:
+    text = problem.suggestion.split(s.NO_PIN_FORM, 1)[1].partition(s.STATE_FORM)[0]
+    if re.fullmatch(
+        r"\w+ is not the fact anfra lists by [\w, ]+, and no with_relationships "
+        r"pin the check can write makes it so",
+        text,
+    ):
         return []
-    named_text = re.match(r"(\w+) reaches ([\w, ]+?) only through ([\w ]+?), so ", text)
-    direct_text = re.search(r"Join (\w+) to ([\w, ]+?) directly", text)
-    if not (named_text and direct_text):
+    named_text = re.fullmatch(
+        r"(\w+) reaches ([\w, ]+?) only through ([\w ]+?), so (?:a join|the joins) "
+        r"switched off to take [\w ]+ out also (?:takes the only|take every) way "
+        r"\1 has to \2",
+        text,
+    )
+    if not named_text:
         return [f"unreadable: {text}"]
     own, named = named_text.group(1), named_text.group(2).split(", ")
     through = named_text.group(3).split(" or ")
     errors = []
-    if direct_text.group(1) != own or direct_text.group(2).split(", ") != named:
-        errors.append("the join advice names other models than the reach")
-    linked = [
-        n
-        for n in named
-        for (a, _, b, _, active, _, _) in dataset.relationships
-        if active and {a, b} == {own, n}
-    ]
-    if linked:
-        errors.append(f"{own} is already joined to {linked}")
     if left := reach(dataset, own, through) & set(named):
         errors.append(f"{own} reaches {sorted(left)} without {through}")
     if missing := set(named) - reach(dataset, own, ()):
@@ -205,8 +234,22 @@ def no_pin_errors(blocks: Iterable[AmlBlock], problem: Problem) -> list[str]:
 
 # The wide fuzz.
 
-FUZZ_SEEDS = (1, 2, 3)
+FUZZ_SEEDS = (1, 2, 3, 4, 5)
 FUZZ_SIZE = 2000
+# The draws whose warnings print a pin by the channels, on the fuzz seeds and on
+# the fresh seeds 4 and 5, and the two whose printed pin anfra once refused:
+# s4 z415 and s5 z1061, where the promotions, one to one with the dates by >=,
+# carry the channels. The recording holds anfra's reading of each, pinned too.
+RECORDED_DRAWS = {
+    1: ("z35", "z195", "z497", "z857", "z1288", "z1378", "z1635", "z1692"),
+    2: ("z204", "z411", "z431", "z563", "z1123", "z1673", "z1870"),
+    3: ("z206", "z373", "z401", "z891", "z1385", "z1958"),
+    4: ("z65", "z415", "z1390", "z1469"),
+    5: (
+        *("z478", "z665", "z767", "z877", "z1029", "z1061"),
+        *("z1362", "z1387", "z1664", "z1760"),
+    ),
+}
 
 
 def _pool() -> list[str]:
