@@ -27,6 +27,10 @@ Standards: `docs/standards/typescript.md`. Boundaries B1 to B3 and B6 of
   runs `src/db/ops-upgrade_security_test.ts` and
   `src/db/sync-schema_security_test.ts` in Docker before it is sent; the fast
   suite checks only that the four pinned migration lists name the new tag.
+  A function or view a migration creates also goes in restore's `FUNCTIONS`
+  or `VIEWS` (`stack/runner/src/metrics_book_runner/restore.py`), or restore
+  refuses every later backup; `stack/runner/tests/restore_inventory_security_test.py`
+  checks that in the light gate, from the migration files alone.
 - Tests beside the code (`*.test.ts`). Security tests too, named
   `*_security_test.ts` (`public-paths_security_test.ts`).
 
