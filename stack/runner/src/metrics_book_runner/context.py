@@ -74,6 +74,8 @@ BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ")
 # Secrets a step names for itself, by step kind: a pipeline that pseudonymizes
 # gets the key, and no other child does.
 STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
+# The step names of the lake's prepare and maintain (warehouses/lake_steps.py).
+LAKE_STEP_PREFIX = "lake_"
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
     "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
@@ -914,11 +916,17 @@ class JobContext:
             )
             names.update(secret for secret in secrets if secret in declared)
         else:
-            dbt_secrets = {
-                secret_name
-                for secret_name in declared
-                if secret_name.startswith("DBT_ENV_SECRET_")
-            }
+            # The lake steps run as this kind to share its inherited names, but
+            # they hold no model: no dbt secret reaches them (D9).
+            dbt_secrets = (
+                set()
+                if name.startswith(LAKE_STEP_PREFIX)
+                else {
+                    secret_name
+                    for secret_name in declared
+                    if secret_name.startswith("DBT_ENV_SECRET_")
+                }
+            )
             names.update(dbt_secrets)
             allowed_supplied_names.update(dbt_secrets)
         forbidden = (

@@ -88,7 +88,7 @@ def test_a_skipped_mart_stays_in_the_lake_and_is_served_from_its_sealed_inode(
 
 
 @pytest.mark.parametrize("plant", ["foreign", "symlink", "fifo"])
-def test_a_partial_build_serves_sealed_bytes_whatever_a_step_planted_in_the_lake(
+def test_a_partial_build_never_serves_what_a_step_planted_in_the_lake(
     runs: Runs, warehouse: Warehouse, plant: str, tmp_path: Path
 ) -> None:
     lake = lake_of(warehouse)
@@ -109,6 +109,21 @@ def test_a_partial_build_serves_sealed_bytes_whatever_a_step_planted_in_the_lake
     else:
         os.mkfifo(planted)
 
+    if plant != "foreign":
+        # A link or a FIFO in the lake is refused before anything is written
+        # through it, as the run directory's was (D12); nothing is served.
+        context = runs.start("chain")
+        context.args = dict(SKIP_ORDERS)
+        with pytest.raises(StepFailed):
+            transform.run(context)
+        assert outside.read_bytes() == b"\0" * size
+        info = os.lstat(planted)
+        assert stat.S_ISLNK(info.st_mode) == (plant == "symlink")
+        assert stat.S_ISFIFO(info.st_mode) == (plant == "fifo")
+        assert served_run(lake) == served
+        assert served_net_sales(lake) == before
+        return
+
     context = partial_build(runs)
     publish_passed(context)
 
@@ -118,11 +133,6 @@ def test_a_partial_build_serves_sealed_bytes_whatever_a_step_planted_in_the_lake
     assert linked.stat().st_ino == sealed.stat().st_ino
     assert linked.read_bytes() == sealed_bytes
     assert outside.read_bytes() == b"\0" * size
-    if plant != "foreign":
-        # lake_prepare replaced what is not a regular file with the served copy.
-        info = os.lstat(planted)
-        assert stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-        assert planted.read_bytes() == sealed_bytes
 
 
 @pytest.mark.parametrize("name", ["catalog", "wal"])

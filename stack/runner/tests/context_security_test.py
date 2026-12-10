@@ -265,6 +265,41 @@ def test_a_transform_step_gets_only_declared_dbt_secrets(
     }
 
 
+def test_a_lake_step_gets_no_dbt_secret_and_no_credential(
+    context: JobContext, monkeypatch, project: Project
+) -> None:
+    # lake_prepare and lake_maintain run as the dbt_build kind but hold no model:
+    # the declared dbt secrets stay with the build itself.
+    secrets_path = project.root / "secrets.yml"
+    entries = yaml.safe_load(secrets_path.read_text())
+    entries.append(
+        {
+            "name": "DBT_ENV_SECRET_SHOPIFY",
+            "used_by": ["jobs"],
+            "description": "dbt model credential",
+            "required": True,
+            "rotate_days": 90,
+        }
+    )
+    secrets_path.write_text(yaml.safe_dump(entries, sort_keys=False))
+    monkeypatch.setenv("DBT_ENV_SECRET_SHOPIFY", "dbt-test-value")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test-value")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:value@host/db")
+    script = (
+        "import json, os; print(json.dumps({name: name in os.environ for name in "
+        "('DBT_ENV_SECRET_SHOPIFY', 'OPENAI_API_KEY', 'DATABASE_URL')}))"
+    )
+    for step in ("lake_prepare", "lake_maintain"):
+        result = context.run_step(step, "dbt_build", [sys.executable, "-c", script])
+        assert json.loads(result.output_tail) == {
+            "DBT_ENV_SECRET_SHOPIFY": False,
+            "OPENAI_API_KEY": False,
+            "DATABASE_URL": False,
+        }
+    build = context.run_step("dbt build", "dbt_build", [sys.executable, "-c", script])
+    assert json.loads(build.output_tail)["DBT_ENV_SECRET_SHOPIFY"] is True
+
+
 def test_run_step_refuses_a_kind_without_an_environment_policy(
     context: JobContext,
 ) -> None:
