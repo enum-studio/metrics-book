@@ -41,13 +41,15 @@ jobs:
         run: |
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
-      # Two security tests that take seconds: no machine-local paths in
-      # tracked files, and atomic writes.
-      - name: Public repository and atomic writes
+      # Three tests that take seconds: no machine-local paths in tracked
+      # files, atomic writes, and every migration listed in the chain the
+      # Postgres suites pin.
+      - name: Public repository, atomic writes and migration lists
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
           apps/cli/tests/agent_first/atomic_security_test.py
+          apps/cli/tests/agent_first/test_migration_lists_follow_journal.py
 
   format:
     name: Format
