@@ -17,6 +17,7 @@
     "./tokens.css": "./tokens.css",
     "./theme.css": "./theme.css",
     "./fonts.css": "./fonts.css",
+    "./prose.css": "./prose.css",
     "./mark.svg": "./mark.svg",
     "./tile.svg": "./tile.svg"
   },
@@ -24,6 +25,7 @@
     "tokens.css",
     "theme.css",
     "fonts.css",
+    "prose.css",
     "mark.svg",
     "tile.svg"
   ],

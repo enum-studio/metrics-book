@@ -68,7 +68,7 @@ export default function Naming() {
         const values = example === undefined ? [] : nameParts(example.name);
         return (
           <div className="space-y-4">
-            <ol className="grid gap-3 lg:grid-cols-5">
+            <ol className="not-content grid gap-3 lg:grid-cols-5">
               {PARTS.map(([label, explanation], index) => (
                 <li key={label} className="panel min-w-0 bg-surface">
                   <h3 data-name-part className="font-semibold">

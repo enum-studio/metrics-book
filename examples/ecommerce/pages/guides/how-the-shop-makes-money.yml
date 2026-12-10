@@ -5,7 +5,7 @@ kind: guide
 audience: everyone
 filters: []
 sections:
-  - title: The one sum
+  - title: Every number adds up to one sum
     blocks:
       - prose:
           text: |
@@ -24,7 +24,7 @@ sections:
 
             So profit grows when the shop sells more, when each order is worth more, or when
             more of each sale is kept.
-  - title: Where a euro goes
+  - title: Each cost takes its share of a euro
     blocks:
       - prose:
           text: |
@@ -33,7 +33,7 @@ sections:
             Each line shows its share of the start, so you see what is left of every euro.
       - bridge:
           metric: total_expected_contribution_profit_excl_vat
-  - title: What moves sales
+  - title: Orders and order value move sales
     blocks:
       - prose:
           text: |
@@ -44,27 +44,27 @@ sections:
           metric: total_net_sales_excl_vat
       - drivers:
           metric: total_net_sales_before_refunds_excl_vat
-  - title: The eight areas
+  - title: Eight areas each answer one question
     blocks:
       - prose:
           text: |
             The shop is split into eight areas. Each answers one question,
             and each has its own page with the metrics that matter most.
       - areas: {}
-  - title: Read it with care
+  - title: Read recent weeks with care
     blocks:
       - prose:
           text: |
             Three cautions from the metrics' own definitions.
 
-            - **Recent weeks read high.** [[total_net_sales_excl_vat]] is not final until refunds arrive,
-              so wait before you judge the latest weeks.
-            - **Open returns move recent months.** [[total_expected_contribution_profit_excl_vat]] counts returns
-              that may still come. Read it by date alone: other rows take all marketing spend,
-              and product rows repeat order costs.
-            - **Orders are not all sales.** [[number_of_orders]] leaves out cancelled and test orders,
-              but an order of only gift cards still counts.
-  - title: Where to go next
+            > - **Recent weeks read high.** [[total_net_sales_excl_vat]] is not final until refunds arrive,
+            >   so wait before you judge the latest weeks.
+            > - **Open returns move recent months.** [[total_expected_contribution_profit_excl_vat]] counts returns
+            >   that may still come. Read it by date alone: other rows take all marketing spend,
+            >   and product rows repeat order costs.
+            > - **Orders are not all sales.** [[number_of_orders]] leaves out cancelled and test orders,
+            >   but an order of only gift cards still counts.
+  - title: Read the metric names next
     blocks:
       - prose:
           text: |

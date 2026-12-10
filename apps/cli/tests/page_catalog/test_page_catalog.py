@@ -2,12 +2,14 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import testkit
 import yaml
 
 from metrics_book.checks.project_files import project_of
+from metrics_book.guide_tree import core_guides
 from metrics_book.output.refusal import RefusalError
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.project import ProjectError
@@ -125,7 +127,8 @@ def test_catalog_resolves_metrics_and_defaults(catalog_project: Path) -> None:
     assert catalog["shell"]["exports"] == ["present", "markdown", "pdf", "pptx"]
     assert catalog["shell"]["filters"][0]["kind"] == "dimension"
     assert catalog["shell"]["groups"][0]["pages"][0]["badge"] == metric
-    entity, overview = catalog["pages"]
+    entity, overview, *core = catalog["pages"]
+    assert all(page["path"].startswith("help/") for page in core)
     assert entity["parameter"] == "order"
     assert entity["dimension"] == "orders.order"
     assert entity["entity_datasets"] == ["sales"]
@@ -179,8 +182,14 @@ def test_api_loads_the_exact_python_output(
     assert json.loads(result.stdout) == json.loads(catalog)
 
 
-def test_empty_project_has_an_empty_catalog(tmp_path: Path) -> None:
+def test_empty_project_has_only_the_core_guides(tmp_path: Path) -> None:
     catalog = json.loads(page_catalog_json(tmp_path))
+    guides = catalog["shell"].pop("guides")
+    pages = catalog.pop("pages")
+    assert sorted(page["path"] for page in pages) == sorted(
+        guide.path for guide in core_guides()
+    )
+    assert sum(len(section["pages"]) for section in guides) == len(pages)
     assert catalog == {
         "shell": {
             "groups": [],
@@ -190,7 +199,6 @@ def test_empty_project_has_an_empty_catalog(tmp_path: Path) -> None:
             "ui": {"enabled": True, "sections": {"off": []}, "links": {}},
             "cache": {"fresh_seconds": 300},
         },
-        "pages": [],
         "actions": [],
         "record_types": [],
         "connections": [],
@@ -383,3 +391,169 @@ def test_shell_cache_sets_the_fresh_window(tmp_path: Path) -> None:
     (tmp_path / "shell.yml").write_text("cache:\n  fresh_seconds: 900\n")
     catalog = json.loads(page_catalog_json(tmp_path))
     assert catalog["shell"]["cache"] == {"fresh_seconds": 900}
+
+
+def write_guide(root: Path, name: str, text: str = "word " * 40) -> None:
+    path = root / "pages" / f"{name}.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "page": name,
+                "kind": "guide",
+                "filters": [],
+                "sections": [{"blocks": [{"prose": {"text": text}}]}],
+            }
+        )
+    )
+
+
+def guides_of(root: Path, guides: dict[str, object] | None) -> Any:
+    shell = yaml.safe_load((root / "shell.yml").read_text())
+    if guides is not None:
+        shell["guides"] = guides
+    (root / "shell.yml").write_text(yaml.safe_dump(shell))
+    return json.loads(page_catalog_json(root))
+
+
+def test_the_catalog_lists_the_core_guides_without_copying_them(
+    catalog_project: Path,
+) -> None:
+    catalog = guides_of(catalog_project, None)
+    tree = catalog["shell"]["guides"]
+    assert [section["key"] for section in tree] == [
+        "start",
+        "book",
+        "read",
+        "plan",
+        "follow",
+    ]
+    assert [page["path"] for page in tree[0]["pages"]] == [
+        "help/find-your-way",
+        "help/your-agent",
+        "help/ask-your-agent",
+    ]
+    assert {"path": "help/goals", "core": True, "feature": "goals"} in tree[3]["pages"]
+    core = {p["path"]: p for p in catalog["pages"] if p["path"].startswith("help/")}
+    assert core["help/goals"]["kind"] == "guide"
+    assert core["help/goals"]["audience"] == "everyone"
+    assert core["help/goals"]["screens"] == ["/goals", "/goals/*"]
+    assert core["help/goals"]["reading_minutes"] <= 3
+    assert not (catalog_project / "pages/help").exists()
+    assert "guides" not in catalog["shell"]["groups"][0]
+
+
+def test_hide_replace_and_own_guides_shape_the_tree(catalog_project: Path) -> None:
+    write_guide(catalog_project, "guides/access")
+    write_guide(catalog_project, "guides/our-goals")
+    write_guide(catalog_project, "guides/month-end")
+    catalog = guides_of(
+        catalog_project,
+        {
+            "hide": ["budgets", "notes"],
+            "pages": [
+                "guides/access",
+                {"page": "guides/our-goals", "replaces": "goals"},
+                {"page": "guides/month-end", "section": "plan"},
+            ],
+        },
+    )
+    tree = {section["key"]: section["pages"] for section in catalog["shell"]["guides"]}
+    paths = {key: [page["path"] for page in pages] for key, pages in tree.items()}
+    assert paths["start"][0] == "guides/access"
+    assert paths["plan"] == ["guides/month-end", "guides/our-goals"]
+    assert "help/notes" not in paths["read"]
+    assert tree["plan"][1] == {
+        "path": "guides/our-goals",
+        "core": False,
+        "feature": "goals",
+    }
+    listed = [p["path"] for p in catalog["pages"]]
+    assert "help/goals" not in listed
+    assert "help/budgets" not in listed
+    ours = next(p for p in catalog["pages"] if p["path"] == "guides/our-goals")
+    assert ours["screens"] == ["/goals", "/goals/*"]
+
+
+def test_a_hidden_or_replaced_core_guide_drops_its_jobs(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/our-dashboards")
+    kept = guides_of(catalog_project, None)["shell"]["guides"]
+    jobbed = {
+        page["path"]
+        for section in kept
+        for page in section["pages"]
+        if page.get("jobs")
+    }
+    # The core ships jobs on these guides before anything is hidden.
+    assert {"help/alerts", "help/dashboards", "help/metrics"} <= jobbed
+    catalog = guides_of(
+        catalog_project,
+        {
+            "hide": ["alerts"],
+            "pages": [{"page": "guides/our-dashboards", "replaces": "dashboards"}],
+        },
+    )
+    pages = {
+        page["path"]: page
+        for section in catalog["shell"]["guides"]
+        for page in section["pages"]
+    }
+    assert "help/alerts" not in pages
+    assert "help/dashboards" not in pages
+    assert "jobs" not in pages["guides/our-dashboards"]
+    assert pages["help/metrics"]["jobs"]
+
+
+def test_a_project_guide_placed_in_the_book_section_carries_the_book_feature(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/how-we-work")
+    catalog = guides_of(
+        catalog_project,
+        {"pages": [{"page": "guides/how-we-work", "section": "book"}]},
+    )
+    book = next(s for s in catalog["shell"]["guides"] if s["key"] == "book")
+    assert book["pages"][0] == {
+        "path": "guides/how-we-work",
+        "core": False,
+        "feature": "book",
+    }
+
+
+def test_a_replacement_moved_into_the_book_section_carries_the_book_feature(
+    catalog_project: Path,
+) -> None:
+    write_guide(catalog_project, "guides/our-dashboards")
+    catalog = guides_of(
+        catalog_project,
+        {
+            "pages": [
+                {
+                    "page": "guides/our-dashboards",
+                    "replaces": "dashboards",
+                    "section": "book",
+                }
+            ]
+        },
+    )
+    book = next(s for s in catalog["shell"]["guides"] if s["key"] == "book")
+    mine = next(p for p in book["pages"] if p["path"] == "guides/our-dashboards")
+    assert mine["feature"] == "book"
+
+
+def test_a_page_at_the_guides_path_fails_the_build_with_the_named_refusal(
+    catalog_project: Path,
+) -> None:
+    (catalog_project / "pages" / "guides.yml").write_text("page: Mine\nsections: []\n")
+    with pytest.raises(RefusalError) as raised:
+        page_catalog_json(catalog_project)
+    [refusal] = raised.value.refusals
+    assert refusal.code == "pages.reserved_path"
+    assert refusal.value == "guides"
+
+
+def test_a_section_with_no_guide_is_left_out(catalog_project: Path) -> None:
+    catalog = guides_of(catalog_project, {"hide": ["goals", "budgets"]})
+    assert "plan" not in [s["key"] for s in catalog["shell"]["guides"]]

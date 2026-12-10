@@ -1338,14 +1338,26 @@ class DuckdbWarehouse(PruningWarehouse):
             "extensions": ["ducklake"],
             # Only models in a marts folder reach the lake, through the project's
             # generate_database_name; the runner owns the rest of the options.
-            "attach": [
-                {
-                    "path": f"ducklake:{self.lake.catalog}",
-                    "alias": lake.ALIAS,
-                    "options": {"data_path": self.lake.data_path},
-                }
-            ],
+            "attach": [self._lake_attachment(self.lake)],
         }
+
+    def _lake_attachment(self, settings: lake.LakeSettings) -> dict[str, object]:
+        return {
+            "path": f"ducklake:{settings.catalog}",
+            "alias": lake.ALIAS,
+            "options": {"data_path": settings.data_path},
+        }
+
+    def dbt_catalog_target(self, scratch: Path) -> dict[str, object]:
+        target = self.dbt_target()
+        # A fresh stack has no lake until its first build makes one, and DuckLake
+        # makes no folder. With nothing served there is no lake to read, so the
+        # compile attaches an empty one in its own scratch folder. With a served
+        # generation a missing lake stays an error: the next build restores it.
+        if self._current() == UNPUBLISHED and not os.path.lexists(self.lake.catalog):
+            empty = lake.LakeSettings(scratch, self.lake.catalog_max_bytes)
+            target["attach"] = [self._lake_attachment(empty)]
+        return target
 
     def dbt_environment(self, run_id: str) -> dict[str, str]:
         refuse_unless_run_id(run_id)

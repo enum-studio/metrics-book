@@ -251,6 +251,9 @@ class StubWarehouse:
     def dbt_target(self) -> dict[str, object]:
         return {"type": "duckdb", "path": ":memory:"}
 
+    def dbt_catalog_target(self, scratch: Path) -> dict[str, object]:
+        return self.dbt_target()
+
     def dlt_read_destination(self) -> Destination[Any, Any] | None:
         return self.dlt_destination()
 

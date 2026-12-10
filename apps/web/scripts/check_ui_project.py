@@ -562,7 +562,19 @@ def seed(project_root: Path, cache: Path, client: str) -> None:
         seed_records(owner, project_root)
 
 
+def use_pinned_lake_extension() -> None:
+    """The runner's warehouse loads DuckLake only from a pinned folder, which the
+    jobs image sets. On a host, the folder is the testkit's cached copy of the
+    pinned extension, as in the tests (docs/specs/2026-12-09-ducklake-marts.md, D9)."""
+    testkit_on_path()
+    from testkit import ducklake
+
+    folder = ducklake.extension_directory()
+    os.environ.setdefault("MB_DUCKDB_EXTENSION_DIR", str(folder))
+
+
 if __name__ == "__main__":
+    use_pinned_lake_extension()
     match sys.argv[1:]:
         case ["api-semantic"]:
             print(prepare_api_semantic())

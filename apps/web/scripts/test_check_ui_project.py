@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -201,3 +202,24 @@ def test_team_alert_seed_is_idempotent_and_gives_the_dev_person_both_teams(
             (person,),
         ).fetchall()
         assert inbox == [("finance", "Net sales fall")]
+
+
+def test_the_seed_loads_ducklake_from_the_pinned_folder_on_a_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Outside the jobs image nothing sets the folder, and the runner's warehouse
+    # refuses to attach the lake without it.
+    import importlib.util
+
+    from testkit import ducklake
+
+    monkeypatch.delenv("MB_DUCKDB_EXTENSION_DIR", raising=False)
+    path = Path(__file__).with_name("check_ui_project.py")
+    spec = importlib.util.spec_from_file_location("check_ui_project_seed", path)
+    assert spec is not None and spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    script.use_pinned_lake_extension()
+
+    assert os.environ["MB_DUCKDB_EXTENSION_DIR"] == str(ducklake.extension_directory())

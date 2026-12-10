@@ -8,7 +8,9 @@ import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
 import { BLOCKS } from "./blocks";
-import { figureFilters } from "./blocks/guide/value";
+import { figureFilters, periodWords } from "./blocks/guide/value";
+import { useGuidesPlace } from "../guides/place";
+import { useScrollToHash } from "../guides/scroll-spy";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { BlockControls, PageContent } from "./content";
 import { AddBlock } from "../space/add-block";
@@ -55,6 +57,7 @@ export default function PageScreen() {
   const me = useQuery(meQuery);
   const navigate = route.useNavigate();
   const sheet = useMetricSheetSearch();
+  const { guide } = useGuidesPlace();
   // The open page's own filters, as its address and exports hold them.
   const pageFilters = page.data?.filters;
   const ownFilters = useMemo(
@@ -103,6 +106,9 @@ export default function PageScreen() {
     // Only on opening Present or a new key, which the hash names; a new
     // key's read starts on its own and is left to run.
   }, [presenting, client, readHash]);
+  useScrollToHash(
+    page.data !== undefined && shell.data !== undefined && values !== undefined,
+  );
   const spaceOn = useSectionOn("saved");
   const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
@@ -146,6 +152,12 @@ export default function PageScreen() {
     });
   };
   const exportFilters = ownFilters;
+  // A business guide's meta line names the period its figures read.
+  const figures = figureFilters(values, page.data.filters.length > 0);
+  const period =
+    guide?.business === true
+      ? periodWords(figures.range, figures.comparison)
+      : undefined;
   if (search.export === "present" && page.data.exports.includes("present"))
     return (
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
@@ -262,6 +274,8 @@ export default function PageScreen() {
                 />
               </div>
             }
+            eyebrow={guide?.eyebrow}
+            period={period}
             page={page.data}
             filters={values}
             theme={theme}
@@ -287,11 +301,17 @@ export default function PageScreen() {
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
               }
             >
-              <QuestionsSection
-                kind="page"
-                target={path}
-                label={page.data.title}
-              />
+              <div
+                className={
+                  page.data.kind === "guide" ? "guide-main" : "contents"
+                }
+              >
+                <QuestionsSection
+                  kind="page"
+                  target={path}
+                  label={page.data.title}
+                />
+              </div>
             </div>
           )}
         </ClearFilters.Provider>

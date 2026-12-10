@@ -10,7 +10,7 @@ import base from "./vite.config";
 const api = process.env.MB_DEV_API ?? "http://localhost:3100";
 /** The top-level routes Vite answers with the SPA; the router's own list must fit it. */
 export const screens =
-  /^\/($|catalog|search|inbox|goals|saved|questions|reports|pages|settings|admin|book)/;
+  /^\/($|catalog|search|inbox|goals|saved|questions|reports|pages|settings|admin|book|guides)/;
 const vite = /^\/(src\/|@|node_modules\/|__vite)/;
 const port = 5173;
 // A write from this dev server reaches the api as same-origin. Any other

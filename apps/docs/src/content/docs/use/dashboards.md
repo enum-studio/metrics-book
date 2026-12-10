@@ -2,7 +2,9 @@
 title: Read a dashboard
 description: Pick a period, compare it, filter it, and export or download what you see.
 screens: ["/pages/*"]
-order: 3
+order: 4
+section: read
+jobs: [{ title: Change a dashboard's period, line: Open a dashboard and pick the months you want to read., section: Pick the period you want to read }]
 ---
 
 ## Pick the period you want to read

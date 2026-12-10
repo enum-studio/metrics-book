@@ -15,6 +15,9 @@
    draws as the kit does unless the app says otherwise: a table's card per
    row below 1024 is the app's, where a report draws a divided list. */
 @import "../../../packages/kit/kit.css" layer(kit);
+/* The docs' reading look, which a guide reads in (`.prose`), in the kit's
+   layer: the app's own rules draw over it, and it draws over the base. */
+@import "@enum-studio/tokens/prose.css" layer(kit);
 
 /*
  * `table` is our component class (below), not Tailwind's `display: table`
@@ -111,6 +114,11 @@
     --radius-none: 0px;
     /* The banner above every screen while an admin views as another person. */
     --viewing-bar: 0px;
+    /* The phone top bar, sticky below the banner; it is gone from 1024 up. */
+    --top-bar: calc(3.25rem + var(--safe-top));
+    @variant lg {
+      --top-bar: 0px;
+    }
   }
 
   :root[data-density="compact"] {

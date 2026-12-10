@@ -11,6 +11,11 @@ to a home of its own; moving it is a move and a publish.
 - `tokens.css`: the light values on `:root`; the dark values under
   `prefers-color-scheme: dark` and `[data-theme="dark"]`.
 - `theme.css`: Tailwind 4 `@theme`, mapping the tokens to utilities.
+- `prose.css`: reading text in the docs' look, scoped to `.prose`: headings,
+  links, lists, inline code, quotes, tables, `.callout` (the grey panel for
+  a block that is not a quote) and `.panel` (a grey card for a figure a
+  product draws). Each rule skips `.not-content`. The docs site's pages and
+  the app's guides both wear it.
 - `fonts.css`: Inter (variable, with its optical-size axis) and IBM Plex
   Mono, self-hosted.
 - `mark.svg` (`currentColor`, coloured with `--mark`) and `tile.svg`, the favicon tile.

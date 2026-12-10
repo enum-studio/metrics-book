@@ -20,6 +20,7 @@ import { readable, sentence } from "../shell/text";
 import { brandFile, brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
+import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
@@ -49,6 +50,60 @@ const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
+
+/** A guide's figures the app draws: each sits on the prose's grey panel. */
+export const GUIDE_PANEL_BLOCKS: ReadonlySet<string> = new Set([
+  "equation",
+  "bridge",
+  "drivers",
+  "metric_card",
+  "areas",
+  "metrics",
+  "metric_list",
+]);
+/** A guide's blocks that read as the prose itself: its text and its tables. */
+export const GUIDE_PROSE_BLOCKS: ReadonlySet<string> = new Set([
+  "prose",
+  "glossary",
+  "naming",
+]);
+
+/**
+ * How a block sits in a guide's prose: a figure on the panel, text in the
+ * prose, and anything else kept out of the prose's rules (`not-content`).
+ */
+export function guideBlockClass(name: string) {
+  if (GUIDE_PANEL_BLOCKS.has(name)) return "panel not-content";
+  return GUIDE_PROSE_BLOCKS.has(name) ? "" : "not-content";
+}
+
+/** A section title's anchor: its words, lower case, joined by dashes. */
+export function sectionAnchor(title: string) {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/gu, "");
+}
+
+/**
+ * The anchor of each section of a guide, by its index. A title that repeats
+ * gets the first free number after it, so no two sections share an id or a key.
+ */
+export function sectionAnchors(
+  sections: readonly { title?: string; index: number }[],
+): Map<number, string> {
+  const anchors = new Map<number, string>();
+  const taken = new Set<string>();
+  for (const { title, index } of sections) {
+    if (!title) continue;
+    const base = sectionAnchor(title);
+    let anchor = base;
+    for (let n = 2; taken.has(anchor); n += 1) anchor = `${base}-${String(n)}`;
+    taken.add(anchor);
+    anchors.set(index, anchor);
+  }
+  return anchors;
+}
 
 /**
  * Draws a control on each block of the live page, such as Add to Your space,
@@ -106,6 +161,7 @@ function PageBlock({
   );
   const width = widthOf(inputs);
   const { place } = shared;
+  const guide = useContext(PageDefinition)?.kind === "guide";
   const id =
     place === undefined
       ? undefined
@@ -127,7 +183,7 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`col-span-1 min-w-0 ${SPAN[width]} ${control === null ? "" : "block-host"}`}
+      className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
       {control}
       {Block === undefined ? (
@@ -148,6 +204,7 @@ function PageBlock({
 
 function ReportSection({
   title,
+  anchor,
   dashboard,
   guide,
   interactive,
@@ -155,6 +212,8 @@ function ReportSection({
   children,
 }: {
   title?: string;
+  /** The id a guide's "On this page" links to. */
+  anchor?: string;
   /** A printed section whose blocks all read nothing is left out. */
   left?: boolean;
   dashboard: boolean;
@@ -173,6 +232,16 @@ function ReportSection({
   });
   const numbered = brand?.components.section_titles.numbered === true;
   const collapsible = interactive && Boolean(title);
+  // A guide's section title is the prose's H2, with an anchor "On this page" links to.
+  if (guide)
+    return (
+      <section>
+        {title && <h2 id={anchor ?? sectionAnchor(title)}>{title}</h2>}
+        <div className="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6">
+          {children}
+        </div>
+      </section>
+    );
   return (
     <section
       className={dashboard ? "dashboard-section" : undefined}
@@ -184,9 +253,7 @@ function ReportSection({
           className={
             dashboard
               ? "mb-section-title dashboard-section-title"
-              : guide
-                ? "mb-section-title mb-type-heading"
-                : "mb-section-title"
+              : "mb-section-title"
           }
           data-numbered={String(numbered)}
         >
@@ -264,8 +331,14 @@ function PageBody({
   tabs,
   exportFormat,
   only,
+  eyebrow,
+  period,
 }: {
   page: Page;
+  /** A guide's section above its title: "Read the numbers", "Metrics Book", "Start guide". */
+  eyebrow?: string;
+  /** A business guide's values' period, on its meta line beside the minutes. */
+  period?: string;
   /**
    * Draws only these blocks, by their place in the page's file
    * (`<section>.<block>`), as Present draws one step of the page.
@@ -358,7 +431,42 @@ function PageBody({
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
-  const title = (
+  // A guide's meta line: its minutes and, on a business guide, the period.
+  const meta = [readingTime(page.reading_minutes), period].filter(
+    (part) => part !== null && part !== undefined && part !== "",
+  );
+  const anchors = sectionAnchors(sections);
+  const contents = guide
+    ? sections.flatMap(({ title: heading, index }) =>
+        heading
+          ? [
+              {
+                title: heading,
+                anchor: anchors.get(index) ?? sectionAnchor(heading),
+              },
+            ]
+          : [],
+      )
+    : [];
+  const title = guide ? (
+    <>
+      {eyebrow !== undefined && (
+        <p data-guide-eyebrow className="guide-eyebrow">
+          {eyebrow}
+        </p>
+      )}
+      <h1 className="page-title">{page.title}</h1>
+      {page.subtitle !== "" && (
+        <p className="page-note guide-lede">{page.subtitle}</p>
+      )}
+      {meta.length > 0 && (
+        <p data-reading-time className="guide-meta">
+          {meta.join(" · ")}
+        </p>
+      )}
+      <OnThisPage entries={contents} folded />
+    </>
+  ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
       <h1 className="page-title">
@@ -386,112 +494,170 @@ function PageBody({
         className={guide ? "guide-reading" : "contents"}
         data-print={print === null ? undefined : ""}
       >
-        <span hidden data-export-filters>
-          {[
-            `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-            filters.comparison === null
-              ? "No comparison"
-              : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-            ...Object.entries(filters.dimensions)
-              .filter(([, values]) => values.length > 0)
-              .map(
-                ([name, values]) => `${sentence(name)}: ${values.join(", ")}`,
-              ),
-            ...(filters.currency === null
-              ? []
-              : [`Currency: ${filters.currency}`]),
-          ].join("; ")}
-        </span>
-        <header
-          data-dashboard-heading={dashboard ? "" : undefined}
-          className={
-            controls === undefined
-              ? "mb-(--density-gap)"
-              : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-          }
-        >
-          <div className="min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]">
-            {title}
-          </div>
-          {headerActions}
-        </header>
-        {tabs}
-        {controls}
-        {selectedSections.length === 0 && (
-          <EmptyState title="This page has no sections">
-            Add a section to the page's file to show something here.
-          </EmptyState>
-        )}
-        {sections.length > 0 && (
-          <PageFailureNotices>
-            <div className="block-stack flex flex-col">
-              {sections.map((section) => (
-                <ReportSection
-                  key={JSON.stringify([
-                    page.path,
-                    section.title,
-                    section.index,
-                  ])}
-                  title={section.title}
-                  left={
-                    print !== null &&
-                    section.blocks.length > 0 &&
-                    section.blocks.every(({ index }) =>
-                      print.empty.has(
-                        `${String(section.index)}.${String(index)}`,
-                      ),
-                    )
-                  }
-                  dashboard={dashboard}
-                  guide={guide}
-                  interactive={
-                    !guide &&
-                    controls !== undefined &&
-                    exportFormat === undefined
-                  }
-                >
-                  {sectionRows(section, dashboard).map((row) => {
-                    const rendered = row.blocks.map(
-                      ({ name, inputs, index }) => (
-                        <PageBlock
-                          key={`${name}${String(index)}`}
-                          blocks={blocks}
-                          name={name}
-                          inputs={inputs}
-                          place={{ section: section.index, block: index }}
-                          metricSearch={metricSearch}
-                          areas={page.areas}
-                          recordTypes={page.record_types}
-                          hasNaming={hasNaming}
-                          filters={filters}
-                          filtered={page.filters.length > 0}
-                          parameter={parameter}
-                          theme={theme}
-                          actions={actions}
-                        />
-                      ),
-                    );
-                    return row.metrics > 0 ? (
-                      <div
-                        key={row.key}
-                        data-metric-count={row.metrics}
-                        className="dashboard-metrics col-span-full"
-                      >
-                        <DashboardTiles.Provider value={true}>
-                          {rendered}
-                        </DashboardTiles.Provider>
-                      </div>
-                    ) : (
-                      rendered
-                    );
-                  })}
-                </ReportSection>
-              ))}
+        {guide && <OnThisPage entries={contents} folded={false} />}
+        <div className={guide ? "guide-main" : "contents"}>
+          <span hidden data-export-filters>
+            {[
+              `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+              filters.comparison === null
+                ? "No comparison"
+                : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+              ...Object.entries(filters.dimensions)
+                .filter(([, values]) => values.length > 0)
+                .map(
+                  ([name, values]) => `${sentence(name)}: ${values.join(", ")}`,
+                ),
+              ...(filters.currency === null
+                ? []
+                : [`Currency: ${filters.currency}`]),
+            ].join("; ")}
+          </span>
+          <header
+            data-dashboard-heading={dashboard ? "" : undefined}
+            className={
+              controls === undefined
+                ? "mb-(--density-gap)"
+                : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+            }
+          >
+            <div className="min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]">
+              {title}
             </div>
-          </PageFailureNotices>
-        )}
+            {headerActions}
+          </header>
+          {tabs}
+          {controls}
+          {selectedSections.length === 0 && (
+            <EmptyState title="This page has no sections">
+              Add a section to the page's file to show something here.
+            </EmptyState>
+          )}
+          {sections.length > 0 && (
+            <PageFailureNotices>
+              <div
+                className={
+                  guide
+                    ? "block-stack prose flex flex-col"
+                    : "block-stack flex flex-col"
+                }
+              >
+                {sections.map((section) => (
+                  <ReportSection
+                    key={JSON.stringify([
+                      page.path,
+                      section.title,
+                      section.index,
+                    ])}
+                    title={section.title}
+                    anchor={anchors.get(section.index)}
+                    left={
+                      print !== null &&
+                      section.blocks.length > 0 &&
+                      section.blocks.every(({ index }) =>
+                        print.empty.has(
+                          `${String(section.index)}.${String(index)}`,
+                        ),
+                      )
+                    }
+                    dashboard={dashboard}
+                    guide={guide}
+                    interactive={
+                      !guide &&
+                      controls !== undefined &&
+                      exportFormat === undefined
+                    }
+                  >
+                    {sectionRows(section, dashboard).map((row) => {
+                      const rendered = row.blocks.map(
+                        ({ name, inputs, index }) => (
+                          <PageBlock
+                            key={`${name}${String(index)}`}
+                            blocks={blocks}
+                            name={name}
+                            inputs={inputs}
+                            place={{ section: section.index, block: index }}
+                            metricSearch={metricSearch}
+                            areas={page.areas}
+                            recordTypes={page.record_types}
+                            hasNaming={hasNaming}
+                            filters={filters}
+                            filtered={page.filters.length > 0}
+                            parameter={parameter}
+                            theme={theme}
+                            actions={actions}
+                          />
+                        ),
+                      );
+                      return row.metrics > 0 ? (
+                        <div
+                          key={row.key}
+                          data-metric-count={row.metrics}
+                          className="dashboard-metrics col-span-full"
+                        >
+                          <DashboardTiles.Provider value={true}>
+                            {rendered}
+                          </DashboardTiles.Provider>
+                        </div>
+                      ) : (
+                        rendered
+                      );
+                    })}
+                  </ReportSection>
+                ))}
+              </div>
+            </PageFailureNotices>
+          )}
+        </div>
       </div>
     </PageDefinition.Provider>
+  );
+}
+
+/**
+ * "On this page": a guide's section titles, as the docs list them. From
+ * 64rem of the Guides sheet it stands right of the text, the section in view
+ * lit; below, a folded bar under the lede.
+ */
+function OnThisPage({
+  entries,
+  folded,
+}: {
+  entries: readonly { title: string; anchor: string }[];
+  folded: boolean;
+}) {
+  const shown = entries.length < 2 ? [] : entries;
+  const lit = useSectionInView(
+    folded ? [] : shown.map((entry) => entry.anchor),
+  );
+  if (shown.length === 0) return null;
+  const list = (
+    <ul>
+      {shown.map((entry) => (
+        <li key={entry.anchor}>
+          <a
+            href={`#${entry.anchor}`}
+            aria-current={lit === entry.anchor ? "location" : undefined}
+          >
+            {entry.title}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+  return folded ? (
+    <details data-on-this-page="folded" className="guide-toc-folded">
+      <summary>On this page</summary>
+      {list}
+    </details>
+  ) : (
+    <nav
+      data-on-this-page="side"
+      aria-label="On this page"
+      className="guide-toc"
+    >
+      <p className="guide-toc-title">On this page</p>
+      {list}
+    </nav>
   );
 }
 

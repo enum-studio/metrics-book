@@ -619,6 +619,14 @@ def page_targets(
         return set()
 
     by_path = {page["path"]: page for page in catalog["pages"]}
+    # The core's own guides read the same in every project and no screen shows
+    # their picture, so they are not rendered: their preview answers 404.
+    core = {
+        page["path"]
+        for section in catalog.get("shell", {}).get("guides", [])
+        for page in section["pages"]
+        if page["core"]
+    }
     return [
         {
             **page,
@@ -645,6 +653,7 @@ def page_targets(
             ],
         }
         for page in catalog["pages"]
+        if page["path"] not in core
     ]
 
 

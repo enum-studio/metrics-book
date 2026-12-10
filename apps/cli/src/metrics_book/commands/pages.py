@@ -19,7 +19,12 @@ from metrics_book.remote.results import remote_result
 app = typer.Typer(
     help=(
         "See how the API reads a deployed page's data: the queries it plans, "
-        "top of the page first, and with --measure what each one cost."
+        "top of the page first, and with --measure what each one cost. "
+        "Pages of kind guide are shown under Guides: the core's guides sit at "
+        "help/<slug> in every project, and the shell.yml key guides changes "
+        "them with hide: [slug], pages: [guides/own, {page, replaces: slug, "
+        "reviewed: digest, section: start|book|read|plan|follow}]. "
+        "mb check refuses a page under help/ and an app guide over 3 minutes."
     ),
     no_args_is_help=True,
 )

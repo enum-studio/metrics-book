@@ -12,7 +12,7 @@ export function getPage(server: McpServer, context: ToolContext) {
     "get_page",
     {
       description:
-        'Read the Metrics Book first: before you answer your first business question in a session, call get_page("book"), then read its start guide. The Metrics Book is this project\'s guides to how the business works and how its metrics relate; get_page("book") lists the start guide, every area you may see as "book/areas/<area>", and the other guides. Call get_page without path to list visible pages. Read a page as Markdown, with its applied filters, metric keys, definitions and page link. The page\'s Markdown export permissions apply.',
+        'Read the Metrics Book first: before you answer your first business question in a session, call get_page("book"), then read its start guide. The Metrics Book is this project\'s guides to how the business works and how its metrics relate; get_page("book") lists the start guide, every area you may see as "book/areas/<area>", and the other guides. Call get_page without path to list visible pages. Read a page as Markdown, with its applied filters, metric keys, definitions and page link. Before you explain to a person how to do something in the app, read that screen\'s guide; the list is at get_page("guides"). The page\'s Markdown export permissions apply.',
       inputSchema: reportInput
         .partial()
         .extend(pageExportInput.pick({ filters: true, parameter: true }).shape)

@@ -7,14 +7,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book import reading_time
+from metrics_book import guide_tree, reading_time
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
 from metrics_book.project.goals import GoalNode, load_goal_plans
 from metrics_book.project.inputs import require_project_files
 from metrics_book.project.metric_values import expected_range, read_metric_values
-from metrics_book.project.pages import load_pages, load_shell
+from metrics_book.project.pages import Page, load_pages, load_shell
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
@@ -71,6 +71,13 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,
+            codes.PAGES_RESERVED_PATH,
+            codes.PAGES_APP_GUIDE_TOO_LONG,
+            codes.SHELL_GUIDE_NOT_GUIDE,
+            codes.SHELL_GUIDE_UNKNOWN,
+            codes.SHELL_GUIDE_REPLACED_TWICE,
+            codes.SHELL_GUIDE_LISTED_TWICE,
+            codes.SHELL_GUIDE_SECTION_UNKNOWN,
             codes.PAGES_BRIDGE_NEEDS_SUM,
             codes.PAGES_DRIVERS_NEEDS_PRODUCT,
             codes.SHELL_HOME_METRIC_UNKNOWN,
@@ -159,12 +166,27 @@ def page_catalog_json(project_root: Path) -> str:
     }
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))
+    # The guides key is read here and the catalog carries the tree it makes:
+    # the core's guides are listed from the wheel, never copied into a project.
+    guide_pages = guide_tree.resolve(shell.pop("guides", None))
+    screens = {page.path: list(page.screens) for page in guide_pages}
+    core_documents = [
+        Page(
+            page.path,
+            page.core_guide.title,
+            "guide",
+            None,
+            copy.deepcopy(dict(page.core_guide.document)),
+        )
+        for page in guide_pages
+        if page.core_guide is not None
+    ]
     shell["cache"] = {"fresh_seconds": FRESH_SECONDS, **shell.get("cache", {})}
     for entry in shell["filters"]:
         if "dimension" in entry:
             entry["kind"] = "dimension"
     pages = []
-    for page in load_pages(project_root):
+    for page in [*load_pages(project_root), *core_documents]:
         document = page.document
         dimension = None
         if page.parameter:
@@ -266,6 +288,7 @@ def page_catalog_json(project_root: Path) -> str:
                 "csv": csv,
                 "audience": document.get("audience", "everyone"),
                 "labels": document.get("labels", []),
+                **({"screens": screens[page.path]} if page.path in screens else {}),
                 "sections": sections,
                 **(
                     {
@@ -280,7 +303,11 @@ def page_catalog_json(project_root: Path) -> str:
             }
         )
     catalog: dict[str, Any] = {
-        "shell": {**resolve(shell), "ui": ui},
+        "shell": {
+            **resolve(shell),
+            "ui": ui,
+            "guides": guide_tree.tree(guide_pages),
+        },
         "pages": pages,
         "actions": [],
         "record_types": [],

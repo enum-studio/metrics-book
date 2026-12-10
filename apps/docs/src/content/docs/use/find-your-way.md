@@ -3,11 +3,12 @@ title: Find your way around
 description: The left column, the Team switcher, search and the bar at the top on a phone.
 screens: ["/", "/search"]
 order: 1
+section: start
 ---
 
 ## The left column holds everything you can open
 
-From the top: Search, Home, the Team switcher, [Your space](/docs/use/saved/) or your team's pages in groups, then Resources. Resources holds the Catalog, the [Metrics Book](/docs/use/metrics-book/), Pages, Datasets, Terms and the rest of what the numbers are built from.
+From the top: Search, Home, the Team switcher, [Your space](/docs/use/saved/) or your team's pages in groups, then Resources. Resources holds the Catalog, [Guides](app:/guides) like this one, Pages, Datasets, Terms and the rest of what the numbers are built from. The [Metrics Book](/docs/use/metrics-book/), your team's own guides to how the business works, is a section of Guides.
 
 - Fold a group or Resources by its heading. Your browser remembers it.
 - Drag the column's edge to make it wider. Double-click the edge to reset it.

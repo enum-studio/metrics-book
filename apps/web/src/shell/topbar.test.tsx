@@ -75,8 +75,23 @@ it("names the Metrics Book on its guides, which are project pages", async () => 
       ],
     });
   });
-  expect(section()?.textContent).toBe("Metrics Book");
-  expect(section()?.getAttribute("href")).toBe("/book");
+  // "Guides / Reading a metric's name": the section links to Guides' front page.
+  expect(section()?.textContent).toBe("Guides");
+  expect(section()?.getAttribute("href")).toBe("/guides");
+  expect(section()?.hasAttribute("aria-current")).toBe(false);
+  const title = header()?.querySelector("[data-topbar-title]");
+  expect(title?.textContent).toBe("Reading a metric's name");
+  expect(title?.getAttribute("aria-current")).toBe("page");
+});
+
+it("names Guides alone on Guides' front page and on the book", async () => {
+  await openAt("/guides");
+  expect(section()?.textContent).toBe("Guides");
+  expect(section()?.getAttribute("aria-current")).toBe("page");
+  expect(header()?.querySelector("[data-topbar-title]")).toBeNull();
+  close();
+  await openAt("/book");
+  expect(section()?.textContent).toBe("Guides");
   expect(section()?.hasAttribute("aria-current")).toBe(false);
 });
 

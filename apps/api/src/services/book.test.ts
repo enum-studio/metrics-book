@@ -323,6 +323,8 @@ function service(
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -663,6 +665,8 @@ it("gives a guide without an equation no headline", async () => {
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -852,6 +856,8 @@ it("reads no value for a metric without a values date", async () => {
           filters: [],
           exports: [],
           csv: false,
+          guides: [],
+          guide_jobs: [],
           ui: DEFAULT_UI,
         }),
     },
@@ -1044,4 +1050,208 @@ it("logs the code of a failed read with the request id, never a value", async ()
     logger,
   );
   expect(lines).toEqual([{ code: "not_found", requestId: "req-1" }]);
+});
+
+it("answers get_page(guides) with the shell's tree as Markdown, audited, and links Guides", async () => {
+  const events: AuditEvent[] = [];
+  const guides = [
+    {
+      key: "start" as const,
+      title: "Get started",
+      pages: [
+        {
+          path: "guides/access",
+          title: "Ask for access",
+          subtitle: "Who to ask.",
+          screens: [],
+          reading_minutes: null,
+          core: false,
+        },
+        {
+          path: "help/find-your-way",
+          title: "Find your way around",
+          subtitle: "Move between screens.",
+          screens: ["/", "/search"],
+          reading_minutes: 2,
+          core: true,
+        },
+      ],
+    },
+    {
+      key: "book" as const,
+      title: "Metrics Book",
+      pages: [
+        {
+          path: "help/metrics-book",
+          title: "Read the Metrics Book",
+          subtitle: "Start with the guides.",
+          screens: ["/book"],
+          reading_minutes: 1,
+          core: true,
+        },
+      ],
+    },
+  ];
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () => Promise.resolve({ groups: [], guides, guide_jobs: [] }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: {
+      record: (event) => {
+        events.push(event);
+        return Promise.resolve();
+      },
+    },
+  });
+  expect(book.isBookPath("guides")).toBe(true);
+  expect(book.isBookPath("guides/access")).toBe(false);
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.link).toBe("/guides");
+  // Guides is served under the pages section: with pages off, no link.
+  const noPages = createBookService({
+    pages: {
+      ...catalog,
+      shell: {
+        ...catalog.shell,
+        ui: { ...DEFAULT_UI, sections: { off: ["pages"] } },
+      },
+    } as never,
+    pageService: {
+      getShell: () => Promise.resolve({ groups: [], guides, guide_jobs: [] }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  expect(
+    (await noPages.markdown(person(["viewer"]), "guides")).link,
+  ).toBeNull();
+  expect(answer.markdown).toBe(
+    [
+      "# Guides",
+      "Guides show a person how to use this app, screen by screen. Before you explain to a person how to do something in the app, read the guide for that screen.",
+      "## Get started",
+      '- Ask for access: Who to ask. Read it with get_page("guides/access").\n' +
+        '- Find your way around: Move between screens. Screens: `/`, `/search`. Read it with get_page("help/find-your-way"), 2 min.',
+      "## Metrics Book",
+      'The business guides and areas are read with get_page("book"); these guides explain how to read the Metrics Book.',
+      '- Read the Metrics Book: Start with the guides. Screens: `/book`. Read it with get_page("help/metrics-book"), 1 min.',
+    ].join("\n\n") + "\n",
+  );
+  expect(events.at(-1)).toMatchObject({
+    resource: { kind: "page", id: "guides" },
+    decision: "allow",
+  });
+});
+
+it("points get_page(guides) at the book alone when the Metrics Book section lists no guide", async () => {
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () =>
+        Promise.resolve({
+          groups: [],
+          guides: [{ key: "book", title: "Metrics Book", pages: [] }],
+          guide_jobs: [],
+        }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.markdown).toBe(
+    [
+      "# Guides",
+      "Guides show a person how to use this app, screen by screen. Before you explain to a person how to do something in the app, read the guide for that screen.",
+      "## Metrics Book",
+      'The business guides and areas are read with get_page("book").',
+    ].join("\n\n") + "\n",
+  );
+});
+
+it("answers get_page(guides) with a plain line when no guide is listed for the caller", async () => {
+  const book = createBookService({
+    pages: catalog,
+    pageService: {
+      getShell: () =>
+        Promise.resolve({ groups: [], guides: [], guide_jobs: [] }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  const answer = await book.markdown(person(["viewer"]), "guides");
+  expect(answer.markdown).toContain("No guide is listed for you.");
+  // No guide, no job: the list is left out with them.
+  expect(answer.markdown).not.toContain("Common jobs");
+});
+
+async function jobsAnswer(pages: PageCatalog) {
+  const book = createBookService({
+    pages,
+    pageService: {
+      getShell: () =>
+        Promise.resolve({
+          groups: [],
+          guides: [
+            {
+              key: "follow",
+              title: "Keep track",
+              pages: [
+                {
+                  path: "help/alerts",
+                  title: "Get alerts",
+                  subtitle: "Hear when a number moves.",
+                  screens: [],
+                  reading_minutes: null,
+                  core: true,
+                },
+              ],
+            },
+          ],
+          guide_jobs: [
+            {
+              title: "Set an alert",
+              line: "Follow a metric to hear when it moves.",
+              path: "help/alerts",
+              anchor: "follow-a-metric",
+            },
+          ],
+        }),
+    },
+    catalog: {} as never,
+    queries: {} as never,
+    audit: { record: () => Promise.resolve() },
+  });
+  return book.markdown(person(["viewer"]), "guides");
+}
+
+it("lists the shell's common jobs in get_page(guides), each with its guide and section", async () => {
+  const answer = await jobsAnswer(catalog);
+  expect(
+    answer.markdown.endsWith(
+      [
+        "## Common jobs",
+        '- Set an alert: Follow a metric to hear when it moves. Read it with get_page("help/alerts"); in the app it opens at `/pages/help/alerts#follow-a-metric`.',
+      ].join("\n\n") + "\n",
+    ),
+  ).toBe(true);
+});
+
+it("leaves the in-app address out of a common job when the pages section is off", async () => {
+  const answer = await jobsAnswer({
+    ...catalog,
+    shell: {
+      ...catalog.shell,
+      ui: { ...DEFAULT_UI, sections: { off: ["pages"] } },
+    },
+  });
+  expect(answer.markdown).toContain(
+    '- Set an alert: Follow a metric to hear when it moves. Read it with get_page("help/alerts").',
+  );
+  expect(answer.markdown).not.toContain("in the app it opens");
 });

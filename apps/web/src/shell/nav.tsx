@@ -53,7 +53,8 @@ import {
   type ThemeChoice,
   useShownTheme,
 } from "./theme";
-import { BOOK_TITLE, BookSubLinks, useBookPlace } from "../book/sidebar";
+import { HelpLink } from "../guides/help-link";
+import { GUIDES_TITLE, useGuidesPlace } from "../guides/place";
 import { ShellPages, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
@@ -111,7 +112,7 @@ const SIDE_COLUMN =
 const sideWidth = (collapsed: boolean) =>
   collapsed ? "w-13" : "w-(--nav-width)";
 const PHONE_BAR =
-  "look-rail sticky top-(--viewing-bar) z-20 flex h-[calc(3.25rem+var(--safe-top))] items-center gap-1.5 border-b border-border bg-page px-2 pt-[var(--safe-top)] lg:hidden";
+  "look-rail sticky top-(--viewing-bar) z-20 flex h-(--top-bar) items-center gap-1.5 border-b border-border bg-page px-2 pt-[var(--safe-top)] lg:hidden";
 
 const sideListeners = new Set<() => void>();
 function subscribeSide(listener: () => void) {
@@ -352,38 +353,39 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
   });
   const [openInColumn, setOpen] = useResourcesOpen();
   const list = useId();
-  const book = useBookPlace();
+  const guides = useGuidesPlace();
   const ui = useUi();
   const catalogOn = sectionOn(ui, "catalog");
-  const bookOn = book.available && sectionOn(ui, "book");
+  // The core's guides always exist, so Guides shows in every project that
+  // serves pages: every guide is a page.
+  const guidesOn = sectionOn(ui, "pages");
   // As with page groups, the fold lives in the open column only: the rail
   // shows every resource under a line and keeps the fold for later.
   const open = compact || openInColumn;
-  if (!catalogOn && !bookOn) return null;
-  const bookItem = (
-    <li key="/book" className="flex flex-wrap items-center">
+  if (!catalogOn && !guidesOn) return null;
+  const guidesItem = (
+    <li key="/guides">
       <NavItem
         icon={Book}
-        label={BOOK_TITLE}
+        label={GUIDES_TITLE}
         compact={compact}
-        current={book.path === "/book"}
+        current={guides.path === "/guides"}
       >
         {({ content, ...props }) => (
           <Link
-            to="/book"
+            to="/guides"
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{}}
             {...props}
             aria-current={
-              props["aria-current"] ?? (book.inBook ? "true" : undefined)
+              props["aria-current"] ?? (guides.inGuides ? "true" : undefined)
             }
-            className={`${props.className} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "aria-[current=true]:bg-sunken" : ""}`}
+            className={`${props.className} aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "aria-[current=true]:bg-sunken" : ""}`}
           >
             {content}
           </Link>
         )}
       </NavItem>
-      <BookSubLinks compact={compact} />
     </li>
   );
   return (
@@ -432,10 +434,10 @@ function PrimaryLinks({ compact }: { compact: boolean }) {
                 )}
               </NavItem>
             </li>,
-            // The Metrics Book is a sub section of Resources, right after Catalog.
-            item.to === "/catalog" && bookOn && bookItem,
+            // Guides, which holds the Metrics Book, comes right after Catalog.
+            item.to === "/catalog" && guidesOn && guidesItem,
           ])}
-        {open && !catalogOn && bookItem}
+        {open && !catalogOn && guidesOn && guidesItem}
       </ul>
     </nav>
   );
@@ -606,15 +608,21 @@ export function useThemeChoice({
   return { me, loadError, save, viewingOther, choose };
 }
 
-/** The person's name opens Settings; the theme toggle sits beside it. */
+/**
+ * The person's name opens Settings; the theme toggle sits beside it, and
+ * from 1024 px "Help for this page" on a screen a guide names.
+ */
 function Account({
   compact,
   brand,
   inSettings,
+  desktop,
 }: {
   compact: boolean;
   brand: Brand;
   inSettings: boolean;
+  /** From 1024 px "Help for this page" sits here; below, the top bar has it. */
+  desktop: boolean;
 }) {
   const { me, loadError, save, choose } = useThemeChoice();
   const settingsOn = useSectionOn("settings");
@@ -672,6 +680,12 @@ function Account({
               />
             )}
           </Link>
+        )}
+        {desktop && (
+          <HelpLink
+            className={`${ITEM} ${ICON_ONLY} shrink-0 cursor-pointer`}
+            size={16}
+          />
         )}
         <ThemeChoiceControl
           modes={brand.modes}
@@ -798,7 +812,12 @@ function NavContent({
         </>
       )}
       <div className="shrink-0 border-t border-border px-2 pt-2 pb-[calc(var(--space-2)+var(--safe-bottom))]">
-        <Account compact={compact} brand={brand} inSettings={inSettings} />
+        <Account
+          compact={compact}
+          brand={brand}
+          inSettings={inSettings}
+          desktop={desktop}
+        />
         <DemoNotice placement={compact ? "compact" : "rail"} />
       </div>
     </div>
@@ -932,21 +951,43 @@ export function NavigationSpace() {
 }
 
 /**
- * "Metrics Book / Sources": the section the page belongs to, a link to its
- * own page. On that page the bar carries the name and the page's large
- * heading steps aside (`shell.tsx` marks the root when they match).
+ * "Sources" or "Guides / Read a dashboard": the section the page belongs
+ * to, a link to its own page, and on a guide the guide's title. On that page
+ * the bar carries the name and the page's large heading steps aside
+ * (`shell.tsx` marks the root when they match).
  */
 function TopBarSection() {
   const { node } = useParams({ strict: false });
   const path = useLocation({ select: (location) => location.pathname });
-  const book = useBookPlace();
+  const guides = useGuidesPlace();
   const ui = useUi();
-  // A book guide is a project page, so only the shell knows it is in the book.
-  const section =
-    sectionOf(path, node) ??
-    (book.inBook ? { to: "/book" as const, label: BOOK_TITLE } : undefined);
+  // A guide is a project page, so only the shell knows it is in Guides.
+  const section = sectionOf(path, node, guides.addresses);
   if (section === undefined || !pathOn(ui, section.to)) return null;
   const here = path.replace(/(.)\/$/u, "$1") === section.to;
+  const guide = guides.guide;
+  if (guide !== undefined)
+    return (
+      <>
+        <Link
+          to={section.to}
+          data-topbar-section
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{}}
+          className="topbar-section shrink-0"
+        >
+          <span>{section.label}</span>
+        </Link>
+        <span
+          data-topbar-title
+          aria-current="page"
+          className="topbar-section"
+          title={guide.title}
+        >
+          <span>{guide.title}</span>
+        </span>
+      </>
+    );
   return (
     <Link
       to={section.to}
@@ -997,6 +1038,10 @@ export function PhoneBar({ brand }: { brand: Brand }) {
         <TopBarSection />
         <DemoNotice placement="mobile" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <HelpLink
+            className={`${ITEM} ${ICON_ONLY} cursor-pointer`}
+            size={18}
+          />
           <TopBarActions className={`${ITEM} ${ICON_ONLY} cursor-pointer`} />
           <AlertsBell size={18} className={`${ITEM} ${ICON_ONLY}`} />
           {searchOn && (

@@ -48292,6 +48292,83 @@
                       },
                       "type": "array"
                     },
+                    "guide_jobs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "anchor": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["title", "line", "path", "anchor"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "guides": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "enum": ["start", "book", "read", "plan", "follow"],
+                            "type": "string"
+                          },
+                          "pages": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "core": {
+                                  "type": "boolean"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "reading_minutes": {
+                                  "type": ["number", "null"]
+                                },
+                                "screens": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "subtitle": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "title",
+                                "subtitle",
+                                "screens",
+                                "reading_minutes",
+                                "core"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "pages"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "home": {
                       "additionalProperties": false,
                       "properties": {
@@ -48371,7 +48448,15 @@
                       "type": "object"
                     }
                   },
-                  "required": ["groups", "filters", "exports", "csv", "ui"],
+                  "required": [
+                    "groups",
+                    "filters",
+                    "guides",
+                    "guide_jobs",
+                    "exports",
+                    "csv",
+                    "ui"
+                  ],
                   "type": "object"
                 }
               }

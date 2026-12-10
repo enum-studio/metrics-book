@@ -624,3 +624,34 @@ it("accepts an icon on a shell entry and refuses an empty one", () => {
     "rebuild the api image",
   );
 });
+
+it("refuses a guide job's anchor outside what the compiler makes", () => {
+  const shellGuides = (anchor: string) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        guides: [
+          {
+            key: "follow",
+            title: "Keep track",
+            pages: [
+              {
+                path: "help/alerts",
+                core: true,
+                feature: null,
+                jobs: [{ title: "Set an alert", line: "Follow.", anchor }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+  expect(
+    shellGuides("follow-a-metric").shell.guides?.[0]?.pages[0]?.jobs,
+  ).toEqual([
+    { title: "Set an alert", line: "Follow.", anchor: "follow-a-metric" },
+  ]);
+  for (const bad of ["Follow", "a b", "a--b", "-a", 'a"onclick', "a#b", "a/b"])
+    expect(() => shellGuides(bad)).toThrow("rebuild the api image");
+});
