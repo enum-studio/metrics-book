@@ -1,0 +1,306 @@
+"""mb sizing: the budget, the split and the pins, and every refusal."""
+
+import json
+import stat
+from pathlib import Path
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from metrics_book import sizing
+from metrics_book.cli import app
+from metrics_book.output import codes
+from metrics_book.sizing import Host, Neighbour, size
+
+GIB = 1024
+FIXED = 3488
+
+
+def test_the_fixed_services_are_every_limit_but_jobs_and_anfra() -> None:
+    assert sizing.fixed_services_mib() == FIXED
+
+
+@pytest.mark.parametrize(
+    ("host", "jobs", "anfra"),
+    [
+        # The 8 GiB host keeps the floors; 2 cores share, jobs leaves one free.
+        (Host(7900, 2, "t"), (2560, 1, sizing.CLAMPED), (2048, 2, sizing.CLAMPED)),
+        # A 32 GB VM with 8 cores: share mode gives jobs and anfra every core.
+        (Host(32100, 8, "t"), (19955, 8, sizing.DEFAULT), (6651, 8, sizing.DEFAULT)),
+        # An 800 GB box.
+        (
+            Host(800 * GIB, 96, "t"),
+            (int((800 * GIB - 800 * GIB // 16 - FIXED) * 3 / 4), 96, sizing.DEFAULT),
+            ((800 * GIB - 800 * GIB // 16 - FIXED) // 4, 96, sizing.DEFAULT),
+        ),
+    ],
+)
+def test_a_dedicated_server_gives_jobs_and_anfra_what_the_rest_leaves(
+    host: Host, jobs: tuple[int, int, str], anfra: tuple[int, int, str]
+) -> None:
+    result = size(host)
+    for name, (memory, cpus, source) in (("jobs", jobs), ("anfra", anfra)):
+        value = result.services[name]
+        assert abs(value["memory_mib"].value - memory) <= 1
+        assert value["cpus"].value == cpus
+        assert value["memory_mib"].source == source
+    assert result.cpu_mode == "share"
+    assert result.budget_memory.source == sizing.DEFAULT
+
+
+def test_other_containers_shrink_the_budget_and_cap_cores() -> None:
+    others = (
+        Neighbour("db", 4 * GIB, 2.0, "limit"),
+        Neighbour("cache", 300, 0.0, "usage"),
+    )
+    alone, shared = (
+        size(Host(32100, 8, "t")),
+        size(Host(32100, 8, "t"), neighbours=others),
+    )
+    assert alone.budget_memory.value - shared.budget_memory.value == 4 * GIB + 300
+    assert shared.budget_cpus.value == 6
+    assert shared.cpu_mode == "cap"
+    # Cap mode splits the cores: jobs leaves two to serving, anfra a quarter.
+    assert shared.services["jobs"]["cpus"].value == 4
+    assert shared.services["anfra"]["cpus"].value == 2
+
+
+def test_a_dev_stack_takes_half_the_docker_host_and_never_refuses_it() -> None:
+    result = size(Host(16 * GIB, 8, "t"), deployment="dev")
+    assert result.budget_memory.value == 8 * GIB
+    assert result.budget_cpus.value == 4
+    small = size(Host(4 * GIB, 1, "t"), deployment="dev")
+    assert small.services["jobs"]["memory_mib"].value == 2560
+    assert small.services["jobs"]["cpus"].value == 1
+
+
+def test_settings_set_the_budget_mode_and_pins() -> None:
+    result = size(
+        Host(32 * GIB, 8, "t"),
+        {
+            "MB_STACK_MEMORY": "50%",
+            "MB_STACK_CPUS": "6",
+            "MB_STACK_CPU_MODE": "cap",
+            "MB_JOBS_MEMORY": "8g",
+            "MB_ANFRA_CPUS": "1.5",
+            "UNRELATED": "ignored",
+        },
+    )
+    assert result.budget_memory.value == 16 * GIB
+    assert result.budget_memory.source == sizing.OVERRIDE
+    assert result.cpu_mode == "cap"
+    assert result.services["jobs"]["memory_mib"].value == 8 * GIB
+    assert result.services["jobs"]["memory_mib"].source == sizing.OVERRIDE
+    # The one service left unpinned takes all the rest.
+    assert result.services["anfra"]["memory_mib"].value == 16 * GIB - FIXED - 8 * GIB
+    assert result.variables()["MB_HOST_ANFRA_CPUS"] == "1.5"
+
+
+@pytest.mark.parametrize(
+    ("settings", "kind", "field", "suggestion"),
+    [
+        (
+            {"MB_STACK_MEMORY": "40g"},
+            "stack_budget_exceeds_host",
+            "MB_STACK_MEMORY",
+            "MB_STACK_MEMORY=30g",
+        ),
+        (
+            {"MB_STACK_CPUS": "9"},
+            "stack_budget_exceeds_host",
+            "MB_STACK_CPUS",
+            "MB_STACK_CPUS=8",
+        ),
+        (
+            {"MB_STACK_MEMORY": "4g"},
+            "budget_below_minimum",
+            "MB_STACK_MEMORY",
+            "MB_STACK_MEMORY=6g",
+        ),
+        (
+            {"MB_STACK_CPUS": "1"},
+            "budget_below_minimum",
+            "MB_STACK_CPUS",
+            "MB_STACK_CPUS=2",
+        ),
+        ({"MB_JOBS_MEMORY": "40g"}, "pins_exceed_budget", "MB_JOBS_MEMORY", None),
+        (
+            {"MB_JOBS_CPUS": "12"},
+            "pins_exceed_budget",
+            "MB_JOBS_CPUS",
+            "MB_JOBS_CPUS=8",
+        ),
+        ({"MB_JOBS_MEMORY": "lots"}, "value_invalid", "MB_JOBS_MEMORY", None),
+        (
+            {"MB_STACK_CPU_MODE": "fair"},
+            "value_invalid",
+            "MB_STACK_CPU_MODE",
+            "MB_STACK_CPU_MODE=share",
+        ),
+        (
+            {"MB_STACK_MEMORY": "150%"},
+            "value_invalid",
+            "MB_STACK_MEMORY",
+            "MB_STACK_MEMORY=50%",
+        ),
+    ],
+)
+def test_a_setting_out_of_bounds_refuses_with_a_value_that_passes(
+    settings: dict[str, str], kind: str, field: str, suggestion: str | None
+) -> None:
+    host = Host(32 * GIB, 8, "t")
+    with pytest.raises(sizing.SizingError) as raised:
+        size(host, settings)
+    assert (raised.value.kind, raised.value.field) == (kind, field)
+    assert raised.value.rule
+    if suggestion is not None:
+        assert raised.value.suggestion == suggestion
+    name, _, value = raised.value.suggestion.partition("=")
+    assert size(host, {**settings, name: value})
+
+
+def test_a_server_below_the_smallest_host_refuses() -> None:
+    with pytest.raises(sizing.SizingError) as raised:
+        size(Host(4 * GIB, 4, "t"))
+    assert raised.value.kind == "host_too_small"
+
+
+def test_settings_are_read_from_env_files_and_the_shell_and_nothing_else(
+    tmp_path: Path,
+) -> None:
+    first, second = tmp_path / "a.env", tmp_path / "b.env"
+    first.write_text("SECRET=hunter2\nMB_STACK_MEMORY=10g\nMB_JOBS_CPUS=2\n")
+    second.write_text("export MB_STACK_MEMORY='12g'\n")
+    found = sizing.read_settings((first, second), {"MB_JOBS_CPUS": "3"})
+    assert found == {"MB_STACK_MEMORY": "12g", "MB_JOBS_CPUS": "3"}
+
+
+def test_editing_a_setting_keeps_every_other_line() -> None:
+    text = "SECRET=hunter2\n# note\nMB_JOBS_MEMORY=4g\nOTHER=1"
+    assert sizing.edit_setting(text, "MB_JOBS_MEMORY", "8g") == (
+        "SECRET=hunter2\n# note\nMB_JOBS_MEMORY=8g\nOTHER=1"
+    )
+    assert sizing.edit_setting(text, "MB_JOBS_MEMORY", None) == (
+        "SECRET=hunter2\n# note\nOTHER=1"
+    )
+    assert sizing.edit_setting(text, "MB_STACK_CPUS", "4").endswith(
+        "OTHER=1\nMB_STACK_CPUS=4\n"
+    )
+
+
+def test_neighbours_are_every_container_outside_the_project() -> None:
+    answers = {
+        "ps": "aaa\nbbb\nccc\n",
+        "inspect": (
+            f"/acme-jobs-1|acme|{4 * 2**30}|2000000000\n"
+            f"/other-db|other|{2 * 2**30}|1500000000\n"
+            "/loose|||0\n"
+        ),
+        "stats": "loose|300.5MiB / 31.3GiB\n",
+    }
+    found = sizing.neighbours(lambda argv: answers[argv[1]], "acme")
+    assert found == (
+        Neighbour("loose", 301, 0.0, "usage"),
+        Neighbour("other-db", 2 * GIB, 1.5, "limit"),
+    )
+
+
+runner = CliRunner()
+
+
+def invoke(*arguments: str, env: dict[str, str] | None = None) -> tuple[int, dict]:
+    result = runner.invoke(app, [*arguments, "--json"], env=env)
+    return result.exit_code, json.loads(result.stdout)
+
+
+def test_show_reports_every_value_with_its_source_rule_and_bounds() -> None:
+    code, document = invoke(
+        "sizing", "show", "--host-memory", "32g", "--host-cpus", "8"
+    )
+    assert code == 0
+    assert document["host"] == {"memory_mib": 32 * GIB, "cpus": 8, "source": "flags"}
+    for group in (document["budget"], *document["services"].values()):
+        for key, value in group.items():
+            assert {"value", "source", "rule"} <= value.keys(), key
+    jobs = document["services"]["jobs"]["memory_mib"]
+    assert {"min", "max", "setting"} <= jobs.keys()
+    assert jobs["setting"] == "MB_JOBS_MEMORY"
+    assert set(document["variables"]) == set(sizing.SIZED_VARIABLES)
+
+
+def test_apply_writes_its_own_file_shows_a_diff_and_changes_nothing_twice(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "acme.sizing.env"
+    flags = ("--to", str(target), "--host-memory", "32g", "--host-cpus", "8")
+    code, preview = invoke("sizing", "apply", *flags, "--dry-run")
+    assert code == 0 and preview["changed"] == [str(target)] and not target.exists()
+    assert "+MB_HOST_JOBS_MEMORY=" in preview["diff"]
+    code, _ = invoke("sizing", "apply", *flags)
+    assert code == 0
+    assert target.read_text().startswith(sizing.HEADER)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    code, again = invoke("sizing", "apply", *flags)
+    assert again["changed"] == [] and again["diff"] == ""
+
+
+@pytest.mark.parametrize(
+    ("args", "exit_code", "code"),
+    [
+        (("set", "MB_JOBS_MEMORY", "40g"), 1, codes.SIZING_PINS_EXCEED_BUDGET),
+        (("set", "MB_STACK_MEMORY", "64g"), 1, codes.SIZING_STACK_BUDGET_EXCEEDS_HOST),
+        (("set", "MB_STACK_MEMORY", "2g"), 1, codes.SIZING_BUDGET_BELOW_MINIMUM),
+        (("set", "MB_STACK_CPU_MODE", "fair"), 1, codes.SIZING_VALUE_INVALID),
+        (("set", "POSTGRES_PASSWORD", "x"), 2, codes.SIZING_SETTING_UNKNOWN),
+    ],
+)
+def test_set_refuses_and_changes_nothing(
+    tmp_path: Path, args: tuple[str, ...], exit_code: int, code: str
+) -> None:
+    stack_env = tmp_path / "acme.env"
+    stack_env.write_text("POSTGRES_PASSWORD=hunter2\n")
+    result = runner.invoke(
+        app,
+        [
+            "sizing",
+            *args,
+            "--env-file",
+            str(stack_env),
+            "--host-memory",
+            "32g",
+            "--host-cpus",
+            "8",
+            "--json",
+        ],
+    )
+    assert result.exit_code == exit_code
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["code"] == code and refusal["suggestion"]
+    assert stack_env.read_text() == "POSTGRES_PASSWORD=hunter2\n"
+
+
+def test_show_refuses_a_host_too_small_and_docker_out_of_reach() -> None:
+    code, document = invoke("sizing", "show", "--host-memory", "4g", "--host-cpus", "4")
+    assert code == 1
+    assert document["refusals"][0]["code"] == codes.SIZING_HOST_TOO_SMALL
+    code, document = invoke("sizing", "show", env={"PATH": "/nonexistent"})
+    assert code == 1
+    assert document["refusals"][0]["code"] == codes.SIZING_DOCKER_UNREACHABLE
+
+
+def test_every_shipped_compose_puts_serving_ahead_of_builds() -> None:
+    from metrics_book.assets import ASSETS
+
+    services = yaml.safe_load((ASSETS / "compose.yml").read_text())["services"]
+    for name in ("api", "postgres", "anfra", "cerbos"):
+        assert services[name]["cpu_shares"] == 8 * services["jobs"]["cpu_shares"]
+    assert services["jobs"]["oom_score_adj"] == 500
+    reserved = {
+        name: services[name]["deploy"]["resources"]["reservations"]["memory"]
+        for name in ("api", "postgres", "anfra")
+    }
+    assert reserved == {"api": "256m", "postgres": "512m", "anfra": "1g"}
+    limits = services["jobs"]["deploy"]["resources"]["limits"]
+    assert limits["memory"] == sizing.JOBS.memory_expression
+    assert limits["cpus"] == sizing.JOBS.cpus_expression

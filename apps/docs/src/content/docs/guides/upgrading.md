@@ -43,6 +43,8 @@ Merge any local changes you still need. Do not edit lock hashes to force replace
 A failed check leaves the upgrade installed for you to fix. To undo it, use the result's top-level `undo` commands, which restore tracked files and remove only files the upgrade added.
 Fix what `mb check --all` names, rerun it, then commit and open a pull request.
 
+On the host, after the upgraded images are built, size the jobs and anfra containers again with the new CLI before you start them: `mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json` on a VM, or `--to ../files/mb.sizing.env` on Dokploy. A release may change the other services' limits, and so what is left for these two.
+
 Remake a public demo on a fresh volume instead of upgrading it; follow the [demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
 
 ## Release artifacts

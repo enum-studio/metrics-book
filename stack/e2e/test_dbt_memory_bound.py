@@ -4,6 +4,9 @@ import json
 
 from e2e_support import E2eStack, JobRun, run
 
+from metrics_book.dev.stack import SIZING_ENV_FILE
+from metrics_book.sizing import memory_mib
+
 
 def test_the_dbt_build_stays_under_its_memory_bound(
     stack: E2eStack, first_run: JobRun
@@ -28,14 +31,25 @@ def test_the_dbt_build_stays_under_its_memory_bound(
             ]
         )
     )
-    assert enforced == {"memory": 2560 * 2**20, "oom_killed": False}
+    # mb dev up sized jobs from this Docker host, as mb sizing apply sizes a
+    # deployment, and the scale_1 group pins it at the 8 GiB host's 2560m
+    # (e2e_support.running_stack); the container enforces that size.
+    sized = dict(
+        line.split("=", 1)
+        for line in (stack.root / SIZING_ENV_FILE).read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    assert enforced == {
+        "memory": memory_mib(sized["MB_HOST_JOBS_MEMORY"], field="jobs") * 2**20,
+        "oom_killed": False,
+    }
     if stack.warehouse == "duckdb":
         memory_limit = stack.jobs_python("""
 import io, json, os, shutil, tempfile
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from dbt.cli.main import dbtRunner
-from metrics_book.dbt_profile import write_profile
+from metrics_book.dbt_profile import duckdb_memory_limit, write_profile
 from metrics_book.project import load_project
 from metrics_book_runner.warehouses import load_warehouse
 project = load_project()
@@ -64,6 +78,18 @@ with tempfile.TemporaryDirectory(dir=Path(target["path"]).parent) as directory:
         ])
     assert result.success, result.exception
 assert len(previews) == 1, previews
-print(json.dumps(previews[0][0]["memory_limit"]))
+budget = duckdb_memory_limit(Path("/sys/fs/cgroup"))
+print(json.dumps([previews[0][0]["memory_limit"], budget]))
 """)
-        assert memory_limit == "1.5 GiB"
+        # The profile's budget is the one duckdb_memory_limit derives from the
+        # container's own cgroup limit, whatever size the host gave it.
+        shown, budget = memory_limit
+        assert budget.endswith("MiB"), budget
+        # DuckDB shows its setting to one decimal.
+        assert abs(_gib(shown) - int(budget[:-3]) / 1024) < 0.1, (shown, budget)
+
+
+def _gib(shown: str) -> float:
+    """DuckDB's current_setting('memory_limit'), such as "1.5 GiB", in GiB."""
+    number, unit = shown.split()
+    return float(number) * {"GiB": 1, "MiB": 1 / 1024, "TiB": 1024}[unit]

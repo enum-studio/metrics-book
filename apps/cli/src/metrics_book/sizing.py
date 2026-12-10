@@ -1,0 +1,967 @@
+"""How much of the host the stack uses, and how it splits that among services.
+
+Three layers, each a setting in the stack's env file with a default from the
+host and bounds:
+
+- The budget, MB_STACK_MEMORY and MB_STACK_CPUS: what the whole stack may use.
+  On a server, the host less a reserve for the OS, Docker and the proxy, less
+  what other containers on the same Docker daemon hold. Under `mb dev up`, half
+  the Docker host. MB_STACK_CPU_MODE says whether jobs and anfra share every
+  core of the budget, their CPU weights keeping serving ahead of builds
+  (share), or split them (cap); share unless other containers were found.
+- The split: every service but jobs and anfra keeps its fixed compose limit.
+  anfra, which answers every query, gets a quarter of what they leave and jobs,
+  where dlt and dbt build the warehouse, the rest. Each keeps the floor that
+  fits the smallest supported host, an 8 GiB VM.
+- Pins, MB_JOBS_MEMORY, MB_JOBS_CPUS, MB_ANFRA_MEMORY and MB_ANFRA_CPUS: an
+  operator's fixed value for one service, which must fit inside the budget.
+
+`mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
+own that compose reads after the stack env; compose takes a pin first.
+Why it is sized this way: docs/decisions/runner.md, "The stack's limits follow
+the host".
+"""
+
+import difflib
+import math
+import os
+import re
+import tempfile
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from metrics_book.assets import ASSETS
+
+MIB = 2**20
+# The smallest supported host is an 8 GiB VM; its kernel reports a little less.
+MIN_HOST_MEMORY_MIB = 7 * 1024
+MIN_HOST_CPUS = 2
+# What stays outside every container on a server: the OS, Docker, the proxy and
+# the page cache. A sixteenth of the host, at least 1 GiB.
+DEFAULT_RESERVE_MIB = 1024
+RESERVE_SHARE = 16
+# The smallest budget the stack is proven on: an 8 GiB host less its reserve.
+# Its fixed limits and floors overcommit it, as they always have on that host.
+MIN_BUDGET_MIB = MIN_HOST_MEMORY_MIB - DEFAULT_RESERVE_MIB
+MIN_BUDGET_CPUS = 2
+# mb dev up's budget: half the Docker host, leaving the rest to the laptop.
+DEV_PERCENT = 50
+# anfra's share of what the fixed services leave; jobs takes the rest.
+ANFRA_SHARE = 4
+# Cores jobs leaves to serving in cap mode: Postgres and the api, one each.
+SERVING_CPUS = 2
+# At this many cores or fewer, jobs leaves one free even in share mode.
+SMALL_HOST_CPUS = 4
+# The smallest pin: below it jobs starts no build; anfra's is its compose
+# memory reservation, which Docker refuses a limit under.
+MIN_PIN_MIB = 512
+
+STACK_MEMORY = "MB_STACK_MEMORY"
+STACK_CPUS = "MB_STACK_CPUS"
+CPU_MODE = "MB_STACK_CPU_MODE"
+CPU_MODES = ("share", "cap")
+HEADER = "# Written by mb sizing apply."
+
+DEFAULT = "default from host"
+OVERRIDE = "operator override"
+CLAMPED = "clamped to bound"
+
+
+@dataclass(frozen=True)
+class Service:
+    """A sized service: its floor, its pins and its sized variables."""
+
+    name: str
+    floor_memory_mib: int
+    floor_cpus: float
+    min_pin_mib: int = MIN_PIN_MIB
+
+    @property
+    def pin_memory(self) -> str:
+        return f"MB_{self.name.upper()}_MEMORY"
+
+    @property
+    def pin_cpus(self) -> str:
+        return f"MB_{self.name.upper()}_CPUS"
+
+    @property
+    def host_memory(self) -> str:
+        return f"MB_HOST_{self.name.upper()}_MEMORY"
+
+    @property
+    def host_cpus(self) -> str:
+        return f"MB_HOST_{self.name.upper()}_CPUS"
+
+    @property
+    def memory_expression(self) -> str:
+        """The compose limit: the pin, else the sized value, else the floor."""
+        return (
+            f"${{{self.pin_memory}:-${{{self.host_memory}:-{self.floor_memory_mib}m}}}}"
+        )
+
+    @property
+    def cpus_expression(self) -> str:
+        return (
+            f"${{{self.pin_cpus}:-${{{self.host_cpus}:-{cpus_text(self.floor_cpus)}}}}}"
+        )
+
+
+JOBS = Service("jobs", floor_memory_mib=2560, floor_cpus=2)
+ANFRA = Service("anfra", floor_memory_mib=2048, floor_cpus=2, min_pin_mib=1024)
+SIZED = (JOBS, ANFRA)
+PINS = tuple(name for s in SIZED for name in (s.pin_memory, s.pin_cpus))
+SETTINGS = (STACK_MEMORY, STACK_CPUS, CPU_MODE, *PINS)
+SIZED_VARIABLES = tuple(n for s in SIZED for n in (s.host_memory, s.host_cpus))
+# Every name the sizing owns: the stack's secrets manifest reserves them all.
+VARIABLES = (*SETTINGS, *SIZED_VARIABLES)
+
+
+class SizingError(ValueError):
+    """A value the sizing cannot use: which rule it broke, and what would pass."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        kind: str,
+        field: str,
+        value: object,
+        rule: str,
+        suggestion: str,
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.field = field
+        self.value = value
+        self.rule = rule
+        self.suggestion = suggestion
+
+
+@dataclass(frozen=True)
+class Host:
+    memory_mib: int
+    cpus: int
+    source: str
+
+
+@dataclass(frozen=True)
+class Neighbour:
+    """A container on the same Docker daemon outside this stack."""
+
+    name: str
+    memory_mib: int
+    cpus: float
+    source: str  # "limit" or "usage"
+
+
+@dataclass(frozen=True)
+class Value:
+    """One sized number: what is used, why, and its bounds."""
+
+    value: float
+    source: str
+    rule: str
+    min: float
+    max: float
+    setting: str | None = None
+
+    def document(self) -> dict[str, object]:
+        return {
+            "value": self.value,
+            "source": self.source,
+            "rule": self.rule,
+            "min": self.min,
+            "max": self.max,
+            "setting": self.setting,
+        }
+
+
+@dataclass(frozen=True)
+class Sizing:
+    host: Host
+    deployment: str  # "server" or "dev"
+    project: str | None
+    neighbours: tuple[Neighbour, ...]
+    reserve_mib: int
+    fixed_mib: int
+    budget_memory: Value
+    budget_cpus: Value
+    cpu_mode: str
+    cpu_mode_source: str
+    services: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
+
+    def variables(self) -> dict[str, str]:
+        """The sized values, by the names compose reads them under."""
+        return {
+            name: value
+            for service in SIZED
+            for name, value in (
+                (
+                    service.host_memory,
+                    f"{int(self.services[service.name]['memory_mib'].value)}m",
+                ),
+                (
+                    service.host_cpus,
+                    cpus_text(self.services[service.name]["cpus"].value),
+                ),
+            )
+        }
+
+    def env_file(self) -> str:
+        lines = [
+            HEADER,
+            f"# Sized from {self.host.memory_mib} MiB and {self.host.cpus} CPUs "
+            f"({self.host.source}) for a budget of",
+            f"# {int(self.budget_memory.value)} MiB and "
+            f"{cpus_text(self.budget_cpus.value)} CPUs, CPU mode "
+            f"{self.cpu_mode}. Never edit it: change a setting",
+            "# with mb sizing set, then rerun mb sizing apply. mb sizing show "
+            "--json says why.",
+            *(f"{name}={value}" for name, value in self.variables().items()),
+        ]
+        return "\n".join(lines) + "\n"
+
+    def document(self) -> dict[str, object]:
+        return {
+            "host": {
+                "memory_mib": self.host.memory_mib,
+                "cpus": self.host.cpus,
+                "source": self.host.source,
+            },
+            "deployment": self.deployment,
+            "project": self.project,
+            "neighbours": [
+                {
+                    "name": n.name,
+                    "memory_mib": n.memory_mib,
+                    "cpus": n.cpus,
+                    "source": n.source,
+                }
+                for n in self.neighbours
+            ],
+            "reserve_memory_mib": self.reserve_mib,
+            "budget": {
+                "memory_mib": self.budget_memory.document(),
+                "cpus": self.budget_cpus.document(),
+                "cpu_mode": {
+                    "value": self.cpu_mode,
+                    "source": self.cpu_mode_source,
+                    "rule": (
+                        "cap when other containers share the Docker daemon, else share"
+                    ),
+                    "allowed": list(CPU_MODES),
+                    "setting": CPU_MODE,
+                },
+            },
+            "fixed_services_memory_mib": self.fixed_mib,
+            "services": {
+                name: {key: value.document() for key, value in values.items()}
+                for name, values in self.services.items()
+            },
+            "variables": self.variables(),
+        }
+
+
+def cpus_text(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+
+
+def memory_mib(value: str, *, field: str) -> int:
+    """A Compose memory value such as "512m" or "2g" in MiB."""
+    match = re.fullmatch(r"(\d+)([mg])", value.strip().lower())
+    if not match or int(match[1]) == 0:
+        raise SizingError(
+            f"{field} must be a whole number of MiB or GiB, such as 2048m or 32g; "
+            f"got {shown(value)!r}",
+            kind="value_invalid",
+            field=field,
+            value=shown(value),
+            rule="a whole number followed by m or g, above zero",
+            suggestion=f"{field}=2048m",
+        )
+    return int(match[1]) * (1024 if match[2] == "g" else 1)
+
+
+def cpus_number(value: str, *, field: str) -> float:
+    match = re.fullmatch(r"\d+(\.\d{1,2})?", value.strip())
+    if not match or float(value) <= 0:
+        raise SizingError(
+            f"{field} must be a number of CPUs above zero, such as 4 or 1.5; "
+            f"got {shown(value)!r}",
+            kind="value_invalid",
+            field=field,
+            value=shown(value),
+            rule="a number above zero with at most two decimals",
+            suggestion=f"{field}=2",
+        )
+    return float(value)
+
+
+def percent(value: str) -> int | None:
+    match = re.fullmatch(r"(\d{1,3})%", value.strip())
+    return int(match[1]) if match else None
+
+
+def fixed_services_mib(
+    files: tuple[Path, ...] = (
+        ASSETS / "compose.yml",
+        ASSETS / "compose.warehouse_gateway.yml",
+    ),
+) -> int:
+    """The memory limits of every service but jobs and anfra, summed over the
+    core's compose file and the warehouse gateway's overlay: a deployment that
+    leaves the overlay out keeps that much more for the host."""
+    total = 0
+    for path in files:
+        services = yaml.safe_load(path.read_text()).get("services") or {}
+        for name, declared in services.items():
+            if name in {sized.name for sized in SIZED}:
+                continue
+            limits = (
+                ((declared or {}).get("deploy") or {}).get("resources") or {}
+            ).get("limits") or {}
+            if "memory" in limits:
+                total += memory_mib(
+                    str(limits["memory"]), field=f"{path.name}:{name}.memory"
+                )
+    return total
+
+
+def _too_small(host: Host) -> None:
+    if host.memory_mib < MIN_HOST_MEMORY_MIB or host.cpus < MIN_HOST_CPUS:
+        field, value, need = (
+            ("host.memory_mib", host.memory_mib, f"{MIN_HOST_MEMORY_MIB} MiB")
+            if host.memory_mib < MIN_HOST_MEMORY_MIB
+            else ("host.cpus", host.cpus, f"{MIN_HOST_CPUS} CPUs")
+        )
+        raise SizingError(
+            f"the host has {value} of {field.split('.')[1]}; the stack needs a "
+            f"host of at least 8 GiB and 2 CPUs ({need} or more)",
+            kind="host_too_small",
+            field=field,
+            value=value,
+            rule="the smallest supported host is an 8 GiB VM with 2 CPUs",
+            suggestion="Use a host with at least 8 GiB and 2 CPUs",
+        )
+
+
+def _budget_memory(
+    host: Host,
+    settings: Mapping[str, str],
+    *,
+    deployment: str,
+    reserve: int,
+    neighbours_mib: int,
+) -> Value:
+    if deployment == "dev":
+        default = max(
+            min(host.memory_mib, MIN_BUDGET_MIB), host.memory_mib * DEV_PERCENT // 100
+        )
+        rule = f"{DEV_PERCENT}% of the Docker host, at least {MIN_BUDGET_MIB} MiB"
+        top = host.memory_mib
+    else:
+        default = host.memory_mib - reserve - neighbours_mib
+        rule = (
+            "the host less a sixteenth (at least 1 GiB) for the OS, Docker and "
+            "the proxy, less what other containers hold"
+        )
+        top = host.memory_mib - reserve
+    raw = settings.get(STACK_MEMORY)
+    if raw is None:
+        return Value(default, DEFAULT, rule, MIN_BUDGET_MIB, top, STACK_MEMORY)
+    share = percent(raw)
+    value = (
+        host.memory_mib * share // 100
+        if share is not None
+        else memory_mib(raw, field=STACK_MEMORY)
+    )
+    if share is not None and not 1 <= share <= 100:
+        raise SizingError(
+            f"{STACK_MEMORY} {raw} is not a share of the host",
+            kind="value_invalid",
+            field=STACK_MEMORY,
+            value=raw,
+            rule="a percentage from 1% to 100%, or 24g, 2048m",
+            suggestion=f"{STACK_MEMORY}=50%",
+        )
+    if value > top:
+        raise SizingError(
+            f"{STACK_MEMORY} {raw} is {value} MiB, more than the host's "
+            f"{host.memory_mib} MiB less {host.memory_mib - top} MiB kept for "
+            f"the OS and Docker; use at most {top // 1024}g",
+            kind="stack_budget_exceeds_host",
+            field=STACK_MEMORY,
+            value=raw,
+            rule=f"at most the host less its reserve, {top} MiB",
+            suggestion=f"{STACK_MEMORY}={top // 1024}g",
+        )
+    if value < MIN_BUDGET_MIB:
+        raise SizingError(
+            f"{STACK_MEMORY} {raw} is {value} MiB; the stack needs a budget of "
+            f"at least {MIN_BUDGET_MIB} MiB, what an 8 GiB host gives it",
+            kind="budget_below_minimum",
+            field=STACK_MEMORY,
+            value=raw,
+            rule=f"at least {MIN_BUDGET_MIB} MiB",
+            suggestion=f"{STACK_MEMORY}={math.ceil(MIN_BUDGET_MIB / 1024)}g",
+        )
+    return Value(value, OVERRIDE, rule, MIN_BUDGET_MIB, top, STACK_MEMORY)
+
+
+def _budget_cpus(
+    host: Host,
+    settings: Mapping[str, str],
+    *,
+    deployment: str,
+    neighbours_cpus: float,
+) -> Value:
+    floor = min(host.cpus, MIN_BUDGET_CPUS)
+    if deployment == "dev":
+        default: float = max(floor, host.cpus * DEV_PERCENT // 100)
+        rule = f"{DEV_PERCENT}% of the Docker host's CPUs, at least {floor}"
+    else:
+        default = max(floor, host.cpus - math.ceil(neighbours_cpus))
+        rule = "the host's CPUs less the CPU limits of other containers"
+    raw = settings.get(STACK_CPUS)
+    if raw is None:
+        return Value(default, DEFAULT, rule, floor, host.cpus, STACK_CPUS)
+    share = percent(raw)
+    if share is not None and not 1 <= share <= 100:
+        raise SizingError(
+            f"{STACK_CPUS} {raw} is not a share of the host",
+            kind="value_invalid",
+            field=STACK_CPUS,
+            value=raw,
+            rule="a percentage from 1% to 100%, or a number of CPUs",
+            suggestion=f"{STACK_CPUS}=50%",
+        )
+    value = (
+        max(1.0, host.cpus * share / 100 // 0.5 * 0.5)
+        if share is not None
+        else cpus_number(raw, field=STACK_CPUS)
+    )
+    if value > host.cpus:
+        raise SizingError(
+            f"{STACK_CPUS} {raw} is more than the host's {host.cpus} CPUs; "
+            f"use at most {host.cpus}",
+            kind="stack_budget_exceeds_host",
+            field=STACK_CPUS,
+            value=raw,
+            rule=f"at most the host's {host.cpus} CPUs",
+            suggestion=f"{STACK_CPUS}={host.cpus}",
+        )
+    if value < floor:
+        raise SizingError(
+            f"{STACK_CPUS} {raw} is below the {floor} CPUs the stack needs",
+            kind="budget_below_minimum",
+            field=STACK_CPUS,
+            value=raw,
+            rule=f"at least {floor} CPUs",
+            suggestion=f"{STACK_CPUS}={floor}",
+        )
+    return Value(value, OVERRIDE, rule, floor, host.cpus, STACK_CPUS)
+
+
+def _pins(settings: Mapping[str, str], budget_cpus: float) -> dict[str, float]:
+    pins: dict[str, float] = {}
+    for service in SIZED:
+        if (raw := settings.get(service.pin_memory)) is not None:
+            pins[service.pin_memory] = memory_mib(raw, field=service.pin_memory)
+            if pins[service.pin_memory] < service.min_pin_mib:
+                raise SizingError(
+                    f"{service.pin_memory} {raw} is below {service.min_pin_mib} MiB",
+                    kind="value_invalid",
+                    field=service.pin_memory,
+                    value=raw,
+                    rule=f"at least {service.min_pin_mib} MiB",
+                    suggestion=f"{service.pin_memory}={service.floor_memory_mib}m",
+                )
+        if (raw := settings.get(service.pin_cpus)) is not None:
+            pins[service.pin_cpus] = cpus_number(raw, field=service.pin_cpus)
+            if pins[service.pin_cpus] > budget_cpus:
+                raise SizingError(
+                    f"{service.pin_cpus} {raw} is more than the budget's "
+                    f"{cpus_text(budget_cpus)} CPUs; use at most "
+                    f"{cpus_text(budget_cpus)}",
+                    kind="pins_exceed_budget",
+                    field=service.pin_cpus,
+                    value=raw,
+                    rule=f"at most the budget, {cpus_text(budget_cpus)} CPUs",
+                    suggestion=f"{service.pin_cpus}={cpus_text(budget_cpus)}",
+                )
+    return pins
+
+
+def size(
+    host: Host,
+    settings: Mapping[str, str] | None = None,
+    *,
+    deployment: str = "server",
+    project: str | None = None,
+    neighbours: Iterable[Neighbour] = (),
+    fixed_mib: int | None = None,
+) -> Sizing:
+    """The budget and the jobs and anfra limits for this host and these settings.
+
+    A server below the smallest supported host refuses; `mb dev up` keeps the
+    floors on a smaller Docker VM instead, as before sizing.
+    """
+    settings = {k: v for k, v in (settings or {}).items() if k in SETTINGS and v != ""}
+    for name, given in settings.items():
+        check_value(name, given)
+    neighbours = tuple(neighbours)
+    if deployment == "server":
+        _too_small(host)
+    reserve = (
+        max(DEFAULT_RESERVE_MIB, host.memory_mib // RESERVE_SHARE)
+        if deployment == "server"
+        else 0
+    )
+    fixed = fixed_services_mib() if fixed_mib is None else fixed_mib
+    budget_memory = _budget_memory(
+        host,
+        settings,
+        deployment=deployment,
+        reserve=reserve,
+        neighbours_mib=sum(n.memory_mib for n in neighbours),
+    )
+    budget_cpus = _budget_cpus(
+        host,
+        settings,
+        deployment=deployment,
+        neighbours_cpus=sum(n.cpus for n in neighbours),
+    )
+    mode_raw = settings.get(CPU_MODE)
+    if mode_raw is not None and mode_raw not in CPU_MODES:
+        raise SizingError(
+            f"{CPU_MODE} is {shown(mode_raw)!r}; it must be share or cap",
+            kind="value_invalid",
+            field=CPU_MODE,
+            value=shown(mode_raw),
+            rule="share or cap",
+            suggestion=f"{CPU_MODE}=share",
+        )
+    mode = mode_raw or ("cap" if neighbours else "share")
+    pins = _pins(settings, budget_cpus.value)
+
+    pool = int(budget_memory.value) - fixed
+    memory: dict[str, Value] = {}
+    unpinned = [s for s in SIZED if s.pin_memory not in pins]
+    pinned_total = sum(int(pins[s.pin_memory]) for s in SIZED if s not in unpinned)
+    for service in SIZED:
+        if service.pin_memory in pins:
+            others = sum(s.floor_memory_mib for s in unpinned)
+            room = pool - (pinned_total - int(pins[service.pin_memory])) - others
+            if pins[service.pin_memory] > room:
+                most = max(room, service.min_pin_mib)
+                raise SizingError(
+                    f"{service.pin_memory} {settings[service.pin_memory]} exceeds "
+                    f"the budget's {int(budget_memory.value)} MiB less "
+                    f"{int(budget_memory.value) - room} MiB for the other "
+                    f"services; use at most {most}m",
+                    kind="pins_exceed_budget",
+                    field=service.pin_memory,
+                    value=settings[service.pin_memory],
+                    rule=(
+                        "a pin fits the budget beside every other service's "
+                        "limit or floor"
+                    ),
+                    suggestion=f"{service.pin_memory}={most}m",
+                )
+    free = pool - pinned_total
+    for service in SIZED:
+        if service.pin_memory in pins:
+            value = pins[service.pin_memory]
+            memory[service.name] = Value(
+                value,
+                OVERRIDE,
+                "the operator's pin",
+                service.min_pin_mib,
+                pool,
+                service.pin_memory,
+            )
+            continue
+        if len(unpinned) == 1:
+            share, rule = (
+                free,
+                "what the budget leaves after the fixed services and the other pin",
+            )
+        elif service is ANFRA:
+            share, rule = (
+                free // ANFRA_SHARE,
+                "a quarter of what the fixed services leave of the budget",
+            )
+        else:
+            share, rule = (
+                free - free // ANFRA_SHARE,
+                "what the fixed services and anfra leave of the budget",
+            )
+        value = max(share, service.floor_memory_mib)
+        memory[service.name] = Value(
+            value,
+            DEFAULT if value == share else CLAMPED,
+            rule,
+            service.floor_memory_mib,
+            max(pool, service.floor_memory_mib),
+            service.pin_memory,
+        )
+
+    cores = budget_cpus.value
+    cpus: dict[str, Value] = {}
+    for service in SIZED:
+        top = cores
+        if service.pin_cpus in pins:
+            cpus[service.name] = Value(
+                pins[service.pin_cpus],
+                OVERRIDE,
+                "the operator's pin",
+                0.01,
+                top,
+                service.pin_cpus,
+            )
+            continue
+        if mode == "share":
+            if service is JOBS and cores <= SMALL_HOST_CPUS:
+                want, rule = (
+                    max(1.0, cores - 1),
+                    f"every budget core but one at {SMALL_HOST_CPUS} cores or "
+                    "fewer; its low CPU weight keeps serving ahead",
+                )
+            else:
+                want, rule = (
+                    cores,
+                    "every budget core; CPU weights keep serving ahead of builds",
+                )
+            floor = min(want, service.floor_cpus)
+        else:
+            if service is JOBS:
+                want, rule = (
+                    cores - SERVING_CPUS,
+                    f"the budget's cores less {SERVING_CPUS} for Postgres and the api",
+                )
+            else:
+                want, rule = cores // ANFRA_SHARE, "a quarter of the budget's cores"
+            floor = min(cores, service.floor_cpus)
+        value = max(want, floor)
+        cpus[service.name] = Value(
+            value,
+            DEFAULT if value == want else CLAMPED,
+            rule,
+            floor,
+            top,
+            service.pin_cpus,
+        )
+
+    return Sizing(
+        host=host,
+        deployment=deployment,
+        project=project,
+        neighbours=neighbours,
+        reserve_mib=reserve,
+        fixed_mib=fixed,
+        budget_memory=budget_memory,
+        budget_cpus=budget_cpus,
+        cpu_mode=mode,
+        cpu_mode_source=OVERRIDE if mode_raw else DEFAULT,
+        services={
+            s.name: {"memory_mib": memory[s.name], "cpus": cpus[s.name]} for s in SIZED
+        },
+    )
+
+
+Capture = Callable[[list[str]], str]
+
+
+def docker_host(capture: Capture) -> Host:
+    """The memory and CPUs of the machine Docker runs containers on: the VM
+    itself, or Docker Desktop's VM on a Mac, never the Mac."""
+    answer = capture(["docker", "info", "--format", "{{.MemTotal}} {{.NCPU}}"])
+    try:
+        memory, cpus = (int(part) for part in answer.split())
+    except ValueError:
+        raise SizingError(
+            f"docker info did not report memory and CPUs: {answer.strip()[:200]!r}",
+            kind="docker_unreachable",
+            field="docker info",
+            value=answer.strip()[:200],
+            rule="docker info reports MemTotal and NCPU",
+            suggestion="Pass --host-memory and --host-cpus to size a host by hand",
+        ) from None
+    return Host(memory_mib=memory // MIB, cpus=cpus, source="docker info")
+
+
+UNITS = {
+    "b": 1,
+    "kb": 1000,
+    "kib": 1024,
+    "mb": 1000**2,
+    "mib": MIB,
+    "gb": 1000**3,
+    "gib": 2**30,
+    "tb": 1000**4,
+    "tib": 2**40,
+}
+
+
+def usage_mib(text: str) -> int:
+    """docker stats' MemUsage, such as "123.4MiB / 7.6GiB", in MiB."""
+    match = re.match(r"\s*([\d.]+)\s*([a-zA-Z]+)", text)
+    if not match or match[2].lower() not in UNITS:
+        return 0
+    return math.ceil(float(match[1]) * UNITS[match[2].lower()] / MIB)
+
+
+def neighbours(capture: Capture, project: str | None) -> tuple[Neighbour, ...]:
+    """Every running container outside this compose project: its memory limit,
+    or what it uses now when it has none, and its CPU limit."""
+    ids = capture(["docker", "ps", "-q", "--no-trunc"]).split()
+    if not ids:
+        return ()
+    rows = capture(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            '{{.Name}}|{{index .Config.Labels "com.docker.compose.project"}}'
+            "|{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}",
+            *ids,
+        ]
+    ).splitlines()
+    found: list[tuple[str, int, float]] = []
+    for row in rows:
+        parts = row.split("|")
+        if len(parts) != 4:
+            continue
+        name, label, memory, nano = parts
+        if project is not None and label == project:
+            continue
+        found.append(
+            (
+                name.lstrip("/"),
+                int(memory or 0) // MIB,
+                int(nano or 0) / 1e9,
+            )
+        )
+    unlimited = [name for name, memory, _ in found if memory == 0]
+    used: dict[str, int] = {}
+    if unlimited:
+        for row in capture(
+            [
+                "docker",
+                "stats",
+                "--no-stream",
+                "--format",
+                "{{.Name}}|{{.MemUsage}}",
+                *unlimited,
+            ]
+        ).splitlines():
+            name, _, usage = row.partition("|")
+            used[name] = usage_mib(usage)
+    return tuple(
+        Neighbour(
+            name=name,
+            memory_mib=memory or used.get(name, 0),
+            cpus=cpus,
+            source="limit" if memory else "usage",
+        )
+        for name, memory, cpus in sorted(found)
+    )
+
+
+ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
+
+
+def unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value.split(" #", 1)[0].strip()
+
+
+def assignments(text: str) -> list[tuple[str, re.Match[str] | None]]:
+    """Each line with its assignment, or None for a line that is not one: a
+    comment, or a line inside a quoted value that runs over several lines,
+    such as a key's PEM, which is never read as a setting."""
+    found: list[tuple[str, re.Match[str] | None]] = []
+    open_quote: str | None = None
+    for line in text.splitlines(keepends=True):
+        if open_quote is not None:
+            found.append((line, None))
+            if open_quote in line:
+                open_quote = None
+            continue
+        match = ASSIGNMENT.match(line.rstrip("\n"))
+        found.append((line, match))
+        if match:
+            value = match[2].strip()
+            if value[:1] in "'\"" and value[1:].count(value[:1]) == 0:
+                open_quote = value[:1]
+    return found
+
+
+def read_settings_text(text: str) -> dict[str, str]:
+    """The sizing settings in one env file's text; every other line is skipped."""
+    found: dict[str, str] = {}
+    for _, match in assignments(text):
+        if match and match[1] in SETTINGS:
+            found[match[1]] = unquote(match[2])
+    return found
+
+
+def read_settings(
+    paths: Iterable[Path], environ: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """The sizing settings in these env files, a later file over an earlier one
+    and the shell over them all, as compose reads them. Only the sizing's own
+    names are read: no other line of a stack env file leaves this function."""
+    found: dict[str, str] = {}
+    for path in paths:
+        try:
+            found.update(read_settings_text(path.read_text()))
+        except FileNotFoundError:
+            continue
+    for name in SETTINGS:
+        if environ is not None and name in environ:
+            found[name] = environ[name]
+    return {k: v for k, v in found.items() if v != ""}
+
+
+MEMORY_VALUE = re.compile(r"\d{1,7}[mg]|\d{1,3}%")
+CPUS_VALUE = re.compile(r"\d{1,4}(\.\d{1,2})?|\d{1,3}%")
+GRAMMAR = {
+    STACK_MEMORY: (MEMORY_VALUE, "24g, 2048m or 50%"),
+    STACK_CPUS: (CPUS_VALUE, "6, 1.5 or 50%"),
+    CPU_MODE: (re.compile("share|cap"), "share or cap"),
+    **{s.pin_memory: (re.compile(r"\d{1,7}[mg]"), "24g or 2048m") for s in SIZED},
+    **{s.pin_cpus: (re.compile(r"\d{1,4}(\.\d{1,2})?"), "4 or 1.5") for s in SIZED},
+}
+
+
+def check_value(name: str, value: str) -> None:
+    """Refuses a value that is not its setting's whole grammar: no other
+    character, a newline above all, can reach the stack env file."""
+    pattern, example = GRAMMAR[name]
+    # Compose reads 4G as 4g; so does the grammar.
+    if not pattern.fullmatch(value.lower() if "MEMORY" in name else value):
+        raise SizingError(
+            f"{name} must be written as {example}",
+            kind="value_invalid",
+            field=name,
+            value=shown(value),
+            rule=f"{name} is {example}, nothing else on the line",
+            suggestion=f"{name}={example.split(' ')[0].rstrip(',')}",
+        )
+
+
+def shown(value: str) -> str:
+    """A value fit to print back: a short sizing-shaped one, else nothing, so a
+    refusal never echoes a line of the stack env file it misread."""
+    return (
+        value
+        if re.fullmatch(r"\d{1,7}(\.\d{1,2})?[mgMG%]?|share|cap", value)
+        else "<not shown>"
+    )
+
+
+def edit_setting(text: str, name: str, value: str | None) -> str:
+    """The env file's text with one setting set, replaced or removed. Every
+    other line stays byte for byte."""
+    kept: list[str] = []
+    placed = False
+    for line, match in assignments(text):
+        if match and match[1] == name:
+            if value is not None and not placed:
+                kept.append(f"{name}={value}\n")
+                placed = True
+            continue
+        kept.append(line)
+    if value is not None and not placed:
+        if kept and not kept[-1].endswith("\n"):
+            kept[-1] += "\n"
+        kept.append(f"{name}={value}\n")
+    return "".join(kept)
+
+
+def read_sized_file(path: Path) -> str | None:
+    """The sized file's text, or None when there is none. A file `mb sizing
+    apply` did not write refuses, so it never rewrites a stack env of secrets."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return None
+    own = text.startswith(HEADER) and all(
+        not line or line.startswith("#") or line.split("=", 1)[0] in SIZED_VARIABLES
+        for line in text.splitlines()
+    )
+    if not own:
+        raise SizingError(
+            f"{path} exists and was not written by mb sizing apply",
+            kind="env_file_foreign",
+            field="--to",
+            value=str(path),
+            rule="mb sizing apply writes only a file of its own",
+            suggestion=(
+                "Give --to a path of its own, such as "
+                "/etc/metrics-book/<project>.sizing.env, never the stack env file"
+            ),
+        )
+    return text
+
+
+def diff(path: Path, before: str | None, after: str, *, redact: bool = False) -> str:
+    """A unified diff. With redact, only lines that name a sizing setting are
+    shown, so a diff of a stack env file never prints another value."""
+
+    def keep(lines: list[str]) -> list[str]:
+        if not redact:
+            return lines
+        return [
+            line for line in lines if (m := ASSIGNMENT.match(line)) and m[1] in SETTINGS
+        ]
+
+    return "".join(
+        difflib.unified_diff(
+            keep((before or "").splitlines(keepends=True)),
+            keep(after.splitlines(keepends=True)),
+            fromfile=str(path) if before is not None else "/dev/null",
+            tofile=str(path),
+        )
+    )
+
+
+def write_file(path: Path, text: str, *, mode: int = 0o644) -> None:
+    """Replaces the file at once, through a symlink to the file it names. An
+    existing file keeps its mode and owner, or nothing is written."""
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        stat = None
+    descriptor, staged = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(descriptor, "w") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.chmod(staged, stat.st_mode & 0o7777 if stat else mode)
+        if stat is not None:
+            try:
+                os.chown(staged, stat.st_uid, stat.st_gid)
+            except PermissionError:
+                raise SizingError(
+                    f"{path} belongs to another user, and a copy written by "
+                    "this one would change its owner",
+                    kind="env_file_foreign",
+                    field=str(path),
+                    value=None,
+                    rule="a file keeps its owner",
+                    suggestion="Run the command as the file's owner, such as root",
+                ) from None
+        os.replace(staged, path)
+    except BaseException:
+        Path(staged).unlink(missing_ok=True)
+        raise

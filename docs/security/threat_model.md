@@ -6903,6 +6903,35 @@ The Docker operator can inspect proxy keys.
 
 Crossing: the host's root, Docker, and the operator.
 
+Every service keeps a memory and CPU limit, so a runaway process is killed in
+its own cgroup rather than starving Postgres and the api or waking the host's
+OOM killer. Since 10 December 2026 jobs and anfra are sized from the host:
+`mb sizing apply` writes their limits from `docker info` into an env file of
+its own. Above the floors that fit an 8 GiB VM, the memory limits add up to a
+budget of the host less a reserve and other containers, never more
+(`docs/decisions/runner.md`, "The stack's limits follow the host"). CPU limits
+are quotas: in share mode jobs and anfra may each use every budget core, and
+CPU weights decide who waits. The sized file holds no secret, but compose reads
+it after the host env file, so a name in it overrides that file, image pins and
+secrets included: it is written by the operator on the host, root-owned in the
+same root-owned folder as the host env file, and whoever can write it can
+already write that file. `apply` writes only a file of its own (a header,
+comments and `MB_HOST_*` lines) and refuses a `--to` that is one of the
+`--env-file`s, so it cannot rewrite the host env file. `mb sizing set` edits one
+sizing line of the host env file in place, through a symlink to the file it
+names, keeping its mode and owner or writing nothing. It refuses a value that
+is not its setting's whole grammar (`24g`, `50%`, `share`), so no newline,
+reference or `0` reaches the file, and checks the value written even when the
+shell sets the same name. It reads only the sizing names, its diff shows only
+those lines, and a refusal never echoes a value it misread; the
+`sizing_security_test.py` cases hold all of this. Serving containers carry a
+higher CPU weight and a memory reservation, and jobs a higher OOM score, so a
+build yields to serving when the host is short. A memory of `0` drops a limit
+in Compose; only a hand edit can set one, and the guides forbid it. `mb dev up`
+sizes test stacks to half the Docker host each, so several stacks on one test
+VM can promise more than it has; that is test capacity, not a production
+boundary.
+
 Test containers, networks and volumes require checkout, run and owner labels
 before cleanup. Startup requires a provably dead owner; teardown matches the run.
 Cleanup reads only ownership labels and image IDs.

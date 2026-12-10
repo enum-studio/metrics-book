@@ -20,6 +20,7 @@ from metrics_book.checks.containers import (
     WorkerContainer,
     compose_cpus,
     container_budget,
+    cpus_value,
     stacks_cpus,
     worker_cpus,
     workers_within,
@@ -97,6 +98,14 @@ def test_compose_cpus_refuses_a_running_service_without_a_limit(
     path = _compose(tmp_path, {"api": _limited("1.0"), "unlimited": {}})
     with pytest.raises(ValueError, match="unlimited declares no CPU limit"):
         compose_cpus(path)
+
+
+def test_a_sized_limit_is_planned_at_its_floor() -> None:
+    """mb dev up sizes jobs and anfra from the host; the plan keeps the file's."""
+    assert cpus_value("${MB_JOBS_CPUS:-${MB_HOST_JOBS_CPUS:-2}}") == 2.0
+    assert cpus_value("0.5") == 0.5
+    with pytest.raises(ValueError):
+        cpus_value("${MB_JOBS_CPUS}")
 
 
 def test_the_project_stack_leaves_out_serve_init_and_adds_monitoring() -> None:

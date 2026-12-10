@@ -1,5 +1,7 @@
-"""An operator sizes the jobs container with MB_JOBS_MEMORY, in production and
-under `mb dev up`, which passes its own environment to Compose."""
+"""jobs and anfra take their limits from the operator's MB_JOBS_* and
+MB_ANFRA_*, else from what mb sizing apply wrote, else from the floors that fit an
+8 GiB VM: in production and under `mb dev up`, which passes its own
+environment to Compose."""
 
 import json
 import os
@@ -16,38 +18,68 @@ from compose_security_test import (
     MONITORING_CREDENTIALS,
     compose_config,
 )
-from testkit.compose_memory import JOBS_MEMORY, memory_mib
+from testkit.compose_memory import (
+    ANFRA_CPUS,
+    ANFRA_MEMORY,
+    JOBS_CPUS,
+    JOBS_MEMORY,
+    memory_mib,
+)
 
 ROOT = COMPOSE_FILE.parents[1]
+GIB = 2**30
+SIZED = {
+    "MB_HOST_JOBS_MEMORY": "19000m",
+    "MB_HOST_JOBS_CPUS": "10",
+    "MB_HOST_ANFRA_MEMORY": "6000m",
+    "MB_HOST_ANFRA_CPUS": "3",
+}
+
+
+def limits(services: dict, name: str) -> tuple[int, float]:
+    limit = services[name]["deploy"]["resources"]["limits"]
+    return int(limit["memory"]), float(limit["cpus"])
 
 
 @pytest.mark.parametrize(
-    ("variables", "memory"),
-    [({}, 2560 * 2**20), ({"MB_JOBS_MEMORY": "6g"}, 6 * 2**30)],
-    ids=["default", "6g"],
+    ("variables", "jobs", "anfra"),
+    [
+        ({}, (2560 * 2**20, 2.0), (2 * GIB, 2.0)),
+        (SIZED, (19000 * 2**20, 10.0), (6000 * 2**20, 3.0)),
+        (
+            {**SIZED, "MB_JOBS_MEMORY": "6g", "MB_ANFRA_CPUS": "1"},
+            (6 * GIB, 10.0),
+            (6000 * 2**20, 1.0),
+        ),
+    ],
+    ids=["unsized", "sized", "overridden"],
 )
-def test_mb_jobs_memory_sets_the_jobs_limit_and_nothing_else(
-    variables: dict[str, str], memory: int
+def test_the_sized_values_set_jobs_and_anfra_and_nothing_else(
+    variables: dict[str, str], jobs: tuple[int, float], anfra: tuple[int, float]
 ) -> None:
     result = compose_config({**MB_BUILT_IMAGES, **variables})
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
-    limits = services["jobs"]["deploy"]["resources"]["limits"]
-    assert int(limits["memory"]) == memory
+    assert limits(services, "jobs") == jobs
+    assert limits(services, "anfra") == anfra
     baseline = json.loads(compose_config(MB_BUILT_IMAGES).stdout)["services"]
-    del services["jobs"]["deploy"], baseline["jobs"]["deploy"]
+    for name in ("jobs", "anfra"):
+        del services[name]["deploy"], baseline[name]["deploy"]
     assert services == baseline
 
 
 @pytest.mark.parametrize(
     "variables", [None, "MB_JOBS_MEMORY=6g\n"], ids=["unset", "6g"]
 )
-def test_the_dev_overlay_takes_the_jobs_limit_from_an_env_file(
+def test_the_dev_overlay_takes_the_limits_from_env_files(
     tmp_path: Path, variables: str | None
 ) -> None:
-    """`mb dev up` hands its environment to Compose over a fixed --file list."""
+    """`mb dev up` hands Compose its own host env file over a fixed --file list,
+    after the developer's, whose MB_JOBS_MEMORY still wins."""
     env_file = tmp_path / "dev.env"
     env_file.write_text(variables or "")
+    host_file = tmp_path / "host.env"
+    host_file.write_text("".join(f"{name}={value}\n" for name, value in SIZED.items()))
     env = {
         name: value for name, value in os.environ.items() if name in {"PATH", "HOME"}
     }
@@ -61,6 +93,7 @@ def test_the_dev_overlay_takes_the_jobs_limit_from_an_env_file(
     result = subprocess.run(
         [
             *("docker", "compose", "--env-file", str(env_file)),
+            *("--env-file", str(host_file)),
             *("-f", str(COMPOSE_FILE), "-f", str(DEV_OVERLAY)),
             *("--profile", "restarts_only", "config", "--format", "json"),
         ],
@@ -70,28 +103,33 @@ def test_the_dev_overlay_takes_the_jobs_limit_from_an_env_file(
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    limits = json.loads(result.stdout)["services"]["jobs"]["deploy"]["resources"]
-    assert int(limits["limits"]["memory"]) == (6 * 2**30 if variables else 2560 * 2**20)
+    services = json.loads(result.stdout)["services"]
+    assert limits(services, "jobs") == (
+        6 * GIB if variables else 19000 * 2**20,
+        10.0,
+    )
+    assert limits(services, "anfra") == (6000 * 2**20, 3.0)
 
 
-def test_every_shipped_compose_file_sets_the_jobs_limit_to_the_same_expression() -> (
-    None
-):
-    """A different default, or a literal, would split the limit between files."""
+def test_every_shipped_compose_file_sizes_jobs_and_anfra_the_same_way() -> None:
+    """A different floor, or a literal, would split the limit between files."""
     for path in (
         COMPOSE_FILE,
         ROOT / "examples/ecommerce/compose.yml",
         ROOT / "apps/cli/src/metrics_book/assets/compose.yml",
     ):
-        jobs = yaml.safe_load(path.read_text())["services"]["jobs"]
-        limit = jobs["deploy"]["resources"]["limits"]["memory"]
-        assert limit == JOBS_MEMORY, path
+        services = yaml.safe_load(path.read_text())["services"]
+        jobs = services["jobs"]["deploy"]["resources"]["limits"]
+        anfra = services["anfra"]["deploy"]["resources"]["limits"]
+        assert (jobs["memory"], jobs["cpus"]) == (JOBS_MEMORY, JOBS_CPUS), path
+        assert (anfra["memory"], anfra["cpus"]) == (ANFRA_MEMORY, ANFRA_CPUS), path
 
 
 @pytest.mark.parametrize(
-    "value", ["${MB_API_MEMORY:-2g}", "${MB_JOBS_MEMORY}", "${MB_JOBS_MEMORY:-${X}m}"]
+    "value", ["${MB_API_MEMORY:-2g}", "${MB_JOBS_MEMORY}", "${MB_JOBS_MEMORY:-2560m}"]
 )
-def test_the_memory_helper_resolves_only_the_jobs_default(value: str) -> None:
+def test_the_memory_helper_resolves_only_the_sized_floors(value: str) -> None:
     with pytest.raises(ValueError):
         memory_mib(value)
     assert memory_mib(JOBS_MEMORY) == 2560
+    assert memory_mib(ANFRA_MEMORY) == 2048

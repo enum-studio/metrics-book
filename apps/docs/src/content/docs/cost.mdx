@@ -110,7 +110,7 @@ From that, each case gets a server with:
 - **Memory:** {s.gb_per_thread} GB per thread, the top of what <a href={s.gb_per_thread_source_url}>DuckDB's guide</a> asks for joins, but never more than the data itself; plus {s.stack_ram_gb} GB for the API, Postgres, anfra, Cerbos, monitoring and the operating system, at the stack's own container limits; plus {Math.round(s.cached_share * 100)}% of the data kept in memory, such as the last few weeks of two years' history.
 - **Disk:** DuckDB's files {s.disk_headroom} times over, because dbt builds a table next to the old one before it swaps them, plus {s.system_disk_gb} GB for the system.
 
-This is a careful sizing, not a benchmark of Metrics Book's own workload. Two things to know. The stack's compose file caps the jobs container, where dlt and dbt run DuckDB, at 2.5 GB, and anfra at 2 GB, so a bigger server only helps once those limits are raised to match it; `MB_JOBS_MEMORY` raises the jobs limit, as the [VM guide](/docs/deploy/vm/) shows. And no server in the list holds 10 TB at 30,000 queries a day: that needs more than 128 GB of memory.
+This is a careful sizing, not a benchmark of Metrics Book's own workload. Two things to know. The jobs container, where dlt and dbt run DuckDB, and anfra, which answers the questions, take the server's memory and cores beyond what the rest of the stack needs: `mb sizing` sizes them when you deploy, as the [VM guide](/docs/deploy/vm/) shows, so a bigger server helps without tuning. And no server in the list holds 10 TB at 30,000 queries a day: that needs more than 128 GB of memory.
 
 ### How Snowflake is billed
 

@@ -72,6 +72,9 @@ PASSWORD_NAMES = (
 PASSWORDS_FILE = Path(".metrics_book/state/dev/passwords.env")
 DEVELOPER_KEYS_FILE = ".env.local"
 RECEIVER_ENV_FILE = Path(".metrics_book/state/dev/receiver.env")
+# jobs' and anfra's limits, sized from the Docker host at every `mb dev up` as
+# `mb sizing apply` sizes a deployment (docs/decisions/runner.md).
+SIZING_ENV_FILE = Path(".metrics_book/state/dev/sizing.env")
 PROFILE_STATE = Path(".metrics_book/state/dev/monitoring_profile")
 
 
@@ -333,6 +336,7 @@ def open_stack(
         check_env_file(root, path, optional=True)
     receiver = receiver_files(root) if with_monitoring else ()
     developer_keys = root / DEVELOPER_KEYS_FILE
+    sized = root / SIZING_ENV_FILE
     return Stack(
         root=root,
         identity=derive_dev_identity(root),
@@ -341,6 +345,7 @@ def open_stack(
         env_files=(
             write_passwords(root),
             write_restore_identity(root),
+            *((sized,) if sized.is_file() else ()),
             *((developer_keys,) if developer_keys.is_file() else ()),
             *(
                 (root / MONITORING_ENV_FILE,)
@@ -392,6 +397,37 @@ def write_restore_identity(root: Path) -> Path:
             f"BACKUP_AGE_IDENTITY={pair.identity}\n"
             f"BACKUP_AGE_RECIPIENT={pair.recipient}\n"
         )
+    return path
+
+
+def write_sizing(executor: Executor, root: Path) -> Path:
+    """Sizes jobs and anfra from the Docker host into SIZING_ENV_FILE.
+
+    The host is docker info's: Docker Desktop's VM on a Mac, the machine itself
+    on Linux. The budget is half of it, so a laptop keeps the rest, and other
+    containers are not subtracted, so parallel test stacks size alike. A Docker
+    host below the smallest supported one keeps the floors rather than refusing
+    a developer's stack. MB_STACK_MEMORY, MB_JOBS_MEMORY and the other settings
+    in the shell or .env.local apply as on a server.
+    """
+    from metrics_book import sizing
+
+    try:
+        host = sizing.docker_host(lambda argv: executor.capture(argv, root))
+        settings = sizing.read_settings((root / DEVELOPER_KEYS_FILE,), os.environ)
+        text = sizing.size(host, settings, deployment="dev").env_file()
+    except sizing.SizingError as error:
+        raise DevError(
+            f"{error} (rule: {error.rule})",
+            field=error.field,
+            suggestion=error.suggestion,
+        ) from None
+    path = root / SIZING_ENV_FILE
+    if not path.is_file() or path.read_text() != text:
+        try:
+            sizing.write_file(path, text)
+        except sizing.SizingError as error:
+            raise DevError(str(error), field=error.field) from None
     return path
 
 
@@ -511,6 +547,7 @@ def _up(
 ) -> Stack:
     root = workspace.project.root
     require_engine(executor, root)
+    write_sizing(executor, root)
     stack = open_stack(workspace, build_images(workspace, executor))
     retired: tuple[str, ...] = ()
     try:

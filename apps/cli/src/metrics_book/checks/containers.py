@@ -24,6 +24,19 @@ from metrics_book.output.refusal import refuse
 # idle. Twice the CPUs admits two stacks with monitoring or three without.
 CONTAINER_OVERCOMMIT = 2
 CONTAINER_CPUS_ENV = "MB_CHECK_CONTAINER_CPUS"
+# A limit with a default, such as jobs' `${MB_JOBS_CPUS:-${MB_HOST_JOBS_CPUS:-2}}`.
+DEFAULTED = re.compile(r"^\$\{\w+:-(.*)\}$")
+
+
+def cpus_value(value: object) -> float:
+    """A CPU limit as compose declares it, an interpolation read at its innermost
+    default. A test stack sizes jobs and anfra from the host (`mb dev up`), but
+    the scheduler plans every stack at the floors in the file: limits are
+    ceilings, and planning at the host's size would admit one stack at a time."""
+    text = str(value)
+    while match := DEFAULTED.match(text):
+        text = match[1]
+    return float(text)
 
 
 def compose_cpus(
@@ -72,7 +85,7 @@ def compose_cpus(
                 continue
             raise ValueError(f"{path}: service {name} declares no CPU limit")
         replicas = deploy.get("replicas", 1)
-        total += float(str(cpus)) * int(str(replicas))
+        total += cpus_value(cpus) * int(str(replicas))
     return total
 
 
@@ -144,7 +157,7 @@ def worker_cpus(containers: Iterable[WorkerContainer], root: Path = Path()) -> f
         else:
             cpus = _module_constant(path, each.name)
         if cpus is not None:
-            total += float(str(cpus))
+            total += cpus_value(cpus)
     return total
 
 
