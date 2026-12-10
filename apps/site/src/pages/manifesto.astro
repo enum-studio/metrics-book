@@ -1,6 +1,6 @@
 ---
 // The Manifesto: what we believe about BI and why Metrics Book is built the
-// way it is. One reading column: the thesis, a short opening, eight numbered
+// way it is. One reading column: the thesis, a short opening, nine numbered
 // beliefs, what we are building, the thesis again and the sign-off. Every
 // fact a belief rests on traces to the website spec's "Facts the copy relies
 // on" table; each belief that cites a number or a price folds its sources
@@ -89,12 +89,23 @@ const beliefs: Belief[] = [
   {
     id: "open-source",
     heading: "In the age of agents, BI has to be open source.",
-    standfirst: "An agent can only trust, fix and explain what it can read.",
+    standfirst: "Agents work far better when they can read the code, and you keep the last word when you disagree with it.",
     body: [
-      "When a number looks wrong, an agent reads its way to the cause: the metric's definition, the model under it, the pipeline that loaded the rows. With open source it can follow that trail to the last line, in tools it already writes well. With a closed tool, the trail ends at a vendor's API and the agent is left to guess.",
-      "Your definitions are your business. What net sales means, who may see margin and which customers count as active belong in plain files in your own repository, in formats anyone can run. Then your agent can change them, test them and take them elsewhere, and so can whoever comes after you.",
-      "Open code is also the only access model you can check. When an agent reads data on your behalf, you should be able to read exactly what decides what it sees, from the policy down to the code that enforces it.",
+      "An agent that can read the source does not have to guess how a tool behaves. When a number looks wrong, it reads its way to the cause: the metric's definition, the model under it, the pipeline that loaded the rows, and the code of the tool itself, down to the last line. With a closed tool, the trail ends at a vendor's API and its docs, and the agent fills the rest with guesses.",
+      "Open tools are also the ones an agent already knows. dbt, DuckDB and dlt are built in public, so their code, docs and issues are there for an agent to read before it changes anything. A closed tool's agent knows only what the vendor chose to publish.",
+      "And open source gives you the last word. When a closed tool works differently from how you want it, you file a request and wait for the vendor's roadmap. With open source, your agent changes it: a setting, a patch sent back upstream, or a fork of your own. Metrics Book is Apache 2.0, so that holds for every line of ours too.",
+      "Your definitions and access rules stay in plain files you own, in formats anyone can run. When an agent reads data on your behalf, you can read exactly what decides what it sees, from the policy down to the code that enforces it.",
       `dlt, dbt, DuckDB, anfra and Cerbos do the hard parts, and they get the credit. Where a part is not open, we say so: anfra's compiler and query runner ship as closed binaries, so Metrics Book reaches anfra through one module, and replacing it changes that one place. <a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives.`,
+    ],
+  },
+  {
+    id: "headless",
+    heading: "The BI backend is the product. The screen is yours.",
+    standfirst: "Build any interface you can imagine on governed metrics, or make ours feel made for you.",
+    body: [
+      "Power BI, Tableau and Looker ship their screens with their engines. You get their layout, their charts and their look, and putting your numbers in your own product means embedding their screens.",
+      `Metrics Book is headless. Our own web app reads only the published API, the one every stack describes in OpenAPI, so anything it does, your own interface can do, through the same definitions, access rules and audit log. Turn our screens off whole or section by section, and your agent builds the interface you have in mind, in your framework and your design. <a href="${LINKS.askFrontend}">Your own UI</a> shows how.`,
+      "If you like ours, make it yours. Your name, font, corners and palette are a few lines in <code>stack.yml</code>, and a page can carry charts of its own. It feels custom made, with a strong BI backend under it that you did not have to build.",
     ],
   },
   {
@@ -156,7 +167,7 @@ const number = (index: number) => String(index + 1).padStart(2, "0");
       <h2 id="building-h">What we are building</h2>
       <p>
         Metrics Book sits in the gap between a seat licence with a chat box and a stack your agent has to invent from
-        nothing. It is an open-source BI platform your agent sets up and runs, on a server you own. Every number comes
+        nothing. It is an open-source, headless BI platform your agent sets up and runs, on a server you own. Every number comes
         from one agreed definition, every change goes through a pull request, and every request is on record.
       </p>
       <p>
