@@ -18,6 +18,7 @@ from metrics_book_runner.store_permissions import (
     MAX_STEP_ENTRY_DEPTH,
     empty_step_entries,
     remove_emptied_step_entries,
+    settle_marts_root,
 )
 from metrics_book_runner.store_permissions import (
     refuse_foreign_entries_without_protected_hardlinks as guard,
@@ -77,7 +78,7 @@ def held(path: Path) -> int:
 
 def legacy_root(tmp_path: Path) -> tuple[Path, Path]:
     """A marts root holding a sealed generation outside it and a step's run folder
-    with a read-only subfolder, a sticky subfolder and links that point out."""
+    with read-only, unreadable and sticky subfolders and links that point out."""
     outside = tmp_path / "sealed"
     outside.mkdir()
     (outside / "0.parquet").write_text("sealed")
@@ -86,6 +87,9 @@ def legacy_root(tmp_path: Path) -> tuple[Path, Path]:
     (step / "read_only/inner").mkdir(parents=True)
     (step / "read_only/inner/file").write_text("x")
     (step / "read_only").chmod(0o500)
+    (step / "locked/inner").mkdir(parents=True)
+    (step / "locked/inner/file").write_text("x")
+    (step / "locked").chmod(0)
     (step / "sticky").mkdir()
     (step / "sticky/file").write_text("x")
     (step / "sticky").chmod(0o1500)
@@ -95,6 +99,8 @@ def legacy_root(tmp_path: Path) -> tuple[Path, Path]:
     step.chmod(0o1500)
     (root / "loose").write_text("x")
     (root / "link_to_sealed").symlink_to(outside)
+    (root / "locked_run/inner").mkdir(parents=True)
+    (root / "locked_run").chmod(0)
     return root, outside
 
 
@@ -109,7 +115,7 @@ def test_bootstrap_removes_a_steps_legacy_entries_and_follows_no_link(
         removed = remove_emptied_step_entries(descriptor, step=os.getuid())
     finally:
         os.close(descriptor)
-    assert removed == ["link_to_sealed", "loose", "step_run"]
+    assert removed == ["link_to_sealed", "locked_run", "loose", "step_run"]
     assert os.listdir(root) == []
     # Nothing a link named was touched: the sealed file keeps its bytes.
     assert (outside / "0.parquet").read_text() == "sealed"
@@ -148,3 +154,37 @@ def test_a_folder_deeper_than_the_bound_is_left_for_the_guard(tmp_path: Path) ->
     finally:
         os.close(descriptor)
     assert (root / "deep").is_dir()
+
+
+def test_settling_refuses_what_stays_unless_protected_hardlinks_is_one(
+    tmp_path: Path,
+) -> None:
+    """Bootstrap's last word: after removing what it can, the owner's helper still
+    runs the guard on the root it holds."""
+    root = tmp_path / "marts"
+    (root / "full").mkdir(parents=True)
+    (root / "full/file").write_text("x")
+    (root / "loose").write_text("x")
+    descriptor = held(root)
+    try:
+        with pytest.raises(PermissionError, match="protected_hardlinks"):
+            settle_marts_root(
+                descriptor,
+                str(root),
+                os.getuid() + 1,
+                step=os.getuid(),
+                setting=setting(tmp_path, "0\n"),
+            )
+        assert os.listdir(root) == ["full"]
+        assert (
+            settle_marts_root(
+                descriptor,
+                str(root),
+                os.getuid() + 1,
+                step=os.getuid(),
+                setting=setting(tmp_path, "1\n"),
+            )
+            == []
+        )
+    finally:
+        os.close(descriptor)

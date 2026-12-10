@@ -75,9 +75,13 @@ def refuse_foreign_entries_without_protected_hardlinks(
     could link sealed inodes into one and make rollback and sync reads refuse
     (D11). Returns the foreign names and refuses when there are any and the
     setting is not 1."""
-    foreign = [
-        name for name in os.listdir(path) if os.lstat(f"{path}/{name}").st_uid != owner
-    ]
+    foreign = []
+    for name in os.listdir(path):
+        try:
+            if os.lstat(f"{path}/{name}").st_uid != owner:
+                foreign.append(name)
+        except FileNotFoundError:
+            continue
     if not foreign:
         return []
     try:
@@ -108,22 +112,37 @@ def _listing(directory: int) -> list[str]:
         os.close(readable)
 
 
-def _empty_own_folder(
-    parent: int, name: str, expected: os.stat_result, depth: int
-) -> None:
-    if depth > MAX_STEP_ENTRY_DEPTH:
-        raise OSError(errno.ELOOP, "Legacy step folder is too deep", name)
-    folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+def _open_own_folder(parent: int, name: str, expected: os.stat_result) -> int:
+    """A readable descriptor of the step identity's own folder, whatever mode the
+    step left on it: it is pinned without read (O_PATH), its inode and owner are
+    checked, and only then is it opened to the owner alone."""
+    if not hasattr(os, "O_PATH"):
+        # macOS, where only the unit tests run: no O_PATH and no /proc.
+        os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+    held = os.open(name, PATH_FLAGS, dir_fd=parent)
     try:
-        info = os.fstat(folder)
+        info = os.fstat(held)
         if (info.st_dev, info.st_ino) != (expected.st_dev, expected.st_ino):
             raise OSError(errno.ESTALE, "Legacy step folder changed", name)
         if info.st_uid != os.geteuid():
             raise PermissionError(
                 errno.EPERM, "Legacy step folder has another owner", name
             )
-        # The owner may always open its own folder for writing.
-        os.fchmod(folder, 0o700)
+        if hasattr(os, "O_PATH"):
+            # The owner may always change its own folder's mode.
+            os.chmod(f"/proc/self/fd/{held}", 0o700)
+        return os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=held)
+    finally:
+        os.close(held)
+
+
+def _empty_own_folder(
+    parent: int, name: str, expected: os.stat_result, depth: int
+) -> None:
+    if depth > MAX_STEP_ENTRY_DEPTH:
+        raise OSError(errno.ELOOP, "Legacy step folder is too deep", name)
+    folder = _open_own_folder(parent, name, expected)
+    try:
         for child in os.listdir(folder):
             entry = os.stat(child, dir_fd=folder, follow_symlinks=False)
             if stat.S_ISDIR(entry.st_mode):
@@ -173,11 +192,28 @@ def remove_emptied_step_entries(root: int, *, step: int = STEP_UID) -> list[str]
     return sorted(removed)
 
 
-def settle_marts_root(descriptor: int) -> None:
-    remove_emptied_step_entries(descriptor)
-    refuse_foreign_entries_without_protected_hardlinks(
-        f"/proc/self/fd/{descriptor}", os.geteuid()
-    )
+def settle_marts_root(
+    descriptor: int,
+    path: str,
+    owner: int,
+    *,
+    step: int = STEP_UID,
+    setting: str = PROTECTED_HARDLINKS,
+) -> list[str]:
+    """Removes the step identity's emptied entries, then refuses whatever foreign
+    entry stays unless `fs.protected_hardlinks` is 1. Returns the names removed."""
+    removed = remove_emptied_step_entries(descriptor, step=step)
+    refuse_foreign_entries_without_protected_hardlinks(path, owner, setting=setting)
+    return removed
+
+
+def report(action: str, names: list[str]) -> None:
+    """One bounded line for the container log. The names are a step's own, so
+    each is quoted and only five are shown."""
+    if names:
+        shown = ", ".join(repr(name) for name in names[:5])
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        sys.stderr.write(f"store_permissions: {action} ({len(names)}): {shown}{more}\n")
 
 
 def main() -> None:
@@ -185,7 +221,10 @@ def main() -> None:
     if phase == ["--empty-step-entries"]:
         descriptor = os.dup(int(os.environ["RUNNER_MARTS_FD"]))
         try:
-            empty_step_entries(descriptor)
+            report(
+                "could not empty step folders in the marts root",
+                empty_step_entries(descriptor),
+            )
         finally:
             os.close(descriptor)
         return
@@ -194,7 +233,12 @@ def main() -> None:
         try:
             if os.fstat(descriptor).st_uid != os.geteuid():
                 raise PermissionError("Only the marts root's owner settles it")
-            settle_marts_root(descriptor)
+            report(
+                "removed step entries from the marts root",
+                settle_marts_root(
+                    descriptor, f"/proc/self/fd/{descriptor}", os.geteuid()
+                ),
+            )
         finally:
             os.close(descriptor)
         return

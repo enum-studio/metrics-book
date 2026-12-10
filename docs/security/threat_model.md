@@ -5075,11 +5075,14 @@ nothing in it, whatever `fs.protected_hardlinks` says.
 Entries a step made under the old root (mode 3770) stay the step's own, and root
 holds no right to them without DAC_OVERRIDE. So bootstrap removes them in two
 capability-free, no-new-privileges helpers on the pinned descriptor. A uid 1000
-helper empties each of its own folders: it opens every level with O_NOFOLLOW,
-checks the inode and owner, unlinks links without following them and stops at 32
-levels. The uid 1001 owner helper then removes uid 1000 entries from the root,
-a folder only once rmdir finds it empty. What stays, of any owner, refuses start
-unless `fs.protected_hardlinks` is 1, as before.
+helper empties each of its own folders: it pins every level with O_PATH and
+O_NOFOLLOW, checks the inode and owner, opens it to itself alone, unlinks links
+without following them and stops at 32 levels. The uid 1001 owner helper then
+removes uid 1000 entries from the root, a folder only once rmdir finds it empty,
+and logs a count and up to five quoted names. Every bootstrap does this: jobs and
+serve_init starts and every root mbr, with_secrets.sh jobs or observer exec. What
+stays, of any owner but the supervisor, refuses start unless
+`fs.protected_hardlinks` is 1, as before.
 A step can still fill the
 build volume, where the lake lives. Publish builds a generation in private
 staging and seals every folder before a file lands in it. Steps cannot add,
