@@ -23,6 +23,12 @@ refuses, and a schema macro you edited, rather than guess. The first run after
 the upgrade rebuilds every mart, and no rollback reaches a run published
 before it.
 
+On `duckdb`, a dbt build now locks DuckDB's configuration. A model, hook or
+macro that changes a setting with `SET`, `RESET` or `PRAGMA`, such as
+`SET TimeZone` or `SET threads`, fails with `the configuration has been locked`:
+remove the statement. `SET VARIABLE`, `SET schema`, `SET search_path` and the
+profiling pre-hook still work. `mb check` finds this before you deploy.
+
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
