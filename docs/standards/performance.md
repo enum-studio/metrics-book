@@ -321,9 +321,12 @@ Then pick the strategy by what the model's logic reads:
 mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
 `on_schema_change: append_new_columns`.
 
-- **Partition it.** Publish copies each file that changed and links the rest,
-  and a deleted row changes its whole file. Partition by the month or year of
-  the date, the finest that stays within the file limits (Storage, above).
+- **Sort it, and partition only a large one.** Publish copies each file that
+  changed and links the rest, and a deleted row changes its whole file, so a
+  mart of one file is copied whole by any run that changes it. `sorted_by` the
+  date. Partition by month only once a month reaches the target file size
+  (Storage, above), and run `mb check` after: a partitioned write can leave row
+  groups out of date order, which it refuses.
 - **Postgres** gains little from a delete and insert that it must then vacuum.
   The template sets `materialized` to `incremental` on `duckdb` and `table`
   elsewhere.

@@ -286,10 +286,9 @@ models:
       incremental_strategy: changed_rows
       unique_key: variant_day_sk
       on_schema_change: append_new_columns
-      # Publish copies only the files that changed, so an untouched year is
-      # linked from the last generation. A month a file is too small for the
-      # sample's rows (docs/standards/performance.md, Storage).
-      partitioned_by: year(calendar_date)
+      # Not partitioned: a year of the sample is far below the target file size,
+      # and the partitioned write left row groups out of date order, which
+      # `mb check` refuses (docs/standards/performance.md, Storage).
       sorted_by: calendar_date
       contract:
         enforced: true

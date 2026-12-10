@@ -393,8 +393,9 @@ computes the whole grid, because dead stock and lost sales look back across
 history, and writes only the rows that differ from the last run
 (`transform/macros/templates/ecommerce/changed_rows_incremental.sql`). So it
 equals a full rebuild however late an order, return or receipt arrives, and
-has no look-back to set. It is partitioned by year, so publish links the years
-that did not change. On Postgres it is rebuilt every run.
+has no look-back to set. At the sample's size the mart is one file, so a run
+that changes it still publishes it whole; publish links unchanged files only
+once the mart has several. On Postgres it is rebuilt every run.
 
 For the same reason the fact holds only what was true on the day. The ABC
 grade is on `dim_ecommerce_high_level__variant_grades` and whether a variant is
