@@ -468,7 +468,10 @@ export async function pageAsks(
       // An unnamed table passes over only a dataset the reader may not see.
       const schema =
         named === undefined
-          ? await schemaOf(dataset).catch(passOverHidden)
+          ? await schemaOf(dataset).catch((error: unknown) => {
+              passOverHidden(error);
+              return undefined;
+            })
           : await schemaOf(dataset);
       if (schema === undefined) continue;
       const options = {

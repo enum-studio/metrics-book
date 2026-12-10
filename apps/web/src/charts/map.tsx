@@ -462,6 +462,11 @@ export default function MapChart(props: MapChartProps) {
   useEffect(() => {
     const element = target.current;
     if (!element) return;
+    // The page settles, so an export prints, only once this drawing has
+    // finished its render and animation (pages/settled.ts). Until then it is
+    // loading, which an export checks before it prints.
+    element.setAttribute("data-custom-settled", "pending");
+    element.setAttribute("data-loading", "");
     const ramp = sequentialRamp(theme);
     let chart: Chart | null = null;
     // The px a degree of longitude takes at zoom 1, read once laid out.
@@ -594,6 +599,10 @@ export default function MapChart(props: MapChartProps) {
     const draw = () => {
       const drawn = echarts.init(element, theme.echarts, { renderer: "svg" });
       chart = drawn;
+      drawn.on("finished", () => {
+        element.setAttribute("data-custom-settled", "passed");
+        element.removeAttribute("data-loading");
+      });
       const place = { roam: opening.current, limit: null };
       drawn.setOption(option(NO_LAYOUT, place), { notMerge: true });
       perDegree = degreeWidth() / (place.roam?.zoom ?? 1);
@@ -665,6 +674,8 @@ export default function MapChart(props: MapChartProps) {
         role="img"
         aria-label={label}
         data-map-chart={view}
+        data-custom-settled="pending"
+        data-loading=""
         className="h-80 w-full min-w-0 overflow-hidden rounded-card border border-border bg-surface sm:h-96"
       />
       {colour === "category" && view === "points" && (

@@ -96,9 +96,15 @@ function PageBlock({
   );
   const width = widthOf(inputs);
   const { place } = shared;
+  const id =
+    place === undefined
+      ? undefined
+      : `${String(place.section)}.${String(place.block)}`;
   return (
     <div
       data-block={name}
+      // An export that finds this block still loading names it by this id.
+      data-block-id={id}
       data-width={width}
       tabIndex={-1}
       data-statement-size={
@@ -118,13 +124,7 @@ function PageBlock({
           The {readable(name)} block is not drawn yet.
         </p>
       ) : (
-        <BlockIdContext.Provider
-          value={
-            place === undefined
-              ? undefined
-              : `${String(place.section)}.${String(place.block)}`
-          }
-        >
+        <BlockIdContext.Provider value={id}>
           <Block {...shared} inputs={blockInputs} width={width} />
         </BlockIdContext.Provider>
       )}

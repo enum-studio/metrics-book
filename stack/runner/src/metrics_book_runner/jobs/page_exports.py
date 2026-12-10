@@ -8,6 +8,8 @@ from urllib.parse import unquote, urlsplit
 
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.report_previews import (
+    BlockNotDrawnError,
+    block_not_drawn,
     checked_output,
     confirm_api_sha,
     exchange_export_grant,
@@ -22,6 +24,8 @@ def run(context: JobContext) -> None:
         raise ValueError("page_export_id")
     status = "failed"
     reason = "render_failed"
+    # Why the render failed, when its own code says more than the reason.
+    failure: dict[str, object] = {}
     owned = False
     try:
         # The function changes pending to running and issues a grant once. Its
@@ -68,6 +72,9 @@ def run(context: JobContext) -> None:
     except Exception as error:
         if isinstance(error, ValueError) and str(error) == "preview_output_too_large":
             reason = "too_large"
+        if isinstance(error, BlockNotDrawnError):
+            # A block still loading fails the export, named, never printed.
+            failure = block_not_drawn(error)
         raise ValueError("page_export_failed") from None
     finally:
         if status == "failed" and (owned or reason == "grant_expired"):
@@ -84,5 +91,6 @@ def run(context: JobContext) -> None:
             detail={
                 "export_id": export_id,
                 "code": reason if status == "failed" else "done",
+                **failure,
             },
         )

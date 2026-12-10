@@ -398,7 +398,14 @@ export default function MapBlock(props: BlockProps) {
                     {half.name}
                   </figcaption>
                 )}
-                <Suspense fallback={<Loading what="the map" />}>
+                <Suspense
+                  fallback={
+                    // A page is not settled, so not exported, while its map's code loads.
+                    <div data-custom-settled="pending">
+                      <Loading what="the map" />
+                    </div>
+                  }
+                >
                   <MapChart
                     points={half.data.points}
                     view={view}

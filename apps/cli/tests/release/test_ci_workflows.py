@@ -35,12 +35,14 @@ LIGHT_PYTEST = (
     " apps/cli/tests/agent_first/test_public_repository.py"
     " apps/cli/tests/agent_first/atomic_security_test.py"
     " apps/cli/tests/agent_first/test_migration_lists_follow_journal.py"
+    " stack/runner/tests/restore_inventory_security_test.py"
+    " apps/cli/tests/agent_first/test_unique_source_shapes.py"
 )
 
 
 def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     runs = " ".join(step.get("run", "") for step in steps(CI))
-    # The one pytest the light gate runs: three file checks that take seconds.
+    # The one pytest the light gate runs: five file checks that take seconds.
     assert runs.count("pytest") == 1
     assert LIGHT_PYTEST in runs
     for heavy in (

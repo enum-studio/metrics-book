@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import selectors
@@ -200,6 +201,7 @@ FAILURE_CODES = frozenset(
         "preview_query_rate_limited",
         "preview_query_unavailable",
         "preview_did_not_settle",
+        "preview_block_not_drawn",
         "preview_script_failed",
         "preview_render_failed",
         "preview_output_too_large",
@@ -293,6 +295,151 @@ class PreviewFailureError(ValueError):
     def __init__(self, code: str, cause: dict[str, object] | None) -> None:
         super().__init__(code)
         self.cause = cause
+
+
+# A page marks every loading state with this one attribute: the shared Loading
+# component, and a chart or custom frame until it has drawn
+# (apps/web/src/pages/settled.ts). A block is named by its place in the page's
+# file and its kind, such as "2.0 map", or "page" outside every block.
+LOADING_SELECTOR = "[data-loading]"
+# The kinds a page block can have: the web's registry
+# (apps/web/src/pages/blocks/registry.ts), which a test keeps this set equal to.
+# A custom block's own name, or a name of any other kind, is named
+# "unnamed_block": reported, never dropped.
+BLOCK_KINDS = frozenset(
+    {
+        "alerts",
+        "areas",
+        "bridge",
+        "custom",
+        "drivers",
+        "equation",
+        "glossary",
+        "kpi_tiles",
+        "map",
+        "metric_card",
+        "metric_list",
+        "metrics",
+        "naming",
+        "notice",
+        "pivot",
+        "prose",
+        "records",
+        "statement",
+        "table",
+        "trend",
+    }
+)
+BLOCK_PLACE = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")
+BLOCK_NAME = re.compile(
+    r"(?:[0-9]{1,3}\.[0-9]{1,3} )?(?:unnamed_block|"
+    + "|".join(sorted(BLOCK_KINDS))
+    + r")|page"
+)
+BLOCKS_MAX = 8
+# The page script counts every rendered loading state and sends at most this
+# many distinct names, so a page of many loading states stays small.
+BLOCKS_SENT_MAX = 64
+LOADING_SCRIPT = """([selector, most]) => {
+    const names = new Set();
+    let count = 0;
+    for (const node of document.querySelectorAll(selector)) {
+        // A loading state that is not rendered would not print.
+        if (!(node.checkVisibility?.() ?? true)) continue;
+        count += 1;
+        if (names.size >= most) continue;
+        const block = node.closest("[data-block]");
+        if (!block) {
+            names.add("page");
+            continue;
+        }
+        const id = block.getAttribute("data-block-id");
+        const kind = block.getAttribute("data-block") ?? "";
+        names.add(id ? `${id} ${kind}` : kind);
+    }
+    return { count, names: [...names] };
+}"""
+BLOCK_NOT_DRAWN_RULE = (
+    "A page is printed only once every block has drawn; a block still showing "
+    "its loading state fails the export instead of printing it."
+)
+BLOCK_NOT_DRAWN_SUGGESTION = (
+    "Open the page and check that each block in value draws; a block whose "
+    "read, chart or custom script never finishes keeps loading."
+)
+
+
+def block_name(value: object) -> str:
+    """A loading block's name as the step detail keeps it: a place of up to
+    three digits each and a kind from the registry, or else "unnamed_block"."""
+    if not isinstance(value, str):
+        return "unnamed_block"
+    if BLOCK_NAME.fullmatch(value):
+        return value
+    place, _, kind = value.partition(" ")
+    if kind and BLOCK_PLACE.fullmatch(place):
+        return f"{place} unnamed_block"
+    return "unnamed_block"
+
+
+def checked_blocks(value: object) -> tuple[str, ...]:
+    """The loading blocks' names as the step detail keeps them: each one of a
+    fixed shape that holds no data, and at most eight."""
+    if not isinstance(value, list | tuple):
+        return ()
+    kept: list[str] = []
+    for item in value[:BLOCKS_SENT_MAX]:
+        name = block_name(item)
+        if name not in kept and len(kept) < BLOCKS_MAX:
+            kept.append(name)
+    return tuple(kept)
+
+
+class BlockNotDrawnError(ValueError):
+    """A page settled, or ran out of time, with a block still loading."""
+
+    def __init__(self, blocks: object) -> None:
+        super().__init__("preview_block_not_drawn")
+        # A block is still loading even when no name of it survives the check.
+        self.blocks = checked_blocks(blocks) or ("unnamed_block",)
+
+
+def block_not_drawn(error: BlockNotDrawnError) -> dict[str, object]:
+    """The step detail of a page that would have printed a block still loading."""
+    return {
+        "code": "preview_block_not_drawn",
+        "field": "blocks",
+        "value": list(error.blocks),
+        "rule": BLOCK_NOT_DRAWN_RULE,
+        "suggestion": BLOCK_NOT_DRAWN_SUGGESTION,
+    }
+
+
+def loading_blocks(page: Page, timeout: float) -> tuple[int, tuple[str, ...]]:
+    """How many rendered loading states the page shows, and their blocks by
+    place and kind. The query is bounded: a page too busy to answer raises the
+    browser's timeout rather than a count of none."""
+    handle = page.wait_for_function(
+        LOADING_SCRIPT, arg=[LOADING_SELECTOR, BLOCKS_SENT_MAX], timeout=timeout
+    )
+    try:
+        found = handle.json_value()
+    finally:
+        handle.dispose()
+    answer: dict[Any, Any] = found if isinstance(found, dict) else {}
+    count = answer.get("count")
+    if isinstance(count, bool) or not isinstance(count, int | float) or count < 0:
+        # An answer of any other shape is not a page known to have drawn.
+        count = 1
+    return math.ceil(count), checked_blocks(answer.get("names"))
+
+
+def refuse_loading(page: Page, timeout: float) -> None:
+    """Fail a page that would print a block still loading. It decides on the
+    count, so a loading block whose name is refused still fails the page."""
+    count, names = loading_blocks(page, timeout)
+    if count > 0:
+        raise BlockNotDrawnError(names)
 
 
 def failure_code(error: BaseException) -> str:
@@ -1231,8 +1378,15 @@ def render(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
-                # Linux's glyph hinting rounds each advance to whole pixels, which
-                # a printed page keeps as uneven letter gaps ("mont h").
+                # Rendering only: raster on the CPU, every tile whole, and
+                # finish every compositor stage before a frame is drawn. A
+                # partly re-rastered tile drew a card's rounded corner a shade
+                # apart from one render to the next.
+                "--disable-gpu",
+                "--disable-partial-raster",
+                "--run-all-compositor-stages-before-draw",
+                # Linux's glyph hinting rounds each advance to whole pixels,
+                # which a printed page keeps as uneven letter gaps.
                 "--font-render-hinting=none",
             ]
         )
@@ -1267,8 +1421,15 @@ def render_targets(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
-                # Linux's glyph hinting rounds each advance to whole pixels, which
-                # a printed page keeps as uneven letter gaps ("mont h").
+                # Rendering only: raster on the CPU, every tile whole, and
+                # finish every compositor stage before a frame is drawn. A
+                # partly re-rastered tile drew a card's rounded corner a shade
+                # apart from one render to the next.
+                "--disable-gpu",
+                "--disable-partial-raster",
+                "--run-all-compositor-stages-before-draw",
+                # Linux's glyph hinting rounds each advance to whole pixels,
+                # which a printed page keeps as uneven letter gaps.
                 "--font-render-hinting=none",
             ]
         )
@@ -1373,6 +1534,13 @@ def render_page(
         if milliseconds <= 0:
             raise ValueError("preview_timeout")
         return min(maximum, milliseconds)
+
+    def refuse_still_loading() -> None:
+        # A page is never printed with a block still loading. It is checked
+        # just before the capture, after every wait its format adds, such as
+        # a statement's paper size; a check that runs out of time fails it.
+        if kind == "page":
+            refuse_loading(page, remaining(5000))
 
     context = browser.new_context(
         viewport={"width": viewport[0], "height": viewport[1]},
@@ -1497,8 +1665,21 @@ def render_page(
                         "body[data-report-settled]"
                     )
                 )
-                with expose_page_drawings(page) if kind == "page" else nullcontext():
-                    marker.wait_for(timeout=remaining(90000))
+                try:
+                    with (
+                        expose_page_drawings(page) if kind == "page" else nullcontext()
+                    ):
+                        marker.wait_for(timeout=remaining(90000))
+                except BrowserTimeout:
+                    # Out of time: fail naming the blocks still loading, if any
+                    # are. A page that cannot answer in time keeps the timeout.
+                    found: tuple[int, tuple[str, ...]] = (0, ())
+                    if kind == "page" and not page.is_closed():
+                        with suppress(BrowserError, ValueError):
+                            found = loading_blocks(page, remaining(5000))
+                    if found[0] > 0:
+                        raise BlockNotDrawnError(found[1]) from None
+                    raise
                 if (
                     marker.get_attribute(
                         "data-page-settled" if drawn else "data-report-settled",
@@ -1512,6 +1693,7 @@ def render_page(
                     capture_powerpoint,
                 )
 
+                refuse_still_loading()
                 try:
                     png = capture_powerpoint(page, filters)
                 except ValueError as error:
@@ -1523,12 +1705,14 @@ def render_page(
                 paper = (
                     size.get_attribute("data-statement-size") if size.count() else "a4"
                 )
+                refuse_still_loading()
                 png = page.pdf(
                     format="Letter" if paper == "letter" else "A4",
                     print_background=True,
                     prefer_css_page_size=True,
                 )
             else:
+                refuse_still_loading()
                 png = page.screenshot(
                     type="png", animations="disabled", timeout=remaining(30000)
                 )
@@ -1597,6 +1781,9 @@ def frame_result(
         return BlockedRequestError(
             message["blocked_url"].replace(token, "[redacted]"), api, assets
         )
+    if isinstance(message, dict) and message.get("code") == "preview_block_not_drawn":
+        # Only names of the fixed shape cross into the detail.
+        return BlockNotDrawnError(message.get("blocks"))
     if (
         isinstance(message, dict)
         and isinstance(message.get("code"), str)
@@ -1614,6 +1801,8 @@ def child_diagnostic(error: Exception) -> dict[str, object]:
     """What the render child tells the worker about a failed render."""
     if isinstance(error, BlockedRequestError):
         return {"blocked_url": error.url}
+    if isinstance(error, BlockNotDrawnError):
+        return {"code": failure_code(error), "blocks": list(error.blocks)}
     if isinstance(error, PreviewFailureError) and checked_cause(error.cause):
         return {"code": failure_code(error), "cause": error.cause}
     return {"code": failure_code(error)}
@@ -2197,6 +2386,8 @@ def run(context: JobContext) -> None:
                     if isinstance(error, BlockedRequestError):
                         detail["code"] = "preview_request_blocked"
                         detail["url"] = safe_url(error.url, api, assets)
+                    elif isinstance(error, BlockNotDrawnError):
+                        detail.update(block_not_drawn(error))
                     elif isinstance(error, PreviewFailureError):
                         # Which request failed the page, from the allowlists.
                         cause = checked_cause(error.cause)
