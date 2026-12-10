@@ -20,6 +20,7 @@ from metrics_book.project.writes import load_writes
 from metrics_book.semantic_rules.aml import AmlBlock, read_repo
 from metrics_book.semantic_rules.pages import (
     check_pages,
+    datasets_holding,
     map_datasets,
     read_block_script,
 )
@@ -67,6 +68,8 @@ def page_catalog_json(project_root: Path) -> str:
         in (
             codes.PAGES_TABLE_DATASET,
             codes.PAGES_MAP_DATASET,
+            codes.PAGES_PIVOT_DATASET,
+            codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,
             codes.PAGES_BRIDGE_NEEDS_SUM,
             codes.PAGES_DRIVERS_NEEDS_PRODUCT,
@@ -129,7 +132,7 @@ def page_catalog_json(project_root: Path) -> str:
                     metric(name)["metric"]: dimensions
                     for name, dimensions in item.items()
                 }
-            elif key == "columns":
+            elif key == "columns" and isinstance(item, list):
                 resolved[key] = [
                     metric(column)
                     if isinstance(column, str) and column in metrics
@@ -171,7 +174,9 @@ def page_catalog_json(project_root: Path) -> str:
                     f"{page.path}: the entity parameter must name exactly one dimension"
                 )
             dimension = matches[0]
-        sections = resolve(place_maps(document["sections"], blocks))
+        sections = resolve(
+            scope_pivots(place_maps(document["sections"], blocks), blocks, metrics)
+        )
         csv = document.get("csv", shell["csv"])
         exports = document.get("exports", shell["exports"])
         for section in sections:
@@ -374,3 +379,33 @@ def page_catalog_json(project_root: Path) -> str:
     if goals:
         catalog["goals"] = goals
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
+
+
+def scope_pivots(
+    sections: list[Any], blocks: Sequence[AmlBlock], metrics: dict[str, list[str]]
+) -> list[Any]:
+    """Each pivot with the one dataset that holds its rows, its columns and
+    every metric, and its metrics named in that dataset, so a metric that
+    several datasets declare resolves to the pivot's own. `mb check` refuses a
+    pivot with no such dataset (`pages.pivot_dataset`) before this runs."""
+
+    scoped = copy.deepcopy(sections)
+    for section in scoped:
+        for block in section["blocks"]:
+            pivot = block.get("pivot")
+            if not isinstance(pivot, dict):
+                continue
+            names = [str(name).rsplit(".", 1)[-1] for name in pivot["metrics"]]
+            answering = datasets_holding(blocks, pivot["rows"]) & datasets_holding(
+                blocks, pivot["columns"]
+            )
+            for name in names:
+                answering &= set(metrics.get(name, []))
+            dataset = pivot.get("dataset")
+            if dataset is None and len(answering) == 1:
+                dataset = next(iter(answering))
+            if dataset is None:
+                continue
+            pivot["dataset"] = dataset
+            pivot["metrics"] = [f"{dataset}.{name}" for name in names]
+    return scoped

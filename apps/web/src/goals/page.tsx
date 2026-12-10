@@ -1,11 +1,14 @@
 import { KindLink } from "../shell/ui";
-import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import {
+  changeText,
+  formatValue,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../api/client";
-import { percent } from "../catalog/values/breakdown";
 import { verdict } from "../charts/change";
 import { brandQuery } from "../shell/brand";
 import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
@@ -182,13 +185,14 @@ function Change({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
       : goal.metric.direction === "lower_is_better"
         ? "lower"
         : null,
+    change,
   );
   return (
     <span
       className={`goal-change ${result === "better" ? "text-better" : result === "worse" ? "text-worse" : "text-ink-secondary"}`}
       title="Against the same days last year"
     >
-      {percent(change, brand)}
+      {changeText(change, brand)}
     </span>
   );
 }

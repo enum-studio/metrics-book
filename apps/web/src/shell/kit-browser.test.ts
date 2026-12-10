@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { build } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { corePalettes } from "./test-palettes";
 
 // Each component of packages/kit/kit.css beside the app's own drawing of the
 // same thing, with the same project tokens (the default look on Harbor): the
@@ -642,22 +643,6 @@ describe("a DataTable in the app", () => {
     }
   }, 60_000);
 });
-
-/** Each core palette's palette.css, as the api serves it. */
-function corePalettes(): Record<string, string> {
-  const script = [
-    "import json",
-    "from metrics_book.palettes.render import stylesheet",
-    "from metrics_book.palettes.resolve import CORE, resolve",
-    "print(json.dumps({f.stem: stylesheet(resolve(f.stem))",
-    "  for f in sorted(CORE.glob('*.yml'))}))",
-  ].join("\n");
-  const output = execFileSync("uv", ["run", "python", "-c", script], {
-    cwd: repository,
-    encoding: "utf8",
-  });
-  return JSON.parse(output) as Record<string, string>;
-}
 
 /** WCAG's contrast ratio of two `rgb(r, g, b)` colours. */
 function contrast(one: string, two: string): number {

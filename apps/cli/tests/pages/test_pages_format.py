@@ -39,6 +39,7 @@ BLOCKS = {
     "metric_list",
     "statement",
     "map",
+    "pivot",
     "custom",
 }
 
@@ -73,26 +74,26 @@ def findings(root: Path) -> list[Problem]:
     return check_pages(root / "semantic", read_repo(root / "semantic"))
 
 
-def test_partner_dashboard_and_catalog_examples_pass(page_project: Path) -> None:
-    (page_project / "blocks").mkdir(exist_ok=True)
-    (page_project / "blocks/step_chart.js").write_text(
+def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> None:
+    (pivot_project / "blocks").mkdir(exist_ok=True)
+    (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Chart';"
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
     write_page(
-        page_project,
+        pivot_project,
         [{name: schema["examples"][0]} for name, schema in catalog.items()],
     )
-    load_project(page_project)
-    assert findings(page_project) == []
-    pages = load_pages(page_project)
+    load_project(pivot_project)
+    assert findings(pivot_project) == []
+    pages = load_pages(pivot_project)
     assert [(page.path, page.title, page.kind, page.parameter) for page in pages] == [
         ("partners/[partner]", "Partner", "dashboard", "partner"),
         ("partners/overview", "Partners overview", "dashboard", None),
     ]
-    shell = load_shell(page_project)
-    assert shell == yaml.safe_load((page_project / "shell.yml").read_text())
+    shell = load_shell(pivot_project)
+    assert shell == yaml.safe_load((pivot_project / "shell.yml").read_text())
 
 
 @pytest.mark.parametrize("component", ["__pycache__", ".git", "foo.key"])
@@ -820,15 +821,15 @@ def test_table_can_change_only_its_drawing(page_project: Path) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(BLOCKS - {"custom"}))
-def test_every_builtin_can_change_its_drawing(page_project: Path, name: str) -> None:
-    (page_project / "blocks").mkdir(exist_ok=True)
-    (page_project / "blocks/step_chart.js").write_text(
+def test_every_builtin_can_change_its_drawing(pivot_project: Path, name: str) -> None:
+    (pivot_project / "blocks").mkdir(exist_ok=True)
+    (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Drawing';"
     )
     inputs = {**block_catalog()[name]["examples"][0], "draw": "step_chart"}
-    write_page(page_project, [{name: inputs}])
-    load_pages(page_project)
-    assert findings(page_project) == []
+    write_page(pivot_project, [{name: inputs}])
+    load_pages(pivot_project)
+    assert findings(pivot_project) == []
 
 
 def test_statement_label_names_a_dimension_of_its_entity(page_project: Path) -> None:

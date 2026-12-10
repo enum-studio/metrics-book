@@ -952,6 +952,14 @@ demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:5
 app, so a map never fetches tiles and has no street-level detail. Markdown and
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
+
+A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
+`columns: dim_products_base__products.product_category` (both `model.field`, never the same) and
+`metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must
+hold both dimensions and every metric; set `dataset:` when several do, or
+`mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
+true) colours numbers, `totals: true` adds row, column and grand totals, each
+its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

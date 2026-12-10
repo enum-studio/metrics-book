@@ -1,6 +1,21 @@
 import { expect, it } from "vitest";
 import { mapQuery } from "@metrics-book/charts/page-queries";
-import { markdownTable, renderPageMarkdown } from "./page-markdown.js";
+import {
+  changeText,
+  markdownTable,
+  renderPageMarkdown,
+} from "./page-markdown.js";
+
+it("ends a table cell at a bare carriage return, so a label cannot start a heading", () => {
+  const table = markdownTable(
+    ["Name"],
+    [["Retail\r### Injected"], ["A\r\nB"], ["C\n\rD"]],
+  );
+  expect(table).toBe(
+    "| Name |\n| --- |\n| Retail ### Injected |\n| A B |\n| C D |",
+  );
+  expect(table).not.toMatch(/[\r\n]### /u);
+});
 
 it("writes headings, every block answer and each metric definition once", () => {
   const markdown = renderPageMarkdown(
@@ -48,6 +63,7 @@ it("escapes table cells without changing decimal strings", () => {
   );
 });
 
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { DEFAULT_UI } from "./ui.js";
 import { createPageMarkdown } from "./page-markdown.js";
 import { metricAnswer } from "./catalog-shapes.js";
@@ -185,6 +201,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
   const reads: { principal: Principal; input: QueryInput }[] = [];
   const dependencies: Parameters<typeof createPageMarkdown>[0] = {
     ui: DEFAULT_UI,
+    brand: DEFAULT_NUMBER_BRAND,
     now: () => new Date("2026-11-25T00:00:00Z"),
     queries: {
       weekStarts: "monday",
@@ -1317,6 +1334,12 @@ it("writes an area page with its question, its sum and its metrics by tier", asy
   );
 });
 
+it("writes a change that rounds to zero as 0.0%, never -0.0%", () => {
+  expect(changeText(99.99, 100)).toBe("0.0%");
+  expect(changeText(100.04, 100)).toBe("0.0%");
+  expect(changeText(99.9, 100)).toBe("-0.1%");
+});
+
 it("orders a table's rows by its declared sort and shows its label in the first column", async () => {
   const { markdown, dependencies, reads, table } = recordTableReader();
   const query = dependencies.queries.queryDataset;
@@ -1356,4 +1379,460 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   expect(text).toContain("| partners.trading_name |");
   expect(text).toContain("| p-2 |");
   expect(text).toContain("| Zest Foods |");
+});
+
+it("writes a pivot as a grid per metric, a missing cell left empty", async () => {
+  const { markdown, reads, dependencies } = reader();
+  dependencies.queries.queryDataset = (as, input) => {
+    reads.push({ principal: as, input });
+    return Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: 3,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["shipping_country_code", "product_category", "net_sales"],
+        records: [
+          ["Sweden", "Retail", "4"],
+          ["Denmark", "Retail", "0"],
+          ["Denmark", "Brand", "2.5"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads.map((read) => read.input.aql)).toEqual([
+    expect.stringContaining(
+      "dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code, product_category: dim_products_base__products.product_category } measures { net_sales: net_sales }",
+    ),
+  ]);
+  expect(text).toContain(
+    [
+      "### net_sales",
+      "",
+      "| Shipping country code | Brand | Retail |",
+      "| --- | --- | --- |",
+      "| Denmark | 2.50 | 0.00 |",
+      "| Sweden |  | 4.00 |",
+    ].join("\n"),
+  );
+  expect(text).toContain(
+    "2 of 2 rows and 2 of 2 columns from the first 3 of 3 cells.",
+  );
+});
+
+it("writes a pivot's labels with one escape, and no value as its own label", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: 2,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: ["shipping_country_code", "product_category", "net_sales"],
+        records: [
+          ["A|B", "Retail", "4"],
+          [null, "Retail", "1"],
+        ],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| A\\|B | 4.00 |");
+  expect(text).not.toContain("\\\\|");
+  expect(text).toContain("| No value | 1.00 |");
+});
+
+it("writes a pivot's row, column and grand totals from their own queries", async () => {
+  const { markdown, reads, dependencies } = reader();
+  dependencies.queries.queryDataset = (as, input) => {
+    reads.push({ principal: as, input });
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
+        ? ["shipping_country_code", "product_category", "net_sales"]
+        : ["product_category", "net_sales"]
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
+        ? ["shipping_country_code", "net_sales"]
+        : ["net_sales"];
+    const records = {
+      3: [["Denmark", "Retail", "6"]],
+      2: input.aql.includes(
+        "shipping_country_code: dim_ecommerce_high_level__countries",
+      )
+        ? [["Denmark", "7"]]
+        : [["Retail", "8"]],
+      1: [["9"]],
+    }[fields.length] as unknown[][];
+    return Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: records.length,
+      next_cursor: null,
+      columns: [],
+      result: { fields, records: records as never },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(reads).toHaveLength(4);
+  expect(text).toContain(
+    [
+      "| Shipping country code | Retail | Total |",
+      "| --- | --- | --- |",
+      "| Denmark | 6.00 | 7.00 |",
+      "| Total | 8.00 | 9.00 |",
+    ].join("\n"),
+  );
+});
+
+it("writes a pivot's values and totals in the metric's format, under the field's own words", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.catalog.getMetric = () =>
+    Promise.resolve({ ...detail, format: "€#,##0.00" });
+  dependencies.queries.queryDataset = (_as, input) => {
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
+        ? ["shipping_country_code", "product_category", "net_sales"]
+        : ["product_category", "net_sales"]
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
+        ? ["shipping_country_code", "net_sales"]
+        : ["net_sales"];
+    const records = {
+      3: [["DK", "Retail", "1644.9157"]],
+      2: input.aql.includes(
+        "shipping_country_code: dim_ecommerce_high_level__countries",
+      )
+        ? [["DK", "2927.5000"]]
+        : [["Retail", "1644.9157"]],
+      1: [["2927.5000"]],
+    }[fields.length] as unknown[][];
+    return cutAnswer(fields, records, records.length);
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain(
+    [
+      "| Shipping country code | Retail | Total |",
+      "| --- | --- | --- |",
+      "| DK | €1,644.92 | €2,927.50 |",
+      "| Total | €1,644.92 | €2,927.50 |",
+    ].join("\n"),
+  );
+  expect(text).not.toContain("1644.9157");
+  expect(text).not.toContain("Totals cover every row");
+});
+
+it("writes a pivot's numbers in the project's locale", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.brand = { locale: "da-DK", currency: "DKK" };
+  dependencies.catalog.getMetric = () =>
+    Promise.resolve({ ...detail, format: "#,##0.00" });
+  dependencies.queries.queryDataset = (_as, input) => {
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? ["shipping_country_code", "product_category", "net_sales"]
+      : ["net_sales"];
+    return cutAnswer(
+      fields,
+      fields.length === 3 ? [["DK", "Retail", "1644.9157"]] : [["1644.9157"]],
+      1,
+    );
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| DK | 1.644,92 |");
+});
+
+it("says a cut pivot's totals cover every row", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = (_as, input) =>
+    input.aql.includes("product_category: dim_products_base__products")
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
+        ? cutAnswer(
+            ["shipping_country_code", "product_category", "net_sales"],
+            [
+              ["Denmark", "Retail", "3"],
+              ["Sweden", "Retail", "4"],
+            ],
+            9,
+          )
+        : cutAnswer(["product_category", "net_sales"], [["Retail", "9"]], 1)
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
+        ? cutAnswer(
+            ["shipping_country_code", "net_sales"],
+            [["Denmark", "3"]],
+            1,
+          )
+        : cutAnswer(["net_sales"], [["9"]], 1);
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("is left out. Totals cover every row and column.");
+});
+
+const cutAnswer = (fields: string[], records: unknown[][], total: number) =>
+  Promise.resolve({
+    result_id: "result",
+    request_id: "request",
+    total_rows: total,
+    next_cursor: "more",
+    columns: [],
+    result: { fields, records: records as never },
+    has_more: true,
+    timings: { steps: [], end_ms: 0 },
+    sql_hash: "hash",
+    link: null,
+    link_target: { kind: "dataset" as const, key: { name: "sales" } },
+    warnings: [],
+  });
+
+it("leaves a cut pivot's last row out of the grid", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["shipping_country_code", "product_category", "net_sales"],
+      [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+        ["Sweden", "Brand", "4"],
+      ],
+      9,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 2.00 | 3.00 |");
+  expect(text).not.toContain("Sweden");
+  expect(text).toContain(
+    "1 of 1 rows and 2 of 2 columns from the first 3 of 9 cells; the last row, which may be cut partway, is left out.",
+  );
+});
+
+it("does not say a row was left out when a cut pivot has only one", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["shipping_country_code", "product_category", "net_sales"],
+      [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+      ],
+      9,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 2.00 | 3.00 |");
+  expect(text).toContain("from the first 2 of 9 cells.");
+  expect(text).not.toContain("left out");
+});
+
+it("leaves a cut pivot's last row and its total out", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = (_as, input) => {
+    const both = input.aql.includes(
+      "product_category: dim_products_base__products",
+    );
+    const byRow = input.aql.includes(
+      "shipping_country_code: dim_ecommerce_high_level__countries",
+    );
+    if (both && byRow)
+      return cutAnswer(
+        ["shipping_country_code", "product_category", "net_sales"],
+        [
+          ["Denmark", "Retail", "3"],
+          ["Sweden", "Retail", "4"],
+        ],
+        9,
+      );
+    if (byRow)
+      return cutAnswer(
+        ["shipping_country_code", "net_sales"],
+        [
+          ["Denmark", "30"],
+          ["Sweden", "40"],
+        ],
+        2,
+      );
+    if (both)
+      return cutAnswer(
+        ["product_category", "net_sales"],
+        [["Retail", "70"]],
+        1,
+      );
+    return cutAnswer(["net_sales"], [["70"]], 1);
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
+              metrics: [ref],
+              totals: true,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("| Denmark | 3.00 | 30.00 |");
+  expect(text).not.toContain("Sweden");
+  expect(text).not.toContain("40");
+  expect(text).toContain("| Total | 70.00 | 70.00 |");
+  expect(text).toContain("which may be cut partway, is left out.");
 });

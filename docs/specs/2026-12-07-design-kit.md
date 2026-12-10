@@ -341,7 +341,8 @@ Both reach each surface the way the palette already does:
   its look still passes `mb templates install --check`. Budget: 12.5 KB
   minified for the kit block; a test refuses more. It was 12 KB until kit
   0.4.0, whose Status chip needed about 160 bytes more than the 36 left
-  (conditional formats, 9 December 2026).
+  (conditional formats, 9 December 2026). Kit 0.5.0 draws a status in a
+  tile's value as a dot and its word, and leaves 65 bytes.
 - **Custom blocks** get them from the host. The host already writes the
   frame's document (`blockDefinition`), so it writes the palette, font, look
   and kit blocks into it. anfra writes that document into a nested sandboxed

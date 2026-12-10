@@ -7,7 +7,7 @@ import { figureRanges, partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError } from "../../../api/client";
-import { verdict } from "../../../charts/change";
+import { changeArrow, verdict } from "../../../charts/change";
 import { brandQuery } from "../../../shell/brand";
 import { metricDefinition, type MetricRef, type Page } from "../../data";
 import { guideRanges, type PageFilters, type Range } from "../../filters";
@@ -135,9 +135,9 @@ export function changePill(
   direction: "higher" | "lower" | null,
   brand: NumberBrand,
 ) {
-  const result = verdict(change, direction);
+  const result = verdict(change, direction, change);
   return {
-    text: `${change > 0 ? "↑ " : change < 0 ? "↓ " : ""}${formatValue(Math.abs(change), "0.0%", { ...brand, signDisplay: "never" })}`,
+    text: `${changeArrow(change, result)}${formatValue(Math.abs(change), "0.0%", { ...brand, signDisplay: "never" })}`,
     verdict: result ?? "none",
     className: CHANGE_CLASS[result ?? "none"],
   };

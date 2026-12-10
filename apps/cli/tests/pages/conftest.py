@@ -90,3 +90,22 @@ def page_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (pages / "overview.yml").write_text("page: Partners overview\nsections: []\n")
     (pages / "[partner].yml").write_text("page: Partner\nsections: []\n")
     return root
+
+
+@pytest.fixture
+def pivot_project(page_project: Path) -> Path:
+    """The page project with the ecommerce sales dataset a pivot reads."""
+    (page_project / "semantic/models/ecommerce_sales.aml").write_text(
+        "Model dim_ecommerce_high_level__countries { dimension shipping_country_code "
+        "{ type: 'text' primary_key: true } }\n"
+        "Model dim_ecommerce_high_level__channels { dimension channel "
+        "{ type: 'text' primary_key: true } }\n"
+        "Model dim_products_base__products { dimension product_id "
+        "{ type: 'text' primary_key: true } dimension product_category "
+        "{ type: 'text' } }\n"
+        "Dataset ecommerce_sales { models: [dim_ecommerce_high_level__countries, "
+        "dim_ecommerce_high_level__channels, dim_products_base__products] "
+        "metric number_of_orders { type: 'number' } "
+        "metric total_net_sales_excl_vat { type: 'number' } }\n"
+    )
+    return page_project
