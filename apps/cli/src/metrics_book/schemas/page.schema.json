@@ -153,6 +153,9 @@
                 "pivot": {
                   "$ref": "#/$defs/pivot"
                 },
+                "profit_and_loss": {
+                  "$ref": "#/$defs/profit_and_loss"
+                },
                 "custom": {
                   "$ref": "#/$defs/custom"
                 }
@@ -1045,6 +1048,237 @@
           "metrics": ["number_of_orders", "total_net_sales_excl_vat"],
           "dataset": "ecommerce_sales",
           "totals": true
+        }
+      ]
+    },
+    "profit_and_loss": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The metric the line shows, as dataset.metric when several datasets define it."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "The line's name on the statement; the metric's own label when left out. A group with no metric needs one."
+                  },
+                  "sign": {
+                    "enum": [1, -1],
+                    "default": 1,
+                    "description": "-1 takes the line off the lines above it, such as a cost; it shows as a negative amount, so every column adds down to the bottom line. A nested line's sign is relative to its group."
+                  },
+                  "total": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                  },
+                  "base": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The line every line's share is a share of, such as net sales: adds a % column. At most one line."
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "metric": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "The metric the line shows, as dataset.metric when several datasets define it."
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60,
+                              "description": "The line's name on the statement; the metric's own label when left out. A group with no metric needs one."
+                            },
+                            "sign": {
+                              "enum": [1, -1],
+                              "default": 1,
+                              "description": "-1 takes the line off the lines above it, such as a cost; it shows as a negative amount, so every column adds down to the bottom line. A nested line's sign is relative to its group."
+                            },
+                            "total": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                            },
+                            "base": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "The line every line's share is a share of, such as net sales: adds a % column. At most one line."
+                            },
+                            "lines": {
+                              "type": "array",
+                              "minItems": 1,
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "metric": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "description": "The metric the line shows, as dataset.metric when several datasets define it."
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 60,
+                                        "description": "The line's name on the statement; the metric's own label when left out. A group with no metric needs one."
+                                      },
+                                      "sign": {
+                                        "enum": [1, -1],
+                                        "default": 1,
+                                        "description": "-1 takes the line off the lines above it, such as a cost; it shows as a negative amount, so every column adds down to the bottom line. A nested line's sign is relative to its group."
+                                      },
+                                      "total": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                                      },
+                                      "base": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "The line every line's share is a share of, such as net sales: adds a % column. At most one line."
+                                      }
+                                    },
+                                    "anyOf": [
+                                      {
+                                        "required": ["metric"]
+                                      },
+                                      {
+                                        "required": ["label", "lines"]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              "description": "Lines that make up this one, folded under it. A group with a metric must add up to it where metric_tree.yml defines it; a group with only a label shows its lines' sum."
+                            }
+                          },
+                          "anyOf": [
+                            {
+                              "required": ["metric"]
+                            },
+                            {
+                              "required": ["label", "lines"]
+                            }
+                          ],
+                          "not": {
+                            "required": ["total", "lines"]
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Lines that make up this one, folded under it. A group with a metric must add up to it where metric_tree.yml defines it; a group with only a label shows its lines' sum."
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": ["metric"]
+                  },
+                  {
+                    "required": ["label", "lines"]
+                  }
+                ],
+                "not": {
+                  "required": ["total", "lines"]
+                }
+              }
+            ]
+          },
+          "description": "The statement's lines, top to bottom: a metric name, or a line with sign, total, base, label and nested lines. At most 40 lines in all, nested three deep."
+        },
+        "grain": {
+          "enum": ["month", "week"],
+          "default": "month",
+          "description": "One column per month or week of the page's period, before the total. A narrow block shows only the total, share and change."
+        },
+        "compare": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add each line's change on the page's comparison period, coloured by whether it helps the bottom line."
+        },
+        "expanded": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open with every group unfolded; false opens with groups folded to their totals."
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["lines"],
+      "description": "A profit and loss statement: metrics as lines, added and taken off down to the bottom line, with subtotals, nested lines that fold, a column per month, the period's total, each line's share of a base line and its change on the comparison period.",
+      "examples": [
+        {
+          "lines": [
+            {
+              "metric": "total_net_sales_on_order_lines_excl_vat",
+              "label": "Net sales",
+              "base": true
+            },
+            {
+              "metric": "total_cost_of_goods_sold_excl_vat",
+              "label": "Cost of goods sold",
+              "sign": -1
+            },
+            {
+              "metric": "total_gross_profit_excl_vat",
+              "label": "Gross profit",
+              "total": true
+            },
+            {
+              "label": "Fulfilment and returns",
+              "sign": -1,
+              "lines": [
+                "total_order_costs_excl_vat",
+                "total_return_costs_excl_vat"
+              ]
+            }
+          ]
         }
       ]
     },

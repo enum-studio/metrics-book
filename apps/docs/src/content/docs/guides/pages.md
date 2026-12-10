@@ -40,6 +40,25 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
 - For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- For a profit and loss statement, use `profit_and_loss`. `lines` lists metrics from the top line down. A line is a metric name, or a metric with a `label`, `sign: -1` for an amount taken off such as a cost, `total: true` for a subtotal of the lines above it, and `base: true` for the line every share is a share of, such as net sales. `lines` under a line nests lines that fold, up to three deep and 40 lines in all; a group with only a `label` shows the sum of its lines. Amounts taken off show as negative, so each column adds down to the bottom line, the last total. The statement has a column per month of the period (`grain: week` for weeks), the period's total, each line's share of the base line and its change on the comparison period, green when it helps the bottom line and red when it hurts it. In a narrow block or on a phone the months give way and the total, share and change stay. Where `metric_tree.yml` makes a total or a group a sum of other metrics, `mb check` proves the lines add up to it and names the tree's terms when they do not.
+
+  ```yaml
+  - profit_and_loss:
+      lines:
+        - metric: total_net_sales_on_order_lines_excl_vat
+          label: Net sales on order lines
+          base: true
+        - metric: total_cost_of_goods_sold_excl_vat
+          label: Cost of goods sold
+          sign: -1
+        - metric: total_gross_profit_excl_vat
+          label: Gross profit
+          total: true
+        - label: Fulfilment and returns
+          sign: -1
+          lines: [total_order_costs_excl_vat, total_return_costs_excl_vat]
+  ```
+
 - To compare one metric across two dimensions, use `pivot`. It puts `rows` down the side and `columns` across the top, both written as `model.field`, and colours each cell by its value. `metrics` lists one to six metrics; the first shows when the page opens and the reader picks the others. One dataset must hold both dimensions and every metric. Name it with `dataset` when several do, and `mb check` names the candidates. `totals: true` adds a total per row, per column and overall, each read as its own query because a rate or a distinct count does not add up. The grid shows 30 columns and 200 rows and scrolls sideways. It sorts both by label when it holds every row. When the answer has more than 200 rows, the browser reads only the first 200 in the warehouse's row order (not a label sort), and the grid says so; with `totals: true` it still counts every column, without it the column count covers only those rows. The CSV has every cell up to the first 50,000, and the grid says when it stops there. A pivot always sorts by its dimensions, so one whose rows or columns carry a masked tag does not render for a reader who sees that tag masked: the browser shows the refusal and the page export leaves the block out.
 
   ```yaml

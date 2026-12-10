@@ -27,6 +27,7 @@ import { ownersQuery } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { pivotPartQuery } from "../pivot/data";
+import { statementQuery as profitAndLossQuery } from "../profit-and-loss/data";
 import { trendAnnotations } from "../data";
 import { trendRanges } from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
@@ -481,6 +482,25 @@ export const customDataQuery = (
           );
           return { datasets: {}, data };
         }
+        case "profit_and_loss":
+          // A script gets the statement as the block draws it: its lines,
+          // their totals and comparisons, and each step's column.
+          return {
+            datasets: {},
+            data: await queryPart(
+              client,
+              profitAndLossQuery(
+                inputs,
+                props.filters,
+                props.parameter,
+                descriptors,
+                viewer ?? undefined,
+                read,
+              ),
+              read,
+              signal,
+            ),
+          };
         default:
           throw new Error("This block has no shared data reader");
       }

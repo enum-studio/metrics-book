@@ -127,6 +127,12 @@ def page_catalog_json(project_root: Path) -> str:
                 resolved[key] = metric(item)
             elif key == "metrics" and isinstance(item, list):
                 resolved[key] = [metric(name) for name in item]
+            elif key == "lines" and isinstance(item, list):
+                # A profit and loss statement's lines, nested ones included.
+                resolved[key] = [
+                    {"metric": metric(line)} if isinstance(line, str) else resolve(line)
+                    for line in item
+                ]
             elif key == "split_by":
                 resolved[key] = {
                     metric(name)["metric"]: dimensions

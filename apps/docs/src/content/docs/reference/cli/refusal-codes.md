@@ -437,6 +437,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
 | `pages.reserved_path` | current |
+| `pages.statement_base` | current |
+| `pages.statement_does_not_add_up` | current |
+| `pages.statement_repeated_line` | current |
+| `pages.statement_too_many_lines` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
 | `pages.subpage_missing` | current |
@@ -978,6 +982,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
   one dataset can answer, or whose `dataset` lacks its points' model or one
   of its metrics, and suggests the dataset that holds them all.
+- 2026-12-10: `pages.statement_does_not_add_up`, `pages.statement_repeated_line`,
+  `pages.statement_base` and `pages.statement_too_many_lines` added for the
+  `profit_and_loss` block: a total or group whose lines do not add up to its
+  sum in `metric_tree.yml`, a metric on two lines, a second base line, or more
+  than 40 lines.
 - 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
   the `pivot` block: no single dataset holds its rows, columns and metrics, or
   its rows and columns name the same dimension.

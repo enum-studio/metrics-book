@@ -28,6 +28,14 @@ import {
   type PartPeriod,
   type TableSchema,
 } from "@metrics-book/charts/page-queries";
+import {
+  statementColumnsAql,
+  statementCompares,
+  statementGrain,
+  statementGroups,
+  statementLines,
+  statementParts,
+} from "@metrics-book/charts/profit-and-loss";
 import type { OwnAsk, PageAsk, ScalarAsk } from "./page-plan.js";
 import { ServiceError } from "./service-error.js";
 
@@ -231,6 +239,60 @@ export async function pageAsks(
         );
     }
 
+    /**
+     * A profit and loss statement: each line's total over the period, and over
+     * the comparison when the page compares, as scalars the planner merges with
+     * the rest of their dataset; and one query per dataset and date field for
+     * the period's columns. A line's refusal is its own part, and a group's
+     * columns are their own query; the reader decides how a refused part
+     * shows.
+     */
+    async function statementAsks() {
+      const lines = statementLines(inputs);
+      const dates: (string | null)[] = [];
+      for (const line of lines) {
+        dates[line.index] = null;
+        if (line.ref === null) continue;
+        const current = statementParts.total(line.index, "current");
+        try {
+          dates[line.index] = await refusing(current, dateOf(line.ref));
+        } catch (error) {
+          if (!(error instanceof RefusedAsk)) throw error;
+          refused.push({ ...at, part: error.part, error: error.cause });
+          continue;
+        }
+        const date = dates[line.index];
+        if (date === null || date === undefined) continue;
+        asks.push(scalar(current, line.ref, date, range));
+        if (statementCompares(inputs) && comparison !== null)
+          asks.push(
+            scalar(
+              statementParts.total(line.index, "comparison"),
+              line.ref,
+              date,
+              comparison,
+            ),
+          );
+      }
+      const grain = statementGrain(inputs);
+      for (const group of statementGroups(
+        lines,
+        (index) => dates[index] ?? null,
+      )) {
+        const metrics = group.lines.flatMap(
+          (index) => lines[index]?.ref?.metric ?? [],
+        );
+        asks.push(
+          own(statementParts.columns(group.index), {
+            dataset: group.dataset,
+            aql: statementColumnsAql(metrics, group.date, range, grain),
+            limit: 1000,
+            page_size: 1000,
+          }),
+        );
+      }
+    }
+
     if (kind === "kpi_tiles") {
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         const name = partNames.tile(index);
@@ -325,6 +387,8 @@ export async function pageAsks(
         return;
       }
       for (const { part, ask } of planned) asks.push(own(part, ask));
+    } else if (kind === "profit_and_loss") {
+      await statementAsks();
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;

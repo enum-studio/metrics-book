@@ -1,0 +1,400 @@
+import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import {
+  bottomLine,
+  statementChange,
+  statementLines,
+  statementShare,
+  statementValues,
+  stepToDate,
+} from "@metrics-book/charts/profit-and-loss";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { calendarDate } from "../../../shell/dates";
+import { brandQuery } from "../../../shell/brand";
+import { Loading } from "../../../shell/states";
+import { KindLink } from "../../../shell/ui";
+import type { PageFilters } from "../../filters";
+import { useBlockRead } from "../../page-read";
+import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
+import { BlockEmpty, BlockFailure } from "../state";
+import type { BlockProps } from "../types";
+import { statementQuery, type LineView, type StatementData } from "./data";
+import "./profit-and-loss.css";
+
+/**
+ * A profit and loss statement: governed metrics as lines, added and taken
+ * off down to the bottom line, with subtotals, nested lines that fold, one
+ * column per month of the period, the period's total, each line's share of
+ * the base line and its change on the comparison period.
+ */
+export default function ProfitAndLoss(props: BlockProps) {
+  const { inputs, filters, parameter } = props;
+  const viewer = usePageViewer(true);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const read = useBlockRead();
+  const brand = useQuery(brandQuery);
+  const query = statementQuery(
+    inputs,
+    filters,
+    parameter,
+    descriptors,
+    viewer ?? undefined,
+    read ?? undefined,
+  );
+  const answer = useQuery(
+    viewer == null || read === null ? { ...query, enabled: false } : query,
+  );
+  if (statementLines(inputs).length === 0)
+    return (
+      <BlockFailure
+        error={
+          new Error(
+            "The statement needs lines, each a metric or a labelled group of lines. Run mb check.",
+          )
+        }
+      />
+    );
+  const error = answer.error ?? brand.error ?? null;
+  if (error) return <BlockFailure error={error} />;
+  if (!answer.data || !brand.data) return <Loading what="the statement" />;
+  if (answer.data.current.every((value) => value === null))
+    return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
+  return (
+    <Statement
+      data={answer.data}
+      brand={brand.data}
+      filters={filters}
+      expanded={inputs.expanded !== false}
+    />
+  );
+}
+
+/** A cell's amount in whole units once it reaches a thousand; the exact amount is its title. */
+function amount(value: number, format: string | null, brand: NumberBrand) {
+  const exact = formatValue(value, format, brand);
+  const whole =
+    Math.abs(value) >= 1000
+      ? formatValue(value, format, {
+          ...brand,
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        })
+      : exact;
+  return { text: whole, exact };
+}
+
+function Amount({
+  value,
+  format,
+  brand,
+}: {
+  value: number | null;
+  format: string | null;
+  brand: NumberBrand;
+}) {
+  if (value === null)
+    return (
+      <span className="mb-pl-none" aria-label="No value">
+        <span aria-hidden="true">-</span>
+      </span>
+    );
+  const { text, exact } = amount(value, format, brand);
+  return <span title={text === exact ? undefined : exact}>{text}</span>;
+}
+
+const percent = (value: number, brand: NumberBrand) =>
+  formatValue(value, "0.0%", brand);
+
+export function Statement({
+  data,
+  brand,
+  filters,
+  expanded,
+}: {
+  data: StatementData;
+  brand: NumberBrand;
+  filters: Pick<PageFilters, "compare" | "range">;
+  expanded: boolean;
+}) {
+  const id = useId();
+  const { lines } = data;
+  const groups = lines.filter((line) => line.children.length > 0);
+  const [folded, setFolded] = useState<ReadonlySet<number>>(
+    () => new Set(expanded ? [] : groups.map((line) => line.index)),
+  );
+  const shown = useMemo(() => {
+    const current = statementValues(lines, (i) => data.current[i] ?? null);
+    const comparison =
+      data.comparison === null
+        ? null
+        : statementValues(lines, (i) => data.comparison?.[i] ?? null);
+    const steps = data.steps.map((_, column) =>
+      statementValues(lines, (i) => data.cells[i]?.[column] ?? null),
+    );
+    return { current, comparison, steps };
+  }, [data, lines]);
+  const base = lines.find((line) => line.base);
+  const bottom = bottomLine(lines);
+  const visible = lines.filter((line) => {
+    for (let at = line.parent; at !== null; at = lines[at]?.parent ?? null)
+      if (folded.has(at)) return false;
+    return true;
+  });
+  const toggle = (index: number) => {
+    setFolded((before) => {
+      const next = new Set(before);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+  const allOpen = folded.size === 0;
+  const compareName =
+    filters.compare === "prior_year" ? "vs last year" : "vs previous period";
+  return (
+    <div className="mb-pl-block">
+      {groups.length > 0 && (
+        <div className="mb-pl-tools">
+          <button
+            type="button"
+            className="mb-button"
+            aria-controls={`${id}-table`}
+            onClick={() => {
+              setFolded(
+                allOpen ? new Set(groups.map((line) => line.index)) : new Set(),
+              );
+            }}
+          >
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
+        </div>
+      )}
+      <div className="mb-pl-frame">
+        <div
+          className="mb-pl"
+          role="region"
+          aria-label="Profit and loss"
+          tabIndex={0}
+        >
+          <table id={`${id}-table`}>
+            <thead>
+              <tr>
+                <th scope="col" className="mb-pl-corner">
+                  <span className="mb-pl-sr">Line</span>
+                </th>
+                {data.steps.map((step) => (
+                  <th scope="col" key={step} data-step>
+                    {calendarDate(
+                      step,
+                      data.grain === "month" ? "month" : "day",
+                    )}
+                    {stepToDate(step, filters.range, data.grain) && (
+                      <span className="mb-pl-to-date">to date</span>
+                    )}
+                  </th>
+                ))}
+                <th scope="col" data-total>
+                  Total
+                </th>
+                {base !== undefined && (
+                  <th scope="col" data-share>
+                    % of {base.name.toLowerCase()}
+                  </th>
+                )}
+                {shown.comparison !== null && (
+                  <th scope="col" data-change>
+                    {compareName}
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((line) => (
+                <Row
+                  key={line.index}
+                  id={id}
+                  line={line}
+                  lines={lines}
+                  kind={
+                    line.index === bottom
+                      ? "bottom"
+                      : line.total
+                        ? "total"
+                        : line.children.length > 0
+                          ? "group"
+                          : "line"
+                  }
+                  open={!folded.has(line.index)}
+                  toggle={() => {
+                    toggle(line.index);
+                  }}
+                  steps={shown.steps.map(
+                    (column) => column[line.index] ?? null,
+                  )}
+                  current={shown.current[line.index] ?? null}
+                  comparison={shown.comparison?.[line.index] ?? null}
+                  compares={shown.comparison !== null}
+                  share={
+                    base === undefined
+                      ? undefined
+                      : statementShare(
+                          shown.current[line.index] ?? null,
+                          shown.current[base.index] ?? null,
+                        )
+                  }
+                  compareName={compareName}
+                  brand={brand}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Row({
+  id,
+  line,
+  lines,
+  kind,
+  open,
+  toggle,
+  steps,
+  current,
+  comparison,
+  compares,
+  share,
+  compareName,
+  brand,
+}: {
+  id: string;
+  line: LineView;
+  lines: readonly LineView[];
+  kind: "line" | "group" | "total" | "bottom";
+  open: boolean;
+  toggle: () => void;
+  steps: (number | null)[];
+  current: number | null;
+  comparison: number | null;
+  compares: boolean;
+  share: number | null | undefined;
+  compareName: string;
+  brand: NumberBrand;
+}) {
+  // A group without a metric shows its lines' sum in their format.
+  const format =
+    line.format ??
+    line.children
+      .map((child) => lines[child]?.format ?? null)
+      .find((each) => each !== null) ??
+    null;
+  const { change, better } = statementChange(
+    current,
+    comparison,
+    line.effective,
+  );
+  const name =
+    line.ref === null ? (
+      <span>{line.name}</span>
+    ) : (
+      <KindLink
+        kind="metric"
+        values={{ dataset: line.ref.dataset, name: line.ref.metric }}
+        className="mb-pl-link"
+        render={(content) => (
+          <Link
+            to="/catalog/metrics/$dataset/$metric"
+            params={{
+              dataset: line.ref?.dataset ?? "",
+              metric: line.ref?.metric ?? "",
+            }}
+            className="mb-pl-link"
+          >
+            {content}
+          </Link>
+        )}
+      >
+        {line.name}
+      </KindLink>
+    );
+  return (
+    <tr
+      id={`${id}-line-${String(line.index)}`}
+      data-row={kind}
+      data-depth={line.depth}
+    >
+      <th scope="row">
+        <span className="mb-pl-label">
+          {line.children.length > 0 ? (
+            <button
+              type="button"
+              className="mb-pl-fold"
+              aria-expanded={open}
+              aria-controls={line.children
+                .map((child) => `${id}-line-${String(child)}`)
+                .join(" ")}
+              aria-label={`${open ? "Fold" : "Unfold"} ${line.name}`}
+              onClick={toggle}
+            >
+              <ChevronRight aria-hidden size={14} />
+            </button>
+          ) : (
+            <span className="mb-pl-fold-space" aria-hidden />
+          )}
+          {name}
+        </span>
+      </th>
+      {steps.map((value, column) => (
+        <td key={column} data-step>
+          <Amount value={value} format={format} brand={brand} />
+        </td>
+      ))}
+      <td data-total>
+        <Amount value={current} format={format} brand={brand} />
+      </td>
+      {share !== undefined && (
+        <td data-share>
+          {share === null ? (
+            <span className="mb-pl-none" aria-label="No value">
+              <span aria-hidden="true">-</span>
+            </span>
+          ) : (
+            percent(share, brand)
+          )}
+        </td>
+      )}
+      {compares && (
+        <td
+          data-change
+          data-verdict={better === null ? "flat" : better ? "better" : "worse"}
+          title={
+            comparison === null
+              ? undefined
+              : `${compareName}: ${formatValue(comparison, format, brand)}`
+          }
+        >
+          {change === null ? (
+            <span className="mb-pl-none" aria-label="No change">
+              <span aria-hidden="true">-</span>
+            </span>
+          ) : (
+            <>
+              <span aria-hidden>
+                {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
+              </span>
+              {percent(Math.abs(change), brand)}
+              <span className="mb-pl-sr">
+                {change > 0 ? " up" : change < 0 ? " down" : ""}
+                {better === null ? "" : better ? ", better" : ", worse"}
+              </span>
+            </>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+}

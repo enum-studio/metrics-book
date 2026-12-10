@@ -506,6 +506,50 @@ it("drops a pivot whose dataset only its dataset key names, for a person who may
   ).toContain('"dataset":"margins"');
 });
 
+it("drops a profit and loss statement whose nested line names a dataset the person may not describe", async () => {
+  const built = build([]);
+  const base = { metric, base: true };
+  const statement = (cost: typeof metric, label: string) => {
+    const costs = {
+      label: "Costs",
+      sign: -1,
+      lines: [{ metric: cost, label }],
+    };
+    return { profit_and_loss: { lines: [base, costs] } };
+  };
+  const statements = page("statements", "Statements", "everyone");
+  statements.sections = [
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        statement(metric, "Refunds"),
+        statement(hiddenMetric, "Executive pay"),
+      ],
+    },
+  ];
+  const app = application(built.auth, real, {
+    ...sibling,
+    shell: {
+      ...sibling.shell,
+      groups: [{ name: "Sales", pages: ["statements"] }],
+    },
+    pages: [statements],
+  });
+  const viewer = await signIn(built, ["viewer"]);
+  const answer = await body(await get(app, "/pages/statements", viewer));
+  expect(JSON.stringify(answer)).not.toContain("margin");
+  expect(JSON.stringify(answer)).not.toContain("Executive pay");
+  expect(answer.sections).toEqual([
+    {
+      blocks: [{ prose: { text: "Intro" } }, statement(metric, "Refunds")],
+    },
+  ]);
+  const admin = await signIn(built, ["admin"]);
+  expect(
+    JSON.stringify(await body(await get(app, "/pages/statements", admin))),
+  ).toContain("Executive pay");
+});
+
 it("answers a hidden exact page like any other value of its entity page", async () => {
   const built = build([]);
   const app = application(built.auth, real, sibling);

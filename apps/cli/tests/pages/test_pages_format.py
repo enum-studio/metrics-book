@@ -40,6 +40,7 @@ BLOCKS = {
     "statement",
     "map",
     "pivot",
+    "profit_and_loss",
     "custom",
 }
 

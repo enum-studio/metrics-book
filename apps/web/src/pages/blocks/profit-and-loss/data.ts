@@ -1,0 +1,255 @@
+import {
+  statementColumnsAql,
+  statementCompares,
+  statementGrain,
+  statementGroups,
+  statementLines,
+  statementParts,
+  statementSteps,
+  type StatementGrain,
+  type StatementGroup,
+  type StatementLine,
+} from "@metrics-book/charts/profit-and-loss";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, read } from "../../../api/client";
+import {
+  metricDefinition,
+  metricScalars,
+  numberCell,
+  pageRead,
+  valueData,
+  type MetricRef,
+  type PageMetricDescriptors,
+} from "../../data";
+import type { PageFilters, Range } from "../../filters";
+import {
+  pagePart,
+  readKeyed,
+  type BlockRead,
+  type QueryAnswer,
+} from "../../page-read";
+import type { PageViewer } from "../../viewer";
+import { tileDefinition } from "../data";
+import { scopedInput, type Parameter } from "../types";
+
+/** What the statement draws for one line, before any value is signed. */
+export type LineView = StatementLine & {
+  name: string;
+  format: string | null;
+};
+
+/** A statement's raw answers: each line's total, comparison and value in each grain step. */
+export type StatementData = {
+  lines: LineView[];
+  grain: StatementGrain;
+  steps: string[];
+  /** By line index; null where the line has no metric or no value. */
+  current: (number | null)[];
+  comparison: (number | null)[] | null;
+  /** By line index, then by step. */
+  cells: (number | null)[][];
+};
+
+const scalarPart = (
+  client: QueryClient,
+  source: BlockRead,
+  signal: AbortSignal,
+  index: number,
+  period: "current" | "comparison",
+) =>
+  pagePart(client, source, statementParts.total(index, period), signal).then(
+    (answer) => valueData(answer).value,
+  );
+
+/** One group's totals over a range through the query service, one query for the group. */
+async function groupTotals(
+  client: QueryClient,
+  signal: AbortSignal,
+  group: StatementGroup,
+  lines: readonly StatementLine[],
+  range: Range,
+  input: PageFilters["input"],
+): Promise<(number | null)[]> {
+  const metrics = group.lines.map((index) => lines[index]?.ref?.metric ?? "");
+  const values = await metricScalars(
+    client,
+    signal,
+    group.dataset,
+    metrics,
+    group.date,
+    range,
+    input,
+  );
+  if (values === null)
+    throw new Error(
+      `The totals of ${group.dataset} came back in a shape the statement cannot read.`,
+    );
+  return values;
+}
+
+/** A group's columns answer, read by grain step and line. */
+function columnCells(
+  answer: QueryAnswer,
+  group: StatementGroup,
+): Map<string, (number | null)[]> {
+  const bucket = answer.result.fields.indexOf("bucket");
+  const columns = group.lines.map((_, at) =>
+    answer.result.fields.indexOf(`value_${String(at)}`),
+  );
+  const byStep = new Map<string, (number | null)[]>();
+  for (const row of answer.result.records) {
+    const at = row[bucket];
+    if (typeof at !== "string") continue;
+    const step = at.slice(0, 10);
+    byStep.set(
+      step,
+      columns.map((column) => (column < 0 ? null : numberCell(row[column]))),
+    );
+  }
+  return byStep;
+}
+
+/**
+ * A statement's values: each line's total over the period and its
+ * comparison, and its value in each grain step. From the page read's parts
+ * when the page has one, else through the query service, one query per
+ * group and period.
+ */
+export const statementQuery = (
+  inputs: Readonly<Record<string, unknown>>,
+  filters: PageFilters,
+  parameter: Parameter,
+  descriptors: PageMetricDescriptors | undefined,
+  viewer: PageViewer | undefined,
+  source: BlockRead | undefined,
+) =>
+  queryOptions({
+    ...readKeyed(
+      [
+        "pages",
+        "profit_and_loss",
+        inputs.lines,
+        inputs.grain,
+        inputs.compare,
+        filters.range,
+        filters.comparison,
+        filters.input,
+        parameter,
+        viewer,
+      ],
+      source === undefined ? undefined : { ...source, name: "profit_and_loss" },
+    ),
+    retry: false,
+    queryFn: async ({ client, signal }): Promise<StatementData> => {
+      const input = scopedInput(filters.input, parameter);
+      const lines = statementLines(inputs);
+      const grain = statementGrain(inputs);
+      const compares = statementCompares(inputs) && filters.comparison !== null;
+      const definitions = await Promise.all(
+        lines.map(async (line) => {
+          if (line.ref === null) return null;
+          const ref: MetricRef = line.ref;
+          return (
+            descriptors?.[`${ref.dataset}.${ref.metric}`] ??
+            (await metricDefinition(client, ref, viewer))
+          );
+        }),
+      );
+      const views: LineView[] = lines.map((line) => {
+        const definition = definitions[line.index];
+        const display =
+          definition === null || definition === undefined || line.ref === null
+            ? null
+            : tileDefinition(definition, line.ref);
+        return {
+          ...line,
+          name: line.label ?? display?.label ?? line.ref?.metric ?? "",
+          format: display?.format ?? null,
+        };
+      });
+      const dates = definitions.map((each) => each?.values?.date ?? null);
+      const groups = statementGroups(lines, (index) => dates[index] ?? null);
+      const empty = () => lines.map((): number | null => null);
+
+      const totals = async (period: "current" | "comparison", range: Range) => {
+        const found = empty();
+        await Promise.all(
+          groups.map(async (group) => {
+            const values =
+              source === undefined
+                ? await groupTotals(client, signal, group, lines, range, input)
+                : await Promise.all(
+                    group.lines.map((index) =>
+                      scalarPart(client, source, signal, index, period),
+                    ),
+                  );
+            for (const [at, index] of group.lines.entries())
+              found[index] = values[at] ?? null;
+          }),
+        );
+        return found;
+      };
+      const columns = async () => {
+        const byGroup = await Promise.all(
+          groups.map(async (group) => {
+            const answer =
+              source === undefined
+                ? await pageRead(client, signal, () =>
+                    read(
+                      api.POST("/api/v1/query", {
+                        signal,
+                        body: {
+                          dataset: group.dataset,
+                          aql: statementColumnsAql(
+                            group.lines.map(
+                              (index) => lines[index]?.ref?.metric ?? "",
+                            ),
+                            group.date,
+                            filters.range,
+                            grain,
+                          ),
+                          limit: 1000,
+                          page_size: 1000,
+                          input,
+                        },
+                      }),
+                    ),
+                  )
+                : await pagePart(
+                    client,
+                    source,
+                    statementParts.columns(group.index),
+                    signal,
+                  );
+            return { group, byStep: columnCells(answer, group) };
+          }),
+        );
+        // A month always shows, empty or not; weeks follow what the query
+        // answered, as the warehouse decides where a week starts.
+        const steps =
+          grain === "month"
+            ? statementSteps(filters.range, grain)
+            : [
+                ...new Set(byGroup.flatMap(({ byStep }) => [...byStep.keys()])),
+              ].sort();
+        const cells = lines.map(() => steps.map((): number | null => null));
+        for (const { group, byStep } of byGroup)
+          for (const [at, index] of group.lines.entries())
+            for (const [column, step] of steps.entries()) {
+              const row = cells[index];
+              if (row !== undefined)
+                row[column] = byStep.get(step)?.[at] ?? null;
+            }
+        return { steps, cells };
+      };
+
+      const [current, comparison, { steps, cells }] = await Promise.all([
+        totals("current", filters.range),
+        compares && filters.comparison !== null
+          ? totals("comparison", filters.comparison)
+          : null,
+        columns(),
+      ]);
+      return { lines: views, grain, steps, current, comparison, cells };
+    },
+  });

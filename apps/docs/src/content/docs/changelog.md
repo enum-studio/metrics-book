@@ -45,6 +45,17 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+### Pages
+
+- A `profit_and_loss` block draws a profit and loss statement from your
+  metrics: lines added and taken off down to the bottom line, subtotals,
+  nested lines that fold, a column per month, the period's total, each line's
+  share of a base line such as net sales, and its change on the comparison
+  period. `mb check` proves a total or a group against its sum in
+  `metric_tree.yml` and refuses one that does not add up. The ecommerce
+  template's Profit page opens with one, in place of the daily costs table.
+  [Pages](/docs/guides/pages/) shows how to write one.
+
 ### For custom frontends
 
 - Each release publishes two npm packages at its own version, with
