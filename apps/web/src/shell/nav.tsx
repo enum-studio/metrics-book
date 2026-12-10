@@ -13,6 +13,7 @@ import {
   Book,
   BookMarked,
   BookOpen,
+  PanelsTopLeft,
   ChevronRight,
   FileCode2,
   House,
@@ -320,6 +321,7 @@ function NavItem({
 
 const SECTION_ICONS = {
   "/catalog": BookOpen,
+  "/catalog/pages": PanelsTopLeft,
   "/catalog/datasets": Layers,
   "/catalog/models": FileCode2,
   "/catalog/data-sources": Database,

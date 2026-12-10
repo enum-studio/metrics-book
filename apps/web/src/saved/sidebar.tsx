@@ -8,6 +8,7 @@ import {
 } from "../shell/sidebar-folders";
 import { NAV_ROW } from "../shell/tree";
 import { NewFolder } from "./new-folder";
+import { SPACE_TITLE } from "../space/title";
 import { savedQuery, type SavedFolder } from "./queries";
 
 /**
@@ -104,7 +105,7 @@ function Place({
 
 /**
  * Saved's folders in the sidebar while /saved is open (navigation spec N10):
- * All saved, Pinned, then the folders with their counts and a New folder
+ * All sections, Pinned, then the sections with their counts and a New section
  * button. The page shows the open folder alone.
  */
 export function SavedNav() {
@@ -115,9 +116,9 @@ export function SavedNav() {
     folder === "all" || folder === "pinned" ? "" : chain(folders, folder);
   return (
     <SidebarFolders
-      label="Saved folders"
-      heading="Saved"
-      treeLabel="Folders"
+      label="Your space sections"
+      heading={SPACE_TITLE}
+      treeLabel="Sections"
       openKey="mb-saved-folders-open"
       useLevel={useSavedLevel}
       link={(path) => ({ to: "/saved", search: { folder: lastId(path) } })}
@@ -128,7 +129,7 @@ export function SavedNav() {
         <>
           <Place
             icon={Bookmark}
-            label="All saved"
+            label="All sections"
             count={saved.data?.items.length}
             folder={undefined}
             current={folder === "all"}
@@ -147,7 +148,7 @@ export function SavedNav() {
         <NewFolder
           parent={null}
           folders={folders}
-          label="New folder"
+          label="New section"
           className="mb-button mt-2 w-full justify-center"
         />
       }

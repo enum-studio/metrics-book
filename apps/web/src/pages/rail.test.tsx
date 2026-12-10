@@ -186,7 +186,7 @@ it("lists the person's teams and opens the chosen team's home", async () => {
   );
   if (select === null) throw new Error("no team switcher");
   expect([...select.options].map((option) => option.textContent)).toEqual([
-    "All teams",
+    "Your space",
     "Finance",
     "Ops",
   ]);
@@ -398,6 +398,41 @@ it("keeps a person's curated home available alongside page-only team choices", a
     "Planning report",
     "How it works",
   ]);
+});
+
+it("puts a person's own space first, with the pages for everyone, and keeps team pages under their team", async () => {
+  const { router } = await openAt("/pages/sales/overview", (cache) => {
+    cache.setQueryData(shellQuery.queryKey, teamShell);
+  });
+  expect(teamSelect().options[0]?.textContent).toBe("Your space");
+  expect(teamSelect().value).toBe("");
+  const space = rail().querySelector('nav[aria-label="Your space"] a');
+  expect(space?.getAttribute("href")).toBe("/saved");
+  expect(teamPageNames()).toEqual(["How it works"]);
+  act(() => {
+    selectTeam("marketing");
+  });
+  expect(rail().querySelector('nav[aria-label="Your space"]')).toBeNull();
+  expect(teamPageNames()).toEqual([
+    "Acquisition",
+    "Planning report",
+    "How it works",
+  ]);
+  await act(async () => {
+    selectTeam("");
+    await router.invalidate();
+  });
+  expect(router.state.location.pathname).toBe("/saved");
+});
+
+it("shows a person without teams their space with no switcher", async () => {
+  await openAt("/pages/sales/overview");
+  expect(rail().querySelector("select[aria-label=Team]")).toBeNull();
+  expect(
+    rail()
+      .querySelector('nav[aria-label="Your space"] a')
+      ?.getAttribute("href"),
+  ).toBe("/saved");
 });
 
 it("keeps a fold made in the drawer, while the compact rail shows every page", async () => {

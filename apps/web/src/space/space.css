@@ -1,0 +1,158 @@
+/* Your space (docs/specs/2026-12-10-your-space.md): sections of a person's
+   own items, a block drawn live across the row, anything else a card. */
+.space-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.space-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.space-section[data-depth="1"],
+.space-section[data-depth="2"] {
+  margin-block-start: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--mb-border);
+}
+
+.space-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.space-section-title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--mb-ink);
+  font-size: var(--type-section);
+  font-weight: 600;
+}
+
+.space-section[data-depth="1"] .space-section-title,
+.space-section[data-depth="2"] .space-section-title {
+  font-size: var(--type-body);
+}
+
+.space-empty {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}
+
+.space-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A block takes the whole row, as on its page below 1024 px. */
+.space-item[data-kind="block"] {
+  grid-column: 1 / -1;
+}
+
+.space-item {
+  position: relative;
+  min-inline-size: 0;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  background: var(--mb-surface);
+}
+
+.space-item:has(> .space-block:empty),
+.space-item:empty {
+  display: none;
+}
+
+.space-card-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.space-card-head .sv-text {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.space-item:not([data-kind="block"]) .sv-text a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.space-block-body {
+  padding: 0 var(--space-3) var(--space-3);
+  min-inline-size: 0;
+}
+
+/* Add to Your space, on each block of a live page: it shows on hover and on
+   focus, and always on a touch screen, where there is no hover. */
+.block-host {
+  position: relative;
+}
+
+.space-add {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-3));
+  inset-inline-end: var(--space-2);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-7);
+  block-size: var(--space-7);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface-raised);
+  color: var(--mb-ink-secondary);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.space-add:hover {
+  color: var(--mb-ink);
+}
+
+.block-host:hover > .space-add,
+.block-host:focus-within > .space-add,
+.space-add[aria-expanded="true"] {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .space-add {
+    inline-size: var(--tap);
+    block-size: var(--tap);
+    opacity: 1;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-add {
+    transition: none;
+  }
+}
+
+.space-keep {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.space-keep .opt-row input {
+  flex: none;
+  accent-color: var(--mb-accent);
+}

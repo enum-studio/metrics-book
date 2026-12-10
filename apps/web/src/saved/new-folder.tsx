@@ -66,19 +66,19 @@ export function NewFolder({
       <Popover
         anchor={anchor}
         open={open}
-        title={parent ? `New folder in ${parent.name}` : "New folder"}
+        title={parent ? `New section in ${parent.name}` : "New section"}
         onClose={() => {
           setOpen(false);
         }}
       >
         <form className="sv-new" onSubmit={submit}>
           <label className="sr-only" htmlFor={field}>
-            Folder name
+            Section name
           </label>
           <input
             id={field}
             className="field"
-            placeholder="Folder name"
+            placeholder="Section name"
             maxLength={60}
             autoComplete="off"
             value={name}
@@ -96,10 +96,10 @@ export function NewFolder({
         </form>
         {createFolder.error !== null && (
           <p className="sv-note" role="alert">
-            {refusalText(createFolder.error, "The folder could not be made.")}
+            {refusalText(createFolder.error, "The section could not be made.")}
           </p>
         )}
-        <p className="sv-note">Folders go three deep. Only you see them.</p>
+        <p className="sv-note">Sections go three deep. Only you see them.</p>
       </Popover>
     </>
   );
