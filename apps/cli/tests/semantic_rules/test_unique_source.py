@@ -1,6 +1,7 @@
 """semantic.unique_source_other_fact predicts the fact unique() lists by a shared
 dimension, and warns when the metric reads another one."""
 
+import re
 from pathlib import Path
 
 from metrics_book.conventions.model import Conventions
@@ -23,6 +24,9 @@ from .unique_source_support import (
     DATES,
     DATES_TARGETS_ONE,
     FISCAL,
+    FLIGHTS,
+    FLIGHTS_CHANNEL,
+    IN_FORCE,
     LINES,
     MARKETS,
     MODELS,
@@ -36,6 +40,7 @@ from .unique_source_support import (
     REGIONS,
     SEGMENTS,
     SPEND,
+    SPEND_CHANNEL,
     SPEND_DATE,
     SPEND_JOINS,
     TARGETS,
@@ -110,6 +115,8 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("chain_union", ORDERS),
         ("dates_listed_before_targets_one", TARGETS),
         ("diamond", CUSTOMERS),
+        ("flights_own_orders_listed_first", ORDERS),
+        ("named_orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first_dates_targets_one", TARGETS),
@@ -440,6 +447,85 @@ def test_one_finding_lists_every_breakdown(tmp_path: Path) -> None:
     assert found[0].what.startswith(
         f"metric average_daily_spend: by {regions}, {CHANNELS}, unique("
     )
+
+
+def test_a_many_to_many_ranks_below_every_other_join(tmp_path: Path) -> None:
+    """The flights reach the dates in force in as few joins as ad spend and come
+    first in models:, yet anfra reads ad spend under both breakdowns."""
+    readings = [
+        r
+        for r in unique_readings(blocks(tmp_path))
+        if r.dataset.name == "flights_in_force_listed_first"
+    ]
+    assert {r.breakdown: r.ranked for r in readings} == {
+        CHANNELS: (SPEND,),
+        MARKETS: (SPEND,),
+    }
+    # Of the flights cases only the one whose own fact is the flights warns.
+    flights = [value(w)["dataset"] for w in warnings(tmp_path)]
+    assert [name for name in flights if "flights" in str(name)] == [
+        "flights_own_orders_listed_first"
+    ]
+
+
+def test_a_breakdown_only_a_many_to_many_reaches_stays_silent(
+    tmp_path: Path,
+) -> None:
+    """With no path of many_to_one joins anfra reads FROM the dates joined through
+    the many_to_many, a shape the check does not rank."""
+    only = Case(
+        [CHANNELS, DATES, FLIGHTS, SPEND],
+        [join(IN_FORCE, one_way=False), join(FLIGHTS_CHANNEL), join(SPEND_CHANNEL)],
+        SPEND,
+        {"average_daily_spend": AVERAGE},
+    )
+    assert list(unique_readings(blocks(tmp_path, {"only": only}))) == []
+
+
+def test_a_fact_in_force_on_the_dates_is_still_its_own(tmp_path: Path) -> None:
+    """The flights' budget reaches the dates only through the many_to_many, so
+    the orders list the days in its place. anfra refuses the group form's
+    fan-out, so the suggestion is the pin alone: with the orders' dates off,
+    anfra lists the dates through the flights."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "flights_own_orders_listed_first"
+    ]
+    assert (value(found)["lists"], value(found)["own"]) == (ORDERS, [FLIGHTS])
+    assert found.suggestion == (
+        f"Add | with_relationships(relationship({ORDERS_DATE}, false)) to list "
+        f"the rows {FLIGHTS} joins"
+    )
+
+
+def test_a_relationship_block_is_pinned_by_its_name_as_text(
+    tmp_path: Path,
+) -> None:
+    """anfra refuses a bare name inside with_relationships."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "named_orders_listed_first"
+    ]
+    assert found.suggestion.endswith(
+        "with_relationships(relationship('orders_on_date', false))"
+    )
+
+
+def test_every_printed_pin_is_a_form_anfra_parses(tmp_path: Path) -> None:
+    """Each entry is a.x > b.y, a.x - b.y or a Relationship block's name as a
+    text literal, never a bare name or a single field."""
+    entry = re.compile(r"relationship\((?:\w+\.\w+ [>-] \w+\.\w+|'\w+'), false\)")
+    pins = [
+        pin.split(" to list ")[0]
+        for w in warnings(tmp_path)
+        for pin in [w.suggestion.partition("| with_relationships(")[2]]
+        if pin
+    ]
+    assert len(pins) > 2
+    for pin in pins:
+        assert re.fullmatch(rf"{entry.pattern}(?:, {entry.pattern})*\)", pin), pin
 
 
 def test_a_dimension_one_fact_reaches_stays_silent(tmp_path: Path) -> None:
