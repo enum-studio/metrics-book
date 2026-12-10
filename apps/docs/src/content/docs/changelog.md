@@ -7,7 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+### Access
+
+- A note's narrow is masked like every other data exit. A value a record is
+  narrowed to by a dimension carrying a policy tag is masked for a reader
+  without the tag, on the page, `GET /api/v1/records/<type>`, MCP and the PDF
+  export, as a query shows that dimension: a `sha256` narrow equals the chart's
+  value. A `deny` or `null` value is left out of `narrow` and the note stays.
+  Each record lists what it masks in `masked_fields`, and the read's
+  `audit_event` records the tags unmasked and masked. A filter on a masked
+  narrow key is refused with `masked_field_filter`, or `masked_field_denied`
+  for `deny`. A PDF export folds its notes' decision into its own, so its
+  release is rechecked like a stored answer.
+- `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
+  `attach.narrow_by` names a dimension carrying a policy tag. A warning only:
+  nothing that passed fails.
 
 ## 0.3.2 (2026-12-09)
 

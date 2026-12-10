@@ -20,10 +20,13 @@ finding with code `policy_tags.declassified`, which does not fail the check.
 
 import argparse
 import json
+import re
 import sys
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
@@ -63,7 +66,7 @@ from metrics_book.project.policy_tags import (
     meta_tags,
     read_document,
 )
-from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, AmlReadError, read_repo
 from metrics_book.verify.roles import FUNCTIONAL_ROLES
 
 SHAPE = (
@@ -89,6 +92,10 @@ AML_TYPES = {
 }
 
 Finding = dict[str, object]
+# The mart an AML model reads, as its table_name names it.
+MART_TABLE = re.compile(r'"marts"\."([^"]+)"|marts\.([A-Za-z0-9_]+)')
+# A column a semantic field reads from its model's table.
+SOURCE_COLUMN = re.compile(r'#SOURCE\."?(\w+)')
 
 
 def project_of(path: Path) -> Path | None:
@@ -103,6 +110,8 @@ def project_of(path: Path) -> Path | None:
             if top == "transform":
                 return root
             if top == "semantic" and path.suffix == ".aml":
+                return root
+            if top == "records" and path.suffix == ".yml":
                 return root
             return None
     return None
@@ -323,6 +332,109 @@ def findings(root: Path) -> Iterator[Finding]:
     if lineage is not None:
         yield from lineage_findings(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
+    yield from _narrow_by_tagged(root, names, columns, blocks, lineage)
+
+
+def _narrow_by_tagged(
+    root: Path,
+    names: Collection[str],
+    columns: list[DbtColumn],
+    blocks: Iterable[AmlBlock],
+    lineage: Lineage | None,
+) -> Iterator[Finding]:
+    """Warns on each record type whose attach.narrow_by names a dimension that
+    carries a policy tag: its own `policy:` tag, or one a column it reads
+    declares or inherits and does not declassify. A note's narrow is masked
+    for a reader without the tag, so a pii value written there reaches only
+    readers who may unmask it. A dimension no #SOURCE reference ties to a
+    column takes every tag of its mart, as the catalog sync reads it."""
+    records = root / "records"
+    if not names or not records.is_dir():
+        return
+    every = list(blocks)
+    models = {block.name: block for block in every if block.kind == "model"}
+    dimensions = {
+        f"{field.model or block.name}.{field.name}": field
+        for block in every
+        for field in block.fields
+        if field.kind == "dimension"
+    }
+    by_owner: dict[str, dict[str, DbtColumn]] = {}
+    for column in columns:
+        if column.kind == "model":
+            by_owner.setdefault(column.owner, {})[column.name.lower()] = column
+
+    def carried(column: DbtColumn) -> set[str]:
+        declassified = set(meta_declassify(column.meta))
+        return {
+            tag
+            for tag in {*meta_tags(column.meta, names), *_needed(lineage, column)}
+            if tag in names and tag not in declassified
+        }
+
+    def tags_of(dimension: str) -> set[str]:
+        field = dimensions.get(dimension)
+        if field is None:
+            return set()
+        model, _, _ = dimension.partition(".")
+        block = models.get(model)
+        table = MART_TABLE.search(block.table_name or "") if block else None
+        mart = by_owner.get((table.group(1) or table.group(2)) if table else model, {})
+        read = SOURCE_COLUMN.findall(field.definition or "")
+        if field.definition is None:
+            read = [field.name]
+        found = (
+            [mart[name.lower()] for name in read if name.lower() in mart]
+            if read
+            else list(mart.values())
+        )
+        tags = {tag for tag in aml_tags(field.tags) if tag in names}
+        for column in found:
+            tags |= carried(column)
+        return tags
+
+    for path in sorted(records.glob("*.yml")):
+        try:
+            text = path.read_text()
+            document = yaml.safe_load(text)
+        except (OSError, yaml.YAMLError):
+            continue  # The records check refuses a file it cannot read.
+        attach = document.get("attach") if isinstance(document, dict) else None
+        narrow_by = attach.get("narrow_by") if isinstance(attach, dict) else None
+        if not isinstance(narrow_by, list):
+            continue
+        file = path.relative_to(root).as_posix()
+        for index, dimension in enumerate(narrow_by):
+            if not isinstance(dimension, str):
+                continue
+            tags = sorted(tags_of(dimension))
+            if not tags:
+                continue
+            line = next(
+                (
+                    number
+                    for number, each in enumerate(text.splitlines(), 1)
+                    if dimension in each
+                ),
+                None,
+            )
+            finding = _finding(
+                root,
+                file,
+                line,
+                codes.POLICY_TAGS_NARROW_BY_TAGGED,
+                f"{path.stem} narrows notes by {dimension}, which carries the "
+                f"policy tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+                f"{file}:attach.narrow_by[{index}]",
+                dimension,
+                "A note's narrow is a data exit: a reader a tag is masked for "
+                "sees the narrow value masked as a query shows it, and a deny "
+                "value left out. A warning: it does not fail the check.",
+                f"Narrow {path.stem} by an untagged dimension instead of "
+                f"{dimension}, or keep it if masked narrows are what you want.",
+            )
+            finding["severity"] = "warning"
+            yield finding
 
 
 def guarded_lineage(
@@ -628,7 +740,9 @@ def main() -> int:
         try:
             for finding in findings(root):
                 print(json.dumps(finding))
-                refused |= finding["code"] != codes.POLICY_TAGS_DECLASSIFIED
+                refused |= finding["code"] != codes.POLICY_TAGS_DECLASSIFIED and (
+                    finding.get("severity") != "warning"
+                )
         except (ProjectError, OSError, ValueError) as error:
             print(
                 json.dumps(

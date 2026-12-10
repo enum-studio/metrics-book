@@ -204,6 +204,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.invalid` | current |
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
+| `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
 | `policy_tags.undeclared` | current |
@@ -757,6 +758,14 @@ contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
 column> --downstream` for a traced column, `mb tags apply <tag> <column>` for
 one it cannot trace, or a declassify.
 
+`policy_tags.narrow_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:attach.narrow_by[<index>]`, value the dimension. A record
+type narrows notes by a dimension that carries a policy tag, its own
+`policy:` tag or one its column declares. A note's narrow is a data exit: a
+reader the tag is masked for sees the value masked as a query shows it, and a
+`deny` value left out. The suggestion is to narrow by an untagged dimension,
+or to keep it when masked narrows are what you want.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -925,6 +934,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-10: `policy_tags.narrow_by_tagged` added, a warning. A record
+  type's `attach.narrow_by` names a dimension carrying a policy tag, so the
+  values its notes are narrowed to are masked for readers without the tag.
+  The API also refuses a records read that filters on a masked narrow key,
+  with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
 - 2026-12-09: `pages.table_sort` added: a table's declared `sort` names none of
   its columns. `mb check` also returns `page.too_many_queries` for a page whose
   planned queries pass the page read's bound.

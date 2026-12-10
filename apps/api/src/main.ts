@@ -401,6 +401,7 @@ const recordService = createRecordService({
   recordTypes: pages.record_types,
   pool: limiterPool,
   audit,
+  maskingKey: maskingKey(config.authSecret),
 });
 const metricOwners = createMetricOwners({
   logger,

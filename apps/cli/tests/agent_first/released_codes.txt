@@ -410,6 +410,7 @@ policy_tags.field_missing
 policy_tags.invalid
 policy_tags.lineage_untagged
 policy_tags.mask_type
+policy_tags.narrow_by_tagged
 policy_tags.package_hook
 policy_tags.rollback_unrecorded
 policy_tags.undeclared
