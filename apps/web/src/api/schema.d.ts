@@ -18992,7 +18992,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -19921,7 +19940,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -25761,7 +25799,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -25912,7 +25969,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };

@@ -40,7 +40,9 @@ Postgres compares aliases with
 `casefold(normalize(value, 'NFKC') COLLATE pg_catalog.pg_unicode_fast)`.
 The pinned Postgres 18 builtin provider makes this independent of the
 cluster's libc locale. A different spelling with the same folded value is
-`records.split_value_case`, suggesting the existing spelling. The check
+`records.split_value_case`, naming the record that holds the existing
+spelling by id; it never quotes the spelling, which a policy tag may mask
+for the writer. The check
 covers every live record of the type, metric and dimension, across all
 periods, so January and February keep the same member key. The spelling can
 change after every record with its folded value has been hidden. These checks refuse these character
