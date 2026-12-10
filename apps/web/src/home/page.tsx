@@ -706,10 +706,10 @@ function GoneTile({
   const { unpin } = useSavedActions();
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-dashed border-border bg-sunken px-3.5 py-3.5 pr-11"
+      className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-border bg-surface px-3.5 py-3.5 pr-11"
       data-pin-gone
     >
-      <span className="grid size-8 place-items-center rounded-nav-item bg-worse-soft text-worse">
+      <span className="grid size-8 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
         <TriangleAlert size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
       <span className="font-medium">No longer available</span>
