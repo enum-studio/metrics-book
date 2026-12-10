@@ -819,8 +819,8 @@ neither and recorded stock is dead; day 60 of the data is never dead.
 
 On `duckdb` this mart is incremental, with the template's `changed_rows`
 strategy: the whole grid is computed and only the rows that differ are written,
-partitioned by the year of `calendar_date`. It holds only what was true on the
-day; today's attributes of a variant are on its dimensions.
+sorted by `calendar_date` and not partitioned. It holds only what was true on
+the day; today's attributes of a variant are on its dimensions.
 
 **`dim_ecommerce_high_level__variant_grades`**: one row per variant, with
 `abc_grade` (`a`, `b` or `c`) by its net sales in the 365 days to the build's
