@@ -70,7 +70,9 @@ SYNC_MASKING_NAMES = frozenset({MASKING_KEY_VARIABLE})
 SAMPLE_ENVIRONMENT_NAMES = frozenset(
     f"SOURCES__SAMPLE_ECOMMERCE__{key}" for key in ("SCALE", "SEED", "END_DATE")
 )
-BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ")
+# DUCKDB_JE_MALLOC_CONF: the jobs image's allocator policy for every DuckDB a
+# step opens, a load's and dbt's included (docs/decisions/runner.md).
+BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ", "DUCKDB_JE_MALLOC_CONF")
 # Secrets a step names for itself, by step kind: a pipeline that pseudonymizes
 # gets the key, and no other child does.
 STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}

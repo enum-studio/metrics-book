@@ -175,6 +175,7 @@ PROJECT_RESERVED_NAMES = (
     "BUILD_ARTIFACTS_URI",
     "LOAD_SCRATCH_URI",
     "BUILD_DISK_FLOOR_BYTES",
+    "DUCKDB_HEADROOM_BYTES",
     "LAKE_URI",
     "LAKE_CATALOG_MAX_BYTES",
     "LOAD_SCRATCH_CEILING_BYTES",
@@ -209,6 +210,9 @@ PROJECT_RESERVED_NAMES = (
     # The jobs image's folder of the pinned DuckLake extension: a project value
     # would point DuckDB at extensions of its own choosing.
     "MB_DUCKDB_EXTENSION_DIR",
+    # The jobs image's DuckDB allocator policy: a project value would replace
+    # it in every lane and drop it from step children (docs/decisions/runner.md).
+    "DUCKDB_JE_MALLOC_CONF",
     # Warehouses set these for their own dbt step.
     *(
         name

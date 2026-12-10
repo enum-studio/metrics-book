@@ -43,6 +43,7 @@ from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from metrics_book.dbt_profile import (
+    DUCKDB_HEADROOM_SETTING,
     DUCKDB_LOCK,
     DUCKDB_MEMORY_LIMIT,
     duckdb_memory_limit,
@@ -792,7 +793,10 @@ def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
             for name in declared
             if name.startswith("DESTINATION__DUCKDB__CREDENTIALS__")
         }
-        return ChildEnvironment(inherited=frozenset({"MARTS_URI", *credentials}))
+        # The load's DuckDB takes the build's budget (resolved_credentials).
+        return ChildEnvironment(
+            inherited=frozenset({"MARTS_URI", DUCKDB_HEADROOM_SETTING, *credentials})
+        )
     return ChildEnvironment()
 
 

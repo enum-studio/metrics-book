@@ -61,6 +61,20 @@ Guides overview, as `book` opens the Metrics Book, so `mb check` and
 another path, for example `pages/team/guides.yml`. Pages under
 `pages/guides/` are not affected.
 
+### Builds
+
+- A dbt build on duckdb no longer runs out of memory in the jobs container.
+  DuckDB kept memory it had freed, about 800 MiB in the sample at scale 1,
+  outside the budget it reports, so a build at its full budget reached the
+  container's limit and a busy host killed it. The jobs image now sets
+  `DUCKDB_JE_MALLOC_CONF`, so DuckDB returns freed memory at once.
+- DuckDB's budget is the jobs container's limit less `DUCKDB_HEADROOM_BYTES`,
+  default 1 GiB, where it was the smaller of 60% and the limit less 1 GiB. A
+  larger `MB_JOBS_MEMORY` now goes to DuckDB: `8g` gives it 7 GiB, not 4.8.
+  The default 2,560 MiB still gives 1,536 MiB. A headroom below 512 MiB, or
+  one that leaves DuckDB less than 512 MiB, stops the build with
+  `build.duckdb_headroom`.
+
 ### Pages
 
 - A `profit_and_loss` block draws a profit and loss statement from your
