@@ -1066,6 +1066,10 @@ finally { await client.end(); }
     )
 
 
+# The module report_previews runs as the renderer's supervisor, in lane 1002.
+RENDERER_MODULE = "metrics_book_runner.jobs.report_previews"
+
+
 def lane_pids(
     stack: E2eStack,
     action: Literal["inspect", "hold", "kill"] = "inspect",
@@ -1076,10 +1080,14 @@ def lane_pids(
 
     hold stops the renderer's supervisor with SIGSTOP and names it in
     held_renderer, so it stays alive however quickly Chromium finishes; the
-    test resumes that exact peer. With wait, hold first reads /proc every
-    20 ms for up to that many seconds until a renderer starts, in the same
-    process that stops it, so a renderer of a few seconds cannot slip between
-    seeing it and holding it. kill ends the one live sync child.
+    test resumes that exact peer. The supervisor is the lane process running
+    RENDERER_MODULE: the lane's other processes are five-second helpers, a
+    temporary folder before each render and its cleanup after, and holding
+    one of those makes its parent kill it and fail the preview. With wait,
+    hold first reads /proc every 20 ms for up to that many seconds until a
+    supervisor starts, in the same process that stops it, so a renderer of a
+    few seconds cannot slip between seeing it and holding it. kill ends the
+    one live sync child.
     """
     document: dict[str, list[int]] = json.loads(
         stack.compose(
@@ -1092,26 +1100,30 @@ def lane_pids(
             """
 import json,os,signal,sys,time
 from pathlib import Path
+supervisor = ['-m', sys.argv[3]]
 def read():
-    lanes = {'1002': [], '1003': []}
+    lanes = {'1002': [], '1003': [], 'renderers': []}
     for path in Path('/proc').glob('[0-9]*/status'):
         try:
             fields = dict(line.split(':',1) for line in path.read_text().splitlines())
+            argv = (path.parent / 'cmdline').read_bytes().decode().split('\0')
         except (FileNotFoundError, ProcessLookupError):
             continue
         uid = fields['Uid'].split()[0]
-        if uid in lanes:
+        if uid in ('1002', '1003'):
             lanes[uid].append(int(path.parent.name))
             assert fields['Groups'].strip() == ''
+        if uid == '1002' and argv[-3:-1] == supervisor:
+            lanes['renderers'].append(int(path.parent.name))
     return lanes
 deadline = time.monotonic() + float(sys.argv[2])
 lanes = read()
-while sys.argv[1]=='hold' and not lanes['1002'] and time.monotonic() < deadline:
+while sys.argv[1]=='hold' and not lanes['renderers'] and time.monotonic() < deadline:
     time.sleep(0.02)
     lanes = read()
 if sys.argv[1]=='hold':
-    assert lanes['1002'], 'The live renderer must be held'
-    peer = min(lanes['1002'])
+    assert lanes['renderers'], 'The live renderer must be held'
+    peer = min(lanes['renderers'])
     os.kill(peer,signal.SIGSTOP)
     lanes['held_renderer'] = [peer]
 if sys.argv[1]=='kill':
@@ -1121,6 +1133,7 @@ print(json.dumps(lanes))
 """,
             action,
             str(wait),
+            RENDERER_MODULE,
             timeout=wait + 120,
         )
     )
