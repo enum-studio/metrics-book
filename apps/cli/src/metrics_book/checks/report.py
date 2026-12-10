@@ -389,6 +389,7 @@ def report(
                 or (
                     str(finding["code"]).startswith("policy_tags.")
                     and finding["code"] != codes.POLICY_TAGS_DECLASSIFIED
+                    and finding.get("severity") != "warning"
                 )
             ]
             refusals.extend(manifest_refusals or [check.refusal()])

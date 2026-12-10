@@ -416,7 +416,7 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 
 - **The project declares the app, in git.** No registration endpoint makes
   one: the api makes, changes and removes the clients at start, and a check
-  constraint (migration 0120) refuses the `app:` prefix to any client of
+  constraint (migration 0121) refuses the `app:` prefix to any client of
   another shape, so dynamic registration and metadata documents cannot take
   it. A reviewed pull request is the only way to add an app, a redirect URI
   or an origin (rule 14).

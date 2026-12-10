@@ -105,7 +105,7 @@ One metric and period has either a total or values of one dimension:
 Split values must already be NFC, with no outer whitespace, controls or the
 declared invisible format characters, fillers and variation selectors.
 `records.split_value_case` refuses a different spelling with the same NFKC
-casefold value across all live periods and suggests the existing spelling.
+casefold value across all live periods and names the record holding the existing spelling.
 These checks do not prove dimension membership or identify every visual lookalike.
 Different values must have aligned periods. The metric's budget owner sets
 all values; ownership per value is not supported. Targets are immutable.

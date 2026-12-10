@@ -243,7 +243,7 @@ apps:
   api at start from the declaration. Authorization code with PKCE (S256) only,
   as a public client with exact redirect URIs. The person signs in and
   consents on our `/consent` page, which names the app, as MCP connectors do
-  today. A database constraint (migration 0120) keeps dynamic registration
+  today. A database constraint (migration 0121) keeps dynamic registration
   and metadata-document clients from taking an `app:` id.
 - The token's audience is `/api/v1`, with the existing verification in
   `authenticate.ts`: signature, audience, `azp` naming an app the project

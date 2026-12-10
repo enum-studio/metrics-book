@@ -32666,6 +32666,41 @@
                           "key": {
                             "type": ["string", "null"]
                           },
+                          "masked_fields": {
+                            "description": "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "description": "narrow.<key>, the masked narrow key.",
+                                  "type": "string"
+                                },
+                                "mask": {
+                                  "enum": [
+                                    "sha256",
+                                    "sha256_number",
+                                    "round",
+                                    "null",
+                                    "constant",
+                                    "deny",
+                                    "last4",
+                                    "year"
+                                  ],
+                                  "type": "string"
+                                },
+                                "semantic_field": {
+                                  "description": "The dimension behind the key, as model.field.",
+                                  "type": "string"
+                                },
+                                "tag": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["field", "tag", "mask"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -32673,6 +32708,7 @@
                             "additionalProperties": {
                               "type": "string"
                             },
+                            "description": "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
                             "propertyNames": {
                               "type": "string"
                             },
@@ -34735,6 +34771,41 @@
                           "key": {
                             "type": ["string", "null"]
                           },
+                          "masked_fields": {
+                            "description": "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "description": "narrow.<key>, the masked narrow key.",
+                                  "type": "string"
+                                },
+                                "mask": {
+                                  "enum": [
+                                    "sha256",
+                                    "sha256_number",
+                                    "round",
+                                    "null",
+                                    "constant",
+                                    "deny",
+                                    "last4",
+                                    "year"
+                                  ],
+                                  "type": "string"
+                                },
+                                "semantic_field": {
+                                  "description": "The dimension behind the key, as model.field.",
+                                  "type": "string"
+                                },
+                                "tag": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["field", "tag", "mask"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -34742,6 +34813,7 @@
                             "additionalProperties": {
                               "type": "string"
                             },
+                            "description": "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
                             "propertyNames": {
                               "type": "string"
                             },
@@ -45190,6 +45262,41 @@
                           "key": {
                             "type": ["string", "null"]
                           },
+                          "masked_fields": {
+                            "description": "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "description": "narrow.<key>, the masked narrow key.",
+                                  "type": "string"
+                                },
+                                "mask": {
+                                  "enum": [
+                                    "sha256",
+                                    "sha256_number",
+                                    "round",
+                                    "null",
+                                    "constant",
+                                    "deny",
+                                    "last4",
+                                    "year"
+                                  ],
+                                  "type": "string"
+                                },
+                                "semantic_field": {
+                                  "description": "The dimension behind the key, as model.field.",
+                                  "type": "string"
+                                },
+                                "tag": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["field", "tag", "mask"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -45197,6 +45304,7 @@
                             "additionalProperties": {
                               "type": "string"
                             },
+                            "description": "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
                             "propertyNames": {
                               "type": "string"
                             },
@@ -45449,6 +45557,41 @@
                           "key": {
                             "type": ["string", "null"]
                           },
+                          "masked_fields": {
+                            "description": "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "description": "narrow.<key>, the masked narrow key.",
+                                  "type": "string"
+                                },
+                                "mask": {
+                                  "enum": [
+                                    "sha256",
+                                    "sha256_number",
+                                    "round",
+                                    "null",
+                                    "constant",
+                                    "deny",
+                                    "last4",
+                                    "year"
+                                  ],
+                                  "type": "string"
+                                },
+                                "semantic_field": {
+                                  "description": "The dimension behind the key, as model.field.",
+                                  "type": "string"
+                                },
+                                "tag": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["field", "tag", "mask"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -45456,6 +45599,7 @@
                             "additionalProperties": {
                               "type": "string"
                             },
+                            "description": "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
                             "propertyNames": {
                               "type": "string"
                             },
