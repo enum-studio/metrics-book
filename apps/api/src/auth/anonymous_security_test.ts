@@ -703,6 +703,8 @@ it("opens demo screens and me without granting access to settings data", async (
     { method: "POST", path: "/api/v1/me/saved/folders" },
     { method: "PUT", path: "/api/v1/me/saved/items" },
     { method: "DELETE", path: "/api/v1/me/saved/items" },
+    { method: "PATCH", path: "/api/v1/me/saved/items" },
+    { method: "POST", path: "/api/v1/me/saved/blocks" },
     {
       method: "DELETE",
       path: "/api/v1/me/views/7ca1354f-579a-4a72-9802-a2747c12a4c2",
