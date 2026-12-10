@@ -130,6 +130,7 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("dates_listed_before_targets_one", TARGETS),
         ("diamond", CUSTOMERS),
         ("flights_in_force_before_targets_one", TARGETS),
+        ("flights_on_the_dates_orders_to_channels", ORDERS),
         ("flights_only_through_orders_window", ORDERS),
         ("flights_own_orders_in_window", ORDERS),
         ("flights_own_orders_listed_first", ORDERS),
@@ -507,6 +508,7 @@ def test_a_many_to_many_ranks_below_every_other_join(tmp_path: Path) -> None:
     flights = [str(value(w)["dataset"]) for w in warnings(tmp_path)]
     assert sorted(name for name in flights if "flights" in name) == [
         "flights_in_force_before_targets_one",
+        "flights_on_the_dates_orders_to_channels",
         "flights_only_through_orders_window",
         "flights_own_orders_in_window",
         "flights_own_orders_listed_first",
@@ -750,7 +752,47 @@ def test_a_fact_no_pin_can_free_is_still_warned(tmp_path: Path) -> None:
     ]
     assert (value(found)["lists"], value(found)["own"]) == (ORDERS, [FLIGHTS])
     assert found.suggestion == (
-        f"{NO_PIN_FORM}{FLIGHTS} reaches {DATES} only through {ORDERS}, so a join "
-        f"switched off to take {ORDERS} out takes {FLIGHTS}' way too. Join "
-        f"{FLIGHTS} to {DATES} directly to give it rows of its own"
+        f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS}, {DATES} only through "
+        f"{ORDERS}, so a join switched off to take {ORDERS} out also takes the "
+        f"only way {FLIGHTS} has to {CHANNELS}, {DATES}. Join {FLIGHTS} to "
+        f"{CHANNELS}, {DATES} directly to give it rows of its own"
     )
+
+
+def test_the_no_pin_warning_names_only_what_the_fact_cannot_reach(
+    tmp_path: Path,
+) -> None:
+    """The flights are in force on the dates already: what they reach only
+    through the orders is the channels, so the warning asks for that join, not
+    for one to the dates."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "flights_on_the_dates_orders_to_channels"
+    ]
+    assert found.suggestion == (
+        f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS} only through {ORDERS}, so a "
+        f"join switched off to take {ORDERS} out also takes the only way "
+        f"{FLIGHTS} has to {CHANNELS}. Join {FLIGHTS} to {CHANNELS} directly to "
+        "give it rows of its own"
+    )
+    assert DATES not in found.suggestion.split("Join")[1]
+
+
+def test_a_pin_is_never_printed_unless_it_clears_the_warning(
+    tmp_path: Path,
+) -> None:
+    """A printed pin, applied, leaves no reading that lists another fact: where
+    the passes switch off what they can and the warning stays, none is printed."""
+    found = warnings(tmp_path / "warned")
+    pinned = {
+        value(w)["dataset"]
+        for w in found
+        if "with_relationships(relationship" in w.suggestion
+        and not w.suggestion.startswith("Start it with")
+    }
+    assert pinned
+    fixed = {
+        name: case for name, case in applied(CASES, found).items() if name in pinned
+    }
+    assert warnings(tmp_path / "fixed", fixed) == []

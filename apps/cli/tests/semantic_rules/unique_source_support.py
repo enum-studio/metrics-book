@@ -603,6 +603,19 @@ CASES = {
         DATES,
         {"average_daily_spend": FLIGHT_AVERAGE},
     ),
+    # The flights are in force on the dates already and meet the channels
+    # nowhere: only the orders do, in a window of their own. No pin fixes it,
+    # and the way to give the flights rows is a join to the channels.
+    "flights_on_the_dates_orders_to_channels": Case(
+        [CHANNELS, DATES, ORDERS, FLIGHTS],
+        [
+            join(IN_FORCE, one_way=False),
+            join(ORDERS_IN_WINDOW, one_way=False),
+            join(ORDERS_CHANNEL),
+        ],
+        DATES,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
     # The returns reach the dates and, through their orders, the channels. The
     # orders on the way decide the rows but reach no date, so the pin switches
     # off the returns' own joins, and anfra then reads FROM the dates through
