@@ -82,18 +82,32 @@ Both providers preserve inherited names absent from their files or folders, so a
 Compose merges it last, and provisioning leaves it alone.
 Keep both overrides outside the project: `mb check` refuses an override beside `compose.yml`.
 
-Use the host file and both overrides for every Compose invocation below:
+Size the stack from this VM. Jobs is where dlt and dbt build the warehouse; anfra answers every query.
 
 ```bash
-dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env -f compose.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
+mb sizing apply --to /etc/metrics-book/acme.sizing.env --env-file /etc/metrics-book/acme.env --project-name acme_metrics --json
+```
+
+It reads the VM's memory and CPUs from `docker info` and the containers already running outside `acme_metrics`, keeps a reserve for the OS, Docker and Caddy and every other service's limit, and gives jobs and anfra the rest, never less than they need on an 8 GiB VM.
+Expect exit 0 and `services.jobs.memory_mib.value` near three quarters of what the other services leave; `--dry-run` shows the file as a diff first, and `mb sizing show` the same numbers with no file.
+`sizing.host_too_small` means the VM has less than 8 GiB or 2 CPUs.
+The file is the command's own and holds no secret; it refuses to write over any file it did not write, such as `acme.env`.
+Run it as root so the file stays root-owned beside `acme.env`: compose reads it after `acme.env`, so a name written into it would override that file.
+Run it again after every upgrade and after resizing the VM, then recreate both with `dc up -d jobs anfra`.
+
+Use the host file, the sized file and both overrides for every Compose invocation below:
+
+```bash
+dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env --env-file /etc/metrics-book/acme.sizing.env -f compose.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
 prep() { VICTORIAMETRICS_PASSWORD=configuration-only VICTORIAMETRICS_ADMIN_KEY=configuration-only dc "$@"; }
 ```
 
-Set `MB_JOBS_MEMORY` in `/etc/metrics-book/acme.env`, which `dc` reads, only to raise the jobs container's memory limit above its default `2560m`. Jobs is where dlt and dbt run.
-The value must fit the VM: at most the VM's memory less 5,408 MiB for the other services and 512 MiB for the OS and proxy, and 128 MiB less again with the warehouse gateway. A 16 GB VM can give jobs `6g`.
-Never set it to `0` or a negative number: `0` makes Compose drop the memory limit of jobs entirely, and every service must keep a limit.
-A dbt build on DuckDB gives DuckDB the limit less `DUCKDB_HEADROOM_BYTES` (default 1 GiB), so `6g` gives DuckDB 5 GiB. The headroom holds dbt itself and memory DuckDB does not count; it must be at least 512 MiB and leave DuckDB 512 MiB, or the build stops with `build.duckdb_headroom`. Raise it only if a build is killed for memory while DuckDB stays inside its budget.
-Recreate jobs with `dc up -d jobs` after changing it. Under `mb dev up`, set it in the shell or `.env.local`.
+To change the sizing, set a setting in `acme.env` with `mb sizing set`, such as `mb sizing set MB_STACK_MEMORY 50% --env-file /etc/metrics-book/acme.env --dry-run --json`, then rerun `mb sizing apply`.
+`MB_STACK_MEMORY` and `MB_STACK_CPUS` set the whole stack's budget, `MB_STACK_CPU_MODE` is `share` or `cap`, and `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY` and `MB_ANFRA_CPUS` pin one service.
+`mb sizing set` refuses a value out of bounds and names one that passes; `mb sizing show --env-file /etc/metrics-book/acme.env --json` gives each value's source, rule and bounds.
+Never set a memory to `0` or a negative number: `0` makes Compose drop that container's memory limit entirely, and every service must keep a limit.
+A dbt build on DuckDB gives DuckDB the jobs limit, whatever set it, less `DUCKDB_HEADROOM_BYTES` (default 1 GiB). The headroom holds dbt itself and memory DuckDB does not count; it must be at least 512 MiB and leave DuckDB 512 MiB, or the build stops with `build.duckdb_headroom`. Raise it only if a build is killed for memory while DuckDB stays inside its budget.
+Recreate the container with `dc up -d jobs anfra` after changing it. Under `mb dev up`, which sizes its own stack on every start, set an override in the shell or `.env.local`.
 
 dlt keeps its working files on the build volume's disk while a pipeline loads, never in memory, and deletes them when the pipeline is done. Two settings in the same file bound that disk:
 `LOAD_SCRATCH_CEILING_BYTES` (default 8 GiB) is the most one pipeline's files may take, and `BUILD_DISK_FLOOR_BYTES` (default 2 GiB) is the free space every build step leaves: a load, the dbt build and the lake's own steps.
@@ -122,6 +136,7 @@ Under Infisical, create `/etc/metrics-book/acme.override.yml` as `services: {}` 
 Provision the Postgres host password file manually with the names in `mb secrets list`; `mb secrets provision` refuses Infisical.
 Start each internal service with `mb secrets start --container serve_init --json` and then `mb secrets start --container anfra --json`, after Postgres is healthy in step 5.
 The first command waits for serve_init to finish; anfra refuses unless it exited 0 on the selected jobs image.
+`mb secrets start` gives Compose no env file, so anfra started this way keeps its 2048m and 2 CPUs; `mb sizing apply` sizes jobs alone here.
 Supply each service's own universal-auth identity through the operator's trusted host environment, scoped to its folder in one environment only.
 Do not reuse an identity across environments.
 Set MB_INFISICAL_DOMAIN as a literal in reviewed host configuration outside the project for every mb Infisical command and image build.
@@ -381,7 +396,7 @@ supplies -f for both `dc` and `prep`, so add the gateway file right after
 `compose.yml` in the `dc` function:
 
 ```bash
-dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env -f compose.yml -f compose.warehouse_gateway.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
+dc() { docker compose --project-name acme_metrics --env-file /etc/metrics-book/acme.env --env-file /etc/metrics-book/acme.sizing.env -f compose.yml -f compose.warehouse_gateway.yml -f /etc/metrics-book/acme.override.yml -f /etc/metrics-book/acme.local.override.yml "$@"; }
 ```
 
 DuckDB and Postgres use compose.yml alone and need no gateway file.

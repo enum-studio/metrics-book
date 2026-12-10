@@ -597,6 +597,14 @@ and add a line under Changes. Do not delete the row.
 | `shell.unknown_default` | current |
 | `sign_in_line_control_character` | current |
 | `sign_in_line_length` | current |
+| `sizing.budget_below_minimum` | current |
+| `sizing.docker_unreachable` | current |
+| `sizing.env_file_foreign` | current |
+| `sizing.host_too_small` | current |
+| `sizing.pins_exceed_budget` | current |
+| `sizing.setting_unknown` | current |
+| `sizing.stack_budget_exceeds_host` | current |
+| `sizing.value_invalid` | current |
 | `skills.ambiguous_source` | current |
 | `skills.refused` | current |
 | `skills.unknown_source` | current |

@@ -126,6 +126,9 @@ docker volume ls --filter "label=com.docker.compose.project=$DEMO_PROJECT"
 docker compose -p "$DEMO_PROJECT" --env-file "$DEMO_WORK/demo.env" -f compose.yml -f "$DEMO_WORK/demo.override.yml" up -d --wait
 ```
 
+The demo is never sized from its host: it names no `mb sizing` file, so jobs and anfra keep the limits that fit an 8 GiB VM, 2560m and 2048m with 2 CPUs each, whatever else shares the machine.
+Do not set `MB_JOBS_MEMORY` or `MB_ANFRA_MEMORY` for it either.
+
 ## Enroll previews and run the data chain
 
 The ecommerce template declares `report_preview` with its read-only role.

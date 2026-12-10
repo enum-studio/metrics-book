@@ -586,6 +586,14 @@ shell.sections_without_ui
 shell.unknown_default
 sign_in_line_control_character
 sign_in_line_length
+sizing.budget_below_minimum
+sizing.docker_unreachable
+sizing.env_file_foreign
+sizing.host_too_small
+sizing.pins_exceed_budget
+sizing.setting_unknown
+sizing.stack_budget_exceeds_host
+sizing.value_invalid
 skills.ambiguous_source
 skills.refused
 skills.unknown_source

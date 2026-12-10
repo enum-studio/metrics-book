@@ -9,8 +9,9 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.dev.identity import derive_dev_identity
-from metrics_book.dev.stack import existing_stack
+from metrics_book.dev.stack import SIZING_ENV_FILE, existing_stack
 from metrics_book.dev.workspace import locate
+from metrics_book.sizing import Host, size
 
 
 @pytest.fixture
@@ -163,12 +164,13 @@ def test_up_requests_scheduled_sample_chain_and_reports_its_id(
         schedule.job == "chain" for schedule in workspace.project.stack.schedules
     )
     command = "exec --no-TTY jobs mbr request chain --unless-passed-or-running --by"
-    expected = existing_stack(workspace, executor).compose(
-        *command.split(), "mb dev up"
-    )
     executor.sample_data_request_id = "bb033cd5-47fb-4532-8ef5-2306b9a99a96\n"
     result = CliRunner().invoke(app, ["dev", "up", "--json"])
     assert result.exit_code == 0, result.stderr
+    # After up, whose host sizing the stack's env files then include.
+    expected = existing_stack(workspace, executor).compose(
+        *command.split(), "mb dev up"
+    )
     requests = [
         call for call in executor.calls if "--unless-passed-or-running" in call.argv
     ]
@@ -485,3 +487,19 @@ def test_a_failed_run_carries_its_steps_code_and_a_wait_can_reattach(
             request_id="not-a-uuid",
         )
     assert raised.value.refusals[0].code == "dev.request_id_invalid"
+
+
+def test_up_sizes_jobs_and_anfra_from_the_docker_host_as_a_deployment(
+    in_acme: Path, executor: FakeExecutor
+) -> None:
+    """The e2e and test VM stacks start through mb dev up, so they are sized by
+    the same rule as a deployment, with half the Docker host as their budget."""
+    result = CliRunner().invoke(app, ["dev", "up", "--json"])
+    assert result.exit_code == 0, result.stderr
+    host_env = in_acme / SIZING_ENV_FILE
+    assert (
+        host_env.read_text()
+        == size(Host(16 * 1024, 8, "docker info"), deployment="dev").env_file()
+    )
+    ups = [call.argv for call in executor.runs() if "up" in call.argv]
+    assert ups and all(str(host_env) in argv for argv in ups)

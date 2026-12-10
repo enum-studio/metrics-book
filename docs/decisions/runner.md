@@ -376,7 +376,8 @@ What the core decides, for every package:
 
 What the operator sets, on the host (deploy/vm.md):
 
-- `MB_JOBS_MEMORY`: the jobs container's memory, as before.
+- `MB_JOBS_MEMORY` and `MB_JOBS_CPUS`: pins for the jobs container's limits,
+  set with `mb sizing set` ("The stack's limits follow the host" below).
 - `DUCKDB_HEADROOM_BYTES`, default 1 GiB: the jobs memory a duckdb build
   leaves outside DuckDB ("dbt's memory on duckdb" below).
 - `LOAD_SCRATCH_CEILING_BYTES`, default 8 GiB: the most one package's dlt
@@ -413,8 +414,8 @@ core default: rotation changes no data and lets dlt delete a loaded file
 sooner, but its effect on the load's memory was not measured. The load's DuckDB connection
 has no `max_temp_directory_size`: DuckDB spills next to the build file, on the
 build volume the floor watch reads, so the floor bounds it. A build file on
-another volume would need that cap. Jobs' CPUs stay fixed in compose; an
-`MB_JOBS_CPUS` beside `MB_JOBS_MEMORY` would let one sizing rule scale both.
+another volume would need that cap. Jobs' CPUs follow the host with its
+memory ("The stack's limits follow the host" below).
 
 Measure again, on the VM in a quiet window, when dlt or DuckDB is bumped, and
 before changing a default here: the load child's peak RSS in the table above
@@ -426,6 +427,140 @@ because dlt still loads raw into `build.duckdb`
 (`docs/specs/2026-12-09-ducklake-marts.md`, D1). The floor that guards a load
 now guards every build step on the build volume and on `LAKE_URI`'s disk, as
 `BUILD_DISK_FLOOR_BYTES` (same spec, D14).
+
+## The stack's limits follow the host
+
+**The stack takes the host it runs on, in three layers, each a setting in the
+stack env file with a default from the host and bounds: a budget for the whole
+stack, a split of that budget among the services, and pins for one service.
+`mb sizing apply` measures the host at deploy and upgrade and writes the split
+to an env file of its own; `mb dev up` does the same on every start, so nobody
+runs a sizing step by hand. `mb sizing show --json` says every value, where it
+came from, the rule and its bounds.** Decided 10 December 2026, by Martin:
+"Don't add stupid restrictions", and the stack must run well on an 8 GB machine
+and an 800 GB one alike and use the machine to the full. Before this, `jobs`
+had 2,560 MiB and 2 CPUs on any machine, so a 32 GB VM built in 2.5 GiB on 2
+cores, and the scale 1 DuckDB build on the test VM was killed at that limit
+whenever the VM was busy.
+
+The rule, in `metrics_book/sizing.py`:
+
+| layer | setting | default | bounds |
+|---|---|---|---|
+| host | none | `docker info`'s `MemTotal` and `NCPU` | at least 7,168 MiB and 2 CPUs on a server (`sizing.host_too_small`) |
+| budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
+| budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits; `mb dev up`: half | 2 to the host's cores |
+| CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
+| fixed services | none | their compose limits, 3,488 MiB with the gateway overlay | |
+| anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services leave of the budget | at least 2,048 MiB |
+| jobs memory | `MB_JOBS_MEMORY` pins it | the rest | at least 2,560 MiB |
+| CPUs, share mode | `MB_JOBS_CPUS`, `MB_ANFRA_CPUS` | every budget core each; jobs leaves one at 4 cores or fewer | at most the budget |
+| CPUs, cap mode | the same | jobs the budget less 2, anfra a quarter | at least 2, at most the budget |
+
+A pin must fit: the pinned memory and every other service's limit or floor
+together stay within the budget (`sizing.pins_exceed_budget`, which names the
+largest pin that fits). A budget above the host less its reserve refuses with
+`sizing.stack_budget_exceeds_host`, one below an 8 GiB host's with
+`sizing.budget_below_minimum`, both naming a value that passes.
+
+| host | jobs | anfra |
+|---|---|---|
+| 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 |
+| 32 GB test VM, about 32,100 MiB, 8 CPUs | 19,955 MiB, 8 | 6,651 MiB, 8 |
+| 800 GiB, 96 CPUs | 573,384 MiB, 96 | 191,128 MiB, 96 |
+
+Beside the limits, compose gives serving the right of way:
+
+- **CPU weight.** api, Postgres, anfra and Cerbos have `cpu_shares: 2048`, jobs
+  256, so when cores are short a build gets an eighth of what serving gets.
+  Weights cost nothing when the cores are idle, which is why share mode can
+  give jobs every core.
+- **Reserved memory.** api 256 MiB, Postgres 512 MiB and anfra 1 GiB carry a
+  memory reservation (cgroup `memory.low`): the kernel reclaims their pages
+  last when the host is short.
+- **OOM order.** jobs has `oom_score_adj: 500`, so if the host itself runs out,
+  the kernel kills a build before anything that serves.
+- **No IO weight yet.** cgroup v2 `io.weight` needs the BFQ scheduler, which
+  most cloud VMs do not run, and Docker ignores it there; `io.max` needs the
+  device's numbers. Disk is in the host sizing spec's second part.
+
+Why this shape:
+
+- **The limit stays.** It is isolation, not a budget: a runaway build is
+  killed inside `jobs` by its own cgroup instead of starving Postgres or the
+  api, or waking the host's OOM killer. Above the floors, the memory limits
+  add up to the budget, so they never promise more than the machine has. CPU
+  limits are quotas, and weights decide who waits when they overlap.
+- **The host is Docker's.** `docker info` describes the machine that runs the
+  containers: the VM, or Docker Desktop's VM on a Mac, never the Mac itself.
+  It is also where the operator runs compose, so the same command serves a
+  VM, Dokploy and `mb dev up`.
+- **A shared host gives the stack less.** Every running container outside the
+  stack's compose project is counted by its memory limit, or by what it uses
+  now when it has none, and by its CPU limit; with any found, CPU mode is
+  `cap`, so jobs leaves cores to its neighbours too. `--project-name` names the
+  stack's own containers; without it every running container counts.
+- **A laptop keeps half.** `mb dev up` sizes to half the Docker host and never
+  subtracts other containers, so parallel test stacks on one machine size
+  alike and a developer's other work keeps the rest.
+- **anfra scales too.** Every query runs there, and anfra 0.25 documents no
+  memory, thread or worker setting of its own, only "at least 512 MB"
+  (anfra.ai/docs/self-host), so its container limit is what bounds it. Builds
+  usually run at night and queries in the day, but both limits are ceilings
+  that can be reached together, so they split the pool rather than overlap.
+  The quarter is a starting point, not a measurement.
+- **The floors are the old limits.** They fit the smallest supported host, an
+  8 GiB VM, whose kernel reports about 7,900 MiB; there the limits add up to
+  7,968 MiB as before, and the public demo keeps exactly its old sizes. `mb dev
+  up` keeps the floors on a smaller Docker host instead of refusing it.
+- **The reserve grows with the host.** 1 GiB holds the OS, Docker and a proxy
+  (Traefik measured 216.7 MiB on the 8 GiB VM); a platform such as Dokploy runs
+  more beside the stack, and on a large host the page cache that serves the
+  marts' files is worth keeping. `MB_STACK_MEMORY` sets the budget directly
+  for an operator who wants more or less.
+- **Pins win in compose itself.** The limit is
+  `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-2560m}}`, and the same for
+  `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY` and `MB_ANFRA_CPUS`. Settings live in the
+  stack env file; `mb sizing set` changes one line there and leaves every other
+  line, and its diff shows sizing lines alone. `mb sizing apply` writes only the
+  `MB_HOST_*` names, to a file of its own that holds no secret, and refuses a
+  file it did not write (`sizing.env_file_foreign`), so it can never rewrite
+  the stack env file. A deployment that never ran it gets the floors, but the
+  guides' `dc` and Dokploy command name the sized file, and Compose refuses to
+  start until it exists.
+- **Measured at deploy and upgrade, not at container start.** Compose cannot
+  compute a limit, and a container cannot raise its own. The host changes
+  rarely; when it is resized, the operator runs `mb sizing apply` again and
+  recreates `jobs` and `anfra`.
+- **Inside the containers nothing reads the host.** DuckDB's budget and
+  threads in `jobs` follow the container's own cgroup (`memory.max`,
+  `cpu.max`), as `duckdb_memory_limit` already did. dbt's own thread count
+  stays 4: DuckDB holds memory its limit does not count, and dbt's concurrency
+  multiplies it (Rune's probe, 10 December 2026), so it waits for the DuckDB
+  budget to account for it.
+
+Not covered: under Infisical, anfra starts through `mb secrets start`, which
+hands Compose an allowlisted environment and no env file, so anfra keeps its
+floor there while jobs, started with `dc`, is sized. Widening that allowlist is
+a change to the host launcher's security test, left for its own review.
+Postgres settings, anfra's own, disk and spill, query classes and concurrency,
+`mb check` and `mb verify` reporting, and a serving latency proof under a build
+are the host sizing spec's second part.
+
+Test stacks size the same way: `stack/e2e` and `stack/dev/test-vm.sh` start
+stacks through `mb dev up`, so a proof on the test VM runs with half the VM as
+its budget. Several proofs at once each size to that half, so their limits
+together can promise more than the VM has; a stack's real use at scale 1 is a
+few GiB. The scale 1 group pins `MB_JOBS_MEMORY=2560m`, the 8 GiB host's, so
+it keeps proving the smallest size whatever machine runs it.
+`test_the_dbt_build_stays_under_its_memory_bound` checks the enforced limit
+against the sized file rather than a number.
+
+This stops being right when `jobs` or anfra moves to a machine of its own,
+when the platform sets container limits itself (Kubernetes requests and
+limits, Railway's plans), when a measurement shows builds and queries need a
+different split or reserve, or when anfra gains a memory or thread setting of
+its own, which should then be set from the same limit.
 
 ## The dbt child's memory
 
@@ -562,9 +697,11 @@ used)`, four dbt threads sharing the budget.
 `test_the_jobs_image_reads_its_cgroup_limit` runs the built jobs image under
 `--memory=3g` and expects 2,048 MiB and the allocator setting.
 
-An operator sizes `jobs` with `MB_JOBS_MEMORY` in the environment Compose
-interpolates: the host env file in production, the shell or `.env.local`
-under `mb dev up`, whose fixed `--file` list leaves no room for an override.
+`mb sizing` sizes `jobs` from the host ("The stack's limits follow the host"
+below), and DuckDB's budget follows that limit. An operator who pins it sets
+`MB_JOBS_MEMORY` with `mb sizing set` in the stack env file in production, or
+in the shell or `.env.local` under `mb dev up`, whose fixed `--file` list
+leaves no room for an override.
 `MB_JOBS_MEMORY=6g` gives DuckDB 5,120 MiB.
 
 Model previews and profiles open their own DuckDB sessions with one thread and

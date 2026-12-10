@@ -35,6 +35,8 @@ class FakeExecutor:
     def __init__(self) -> None:
         self.calls: list[Call] = []
         self.engine_version = "29.8.0"
+        # docker info's MemTotal and NCPU: a 16 GiB Docker host with 8 CPUs.
+        self.docker_info = f"{16 * 2**30} 8"
         self.commit_by_directory: dict[Path, str] = {}
         self.default_commit = COMMIT
         # The ids the build's commit names with Answers-question trailers.
@@ -101,6 +103,8 @@ class FakeExecutor:
             )
         if argv[:2] == ["docker", "version"]:
             return self.engine_version + "\n"
+        if argv[:2] == ["docker", "info"]:
+            return self.docker_info + "\n"
         if argv[:3] == ["docker", "image", "inspect"]:
             if "--format={{.Id}}" in argv:
                 if argv[-1] not in self.image_ids:

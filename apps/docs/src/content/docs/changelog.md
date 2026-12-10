@@ -12,6 +12,15 @@ Project format 4: marts are tables in DuckLake.
 `mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
 from nothing, and `mbr run` takes `--json`.
 
+The stack takes the host it runs on. `mb sizing apply` gives jobs and anfra
+what the other services leave of the host, less a reserve and any other
+containers, past floors that fit an 8 GiB VM; `mb dev up` sizes its own stack
+to half the Docker host on every start. `MB_STACK_MEMORY`, `MB_STACK_CPUS` and
+`MB_STACK_CPU_MODE` set the budget, `mb sizing show --json` says why each value
+is what it is, and `mb sizing set` changes a setting with a diff. Serving gets
+8 times jobs' CPU weight and reserved memory, and jobs is the first the host's
+OOM killer picks.
+
 ### Before you upgrade
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
@@ -42,6 +51,16 @@ holds `is_variant_for_sale` or `abc_grade`: read the first on
 `dim_products_base__variants` and the second on the new
 `dim_ecommerce_high_level__variant_grades`. A project that installed the
 template keeps its own copy and does not change.
+
+Size the stack before you start the upgraded one. Run
+`mb sizing apply --to /etc/metrics-book/<project>.sizing.env --env-file /etc/metrics-book/<project>.env --project-name <project> --json`
+on the host and add `--env-file /etc/metrics-book/<project>.sizing.env` after
+the host env file in your `dc` function; on Dokploy, write
+`../files/mb.sizing.env` and name `--env-file .env --env-file ../files/mb.sizing.env`
+in the custom command (deploy guides). Until you do, both keep their old limits, 2,560 MiB and 2,048
+MiB with 2 CPUs each. Anfra's limit is now `MB_ANFRA_MEMORY` and
+`MB_ANFRA_CPUS` when you set them, and `MB_JOBS_CPUS` joins `MB_JOBS_MEMORY`.
+An `MB_JOBS_MEMORY` you set still wins; remove it to let the host size `jobs`.
 
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the

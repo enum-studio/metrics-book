@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[4]
 class RecordingExecutor(SubprocessExecutor):
     def __init__(self, harness: Harness, workspace: Workspace) -> None:
         self.harness = harness
+        # up sizes the stack first; size it now so this stack names the same file.
+        stack.write_sizing(SubprocessExecutor(), workspace.project.root)
         self.bootstrap_stack = stack.existing_stack(workspace, SubprocessExecutor())
         self.calls: list[tuple[tuple[str, ...], dict[str, str], int]] = []
         self.images: set[str] = set()

@@ -23,6 +23,22 @@ REFUSALS = [
         "host_metrics.project_invalid",
     ),
     ("host-metrics remove --project-name Bad!", 1, "host_metrics.project_invalid"),
+    ("sizing show --host-memory 4g --host-cpus 4", 1, "sizing.host_too_small"),
+    (
+        "sizing apply --to sized.env --host-memory 4g --host-cpus 4",
+        1,
+        "sizing.host_too_small",
+    ),
+    (
+        "sizing set POSTGRES_PASSWORD x --env-file stack.env",
+        2,
+        "sizing.setting_unknown",
+    ),
+    (
+        "sizing unset POSTGRES_PASSWORD --env-file stack.env",
+        2,
+        "sizing.setting_unknown",
+    ),
     ("agents eval --task discount_share", 1, "usage.conflict"),
     ("check", 2, NOT_A_REPOSITORY),
     ("fmt", 2, NOT_A_REPOSITORY),
