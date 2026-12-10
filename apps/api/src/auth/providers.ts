@@ -146,6 +146,9 @@ export function socialProvidersFor(
     ...(google && {
       google: {
         ...google,
+        // Google otherwise signs in with the browser's default account, so a
+        // person signed in to several accounts could never pick another one.
+        prompt: "select_account",
         disableIdTokenSignIn: true,
         overrideUserInfoOnSignIn: true,
         mapProfileToUser: (profile) => googleFacts(profile),
@@ -154,6 +157,8 @@ export function socialProvidersFor(
     ...(microsoft && {
       microsoft: {
         ...microsoft,
+        // As for Google: let a person with several accounts choose one.
+        prompt: "select_account",
         disableIdTokenSignIn: true,
         disableProfilePhoto: true,
         overrideUserInfoOnSignIn: true,

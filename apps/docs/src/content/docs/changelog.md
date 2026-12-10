@@ -45,6 +45,12 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+### Sign-in
+
+- Google and Microsoft sign-in now ask which account to use. Before, Google
+  signed in with the browser's default account, so a person signed in to
+  several Google accounts could not choose the one that has access.
+
 ### For custom frontends
 
 - Each release publishes two npm packages at its own version, with
