@@ -34,7 +34,13 @@ from metrics_book.dbt_packages import (
     validate_installed,
     validate_lock,
 )
-from metrics_book.dbt_profile import DEV_TARGET, Target, duckdb_target, write_profile
+from metrics_book.dbt_profile import (
+    DEV_TARGET,
+    DUCKDB_LOCK,
+    Target,
+    duckdb_target,
+    write_profile,
+)
 from metrics_book.dbt_rules import sealed as sealed_plugin
 from metrics_book.dbt_rules.downloads import core_checkout, downloads_environment
 from metrics_book.dbt_rules.projects import dbt_project_of
@@ -419,16 +425,18 @@ def dev_harness(
             target = duckdb_target(harness.database, moved=moved)
             lake.prepare(harness.lake, moved=moved)
             if sealed:
-                # Untrusted Jinja stays in this file and the lake. Locked DuckDB
-                # refuses `settings`, so they are applied when the connection
-                # opens, and the plugin locks it before the lake attaches.
-                settings, options = target["settings"], target["config_options"]
-                assert isinstance(settings, Mapping)
+                # Untrusted Jinja stays in this file and the lake. The plugin
+                # turns external access off and then locks DuckDB, so the
+                # profile's own lock, and what it leaves open, come out.
+                options = target["config_options"]
                 assert isinstance(options, Mapping)
                 target = {
                     **target,
-                    "settings": {},
-                    "config_options": {**options, **settings},
+                    "config_options": {
+                        name: value
+                        for name, value in options.items()
+                        if name not in DUCKDB_LOCK
+                    },
                     "plugins": [
                         {
                             "module": sealed_plugin.MODULE,

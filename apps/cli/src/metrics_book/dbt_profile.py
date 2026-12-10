@@ -25,6 +25,16 @@ from metrics_book import lake
 PROFILE_NAME = "metrics_book"
 DEV_TARGET = "dev"
 THREADS = 4
+Target = Mapping[str, object]
+# Project SQL runs on a dbt connection, so each opens with DuckDB's configuration
+# locked: no SQL can move where extensions load from or turn a loader on. The two
+# names left open are what the profiling pre-hook sets (macros/profiling.sql).
+# It goes in `config_options`, and so does every other setting: dbt-duckdb applies
+# `settings` to each cursor, which a locked DuckDB refuses.
+DUCKDB_LOCK: Target = {
+    "lock_configuration": True,
+    "allowed_configs": ["enable_profiling", "profiling_output"],
+}
 # DuckDB's default budget is 80% of its container, 2,048 MiB of the jobs
 # container's 2,560 MiB. That is too little room for dbt's own process and the
 # worker, and the kernel killed dbt (docs/decisions/runner.md). Past its budget
@@ -38,22 +48,23 @@ NO_MEMORY_LIMIT_BYTES = 2**50
 OUTSIDE_DUCKDB_MIB = 1024
 MIN_DUCKDB_MIB = 512
 
-Target = Mapping[str, object]
-
 
 def duckdb_target(path: Path, *, moved: bool = False) -> Target:
     """Builds into the DuckDB file at path, with the marts in the lake beside it.
 
-    The extension loads as the connection opens, before `settings` apply, so the
-    folder it loads from is a connection option. Call lake.prepare on the lake's
+    The extension loads as the connection opens, so the folder it loads from is a
+    connection option. Call lake.prepare on the lake's
     folder before dbt runs, so it is made with the runner's options. moved: the
     lake was copied beside path from where it was made."""
     return {
         "type": "duckdb",
         "path": str(path),
         "threads": THREADS,
-        "config_options": lake.config(),
-        "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
+        "config_options": {
+            **lake.config(),
+            "memory_limit": DUCKDB_MEMORY_LIMIT,
+            **DUCKDB_LOCK,
+        },
         **lake.profile_target(path, moved=moved),
     }
 
@@ -97,7 +108,11 @@ def postgres_target(port: int) -> Target:
 
 def stand_in_target(warehouse_type: str) -> Target:
     targets: dict[str, Target] = {
-        "duckdb": {"type": "duckdb", "path": ":memory:"},
+        "duckdb": {
+            "type": "duckdb",
+            "path": ":memory:",
+            "config_options": {**lake.CLOSED, **DUCKDB_LOCK},
+        },
         "postgres": {
             "type": "postgres",
             "host": "localhost",

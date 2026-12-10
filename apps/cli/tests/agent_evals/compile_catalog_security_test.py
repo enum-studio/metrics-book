@@ -203,6 +203,22 @@ def test_sealed_compile_refuses_manifest_forgery(tmp_path: Path) -> None:
     assert "manifest.json" in result.stdout, result.stdout
 
 
+def test_sealed_compile_leaves_no_setting_open(tmp_path: Path) -> None:
+    """A dbt build leaves the profiling settings open under its lock; a sealed
+    compile, which may write no file, does not."""
+    project = tmp_path / "transform"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: probe\nprofile: metrics_book\n")
+    (project / "models/probe.sql").write_text(
+        "{% if execute %}{% do run_query(\"set profiling_output = 'x.json'\") %}"
+        "{% endif %} select 1 as value\n"
+    )
+    with dev_harness(project, sealed=True) as harness:
+        result = harness.dbt("compile", "--select", "probe", check=False)
+    assert result.returncode != 0, result.stdout
+    assert "the configuration has been locked" in result.stdout, result.stdout
+
+
 def test_sealed_compile_reads_nothing_outside_its_lake(tmp_path: Path) -> None:
     """The sealed build opens only its lake's folder: a file beside it, such as
     another build's data, is refused."""

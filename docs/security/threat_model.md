@@ -6252,9 +6252,19 @@ pinned by version and SHA-256 in `stack/runner/ducklake_extension.json`, fetched
 at image build and copied into a root-owned, mode 0444 folder. Autoload and
 autoinstall are off and community extensions are not allowed, in the dbt profile,
 the lake steps and the parser. The lake steps lock the configuration once the
-extension is loaded and the lake attached. Project code runs as uid 1000 in the
-same container and can still load the file it can read (a residual, not a new
-reach: it already runs arbitrary code as that uid).
+extension is loaded and the lake attached. Every dbt connection, the runner's and
+the dev one, opens locked (`metrics_book.dbt_profile`), so reviewed project SQL
+cannot move the extension folder or turn a loader on. The lock leaves two names
+open, `enable_profiling` and `profiling_output`, for the profiling pre-hook: a
+model can write a profile wherever uid 1000 can write, which `COPY` already does
+(`dbt_lock_security_test.py`). `LOAD '<path>'` is not a setting, so the lock
+does not cover it: SQL can still load a signed extension file that is already on
+disk, though `COPY` refuses to write a `.duckdb_extension` file. `INSTALL` is
+not a setting either: the jobs image's read-only extension folder stops it, but
+a dev build's or a parse's folder is the user's own, where project SQL can
+install a signed extension, and `mb` refuses a replaced DuckLake by its digest. Project code
+runs as uid 1000 in the same container and can still load the file it can read (a
+residual, not a new reach: it already runs arbitrary code as that uid).
 
 Secret tools in jobs are built from checksum-pinned Go modules using a
 digest-pinned patched toolchain. Download verification refuses lockfile drift;

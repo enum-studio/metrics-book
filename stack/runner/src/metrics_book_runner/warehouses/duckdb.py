@@ -42,7 +42,11 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from metrics_book.dbt_profile import DUCKDB_MEMORY_LIMIT, duckdb_memory_limit
+from metrics_book.dbt_profile import (
+    DUCKDB_LOCK,
+    DUCKDB_MEMORY_LIMIT,
+    duckdb_memory_limit,
+)
 from metrics_book.output.codes import (
     EXPORT_UNSEALED_GENERATION,
     PROJECT_UNUSABLE,
@@ -1307,20 +1311,23 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def dbt_memory_limit(self) -> str:
         """The dbt connection's memory limit, which the lake steps share."""
-        settings = self.dbt_target()["settings"]
-        assert isinstance(settings, dict)
-        return str(settings["memory_limit"])
+        options = self.dbt_target()["config_options"]
+        assert isinstance(options, dict)
+        return str(options["memory_limit"])
 
     def dbt_target(self) -> dict[str, object]:
-        # dbt-duckdb applies `settings` to each cursor after it has installed and
-        # loaded the profile's extensions, so what decides where the extension
-        # comes from belongs in `config_options`, which opens the connection. The
+        # Everything is in `config_options`, which opens the connection: what
+        # decides where the extension comes from must be set before it loads, and
+        # the connection is locked from the start (metrics_book.dbt_profile). The
         # extension is baked into the image (docs/specs/2026-12-09-ducklake-marts.md,
         # D9): nothing is fetched while a build runs.
         options: dict[str, object] = {
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
+            # Its share of the jobs container's limit, which MB_JOBS_MEMORY sets.
+            "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            **DUCKDB_LOCK,
         }
         options["extension_directory"] = lake.extension_directory()
         return {
@@ -1328,8 +1335,6 @@ class DuckdbWarehouse(PruningWarehouse):
             "path": str(self.build_path),
             "threads": self.threads,
             "config_options": options,
-            # Its share of the jobs container's limit, which MB_JOBS_MEMORY sets.
-            "settings": {"memory_limit": duckdb_memory_limit(CGROUP_ROOT)},
             "extensions": ["ducklake"],
             # Only models in a marts folder reach the lake, through the project's
             # generate_database_name; the runner owns the rest of the options.

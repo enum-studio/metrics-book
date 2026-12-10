@@ -344,15 +344,13 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
     project = tmp_path / "transform"
     shutil.copytree(PROJECT, project, ignore=shutil.ignore_patterns("logs", "target"))
     with dev_harness(project) as harness:
-        write_profile(
-            harness.state,
-            {
-                **duckdb_target(harness.database),
-                "threads": 1,
-                "settings": {"threads": 1, "memory_limit": "1536MiB"},
-            },
-            DEV_TARGET,
-        )
+        target = dict(duckdb_target(harness.database))
+        # One DuckDB thread too, set as the connection opens: the lock refuses
+        # `settings`.
+        options = target["config_options"]
+        assert isinstance(options, dict)
+        target["config_options"] = {**options, "threads": 1}
+        write_profile(harness.state, {**target, "threads": 1}, DEV_TARGET)
         harness.run(
             [
                 sys.executable,
