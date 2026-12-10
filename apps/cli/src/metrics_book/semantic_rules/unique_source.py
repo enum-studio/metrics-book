@@ -77,9 +77,14 @@ class UniqueReading:
     # the metric does not read that the pick joins on its way. None when silent.
     lists: str | None
     # The wanted models the metric's own fact cannot reach once the listed fact
-    # is taken out, in models: order. Empty when it reaches them all or lists
-    # nothing.
+    # and every model a pin would have to take out after it are taken out, in
+    # models: order. Empty when it reaches them all or lists nothing.
     unreached: tuple[str, ...] = ()
+    # Those taken-out models on the metric's own fact's way to the unreached
+    # ones, in models: order: each such way passes through one of them.
+    through: tuple[str, ...] = ()
+    # Every dataset model the metric reads, to recheck a pin with.
+    read: frozenset[str] = frozenset()
 
 
 def unique_source_warnings(
@@ -94,8 +99,10 @@ def unique_source_warnings(
     """A metric or measure whose unique() lists another fact's rows under some
     breakdown. A warning: `mb check` shows it and still passes."""
     # One finding per metric or measure, dataset, unique() fields, listed model
-    # and pick: it names every breakdown under which anfra lists that model. Its
-    # `own` and `candidates` are those of the first breakdown it names.
+    # and pick: it names every breakdown under which anfra lists that model,
+    # unless only some of them have a pin or their pins do not clear them all
+    # together: then one per breakdown. Its `own` and `candidates` are those of
+    # the first breakdown it names.
     groups: dict[tuple[int, str, tuple[str, ...], str, str], list[UniqueReading]]
     groups = {}
     for reading in unique_readings(blocks, conventions=conventions):
@@ -109,66 +116,114 @@ def unique_source_warnings(
             reading.ranked[0],
         )
         groups.setdefault(key, []).append(reading)
+    is_fact = fact_test(conventions)
     for readings in groups.values():
-        first = readings[0]
-        field, pick, own = first.field, first.ranked[0], first.reads[0]
-        source = first.lists or pick
-        rows = source if source == pick else f"{pick} joined to {source}"
-        breakdowns = [reading.breakdown for reading in readings]
-        listed = ", ".join(first.unique)
+        # A pin is printed only where every breakdown has one and their union,
+        # read back as the warning writes it, leaves none of them listing
+        # another fact. Otherwise each breakdown gets a warning of its own.
         pin = list(dict.fromkeys(entry for r in readings for entry in r.pin))
-        pins = f"| with_relationships({', '.join(pin)})"
-        if own in first.ranked:
-            # The group form first: it is short and always lists the metric's
-            # own rows.
-            suggestion = f"Start it with {own} | group({listed}) to list its own rows"
-            if pin:
-                suggestion += f", or add {pins}"
-        # A fact that reaches the unique() model only through a many_to_many
-        # cannot start a group(): anfra refuses the fan-out. With the others
-        # switched off, anfra lists the unique() model's rows through it.
-        elif pin:
-            suggestion = f"Add {pins} to list the rows {own} joins"
-        # Where every join that leads to the listed fact leads the metric's own
-        # fact too, no pin frees it: say so rather than print an empty pin.
+        if all(r.pin for r in readings) and all(
+            _clears(r, pin, is_fact) for r in readings
+        ):
+            yield _warning(readings, pin)
+        elif not any(r.pin for r in readings):
+            yield _warning(readings, [])
         else:
-            cut = [m for r in readings for m in r.unreached]
-            models = ", ".join(
-                dict.fromkeys(cut)
-                or dict.fromkeys(w.split(".")[0] for w in first.unique)
-            )
-            suggestion = (
-                f"No single with_relationships pin fixes it: {own} reaches "
-                f"{models} only through {source}, so a join switched off to take "
-                f"{source} out also takes the only way {own} has to {models}. "
-                f"Join {own} to {models} directly to give it rows of its own"
-            )
-        state = list(dict.fromkeys(entry for r in readings for entry in r.state))
-        if state:
-            suggestion += (
-                f". If listing from {source} is intended, state it with "
-                f"| with_relationships({', '.join(state)})"
-            )
-        yield Problem(
-            field.path,
-            field.start_line,
-            f"{field.kind} {field.name}: by {', '.join(breakdowns)}, "
-            f"unique({listed}) lists the rows of {rows}, not {own}",
-            codes.SEMANTIC_UNIQUE_SOURCE_OTHER_FACT,
-            "definition",
-            {
-                "dataset": first.dataset.name,
-                "breakdowns": breakdowns,
-                "unique": list(first.unique),
-                "lists": source,
-                "own": list(first.reads),
-                "candidates": list(first.ranked),
-            },
-            RULE,
-            suggestion,
-            name=f"{field.owner}.{field.name}",
-            severity="warning",
+            for r in readings:
+                cleared = bool(r.pin) and _clears(r, list(r.pin), is_fact)
+                yield _warning([r], list(r.pin) if cleared else [])
+
+
+def _warning(readings: list[UniqueReading], pin: list[str]) -> Problem:
+    """One warning for readings that share a metric, dataset, listed model and
+    pick, offering the pin given: one that clears every breakdown, or none."""
+    first = readings[0]
+    field, pick, own = first.field, first.ranked[0], first.reads[0]
+    source = first.lists or pick
+    rows = source if source == pick else f"{pick} joined to {source}"
+    breakdowns = [reading.breakdown for reading in readings]
+    listed = ", ".join(first.unique)
+    pins = f"| with_relationships({', '.join(pin)})"
+    if own in first.ranked:
+        # The group form first: it is short and always lists the metric's
+        # own rows.
+        suggestion = f"Start it with {own} | group({listed}) to list its own rows"
+        if pin:
+            suggestion += f", or add {pins}"
+    # A fact that reaches the unique() model only through a many_to_many
+    # cannot start a group(): anfra refuses the fan-out. With the others
+    # switched off, anfra lists the unique() model's rows through it.
+    elif pin:
+        suggestion = f"Add {pins} to list the rows {own} joins"
+    else:
+        suggestion = _no_pin(readings, own)
+    state = list(dict.fromkeys(entry for r in readings for entry in r.state))
+    if state:
+        suggestion += (
+            f". If listing from {source} is intended, state it with "
+            f"| with_relationships({', '.join(state)})"
         )
+    return Problem(
+        field.path,
+        field.start_line,
+        f"{field.kind} {field.name}: by {', '.join(breakdowns)}, "
+        f"unique({listed}) lists the rows of {rows}, not {own}",
+        codes.SEMANTIC_UNIQUE_SOURCE_OTHER_FACT,
+        "definition",
+        {
+            "dataset": first.dataset.name,
+            "breakdowns": breakdowns,
+            "unique": list(first.unique),
+            "lists": source,
+            "own": list(first.reads),
+            "candidates": list(first.ranked),
+        },
+        RULE,
+        suggestion,
+        name=f"{field.owner}.{field.name}",
+        severity="warning",
+    )
+
+
+def _no_pin(readings: list[UniqueReading], own: str) -> str:
+    """What to do where no pin the check can write frees the metric's own fact.
+    Where every way it has to some wanted model passes through a model a pin
+    would take out, it names those models and the missing joins; else it claims
+    no join is missing."""
+    cut = ", ".join(dict.fromkeys(m for r in readings for m in r.unreached))
+    through = list(dict.fromkeys(m for r in readings for m in r.through))
+    if not (cut and through):
+        breakdowns = ", ".join(reading.breakdown for reading in readings)
+        return (
+            f"No single with_relationships pin fixes it: {own} is not the fact "
+            f"anfra lists by {breakdowns}, and no with_relationships pin the "
+            "check can write makes it so"
+        )
+    one = len(through) == 1
+    return (
+        f"No single with_relationships pin fixes it: {own} reaches {cut} only "
+        f"through {' or '.join(through)}, so {'a join' if one else 'the joins'} "
+        f"switched off to take {' and '.join(through)} out also "
+        f"{'takes the only way' if one else 'take every way'} {own} has to "
+        f"{cut}. Join {own} to {cut} directly to give it rows of its own"
+    )
+
+
+def _clears(
+    reading: UniqueReading, pin: list[str], is_fact: Callable[[str], bool]
+) -> bool:
+    """Whether the pin, added to the definition as the warning writes it and
+    read back the way the check reads any definition, leaves the reading's
+    breakdown listing no other fact."""
+    field, dataset = reading.field, reading.dataset
+    source = _source(f"{field.definition} | with_relationships({', '.join(pin)})")
+    targets = {word.split(".")[0] for word in reading.unique} & set(dataset.models)
+    return not any(
+        again.breakdown == reading.breakdown and again.reads and again.lists
+        for again in _by_breakdown(
+            field, dataset, source, reading.unique, targets, set(reading.read), is_fact
+        )
+    )
 
 
 def unique_readings(
@@ -262,6 +317,16 @@ def _by_breakdown(
         joins = _paths(arrows, pick, wanted) or set()
         on_way = _models(dataset, joins) - {pick}
         lists = _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact, on)
+        pin, taken = (
+            _pin(dataset, active, targets, wanted, reads, own, is_fact)
+            if own
+            else ((), ())
+        )
+        unreached, through = (
+            _unreached(dataset, active, own[0], (lists, *taken), wanted)
+            if own and lists is not None
+            else ((), ())
+        )
         yield UniqueReading(
             field,
             dataset,
@@ -270,38 +335,56 @@ def _by_breakdown(
             tuple(model for model in dataset.models if model in wanted),
             ranked,
             own,
-            _pin(dataset, active, targets, wanted, reads, own, is_fact) if own else (),
+            pin,
             tuple(_entry(dataset, index, active=True) for index in sorted(joins))
             if lists == pick and not is_fact(pick)
             else (),
             (pick, *(model for model in dataset.models if model in on_way)),
             lists,
-            _unreached(dataset, active, own[0], lists, wanted)
-            if own and lists is not None
-            else (),
+            unreached,
+            through,
+            frozenset(reads),
         )
 
 
 def _unreached(
-    dataset: AmlBlock, active: set[int], own: str, listed: str, wanted: set[str]
-) -> tuple[str, ...]:
-    """The wanted models `own` cannot reach once the listed fact and every join
-    to it are taken out, in models: order."""
-    without = {
-        index
-        for index in active
-        if listed
-        not in (dataset.relationships[index][0], dataset.relationships[index][2])
+    dataset: AmlBlock,
+    active: set[int],
+    own: str,
+    taken: tuple[str, ...],
+    wanted: set[str],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The wanted models `own` cannot reach once the taken-out models and every
+    join to them are gone, and the taken-out models own reaches that reach one
+    of those. Every way own has to them passes through one of the latter: a
+    taken-out model on such a way is reached from own and reaches them. Both in
+    models: order."""
+    arrows = _arrows(dataset, active, many_to_many=True)
+    out = set(taken) - {own}
+    unreached = wanted - _reach(arrows, own, out)
+    through = {
+        model
+        for model in out & _reach(arrows, own, set())
+        if _reach(arrows, model, set()) & unreached
     }
-    reached = {own}
-    queue = deque([own])
-    arrows = _arrows(dataset, without, many_to_many=True)
+    return (
+        tuple(model for model in dataset.models if model in unreached),
+        tuple(model for model in dataset.models if model in through),
+    )
+
+
+def _reach(
+    arrows: dict[str, list[tuple[str, int]]], start: str, out: set[str]
+) -> set[str]:
+    """The models start reaches without passing through those left out."""
+    reached = {start}
+    queue = deque([start])
     while queue:
         for onward, _ in arrows.get(queue.popleft(), []):
-            if onward not in reached:
+            if onward not in reached and onward not in out:
                 reached.add(onward)
                 queue.append(onward)
-    return tuple(model for model in dataset.models if model in wanted - reached)
+    return reached
 
 
 def _ranking(
@@ -429,7 +512,7 @@ def _pin(
     reads: set[str],
     facts: tuple[str, ...],
     is_fact: Callable[[str], bool],
-) -> tuple[str, ...]:
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The relationship(..., false) entries that leave a pick the check accepts:
     a fact the metric reads, or one _lists finds silent. Each model listed in
     its place loses the joins the metric's own fact does not use on its way to
@@ -438,13 +521,15 @@ def _pin(
     the pick's way may reach no unique() model. Empty when they share every
     join with the metric's fact. A fact that reaches them only through a
     many_to_many is never ranked: every other model is switched off until anfra
-    reads FROM the unique() model and walks through that fact."""
+    reads FROM the unique() model and walks through that fact. Also the models
+    listed in its place on the way, each of which the pin takes out."""
     switched: list[int] = []
+    taken: list[str] = []
     while True:
         remaining = active - set(switched)
         arrows, ranked = _ranking(dataset, remaining, targets, wanted)
         if not ranked:
-            return tuple(_entry(dataset, index) for index in sorted(switched))
+            return tuple(_entry(dataset, i) for i in sorted(switched)), tuple(taken)
         own = next((model for model in ranked if model in reads - wanted), None)
         # The joins the metric's own fact walks, in force too when it is not
         # ranked.
@@ -466,7 +551,8 @@ def _pin(
             set(),
         )
         if listed is None:
-            return tuple(_entry(dataset, index) for index in sorted(switched))
+            return tuple(_entry(dataset, i) for i in sorted(switched)), tuple(taken)
+        taken.append(listed)
         tries = ((listed, targets), (listed, wanted), (ranked[0], wanted))
         first = next(
             (
@@ -479,7 +565,7 @@ def _pin(
         if not first:
             # Every join left leads the metric's own fact too: what is switched
             # so far does not free it, so no pin is printed.
-            return ()
+            return (), tuple(taken)
         switched.extend(first)
 
 

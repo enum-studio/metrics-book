@@ -50,12 +50,13 @@ from .unique_source_support import (
     SPEND,
     SPEND_JOINS,
     SPONSORSHIPS,
-    STATE_FORM,
     TARGETS,
     Case,
     applied,
     files,
     join,
+    offered,
+    still_warned,
 )
 
 MARTS = re.compile(r'"marts"\."(\w+)"')
@@ -307,12 +308,12 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     fixed = applied(CASES, found)
     repo = repository(tmp_path / "repo", fixed)
     assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
-    assert list(unique_source_warnings(repo, read_repo(repo))) == []
+    assert still_warned(found, unique_source_warnings(repo, read_repo(repo))) == []
+    forms = offered(found)
     expected: dict[tuple[str, str, str], str] = {}
     # A fact that reaches the dates only through a many_to_many is never ranked:
     # pinned, anfra reads FROM the unique() model and joins that fact.
     through: dict[tuple[str, str, str], tuple[str, str, str]] = {}
-    printed = 0
     unpinned = set()
     for problem in found:
         value = problem.value
@@ -320,27 +321,26 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
         metric = str(problem.name).split(".")[-1]
         dataset = str(value["dataset"])
         if problem.suggestion.startswith(NO_PIN_FORM):
-            # Nothing to apply: the warning says no pin fixes it.
+            # No pin to apply: the warning says none fixes it.
             unpinned.add(dataset)
-            continue
-        printed += 2 if " or add | " in problem.suggestion else 1
-        printed += STATE_FORM in problem.suggestion
         for form in ("pinned", "grouped", "stated"):
-            if f"{form}_{metric}" in fixed[dataset].metrics:
-                for breakdown in value["breakdowns"]:
-                    key = (dataset, f"{form}_{metric}", breakdown)
-                    own = value["own"][0]
-                    if form == "stated":
-                        # The dimension the metric says it means is listed.
-                        expected[key] = str(value["lists"])
-                    elif own in value["candidates"]:
-                        expected[key] = own
-                    else:
-                        through[key] = (
-                            value["unique"][0].split(".")[0],
-                            own,
-                            str(value["lists"]),
-                        )
+            # A form only under the breakdowns whose warning offered it.
+            for breakdown in value["breakdowns"]:
+                if breakdown not in forms.get((dataset, f"{form}_{metric}"), ()):
+                    continue
+                key = (dataset, f"{form}_{metric}", breakdown)
+                own = value["own"][0]
+                if form == "stated":
+                    # The dimension the metric says it means is listed.
+                    expected[key] = str(value["lists"])
+                elif own in value["candidates"]:
+                    expected[key] = own
+                else:
+                    through[key] = (
+                        value["unique"][0].split(".")[0],
+                        own,
+                        str(value["lists"]),
+                    )
     # The pin of the two-breakdown market case, a >= join pinned with -, a
     # Relationship block pinned by its name, each listed dimension stated, and
     # the pins of a fact that reaches the dates only through a many_to_many:
@@ -365,10 +365,18 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     }
     assert unpinned == {
         "flights_on_the_dates_orders_to_channels",
+        "flights_on_the_dates_promotions_and_orders_to_channels",
+        "flights_on_the_dates_spend_and_targets_to_channels",
         "flights_only_through_orders_window",
     }
+    # The pin offered by market alone, where by channel no pin frees the flights.
+    assert forms[
+        ("flights_through_orders_by_market_and_channel", "pinned_average_daily_spend")
+    ] == {MARKETS}
     # Every printed suggestion was applied: each warning, each form it offers.
-    assert sum(len(case.metrics) for case in fixed.values()) == printed
+    assert {
+        (name, metric) for name, case in fixed.items() for metric in case.metrics
+    } == set(forms)
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
     for key, (model, own, named) in through.items():
         models = first_cte(repo, anfra_tool, *key)

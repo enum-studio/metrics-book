@@ -616,6 +616,59 @@ CASES = {
         DATES,
         {"average_daily_spend": FLIGHT_AVERAGE},
     ),
+    # The flights are in force on the dates. The promotions reach the dates and
+    # the channels in two joins, so anfra lists their days. With the promotions
+    # switched off it lists the orders' days in window, and the orders are the
+    # flights' only way to the channels: no pin fixes it, and the missing join
+    # is the flights' to the channels, not to the dates.
+    "flights_on_the_dates_promotions_and_orders_to_channels": Case(
+        [ORDERS, FLIGHTS, CHANNELS, TARGETS, PROMOTIONS, DATES],
+        [
+            join(TARGETS_DATE_NE),
+            join(PROMOTIONS_DATE),
+            join(IN_FORCE, one_way=False),
+            join(PROMOTIONS_CHANNEL),
+            join(ORDERS_CHANNEL, one_way=False),
+            join(ORDERS_IN_WINDOW, one_way=False),
+        ],
+        PROMOTIONS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
+    # The same with ad spend listed first and the daily targets, one to one with
+    # the dates, as the flights' only way to the channels.
+    "flights_on_the_dates_spend_and_targets_to_channels": Case(
+        [SPEND, CHANNELS, FLIGHTS, MONTHS, TARGETS, DATES],
+        [
+            join(SPEND_CHANNEL),
+            join(IN_FORCE_MONTH, one_way=False),
+            join(SPEND_DATE, one_way=False),
+            join(IN_FORCE, one_way=False),
+            join(TARGETS_DATE_GE),
+            join(TARGETS_DATE),
+            join(TARGETS_CHANNEL),
+        ],
+        SPEND,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
+    # The flights reach the markets and, through their orders, the channels and
+    # the dates. anfra lists the orders' days by both breakdowns. Switching the
+    # orders' join to the markets off frees the flights by market only: by
+    # channel the orders stay their only way, so that pin is offered by market
+    # alone.
+    "flights_through_orders_by_market_and_channel": Case(
+        [MARKETS, PROMOTIONS, ORDERS, CHANNELS, DATES, FLIGHTS],
+        [
+            join(FLIGHTS_ORDER),
+            join(PROMOTIONS_CHANNEL),
+            join(ORDERS_MARKET),
+            join(FLIGHTS_MARKET),
+            join(ORDERS_ON_DATE),
+            join(ORDERS_CHANNEL, one_way=False),
+            join(IN_FORCE, one_way=False),
+        ],
+        ORDERS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
     # The returns reach the dates and, through their orders, the channels. The
     # orders on the way decide the rows but reach no date, so the pin switches
     # off the returns' own joins, and anfra then reads FROM the dates through
@@ -708,23 +761,26 @@ def applied(cases: dict[str, Case], warnings: Iterable[Problem]) -> dict[str, Ca
     starts from the fact it names. A fact reached only through a many_to_many
     gets the pin alone: "Add | with_relationships(...) to list ...". A listed
     dimension adds `stated_<metric>`, which states its joins as intended. A
-    warning that says no pin fixes it offers nothing to apply. One case per
+    warning that says no pin fixes it offers no pin, only a stated form. One case per
     warned dataset with something to apply, holding only these metrics."""
     found: dict[str, dict[str, str]] = {}
     for problem in warnings:
         assert isinstance(problem.value, dict), problem
-        if problem.suggestion.startswith(NO_PIN_FORM):
-            assert "with_relationships(" not in problem.suggestion, problem
+        suggestion, _, stated = problem.suggestion.partition(STATE_FORM)
+        unpinned = suggestion.startswith(NO_PIN_FORM)
+        assert not unpinned or "with_relationships(" not in suggestion, problem
+        if unpinned and not stated:
             continue
         name = str(problem.value["dataset"])
         metric = str(problem.name).split(".")[-1]
         definition = cases[name].metrics[metric]
         metrics = found.setdefault(name, {})
-        suggestion, _, stated = problem.suggestion.partition(STATE_FORM)
         if stated:
             state = stated.partition(" is intended, state it with | ")[2]
             assert state.startswith("with_relationships("), problem.suggestion
             metrics[f"stated_{metric}"] = f"{definition} | {state}"
+        if unpinned:
+            continue
         if suggestion.startswith("Add | "):
             pin = suggestion.removeprefix("Add | ").split(" to list ")[0]
             assert pin.startswith("with_relationships("), problem.suggestion
@@ -739,6 +795,45 @@ def applied(cases: dict[str, Case], warnings: Iterable[Problem]) -> dict[str, Ca
         if pin:
             metrics[f"pinned_{metric}"] = f"{definition} | {pin}"
     return {name: cases[name]._replace(metrics=m) for name, m in found.items()}
+
+
+def offered(warnings: Iterable[Problem]) -> dict[tuple[str, str], set[str]]:
+    """The breakdowns under which each (dataset, metric `applied` writes) was
+    offered: a warning offers its forms only under the breakdowns it names."""
+    found: dict[tuple[str, str], set[str]] = {}
+    for problem in warnings:
+        assert isinstance(problem.value, dict), problem
+        suggestion, _, stated = problem.suggestion.partition(STATE_FORM)
+        forms = ["stated"] if stated else []
+        if not suggestion.startswith(NO_PIN_FORM):
+            if suggestion.startswith("Add | ") or " or add | " in suggestion:
+                forms.append("pinned")
+            if GROUP_FORM.search(suggestion):
+                forms.append("grouped")
+        metric = str(problem.name).split(".")[-1]
+        for form in forms:
+            key = (str(problem.value["dataset"]), f"{form}_{metric}")
+            found.setdefault(key, set()).update(problem.value["breakdowns"])
+    return found
+
+
+def still_warned(
+    warnings: Iterable[Problem], after: Iterable[Problem]
+) -> list[tuple[str, str, str]]:
+    """Each (dataset, applied metric, breakdown) still warned after `applied`
+    under a breakdown whose warning offered that form. A breakdown whose own
+    warning offers no pin may still warn on a metric pinned for another."""
+    forms = offered(warnings)
+    left = []
+    for problem in after:
+        assert isinstance(problem.value, dict), problem
+        key = (str(problem.value["dataset"]), str(problem.name).split(".")[-1])
+        left += [
+            (*key, breakdown)
+            for breakdown in problem.value["breakdowns"]
+            if breakdown in forms.get(key, set())
+        ]
+    return left
 
 
 def files(cases: dict[str, Case] = CASES) -> dict[str, str]:

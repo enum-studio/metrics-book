@@ -377,8 +377,8 @@ For the semantic layer:
   as its suggestion writes, or start from the fact with
   `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
   numbers: list them in `expected_changes`. Where the warning says no single pin
-  fixes it, the metric's fact reaches the named models only through the listed
-  fact: join the fact to exactly those models in the dataset.
+  fixes it, it names the models the metric's fact reaches only through models a
+  pin would take out: join the fact to exactly those models in the dataset.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
