@@ -1,6 +1,7 @@
 """The brand's files: a project's `brand/` folder, and the core's defaults under
 them. A role (logo, mark) is the project's when it has any file for it, so a
-project's light mark is never shown beside the core's dark one.
+project's light mark is never shown beside the core's dark one. The one gap is a
+project with only a dark file: the role's light file is then the core's.
 
 Every read and write of a project's file goes through here, and none follows a
 symbolic link: a link in `brand/` would make `mb brand` write to, or read from,
@@ -333,12 +334,17 @@ def effective(
     defaults = read_folder(DEFAULTS_FOLDER)
     shown = dict(files)
     for family in FAMILIES:
-        if not any(Path(name).stem in family for name in files):
-            shown |= {
-                n: _recoloured(n, d, palette)
-                for n, d in defaults.items()
-                if Path(n).stem in family
-            }
+        own = {Path(name).stem for name in files} & set(family)
+        # No file for the role: the core's whole family. Only the dark one: the
+        # core's light file, so the role always has a light file; the project's
+        # dark file is kept exactly as it is. Only a light one needs nothing,
+        # as dark falls back to it.
+        missing = set(family) if not own else {family[0]} - own
+        shown |= {
+            n: _recoloured(n, d, palette)
+            for n, d in defaults.items()
+            if Path(n).stem in missing
+        }
     return shown
 
 

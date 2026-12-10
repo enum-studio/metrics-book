@@ -98,7 +98,9 @@ surface, the tile is that mode's `ink` with the lines in its `surface`. The
 default palette, Bottle, gives a green tile, lighter in dark; the files on
 disk are drawn in Harbor's colours. The
 logo is that tile beside the name in the mode's `ink`, and
-replacing either changes no project. Each file may also be a PNG (`logo.png`, `mark.png`) where the
+replacing either changes no project. A project that brings only `logo-dark` or
+`mark-dark`, with no light file, keeps it as it is and shows the core's light
+logo or mark, recoloured in its palette; nothing refuses. Each file may also be a PNG (`logo.png`, `mark.png`) where the
 organisation has no vector logo.
 
 ## Icons, made from the mark
