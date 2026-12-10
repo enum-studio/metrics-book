@@ -942,6 +942,12 @@ def child() -> None:
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
+                # The stored previews' rendering flags, so a kit preview draws
+                # exactly as a report preview does.
+                "--disable-gpu",
+                "--disable-partial-raster",
+                "--run-all-compositor-stages-before-draw",
+                "--font-render-hinting=none",
             ]
         )
         try:
