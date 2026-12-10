@@ -23,6 +23,7 @@ import {
   topPoints,
   valueRange,
   zoomLimit,
+  clampCenter,
   type HeatCell,
   type MapPoint,
 } from "./map-layout";
@@ -42,6 +43,7 @@ const chart = vi.hoisted(() => ({
   convertFromPixel: vi.fn<(finder: unknown, at: number[]) => number[]>(
     (_finder, at) => [(at[0] ?? 0) / 10, 60 - (at[1] ?? 0) / 10],
   ),
+  dispatchAction: vi.fn<(action: unknown) => void>(),
   getWidth: () => 200,
   getHeight: () => 100,
 }));
@@ -248,6 +250,20 @@ describe("the map's arithmetic", () => {
     expect(europe?.max).toBeLessThan(43);
     expect(europe?.min).toBeCloseTo(23 / 360, 5);
     expect(zoomLimit(0, 312)).toBeNull();
+  });
+
+  it("keeps a view's edges inside the world, and a view wider than it on its middle", () => {
+    const span = { longitude: 40, latitude: 20 };
+    expect(clampCenter([0, 0], span)).toEqual([0, 0]);
+    expect(clampCenter([-180, 90], span)).toEqual([-160, 80]);
+    expect(clampCenter([500, -500], span)).toEqual([160, -80]);
+    // The whole world or more across an axis centres that axis.
+    expect(clampCenter([15.4, 60.2], { longitude: 360, latitude: 20 })).toEqual(
+      [0, 60.2],
+    );
+    expect(
+      clampCenter([15.4, 60.2], { longitude: 400, latitude: 332.7 }),
+    ).toEqual([0, 0]);
   });
 
   it("zooms out until the whole world fits the box, whatever its shape", () => {
@@ -669,7 +685,7 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
   expect(onSelect).toHaveBeenCalledWith(points[0]);
 });
 
-it("lets the reader pan to a polar point without pulling the view back", () => {
+it("pulls a view that reaches past the pole back to the pole, its polar point still in view", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -695,7 +711,6 @@ it("lets the reader pan to a polar point without pulling the view back", () => {
   const handler = chart.on.mock.calls.find(
     ([event]) => event === "georoam",
   )?.[1];
-  const calls = chart.setOption.mock.calls.length;
   chart.convertFromPixel.mockImplementation((_finder, at) => [
     (at[0] ?? 0) / 10,
     89 - (at[1] ?? 0) / 100,
@@ -708,7 +723,15 @@ it("lets the reader pan to a polar point without pulling the view back", () => {
       60 - (at[1] ?? 0) / 10,
     ]);
   }
-  // Only the series redraws: the centre was not moved back from 88.5.
-  expect(chart.setOption.mock.calls.length).toBe(calls + 1);
-  expect(onRoam).toHaveBeenCalledWith({ center: [10, 88.5], zoom: 1 });
+  // The box shows 10 degrees up, so its top reaches 93.5, past the pole: the
+  // map pans to a centre of 85 by a roam action, 800 px down at 10 px a degree.
+  // The point at 88.5 stays in view.
+  expect(chart.dispatchAction).toHaveBeenCalledWith({
+    type: "geoRoam",
+    componentType: "geo",
+    geoIndex: 0,
+    dx: 0,
+    dy: -800,
+  });
+  expect(onRoam).toHaveBeenCalled();
 });

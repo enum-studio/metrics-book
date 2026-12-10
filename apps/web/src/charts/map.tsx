@@ -9,6 +9,7 @@ import {
   numeric,
   radiusOf,
   rampStep,
+  clampCenter,
   zoomLimit,
   type Bounds,
   type Cluster,
@@ -547,6 +548,41 @@ export default function MapChart(props: MapChartProps) {
       });
       if (scaleLimit !== null) chart.setOption({ geo: { scaleLimit } });
     };
+    /**
+     * Keeps the view's edges inside the world, whatever moved it: the centre
+     * moves until no edge is past a pole or the date line, and a view wider
+     * than the world sits on its middle. It pans by a roam action, not by
+     * setOption: inside a georoam handler ECharts writes its own centre back
+     * after, so a set centre would be lost on the next roam. The action's
+     * georoam finds the view settled, so this does not loop. Returns where
+     * the map is after.
+     */
+    const settle = (): MapRoam | null => {
+      const now = here();
+      if (chart === null || now === null) return now;
+      const across = degreeWidth();
+      const down = across * latitudeRatio();
+      const center = clampCenter(now.center, {
+        longitude: chart.getWidth() / across,
+        latitude: down > 0 ? chart.getHeight() / down : Infinity,
+      });
+      if (
+        Math.abs(center[0] - now.center[0]) < 1e-9 &&
+        Math.abs(center[1] - now.center[1]) < 1e-9
+      )
+        return now;
+      // Pan by the px that bring the clamped centre to the box's middle.
+      const target = toPixel(center[0], center[1]);
+      if (target === null) return now;
+      chart.dispatchAction({
+        type: "geoRoam",
+        componentType: "geo",
+        geoIndex: 0,
+        dx: chart.getWidth() / 2 - target[0],
+        dy: chart.getHeight() / 2 - target[1],
+      });
+      return here();
+    };
     const moved = () => {
       regroup();
       callbacks.current.onBounds?.(bounds());
@@ -558,22 +594,12 @@ export default function MapChart(props: MapChartProps) {
       drawn.setOption(option(NO_LAYOUT, place), { notMerge: true });
       perDegree = degreeWidth() / (place.roam?.zoom ?? 1);
       limit();
+      settle();
       // Clusters and heat gather in screen space, so they need the map laid out first.
       moved();
       drawn.on("georoam", () => {
-        const now = here();
-        if (now !== null) {
-          // The world cannot be dragged off screen: the middle stays on it.
-          // setOption does not raise georoam, so this cannot loop.
-          const [lon, lat] = now.center;
-          const center = [
-            Math.min(180, Math.max(-180, lon)),
-            Math.min(90, Math.max(-90, lat)),
-          ] as const;
-          if (center[0] !== lon || center[1] !== lat)
-            drawn.setOption({ geo: { center: [...center] } });
-          callbacks.current.onRoam?.({ center, zoom: now.zoom });
-        }
+        const now = settle();
+        if (now !== null) callbacks.current.onRoam?.(now);
         moved();
       });
       drawn.on("click", (clicked: unknown) => {
@@ -609,6 +635,7 @@ export default function MapChart(props: MapChartProps) {
       chart.resize();
       perDegree = degreeWidth() / zoom;
       limit();
+      settle();
       moved();
     });
     observer.observe(element);

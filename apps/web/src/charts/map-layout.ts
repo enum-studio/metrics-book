@@ -384,6 +384,32 @@ export function zoomLimit(
   };
 }
 
+/** The world's edges in degrees, which no view of the map may reach past. */
+export const WORLD = { west: -180, east: 180, south: -90, north: 90 } as const;
+
+/**
+ * The centre that keeps a view inside the world. `span` is the degrees the
+ * view shows, across and up: each of its edges stays within `WORLD`, so the
+ * reader never sees blank space beyond a pole or the date line. An axis the
+ * view covers whole centres on the world's middle. ECharts' geo is linear in
+ * degrees on both axes, so the span is the box's px over the px a degree takes.
+ */
+export function clampCenter(
+  center: readonly [number, number],
+  span: { longitude: number; latitude: number },
+): [number, number] {
+  const axis = (at: number, shown: number, low: number, high: number) => {
+    if (!(shown > 0) || !Number.isFinite(shown)) return at;
+    // A hair of slack, so a view at the zoom floor counts as the whole world.
+    if (shown >= high - low - 1e-9) return (low + high) / 2;
+    return Math.min(high - shown / 2, Math.max(low + shown / 2, at));
+  };
+  return [
+    axis(center[0], span.longitude, WORLD.west, WORLD.east),
+    axis(center[1], span.latitude, WORLD.south, WORLD.north),
+  ];
+}
+
 /** The categories of the points in name order, "" for a point with none. */
 export function categoryNames(points: readonly MapPoint[]): string[] {
   return [...new Set(points.map((point) => point.category ?? ""))].sort(

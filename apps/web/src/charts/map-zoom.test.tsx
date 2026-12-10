@@ -325,7 +325,44 @@ it("moves the other half on a wheel roam, which carries a zoom and no pan, out t
   same();
 });
 
-it("stops a pan at the edge of the world, and the other half stops with it", () => {
+/** The degrees at the box's four edges, as the map shows them now. */
+function edges(chart: ReturnType<typeof charts>[number]) {
+  const [west, north] = chart.convertFromPixel({ geoIndex: 0 }, [0, 0]);
+  const [east, south] = chart.convertFromPixel({ geoIndex: 0 }, [
+    chart.getWidth(),
+    chart.getHeight(),
+  ]);
+  return {
+    west: west ?? NaN,
+    east: east ?? NaN,
+    north: north ?? NaN,
+    south: south ?? NaN,
+  };
+}
+
+const roamBy = (
+  chart: ReturnType<typeof charts>[number],
+  motion: {
+    dx?: number;
+    dy?: number;
+    zoom?: number;
+    originX?: number;
+    originY?: number;
+  },
+) => {
+  act(() => {
+    chart.dispatchAction({
+      type: "geoRoam",
+      componentType: "geo",
+      geoIndex: 0,
+      originX: 40,
+      originY: 30,
+      ...motion,
+    });
+  });
+};
+
+it("stops a pan with the view's edge at the world's edge, and the other half stops with it", () => {
   observe();
   sizeBox({ width: 600, height: 400 });
   const container = document.body.appendChild(document.createElement("div"));
@@ -336,24 +373,105 @@ it("stops a pan at the edge of the world, and the other half stops with it", () 
   const [left, right] = charts();
   if (left === undefined || right === undefined)
     throw new Error("the map drew no halves");
-  const pan = (dx: number, dy: number) => {
-    act(() => {
-      left.dispatchAction({
-        type: "geoRoam",
-        componentType: "geo",
-        geoIndex: 0,
-        dx,
-        dy,
-      });
-    });
+  const same = () => {
+    const [one, other] = [edges(left), edges(right)];
+    expect(other.west).toBeCloseTo(one.west, 6);
+    expect(other.north).toBeCloseTo(one.north, 6);
+    expect(geoOf(right)?.zoom).toBeCloseTo(geoOf(left)?.zoom ?? 0, 5);
   };
-  pan(-1e6, 1e6);
-  const [lon, lat] = geoOf(left)?.center ?? [];
-  expect(Math.abs(lon ?? 0)).toBeCloseTo(180, 5);
-  expect(Math.abs(lat ?? 0)).toBeCloseTo(90, 5);
-  const [otherLon, otherLat] = geoOf(right)?.center ?? [];
-  expect(otherLon).toBeCloseTo(lon ?? 0, 5);
-  expect(otherLat).toBeCloseTo(lat ?? 0, 5);
+  const before = edges(left);
+  // Content dragged right and down: the view runs west and north.
+  roamBy(left, { dx: 1e6, dy: 1e6 });
+  let now = edges(left);
+  expect(now.west).toBeCloseTo(-180, 5);
+  expect(now.north).toBeCloseTo(90, 5);
+  expect(now.east - now.west).toBeCloseTo(before.east - before.west, 5);
+  expect(now.north - now.south).toBeCloseTo(before.north - before.south, 5);
+  same();
+  roamBy(left, { dx: -1e6, dy: -1e6 });
+  now = edges(left);
+  expect(now.east).toBeCloseTo(180, 5);
+  expect(now.south).toBeCloseTo(-90, 5);
+  same();
+});
+
+it.each([
+  [341, 318],
+  [310, 382],
+])(
+  "at the zoom floor in a %ix%i box the view is the whole world, however it was panned",
+  (width, height) => {
+    observe();
+    sizeBox({ width, height });
+    const container = document.body.appendChild(document.createElement("div"));
+    act(() => {
+      root = createRoot(container);
+      root.render(<Held view="points" halves={2} />);
+    });
+    const [chart, other] = charts();
+    if (chart === undefined || other === undefined)
+      throw new Error("the map drew no halves");
+    // Off centre, then out to the floor about a corner.
+    roamBy(chart, { dx: -80, dy: 50 });
+    roamBy(chart, { zoom: 0.0001, originX: width - 5, originY: 7 });
+    for (const each of [chart, other]) {
+      const view = edges(each);
+      expect(view.west).toBeCloseTo(-180, 4);
+      expect(view.east).toBeCloseTo(180, 4);
+      expect((view.north + view.south) / 2).toBeCloseTo(0, 4);
+      expect(geoOf(each)?.center?.[0]).toBeCloseTo(0, 4);
+      expect(geoOf(each)?.center?.[1]).toBeCloseTo(0, 4);
+    }
+    // Dragging at the floor moves nothing.
+    roamBy(chart, { dx: 90, dy: -90 });
+    expect(edges(chart).west).toBeCloseTo(-180, 4);
+    expect(geoOf(chart)?.center?.[1]).toBeCloseTo(0, 4);
+  },
+);
+
+it("fits a point at 88.5 north inside a view whose top stops at the pole", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const polar = [place("pole", 10, 88.5)];
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      <MapChart
+        {...props}
+        points={polar}
+        fit={fitBounds(polar)}
+        view="points"
+      />,
+    );
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  const view = edges(chart);
+  expect(view.north).toBeLessThanOrEqual(90 + 1e-6);
+  expect(view.north).toBeGreaterThan(88.5);
+  expect(view.south).toBeLessThan(88.5);
+  expect(view.west).toBeLessThan(10);
+  expect(view.east).toBeGreaterThan(10);
+});
+
+it("stops the view at the date line and the pole, not with the centre there", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" />);
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  roamBy(chart, { dx: -1e6, dy: 0 });
+  // A centre of 180 would show out to 249 degrees; the edge stops at 180.
+  expect(edges(chart).east).toBeCloseTo(180, 5);
+  expect(Math.abs(geoOf(chart)?.center?.[0] ?? 0)).toBeLessThan(180);
+  roamBy(chart, { dx: 0, dy: 1e6 });
+  expect(edges(chart).north).toBeCloseTo(90, 5);
+  expect(Math.abs(geoOf(chart)?.center?.[1] ?? 0)).toBeLessThan(90);
 });
 
 it("draws once its box has a size, and survives the box losing it", () => {
