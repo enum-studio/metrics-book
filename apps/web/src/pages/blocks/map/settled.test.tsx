@@ -88,6 +88,14 @@ it("keeps a page unsettled while its map's chunk loads, so an export never print
   read.setQueryData(["pages", "page", PAGE.path], PAGE);
   expect(document.body.textContent).toContain("Loading the map");
   expect(pageSettled(read)).toBe("pending");
+  // The renderer finds the loading state by its one attribute and names the
+  // block by its wrapper (report_previews.loading_blocks).
+  const loading = () =>
+    [...document.querySelectorAll("[data-loading]")].map((node) => {
+      const block = node.closest("[data-block]");
+      return `${block?.getAttribute("data-block-id") ?? ""} ${block?.getAttribute("data-block") ?? ""}`;
+    });
+  expect(loading()).toContain("0.0 map");
   chunk.gate.open?.();
   // React shows a suspended part's content no sooner than 300 ms in.
   await vi.waitFor(async () => {
@@ -96,4 +104,5 @@ it("keeps a page unsettled while its map's chunk loads, so an export never print
   });
   expect(document.body.textContent).not.toContain("Loading the map");
   expect(pageSettled(read)).toBe("passed");
+  expect(loading()).not.toContain("0.0 map");
 });

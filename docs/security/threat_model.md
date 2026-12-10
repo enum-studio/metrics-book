@@ -8609,6 +8609,17 @@ page or a record), a stage, an HTTP status and an API error code. The worker
 checks every part against those sets again when the child sends it and drops a
 cause with any part outside them, so a cause carries no free text, path or
 answer body.
+A page that would print a block still loading fails with
+`preview_block_not_drawn` instead, in the preview step and in the
+`page_exports` step. Its detail carries `field`, a fixed `rule` and
+`suggestion`, and a `value` list of up to 8 block names from the untrusted page
+and child. The worker re-checks each name against `BLOCK_NAME`: a place of at
+most three digits each and a kind from the web's block registry or `custom`,
+anything else becoming the fixed placeholder `unnamed_block`, never dropped. It deduplicates and keeps at most 8. The
+names come only from attributes the SPA writes: place indexes and the block
+kind or custom block name from the page file, never row values. The export
+fails on the count of rendered loading states, so a refused name still fails
+it, and the query that counts them is bounded and fails the render on timeout.
 
 The template account has only `viewer`, key pairs only and a 90-day key age.
 Its optional core secret is `REPORT_PREVIEW_PRIVATE_JWK`, delivered only to jobs. Project declarations name

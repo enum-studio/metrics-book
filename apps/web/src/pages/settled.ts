@@ -5,6 +5,13 @@ import type { QueryClient } from "@tanstack/react-query";
  * marks itself with `data-custom-settled` until it has: a custom block's
  * frame, and a chart whose code loads lazily, from its loading state until
  * its chart's first render has finished.
+ *
+ * Every loading state also carries `data-loading`: the shared `Loading`
+ * component, and a chart or custom frame until it has drawn. Once the page
+ * settles, or runs out of time, the export renderer counts the rendered ones
+ * and fails the export with `preview_block_not_drawn`, naming each such block
+ * by its wrapper's `data-block-id` and `data-block`, rather than print it
+ * loading. A loading state that is not rendered would not print.
  */
 export function pageSettled(
   client: QueryClient,
