@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
@@ -60,6 +61,7 @@ import type { ToolServices } from "./result.js";
 import { createCatalogService } from "../services/catalog.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createQueryService } from "../services/query.js";
+import { maskingKey, tagPolicy } from "../services/masking.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { createReportService } from "../services/reports.js";
 import { createSearchService } from "../services/search.js";
@@ -110,6 +112,16 @@ let fixture: Fixture;
 let anfra: AnfraFixture | undefined;
 let app: ReturnType<typeof createApp>;
 let services: ToolServices;
+// A pivot page over the pii-tagged customer, and the policy that masks it,
+// are added to the app while a test sets this.
+let maskedPivot = false;
+const ORDERS = "fct_orders_base__orders";
+const CUSTOMER = `${ORDERS}.customer_id`;
+const PII = tagPolicy(
+  "pii",
+  "Identifies or contacts a single person, alone or with other columns.",
+  { mask: "sha256", aggregates: "count_only" },
+);
 
 it.each(["viewer", "sales_viewer", "finance_viewer", "admin", "unassigned"])(
   "get_goals omits unreadable metrics for %s before querying",
@@ -333,6 +345,10 @@ function appWith(
       engine: anfra.engine,
       catalog: loadDatasetCatalog(root),
       publicBaseUrl: new URL(BASE),
+      ...(maskedPivot && {
+        maskingKey: maskingKey("2d".repeat(32)),
+        tagPolicies: () => Promise.resolve(new Map([[PII.tag, PII]])),
+      }),
     }),
   };
   const datasets = loadDatasetCatalog(root);
@@ -385,24 +401,66 @@ function appWith(
     connections: [],
     alert_rules: [],
   };
+  if (maskedPivot)
+    pages.pages.push({
+      path: "sales/pivot",
+      title: "Pivot",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Pivot",
+      kind: "dashboard",
+      parameter: null,
+      dimension: null,
+      audience: "everyone",
+      filters: [],
+      exports: ["markdown"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            {
+              pivot: {
+                rows: CUSTOMER,
+                columns: `${ORDERS}.channel`,
+                metrics: [
+                  {
+                    dataset: "ecommerce_sales",
+                    metric: "total_net_sales_excl_vat",
+                  },
+                ],
+                dataset: "ecommerce_sales",
+                totals: true,
+              },
+            },
+          ],
+        },
+      ],
+    });
   const pageService = createPageService({
     ...common,
     authorizer: contentAuthorizer,
     pool: api,
     pages,
-    catalogService: services.catalog,
+    // The pivot's dataset is the project's, not the fixture's.
+    ...(maskedPivot && { catalog: datasets }),
+    catalogService: maskedPivot ? catalog : services.catalog,
   });
   services.pageExports = createPageExports({
     ui: DEFAULT_UI,
     gitSha: fixture.gitSha,
+    // The pivot reads the weeks the sample data holds.
+    ...(maskedPivot && { now: () => new Date("2026-10-20T12:00:00Z") }),
     pageService,
-    datasets: fixture.datasetCatalog,
+    datasets: maskedPivot ? datasets : fixture.datasetCatalog,
     authorizer,
     audit: log,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
+      ...(maskedPivot && { now: () => new Date("2026-10-20T12:00:00Z") }),
       queries: services.queries,
-      catalog: services.catalog,
+      catalog: maskedPivot ? catalog : services.catalog,
       records: createRecordService({
         ...common,
         pool: api,
@@ -876,6 +934,7 @@ it.each(["sales_viewer", "admin"])(
     }
     const markdown = await createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries: services.queries,
       catalog: services.catalog,
       records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -974,6 +1033,7 @@ it.each([
       const hidden = role === "sales_viewer";
       const markdown = await createPageMarkdown({
         ui: DEFAULT_UI,
+        brand: DEFAULT_NUMBER_BRAND,
         queries: services.queries,
         catalog: services.catalog,
         records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -2734,4 +2794,65 @@ it("returns an empty check-in and isolates another person's follows through REST
     next_cursor: null,
     alerts_truncated: false,
   });
+});
+
+it("leaves a pivot over a pii customer out of get_page for a masked reader and shows the ids to a pii_reader", async () => {
+  const tagged = `dbt_column:${CUSTOMER}`;
+  const dimension = `dimension:${CUSTOMER}`;
+  const metric = "metric:ecommerce_sales.total_net_sales_excl_vat";
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+            ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_sales'])
+     on conflict (id) do nothing`,
+    [tagged, dimension, CUSTOMER],
+  );
+  // The pivot reads the metric's detail, so the catalog must hold it.
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+     values($1,'metric','semantic','total_net_sales_excl_vat','ecommerce_sales','{ecommerce_sales}',$2::jsonb)
+     on conflict (id) do nothing`,
+    [
+      metric,
+      JSON.stringify({
+        tags: ["direction:higher_is_better", "rollup:sum"],
+        values: {
+          date: "dim_ecommerce_high_level__dates.calendar_date",
+          periods: ["28d"],
+          period: "28d",
+          grain: "day",
+          compare: "none",
+          breakdowns: {},
+          breakdown: "none",
+          matures_after_days: 0,
+        },
+      }),
+    ],
+  );
+  const signedIn = await signIn(["viewer", "pii_reader"]);
+  identities.set(
+    "pii_reader",
+    await connect(undefined, { signedIn, client: await register() }),
+  );
+  maskedPivot = true;
+  app = appWith(audit);
+  try {
+    // The reader who may unmask is the control: the grid exists and shows ids.
+    const reader = await call("pii_reader", "get_page", {
+      path: "sales/pivot",
+    });
+    const real = JSON.stringify(reader.structuredContent);
+    expect(real).toMatch(/cus_\d+/u);
+    expect(real).toContain("| Total |");
+    const masked = await call("viewer", "get_page", { path: "sales/pivot" });
+    const text = JSON.stringify(masked);
+    expect(text).not.toMatch(/cus_\d+/u);
+    expect(text).not.toContain("| Total |");
+  } finally {
+    maskedPivot = false;
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[tagged, dimension, metric]],
+    );
+  }
 });

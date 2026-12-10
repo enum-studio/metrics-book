@@ -52,6 +52,16 @@ def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
         assert heavy not in runs
 
 
+def test_the_light_gate_builds_the_page_preview_bundle():
+    # No workflow ran the preview suite or any web test, so a page preview
+    # bundle carrying the app shell merged red on the light gate.
+    runs = [step.get("run", "") for step in CI["jobs"]["preview"]["steps"]]
+    assert (
+        "pnpm --dir apps/web exec vitest run --project unit"
+        " src/pages/preview-bundle.test.ts"
+    ) in runs
+
+
 def test_no_expression_reaches_a_light_run_script():
     runs = [step["run"] for step in steps(CI) if "run" in step]
     assert runs

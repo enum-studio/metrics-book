@@ -625,3 +625,28 @@ it("shows the too-many-queries refusal's message and suggestion as the page's er
   );
   expect(host.textContent).not.toContain("Something went wrong");
 });
+
+it.each([
+  [10004.9, "0.0%", "text-ink-secondary"],
+  [9995.1, "0.0%", "text-ink-secondary"],
+  [10005.1, "+0.1%", "text-better"],
+  [9994.9, "-0.1%", "text-worse"],
+])(
+  "writes a goal's change on last year with %s so far as %s",
+  async (soFar, text, tone) => {
+    media();
+    await content({}, vi.fn(), {
+      ...ANSWER,
+      tree: [
+        {
+          ...GOAL,
+          so_far: String(soFar),
+          last_year: "10000",
+        },
+      ],
+    });
+    const change = host.querySelector(".goal-change");
+    expect(change?.textContent).toBe(text);
+    expect(change?.classList.contains(tone)).toBe(true);
+  },
+);
