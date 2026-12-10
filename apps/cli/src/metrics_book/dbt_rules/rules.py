@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import yaml
+
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.projects import conventions_root
@@ -73,6 +75,9 @@ def manifest_failures(
 ) -> list[Failure]:
     """What a parsed project breaks, with file paths under root."""
     project = conventions_root(root)
+    # The rules harness always parses with a duckdb profile, so the project's
+    # own stack.yml names the warehouse its models are built on.
+    adapter = _warehouse(project) or manifest["metadata"].get("adapter_type")
     exceptions = exceptions or Exceptions()
     failures: list[Failure] = []
     for node in own_models(manifest):
@@ -103,15 +108,33 @@ def manifest_failures(
                 ),
                 *_contract_failures(node, root, conventions=style, excepted=excepted),
                 *_date_order_failures(
-                    node, root, conventions=style, exceptions=model_exceptions
+                    node,
+                    root,
+                    conventions=style,
+                    exceptions=model_exceptions,
+                    adapter=adapter,
                 ),
                 *_relation_name_failures(node, root),
                 *_alias_failures(node, root),
+                *_partition_failures(node, adapter, root),
+                *_mart_materialization_failures(node, adapter, root),
                 *layout,
             )
         )
     failures.extend(_identifier_length_failures(manifest, root))
+    failures.extend(_lake_option_failures(manifest, root))
     return sorted(failures, key=lambda failure: (failure.file, failure.subject))
+
+
+def _warehouse(project: Path) -> str | None:
+    """The warehouse type the project's stack.yml names, if it names one."""
+    try:
+        stack = yaml.safe_load((project / "stack.yml").read_text())
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return None
+    warehouse = stack.get("warehouse") if isinstance(stack, dict) else None
+    kind = warehouse.get("type") if isinstance(warehouse, dict) else None
+    return kind if isinstance(kind, str) else None
 
 
 def catalog_failures(
@@ -347,9 +370,11 @@ def _date_order_failures(
     *,
     conventions: Conventions = DEFAULTS,
     exceptions: Exceptions | None = None,
+    adapter: str | None = None,
 ) -> list[Failure]:
     """A fact mart ends its final select ordered by its date, so the warehouse can
-    skip the rows a date window misses (docs/standards/performance.md, Storage)."""
+    skip the rows a date window misses (docs/standards/performance.md, Storage).
+    On duckdb, `sorted_by` orders it instead; another adapter ignores that key."""
     if (
         DATE_ORDER_RULE in conventions.off
         or not node["name"].startswith(conventions.date_ordered_prefixes)
@@ -359,6 +384,8 @@ def _date_order_failures(
         # A manifest without the model's code says nothing about its order.
         or not isinstance(node.get("raw_code"), str)
         or _final_select_is_ordered(node["raw_code"])
+        # DuckLake keeps the order `sorted_by` names, on insert and on merge.
+        or (adapter == "duckdb" and node.get("config", {}).get("sorted_by"))
         or (exceptions is not None and exceptions.waives(DATE_ORDER_RULE, node["name"]))
     ):
         return []
@@ -366,7 +393,8 @@ def _date_order_failures(
         Failure(
             (root / node["original_file_path"]).as_posix(),
             node["name"],
-            "ends unordered; end it with `select * from final order by <date>`, "
+            "ends unordered; on duckdb set `sorted_by: <date>` in its config, or "
+            "end its final select with `select * from final order by <date>`, "
             "where <date> is the column the semantic layer joins to the date "
             "dimension. On a warehouse that prunes by partition or cluster "
             "rather than row order, turn models.date_ordered_prefixes "
@@ -386,9 +414,9 @@ def layout_failures(
     default_style: frozenset[str] = frozenset(),
     exceptions: Exceptions | None = None,
 ) -> list[Failure]:
-    """A fact mart a build wrote in more than one row group, with none of its date
-    columns in row group order: the rows reached the warehouse unsorted, whatever
-    its SQL says (docs/standards/performance.md, Storage)."""
+    """A fact mart a build wrote in more than one row group, with every date
+    column's row group ranges overlapping: the rows reached the warehouse
+    unsorted, whatever its SQL says (docs/standards/performance.md, Storage)."""
     project = conventions_root(root)
     exceptions = exceptions or Exceptions()
     failures = []
@@ -414,16 +442,198 @@ def layout_failures(
                 (root / node["original_file_path"]).as_posix(),
                 node["name"],
                 f"was built as {layout.rows} rows in {layout.row_groups} row "
-                "groups with no date column in row group order "
+                "groups whose dates overlap in every date column "
                 f"({closest.column}: {closest.overlapping_row_groups} of "
-                f"{layout.row_groups - 1} row groups start before the one before "
-                "ends); end its final select with `order by <date>`, last, so "
-                "nothing reorders the rows after it "
+                f"{layout.row_groups - 1} row groups start before another ends, "
+                "so a date filter reads every overlapping row group); set "
+                "`sorted_by: <date>` in its config, or end its final select with "
+                "`order by <date>`, last, so nothing reorders the rows after it "
                 "(docs/standards/performance.md, Storage)",
                 DATE_ORDER_RULE,
             )
         )
     return failures
+
+
+FILE_COUNT_RULE = "marts.max_files"
+FILE_SIZE_RULE = "marts.min_median_file_bytes"
+
+
+def file_layout_failures(
+    manifest: Document,
+    layouts: Mapping[str, MartLayout],
+    root: Path,
+    *,
+    conventions: Conventions = DEFAULTS,
+    default_style: frozenset[str] = frozenset(),
+    exceptions: Exceptions | None = None,
+) -> list[Failure]:
+    """A mart whose lake files are too many, or too small once there are more
+    than a few: a view reads every file's footer, so the file count is its read
+    cost (docs/standards/performance.md, Storage: file count is read cost)."""
+    project = conventions_root(root)
+    exceptions = exceptions or Exceptions()
+    failures = []
+    for node in own_models(manifest):
+        style = model_style(node, root, project, conventions, default_style)
+        layout = layouts.get(node.get("alias") or node["name"])
+        if layout is None:
+            continue
+        waivable = not _is_default(node, root, project, default_style)
+        settings = (
+            f"marts.max_files {style.max_files}, marts.min_median_file_bytes "
+            f"{style.min_median_file_bytes} and marts.small_file_count "
+            f"{style.small_file_count}"
+        )
+        measured = (
+            f"was built as {layout.files} files with a median of "
+            f"{layout.median_file_bytes} bytes ({settings})"
+        )
+        coarser = "partition by a coarser grain (the month of its date, or none)"
+        source = "(docs/standards/performance.md, Storage: file count is read cost)"
+        for rule, broken, fix in (
+            (
+                FILE_COUNT_RULE,
+                FILE_COUNT_RULE not in style.off and layout.files > style.max_files,
+                f"{coarser}, or raise marts.max_files in conventions.yml {source}",
+            ),
+            (
+                FILE_SIZE_RULE,
+                layout.files > style.small_file_count
+                and layout.median_file_bytes < style.min_median_file_bytes,
+                f"{coarser}, or in conventions.yml lower "
+                "marts.min_median_file_bytes or raise marts.small_file_count "
+                f"{source}",
+            ),
+        ):
+            if broken and not (waivable and exceptions.waives(rule, node["name"])):
+                failures.append(
+                    Failure(
+                        (root / node["original_file_path"]).as_posix(),
+                        node["name"],
+                        f"{measured}, over {rule}; {fix}",
+                        rule,
+                    )
+                )
+    return failures
+
+
+def _partition_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """Only marts reach the lake, so a partition on any other model does
+    nothing: its table stays in the build file."""
+    config = node.get("config", {})
+    keys = ["partitioned_by"]
+    if adapter == "duckdb":
+        # BigQuery and Snowflake read partition_by on any layer.
+        keys.append("partition_by")
+    key = next((key for key in keys if config.get(key)), None)
+    if key is None or model_layer(node["fqn"]) == "marts":
+        return []
+    return [
+        Failure(
+            (root / node["original_file_path"]).as_posix(),
+            node["name"],
+            f"dbt_rules.partition_outside_marts: sets {key} outside marts/; only "
+            "marts reach the lake, and partitioning a build-file table does "
+            f"nothing; remove {key}, or move the model to marts/ "
+            "(docs/standards/modeling.md, Incremental or full)",
+            "dbt_rules.partition_outside_marts",
+        )
+    ]
+
+
+MART_MATERIALIZATION_RULE = "dbt_rules.mart_materialization"
+MART_MATERIALIZATIONS = ("table", "incremental")
+
+
+def _mart_materialization_failures(
+    node: Document, adapter: str | None, root: Path
+) -> list[Failure]:
+    """On duckdb a mart is a table of the lake, which publish serves as files:
+    a view or an ephemeral model there leaves nothing to serve, and `external`
+    is gone (docs/specs/2026-12-09-ducklake-marts.md, D8 and D13)."""
+    materialized = node.get("config", {}).get("materialized")
+    if (
+        adapter != "duckdb"
+        or model_layer(node["fqn"]) != "marts"
+        or materialized in MART_MATERIALIZATIONS
+    ):
+        return []
+    return [
+        Failure(
+            (root / node["original_file_path"]).as_posix(),
+            node["name"],
+            f"{MART_MATERIALIZATION_RULE}: materialized is {materialized!r}; on "
+            "duckdb a mart is a table of the lake, built as `table` or "
+            "`incremental`; set `materialized: table` in its config, or move the "
+            "model out of marts/ (docs/standards/modeling.md, Incremental or full)",
+            MART_MATERIALIZATION_RULE,
+        )
+    ]
+
+
+LAKE_OPTION_RULE = "dbt_rules.lake_option"
+LAKE_OPTION = re.compile(
+    r"\bset_option\b|\bducklake_\w+|\battach\b|\bdetach\b"
+    r"|\balter\s+table\b[^;]*?\bset\s*\(",
+    re.IGNORECASE | re.DOTALL,
+)
+HOOK_KEYS = ("pre-hook", "post-hook", "pre_hook", "post_hook")
+
+
+def _hook_sql(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        yield from _hook_sql(value.get("sql"))
+    elif isinstance(value, Sequence):
+        for item in value:
+            yield from _hook_sql(item)
+
+
+def _lake_option_failures(manifest: Document, root: Path) -> Iterator[Failure]:
+    """Project SQL that sets a lake option: the core sets them all, and a project
+    sets only `partitioned_by` and `sorted_by` per mart. This is hygiene that
+    gives an agent a clear refusal early; a project can get past it (a macro
+    that builds the SQL), and the boundary is publish, which refuses by
+    allowlist (docs/specs/2026-12-09-ducklake-marts.md, D17)."""
+    project = manifest["metadata"]["project_name"]
+    sources: list[tuple[str, str, str]] = []
+    for node in manifest["nodes"].values():
+        if node.get("package_name") != project:
+            continue
+        file = node.get("original_file_path") or "dbt_project.yml"
+        name = node.get("name", file)
+        if node["resource_type"] in ("model", "operation"):
+            sources.append((file, name, node.get("raw_code") or ""))
+        if node["resource_type"] == "model":
+            config = node.get("config", {})
+            sources.extend(
+                (file, name, sql)
+                for key in HOOK_KEYS
+                for sql in _hook_sql(config.get(key))
+            )
+    sources.extend(
+        (macro.get("original_file_path", "dbt_project.yml"), name, macro["macro_sql"])
+        for macro in manifest.get("macros", {}).values()
+        if macro.get("package_name") == project
+        and isinstance(macro.get("macro_sql"), str)
+        for name in (macro.get("name", "macro"),)
+    )
+    for file, name, text in sources:
+        found = LAKE_OPTION.search(COMMENTS.sub(" ", text))
+        if found:
+            yield Failure(
+                (root / file).as_posix(),
+                name,
+                f"{LAKE_OPTION_RULE}: calls `{' '.join(found[0].split())[:60]}`; the "
+                "core sets every lake option when it makes the lake. To lay a mart "
+                "out, set `partitioned_by` or `sorted_by` in its config; any other "
+                "option is the core's (docs/standards/performance.md, Storage)",
+                LAKE_OPTION_RULE,
+            )
 
 
 def _final_select_is_ordered(code: str) -> bool:

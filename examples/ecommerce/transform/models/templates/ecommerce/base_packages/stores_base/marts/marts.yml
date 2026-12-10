@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -39,11 +37,12 @@ models:
       - **Caveats**: Visits are people counted, not buyers. A store's order count and its visits are both needed for a conversion rate
     config:
       <<: *layer
+      sorted_by: store_visit_date
       tags: ["template:ecommerce", "no_logic"]
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['store_visit_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta

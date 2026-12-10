@@ -13,7 +13,7 @@ from metrics_book.upgrade import apply_upgrade, plan_upgrade
 def test_schema_macro_changes_require_an_upgrade_migration() -> None:
     digest = sha256((ASSETS / "project/generate_schema_name.sql").read_bytes())
     assert digest == (
-        "f210921b29b9e42edf4e249b77dd2ee4051719d6b231f4f823a6dc2757feec8c"
+        "ef0d3a5ad7d3a8a52e4c1d3d85e80176aac2483151dade44da2b22c0936458b1"
     ), (
         "The shipped generate_schema_name.sql is part of the project format. "
         "Before updating this digest, add an mb upgrade format migration and "

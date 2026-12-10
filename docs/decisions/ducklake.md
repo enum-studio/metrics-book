@@ -1,13 +1,22 @@
 # DuckLake behind the duckdb warehouse
 
-Draft of 9 December 2026, not approved. Martin decides. The evidence is in
-`stack/probe/ducklake/README.md`. Its numbers come from a shared laptop and
-are indicative, not a VM verdict.
+Decided on 9 December 2026: the `duckdb` warehouse builds marts in DuckLake.
+Martin approved the implementation spec,
+`docs/specs/2026-12-09-ducklake-marts.md`, which is what was built. The
+evidence is in `stack/probe/ducklake/README.md`. Its numbers come from a
+shared laptop and are indicative, not a VM verdict.
 
-The implementation spec, `docs/specs/2026-12-09-ducklake-marts.md`, changes
-two things below. The catalog is a DuckDB file on the build volume, not
-Postgres (D2). And publish serves sealed copies of the files, hardlinking the
-ones already sealed (D4).
+This record is the case that led there. The spec changes four things below,
+and where they differ the spec wins:
+- Only marts move. Raw, staging and intermediate stay in `build.duckdb`, and
+  dlt does not change (D1).
+- The catalog is a DuckDB file at `LAKE_URI` on the build volume, not
+  Postgres, so the stack gains no database, role or secret (D2).
+- Every build starts from the served generation's copy of the catalog, so a
+  failed build leaves nothing to increment on (D3).
+- Publish validates the catalog as untrusted input and serves sealed copies
+  of the files, hardlinking the ones an older generation already sealed (D4).
+  That is how B5's seal survives, below.
 
 ## The question
 

@@ -71,7 +71,7 @@ def assert_plan_does_not_execute(
 ) -> None:
     if isinstance(warehouse, DuckdbWarehouse):
         run = str(uuid4())
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     if isinstance(warehouse, PostgresWarehouse):
         plan = warehouse.explain("select pg_sleep(3600)")

@@ -8,8 +8,13 @@ from pathlib import Path
 
 PATH_FLAGS = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
 SHARED_STORE_MODE = 0o2770
-# Sticky: a step keeps creating here but cannot rename a supervisor's run folder.
-MARTS_ROOT_MODE = 0o3770
+# The root's group reads and traverses and nothing more: no step creates,
+# renames, unlinks or links here, whatever fs.protected_hardlinks says. The
+# supervisor alone writes it (docs/specs/2026-12-09-ducklake-marts.md, D5).
+MARTS_ROOT_MODE = 0o2750
+# What the root was before a step lost write there. An existing volume in this
+# mode is upgraded, its ACL rewritten without group write.
+LEGACY_MARTS_ROOT_MODE = 0o3770
 
 
 def root_acl_bytes(permissions: int) -> bytes:
@@ -19,8 +24,8 @@ def root_acl_bytes(permissions: int) -> bytes:
         for entry in (
             (1, 7, undefined),
             (2, permissions, 1003),
-            (4, 7, undefined),
-            (16, 7, undefined),
+            (4, 5, undefined),
+            (16, 5, undefined),
             (32, 0, undefined),
         )
     )
@@ -53,6 +58,36 @@ def root_acl(descriptor: int, permissions: int, *, default: bool = False) -> Non
             if name.startswith("user."):
                 remover(path, name)
         setter(path, attribute, expected)
+
+
+PROTECTED_HARDLINKS = "/proc/sys/fs/protected_hardlinks"
+
+
+def refuse_foreign_entries_without_protected_hardlinks(
+    path: str, owner: int, *, setting: str = PROTECTED_HARDLINKS
+) -> list[str]:
+    """Entries a step made under the old marts root (mode 3770) stay its own, and
+    this process cannot take them: only root can chown. Such a folder is harmless
+    while the kernel refuses a hardlink to a file its maker neither owns nor can
+    write; with `fs.protected_hardlinks` off, a step could link sealed inodes into
+    it and make rollback and sync reads refuse (D11). Returns the foreign names and
+    refuses when there are any and the setting is not 1."""
+    foreign = [
+        name for name in os.listdir(path) if os.lstat(f"{path}/{name}").st_uid != owner
+    ]
+    if not foreign:
+        return []
+    try:
+        enabled = Path(setting).read_text().strip() == "1"
+    except OSError:
+        enabled = False
+    if not enabled:
+        raise PermissionError(
+            "The marts root holds entries a step made under the old root, and "
+            "fs.protected_hardlinks is not 1. Set it to 1 on the host, or remove "
+            f"these entries as root: {', '.join(sorted(foreign)[:5])}"
+        )
+    return foreign
 
 
 def main() -> None:
@@ -95,6 +130,8 @@ def main() -> None:
                 # Closing access first also frees space occupied by legacy ACL entries.
                 root_acl(descriptor, 5 if preserve else 0)
                 root_acl(descriptor, 0, default=True)
+            if uri == marts:
+                refuse_foreign_entries_without_protected_hardlinks(path, os.geteuid())
             mode = MARTS_ROOT_MODE if uri == marts else SHARED_STORE_MODE
             if stat.S_IMODE(os.fstat(descriptor).st_mode) != mode:
                 os.chmod(path, mode)

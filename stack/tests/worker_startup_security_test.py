@@ -118,7 +118,7 @@ def test_privileged_secrets_shell_runs_the_jobs_root_to_worker_path(
                 "-I",
                 "-c",
                 "import os,sys; assert os.geteuid()==1001; "
-                "assert os.stat('/data/marts').st_mode & 0o7777 == 0o3770; "
+                "assert os.stat('/data/marts').st_mode & 0o7777 == 0o2750; "
                 "assert sys.argv[1:]==['two words']; "
                 "status=open('/proc/self/status').read(); "
                 "assert 'CapAmb:\\t00000000000000e0' in status",

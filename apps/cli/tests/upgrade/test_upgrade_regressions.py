@@ -216,15 +216,17 @@ def test_missing_name_refuses_as_json(root: Path) -> None:
 
 def test_refresh_requires_migration_chain(root: Path) -> None:
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 3", "format: 0"))
+    stack.write_text(stack.read_text().replace("format: 4", "format: 0"))
     commit(root)
     refusal(invoke(), "upgrade.no_migration")
     seen: list[int] = []
-    migrations = tuple(Migration(n, lambda _, n=n: seen.append(n)) for n in (0, 1, 2))
+    migrations = tuple(
+        Migration(n, lambda _, n=n: seen.append(n)) for n in (0, 1, 2, 3)
+    )
     plan = plan_upgrade(root, CORE, migrations=migrations)
     apply_upgrade(root, plan, migrations=migrations)
-    assert seen == [0, 1, 2]
-    assert parse_stack(stack.read_text()).format == 3
+    assert seen == [0, 1, 2, 3]
+    assert parse_stack(stack.read_text()).format == 4
 
 
 def test_no_project_refusal_is_actionable(
@@ -375,10 +377,10 @@ print(json.dumps({'ok': True}))
 
 
 @pytest.mark.parametrize(
-    ("found", "advice"), [(0, f"run mb upgrade {CORE}"), (4, "install the mb release")]
+    ("found", "advice"), [(0, f"run mb upgrade {CORE}"), (5, "install the mb release")]
 )
 def test_parse_stack_format_direction(root: Path, found: int, advice: str) -> None:
-    text = (root / "stack.yml").read_text().replace("format: 3", f"format: {found}")
+    text = (root / "stack.yml").read_text().replace("format: 4", f"format: {found}")
     with pytest.raises(ProjectError, match=advice):
         parse_stack(text)
 

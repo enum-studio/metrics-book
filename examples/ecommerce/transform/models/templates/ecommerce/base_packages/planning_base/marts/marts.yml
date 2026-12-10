@@ -5,9 +5,7 @@ anchors:
       &layer_meta {
         metrics_book: { profile_every_hours: 24, profile_on_publish: true },
       }
-    materialized: "{{ 'external' if target.type == 'duckdb' else 'table' }}"
-    # DuckDB writes the mart's Parquet with zstd (docs/standards/performance.md).
-    options: { compression: zstd }
+    materialized: table
     tags: ["template:ecommerce"]
 
   - &type_string string
@@ -39,11 +37,12 @@ models:
       - **Caveats**: Always filter to one metric_name before adding target_value up. A shop replaces the sample budget with its own sheet
     config:
       <<: *layer
+      sorted_by: period_start_date
       tags: ["template:ecommerce"]
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['period_start_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta
@@ -124,10 +123,11 @@ models:
       - **Caveats**: Filter to one metric and one series before adding target values. Use a source with daily targets when expected demand varies by weekday, season or campaign
     config:
       <<: *layer
+      sorted_by: target_date
       contract:
         enforced: true
-      # The date the semantic layer filters on; DuckDB's marts are external
-      # Parquet and take no index (performance.md, Storage).
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
       indexes: "{{ [{'columns': ['target_date']}] if target.type == 'postgres' else [] }}"
       meta:
         <<: *layer_meta

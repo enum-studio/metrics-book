@@ -207,8 +207,8 @@ USER 1000:1000
 # dbt needs a profile to parse and never connects, so the profile is a
 # stand-in of the project's warehouse type: the manifest records the adapter,
 # and the models choose their materialization by it. The runner writes the real
-# profile when a job runs. The template's macros read MB_RUN_ID and
-# MB_RUN_MARTS_DIR while dbt parses, so they are set to values that name no run.
+# profile when a job runs. The template's macros read MB_RUN_ID while dbt parses,
+# so it is set to a value that names no run.
 # A project that has no dbt project yet (just made by mb init) gets no manifest.
 RUN <<'SCRIPT'
 set -eu
@@ -227,7 +227,7 @@ mkdir -p /tmp/dbt_profiles
 printf 'metrics_book:\n  target: parse\n  outputs:\n    parse: {%s}\n' "$target" > /tmp/dbt_profiles/profiles.yml
 export DBT_PROFILES_DIR=/tmp/dbt_profiles DBT_SEND_ANONYMOUS_USAGE_STATS=False HOME=/tmp
 # The nil uuid: the template wants a run's uuid, and no run has this one.
-export MB_RUN_ID=00000000-0000-0000-0000-000000000000 MB_RUN_MARTS_DIR=/tmp/parse_marts
+export MB_RUN_ID=00000000-0000-0000-0000-000000000000
 dbt parse --project-dir /project/transform --log-path /tmp/dbt_logs
 SCRIPT
 

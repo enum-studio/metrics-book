@@ -4,11 +4,11 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import yaml
-from jobs_support import Runs, served_net_sales, served_run, set_net_sales, steps
+from jobs_support import Runs, Step, served_net_sales, served_run, set_net_sales, steps
 from testkit.postgres import PASSWORDS
 
 from metrics_book.output.refusal import RefusalError
@@ -19,6 +19,33 @@ from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseR
 
 STG_ORDERS = "model.runner_fixture.stg_orders"
 FCT_ORDERS = "model.runner_fixture.fct_orders"
+
+
+def around_dbt(
+    warehouse: Warehouse, build: list[tuple[str, ...]], *, built: bool = True
+) -> list[tuple[str, ...]]:
+    """The steps a transform records. On the duckdb warehouse the lake is prepared
+    before dbt and, when dbt passed, compacted after it; both steps are kind
+    dbt_build and passed."""
+    if warehouse.type != "duckdb":
+        return build
+    shape = len(build[0])
+
+    def lake_step(name: str) -> tuple[str, ...]:
+        full = (name, "dbt_build", "passed")
+        return {1: full[:1], 2: (name, "passed"), 3: full}[shape]
+
+    # The compaction follows dbt's own step; the models' steps are recorded after.
+    return [
+        lake_step("lake_prepare"),
+        build[0],
+        *([lake_step("lake_maintain")] if built else []),
+        *build[1:],
+    ]
+
+
+def dbt_build(recorded: Sequence[Step]) -> Step:
+    return next(step for step in recorded if step.name == "dbt build")
 
 
 def watched(context: JobContext, arguments: Mapping[str, object]) -> "WatchedContext":
@@ -40,14 +67,18 @@ class WatchedContext(JobContext):
     profile = ""
     dbt_flags: Mapping[str, object] = {}
 
-    def run_step(
+    def run_watched_step(
         self,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
+        **options: Any,
     ) -> StepResult:
-        result = super().run_step(name, kind, argv, env)
+        result = super().run_watched_step(name, kind, argv, env, **options)
+        if "--profiles-dir" not in argv:
+            # A lake step: it runs no dbt.
+            return result
         run_dir = Path(argv[argv.index("--profiles-dir") + 1])
         self.profile = (run_dir / "profiles.yml").read_text()
         results = json.loads((run_dir / "target" / "run_results.json").read_text())
@@ -82,25 +113,29 @@ def test_transform_records_a_step_per_model(runs: Runs, warehouse: Warehouse) ->
     transform.run(context)
 
     recorded = steps(context.run_id)
-    assert [(step.name, step.kind, step.status) for step in recorded] == [
-        ("dbt build", "dbt_build", "passed"),
-        (STG_ORDERS, "dbt_model", "passed"),
-        (FCT_ORDERS, "dbt_model", "passed"),
-    ]
-    stg_orders, fct_orders = recorded[1].detail, recorded[2].detail
+    assert [(step.name, step.kind, step.status) for step in recorded] == around_dbt(
+        warehouse,
+        [
+            ("dbt build", "dbt_build", "passed"),
+            (STG_ORDERS, "dbt_model", "passed"),
+            (FCT_ORDERS, "dbt_model", "passed"),
+        ],
+    )
+    models = [step for step in recorded if step.kind == "dbt_model"]
+    stg_orders, fct_orders = models[0].detail, models[1].detail
     assert stg_orders["dbt_status"] == fct_orders["dbt_status"] == "success"
     if warehouse.type == "duckdb":
-        # dbt-duckdb reports no rows. A table has its profile; an external
-        # model's copy to Parquet would overwrite it, so it has none.
-        assert [step.rows for step in recorded[1:]] == [None, None]
+        # dbt-duckdb reports no rows. A table has its profile; the mart, a table of
+        # the lake, has one too.
+        assert [step.rows for step in models] == [None, None]
         profile = stg_orders["profile"]
         assert isinstance(profile, dict)
         assert profile["cpu_time"] > 0
         assert profile["system_peak_buffer_memory"] > 0
         assert "children" not in profile
-        assert "profile" not in fct_orders
+        assert isinstance(fct_orders["profile"], dict)
     else:
-        assert [step.rows for step in recorded[1:]] == [2, 2]
+        assert [step.rows for step in models] == [2, 2]
         assert "profile" not in stg_orders
 
 
@@ -113,15 +148,20 @@ def test_a_failing_dbt_test_fails_transform_after_recording_its_models(
         transform.run(context)
 
     recorded = steps(context.run_id)
-    assert [(step.name, step.status) for step in recorded] == [
-        ("dbt build", "failed"),
-        (STG_ORDERS, "passed"),
-        (FCT_ORDERS, "passed"),
-    ]
-    assert recorded[0].log_tail is not None
-    assert "assert_fct_orders_net_sales_not_negative" in recorded[0].log_tail
+    assert [(step.name, step.status) for step in recorded] == around_dbt(
+        runs.warehouse,
+        [
+            ("dbt build", "failed"),
+            (STG_ORDERS, "passed"),
+            (FCT_ORDERS, "passed"),
+        ],
+        built=False,
+    )
+    build = next(step for step in recorded if step.name == "dbt build")
+    assert build.log_tail is not None
+    assert "assert_fct_orders_net_sales_not_negative" in build.log_tail
     # A failed build is the latest build too, and says what it read.
-    assert recorded[0].detail["project_digest"] == transform.project_digest(context)
+    assert build.detail["project_digest"] == transform.project_digest(context)
 
 
 def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(
@@ -134,12 +174,17 @@ def test_a_model_error_is_recorded_failed_and_skips_the_models_after_it(
         transform.run(context)
 
     recorded = steps(context.run_id)
-    assert [(step.name, step.status) for step in recorded] == [
-        ("dbt build", "failed"),
-        (STG_ORDERS, "failed"),
-        (FCT_ORDERS, "skipped"),
-    ]
-    stg_orders, fct_orders = recorded[1].detail, recorded[2].detail
+    assert [(step.name, step.status) for step in recorded] == around_dbt(
+        runs.warehouse,
+        [
+            ("dbt build", "failed"),
+            (STG_ORDERS, "failed"),
+            (FCT_ORDERS, "skipped"),
+        ],
+        built=False,
+    )
+    stg_orders = next(step for step in recorded if step.name == STG_ORDERS).detail
+    fct_orders = next(step for step in recorded if step.name == FCT_ORDERS).detail
     assert stg_orders["dbt_status"] == "error"
     assert "no_such_column" in str(stg_orders["message"])
     assert fct_orders["dbt_status"] == "skipped"
@@ -246,16 +291,16 @@ def test_a_partial_build_serves_the_marts_it_skipped_as_they_were_served(
         "fct_orders",
     ]
     recorded = steps(context.run_id)
-    assert [(step.name, step.status) for step in recorded[:2]] == [
-        ("dbt build", "passed"),
-        (STG_ORDERS, "passed"),
-    ]
+    assert [(step.name, step.status) for step in recorded[:4]] == around_dbt(
+        warehouse, [("dbt build", "passed"), (STG_ORDERS, "passed")]
+    )
     assert FCT_ORDERS not in [step.name for step in recorded]
-    assert recorded[0].detail["selection"] == {
+    assert dbt_build(recorded).detail["selection"] == {
         "select": "stg_orders+",
         "exclude": "fct_orders",
     }
-    # The mart dbt skipped is served as it was, from this run's generation.
+    # The mart dbt skipped stays in the lake as it was, so this run's generation
+    # serves it, linked to the file of the run before.
     assert served_run(warehouse) == context.run_id != before
     assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
     # Measures count the mart as built, and its test as run, where they last ran.
@@ -311,8 +356,15 @@ def test_state_selection_with_no_published_baseline_builds_all_and_says_why(
     transform.run(context)
 
     recorded = steps(context.run_id)
-    assert [step.name for step in recorded] == ["dbt build", STG_ORDERS, FCT_ORDERS]
-    assert recorded[0].detail["selection"] == {
+    assert [step.name for step in recorded] == [
+        step[0]
+        for step in around_dbt(
+            runs.warehouse, [("dbt build",), (STG_ORDERS,), (FCT_ORDERS,)]
+        )
+    ]
+    assert next(step for step in recorded if step.name == "dbt build").detail[
+        "selection"
+    ] == {
         "fallback": "no_state_baseline",
         "requested": {"select": "state:modified+"},
     }
@@ -330,7 +382,7 @@ def test_state_selection_builds_what_changed_since_the_last_full_publish(
     publish.run(unchanged)
     recorded = steps(unchanged.run_id)
     assert [step.name for step in recorded if step.kind == "dbt_model"] == []
-    assert recorded[0].detail["selection"] == {
+    assert dbt_build(recorded).detail["selection"] == {
         "select": "state:modified+",
         "state_run_id": baseline,
     }
@@ -348,6 +400,6 @@ def test_state_selection_builds_what_changed_since_the_last_full_publish(
     recorded = steps(changed.run_id)
     assert [step.name for step in recorded if step.kind == "dbt_model"] == [FCT_ORDERS]
     # A state build that left nothing stale is the next one's baseline.
-    selection = recorded[0].detail["selection"]
+    selection = dbt_build(recorded).detail["selection"]
     assert isinstance(selection, dict)
     assert selection["state_run_id"] == unchanged.run_id

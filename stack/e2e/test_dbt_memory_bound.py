@@ -36,13 +36,15 @@ from metrics_book.dbt_profile import write_profile
 from metrics_book.project import load_project
 from metrics_book_runner.warehouses import load_warehouse
 project = load_project()
-os.environ["MB_RUN_MARTS_DIR"] = "/tmp/memory-probe-marts"
 os.environ["MB_RUN_ID"] = "00000000-0000-0000-0000-000000000001"
 previews = []
 def observe(event):
     if event.info.name == "ShowNode":
         previews.append(json.loads(event.data.preview))
 target = load_warehouse(project.stack.warehouse).dbt_target()
+# Only the memory setting is read: leave the lake the build lane owns unattached.
+target.pop("attach")
+target.pop("extensions")
 with tempfile.TemporaryDirectory(dir=Path(target["path"]).parent) as directory:
     root = Path(directory)
     database = root / "build.duckdb"

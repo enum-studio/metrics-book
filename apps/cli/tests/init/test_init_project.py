@@ -62,7 +62,7 @@ def test_init_writes_a_project_that_loads_pinned_to_this_mb(tmp_path: Path) -> N
     assert project == load_project(tmp_path / "acme")
     assert project.stack == StackConfig(
         name="acme",
-        format=3,
+        format=4,
         core=__version__,
         warehouse=WarehouseConfig("duckdb", {}),
         secrets_provider="sops",

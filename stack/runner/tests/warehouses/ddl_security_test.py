@@ -7,7 +7,6 @@ from pathlib import Path
 import duckdb
 import psycopg
 import pytest
-from warehouses.parquet_support import copy_to_parquet
 from warehouses_support import orders_manifest
 
 from metrics_book_runner.warehouses import ServingRefusalError, WarehouseError, ddl
@@ -41,7 +40,7 @@ def test_a_name_that_is_not_a_plain_identifier_is_refused(
     name: str, tmp_path: Path
 ) -> None:
     with duckdb.connect() as connection:
-        copy_to_parquet(connection, "select 1 as a", tmp_path / "a.parquet")
+        connection.sql("select 1 as a").write_parquet(str(tmp_path / "a.parquet"))
         with pytest.raises(WarehouseError, match="is not a name DuckDB SQL may use"):
             ddl.create_view_over_parquet(
                 connection, "main", name, tmp_path / "a.parquet"
@@ -89,7 +88,7 @@ def test_a_path_with_a_quote_stays_inside_its_literal(
     parquet = directory / file_name
     duckdb.connect(str(tmp_path / "it's.duckdb")).close()
     with duckdb.connect() as connection:
-        copy_to_parquet(connection, "select 42 as answer", parquet)
+        connection.sql("select 42 as answer").write_parquet(str(parquet))
         ddl.create_view_over_parquet(connection, "main", "answers", parquet)
         assert connection.execute("from answers").fetchall() == [(42,)]
         ddl.attach_read_only(connection, tmp_path / "it's.duckdb", "other")

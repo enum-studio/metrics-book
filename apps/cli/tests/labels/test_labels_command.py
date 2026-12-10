@@ -70,7 +70,7 @@ FILES = {
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for relative, text in {"stack.yml": "format: 3\n", **FILES}.items():
+    for relative, text in {"stack.yml": "format: 4\n", **FILES}.items():
         (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / relative).write_text(text)
     monkeypatch.chdir(tmp_path)

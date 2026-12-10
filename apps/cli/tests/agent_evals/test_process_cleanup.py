@@ -57,3 +57,18 @@ os._exit(0)
             break
         assert time.monotonic() < deadline, "live descendant survived cleanup"
         time.sleep(0.01)
+
+
+def test_a_clean_environment_keeps_the_image_s_pinned_extensions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The eval image has no network: without the baked folder a check in a
+    # fresh home would try to download ducklake and fail.
+    from metrics_book import lake
+    from metrics_book.agent_evals.process import clean_environment
+
+    monkeypatch.delenv(lake.EXTENSION_DIRECTORY_SETTING, raising=False)
+    assert lake.EXTENSION_DIRECTORY_SETTING not in clean_environment(tmp_path)
+    monkeypatch.setenv(lake.EXTENSION_DIRECTORY_SETTING, "/opt/duckdb/extensions")
+    environment = clean_environment(tmp_path)
+    assert environment[lake.EXTENSION_DIRECTORY_SETTING] == "/opt/duckdb/extensions"

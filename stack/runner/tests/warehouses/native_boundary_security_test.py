@@ -1,6 +1,7 @@
 """Step-written native inputs must never be parsed by the caller."""
 
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -57,7 +58,7 @@ def test_prune_never_opens_build_in_the_worker(
     from warehouses_support import PUBLISH_MANIFEST, write_duckdb_run
 
     run = "00000000-0000-0000-0000-000000000002"
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     connect = duckdb.connect
 
@@ -83,81 +84,87 @@ def test_prune_never_opens_build_in_the_worker(
     assert "READ_PARQUET" in warehouse.explain("select * from marts.fct_orders").plan
 
 
-def test_explicit_schema_views_do_not_bind_parquet(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+# Every type a lake mart may hold (lake.SCALAR_TYPES, decimals and lists of them).
+TYPES = (
+    "select true as b, 1::tinyint as i8, 1::smallint as i16, "
+    "1::integer as i32, 1::bigint as i64, 1::utinyint as u8, "
+    "1::usmallint as u16, 1::uinteger as u32, 1::ubigint as u64, "
+    "1::hugeint as i128, 1::uhugeint as u128, 1::float as f32, "
+    "1::double as f64, 1::decimal(38, 9) as money, 'text' as text, "
+    "1::decimal(4,2) as small_money, 1::decimal(9,2) as medium_money, "
+    "1::decimal(18,4) as large_money, "
+    "null::decimal(38,38) as full_scale, "
+    "'bytes'::blob as bytes, date '2026-11-07' as day, "
+    "time '12:00:00' as clock, timestamp '2026-11-07 12:00:00' as moment, "
+    "timestamptz '2026-11-07 12:00:00+00' as zoned, "
+    "timestamp '2026-11-07'::timestamp_s as seconds, "
+    "timestamp '2026-11-07'::timestamp_ms as millis, "
+    "timestamp '2026-11-07'::timestamp_ns as nanos, "
+    "time '12:00:00+00'::timetz as zoned_clock, '1'::json as document, "
+    "interval '1 day' as elapsed, "
+    "uuid '00000000-0000-0000-0000-000000000001' as id, "
+    "[true] as booleans, [1::tinyint] as tinyints, [1::smallint] as smallints, "
+    "[1::integer] as integers, [1::bigint] as bigints, "
+    "[1::utinyint] as utinyints, [1::usmallint] as usmallints, "
+    "[1::uinteger] as uintegers, [1::ubigint] as ubigints, "
+    "[1::hugeint] as hugeints, [1::uhugeint] as uhugeints, "
+    "[1::float] as floats, [1::double] as doubles, "
+    "[1::decimal(4,2)] as short_decimals, [1::decimal(9,2)] as decimals, "
+    "[1::decimal(18,4)] as long_decimals, [1::decimal(38,9)] as huge_decimals, "
+    "['text'] as texts, ['bytes'::blob] as blobs, "
+    "[date '2026-11-07'] as dates, [time '12:00:00'] as times, "
+    "[timestamp '2026-11-07'] as timestamps, "
+    "[timestamp '2026-11-07'::timestamp_s] as second_timestamps, "
+    "[timestamp '2026-11-07'::timestamp_ms] as milli_timestamps, "
+    "[timestamp '2026-11-07'::timestamp_ns] as nano_timestamps, "
+    "[timestamptz '2026-11-07 12:00:00+00'] as zoned_timestamps, "
+    "[time '12:00:00+00'::timetz] as zoned_times, "
+    "[interval '1 day'] as intervals, ['1'::json] as jsons, "
+    "[uuid '00000000-0000-0000-0000-000000000001'] as ids"
+)
+
+
+def test_serving_views_bind_the_record_schema_not_the_file(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from metrics_book_runner.warehouses import ddl
+    from warehouses.lake_support import built_lake, generation_files, served_rows
+    from warehouses_support import mart_node
 
-    warehouse = DuckdbWarehouse(build_path=tmp_path / "build", marts=tmp_path / "marts")
-    warehouse.anfra_config.mkdir()
+    from metrics_book_runner.warehouses import lake
+
+    warehouse = duckdb_warehouse
     run = "00000000-0000-0000-0000-000000000001"
-    directory = warehouse.marts / run
-    directory.mkdir(parents=True)
-    parquet = directory / "types.parquet"
-    # These cover DuckDB's Parquet scalar families and the contract's type grammar.
+    built_lake(warehouse, {"types": TYPES})
+    manifest = {
+        "metadata": {"project_name": "acme"},
+        "nodes": {"model.acme.types": mart_node("types", ())},
+    }
+    warehouse.publish(run, export_models=(), manifest=manifest)
+    expected = served_rows(warehouse, "select * from marts.types")
     with duckdb.connect() as connection:
-        connection.execute(
-            "copy (select true as b, 1::tinyint as i8, 1::smallint as i16, "
-            "1::integer as i32, 1::bigint as i64, 1::utinyint as u8, "
-            "1::usmallint as u16, 1::uinteger as u32, 1::ubigint as u64, "
-            "1::hugeint as i128, 1::uhugeint as u128, 1::float as f32, "
-            "1::double as f64, 1::decimal(38, 9) as money, 'text' as text, "
-            "1::decimal(4,2) as small_money, 1::decimal(9,2) as medium_money, "
-            "1::decimal(18,4) as large_money, "
-            "null::decimal(38,38) as full_scale, "
-            "'bytes'::blob as bytes, date '2026-11-07' as day, "
-            "time '12:00:00' as clock, timestamp '2026-11-07 12:00:00' as moment, "
-            "timestamptz '2026-11-07 12:00:00+00' as zoned, "
-            "timestamp '2026-11-07'::timestamp_s as seconds, "
-            "timestamp '2026-11-07'::timestamp_ms as millis, "
-            "timestamp '2026-11-07'::timestamp_ns as nanos, "
-            "time '12:00:00+00'::timetz as zoned_clock, "
-            "'1010'::bit as bits, '1'::json as document, "
-            "null::time_ns as nano_clock, 1::variant as dynamic, "
-            "1::bignum as big, interval '1 day' as elapsed, "
-            "uuid '00000000-0000-0000-0000-000000000001' as id, "
-            "[true] as booleans, [1::tinyint] as tinyints, [1::smallint] as smallints, "
-            "[1::integer] as integers, [1::bigint] as bigints, "
-            "[1::utinyint] as utinyints, [1::usmallint] as usmallints, "
-            "[1::uinteger] as uintegers, [1::ubigint] as ubigints, "
-            "[1::hugeint] as hugeints, [1::uhugeint] as uhugeints, "
-            "[1::float] as floats, [1::double] as doubles, "
-            "[1::decimal(4,2)] as short_decimals, [1::decimal(9,2)] as decimals, "
-            "[1::decimal(18,4)] as long_decimals, [1::decimal(38,9)] as huge_decimals, "
-            "['text'] as texts, ['bytes'::blob] as blobs, "
-            "[date '2026-11-07'] as dates, "
-            "[time '12:00:00'] as times, [null::time_ns] as nano_times, "
-            "[timestamp '2026-11-07'] as timestamps, "
-            "[timestamp '2026-11-07'::timestamp_s] as second_timestamps, "
-            "[timestamp '2026-11-07'::timestamp_ms] as milli_timestamps, "
-            "[timestamp '2026-11-07'::timestamp_ns] as nano_timestamps, "
-            "[timestamptz '2026-11-07 12:00:00+00'] as zoned_timestamps, "
-            "[time '12:00:00+00'::timetz] as zoned_times, "
-            "[interval '1 day'] as intervals, ['1010'::bit] as bit_arrays, "
-            "['1'::json] as jsons, [1::bignum] as bignums, "
-            "[uuid '00000000-0000-0000-0000-000000000001'] as ids) "
-            "to ? (format parquet)",
-            [str(parquet)],
-        )
-        expected = connection.execute(
-            "select * from read_parquet(?)", [str(parquet)]
-        ).fetchall()
-    create = ddl.create_view_over_parquet
-    original = parquet.read_bytes()
+        assert expected == connection.execute(TYPES).fetchall()
+    files = generation_files(warehouse, run, "types")
+    assert files
+    originals = [path.read_bytes() for path in files]
+    view_sql = lake.view_sql
 
-    def replace_before_bind(*args: object) -> None:
-        # The child already described the valid file. Simulate a step replacing it.
-        parquet.write_bytes(b"a native parser must not open this in the worker")
-        create(*args)
+    def replace_before_bind(*args: Any) -> str:
+        # The record already holds the schema. Simulate a step replacing the files.
+        for path in files:
+            path.write_bytes(b"a native parser must not open this in the worker")
+        return view_sql(*args)
 
-    monkeypatch.setattr(ddl, "create_view_over_parquet", replace_before_bind)
+    monkeypatch.setattr(lake, "view_sql", replace_before_bind)
+    warehouse._serve_path(run).unlink()
     path = warehouse._replace_serving(run, ["types"])
-    parquet.write_bytes(original)
+    for file, original in zip(files, originals, strict=True):
+        file.write_bytes(original)
     with duckdb.connect(str(path), read_only=True) as connection:
         assert connection.execute("select * from marts.types").fetchall() == expected
         sql = connection.execute(
             "select sql from duckdb_views() where schema_name='marts'"
         ).fetchone()[0]
+        assert "read_parquet" in sql and "struct_pack" in sql
         assert "getvariable" not in sql and "mb_parquet_schema" not in sql
 
 

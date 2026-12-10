@@ -80,7 +80,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
     stack.write_text(
-        stack.read_text().replace("format: 3", "format: 1") + "palette: acme\n"
+        stack.read_text().replace("format: 4", "format: 1") + "palette: acme\n"
     )
     (root / "palettes").mkdir()
     (root / "palettes/acme.yml").write_text(
@@ -139,12 +139,12 @@ def test_a_dry_run_shows_the_migration_and_changes_nothing(project: Path) -> Non
 
     assert code == 0, output
     document = json.loads(output)
-    assert document["migrations"] == [1, 2]
+    assert document["migrations"] == [1, 2, 3]
     [migrated] = document["migrated"]
     assert migrated["from_format"] == 1
     assert [m["field"] for m in migrated["colours_moved"]] == ["light.input"]
     assert "+      .title { font-size: var(--mb-type-ui);" in document["diff"]
-    assert "+format: 3" in document["diff"]
+    assert "+format: 4" in document["diff"]
     assert snapshot(project) == before
 
 
@@ -213,7 +213,7 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
         assert kit.block() in text
         assert "/* kit 0.1.0" not in text
         assert "/* look end */" in text
-    assert "format: 3" in (project / "stack.yml").read_text()
+    assert "format: 4" in (project / "stack.yml").read_text()
     load_project(project)
 
     # What still refuses is exactly what the migration listed.
@@ -235,7 +235,7 @@ def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
 ) -> None:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 3", "format: 1"))
+    stack.write_text(stack.read_text().replace("format: 4", "format: 1"))
     step_chart(root)
     commit(root)
     monkeypatch.chdir(root)
@@ -342,7 +342,7 @@ def test_a_core_palette_project_is_left_alone(
 ) -> None:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 3", "format: 1"))
+    stack.write_text(stack.read_text().replace("format: 4", "format: 1"))
     commit(root)
     monkeypatch.chdir(root)
     monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))

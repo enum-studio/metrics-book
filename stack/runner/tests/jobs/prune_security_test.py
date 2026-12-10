@@ -69,12 +69,31 @@ def warehouse_connection(warehouse: Warehouse) -> Iterator[Any]:
 
 def relations(warehouse: Warehouse) -> set[tuple[str, str]]:
     with warehouse_connection(warehouse) as connection:
-        return set(
+        found = set(
             connection.execute(
                 "select table_schema, table_name from information_schema.tables "
                 "where table_schema not in ('pg_catalog', 'information_schema')"
             ).fetchall()
         )
+    return found
+
+
+def lake_query(warehouse: DuckdbWarehouse, sql: str) -> list[Any]:
+    from warehouses.lake_support import attach
+
+    connection = attach(warehouse, read_only=True)
+    try:
+        return connection.execute(sql).fetchall()  # type: ignore[no-any-return]
+    finally:
+        connection.close()
+
+
+def mart_rows(warehouse: Warehouse, table: str) -> list[Any]:
+    """A served mart's rows: from the lake on duckdb, else from the warehouse."""
+    if isinstance(warehouse, DuckdbWarehouse):
+        return lake_query(warehouse, f"select * from lake.{table}")
+    with warehouse_connection(warehouse) as connection:
+        return connection.execute(f"select * from {table}").fetchall()  # type: ignore[no-any-return]
 
 
 def empty_project(project: Project) -> None:
@@ -187,23 +206,30 @@ def test_chain_waits_then_drops_only_listed_objects(
     ]
     assert plan["statements"] == []
     assert not any(s.detail.get("outcome") == "applied" for s in steps(waiting.run_id))
-    # DuckDB keeps the failed build's run folder for the reader grace and says so.
+    # A failed DuckDB build wrote into the lake and made no generation folder, so
+    # there is no run folder to keep for a reader grace and the step has no entry.
     # Postgres retires the failed build's unserved schema immediately.
     on_duckdb = isinstance(warehouse, DuckdbWarehouse)
+    if on_duckdb:
+        assert not (warehouse.marts / broken.run_id).exists()
     assert [
         s.detail
         for s in steps(waiting.run_id)
         if s.name == "prune published generations"
-    ] == [
-        {
-            "outcome": "retained" if on_duckdb else "retired",
-            "run_ids": [] if on_duckdb else [broken.run_id],
-            "leased_run_ids": [],
-            "waiting_run_ids": [broken.run_id] if on_duckdb else [],
-            "orphan_schemas": [],
-            "leased_orphan_schemas": [],
-        }
-    ]
+    ] == (
+        []
+        if on_duckdb
+        else [
+            {
+                "outcome": "retired",
+                "run_ids": [broken.run_id],
+                "leased_run_ids": [],
+                "waiting_run_ids": [],
+                "orphan_schemas": [],
+                "leased_orphan_schemas": [],
+            }
+        ]
+    )
     if not on_duckdb:
         with warehouse_connection(warehouse) as connection:
             assert connection.execute(
@@ -215,18 +241,23 @@ def test_chain_waits_then_drops_only_listed_objects(
     )
     # Only run schemas rotate; the served marts name stays stable.
     before = {r for r in relations(warehouse) if not r[0].startswith("marts__")}
-    assert ("marts", "kept") in before
+    # On duckdb a mart lives in the lake, not in the build database.
+    if on_duckdb:
+        assert mart_rows(warehouse, "marts.kept") == [(7,)]
+    else:
+        assert ("marts", "kept") in before
     expected_gone = {r for r in before if r[0] == "raw_sample_ecommerce"} | {
         ("staging", "template_orders")
     }
     applied = execute(project, "chain", trigger="manual", arguments={})
     assert applied.status == "passed", applied.error
     assert prune_detail(applied.run_id)["exclusions"] == []
-    assert ("marts", "kept") in relations(warehouse)
+    if not on_duckdb:
+        assert ("marts", "kept") in relations(warehouse)
     assert before - relations(warehouse) == expected_gone
     assert any(s.detail.get("outcome") == "applied" for s in steps(applied.run_id))
     with warehouse_connection(warehouse) as connection:
-        assert connection.execute("select * from marts.kept").fetchall() == [(7,)]
+        assert mart_rows(warehouse, "marts.kept") == [(7,)]
         assert connection.execute("select * from raw_unlisted.personal").fetchall() == [
             (73,)
         ]
@@ -245,19 +276,26 @@ def test_chain_waits_then_drops_only_listed_objects(
         for s in steps(recreated.run_id)
         if s.kind == "prune" and s.name != "prune published generations"
     ] == [{"outcome": "nothing_pending"}]
-    # Still inside the reader grace: the failed build's folder waits, never retires.
     published = [
         s.detail
         for s in steps(recreated.run_id)
         if s.name == "prune published generations"
     ]
     if on_duckdb:
-        assert [broken.run_id in d["waiting_run_ids"] for d in published] == [True]
+        # The served generation and the one before it are kept; the failed build
+        # made no folder, so no step names it, retires it or waits for it.
+        assert all(
+            d["outcome"] == "retained"
+            and not d["run_ids"]
+            and broken.run_id not in d.get("waiting_run_ids", [])
+            and not d["orphan_schemas"]
+            for d in published
+        )
     else:
         assert published == []
     assert all(broken.run_id not in d["run_ids"] for d in published)
+    assert mart_rows(warehouse, "marts.kept") == [(7,)]
     with warehouse_connection(warehouse) as connection:
-        assert connection.execute("select * from marts.kept").fetchall() == [(7,)]
         assert connection.execute(
             "select * from raw_sample_ecommerce.orders"
         ).fetchall() == [(42,)]
@@ -536,10 +574,21 @@ def test_real_template_removal_matches_manifest_and_drops_only_listed_objects(
         assert not job_project.syncs
         assert isinstance(warehouse, DuckdbWarehouse)
         marker = warehouse.marts / build_run(context) / ".publication.json"
-        assert json.loads(marker.read_text()) == {
+        record = json.loads(marker.read_text())
+        assert record == {
             **publication(build_run(context), manifest),
-            "files": {},
+            **{key: record[key] for key in ("snapshot", "exports", "files", "schema")},
         }
+        assert record["exports"] == []
+        # No sync reads a mart here, so no file was captured for export: every
+        # served file carries an empty digest, and the record names a snapshot.
+        assert type(record["snapshot"]) is int
+        assert record["files"]
+        assert all(
+            entry["sha256"] == ""
+            for entries in record["files"].values()
+            for entry in entries
+        )
         nodes = list(artifacts.manifest_entries(manifest))
         template_sources = [
             n
@@ -954,9 +1003,8 @@ def test_prune_refuses_without_evidence(
 
 def keep_mart(project: Project) -> None:
     (project.root / "transform/models/marts/kept.sql").write_text(
-        "{{ config(materialized='external' if target.type == "
-        "'duckdb' else 'table', schema='marts') }} select 7 as "
-        "id"
+        # A mart is a table on every warehouse; on duckdb it lands in the lake.
+        "{{ config(materialized='table', schema='marts') }} select 7 as id"
     )
 
 

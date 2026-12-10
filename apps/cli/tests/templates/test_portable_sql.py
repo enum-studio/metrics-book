@@ -13,8 +13,10 @@ from typing import Any
 import duckdb
 import pytest
 
-from metrics_book.dbt_profile import DEV_TARGET, write_profile
+from metrics_book import lake
+from metrics_book.dbt_profile import DEV_TARGET, duckdb_target, write_profile
 from metrics_book.dbt_rules.harness import dev_harness
+from metrics_book.upgrade import format_4
 
 REPO = Path(__file__).resolve().parents[4]
 BASELINE = Path(__file__).with_name("compiled_baseline.json")
@@ -146,24 +148,26 @@ def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
     paired with its twin by every other column, compared exactly, the decimals
     of every amount included, and only its doubles are compared closely
     (docs/build/test-cuts.md). A mart without doubles is one hash."""
-    with duckdb.connect(str(database), read_only=True) as connection:
+    with lake.connect(lake.folder_of(database), read_only=True) as connection:
         tables = connection.execute(
             "select table_name from information_schema.tables "
-            "where table_schema = 'marts' order by table_name"
+            "where table_catalog = ? and table_schema = ? order by table_name",
+            [lake.ALIAS, lake.SCHEMA],
         ).fetchall()
         found: dict[str, tuple[str, list[str], Doubles]] = {}
         for (table,) in tables:
             columns = connection.execute(
                 "select column_name, data_type from information_schema.columns "
-                "where table_schema = 'marts' and table_name = ? "
+                "where table_catalog = ? and table_schema = ? and table_name = ? "
                 "order by ordinal_position",
-                [table],
+                [lake.ALIAS, lake.SCHEMA, table],
             ).fetchall()
             doubles = [name for name, kind in columns if kind in ("DOUBLE", "FLOAT")]
             kept = [name for name, _ in columns if name not in doubles]
             listed = ", ".join('"' + name + '"' for name in [*kept, *doubles])
             rows = connection.execute(
-                f"select {listed} from query_table(?)", [f"marts.{table}"]
+                f"select {listed} from query_table(?)",
+                [f"{lake.ALIAS}.{lake.SCHEMA}.{table}"],
             ).fetchall()
             paired: Doubles = {}
             for row in rows:
@@ -210,16 +214,19 @@ def test_models_compile_portably_with_existing_targets_unchanged(
     }
     assert len(facts) == 20
     for name, node in facts.items():
-        # The stored order serves the date filter where rows are read in order;
+        # The stored order serves the date filter where rows are read in order.
+        # On duckdb the mart's sorted_by keeps it, so the SQL ends without one;
         # BigQuery and Snowflake prune by partition or cluster instead.
         ending = re.search(
             r"\border\s+by\s+(\w+)\s*$", node["compiled_code"], re.IGNORECASE
         )
         indexes = node["config"].get("indexes") or []
-        if kind in ("bigquery", "snowflake"):
+        if kind in ("duckdb", "bigquery", "snowflake"):
             assert ending is None, name
         else:
             assert ending, name
+        if kind == "duckdb":
+            assert node["config"].get("sorted_by") in node["columns"], name
         if kind == "postgres":
             assert ending and {"columns": [ending[1]]} in [
                 {"columns": index["columns"]} for index in indexes
@@ -327,16 +334,21 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
     )
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         files.extractall(tmp_path / "base", filter="data")
+    # The baseline predates format 4: its marts become lake tables, as the
+    # upgrade makes them, so both builds read from the lake.
+    for path in (tmp_path / "base").rglob("*"):
+        if path.suffix in (".yml", ".sql"):
+            path.write_text(
+                format_4._rewrite(path.name, path.read_text(), duckdb=True).text
+            )
     project = tmp_path / "transform"
     shutil.copytree(PROJECT, project, ignore=shutil.ignore_patterns("logs", "target"))
     with dev_harness(project) as harness:
         write_profile(
             harness.state,
             {
-                "type": "duckdb",
-                "path": str(harness.database),
+                **duckdb_target(harness.database),
                 "threads": 1,
-                "external_root": harness.env["MB_RUN_MARTS_DIR"],
                 "settings": {"threads": 1, "memory_limit": "1536MiB"},
             },
             DEV_TARGET,

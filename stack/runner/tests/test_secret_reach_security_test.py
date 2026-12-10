@@ -2308,7 +2308,7 @@ def test_a_load_leaves_nothing_in_its_scratch_even_a_sources_private_folder(
             ),
             extra_environment={
                 "LOAD_SCRATCH_URI": "file:///data/build/scratch",
-                "LOAD_DISK_FLOOR_BYTES": "0",
+                "BUILD_DISK_FLOOR_BYTES": "0",
             },
         ) as (name, connection):
             docker("wait", name)

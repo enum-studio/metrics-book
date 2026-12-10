@@ -23,7 +23,7 @@ FCT_ORDERS = {
     "name": "fct_orders",
     "alias": "fct_orders",
     "fqn": ["acme", "templates", "ecommerce", "orders_base", "marts", "fct_orders"],
-    "config": {"materialized": "external"},
+    "config": {"materialized": "table"},
     "columns": {
         "order_id": {"name": "order_id", "data_type": "varchar"},
         "net_sales": {"name": "net_sales", "data_type": "decimal(18, 4)"},
@@ -301,7 +301,7 @@ def test_startup_recovery_offers_actions_that_work_before_jobs_can_start(
         build_path=tmp_path / "build.duckdb", marts=marts, anfra_config=anfra_config
     )
     run = str(uuid4())
-    write_duckdb_run(marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     (anfra_config / f"serve-{run}.duckdb").unlink()
     (marts / run / ".marts.json").unlink()

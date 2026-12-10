@@ -3,6 +3,7 @@ sql: { line_length: 100, join_qualification: both, not_equal: ansi }
 models:
   prefixes: { staging: [src_], intermediate: [prep_], marts: [fact_] }
   date_ordered_prefixes: [fact_]
+marts: { max_files: 300, min_median_file_bytes: 33554432, small_file_count: 8 }
 columns: { boolean_prefixes: [er_], date_suffix: _dato, timestamp_suffix: _tid }
 metrics:
   money_endings: [_uden_moms]

@@ -102,8 +102,11 @@ def main(configuration):
                 else:
                     report[key] = 0
             print(json.dumps({'result': report}), flush=True)
-        elif operation == 'columns':
+        elif operation == 'explain_model':
             print(json.dumps({'result': [[['id', 'VARCHAR VARCHAR']]]}), flush=True)
+        elif operation == 'columns':
+            Path('/tmp/columns-asked').touch()
+            print(json.dumps({'result': [[['id', 'VARCHAR']]]}), flush=True)
         elif operation == 'surrogate':
             print(json.dumps({'result': chr(0xD800)}), flush=True)
         elif operation == 'descendant':
@@ -183,15 +186,26 @@ else:
     results['descendant_reaped'] = False
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 warehouse = DuckdbWarehouse(build_path=Path('/tmp/build'), marts=Path('/data/marts'))
-mart = warehouse.marts/'00000000-0000-0000-0000-000000000001'
-mart.mkdir()
-(mart/'bad.parquet').write_bytes(b'invalid parquet')
 try:
-    warehouse._replace_serving('00000000-0000-0000-0000-000000000001', ['bad'])
+    warehouse.explain_model('select 1')
 except native.WarehouseRefusalError as error:
     results['schema'] = json.loads(str(error))
 else:
     results['schema'] = None
+# A planted generation with no sealed record: serving reads the record, never a
+# file's own schema, so the child is not asked and nothing is served.
+mart = warehouse.marts/'00000000-0000-0000-0000-000000000001'/'bad'
+mart.mkdir(parents=True)
+(mart/'0.parquet').write_bytes(b'invalid parquet')
+from metrics_book_runner.warehouses import WarehouseError
+try:
+    warehouse._replace_serving('00000000-0000-0000-0000-000000000001', ['bad'])
+except WarehouseError as error:
+    results['record'] = str(error)
+else:
+    results['record'] = None
+results['columns_asked'] = Path('/tmp/columns-asked').exists()
+results['served'] = sorted(p.name for p in Path('/data/anfra_config').glob('serve*'))
 results['entered_fifo'] = Path('/tmp/entered').exists()
 results['catalog'] = catalog.read_text()
 print(json.dumps(results))
@@ -252,6 +266,9 @@ def test_compromised_native_child_has_only_the_steps_authority(
             "suggestion",
         }
     assert report["descendant_reaped"]
+    assert report["record"].startswith("rollback_no_nonempty_run:")
+    assert not report["columns_asked"]
+    assert report["served"] == []
     assert report["fifo"]["value"] == 300
     assert report["entered_fifo"]
 

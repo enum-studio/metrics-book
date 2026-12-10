@@ -248,7 +248,7 @@ def test_scratch_publish_keeps_live_sentinels_and_history(
         live.build_path.parent.mkdir()
         with duckdb.connect(str(live.build_path)) as connection:
             connection.execute("create table sentinel as select 17 as amount")
-        write_duckdb_run(live.marts, live_run, net_sales=17)
+        write_duckdb_run(live, live_run, net_sales=17)
         live.publish(live_run, export_models=(), manifest=PUBLISH_MANIFEST)
         live.prepare_serving(
             orders_manifest(tmp_path / "live_manifest.json"), tmp_path / "live_config"
@@ -290,7 +290,7 @@ def test_scratch_publish_keeps_live_sentinels_and_history(
         if kind == "duckdb":
             with duckdb.connect(str(scratch.build_path)) as connection:
                 connection.execute("create table sentinel as select 99 as amount")
-            write_duckdb_run(scratch.marts, scratch_run, net_sales=99)
+            write_duckdb_run(scratch, scratch_run, net_sales=99)
             scratch.prepare_serving(
                 orders_manifest(tmp_path / "manifest.json"), tmp_path / "config"
             )

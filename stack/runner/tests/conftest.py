@@ -273,6 +273,23 @@ def pytest_runtest_makereport(
         report.sections.append((f"docker logs {name}", logs.stdout + logs.stderr))
 
 
+@pytest.fixture(scope="session")
+def ducklake_extension_folder() -> str:
+    """The pinned DuckLake extension, fetched once per machine and checked against
+    the digest the jobs image pins (stack/testkit/src/testkit/ducklake.py)."""
+    from testkit import ducklake
+
+    return str(ducklake.extension_directory())
+
+
+@pytest.fixture(autouse=True)
+def ducklake_extension(
+    ducklake_extension_folder: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Points the runner at it, as the jobs image does with its baked folder."""
+    monkeypatch.setenv("MB_DUCKDB_EXTENSION_DIR", ducklake_extension_folder)
+
+
 @pytest.fixture(autouse=True)
 def build_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
@@ -511,9 +528,14 @@ def warehouse(job_project: Project) -> Warehouse:
 
 
 @pytest.fixture
-def runs(job_project: Project, warehouse: Warehouse) -> Iterator[Runs]:
+def runs(
+    job_project: Project, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Runs]:
     """Runs of the project, recorded as the runner records them, on one
     session that holds the build lock."""
+    # A run's tests do not depend on how full the machine is. A test of the floor
+    # itself sets its own, or fakes the free bytes.
+    monkeypatch.setenv("BUILD_DISK_FLOOR_BYTES", "0")
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         assert take_build_lock(connection, 0)
         yield Runs(connection, job_project, warehouse)

@@ -2,7 +2,7 @@ import csv
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,6 +12,7 @@ import sqlglot
 import yaml
 from sqlglot import exp
 
+from metrics_book import lake
 from metrics_book.agent_evals.harness import task_verdict
 from metrics_book.dbt_rules.rules import _layout_failures
 from metrics_book.semantic_rules.aml import read_repo
@@ -32,6 +33,16 @@ def portal_ids(ids: Iterable[str]) -> set[str]:
     return {prefix + i for i in ids for prefix in ("", "wholesale_portal:")}
 
 
+def verdict_marts(built: Path) -> duckdb.DuckDBPyConnection:
+    """The verdict's marts: the plain file execute.py builds them in beside the
+    database (lake.PLAIN_FILE), attached under the lake's alias. The catalog's
+    marts are a real lake; these load no extension."""
+    connection = duckdb.connect(config=dict(lake.CLOSED))
+    path = str(built.parent / lake.PLAIN_FILE).replace("'", "''")
+    connection.execute(f"attach '{path}' as {lake.ALIAS} (read_only)")
+    return connection
+
+
 def marts(
     table: str, warehouse: Path | None, catalog: Path
 ) -> tuple[list[str], Counter[tuple[Any, ...]], list[Any]] | None:
@@ -39,9 +50,14 @@ def marts(
 
     outputs = []
     columns: list[str] = []
-    for path in (catalog, warehouse if warehouse is not None else WAREHOUSE[0]):
-        with duckdb.connect(str(path), read_only=True) as database:
-            relation = database.sql(f"select * from marts.{table}")
+    built = warehouse if warehouse is not None else WAREHOUSE[0]
+    opens: list[Callable[[], duckdb.DuckDBPyConnection]] = [
+        lambda: lake.connect(lake.folder_of(catalog), read_only=True),
+        lambda: verdict_marts(built),
+    ]
+    for opened in opens:
+        with opened() as database:
+            relation = database.sql(f"select * from {lake.ALIAS}.{lake.SCHEMA}.{table}")
             if not columns:
                 columns = relation.columns
             if set(relation.columns) != set(columns):

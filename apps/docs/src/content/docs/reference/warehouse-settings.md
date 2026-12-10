@@ -5,10 +5,12 @@ description: Early access cloud warehouse settings, deadlines and publish limits
 
 DuckDB and Postgres are the supported warehouse choices.
 
-For DuckDB, `warehouse.settings.export_max_bytes` in `stack.yml` caps the total
-logical size of all served marts at publish, with or without syncs. It defaults
-to 549755813888 bytes (512 GiB). Publish needs their total size plus 1 GiB free
-and refuses while a build step is alive. These checks protect every served copy.
+For DuckDB, `warehouse.settings.export_max_bytes` in `stack.yml` caps the bytes
+one publish copies into the run's sealed folder: the lake's new files, and every
+file of a mart a sync reads. Files an earlier run already sealed are linked, not
+copied, and do not count. It defaults to 549755813888 bytes (512 GiB). Publish
+needs the bytes it copies plus 1 GiB free and refuses while a build step is
+alive. These checks protect every served copy.
 
 BigQuery and Snowflake are in [early access, not yet supported](/docs/deploy/warehouses/). Each requires a real-account end-to-end run before that changes. See [the changelog](/docs/changelog/) for what exists today.
 

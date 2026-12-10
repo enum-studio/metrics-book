@@ -517,7 +517,7 @@ it("following the rollback recovery suggestion clears an orphaned slot", async (
   await writeFile(
     join(root, "stack.yml"),
     JSON.stringify({
-      format: 3,
+      format: 4,
       name: "ops_recovery",
       core: "0.1.0",
       warehouse: {
