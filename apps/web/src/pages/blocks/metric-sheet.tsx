@@ -1,5 +1,6 @@
 import { KindLink } from "../../shell/ui";
 import {
+  changeRoundsToZero,
   formatDifference,
   formatStatus,
   formatValue,
@@ -196,7 +197,15 @@ function SheetValue({
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
       : null;
-  const result = delta === null ? null : verdict(delta, direction, percent);
+  const result =
+    delta === null
+      ? null
+      : verdict(
+          delta,
+          direction,
+          percent,
+          changeRoundsToZero(delta, percent, format, brand.data),
+        );
   // As on its tile: a status at the headline, its change muted.
   const status = formatStatus(value, format);
   const quietChange =

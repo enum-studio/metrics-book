@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { partNames } from "@metrics-book/charts/page-queries";
 import { customDataQuery } from "./blocks/custom/data";
+import { pivotPartQuery } from "./blocks/pivot/data";
 import { pageFilters } from "./filters";
 import {
   lineSplitter,
@@ -10,6 +11,7 @@ import {
   pageReadQuery,
   parseLine,
   partKey,
+  partSource,
   type BlockRead,
 } from "./page-read";
 
@@ -655,4 +657,115 @@ it("fails a part whose read is not in the cache instead of waiting for it", asyn
   expect("error" in failure && String(failure.error)).toContain(
     "is not in the cache",
   );
+});
+
+const PIVOT_BLOCK = {
+  inputs: {
+    block: "pivot",
+    rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+    columns: "dim_products_base__products.product_category",
+    metrics: [{ metric: "total_net_sales_excl_vat", dataset: "shop" }],
+    draw: "pivot.js",
+  },
+  filters: pageFilters([], {}, { today: "2026-12-02", weekStarts: "monday" }),
+  parameter: null,
+  width: "full",
+  theme: "light",
+} as const;
+const PIVOT_DESCRIPTORS = {
+  "shop.total_net_sales_excl_vat": {
+    format: "#,##0",
+    values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
+  },
+} as never;
+const pivotAnswer = {
+  ...answer(0),
+  result_id: "pivot-cells",
+  total_rows: 1,
+  result: {
+    fields: [
+      "shipping_country_code",
+      "product_category",
+      "total_net_sales_excl_vat",
+    ],
+    records: [["DK", "Retail", 12]],
+  },
+};
+
+it("gives a drawn pivot its first metric's parts from the page read, without running them again", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const page = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const leavePage = page.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  const drawn = new QueryObserver(
+    client,
+    customDataQuery(
+      PIVOT_BLOCK,
+      undefined,
+      VIEWER,
+      PIVOT_DESCRIPTORS,
+      blockIn(client, "0.0"),
+    ),
+  );
+  const leaveBlock = drawn.subscribe(() => undefined);
+  stream.write(
+    line({ block: "0.0", part: "pivot:0:cells", answer: pivotAnswer }),
+  );
+  await vi.waitFor(() => {
+    expect(drawn.getCurrentResult().status).toBe("success");
+  });
+  expect(drawn.getCurrentResult().data).toMatchObject({
+    data: [
+      {
+        metric: "total_net_sales_excl_vat",
+        parts: {
+          cells: {
+            cells: [{ r: "DK", c: "Retail", v: 12 }],
+            csv: "/api/v1/query-results/pivot-cells.csv",
+          },
+        },
+      },
+    ],
+  });
+  // Only the page read went to the server.
+  expect(reads).toHaveLength(1);
+  leaveBlock();
+  stream.close();
+  leavePage();
+});
+
+it("gives the built-in pivot its first metric from the page read", async () => {
+  const reads = serveReads();
+  const client = new QueryClient();
+  const page = new QueryObserver(
+    client,
+    pageReadQuery("sales/overview", {}, null, VIEWER),
+  );
+  const leavePage = page.subscribe(() => undefined);
+  const stream = await started(reads, 0);
+  stream.write(
+    line({ block: "1.0", part: "pivot:0:cells", answer: pivotAnswer }),
+  );
+  const source = blockIn(client, "1.0");
+  const part = await client.query(
+    pivotPartQuery(
+      PIVOT_BLOCK.inputs,
+      0,
+      "cells",
+      PIVOT_BLOCK.filters,
+      null,
+      VIEWER,
+      PIVOT_DESCRIPTORS,
+      partSource(source, partNames.pivot(0, "cells")),
+    ),
+  );
+  expect(part.cells).toEqual([{ r: "DK", c: "Retail", v: 12 }]);
+  expect(part.truncated).toBe(false);
+  expect(reads).toHaveLength(1);
+  stream.close();
+  leavePage();
 });

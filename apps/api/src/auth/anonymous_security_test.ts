@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "../services/ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import {
   createMetricOwnerReader,
@@ -414,6 +415,7 @@ function start(
         gitSha,
         pageMarkdown: createPageMarkdown({
           ui: DEFAULT_UI,
+          brand: DEFAULT_NUMBER_BRAND,
           queries,
           catalog,
           records: createRecordService({
