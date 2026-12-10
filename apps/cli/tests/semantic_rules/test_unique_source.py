@@ -34,6 +34,7 @@ from .unique_source_support import (
     MARKETS,
     MODELS,
     NO_PIN_FORM,
+    ORDER_JOINS,
     ORDERS,
     ORDERS_CHANNEL,
     ORDERS_DATE,
@@ -63,6 +64,8 @@ from .unique_source_support import (
     applied,
     files,
     join,
+    offered,
+    still_warned,
 )
 
 
@@ -131,10 +134,14 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("diamond", CUSTOMERS),
         ("flights_in_force_before_targets_one", TARGETS),
         ("flights_on_the_dates_orders_to_channels", ORDERS),
+        ("flights_on_the_dates_promotions_and_orders_to_channels", PROMOTIONS),
+        ("flights_on_the_dates_spend_and_targets_to_channels", SPEND),
         ("flights_only_through_orders_window", ORDERS),
         ("flights_own_orders_in_window", ORDERS),
         ("flights_own_orders_listed_first", ORDERS),
         ("flights_own_returns_listed_first", ORDERS),
+        ("flights_through_orders_by_market_and_channel", ORDERS),
+        ("flights_through_orders_by_market_and_channel", ORDERS),
         ("named_orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
@@ -333,17 +340,14 @@ def test_every_suggestion_applied_is_silent(tmp_path: Path) -> None:
     }
     (market,) = [w for w in found if value(w)["dataset"] == "by_channel_and_market"]
     assert value(market)["breakdowns"] == [CHANNELS, MARKETS]
-    assert warnings(tmp_path / "fixed", fixed) == []
-    # Under each breakdown a warning named, the fixed metric reads its own fact.
-    named = {
-        (value(w)["dataset"], breakdown)
-        for w in found
-        for breakdown in value(w)["breakdowns"]  # type: ignore[attr-defined]
-    }
+    assert still_warned(found, warnings(tmp_path / "fixed", fixed)) == []
+    # Under each breakdown a warning named, the form it offered reads the
+    # metric's own fact.
+    named = offered(found)
     readings = [
         r
         for r in unique_readings(blocks(tmp_path / "read", fixed))
-        if (r.dataset.name, r.breakdown) in named
+        if r.breakdown in named.get((r.dataset.name, r.field.name), set())
     ]
     assert readings
     for r in readings:
@@ -509,10 +513,14 @@ def test_a_many_to_many_ranks_below_every_other_join(tmp_path: Path) -> None:
     assert sorted(name for name in flights if "flights" in name) == [
         "flights_in_force_before_targets_one",
         "flights_on_the_dates_orders_to_channels",
+        "flights_on_the_dates_promotions_and_orders_to_channels",
+        "flights_on_the_dates_spend_and_targets_to_channels",
         "flights_only_through_orders_window",
         "flights_own_orders_in_window",
         "flights_own_orders_listed_first",
         "flights_own_returns_listed_first",
+        "flights_through_orders_by_market_and_channel",
+        "flights_through_orders_by_market_and_channel",
     ]
 
 
@@ -779,20 +787,136 @@ def test_the_no_pin_warning_names_only_what_the_fact_cannot_reach(
     assert DATES not in found.suggestion.split("Join")[1]
 
 
+def test_the_no_pin_warning_names_every_model_a_pin_would_take_out(
+    tmp_path: Path,
+) -> None:
+    """The flights are in force on the dates. anfra lists the promotions' days,
+    or ad spend's; with those switched off it lists those of the orders or the
+    daily targets, the flights' only way to the channels. The warning names that
+    way and the join to the channels, not one to the dates the flights have."""
+    found = {
+        value(w)["dataset"]: w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"]
+        in (
+            "flights_on_the_dates_promotions_and_orders_to_channels",
+            "flights_on_the_dates_spend_and_targets_to_channels",
+        )
+    }
+    for name, listed, way in (
+        ("flights_on_the_dates_promotions_and_orders_to_channels", PROMOTIONS, ORDERS),
+        ("flights_on_the_dates_spend_and_targets_to_channels", SPEND, TARGETS),
+    ):
+        assert value(found[name])["lists"] == listed
+        assert found[name].suggestion.partition(STATE_FORM)[0] == (
+            f"{NO_PIN_FORM}{FLIGHTS} reaches {CHANNELS} only through {way}, so a "
+            f"join switched off to take {way} out also takes the only way "
+            f"{FLIGHTS} has to {CHANNELS}. Join {FLIGHTS} to {CHANNELS} directly "
+            "to give it rows of its own"
+        )
+
+
+def test_a_pin_the_check_reads_back_otherwise_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """The orders reach the dates by two joins on the same columns. A pin names
+    a join by its columns, so the check reads it back as the last of the two:
+    the first stays on, and the orders' days are still listed. Ad spend gets
+    the group form alone. The flights, in force on the dates, cannot start a
+    group(), and every model they need is theirs to reach: the warning says no
+    pin it can write fixes it, and names no join as missing."""
+    spend = CASES["orders_listed_first"]._replace(
+        joins=[*ORDER_JOINS, *SPEND_JOINS, join(ORDERS_DATE, one_way=False)],
+        metrics={"average_daily_spend": AVERAGE},
+    )
+    flights = CASES["flights_own_orders_listed_first"]
+    flights = flights._replace(joins=[*flights.joins, join(ORDERS_DATE, one_way=False)])
+    found = warnings(tmp_path, {"spend": spend, "flights": flights})
+    assert {value(w)["dataset"]: w.suggestion for w in found} == {
+        "spend": f"Start it with {SPEND} | group({DATES}.calendar_date) to list "
+        "its own rows",
+        "flights": f"{NO_PIN_FORM}{FLIGHTS} is not the fact anfra lists by "
+        f"{CHANNELS}, and no with_relationships pin the check can write makes it "
+        "so",
+    }
+
+
+def test_a_pin_is_offered_only_by_the_breakdowns_it_clears(tmp_path: Path) -> None:
+    """Switching the orders' join to the markets off frees the flights by
+    market, but by channel the orders stay their only way: the pin is offered
+    by market alone, and by channel the group form stands without one."""
+    found = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "flights_through_orders_by_market_and_channel"
+    ]
+    assert [(value(w)["breakdowns"], w.suggestion) for w in found] == [
+        (
+            [MARKETS],
+            f"Start it with {FLIGHTS} | group({DATES}.calendar_date) to list its "
+            f"own rows, or add | with_relationships(relationship({ORDERS}.market "
+            f"> {MARKETS}.market, false))",
+        ),
+        (
+            [CHANNELS],
+            f"Start it with {FLIGHTS} | group({DATES}.calendar_date) to list its "
+            "own rows",
+        ),
+    ]
+
+
 def test_a_pin_is_never_printed_unless_it_clears_the_warning(
     tmp_path: Path,
 ) -> None:
-    """A printed pin, applied, leaves no reading that lists another fact: where
-    the passes switch off what they can and the warning stays, none is printed."""
+    """A printed pin, applied, leaves no reading that lists another fact under
+    the breakdowns its warning names. Each breakdown's own pin does too: where
+    the passes switch off what they can and the warning stays, it has none."""
     found = warnings(tmp_path / "warned")
     pinned = {
         value(w)["dataset"]
         for w in found
-        if "with_relationships(relationship" in w.suggestion
-        and not w.suggestion.startswith("Start it with")
+        if "with_relationships(relationship" in w.suggestion.partition(STATE_FORM)[0]
     }
-    assert pinned
+    assert {
+        "flights_through_orders_by_market_and_channel",
+        "orders_listed_first",
+    } <= pinned
     fixed = {
         name: case for name, case in applied(CASES, found).items() if name in pinned
     }
-    assert warnings(tmp_path / "fixed", fixed) == []
+    assert still_warned(found, warnings(tmp_path / "fixed", fixed)) == []
+    listing = [
+        r
+        for r in unique_readings(blocks(tmp_path / "read"))
+        if r.reads and r.lists is not None
+    ]
+    alone = {
+        f"{r.dataset.name}_{index}": CASES[r.dataset.name]._replace(
+            metrics={
+                r.field.name: f"{r.field.definition} | "
+                f"with_relationships({', '.join(r.pin)})"
+            }
+        )
+        for index, r in enumerate(listing)
+        if r.pin
+    }
+    breakdowns = {
+        f"{r.dataset.name}_{index}": r.breakdown for index, r in enumerate(listing)
+    }
+    left = []
+    for w in warnings(tmp_path / "alone", alone):
+        name, named = str(value(w)["dataset"]), value(w)["breakdowns"]
+        assert isinstance(named, list)
+        left += [name] if breakdowns[name] in named else []
+    assert left == []
+    # The passes reach a warning they cannot clear: the promotions, then the
+    # orders, stand between the flights and the channels.
+    assert {
+        r.dataset.name: (r.pin, r.through)
+        for r in listing
+        if r.dataset.name.startswith("flights_on_the_dates_")
+    } == {
+        "flights_on_the_dates_orders_to_channels": ((), (ORDERS,)),
+        "flights_on_the_dates_promotions_and_orders_to_channels": ((), (ORDERS,)),
+        "flights_on_the_dates_spend_and_targets_to_channels": ((), (TARGETS,)),
+    }
