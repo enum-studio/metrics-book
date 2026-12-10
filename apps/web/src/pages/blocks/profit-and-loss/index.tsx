@@ -408,7 +408,7 @@ function Row({
               <span aria-hidden="true">-</span>
             </span>
           ) : (
-            <span className="mb-pl-chip">
+            <>
               <span aria-hidden>
                 {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
               </span>
@@ -420,7 +420,7 @@ function Row({
                 {ratio ? " points" : ""}
                 {better === null ? "" : better ? ", better" : ", worse"}
               </span>
-            </span>
+            </>
           )}
         </td>
       )}
