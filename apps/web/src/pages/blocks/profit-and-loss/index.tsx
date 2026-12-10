@@ -192,14 +192,16 @@ export function Statement({
           aria-label="Profit and loss"
           tabIndex={0}
         >
-          <table id={`${id}-table`}>
-            <thead>
-              <tr>
-                <th scope="col" className="mb-pl-corner">
+          {/* Roles spelled out: a phone draws the rows as a list, and some
+              browsers drop a table's roles when its display changes. */}
+          <table id={`${id}-table`} role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" className="mb-pl-corner">
                   <span className="mb-pl-sr">Line</span>
                 </th>
                 {data.steps.map((step) => (
-                  <th scope="col" key={step} data-step>
+                  <th scope="col" role="columnheader" key={step} data-step>
                     {calendarDate(
                       step,
                       data.grain === "month" ? "month" : "day",
@@ -209,22 +211,22 @@ export function Statement({
                     )}
                   </th>
                 ))}
-                <th scope="col" data-total>
+                <th scope="col" role="columnheader" data-total>
                   Total
                 </th>
                 {base !== undefined && (
-                  <th scope="col" data-share>
+                  <th scope="col" role="columnheader" data-share>
                     % of {base.name.toLowerCase()}
                   </th>
                 )}
                 {shown.comparison !== null && (
-                  <th scope="col" data-change>
+                  <th scope="col" role="columnheader" data-change>
                     {compareName}
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {visible.map((line) => (
                 <Row
                   key={line.index}
@@ -312,8 +314,8 @@ function Row({
 }) {
   if (kind === "section")
     return (
-      <tr id={`${id}-line-${String(line.index)}`} data-row="section">
-        <th scope="rowgroup" colSpan={width}>
+      <tr id={`${id}-line-${String(line.index)}`} role="row" data-row="section">
+        <th scope="rowgroup" role="rowheader" colSpan={width}>
           <span className="mb-pl-section">{line.name}</span>
         </th>
       </tr>
@@ -363,10 +365,11 @@ function Row({
   return (
     <tr
       id={`${id}-line-${String(line.index)}`}
+      role="row"
       data-row={kind}
       data-depth={line.depth}
     >
-      <th scope="row">
+      <th scope="row" role="rowheader">
         <span className="mb-pl-label">
           {line.children.length > 0 ? (
             <button
@@ -388,15 +391,15 @@ function Row({
         </span>
       </th>
       {steps.map((value, column) => (
-        <td key={column} data-step>
+        <td key={column} role="cell" data-step>
           <Amount value={value} format={format} brand={brand} />
         </td>
       ))}
-      <td data-total>
+      <td role="cell" data-total>
         <Amount value={current} format={format} brand={brand} />
       </td>
       {share !== undefined && (
-        <td data-share>
+        <td role="cell" data-share>
           {ratio ? null : share === null ? (
             <span className="mb-pl-none" aria-label="No value">
               <span aria-hidden="true">-</span>
@@ -408,6 +411,7 @@ function Row({
       )}
       {compares && (
         <td
+          role="cell"
           data-change
           data-verdict={better === null ? "flat" : better ? "better" : "worse"}
           title={
