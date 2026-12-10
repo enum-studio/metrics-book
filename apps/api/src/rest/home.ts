@@ -12,12 +12,16 @@ import {
   type Recents,
 } from "../services/recents.js";
 import {
+  callers,
   describe,
   emptyQuery,
   jsonBody,
   validate,
   type RestEnv,
 } from "./validation.js";
+
+// Who may call these (services/pins.ts createGate and services/recents.ts decide): a person's own browser session or the CLI.
+callers("own_sign_in", "record_visit", "set_home_preferences");
 
 /**
  * A person's own writes for their home: a visit for Recent and the kinds
@@ -41,7 +45,11 @@ export function homeRoutes(
   routes.post(
     "/me/recents",
     write,
-    describe("record_visit", recentRecorded),
+    describe(
+      "record_visit",
+      "Record a visit to a page or report",
+      recentRecorded,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with kind and target.",
@@ -64,7 +72,7 @@ export function homeRoutes(
   routes.put(
     "/me/home/preferences",
     write,
-    describe("set_home_preferences", homePreferences),
+    describe("set_home_preferences", "Set your home choices", homePreferences),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with attention.",

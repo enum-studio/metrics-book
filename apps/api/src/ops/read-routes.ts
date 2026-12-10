@@ -1,3 +1,4 @@
+import { callers } from "../rest/validation.js";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { answer } from "../admin/routes.js";
@@ -8,6 +9,9 @@ import {
   authMessageRefusal,
   authRefusal,
   bodyTooLargeRefusal,
+  derivedErrors,
+  type OperationDoc,
+  operationDoc,
   uriTooLongRefusal,
   originRefusal,
   refusal,
@@ -28,6 +32,19 @@ import {
   opsWhoami,
 } from "./components.js";
 
+// Who may call these (createOpsAction in services/ops-action.ts decides): a person's session, the CLI or a service account, never a declared app or a connector.
+callers(
+  "no_app",
+  "ops_check",
+  "ops_diff",
+  "ops_disk_report",
+  "ops_doctor",
+  "ops_queries",
+  "ops_run",
+  "ops_top",
+  "ops_whoami",
+);
+
 const SINCE = {
   name: "since",
   in: "query" as const,
@@ -41,6 +58,7 @@ const UUID = "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\\s\\S])";
 const SHA = "^(?:[0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])";
 function describeRead(
   operationId: string,
+  doc: OperationDoc,
   pathParameter?: "id" | "sha" | "request_id",
 ) {
   const json = (schema: z.ZodType) => ({
@@ -57,8 +75,13 @@ function describeRead(
     headers,
     content: json(schema),
   });
+  // These reads list the 409 and 502 their services answer themselves.
+  derivedErrors.set(operationId, [409, 502]);
   return describeRoute({
     operationId,
+    ...operationDoc(doc),
+    // The document's own list comes from the resource (openapi-contract.ts);
+    // this one is what the route declares on its own.
     security: [{ bearerAuth: [] }, { sessionCookie: [] }],
     parameters: [
       ...(pathParameter === undefined
@@ -221,31 +244,53 @@ export function opsReadRoutes(
       const report = await work();
       return c.json(report, 200, { "cache-control": "no-store" });
     });
-  routes.get("/top", credential, describeRead("ops_top"), (c) =>
-    result(c, () => services.work.top(context(c, true), query(c))),
+  routes.get(
+    "/top",
+    credential,
+    describeRead("ops_top", "List the heaviest work"),
+    (c) => result(c, () => services.work.top(context(c, true), query(c))),
   );
-  routes.get("/runs/:id", credential, describeRead("ops_run", "id"), (c) =>
-    result(c, () => services.work.run(context(c), c.req.param("id"))),
+  routes.get(
+    "/runs/:id",
+    credential,
+    describeRead("ops_run", "Get a pipeline run", "id"),
+    (c) => result(c, () => services.work.run(context(c), c.req.param("id"))),
   );
-  routes.get("/queries", credential, describeRead("ops_queries"), (c) =>
-    result(c, () => services.queries.queries(context(c, true), query(c))),
+  routes.get(
+    "/queries",
+    credential,
+    describeRead("ops_queries", "List recent queries"),
+    (c) =>
+      result(c, () => services.queries.queries(context(c, true), query(c))),
   );
-  routes.get("/diff/:sha", credential, describeRead("ops_diff", "sha"), (c) =>
-    result(c, () => services.work.diff(context(c), c.req.param("sha"))),
+  routes.get(
+    "/diff/:sha",
+    credential,
+    describeRead("ops_diff", "Get the diff of a revision", "sha"),
+    (c) => result(c, () => services.work.diff(context(c), c.req.param("sha"))),
   );
-  routes.get("/doctor", credential, describeRead("ops_doctor"), (c) =>
-    result(c, () => services.health.doctor(context(c))),
+  routes.get(
+    "/doctor",
+    credential,
+    describeRead("ops_doctor", "Run the doctor checks"),
+    (c) => result(c, () => services.health.doctor(context(c))),
   );
-  routes.get("/whoami", credential, describeRead("ops_whoami"), (c) =>
-    result(c, () => services.health.whoami(context(c))),
+  routes.get(
+    "/whoami",
+    credential,
+    describeRead("ops_whoami", "Get the identity and roles the API sees"),
+    (c) => result(c, () => services.health.whoami(context(c))),
   );
-  routes.get("/check", credential, describeRead("ops_check"), (c) =>
-    result(c, () => services.budgets.check(context(c))),
+  routes.get(
+    "/check",
+    credential,
+    describeRead("ops_check", "Check the project against its budgets"),
+    (c) => result(c, () => services.budgets.check(context(c))),
   );
   routes.get(
     "/disk/:request_id",
     credential,
-    describeRead("ops_disk_report", "request_id"),
+    describeRead("ops_disk_report", "Get a disk report", "request_id"),
     (c) =>
       result(c, () =>
         services.health.disk(context(c), c.req.param("request_id")),

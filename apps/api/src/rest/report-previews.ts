@@ -9,7 +9,15 @@ import { bufferedQueryResponse } from "../http/query-response.js";
 import { ServiceError } from "../services/query.js";
 import type { createReportPreviews } from "../services/report-previews.js";
 import type { Mode } from "../brand/load.js";
-import { describe, reportInput, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  reportInput,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_report_preview", "get_page_preview");
 
 export const REPORT_PREVIEW_PATH = "/reports/:path{.+\\.html}/preview";
 export function reportPreviewRoutes(
@@ -21,6 +29,7 @@ export function reportPreviewRoutes(
   route = {
     path: REPORT_PREVIEW_PATH,
     operationId: "get_report_preview",
+    summary: "Get a PNG preview of a report",
     metadata: false,
   },
 ) {
@@ -48,7 +57,7 @@ export function reportPreviewRoutes(
           ),
         ),
     }),
-    describe(route.operationId, z.string()),
+    describe(route.operationId, route.summary, z.string()),
     describeRoute({
       responses: {
         200: {

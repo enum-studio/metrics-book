@@ -160,14 +160,20 @@ export async function json(
   return Object.fromEntries(Object.entries(body));
 }
 
-/** A person a rule names, signed in with the dev sign-in: their address, rule and cookie. */
-export async function signIn(roles = ["viewer"]) {
+/** A person a rule names who has not signed in yet, so their assignment is pending. */
+export async function invitePerson(roles = ["viewer"]) {
   // Empty fixture roles mean no policy permissions; database grants require a role.
   if (roles.length === 0) roles = ["no_permissions"];
   const email = `${randomUUID()}@${DOMAIN}`;
   const rule: AssignmentRule = { email, roles };
   assignments.push(rule);
   await grantAccess(assignments);
+  return { email, rule };
+}
+
+/** A person a rule names, signed in with the dev sign-in: their address, rule and cookie. */
+export async function signIn(roles = ["viewer"]) {
+  const { email, rule } = await invitePerson(roles);
   const signedIn = await send("/api/auth/dev/sign-in", {
     method: "POST",
     headers: { "content-type": "application/json" },

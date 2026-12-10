@@ -359,8 +359,9 @@ file and grants no read or write operation.
   resource before validating input: search, metrics, datasets, terms, lineage,
   query, report listing, report details and report definitions. Every response
   has `Cache-Control: no-store`. Query POST also refuses a sent
-  `Sec-Fetch-Site` other than `same-origin` or a foreign `Origin`, alongside
-  the Origin guard, through the shared `sameOrigin` middleware.
+  `Sec-Fetch-Site` other than `same-origin` or a foreign `Origin` on a
+  request without a bearer credential, alongside the Origin guard, through
+  the shared `sameOrigin` middleware.
 - `GET /api/v1/catalog/sources` uses the same dataset visibility and metadata
   redaction as lineage for dlt packages, resources and loaded raw tables. Each
   returned node and each traversed parent must be visible. Reverse ETL
@@ -500,9 +501,10 @@ file and grants no read or write operation.
 - `GET /api/v1/metrics/{name}/values`, including CSV, SVG and PNG, checks
   its own API-resource token, API key or browser session before validation.
   An MCP-audience token gets 401; a removed person's session gets 403.
-  After authentication every credential refuses a sent `Sec-Fetch-Site`
-  other than `same-origin` or `none`, or a foreign `Origin`, with 403, before
-  catalog or query work, through the shared `sameOrigin` middleware.
+  After authentication every request without a bearer credential refuses a
+  sent `Sec-Fetch-Site` other than `same-origin` or `none`, or a foreign
+  `Origin`, with 403, before catalog or query work, through the shared
+  `sameOrigin` middleware.
   `none` permits a pasted CSV link. An absent header permits machine clients.
   Tests: `metric-values_security_test.ts` and the REST authorization matrix.
   A bounded lookup of the configured date and all breakdown members precedes
@@ -660,10 +662,11 @@ file and grants no read or write operation.
   `default-src 'none'; sandbox`. Tests: `apps/api/src/spa/spa_security_test.ts`,
   `apps/api/src/http/public-paths_security_test.ts`,
   `apps/api/src/auth/sign-in_security_test.ts`.
-- `GET /api/v1/me` and `PUT /api/v1/me/preferences` take only a person's
-  browser session. Each authenticates first, then refuses a sent
-  `Sec-Fetch-Site` other than `same-origin`, then refuses any principal that
-  is not a person through the browser, all before reading a body. No session,
+- `GET /api/v1/me` and `PUT /api/v1/me/preferences` take a person's browser
+  session; the GET also takes a declared app's token that holds `profile`.
+  Each authenticates first, then, for a request without a bearer
+  credential, refuses a sent `Sec-Fetch-Site` other than `same-origin`, then
+  refuses any other principal, all before reading a body. No session,
   a dead cookie, a bad bearer beside a good cookie and a token for `/api/mcp`
   answer 401. A removed person, a service account, an API key and a person's
   `/api/v1` token answer 403. The PUT also passes the global Origin guard.
@@ -719,10 +722,18 @@ file and grants no read or write operation.
   that second rule only: a missing `Origin` passes there, a sent foreign one
   is refused. The one other origin that passes is a declared app's
   (`access/apps.yml`), and only on a request without the session cookie: to
-  the token endpoint, or to `/api/v1/*` with a bearer token whose (unverified)
-  `azp` is an app that declares that origin; the route then verifies it. An
-  API key, a page export's token, the CLI's token or another app's token from
-  that origin is refused like any other. A declared origin with the cookie is
+  the token or revocation endpoint with a form whose one `client_id` is an
+  app that declares that origin (those endpoints answer only to the code,
+  verifier or token in their form), or to `/api/v1/*` with a bearer token
+  whose (unverified) `azp` is an app that declares that origin; the route
+  then verifies it. To read the `client_id`, the origin check reads at most
+  16 KiB of a copy of the body, only from a declared origin without the
+  cookie, after the URL limit and before any route; a longer form, one with
+  no `client_id` or a repeated one, and another app's or another kind of
+  client's are refused with `origin_refused`, so one app's page can neither
+  rotate nor end another app's grant. An API key, a page export's token, the
+  CLI's token or another app's token from that origin is refused like any
+  other. A declared origin with the cookie is
   refused like any other. CORS is served to the
   declared origins alone (below). Every page with a POST form is served under
   a Referrer-Policy that makes the browser send the real `Origin`
@@ -746,19 +757,47 @@ file and grants no read or write operation.
   app's token as they do a connector's.
   `authenticate.ts` checks on every request that the app is still declared,
   that the token is for `/api/v1` and holds no other scope, and that the
-  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read); the
+  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read). With
+  `profile` it also reads the person's own `GET /api/v1/me`
+  (`viaAppWithProfile` in `services/preferences.ts`); the person's own lists
+  (pins, saved items, recents, home choices) and every personal write stay
+  with the person's own sign-in, a browser session or the CLI (`ownSignIn`,
+  `requireSession`). The app ends its own grant at the RFC 7009 revocation
+  endpoint (`apps/api/src/auth/app-revocation.ts`), which answers every
+  request there itself, so the provider's own handler never runs: a client
+  that is no declared app is refused with `invalid_client` (400) before its
+  token is read; for an app, either of its own live tokens ends the whole
+  grant through `endGrant`, audited as `revoke_connection`: a refresh token
+  not rotated, or an access token verified against the issuer's published
+  keys whose grant has not ended since it was issued (`connectionEnded`, as
+  `authenticate.ts` checks). Its own, another client's, an expired, a rotated,
+  an ended grant's and an unknown token all get the same empty 200, so the
+  answer says nothing about whether a token exists, and a token kept from an
+  ended grant cannot end the next one. A revocation that ends nothing, or is
+  refused, writes no audit row: it names no verified actor, and a row would
+  let anyone write to the audit log; the request log has it. The
   person's consent, grant, roles, row rules and masking apply as for a
   connector's token, and like one it outlives the person's session on its
   live consent, at most 30 days from the sign-in. `apps/api/src/http/cors.ts`
-  serves CORS only to a declared origin, only on `/api/v1/*` and the token
-  endpoint, only without the session cookie, and on `/api/v1/*` only for a
-  bearer token of an app that declares that origin: the exact origin, never `*`,
+  serves CORS only to a declared origin, only on `/api/v1/*`, the token and
+  the revocation endpoint and the authorization server metadata, only
+  without the session cookie, on `/api/v1/*` only for a bearer token of an
+  app that declares that origin, and at the token and revocation endpoints
+  only when the form's one `client_id`, as the origin check read it, is an
+  app that declares it, so one app's page cannot read what another app's
+  client was given. It decides once the route has answered and reads no
+  body itself. The metadata is public and the same for everyone; it gets
+  CORS for any declared origin so an app's page can discover the endpoints.
+  Every answer carries the exact origin, never `*`,
   `Vary: Origin`, `Authorization` and `Content-Type` as request headers, and
   never `Access-Control-Allow-Credentials`, so no browser reads an answer made
   with the cookie. A preflight from a declared origin is answered 204 with no
   credential check; any other origin gets no CORS headers.
   `declared-apps_security_test.ts` proves the audience, the scope ceiling,
-  PKCE and redirects, CORS, registration and removal; the row rule test in
+  PKCE and redirects, CORS, registration and removal, `/me`, the published
+  client against the real server, and that ending the connection under
+  Settings or at the revocation endpoint stops both tokens and no other
+  grant; the row rule test in
   `mcp/tools_security_test.ts` proves an app's token sees the person's rows.
 - The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
   `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
@@ -766,12 +805,21 @@ file and grants no read or write operation.
   navigation, passes only on GET and HEAD of a read that allows it. With the
   api's origin given, a sent `Origin` other than it, compared as the exact
   string, is cross-site too. A request with neither header is no browser and
-  passes. The `sameOrigin` middleware applies the rule after the route's
-  credential and answers with the route's own 403. The query, values, explain,
-  book, report preview and ops routes mount it; `crossSiteRefusal` in
+  passes. The rule guards the session cookie, so a data route applies it only
+  to a request without a bearer credential (`bearerCredential`): such a
+  request is decided by its token alone, never by the cookie, and another
+  site's page cannot make a browser send a token it does not hold. A declared
+  app's page sends `cross-site` or `same-site` with its own token on every
+  fetch, so the rule would refuse it otherwise. An empty `Authorization`
+  header is no bearer, since a closed instance reads the cookie then. The
+  `sameOrigin` middleware applies the rule after the route's credential and
+  answers with the route's own 403. The query, values, explain, book, report
+  preview and ops routes mount it; `cookieCrossSiteRefusal` in
   `apps/api/src/app.ts` applies the same rule without navigation or Origin
-  for the admin, curation, preference and sign-in routes, whose writes pass
-  the global origin check. Test: `apps/api/src/http/same-origin_security_test.ts`.
+  for the admin, curation, preference and personal routes, whose writes pass
+  the global origin check, and `crossSiteRefusal` applies it to every
+  request of the sign-in, password, consent and device forms. Test:
+  `apps/api/src/http/same-origin_security_test.ts`.
 - A strict CSP and the browser's headers on every response, errors and 404s
   included, from the first middleware (`apps/api/src/http/security-headers.ts`):
   `default-src 'self'`, scripts from self only, `frame-ancestors 'none'`,
@@ -7872,7 +7920,7 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
-| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, and removing the app from `access/apps.yml` ends every grant at the next deploy; a reviewed pull request is the only way to declare an app or an origin |
+| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
 | B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |

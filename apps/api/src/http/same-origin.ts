@@ -46,12 +46,27 @@ export function isCrossSite(c: Context, rule: CrossSiteRule = {}): boolean {
   );
 }
 
+/**
+ * Whether the request names a bearer credential. authenticate then decides by
+ * that token alone and never reads the session cookie beside it; an empty
+ * Authorization header is no bearer, since a closed instance reads the cookie
+ * then. Another site's page cannot make a browser send a token it does not
+ * hold, so the cross-site rule, which guards the ambient cookie, does not
+ * apply to it. A declared app's page sends `Sec-Fetch-Site: cross-site` or
+ * `same-site` and its own Origin with every request, beside its own token.
+ */
+export function bearerCredential(c: Context): boolean {
+  const authorization = c.req.header("authorization");
+  return authorization !== undefined && authorization !== "";
+}
+
 export type SameOriginOptions<E extends Env> = CrossSiteRule & {
   /** The api's public origin; every route behind this middleware checks it. */
   origin: string;
   /**
-   * Whether the rule applies to this request. Every request when unset. Set
-   * only where a credential is never a browser's, and say why there.
+   * Whether the rule applies to this request, beside the bearer exemption
+   * (bearerCredential), which always holds. Every other request when unset.
+   * Set only where a credential is never a browser's, and say why there.
    */
   applies?: (c: Context<E>) => boolean;
   /** The route's own refusal, a 403 in the shape its clients already read. */
@@ -59,15 +74,21 @@ export type SameOriginOptions<E extends Env> = CrossSiteRule & {
 };
 
 /**
- * Refuses a cross-site request (see `isCrossSite`) with the route's refusal.
- * Mount it after the credential middleware, so a request is authenticated
- * before it is refused and a stranger learns nothing more from the 403.
+ * Refuses a cross-site request (see `isCrossSite`) with the route's refusal,
+ * unless it names a bearer credential (bearerCredential): the rule guards the
+ * session cookie, which such a request never uses. Mount it after the
+ * credential middleware, so a request is authenticated before it is refused
+ * and a stranger learns nothing more from the 403.
  */
 export function sameOrigin<E extends Env>(
   options: SameOriginOptions<E>,
 ): MiddlewareHandler<E> {
   return async (c, next) => {
-    if ((options.applies?.(c) ?? true) && isCrossSite(c, options))
+    if (
+      !bearerCredential(c) &&
+      (options.applies?.(c) ?? true) &&
+      isCrossSite(c, options)
+    )
       return options.refuse(c);
     await next();
   };

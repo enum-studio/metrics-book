@@ -11,7 +11,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes. */
+    /**
+     * Read the impersonation state of this session
+     * @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes.
+     */
     get: operations["context_impersonation"];
     put?: never;
     post?: never;
@@ -30,7 +33,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes. */
+    /**
+     * Start viewing as another person
+     * @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes.
+     */
     post: operations["start_impersonation"];
     delete?: never;
     options?: never;
@@ -47,7 +53,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes. */
+    /**
+     * Stop viewing as another person
+     * @description Browser only. Requires signed session cookies; Authorization headers are refused. POST requests require same-origin CSRF admission. Impersonation is read only and ends within 15 minutes.
+     */
     post: operations["stop_impersonation"];
     delete?: never;
     options?: never;
@@ -62,7 +71,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send. */
+    /**
+     * Get the status of an action send
+     * @description Reads an action send's status, reason and times for its requester or an admin. Other callers receive the same answer as a missing send.
+     */
     get: operations["get_action_send"];
     put?: never;
     post?: never;
@@ -81,7 +93,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. Batch answers carry changes with old, new and version and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to. */
+    /**
+     * Run a declared action
+     * @description Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. Batch answers carry changes with old, new and version and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.
+     */
     post: operations["run_action"];
     delete?: never;
     options?: never;
@@ -98,6 +113,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Test what a person could do under their roles */
     post: operations["access_test"];
     delete?: never;
     options?: never;
@@ -112,7 +128,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. */
+    /**
+     * List role assignments
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.
+     */
     get: operations["list_access_assignments"];
     put?: never;
     post?: never;
@@ -131,7 +150,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. */
+    /**
+     * Change a person's role assignments
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.
+     */
     post: operations["change_access"];
     delete?: never;
     options?: never;
@@ -146,7 +168,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. */
+    /**
+     * List open access invitations
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup.
+     */
     get: operations["list_access_invitations"];
     put?: never;
     post?: never;
@@ -165,7 +190,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address. */
+    /**
+     * Issue a one-time password link
+     * @description Requires an original live person browser session or a fixed mb-cli API token. Changes additionally require access:write, issued only by device flow for at most one hour without refresh. Read, ops-only, MCP, service-account, API-key and impersonated credentials cannot change access. Missing write scope returns access.scope_required before target lookup. Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.
+     */
     post: operations["issue_password_link"];
     delete?: never;
     options?: never;
@@ -180,6 +208,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Read the audit log */
     get: operations["read_audit"];
     put?: never;
     post?: never;
@@ -196,6 +225,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List every person's live connections */
     get: operations["list_connections"];
     put?: never;
     post?: never;
@@ -215,6 +245,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Revoke a connection */
     delete: operations["revoke_connection"];
     options?: never;
     head?: never;
@@ -228,6 +259,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List people */
     get: operations["list_people"];
     put?: never;
     post?: never;
@@ -245,6 +277,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** Set a person's title */
     put: operations["set_person_title"];
     post?: never;
     delete?: never;
@@ -260,6 +293,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List service accounts */
     get: operations["list_service_accounts"];
     put?: never;
     post?: never;
@@ -278,6 +312,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Create an API key for a service account
+     * @description The secret is in this answer only. The API stores a digest.
+     */
     post: operations["create_service_account_api_key"];
     delete?: never;
     options?: never;
@@ -295,6 +333,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Revoke a service account API key */
     delete: operations["revoke_service_account_api_key"];
     options?: never;
     head?: never;
@@ -310,6 +349,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Add a public key to a service account */
     post: operations["add_service_account_key"];
     delete?: never;
     options?: never;
@@ -327,6 +367,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Revoke a service account public key */
     delete: operations["revoke_service_account_key"];
     options?: never;
     head?: never;
@@ -340,7 +381,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Admins only (a person with read_audit, not impersonating). Counts only; no person is named. */
+    /**
+     * Get the usage report
+     * @description Admins only (a person with read_audit, not impersonating). Counts only; no person is named.
+     */
     get: operations["get_usage_report"];
     put?: never;
     post?: never;
@@ -357,6 +401,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Evaluate alert rules */
     get: operations["evaluate_alerts"];
     put?: never;
     post?: never;
@@ -375,6 +420,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Test an alert rule */
     post: operations["test_alert"];
     delete?: never;
     options?: never;
@@ -392,9 +438,11 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Delete an answer */
     delete: operations["delete_answer"];
     options?: never;
     head?: never;
+    /** Edit an answer */
     patch: operations["edit_answer"];
     trace?: never;
   };
@@ -407,7 +455,9 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Mark an answer as verified */
     post: operations["verify_answer"];
+    /** Remove the verified mark from an answer */
     delete: operations["unverify_answer"];
     options?: never;
     head?: never;
@@ -421,6 +471,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the book */
     get: operations["get_book"];
     put?: never;
     post?: never;
@@ -437,6 +488,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get one area of the book */
     get: operations["get_book_area"];
     put?: never;
     post?: never;
@@ -453,6 +505,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the JSON schema of the brand document */
     get: operations["get_brand_schema"];
     put?: never;
     post?: never;
@@ -469,6 +522,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Get the cache version and freshness window
+     * @description The version changes when a publish, a catalog sync, a deploy or the reader's own access changes.
+     */
     get: operations["get_cache"];
     put?: never;
     post?: never;
@@ -485,6 +542,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List dbt models */
     get: operations["list_models"];
     put?: never;
     post?: never;
@@ -501,6 +559,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List the folders and models of one model folder */
     get: operations["list_model_folder"];
     put?: never;
     post?: never;
@@ -517,6 +576,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a preview of a model's rows */
     get: operations["get_model_preview"];
     put?: never;
     post?: never;
@@ -533,8 +593,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a model's column profile */
     get: operations["get_model_profile"];
     put?: never;
+    /**
+     * Request a model's column profile
+     * @description Answers 202 while the isolated jobs lane makes the profile.
+     */
     post: operations["request_model_profile"];
     delete?: never;
     options?: never;
@@ -549,6 +614,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a model's SQL */
     get: operations["get_model_sql"];
     put?: never;
     post?: never;
@@ -565,6 +631,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a model's tests and their results */
     get: operations["get_model_tests"];
     put?: never;
     post?: never;
@@ -581,6 +648,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a preview of a raw table's rows */
     get: operations["get_raw_table_preview"];
     put?: never;
     post?: never;
@@ -597,6 +665,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a raw table's column profile */
     get: operations["get_raw_table_profile"];
     put?: never;
     post?: never;
@@ -613,6 +682,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List data sources */
     get: operations["list_catalog_sources"];
     put?: never;
     post?: never;
@@ -629,6 +699,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List syncs in the catalog */
     get: operations["list_catalog_syncs"];
     put?: never;
     post?: never;
@@ -645,6 +716,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the catalog tree */
     get: operations["list_catalog_tree"];
     put?: never;
     post?: never;
@@ -661,8 +733,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List who may edit team alerts */
     get: operations["list_alert_editors"];
     put?: never;
+    /** Set who may edit team alerts */
     post: operations["set_alert_editors"];
     delete?: never;
     options?: never;
@@ -679,7 +753,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). */
+    /**
+     * Change what a team curates
+     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409).
+     */
     post: operations["change_team_curation"];
     delete?: never;
     options?: never;
@@ -694,7 +771,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). */
+    /**
+     * List curated teams
+     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409).
+     */
     get: operations["list_curated_teams"];
     put?: never;
     post?: never;
@@ -711,7 +791,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). */
+    /**
+     * Get one curated team
+     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409).
+     */
     get: operations["get_curated_team"];
     put?: never;
     post?: never;
@@ -728,6 +811,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a dataset */
     get: operations["get_dataset"];
     put?: never;
     post?: never;
@@ -744,6 +828,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Download a result as CSV through a link
+     * @description The token in the path is the credential; no other credential is read.
+     */
     get: operations["download_query_link"];
     put?: never;
     post?: never;
@@ -760,6 +848,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get goals and their progress */
     get: operations["get_goals"];
     put?: never;
     post?: never;
@@ -776,6 +865,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List labels */
     get: operations["list_labels"];
     put?: never;
     post?: never;
@@ -792,6 +882,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a label */
     get: operations["get_label"];
     put?: never;
     post?: never;
@@ -808,6 +899,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Trace lineage from a node */
     get: operations["trace_lineage"];
     put?: never;
     post?: never;
@@ -824,6 +916,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the signed-in person's profile */
     get: operations["get_me"];
     put?: never;
     post?: never;
@@ -840,6 +933,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List who personal alerts can be sent to */
     get: operations["list_alert_recipients"];
     put?: never;
     post?: never;
@@ -856,8 +950,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List personal alerts */
     get: operations["list_personal_alerts"];
     put?: never;
+    /** Create a personal alert */
     post: operations["create_personal_alert"];
     delete?: never;
     options?: never;
@@ -875,6 +971,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Remove a personal alert */
     delete: operations["remove_personal_alert"];
     options?: never;
     head?: never;
@@ -888,6 +985,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List your own connections */
     get: operations["list_own_connections"];
     put?: never;
     post?: never;
@@ -907,6 +1005,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Revoke one of your connections */
     delete: operations["revoke_own_connection"];
     options?: never;
     head?: never;
@@ -920,7 +1019,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * List the metrics you follow
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     get: operations["list_metric_follows"];
     put?: never;
     post?: never;
@@ -938,10 +1040,16 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * Follow a metric
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     put: operations["follow_metric"];
     post?: never;
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * Unfollow a metric
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     delete: operations["unfollow_metric"];
     options?: never;
     head?: never;
@@ -955,7 +1063,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation). */
+    /**
+     * Get your home
+     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).
+     */
     get: operations["get_own_home"];
     put?: never;
     post?: never;
@@ -973,6 +1084,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** Set your home choices */
     put: operations["set_home_preferences"];
     post?: never;
     delete?: never;
@@ -988,6 +1100,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List the metrics that matter to you */
     get: operations["my_metrics"];
     put?: never;
     post?: never;
@@ -1004,7 +1117,9 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get your notification settings */
     get: operations["get_notification_settings"];
+    /** Set your notification settings */
     put: operations["set_notification_settings"];
     post?: never;
     delete?: never;
@@ -1020,6 +1135,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List your notifications */
     get: operations["list_notifications"];
     put?: never;
     post?: never;
@@ -1036,6 +1152,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Count your unread notifications */
     get: operations["count_notifications"];
     put?: never;
     post?: never;
@@ -1054,6 +1171,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Mark all your notifications as read */
     post: operations["read_notifications"];
     delete?: never;
     options?: never;
@@ -1070,6 +1188,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Mark one notification as read */
     post: operations["read_notification"];
     delete?: never;
     options?: never;
@@ -1084,9 +1203,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List your pins */
     get: operations["list_pins"];
+    /** Reorder your pins */
     put: operations["reorder_pins"];
+    /** Add a pin */
     post: operations["add_pin"];
+    /** Remove a pin */
     delete: operations["remove_pin"];
     options?: never;
     head?: never;
@@ -1101,6 +1224,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** Set your theme */
     put: operations["set_preferences"];
     post?: never;
     delete?: never;
@@ -1118,6 +1242,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Record a visit to a page or report */
     post: operations["record_visit"];
     delete?: never;
     options?: never;
@@ -1132,6 +1257,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List your saved folders and items */
     get: operations["list_saved"];
     put?: never;
     post?: never;
@@ -1150,6 +1276,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Save a page block to your space */
     post: operations["save_block"];
     delete?: never;
     options?: never;
@@ -1166,6 +1293,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Create a saved folder */
     post: operations["create_saved_folder"];
     delete?: never;
     options?: never;
@@ -1182,6 +1310,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Restore a deleted saved folder */
     post: operations["restore_saved_folder"];
     delete?: never;
     options?: never;
@@ -1199,9 +1328,11 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Delete a saved folder */
     delete: operations["delete_saved_folder"];
     options?: never;
     head?: never;
+    /** Update a saved folder */
     patch: operations["update_saved_folder"];
     trace?: never;
   };
@@ -1213,11 +1344,14 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** Save an item */
     put: operations["save_item"];
     post?: never;
+    /** Remove a saved item */
     delete: operations["remove_saved_item"];
     options?: never;
     head?: never;
+    /** Move or rename a saved item */
     patch: operations["update_saved_item"];
     trace?: never;
   };
@@ -1228,6 +1362,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get whether items are saved */
     get: operations["get_saved_state"];
     put?: never;
     post?: never;
@@ -1246,6 +1381,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Sign out everywhere
+     * @description Ends every session and every connection of the person.
+     */
     post: operations["sign_out_everywhere"];
     delete?: never;
     options?: never;
@@ -1261,6 +1400,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** Mute a team alert for yourself */
     put: operations["mute_team_alert"];
     post?: never;
     delete?: never;
@@ -1276,8 +1416,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List your saved views */
     get: operations["list_saved_views"];
     put?: never;
+    /** Create a saved view */
     post: operations["create_saved_view"];
     delete?: never;
     options?: never;
@@ -1295,6 +1437,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Remove a saved view */
     delete: operations["remove_saved_view"];
     options?: never;
     head?: never;
@@ -1308,7 +1451,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * List metric owners
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     get: operations["list_metric_owners"];
     put?: never;
     post?: never;
@@ -1325,6 +1471,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the bridge between two periods of a metric */
     get: operations["get_metric_bridge"];
     put?: never;
     post?: never;
@@ -1341,6 +1488,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get what drove a metric's change */
     get: operations["get_metric_drivers"];
     put?: never;
     post?: never;
@@ -1357,6 +1505,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a metric */
     get: operations["get_metric"];
     put?: never;
     post?: never;
@@ -1374,10 +1523,16 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * Set a metric's owner
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     put: operations["set_metric_owner"];
     post?: never;
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * Remove a metric's owner
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     delete: operations["unset_metric_owner"];
     options?: never;
     head?: never;
@@ -1391,7 +1546,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings. */
+    /**
+     * List the owners of a metric
+     * @description Own live person sign-in. Hidden metrics answer not found. Assigning an owner requires metric/assign_owner and CLI access:write. Follow changes are personal settings.
+     */
     get: operations["get_metric_owners"];
     put?: never;
     post?: never;
@@ -1408,6 +1566,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a metric's values */
     get: operations["get_metric_values"];
     put?: never;
     post?: never;
@@ -1424,6 +1583,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Get this OpenAPI document
+     * @description The document of the running version.
+     */
     get: operations["get_openapi"];
     put?: never;
     post?: never;
@@ -1440,6 +1603,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Check the project against its budgets */
     get: operations["ops_check"];
     put?: never;
     post?: never;
@@ -1456,6 +1620,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the diff of a revision */
     get: operations["ops_diff"];
     put?: never;
     post?: never;
@@ -1472,6 +1637,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a disk report */
     get: operations["ops_disk_report"];
     put?: never;
     post?: never;
@@ -1488,6 +1654,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Run the doctor checks */
     get: operations["ops_doctor"];
     put?: never;
     post?: never;
@@ -1506,7 +1673,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description The job path selects its closed body: ops_explain {target}, ops_disk {}, bench {scale}, rollback {expected_run_id}, restore_test {backup_id}. Acceptance does not mean completion. Bearer tokens require ops:write in addition to metrics:read; browser sessions require Cerbos permission. */
+    /**
+     * Queue an operations job
+     * @description The job path selects its closed body: ops_explain {target}, ops_disk {}, bench {scale}, rollback {expected_run_id}, restore_test {backup_id}. Acceptance does not mean completion. Bearer tokens require ops:write in addition to metrics:read; browser sessions require Cerbos permission.
+     */
     post: operations["ops_enqueue_job"];
     delete?: never;
     options?: never;
@@ -1521,6 +1691,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Get the Prometheus metrics
+     * @description Answers in Prometheus text format to the monitoring key.
+     */
     get: operations["ops_metrics"];
     put?: never;
     post?: never;
@@ -1537,6 +1711,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List recent queries */
     get: operations["ops_queries"];
     put?: never;
     post?: never;
@@ -1553,6 +1728,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get an operations request */
     get: operations["ops_request"];
     put?: never;
     post?: never;
@@ -1569,6 +1745,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the current rollback state */
     get: operations["ops_rollback_current"];
     put?: never;
     post?: never;
@@ -1585,6 +1762,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a pipeline run */
     get: operations["ops_run"];
     put?: never;
     post?: never;
@@ -1601,6 +1779,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List the heaviest work */
     get: operations["ops_top"];
     put?: never;
     post?: never;
@@ -1617,6 +1796,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get usage over a range */
     get: operations["ops_usage"];
     put?: never;
     post?: never;
@@ -1633,6 +1813,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the identity and roles the API sees */
     get: operations["ops_whoami"];
     put?: never;
     post?: never;
@@ -1651,6 +1832,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Exchange a render ticket for a render token
+     * @description For the page export renderer only.
+     */
     post: operations["exchange_page_export_render"];
     delete?: never;
     options?: never;
@@ -1665,6 +1850,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Get a page export
+     * @description Answers 202 while the export renders.
+     */
     get: operations["get_page_export"];
     put?: never;
     post?: never;
@@ -1681,6 +1870,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a page */
     get: operations["get_page"];
     put?: never;
     post?: never;
@@ -1699,6 +1889,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Export a page as a document
+     * @description Answers 202 while the export renders; read it with get_page_export.
+     */
     post: operations["export_page"];
     delete?: never;
     options?: never;
@@ -1713,6 +1907,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a PNG preview of a page */
     get: operations["get_page_preview"];
     put?: never;
     post?: never;
@@ -1731,6 +1926,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Read the data of a page */
     post: operations["read_page"];
     delete?: never;
     options?: never;
@@ -1745,6 +1941,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List data quality results */
     get: operations["get_quality"];
     put?: never;
     post?: never;
@@ -1761,6 +1958,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the data quality of one resource */
     get: operations["get_resource_quality"];
     put?: never;
     post?: never;
@@ -1779,6 +1977,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Run a query on a dataset
+     * @description Takes AQL and a dataset. The first page of rows and a link to the full result as CSV come back; later pages come from read_query_result.
+     */
     post: operations["query"];
     delete?: never;
     options?: never;
@@ -1793,6 +1995,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Read a page of a stored query result */
     get: operations["read_query_result"];
     put?: never;
     post?: never;
@@ -1809,6 +2012,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /**
+     * Download a stored query result as CSV
+     * @description Answers 409 when the stored result is gone; run the query again.
+     */
     get: operations["download_query_result"];
     put?: never;
     post?: never;
@@ -1825,8 +2032,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List questions */
     get: operations["list_questions"];
     put?: never;
+    /** Ask a question */
     post: operations["ask_question"];
     delete?: never;
     options?: never;
@@ -1841,6 +2050,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List the answers on a resource */
     get: operations["list_resource_answers"];
     put?: never;
     post?: never;
@@ -1857,6 +2067,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List questions that point at missing documentation */
     get: operations["list_question_docs_gaps"];
     put?: never;
     post?: never;
@@ -1873,6 +2084,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Summarize the questions on a resource */
     get: operations["question_summary"];
     put?: never;
     post?: never;
@@ -1889,12 +2101,15 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a question */
     get: operations["get_question"];
     put?: never;
     post?: never;
+    /** Delete a question */
     delete: operations["delete_question"];
     options?: never;
     head?: never;
+    /** Edit a question */
     patch: operations["edit_question"];
     trace?: never;
   };
@@ -1907,6 +2122,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Answer a question */
     post: operations["answer_question"];
     delete?: never;
     options?: never;
@@ -1923,6 +2139,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Request documentation for a question */
     post: operations["request_question_docs"];
     delete?: never;
     options?: never;
@@ -1939,6 +2156,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Close a documentation request */
     post: operations["close_question_docs"];
     delete?: never;
     options?: never;
@@ -1953,6 +2171,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List records of a type */
     get: operations["list_records"];
     put?: never;
     post?: never;
@@ -1969,6 +2188,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the history of a record */
     get: operations["get_record_history"];
     put?: never;
     post?: never;
@@ -1985,6 +2205,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List reports */
     get: operations["list_reports"];
     put?: never;
     post?: never;
@@ -2001,6 +2222,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a report */
     get: operations["get_report"];
     put?: never;
     post?: never;
@@ -2017,6 +2239,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a report's definition */
     get: operations["get_report_definition"];
     put?: never;
     post?: never;
@@ -2033,6 +2256,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a PNG preview of a report */
     get: operations["get_report_preview"];
     put?: never;
     post?: never;
@@ -2049,6 +2273,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Search the catalog */
     get: operations["search"];
     put?: never;
     post?: never;
@@ -2065,9 +2290,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get warehouse resource limits */
     get: operations["get_warehouse_resources"];
+    /** Set warehouse resource limits */
     put: operations["set_warehouse_resources"];
     post?: never;
+    /** Reset warehouse resource limits to their defaults */
     delete: operations["reset_warehouse_resources"];
     options?: never;
     head?: never;
@@ -2081,6 +2309,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the navigation of the web app */
     get: operations["get_shell"];
     put?: never;
     post?: never;
@@ -2097,6 +2326,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List syncs */
     get: operations["list_syncs"];
     put?: never;
     post?: never;
@@ -2113,6 +2343,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the status of a sync */
     get: operations["sync_status"];
     put?: never;
     post?: never;
@@ -2131,6 +2362,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Discard a sync's pending run
+     * @description Answers 202; the isolated jobs lane does the work.
+     */
     post: operations["sync_discard"];
     delete?: never;
     options?: never;
@@ -2147,6 +2382,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /**
+     * Run a sync
+     * @description A sync is a data request: it is decided and audited before any row is read. Answers 202; the isolated jobs lane sends.
+     */
     post: operations["sync_run"];
     delete?: never;
     options?: never;
@@ -2163,6 +2402,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** Create a team alert */
     post: operations["create_team_alert"];
     delete?: never;
     options?: never;
@@ -2180,9 +2420,11 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
+    /** Delete a team alert */
     delete: operations["delete_team_alert"];
     options?: never;
     head?: never;
+    /** Update a team alert */
     patch: operations["update_team_alert"];
     trace?: never;
   };
@@ -2193,6 +2435,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get the history of a team alert */
     get: operations["team_alert_history"];
     put?: never;
     post?: never;
@@ -2209,6 +2452,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get a glossary term */
     get: operations["get_term"];
     put?: never;
     post?: never;
@@ -2225,6 +2469,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** List how often resources are read */
     get: operations["list_usage"];
     put?: never;
     post?: never;
@@ -2241,6 +2486,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Get how often one resource is read */
     get: operations["get_usage"];
     put?: never;
     post?: never;
@@ -2257,6 +2503,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** Read the sync review */
     get: operations["read_sync_review"];
     put?: never;
     post?: never;
@@ -3413,7 +3660,198 @@ export interface components {
     };
     Refusal: {
       detail?: components["schemas"]["EngineDetail"];
-      error: string;
+      /** @enum {string} */
+      error:
+        | "alerts.not_team_editor"
+        | "alerts.stale_revision"
+        | "alerts.team_limit"
+        | "alert_editors.not_member"
+        | "alert_editors.unknown_team"
+        | "alerts.no_change"
+        | "goals.invalid_period"
+        | "goals.plan_unavailable"
+        | "goals.split_not_offered"
+        | "goals.too_many_queries"
+        | "page.too_many_queries"
+        | "records.field_unknown"
+        | "records.field_required"
+        | "records.field_type"
+        | "records.field_too_long"
+        | "records.field_out_of_range"
+        | "records.field_scale"
+        | "records.choice_unknown"
+        | "records.person_unknown"
+        | "records.type_retired"
+        | "records.type_unknown"
+        | "records.target_invalid"
+        | "records.record_unknown"
+        | "records.edit_own"
+        | "records.edit_none"
+        | "records.follow_up_action_required"
+        | "records.period_taken"
+        | "records.split_and_total"
+        | "records.split_conflict"
+        | "records.split_value_case"
+        | "records.period_overlaps"
+        | "records.period_closed"
+        | "records.too_many_keys"
+        | "records.metric_qualified"
+        | "records.split_binding_conflict"
+        | "actions.batch_size"
+        | "actions.batch_duplicate"
+        | "actions.field_unknown"
+        | "actions.field_required"
+        | "actions.connection_not_yet"
+        | "sync.unavailable"
+        | "sync.review_unverified"
+        | "sync.invalid"
+        | "sync.preview_local_only"
+        | "sync.snapshot_unavailable"
+        | "sync.uncertain"
+        | "sync.busy"
+        | "sync.quota_exceeded"
+        | "curation.invalid_home"
+        | "curation.item_replaced"
+        | "views.person_required"
+        | "views.name_exists"
+        | "views.limit_reached"
+        | "questions.person_required"
+        | "questions.forbidden"
+        | "questions.rate_limited"
+        | "recents.rate_limited"
+        | "questions.not_verified"
+        | "questions.already_verified"
+        | "questions.docs_state"
+        | "questions.scope_required"
+        | "questions.self_verify"
+        | "saved.person_required"
+        | "saved.folder_limit"
+        | "saved.item_limit"
+        | "saved.depth"
+        | "saved.cycle"
+        | "saved.name_taken"
+        | "saved.restore_conflict"
+        | "pins.limit"
+        | "pins.revision_conflict"
+        | "pins.order_invalid"
+        | "access.impersonation_read_only"
+        | "access.person_required"
+        | "access.admin_required"
+        | "access.owner_cannot_query"
+        | "access.scope_required"
+        | "access.assignment_exists"
+        | "access.stale_revision"
+        | "access.last_admin"
+        | "access.self_suspend"
+        | "access.password_sign_in_off"
+        | "access.password_no_assignment"
+        | "access.password_other_provider"
+        | "demo_result_too_large"
+        | "demo_busy"
+        | "demo_rate_limited"
+        | "demo_auth_limited"
+        | "demo_disk_low"
+        | "access.target_unavailable"
+        | "curation.target_unavailable"
+        | "saved.target_unavailable"
+        | "saved.folder_unavailable"
+        | "not_found"
+        | "dataset_not_found"
+        | "metric_not_found"
+        | "term_not_found"
+        | "node_not_found"
+        | "report_not_found"
+        | "label_not_found"
+        | "page_not_found"
+        | "action_not_found"
+        | "record_type_not_found"
+        | "preview_not_found"
+        | "model_preview_not_found"
+        | "model_profile_not_found"
+        | "ops_not_found"
+        | "question_not_found"
+        | "ambiguous_name"
+        | "answer_too_large"
+        | "answer_budget_full"
+        | "answer_over_share"
+        | "api_key_not_allowed"
+        | "api_key_not_found"
+        | "busy"
+        | "compiled_plan_changed"
+        | "connection_not_found"
+        | "engine_query_failed"
+        | "engine_unavailable"
+        | "expiry_too_long"
+        | "forbidden"
+        | "invalid_body"
+        | "warehouse_resources.admin_required"
+        | "warehouse_resources.changed"
+        | "warehouse_resources.unsupported"
+        | "warehouse_resources.unbounded"
+        | "invalid_cursor"
+        | "invalid_dataset"
+        | "invalid_decision"
+        | "invalid_depth"
+        | "invalid_direction"
+        | "invalid_expiry"
+        | "invalid_from"
+        | "invalid_key"
+        | "invalid_labels"
+        | "invalid_level"
+        | "invalid_limit"
+        | "invalid_principal"
+        | "invalid_query"
+        | "unrelated_dimensions"
+        | "invalid_sort"
+        | "invalid_status"
+        | "invalid_to"
+        | "invalid_via"
+        | "key_exists"
+        | "key_not_found"
+        | "key_pair_not_allowed"
+        | "key_set_refused"
+        | "masked_field_denied"
+        | "masked_field_filter"
+        | "masked_field_passthrough"
+        | "row_scoped_passthrough"
+        | "row_scoped_expression"
+        | "passthrough_not_allowed"
+        | "masked_field_use"
+        | "stored_result_masking_changed"
+        | "reserved_source_check"
+        | "metric_values.not_offered"
+        | "metric_tree.no_sum_edge"
+        | "metric_tree.no_positive_term"
+        | "metric_tree.no_product_edge"
+        | "not_ready"
+        | "ops_invalid_input"
+        | "ops_scope_required"
+        | "ops_pending"
+        | "ops_no_evidence"
+        | "ops_budget_exceeded"
+        | "ops_stale_plan"
+        | "ops_unsupported"
+        | "ops_request_failed"
+        | "ops_busy"
+        | "ops.monitoring_not_configured"
+        | "model_profile_busy"
+        | "model_material_busy"
+        | "ops_write_uncertain"
+        | "pages.export_off"
+        | "pages.export_not_yet"
+        | "policy_tags.lineage_untagged"
+        | "private_key_refused"
+        | "query_sql_too_large"
+        | "rate_limited"
+        | "service_account_disabled"
+        | "service_account_not_found"
+        | "too_many_live_keys"
+        | "unavailable"
+        | "unknown_field"
+        | "unknown_filter"
+        | "unsupported_key"
+        | "values_unavailable"
+        | "invalid_input";
       field: string | null;
       message: string;
       rule: string | null;
@@ -3739,24 +4177,6 @@ export interface operations {
             | components["schemas"]["ImpersonationForbiddenRefusal"];
         };
       };
-      /** @description Request body too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description Request URL too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description Unsupported request content type. */
       415: {
         headers: {
@@ -3878,15 +4298,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description Request URL too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description Unsupported request content type. */
       415: {
         headers: {
@@ -3997,15 +4408,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description Request URL too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description Unsupported request content type. */
@@ -4128,24 +4530,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -4552,15 +4936,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -4663,24 +5038,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -4815,15 +5172,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -4926,24 +5274,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -5078,15 +5408,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -5201,24 +5522,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -5318,42 +5621,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -5466,15 +5733,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -5634,24 +5892,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -5906,42 +6146,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -6190,15 +6394,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -6482,15 +6677,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -6601,24 +6787,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -6792,24 +6960,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -7105,15 +7255,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -7371,15 +7512,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -7501,15 +7633,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -7621,24 +7744,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -7753,24 +7858,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -7874,42 +7961,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -8003,42 +8054,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -8175,24 +8190,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -8379,24 +8376,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -8534,24 +8513,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -8907,24 +8868,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -9049,15 +8992,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -9173,24 +9107,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -9400,24 +9316,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -9555,24 +9453,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -9928,24 +9808,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -10118,42 +9980,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -10275,42 +10101,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -10488,24 +10278,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -10617,42 +10389,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -10799,15 +10535,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -10931,15 +10658,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -11043,24 +10761,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -11177,24 +10877,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -11498,24 +11180,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -11626,24 +11290,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -11765,24 +11411,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -11898,42 +11526,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -12075,24 +11667,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -12700,24 +12274,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -12829,42 +12385,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -12973,24 +12493,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -13241,42 +12743,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -13447,15 +12913,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -13571,15 +13028,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -13679,42 +13127,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -13829,15 +13241,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -13937,42 +13340,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -14085,15 +13452,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -14217,15 +13575,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -14325,42 +13674,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -14486,15 +13799,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -14670,24 +13974,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -14837,42 +14123,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -15058,15 +14308,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -15250,24 +14491,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -15371,42 +14594,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -15501,15 +14688,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description The request conflicts with current state. */
       409: {
         headers: {
@@ -15517,24 +14695,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -15649,15 +14809,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -15794,42 +14945,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -15974,15 +15089,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -16122,15 +15228,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -16254,15 +15351,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -16410,15 +15498,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -16551,15 +15630,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -16701,42 +15771,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -16884,15 +15918,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -17025,15 +16050,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -17197,15 +16213,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -17342,15 +16349,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -17659,15 +16657,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -17790,15 +16779,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -17964,15 +16944,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -18089,24 +17060,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -18210,15 +17163,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description The request conflicts with current state. */
       409: {
         headers: {
@@ -18226,24 +17170,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -18504,24 +17430,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -18670,15 +17578,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -18792,15 +17691,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -18930,24 +17820,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -19066,24 +17938,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -19200,24 +18054,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -19747,24 +18583,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -20022,15 +18840,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -20141,24 +18950,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -20366,24 +19157,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -20487,42 +19260,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -20623,17 +19360,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description Required completed evidence is unavailable. */
       409: {
         headers: {
@@ -20643,28 +19369,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -20797,17 +19501,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -20953,17 +19646,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -21083,17 +19765,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description Required completed evidence is unavailable. */
       409: {
         headers: {
@@ -21103,28 +19774,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -21411,24 +20060,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description Authorization, audit or measurement is unavailable. */
       503: {
         headers: {
@@ -21519,17 +20150,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -21692,19 +20312,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description The request body exceeds 1 MiB. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json":
-            | components["schemas"]["Refusal"]
-            | components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -21845,21 +20452,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json":
-            | components["schemas"]["Refusal"]
-            | components["schemas"]["AuthRefusal"]
-            | components["schemas"]["AuthMessageRefusal"]
-            | components["schemas"]["OriginRefusal"];
-        };
-      };
       /** @description The job is pending or required catalog evidence is stale. */
       409: {
         headers: {
@@ -21873,30 +20465,6 @@ export interface operations {
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["AuthMessageRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description The request body exceeds 1 MiB. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json":
-            | components["schemas"]["Refusal"]
-            | components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request allowance or read queue is full. */
@@ -22039,17 +20607,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -22196,17 +20753,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -22329,24 +20875,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -22456,17 +20984,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description Required completed evidence is unavailable. */
       409: {
         headers: {
@@ -22476,28 +20993,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          /** @description The request's audit and log correlation id. */
-          "X-Request-Id"?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -22605,15 +21100,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
       /** @description The request conflicts with current state. */
       409: {
         headers: {
@@ -22621,24 +21107,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -22765,24 +21233,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -23018,24 +21468,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -23326,24 +21758,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -23726,24 +22140,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -23894,24 +22290,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -24191,15 +22569,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -24365,24 +22734,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -24504,15 +22855,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -24631,24 +22973,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -24789,15 +23113,6 @@ export interface operations {
           "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -24902,24 +23217,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -25067,24 +23364,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -25207,24 +23486,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -25335,24 +23596,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -25477,15 +23720,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -25882,15 +24116,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -26010,15 +24235,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -26180,24 +24396,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -26350,24 +24548,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -26501,42 +24681,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -26676,24 +24820,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -26813,24 +24939,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -26945,24 +25053,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -27112,24 +25202,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -27229,42 +25301,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -27515,15 +25551,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -27707,42 +25734,6 @@ export interface operations {
             | components["schemas"]["OriginRefusal"];
         };
       };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
-        };
-      };
       /** @description The request limit was reached. */
       429: {
         headers: {
@@ -27835,42 +25826,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -27974,24 +25929,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -28665,15 +26602,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -29132,24 +27060,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -29301,24 +27211,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -29429,24 +27321,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -29562,24 +27436,6 @@ export interface operations {
           "application/json": components["schemas"]["Refusal"];
         };
       };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
       /** @description The request URL is too long. */
       414: {
         headers: {
@@ -29690,42 +27546,6 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
-        };
-      };
-      /** @description Missing or unavailable to this caller. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request conflicts with current state. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Refusal"];
-        };
-      };
-      /** @description The request body is too large. */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BodyTooLargeRefusal"];
-        };
-      };
-      /** @description The request URL is too long. */
-      414: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */

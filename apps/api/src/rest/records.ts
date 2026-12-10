@@ -10,7 +10,10 @@ import {
   invalidInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_record_history", "list_records");
 
 const recordsAnswer = z.object({ records: z.array(recordAnswer) });
 
@@ -71,7 +74,11 @@ export function recordRoutes(
   routes.get(
     "/records/:type/:id/history",
     credential,
-    describe("get_record_history", recordsAnswer),
+    describe(
+      "get_record_history",
+      "Get the history of a record",
+      recordsAnswer,
+    ),
     validate("param", historyInput),
     validate("query", emptyHistoryQuery),
     (c) =>
@@ -90,7 +97,7 @@ export function recordRoutes(
   routes.get(
     "/records/:type",
     credential,
-    describe("list_records", recordsAnswer),
+    describe("list_records", "List records of a type", recordsAnswer),
     validate("param", typeInput),
     validate("query", readQuery),
     (c) =>

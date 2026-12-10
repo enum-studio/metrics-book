@@ -15,7 +15,8 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
-    }
+    },
+    "./openapi.json": "./openapi.json"
   },
   "files": [
     "dist"
@@ -27,7 +28,8 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      }
+      },
+      "./openapi.json": "./dist/openapi.json"
     }
   },
   "scripts": {

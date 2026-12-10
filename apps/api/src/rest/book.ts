@@ -9,7 +9,15 @@ import {
 import { type BookService, DIRECTIONS } from "../services/book.js";
 import type { MetricExplain } from "../services/metric-explain.js";
 import { valuesReadOrigin } from "./metric-values.js";
-import { describe, type RestEnv, validate } from "./validation.js";
+import { describe, type RestEnv, validate, callers } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers(
+  "any",
+  "get_book",
+  "get_book_area",
+  "get_metric_bridge",
+  "get_metric_drivers",
+);
 
 const hidden = z.object({ visible: z.literal(false) });
 const decimal = z.string().nullable();
@@ -269,14 +277,14 @@ export function metricExplainRoutes(
     c.set("principal", await authenticate(c, resource));
     return sameSite(c, next);
   };
-  for (const [kind, schema] of [
-    ["bridge", bridgeAnswer],
-    ["drivers", driversAnswer],
+  for (const [kind, schema, doc] of [
+    ["bridge", bridgeAnswer, "Get the bridge between two periods of a metric"],
+    ["drivers", driversAnswer, "Get what drove a metric's change"],
   ] as const)
     routes.get(
       `/metrics/:dataset/:metric/${kind}`,
       credential,
-      describe(`get_metric_${kind}`, schema),
+      describe(`get_metric_${kind}`, doc, schema, 200, [502]),
       validate("param", refInput),
       validate("query", rangeQuery),
       (c) =>
@@ -332,7 +340,7 @@ export function bookRoutes(
   routes.get(
     "/book",
     credential,
-    describe("get_book", bookAnswer),
+    describe("get_book", "Get the book", bookAnswer),
     validate("query", bookQuery),
     (c) =>
       answer(c, async () => {
@@ -351,7 +359,7 @@ export function bookRoutes(
   routes.get(
     "/book/areas/:area",
     credential,
-    describe("get_book_area", areaAnswer),
+    describe("get_book_area", "Get one area of the book", areaAnswer),
     validate("param", areaParam),
     (c) =>
       answer(c, async () =>

@@ -25,7 +25,31 @@ import {
   jsonBody,
   validate,
   type RestEnv,
+  callers,
 } from "./validation.js";
+// Who may call these (requireReader in services/questions.ts): a person or a service account.
+callers(
+  "any",
+  "list_question_docs_gaps",
+  "question_summary",
+  "list_resource_answers",
+  "list_questions",
+  "get_question",
+);
+// Who may call these (requireWriter in services/questions.ts): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "ask_question",
+  "edit_question",
+  "delete_question",
+  "answer_question",
+  "request_question_docs",
+  "close_question_docs",
+  "edit_answer",
+  "delete_answer",
+  "verify_answer",
+  "unverify_answer",
+);
 
 /**
  * Questions on a resource and their answers
@@ -57,7 +81,11 @@ export function questionRoutes(
   routes.get(
     "/questions/docs",
     read,
-    describe("list_question_docs_gaps", docsGapShape),
+    describe(
+      "list_question_docs_gaps",
+      "List questions that point at missing documentation",
+      docsGapShape,
+    ),
     validate("query", questionDocsQuery),
     (c) =>
       reply(c, () => service.docsGaps(c.get("principal"), c.get("requestId"))),
@@ -65,7 +93,11 @@ export function questionRoutes(
   routes.get(
     "/questions/summary",
     read,
-    describe("question_summary", questionSummaryShape),
+    describe(
+      "question_summary",
+      "Summarize the questions on a resource",
+      questionSummaryShape,
+    ),
     validate("query", questionSummaryQuery),
     (c) =>
       reply(c, () =>
@@ -79,7 +111,11 @@ export function questionRoutes(
   routes.get(
     "/questions/answers",
     read,
-    describe("list_resource_answers", resourceAnswersShape),
+    describe(
+      "list_resource_answers",
+      "List the answers on a resource",
+      resourceAnswersShape,
+    ),
     validate("query", questionAnswersQuery),
     (c) =>
       reply(c, () =>
@@ -93,7 +129,7 @@ export function questionRoutes(
   routes.get(
     "/questions",
     read,
-    describe("list_questions", questionListShape),
+    describe("list_questions", "List questions", questionListShape),
     validate("query", questionListQuery),
     (c) =>
       reply(c, () =>
@@ -107,7 +143,7 @@ export function questionRoutes(
   routes.post(
     "/questions",
     write,
-    describe("ask_question", questionShape),
+    describe("ask_question", "Ask a question", questionShape),
     validate("query", emptyQuery),
     body(
       '{"resource_kind":"metric","resource_key":"sales.net_sales","title":"Does net sales include returns?"}',
@@ -125,7 +161,7 @@ export function questionRoutes(
   routes.get(
     "/questions/:id",
     read,
-    describe("get_question", questionShape),
+    describe("get_question", "Get a question", questionShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     (c) =>
@@ -140,7 +176,7 @@ export function questionRoutes(
   routes.patch(
     "/questions/:id",
     write,
-    describe("edit_question", questionShape),
+    describe("edit_question", "Edit a question", questionShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     body('{"title":"Does net sales include returns?"}'),
@@ -158,7 +194,7 @@ export function questionRoutes(
   routes.delete(
     "/questions/:id",
     write,
-    describe("delete_question", removedShape),
+    describe("delete_question", "Delete a question", removedShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     (c) =>
@@ -173,7 +209,7 @@ export function questionRoutes(
   routes.post(
     "/questions/:id/answers",
     write,
-    describe("answer_question", questionShape),
+    describe("answer_question", "Answer a question", questionShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     body('{"body":"Yes, returns are subtracted on the day they arrive."}'),
@@ -188,14 +224,24 @@ export function questionRoutes(
         ),
       ),
   );
-  for (const [path, close, operation] of [
-    ["/questions/:id/docs", false, "request_question_docs"],
-    ["/questions/:id/docs/close", true, "close_question_docs"],
+  for (const [path, close, operation, doc] of [
+    [
+      "/questions/:id/docs",
+      false,
+      "request_question_docs",
+      "Request documentation for a question",
+    ],
+    [
+      "/questions/:id/docs/close",
+      true,
+      "close_question_docs",
+      "Close a documentation request",
+    ],
   ] as const)
     routes.post(
       path,
       write,
-      describe(operation, questionShape),
+      describe(operation, doc, questionShape),
       validate("query", emptyQuery),
       validate("param", questionId),
       (c) =>
@@ -211,7 +257,7 @@ export function questionRoutes(
   routes.patch(
     "/answers/:id",
     write,
-    describe("edit_answer", questionShape),
+    describe("edit_answer", "Edit an answer", questionShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     body('{"body":"Yes, returns are subtracted on the day they arrive."}'),
@@ -229,7 +275,7 @@ export function questionRoutes(
   routes.delete(
     "/answers/:id",
     write,
-    describe("delete_answer", questionShape),
+    describe("delete_answer", "Delete an answer", questionShape),
     validate("query", emptyQuery),
     validate("param", questionId),
     (c) =>
@@ -241,14 +287,19 @@ export function questionRoutes(
         ),
       ),
   );
-  for (const [method, verified, operation] of [
-    ["post", true, "verify_answer"],
-    ["delete", false, "unverify_answer"],
+  for (const [method, verified, operation, doc] of [
+    ["post", true, "verify_answer", "Mark an answer as verified"],
+    [
+      "delete",
+      false,
+      "unverify_answer",
+      "Remove the verified mark from an answer",
+    ],
   ] as const)
     routes[method](
       "/answers/:id/verify",
       write,
-      describe(operation, questionShape),
+      describe(operation, doc, questionShape),
       validate("query", emptyQuery),
       validate("param", questionId),
       (c) =>

@@ -10,9 +10,17 @@ import {
   withQueryResponse,
 } from "../http/query-response.js";
 import { ServiceError, type QueryService } from "../services/query.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
 import { prepareQueryAnswer, queryAnswer } from "./query.js";
 import type { QueryResultLinks } from "../services/query-result-links.js";
+// Who may call these: any credential the resource takes
+callers("any", "read_query_result", "download_query_result");
 
 export const pageInput = z.strictObject({
   cursor: z.string().optional(),
@@ -36,7 +44,17 @@ export function queryResultRoutes(
   routes.get(
     "/query-results/:csv_id{[^\\x2f]+\\.csv}",
     credential,
-    describe("download_query_result", z.string()),
+    describe(
+      "download_query_result",
+      {
+        summary: "Download a stored query result as CSV",
+        description:
+          "Answers 409 when the stored result is gone; run the query again.",
+      },
+      z.string(),
+      200,
+      [409],
+    ),
     describeRoute({
       responses: {
         200: {
@@ -59,6 +77,7 @@ export function queryResultRoutes(
     credential,
     describe(
       "read_query_result",
+      "Read a page of a stored query result",
       queryAnswer.pick({
         result_id: true,
         csv_url: true,

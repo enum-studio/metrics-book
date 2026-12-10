@@ -1,3 +1,4 @@
+import { callers } from "./validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
@@ -6,6 +7,9 @@ import {
   usageReport,
   type UsageReportService,
 } from "../services/usage-report.js";
+
+// Who may call these (createAdminActions in services/admin-action.ts decides): a person's own browser session or the CLI, never a service account or another client.
+callers("own_sign_in", "get_usage_report");
 
 /**
  * GET /api/v1/admin/usage: the Usage report for admins. The service asks
@@ -22,6 +26,7 @@ export function usageReportRoutes(
     "/usage",
     describeAdmin(
       "get_usage_report",
+      "Get the usage report",
       200,
       async (c: Context<AppEnv, "/usage">) => {
         const principal = await authenticate(c, resource);

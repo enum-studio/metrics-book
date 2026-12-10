@@ -1,3 +1,5 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
+import { callers } from "../rest/validation.js";
 import { type Context, type Input, Hono } from "hono";
 import { describeRoute, resolver, uniqueSymbol } from "hono-openapi";
 import { z } from "zod";
@@ -7,6 +9,11 @@ import {
   authMessageRefusal,
   authRefusal,
   bodyTooLargeRefusal,
+  derivedErrors,
+  SESSION_ONLY,
+  operationScopes,
+  type OperationDoc,
+  operationDoc,
   originRefusal,
   refusal,
   uriTooLongRefusal,
@@ -21,6 +28,15 @@ import {
   revokedApiKey,
   revokedKey,
 } from "./shapes.js";
+
+// Who may call these (createAdminActions in services/admin-action.ts decides): a person's own browser session or the CLI, never a service account or another client.
+callers(
+  "own_sign_in",
+  "add_service_account_key",
+  "revoke_service_account_key",
+  "create_service_account_api_key",
+  "revoke_service_account_api_key",
+);
 
 /** An anonymous principal has the same response as an absent credential. */
 export function credentialRefusal(
@@ -66,6 +82,7 @@ export async function answer<Path extends string, Data extends Input>(
 
 export function describeAdmin<Path extends string>(
   operationId: string,
+  doc: OperationDoc,
   success: 200 | 201,
   handler: (c: Context<AppEnv, Path>) => Promise<Response>,
   schemas?: {
@@ -73,6 +90,8 @@ export function describeAdmin<Path extends string>(
     body?: z.ZodType;
     parameters?: Parameters<typeof describeRoute>[0]["parameters"];
     session?: boolean;
+    /** The write scope the service checks, besides the resource's own. */
+    scope?: string;
     description?: string;
     /** The route answers 501 for a target it does not send to yet. */
     notImplemented?: boolean;
@@ -83,12 +102,16 @@ export function describeAdmin<Path extends string>(
     description,
     content: { "application/json": { schema: resolver(schema) } },
   });
+  derivedErrors.set(operationId, []);
+  if (schemas?.scope !== undefined)
+    operationScopes.set(operationId, [schemas.scope]);
   const description = describeRoute({
     operationId,
+    ...operationDoc(doc),
     ...(schemas?.description === undefined
       ? {}
       : { description: schemas.description }),
-    ...(schemas?.session === true && { security: [{ sessionCookie: [] }] }),
+    ...(schemas?.session === true && { security: SESSION_ONLY }),
     ...(schemas?.parameters !== undefined && {
       parameters: schemas.parameters,
     }),
@@ -165,6 +188,7 @@ export function adminRoutes(
     "/service-accounts/:name/keys",
     describeAdmin(
       "add_service_account_key",
+      "Add a public key to a service account",
       201,
       async (c: Context<AppEnv, "/service-accounts/:name/keys">) => {
         const principal = await authenticate(c, resource);
@@ -181,7 +205,7 @@ export function adminRoutes(
           return c.json(added, 201, { "cache-control": "no-store" });
         });
       },
-      { response: addedKey, body: publicJwk },
+      { response: addedKey, body: publicJwk, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -189,6 +213,7 @@ export function adminRoutes(
     "/service-accounts/:name/keys/:kid",
     describeAdmin(
       "revoke_service_account_key",
+      "Revoke a service account public key",
       200,
       async (c: Context<AppEnv, "/service-accounts/:name/keys/:kid">) => {
         const principal = await authenticate(c, resource);
@@ -207,7 +232,7 @@ export function adminRoutes(
           ),
         );
       },
-      { response: revokedKey },
+      { response: revokedKey, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -216,6 +241,11 @@ export function adminRoutes(
     "/service-accounts/:name/api-keys",
     describeAdmin(
       "create_service_account_api_key",
+      {
+        summary: "Create an API key for a service account",
+        description:
+          "The secret is in this answer only. The API stores a digest.",
+      },
       201,
       async (c: Context<AppEnv, "/service-accounts/:name/api-keys">) => {
         const principal = await authenticate(c, resource);
@@ -231,7 +261,7 @@ export function adminRoutes(
           return c.json(created, 201, { "cache-control": "no-store" });
         });
       },
-      { response: createdApiKey, body: apiKeyBody },
+      { response: createdApiKey, body: apiKeyBody, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -239,6 +269,7 @@ export function adminRoutes(
     "/service-accounts/:name/api-keys/:id",
     describeAdmin(
       "revoke_service_account_api_key",
+      "Revoke a service account API key",
       200,
       async (c: Context<AppEnv, "/service-accounts/:name/api-keys/:id">) => {
         const principal = await authenticate(c, resource);
@@ -257,7 +288,7 @@ export function adminRoutes(
           ),
         );
       },
-      { response: revokedApiKey },
+      { response: revokedApiKey, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 

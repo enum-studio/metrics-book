@@ -748,7 +748,9 @@ describe("what the sign-in page shows", () => {
     expect(page).toContain("An MCP client asks to connect as you.");
     expect(page).toContain('class="marks"');
     expect(page.match(/<img /g)).toHaveLength(1);
-    expect(await shown("/sign-in?return=/device")).not.toContain("MCP client");
+    const forCli = await shown("/sign-in?return=/device");
+    expect(forCli).not.toContain("MCP client");
+    expect(forCli).toContain("The mb command line asks to connect as you.");
   });
 
   it("offers the dev sign-in only while the api has it, and the closed api signs nobody in through the form", async () => {

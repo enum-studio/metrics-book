@@ -26,7 +26,10 @@ import {
   queryInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call this: any credential the resource takes
+callers("any", "query");
 
 const queryValue: z.ZodType<QueryValue> = z
   .lazy(() =>
@@ -169,7 +172,17 @@ export function queryRoutes(
         ),
     }),
     jsonBody("Send a valid JSON object with dataset, aql and optional limit."),
-    describe("query", queryAnswer),
+    describe(
+      "query",
+      {
+        summary: "Run a query on a dataset",
+        description:
+          "Takes AQL and a dataset. The first page of rows and a link to the full result as CSV come back; later pages come from read_query_result.",
+      },
+      queryAnswer,
+      200,
+      [502],
+    ),
     validate("query", emptyQuery),
     validate(
       "json",

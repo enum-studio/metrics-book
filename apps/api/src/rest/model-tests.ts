@@ -7,7 +7,9 @@ import {
   type createModelTestsService,
 } from "../services/model-tests.js";
 import { withheldFields } from "../services/lineage-untagged.js";
-import { describe, validate, type RestEnv } from "./validation.js";
+import { describe, validate, type RestEnv, callers } from "./validation.js";
+// Who may call this: any credential the resource takes
+callers("any", "get_model_tests");
 
 const modelInput = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_]{0,127}$/u),
@@ -99,7 +101,11 @@ export function modelTestsRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_model_tests", modelTestsAnswer),
+    describe(
+      "get_model_tests",
+      "Get a model's tests and their results",
+      modelTestsAnswer,
+    ),
     validate("param", modelInput),
     validate("query", modelTestsQuery),
     (c) =>

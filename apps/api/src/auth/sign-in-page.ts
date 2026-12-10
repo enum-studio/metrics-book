@@ -3,6 +3,7 @@ import { joinedMarks, type Branding } from "../brand/page.js";
 import { isScreenPath, landingPath } from "../spa/spa.js";
 import type { Ui } from "../services/ui.js";
 import { CLIENT_ICON, splitAccessPage } from "./access-parts.js";
+import { appOfClient } from "./client-ids.js";
 import { MAX_PASSWORD_LENGTH } from "./password.js";
 
 /** Where a client's authorize request is asked again once its person has signed in. */
@@ -92,7 +93,52 @@ export type SignInState = {
   email?: string;
   /** A sentence of the page's own, such as after a password is set. */
   notice?: string;
+  /** The apps the project declares (access/apps.yml), by name: one is named on the page. */
+  apps?: { has(name: string): boolean };
+  /** Whether oauthQuery's signature and expiry verified (verifyOAuthQueryParams); only then is an app named. */
+  queryVerified?: boolean;
 };
+
+/** Who sent the person to sign in: a declared app, by its name, a connector or the CLI. */
+export type SignInClient =
+  { kind: "app"; name: string } | { kind: "connector" } | { kind: "cli" };
+
+/**
+ * The client a sign-in answers, read from the query that brought the person
+ * here, or null when nothing did. An app is named only from a query whose
+ * signature verified and that the project declares: an address a stranger
+ * wrote shows the generic line, never a name of their choosing. Any other
+ * client is a connector, which the provider checks before anything is granted.
+ */
+export function signInClient(
+  oauthQuery: string,
+  returnTo: string,
+  apps: { has(name: string): boolean },
+  verified = false,
+): SignInClient | null {
+  if (returnTo === DEVICE_PAGE) return { kind: "cli" };
+  const query =
+    oauthQuery !== ""
+      ? oauthQuery
+      : returnTo.startsWith(AUTHORIZE_RETURN)
+        ? returnTo.slice(AUTHORIZE_RETURN.length)
+        : null;
+  if (query === null) return null;
+  const app = appOfClient(new URLSearchParams(query).get("client_id") ?? "");
+  return verified && oauthQuery !== "" && app !== null && apps.has(app)
+    ? { kind: "app", name: app }
+    : { kind: "connector" };
+}
+
+/** The page's line about the client, in its own words. */
+function clientLine(client: SignInClient, brand: Branding) {
+  if (client.kind === "app")
+    return html`<bdi>${client.name}</bdi> (an app of ${brand.name}) asks to
+      connect as you. Sign in to answer it.`;
+  if (client.kind === "cli")
+    return "The mb command line asks to connect as you. Sign in to answer it.";
+  return "An MCP client asks to connect as you. Sign in to answer it.";
+}
 
 /**
  * The options in their declared order, cut where the password form sits: the
@@ -202,9 +248,13 @@ export function signInPage(
     devEmail = "",
     email = "",
     notice = "",
+    apps = new Set<string>(),
+    queryVerified = false,
   }: SignInState = {},
 ) {
-  const forClient = oauthQuery !== "" || returnTo.startsWith(AUTHORIZE_RETURN);
+  const client = signInClient(oauthQuery, returnTo, apps, queryVerified);
+  // The CLI's sign-in ends on this site's own device page, so it keeps one mark.
+  const forClient = client !== null && client.kind !== "cli";
   const returning =
     returnTo === ""
       ? ""
@@ -249,11 +299,9 @@ export function signInPage(
         ${forClient ? joinedMarks(brand, CLIENT_ICON) : ""}
         <h1>Sign in to ${brand.name}</h1>
         ${
-          forClient
-            ? html`<p class="quiet">
-                An MCP client asks to connect as you. Sign in to answer it.
-              </p>`
-            : ""
+          client === null
+            ? ""
+            : html`<p class="quiet">${clientLine(client, brand)}</p>`
         }
       </header>
       ${
@@ -273,7 +321,7 @@ export function signInPage(
         providers.length === 0 && devSignIn
           ? html`<section class="sign-in">
               <form method="post" action="/sign-in">
-                ${returning}
+                ${signedQuery} ${returning}
                 <label for="dev-email">Email</label>
                 <input
                   id="dev-email"
@@ -325,7 +373,7 @@ export function signInPage(
                         <span>or</span>
                       </p>
                       <form method="post" action="/sign-in" class="panel dev">
-                        ${returning}
+                        ${signedQuery} ${returning}
                         <label for="dev-email">Development sign-in</label>
                         <p class="meta">
                           Open because this api runs in development. It signs in

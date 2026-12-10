@@ -1,6 +1,7 @@
 import { LABEL_NAME } from "../access/labels.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import { queryTransforms } from "../semantic/query-input.js";
+import { SERVICE_CODES } from "../services/codes.js";
 import { inputEcho } from "../services/input-echo.js";
 import type { Context, MiddlewareHandler } from "hono";
 import { describeRoute, resolver, validator } from "hono-openapi";
@@ -127,9 +128,16 @@ export const queryInput = z.strictObject({
   limit: z.number().int().min(1).max(ROW_CAP.max).optional(),
   input: queryTransforms.optional(),
 });
+/**
+ * Every code a refusal's `error` can carry: the service codes (codes.ts, the
+ * list the docs table and the MCP tools share) and the one the request
+ * validators answer. The OpenAPI schema takes it from here, so the generated
+ * client types carry it.
+ */
+export const REFUSAL_CODES = [...SERVICE_CODES, "invalid_input"] as const;
 export const refusal = z
   .object({
-    error: z.string(),
+    error: z.enum(REFUSAL_CODES),
     message: z.string(),
     field: z.string().nullable(),
     value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
@@ -215,18 +223,102 @@ export function validate<
   });
 }
 
+/**
+ * What a reader of the contract sees on an operation: a one-line summary that
+ * starts with a verb, and a description where the behaviour is not obvious.
+ */
+export type OperationDoc =
+  string | { readonly summary: string; readonly description: string };
+
+export function operationDoc(doc: OperationDoc) {
+  return typeof doc === "string" ? { summary: doc } : doc;
+}
+
+/** An operation only a browser session may call (the code that checks it is `requireSession`). */
+export const SESSION_ONLY = [{ sessionCookie: [] }];
+
+/**
+ * Who may call an operation, beyond what authenticate.ts decides for every
+ * route (a declared app's token only reads, readsOnlyRequest): the check its
+ * service makes. The OpenAPI document's security is built from it
+ * (openapi-contract.ts); openapi-contract.test.ts pins a sample of each
+ * kind.
+ *
+ * - any: a person's session, the CLI, a declared app on a read, a service
+ *   account.
+ * - no_app: the same without a declared app: a person's session, the CLI or
+ *   a service account. The stack's operations refuse a client of someone
+ *   else's making (ops-action.ts).
+ * - person: any without a service account; the service refuses any
+ *   principal that is not a person.
+ * - own_sign_in: a person's own browser session or the CLI (ownSignIn in
+ *   services/pins.ts and its copies).
+ * - session: a person's browser session alone (requireSession).
+ * - session_or_app_profile: a browser session, or a declared app's token that
+ *   holds profile and the resource's read scope (viaAppWithProfile in
+ *   services/preferences.ts; authenticate asks every token for the scope).
+ * - renderer: the page export renderer alone, with the one-time render ticket
+ *   the API gave it (auth/page-export-render.ts); no other caller holds one.
+ */
+export type Callers =
+  | "any"
+  | "no_app"
+  | "person"
+  | "own_sign_in"
+  | "session"
+  | "session_or_app_profile"
+  | "renderer";
+
+/** The operations whose callers a route module declares (Callers); every operation must have one. */
+export const operationCallers = new Map<string, Callers>();
+
+/** Declares who may call these operations, beside the routes that serve them. */
+export function callers(kind: Callers, ...operationIds: string[]): void {
+  for (const id of operationIds) operationCallers.set(id, kind);
+}
+
+/** The statuses the method, body and parameters cannot predict. */
+export type ExtraStatus = 409 | 502;
+
+/**
+ * The operations whose error list `describe` and `describeAdmin` wrote, with
+ * the extra statuses each keeps. `finishOperations` prunes the rest to what
+ * the operation can return (openapi-contract.ts). An operation with its own
+ * hand-written list is not here and is left as written.
+ */
+export const derivedErrors = new Map<string, readonly ExtraStatus[]>();
+
+/**
+ * The OAuth scopes an operation needs besides the resource's own, by
+ * operation id: the write scope its service checks. The document lists them
+ * on the operation's `oauth2` requirement (openapi-contract.ts).
+ */
+export const operationScopes = new Map<string, readonly string[]>();
+
+/**
+ * Describes an operation. Every operation lists the errors every route can
+ * return; the ones that depend on what the route does (404, 409, 413, 414,
+ * 502) are listed here and pruned per operation when the document is made:
+ * 413 needs a request body, 414 a parameter, 404 a path parameter, a query
+ * parameter or a body, 409 a method that changes state, 502 a call to the
+ * query engine. `also` names a 409 on a read or a 502 the rules cannot see.
+ */
 export function describe(
   operationId: string,
+  doc: OperationDoc,
   schema: z.ZodType,
   success: 200 | 202 = 200,
+  also: readonly ExtraStatus[] = [],
 ) {
   const json = (shape: z.ZodType) => ({
     "application/json": { schema: resolver(shape) },
   });
   const either = (first: z.ZodType, second: z.ZodType) =>
     json(z.union([first, second]));
+  derivedErrors.set(operationId, [...also]);
   return describeRoute({
     operationId,
+    ...operationDoc(doc),
     responses: {
       [success]: {
         description: "The authorized result.",

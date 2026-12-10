@@ -451,7 +451,12 @@ describe("generated OpenAPI document", () => {
         },
       ];
 
-      for (const scenario of scenarios) {
+      // A route lists 413 only with a body and 414 only with a parameter
+      // (openapi-contract.ts); the others it cannot return are not sent.
+      const documented = new Set(Object.keys(responses));
+      for (const scenario of scenarios.filter(
+        ({ status }) => status < 413 || documented.has(String(status)),
+      )) {
         const response = await contractApp.request(scenario.url, scenario.init);
         expect(
           response.headers.get("content-type"),

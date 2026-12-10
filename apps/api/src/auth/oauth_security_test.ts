@@ -1212,6 +1212,10 @@ describe("the authorization server's routes", () => {
       // accounts a project declares (service-account_security_test.ts); no
       // client_secret method is advertised or run.
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      // Revocation is served to declared apps alone, public clients
+      // (declared-apps_security_test.ts): no client secret here either.
+      revocation_endpoint: `${ISSUER}/oauth2/revoke`,
+      revocation_endpoint_auth_methods_supported: ["none"],
     });
     // Nothing is advertised that is not run: only these keys, and every
     // endpoint among them answers.
@@ -1238,6 +1242,10 @@ describe("the authorization server's routes", () => {
           "scopes_supported",
         ],
         ...["token_endpoint", "token_endpoint_auth_methods_supported"],
+        ...[
+          "revocation_endpoint",
+          "revocation_endpoint_auth_methods_supported",
+        ],
       ].toSorted(),
     );
     for (const name of Object.keys(metadata).filter(
@@ -1275,7 +1283,7 @@ describe("the authorization server's routes", () => {
     const bearer = `Bearer ${String(tokens.access_token)}`;
     const probes: [string, string][] = [
       ["POST", "/api/auth/oauth2/introspect"],
-      ["POST", "/api/auth/oauth2/revoke"],
+      ["GET", "/api/auth/oauth2/revoke"],
       ["GET", "/api/auth/oauth2/userinfo"],
       ["GET", "/api/auth/oauth2/end-session"],
       ["POST", "/api/auth/oauth2/consent"],
@@ -1301,6 +1309,32 @@ describe("the authorization server's routes", () => {
       });
       expect(response.status, `${method} ${path}`).toBe(404);
     }
+    // Revocation is served to declared apps alone
+    // (declared-apps_security_test.ts). This client is refused before its
+    // token is read, with a cookie and a bearer beside it too, and its grant
+    // goes on.
+    for (const revoked of [tokens.refresh_token, tokens.access_token]) {
+      const response = await send("/api/auth/oauth2/revoke", {
+        method: "POST",
+        headers: {
+          cookie,
+          authorization: bearer,
+          origin: BASE,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          client_id: NATIVE,
+          token: String(revoked),
+        }).toString(),
+      });
+      expect(response.status).toBe(400);
+      expect(await json(response)).toMatchObject({
+        error: "invalid_client",
+      });
+    }
+    expect((await refresh(NATIVE, String(tokens.refresh_token))).status).toBe(
+      200,
+    );
     // POST is not the authorize route's method here, and GET is not the token's.
     const wrongMethod = await send("/api/auth/oauth2/token");
     expect(wrongMethod.status).toBe(404);

@@ -8,7 +8,10 @@ import {
   myMetricsInput,
   type MyMetrics,
 } from "../services/my-metrics.js";
-import { describe, validate, type RestEnv } from "./validation.js";
+import { callers, describe, validate, type RestEnv } from "./validation.js";
+
+// Who may call these (services/my-metrics.ts decides): a person's own sign-in, a browser session or the CLI.
+callers("own_sign_in", "my_metrics");
 
 export function myMetricsRoutes(
   authenticate: Authenticate,
@@ -23,7 +26,11 @@ export function myMetricsRoutes(
       c.header("cache-control", "no-store");
       return next();
     },
-    describe("my_metrics", myMetricsAnswer),
+    describe(
+      "my_metrics",
+      "List the metrics that matter to you",
+      myMetricsAnswer,
+    ),
     validate(
       "query",
       myMetricsInput.extend({

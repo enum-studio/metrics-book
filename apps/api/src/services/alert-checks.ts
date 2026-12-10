@@ -12,6 +12,7 @@ import type { Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
+import { appOfClient } from "../auth/client-ids.js";
 import type { AlertWindow, createAlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
@@ -107,8 +108,17 @@ export const inboxAnswer = z.object({
   unread_count: z.number(),
   next_cursor: z.string().nullable(),
 });
+/**
+ * The inbox is a person's own: not a service account, and not a declared
+ * app's token, which the guide does not let read it.
+ */
 function person(principal: Principal, writing = false) {
-  if (principal.kind !== "person" || (writing && principal.impersonation))
+  if (
+    principal.kind !== "person" ||
+    (principal.client_id !== null &&
+      appOfClient(principal.client_id) !== null) ||
+    (writing && principal.impersonation)
+  )
     throw new ServiceError(403, "forbidden", "Use your own person sign-in.");
 }
 export function createNotifications(

@@ -3,6 +3,7 @@ packages:
   - apps/docs
   - apps/site
   - apps/web
+  - examples/custom-frontend
   - packages/charts
   - packages/client
   - packages/kit

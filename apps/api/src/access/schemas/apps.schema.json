@@ -19,7 +19,7 @@
             "patternErrorMessage": "an app is named in snake_case, like portal"
           },
           "redirect_uris": {
-            "description": "Where the sign-in sends the code back, each matched exactly. https, or http://localhost and http://127.0.0.1 on any port.",
+            "description": "Where the sign-in sends the code back, each matched exactly. https, or http://localhost, http://127.0.0.1 and http://[::1] on any port.",
             "type": "array",
             "minItems": 1,
             "errorMessage": "redirect_uris lists at least one URL, like [https://portal.example.com/auth/callback]",

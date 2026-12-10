@@ -7,6 +7,7 @@ import type { Authorizer } from "../access/authorize.js";
 import { catalogUi, type PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { appOfClient } from "../auth/client-ids.js";
 import { notificationShape, type createNotifications } from "./alert-checks.js";
 import type { createAlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
@@ -112,11 +113,17 @@ export function createMyMetrics(deps: {
       principal,
       principal.id,
       async () => {
-        if (principal.kind !== "person")
+        // A person's follows and alerts are their own sign-in's: a declared
+        // app's token reads neither (the custom frontend guide says so).
+        if (
+          principal.kind !== "person" ||
+          (principal.client_id !== null &&
+            appOfClient(principal.client_id) !== null)
+        )
           throw new ServiceError(
             403,
             "forbidden",
-            "Use a person sign-in to read your metrics.",
+            "Use your own person sign-in to read your metrics.",
           );
         const { compare, limit, cursor } = myMetricsInput.parse(input);
         const offset = Number(cursor ?? "0");
