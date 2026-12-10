@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +144,7 @@ def test_file_phase_refuses_a_tree_changed_while_it_ran(
             for path in [cwd / "transform", cwd / ".git", *(cwd / ".git").rglob("*")]
         )
         bad = cwd / "bad.yml"
+        time.sleep(0.02)  # a check writes ticks after the snapshot, never within it
         if agent_code:
             (cwd / "transform/target.txt").write_text("built\n")
         elif write == "same_bytes":
@@ -161,11 +163,12 @@ def test_file_phase_refuses_a_tree_changed_while_it_ran(
     monkeypatch.setattr(grading, "reap", lambda: None)
     monkeypatch.setattr(grading, "REFUSALS", [])
     assert grading.check_phases(root) is (write is None)
-    refused = (
-        []
-        if write is None
-        else ["mb check failed (format, lint, types, policy or tests)"]
-    )
+    refused = {
+        None: [],
+        "same_bytes": ["a file check changed the graded project: bad.yml"],
+        "swap_back": ["a file check changed the graded project: bad.yml"],
+        "new_file": ["a file check changed the graded project: ., .sqlfluff"],
+    }[write]
     assert refused == grading.REFUSALS
     assert git_writable == {False: False, True: True}
     assert (root / "bad.yml").read_text() == "---\na: 1\na: 2\n"

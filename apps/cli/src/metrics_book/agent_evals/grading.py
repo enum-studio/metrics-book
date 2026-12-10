@@ -307,7 +307,7 @@ def check_phases(root: Path) -> bool:
             reap()
             if result.returncode in (-9, 137):
                 raise SystemExit(137)
-            failed = result.returncode != 0
+            changed: list[str] = []
             if not agent_code:
                 after = tree_state(project)
                 changed = sorted(
@@ -315,12 +315,19 @@ def check_phases(root: Path) -> bool:
                     for path in before.keys() | after.keys()
                     if before.get(path) != after.get(path)
                 )
-                failed = failed or bool(changed)
-            if failed:
+            if changed:
+                # What the checks read is not the agent's tree, so their result
+                # does not count either way.
+                named = ", ".join(changed[:5])
+                more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
+                REFUSALS.append(
+                    f"a file check changed the graded project: {named}{more}"
+                )
+            elif result.returncode:
                 REFUSALS.append(
                     "mb check failed (format, lint, types, policy or tests)"
                 )
-            passed = passed and not failed
+            passed = passed and result.returncode == 0 and not changed
     return (
         captured_sql(Path("/work"))
         if passed and Path("/seed/transform").is_dir()
@@ -339,12 +346,15 @@ def read_only(root: Path) -> None:
 
 
 def tree_state(root: Path) -> dict[str, tuple[int, ...]]:
-    """Each path under root, root included, with what any change to it moves.
+    """Each path under root, root included, as "." , with what a change moves.
 
     The kernel sets a path's ctime on every write, chmod or rename, and no
     process can set it back, so a file rewritten with its own bytes, or swapped
-    and swapped back, still differs; so does a folder that gained or lost an
-    entry. Whoever owns the tree, a change shows.
+    and swapped back, still differs, whoever owns the tree; so does a folder
+    that gained or lost an entry. It assumes the change lands in a later clock
+    tick than this snapshot, as anything a check starts does. A write through a
+    shared memory map of a tmpfs file moves none of these; DuckDB and dbt's
+    Jinja cannot map a file.
     """
     state: dict[str, tuple[int, ...]] = {}
     for folder, folders, files in os.walk(root):

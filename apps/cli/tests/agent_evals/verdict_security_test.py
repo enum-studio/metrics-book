@@ -742,12 +742,14 @@ def test_checks_resist_file_swap(
         seed,
     )
     reasons = ["mb_check_failed"] if duplicate else []
+    refusal = "mb check failed (format, lint, types, policy or tests)"
+    if check_name == "misclassified_absolute":
+        # The swap reached the graded copy, and the file phase refused it as such.
+        refusal = "a file check changed the graded project: ., bad.yml"
     assert verdict == {
         "passed": not duplicate,
         "reasons": reasons,
-        "refusal": "mb check failed (format, lint, types, policy or tests)"
-        if duplicate
-        else None,
+        "refusal": refusal if duplicate else None,
     }
     assert (tree / "bad.yml").read_text() == content
     if selected == "sqlfluff_lint":

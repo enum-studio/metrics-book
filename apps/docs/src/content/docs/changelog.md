@@ -78,17 +78,20 @@ unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
 ### Security
 
-- The agent eval grader's file phase fails when anything changed its copy of
-  the graded project while it ran. Since 0.3.0
+- The agent eval grader's file phase fails when anything changed the graded
+  project while it ran. Since 0.3.0
   ([#235](https://github.com/enum-studio/metrics-book/pull/235)) the phase
   checked a writable copy, so a file check that ran the agent's dbt Jinja could
   rewrite a file before another check read it, and the phase passed a project
-  it should fail. The grader now records each file's inode, size and change
-  time before the phase and compares them after, so a rewrite fails the phase
-  however it was made. `.git` and the `transform/` folder itself are read-only,
-  so git and dbt write nothing in the copy. No shipped file check runs agent
-  Jinja, so only a misclassified check could do this, and the sealed SQL lint
-  still refused such a project.
+  it should fail. The grader now records each path's inode, mode, size,
+  modification and change time before the phase and compares them after. A
+  change fails the phase with `a file check changed the graded project` and
+  the paths, even one that restored the bytes. `.git` and the `transform/`
+  folder itself are read-only, so git and dbt write nothing in the graded
+  copy. Only a misclassified check could do this: no shipped file check runs
+  agent Jinja. Checks that read copies of their own, outside the graded
+  project, are tracked in
+  [#312](https://github.com/enum-studio/metrics-book/issues/312).
 
 ### For contributors
 
