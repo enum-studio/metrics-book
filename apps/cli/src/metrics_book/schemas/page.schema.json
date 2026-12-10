@@ -329,6 +329,15 @@
                   },
                   "bar": {
                     "type": "boolean"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
+                    "examples": ["Excess charges"]
+                  },
+                  "hide_when_all_zero": {
+                    "type": "boolean",
+                    "description": "A printed statement leaves this column out when every row is zero or has no value. Default false: a real zero is a value and stays."
                   }
                 },
                 "required": ["metric"]
@@ -340,6 +349,11 @@
                   "dimension": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
+                    "examples": ["Day"]
                   }
                 },
                 "required": ["dimension"]
@@ -846,9 +860,20 @@
           "type": "string",
           "minLength": 1,
           "description": "Dataset containing the label dimension; required when the entity model is shared by datasets."
+        },
+        "facts": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+          },
+          "description": "Dimensions of the entity model, printed under the period as \"Currency: BHD\"; each reads the entity's own value. Needs the label and dataset.",
+          "examples": [["partners.currency_code"]]
         }
       },
-      "description": "A printable entity statement.",
+      "description": "A printable entity statement. Exported as a PDF, a page with a statement prints as a document: its tables in order with no controls, empty sections and columns left out, and the brand's statement_footer on every page.",
       "examples": [{}]
     },
     "map": {

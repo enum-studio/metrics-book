@@ -20,6 +20,7 @@ DEFAULTS = {
     "week_starts": "monday",
     "sign_in_line": "",
     "support": "",
+    "statement_footer": "",
 }
 # The look, which stack.yml's `brand:` block sets with nested keys; each default is
 # today's look. `fonts.text` is the flat `font` key's default, not a second copy.

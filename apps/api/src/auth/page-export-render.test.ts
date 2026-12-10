@@ -92,6 +92,29 @@ it("admits the project font formats for read-only page rendering", () => {
   ).toBe(false);
 });
 
+it("admits the project's logo for a printed masthead, and no other brand image", () => {
+  for (const name of [
+    "logo.svg",
+    "logo.png",
+    "logo-dark.svg",
+    "logo-dark.png",
+  ]) {
+    expect(exportReadPath("GET", `/brand/${name}`, "sales", [])).toBe(true);
+    expect(exportReadPath("POST", `/brand/${name}`, "sales", [])).toBe(false);
+  }
+  for (const path of [
+    "/brand/mark.svg",
+    "/brand/social.png",
+    "/brand/sign-in.jpg",
+    "/brand/logo.gif",
+    "/brand/Logo.svg",
+    "/brand/logo.svg/extra",
+    "/brand/../logo.svg",
+    "/brand/logo-light.svg",
+  ])
+    expect(exportReadPath("GET", path, "sales", [])).toBe(false);
+});
+
 it("admits the export's own page read and no other", () => {
   const allowed = (method: string, path: string) =>
     exportReadPath(method, path, "sales/overview", ["sales"]);

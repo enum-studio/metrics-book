@@ -98,6 +98,25 @@ def test_the_sign_in_line_is_one_to_120_characters_without_control_characters(
     assert failed({"sign_in_line": line}) == expected
 
 
+@pytest.mark.parametrize(
+    ("footer", "expected"),
+    [
+        ("Confidential, prepared for the named partner only. Acme Ltd.", []),
+        ("x" * 200, []),
+        ("", [codes.STATEMENT_FOOTER_LENGTH]),
+        ("   ", [codes.STATEMENT_FOOTER_LENGTH]),
+        ("x" * 201, [codes.STATEMENT_FOOTER_LENGTH]),
+        ("Two\nlines", [codes.STATEMENT_FOOTER_CONTROL]),
+        ("Escape\x1b[31m", [codes.STATEMENT_FOOTER_CONTROL]),
+        ("Reordered \u202etext", [codes.STATEMENT_FOOTER_CONTROL]),
+    ],
+)
+def test_the_statement_footer_is_one_to_200_characters_without_control_characters(
+    footer: str, expected: list[str]
+) -> None:
+    assert failed({"statement_footer": footer}) == expected
+
+
 @pytest.mark.parametrize("char", ["\u202e", "\u2066", "\u200b", "\u200d", "\u00ad"])
 @pytest.mark.parametrize("key", ["eyebrow", "headline", "line"])
 def test_the_panel_text_refuses_bidirectional_and_format_characters(

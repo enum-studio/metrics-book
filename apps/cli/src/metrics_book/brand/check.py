@@ -25,7 +25,12 @@ from metrics_book.brand import (
 )
 from metrics_book.brand.assets import EXTENSIONS, is_brand_file
 from metrics_book.brand.contrast import measure
-from metrics_book.brand.look import check_look, with_defaults
+from metrics_book.brand.look import (
+    check_look,
+    plain_text,
+    unsafe_text,
+    with_defaults,
+)
 from metrics_book.brand.png import MAX_BYTES as PNG_MAX_BYTES
 from metrics_book.brand.png import PngError, read
 from metrics_book.brand.rules import choice, nearest_name, verdict
@@ -43,6 +48,7 @@ NAME_MAX = 40
 # two the same.
 OVERLAY_DARKEST = 0.85
 SIGN_IN_LINE_MAX = 120
+STATEMENT_FOOTER_MAX = 200
 SQUARE_WITHIN = 0.01
 MARK_MIN_SIDE = 512
 LOGO_MIN_HEIGHT = 200
@@ -272,6 +278,8 @@ def _settings(given: Settings) -> list[Check]:
             codes.SIGN_IN_LINE_LENGTH,
             codes.SIGN_IN_LINE_CONTROL,
         )
+    if (footer := settings.get("statement_footer")) is not None:
+        checks += _footer(footer)
     if (font := settings.get("font")) is not None:
         checks.append(
             choice(codes.FONT_UNKNOWN, "brand.font", font, FONTS, "a pinned typeface")
@@ -316,6 +324,30 @@ def _settings(given: Settings) -> list[Check]:
             )
         )
     return checks
+
+
+def _footer(footer: str) -> list[Check]:
+    """The line printed on every page of an exported statement: 1 to 200 characters,
+    with no control or format character, so it cannot break a line or reorder text."""
+    unsafe = unsafe_text(footer)
+    return [
+        verdict(
+            codes.STATEMENT_FOOTER_LENGTH,
+            "brand.statement_footer",
+            f"{len(footer)} characters",
+            f"1 to {STATEMENT_FOOTER_MAX} characters",
+            bool(footer.strip()) and len(footer) <= STATEMENT_FOOTER_MAX,
+            footer[:STATEMENT_FOOTER_MAX].strip() or "write at least one character",
+        ),
+        verdict(
+            codes.STATEMENT_FOOTER_CONTROL,
+            "brand.statement_footer",
+            repr(footer) if unsafe else "none",
+            "no control or format characters",
+            not unsafe,
+            plain_text(footer).strip(),
+        ),
+    ]
 
 
 def _text(

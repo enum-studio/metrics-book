@@ -38,17 +38,26 @@ export const scalarsAql = (
 ) =>
   `explore { measures { ${metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } filters { ${rangeFilter(date, range)} } }`;
 
-/** A statement's label: the display dimension of the page's entity, at most two rows. */
-export const statementQuery = (label: string) => ({
-  aql: `explore { dimensions { entity_name: ${label} } }`,
-  limit: 2,
-  page_size: 2,
-});
-
 /** Whether a statement label names a declared entity dimension, `model.field`. */
 export const statementLabel = (label: unknown): label is string =>
   typeof label === "string" &&
   /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(label);
+
+/** The facts a statement names: entity dimensions, `model.field`, at most four. */
+export const statementFacts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter(statementLabel).slice(0, 4) : [];
+
+/**
+ * A statement's label: the display dimension of the page's entity, and the
+ * entity's facts printed under it as `fact_0` onwards, at most two rows.
+ */
+export const statementQuery = (label: string, facts?: unknown) => ({
+  aql: `explore { dimensions { entity_name: ${label}${statementFacts(facts)
+    .map((fact, index) => `, fact_${String(index)}: ${fact}`)
+    .join("")} } }`,
+  limit: 2,
+  page_size: 2,
+});
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
@@ -122,7 +131,19 @@ export type TableColumn = {
   dataset?: string;
   type?: string;
   show?: unknown;
+  /** The column's heading when the page names one: display text, 1 to 60 characters. */
+  label?: string;
+  /** A printed table leaves the column out when every row is zero (or has no value). */
+  hideWhenAllZero?: boolean;
 };
+
+/** A column's declared heading; `mb check` refuses an empty or long one, so a page that got past it reads the text as written. */
+const headingOf = (value: unknown): { label?: string } =>
+  typeof value === "string" &&
+  value.trim() !== "" &&
+  Array.from(value).length <= 60
+    ? { label: value }
+    : {};
 
 /** A table block's columns: its rows dimension first, then each declared column. */
 export const columnsOf = (
@@ -143,10 +164,21 @@ export const columnsOf = (
           bar: column.bar === true,
           dataset:
             typeof column.dataset === "string" ? column.dataset : undefined,
+          ...headingOf(column.label),
+          ...(column.hide_when_all_zero === true
+            ? { hideWhenAllZero: true }
+            : {}),
         },
       ];
     if (typeof column.dimension === "string")
-      return [{ name: column.dimension, kind: "dimension", bar: false }];
+      return [
+        {
+          name: column.dimension,
+          kind: "dimension",
+          bar: false,
+          ...headingOf(column.label),
+        },
+      ];
     if (typeof column.record === "string")
       return [
         {

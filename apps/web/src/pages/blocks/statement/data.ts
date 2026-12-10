@@ -2,12 +2,17 @@ import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../../api/client";
 import {
   partNames,
+  statementFacts,
   statementLabel,
   statementQuery as statementAql,
 } from "@metrics-book/charts/page-queries";
+import { sentence } from "../../../shell/text";
 import { pageRead } from "../../data";
 import { pagePart, readKeyed, type PartSource } from "../../page-read";
 import { scopedInput, type BlockProps } from "../types";
+
+/** One fact the statement prints under its period, such as `Currency: BHD`. */
+export type StatementFact = { label: string; value: string };
 
 /** The built-in and custom statement headers use the same resolved view. */
 export function statementData({ inputs, parameter, filters }: BlockProps) {
@@ -15,6 +20,7 @@ export function statementData({ inputs, parameter, filters }: BlockProps) {
     size: inputs.size === "letter" ? "letter" : "a4",
     title: parameter?.value ?? "Statement",
     range: filters.range,
+    facts: [] as StatementFact[],
   };
 }
 
@@ -44,7 +50,7 @@ export const statementQuery = (props: BlockProps, source?: PartSource) =>
                   signal,
                   body: {
                     dataset,
-                    ...statementAql(label),
+                    ...statementAql(label, statementFacts(props.inputs.facts)),
                     input: scopedInput(props.filters.input, props.parameter),
                   },
                 }),
@@ -59,9 +65,26 @@ export const statementQuery = (props: BlockProps, source?: PartSource) =>
         );
       const at = answer.result.fields.indexOf("entity_name");
       const value: unknown = answer.result.records[0]?.[at];
+      const facts = statementFacts(props.inputs.facts).flatMap(
+        (fact, index): StatementFact[] => {
+          const found: unknown =
+            answer.result.records[0]?.[
+              answer.result.fields.indexOf(`fact_${String(index)}`)
+            ];
+          return typeof found === "string" && found !== ""
+            ? [
+                {
+                  label: sentence(fact.split(".").at(-1) ?? fact),
+                  value: found,
+                },
+              ]
+            : [];
+        },
+      );
       return {
         ...view,
         title: typeof value === "string" && value !== "" ? value : view.title,
+        facts,
       };
     },
   });

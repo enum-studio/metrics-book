@@ -1,10 +1,12 @@
 @page statement-a4 {
   size: A4;
   margin: 16mm;
+  background: var(--mb-surface);
 }
 @page statement-letter {
   size: letter;
   margin: 16mm;
+  background: var(--mb-surface);
 }
 @media print {
   body:has([data-statement-size="a4"]) {
@@ -24,5 +26,31 @@
   }
   .statement {
     break-after: avoid;
+  }
+}
+
+/* The foot of every printed page: the page number, and the brand's own line (statement_footer) in the left box, read from the custom property the statement sets on the root. */
+@page statement-a4 {
+  @bottom-left {
+    content: var(--mb-statement-footer, none);
+    font-size: 8pt;
+    color: var(--mb-ink-secondary);
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-size: 8pt;
+    color: var(--mb-ink-secondary);
+  }
+}
+@page statement-letter {
+  @bottom-left {
+    content: var(--mb-statement-footer, none);
+    font-size: 8pt;
+    color: var(--mb-ink-secondary);
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-size: 8pt;
+    color: var(--mb-ink-secondary);
   }
 }

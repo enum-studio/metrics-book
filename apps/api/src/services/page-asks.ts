@@ -345,7 +345,10 @@ export async function pageAsks(
           ),
         );
       asks.push(
-        own(partNames.statement, { dataset, ...statementQuery(label) }),
+        own(partNames.statement, {
+          dataset,
+          ...statementQuery(label, inputs.facts),
+        }),
       );
     } else if (
       drawnByScript(inputs) &&

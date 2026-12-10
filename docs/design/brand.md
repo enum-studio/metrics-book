@@ -75,6 +75,7 @@ stack.yml
     currency: DKK              # default "EUR"; ISO 4217
     week_starts: monday        # default "monday"
     sign_in_line: Sign in with your Acme account.
+    statement_footer: Confidential. Prepared for the named recipient only.   # printed on every page of an exported statement; 200 characters at most
     support: https://intranet.acme.example/data-help   # a URL or an email address
   palette: acme                # palettes.md
 
@@ -206,6 +207,15 @@ picture. Choice and range refusals use `brand.component`, `brand.radius` and
 use `sign_in_line_length` and `sign_in_line_control_character`, which also
 refuses Unicode format characters such as bidirectional controls; a contrast uses
 `brand.contrast`.
+
+### The statement footer
+
+`statement_footer` is one line printed at the foot of every page of an exported
+statement, with "Page X of N" at the other end. A page prints as a statement
+when it holds a `statement` block and is exported to PDF. A brand without the
+setting prints no footer line, only the page number. The text refuses an empty
+value or one over 200 characters (`statement_footer_length`) and any control or
+Unicode format character (`statement_footer_control_character`).
 
 ### The sign-in photo and video
 

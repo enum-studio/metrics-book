@@ -94,6 +94,9 @@ and add a line under Changes. Do not delete the row.
 | `kit.render.zoom` | current |
 | `kit.role.property` | current |
 | `kit.variant.stale` | current |
+| `pages.column_label_empty` | current |
+| `pages.column_label_long` | current |
+| `pages.statement_fact` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -595,6 +598,8 @@ and add a line under Changes. Do not delete the row.
 | `staging_contract.sample_mixed` | current |
 | `staging_contract.type_differs` | current |
 | `staging_contract.unfilled` | current |
+| `statement_footer_control_character` | current |
+| `statement_footer_length` | current |
 | `support_invalid` | current |
 | `svg_attribute` | current |
 | `svg_doctype` | current |
