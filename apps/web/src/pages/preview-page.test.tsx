@@ -166,3 +166,117 @@ it("reads an export's page in one read and runs no block query of its own", asyn
     },
   ]);
 });
+
+it("prints a statement page from the same single read: print mode asks the API for nothing more", async () => {
+  const requests: { method: string; path: string; body: unknown }[] = [];
+  const entity = {
+    ...answer(0),
+    columns: [
+      {
+        name: "entity_name",
+        adhoc: true,
+        fieldName: "entity_name",
+        isMeasure: false,
+        label: "Name",
+      },
+      {
+        name: "fact_0",
+        adhoc: true,
+        fieldName: "fact_0",
+        isMeasure: false,
+        label: "Country",
+      },
+    ],
+    result: {
+      fields: ["entity_name", "fact_0"],
+      records: [["Acme Ltd", "Denmark"]],
+    },
+  };
+  served.answer = async (request) => {
+    const path = new URL(request.url).pathname;
+    requests.push({
+      method: request.method,
+      path,
+      body: request.method === "POST" ? await request.json() : null,
+    });
+    if (path !== READ) throw new Error(`The preview asked for ${path}`);
+    return new Response(
+      line({ block: "0.0", part: "statement", answer: entity }) +
+        line({ done: true, queries: 1, timings: [] }),
+      { headers: { "content-type": "application/x-ndjson" } },
+    );
+  };
+  const page: Page = {
+    ...PAGE,
+    exports: ["pdf"],
+    reference_date: "2026-11-24",
+    parameter: { name: "partner", dimension: "shop.partner", value: "P-1" },
+    metric_descriptors: { viewer: "person:viewer", items: {} },
+    sections: [
+      {
+        blocks: [
+          {
+            statement: {
+              label: "shop.partner_name",
+              dataset: "shop",
+              facts: ["shop.country"],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, page);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      statement_footer: "Confidential.",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  const preview = previewRoot(client, () => (
+    <PagePreview
+      client={client}
+      parameters={{
+        path: PAGE.path,
+        theme: "light",
+        filters: { period: "month_to_date" },
+        exportFormat: "pdf",
+      }}
+    />
+  ));
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(preview.element);
+    await preview.router.load();
+  });
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("Acme Ltd");
+  });
+  // Print mode drew the document and the page asked for exactly its one read.
+  expect(document.querySelector("[data-print]")).not.toBeNull();
+  expect(document.body.textContent).toContain("Denmark");
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      path: READ,
+      body: { filters: { period: "month_to_date" } },
+    },
+  ]);
+});

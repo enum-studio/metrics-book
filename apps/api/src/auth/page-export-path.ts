@@ -55,6 +55,11 @@ export function exportReadPath(
       "/brand/palette.css",
       "/brand/brand.json",
       "/brand/look.css",
+      // A printed statement's masthead draws the project's own logo.
+      "/brand/logo.svg",
+      "/brand/logo.png",
+      "/brand/logo-dark.svg",
+      "/brand/logo-dark.png",
       "/api/v1/catalog/tree",
       "/api/v1/alerts",
     ].includes(path) ||

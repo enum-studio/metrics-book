@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from metrics_book import reading_time
 from metrics_book.assets import ASSETS
 from metrics_book.brand.check import check_brand
+from metrics_book.brand.look import unsafe_text
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
@@ -51,6 +52,7 @@ from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_docum
 from metrics_book.templates.library import MANIFEST
 
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
+COLUMN_LABEL_MAX = 60
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
@@ -909,6 +911,33 @@ def check_pages(
                             "The statement label must be a dimension "
                             "of the page's entity model",
                         )
+                if name == "statement" and "facts" in inputs:
+                    label_model = str(inputs.get("label", "")).split(".")[0]
+                    fact_owners = {label_model}
+                    if parameter is None or "label" not in inputs:
+                        refuse_at(
+                            document,
+                            (*where, "facts"),
+                            codes.PAGES_STATEMENT_FACT,
+                            inputs["facts"],
+                            "Statement facts need an entity page and a label",
+                            "Add label and dataset, or remove facts",
+                        )
+                    else:
+                        for k, fact in enumerate(inputs["facts"]):
+                            reference(
+                                document,
+                                (*where, "facts", k),
+                                fact,
+                                {
+                                    f"{f.owner}.{f.name}"
+                                    for f in dimensions
+                                    if f.owner in fact_owners
+                                },
+                                codes.PAGES_UNKNOWN_DIMENSION,
+                                "A statement fact must be a dimension "
+                                "of the label's model",
+                            )
                 if name == "map":
                     check_map(document, where, inputs)
                 if name == "pivot":
@@ -960,6 +989,32 @@ def check_pages(
                             )
                         else:
                             table_dataset = dataset
+                    if isinstance(column, dict) and "label" in column:
+                        heading = column["label"]
+                        if (
+                            not isinstance(heading, str)
+                            or not heading.strip()
+                            or unsafe_text(heading)
+                        ):
+                            refuse_at(
+                                document,
+                                (*location, "label"),
+                                codes.PAGES_COLUMN_LABEL_EMPTY,
+                                heading,
+                                "A column label needs 1 to 60 characters, "
+                                "with no control or invisible characters",
+                                "Write the heading, or remove label to keep the "
+                                "governed name",
+                            )
+                        elif len(heading) > COLUMN_LABEL_MAX:
+                            refuse_at(
+                                document,
+                                (*location, "label"),
+                                codes.PAGES_COLUMN_LABEL_LONG,
+                                f"{len(heading)} characters",
+                                "A column label needs 1 to 60 characters",
+                                heading[:COLUMN_LABEL_MAX].rstrip(),
+                            )
                     if isinstance(column, str):
                         if column not in metrics:
                             dimension(document, location, column, model)

@@ -330,6 +330,8 @@ BLOCK_KINDS = frozenset(
         "trend",
     }
 )
+# An A4 sheet's width in CSS pixels, the width a PDF lays a page out at.
+PAPER_WIDTH = 794
 BLOCK_PLACE = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")
 BLOCK_NAME = re.compile(
     r"(?:[0-9]{1,3}\.[0-9]{1,3} )?(?:unnamed_block|"
@@ -977,6 +979,12 @@ class BrowserRequests:
                 "/report-preview-frame",
                 "/brand/brand.json",
                 "/brand/look.css",
+                # A printed statement's masthead draws the project's own
+                # logo; these are the baked, checked files and no others.
+                "/brand/logo.svg",
+                "/brand/logo.png",
+                "/brand/logo-dark.svg",
+                "/brand/logo-dark.png",
                 "/api/v1/catalog/tree",
                 "/api/v1/alerts",
             } or any(
@@ -1536,8 +1544,11 @@ def render_page(
         if kind == "page":
             refuse_loading(page, remaining(5000))
 
+    # A chart or map keeps the drawing it measured when the PDF lays the page out
+    # again at the paper's width, so a page's window is that width from the start.
+    width = PAPER_WIDTH if (kind, output_format) == ("page", "pdf") else viewport[0]
     context = browser.new_context(
-        viewport={"width": viewport[0], "height": viewport[1]},
+        viewport={"width": width, "height": viewport[1]},
         device_scale_factor=2 if output_format == "pptx" else 1,
         color_scheme="dark" if theme == "dark" else "light",
         service_workers="block",
