@@ -75,6 +75,8 @@ IN_FORCE = "flight_in_force_on"
 IN_FORCE_MONTH = "flight_in_force_in_month"
 SPONSORSHIP_IN_FORCE = "sponsorship_in_force_on"
 ORDERS_ON_DATE = "orders_on_date"
+# Orders count on every day from the one they are created on.
+ORDERS_IN_WINDOW = "orders_in_window"
 RELATIONSHIPS = f"""\
 Relationship {IN_FORCE} {{
   type: 'many_to_many'
@@ -107,6 +109,14 @@ Relationship {ORDERS_ON_DATE} {{
   type: 'many_to_one'
   from: r({ORDERS}.order_created_date)
   to: r({DATES}.calendar_date)
+}}
+Relationship {ORDERS_IN_WINDOW} {{
+  type: 'many_to_many'
+  from: r({ORDERS}.order_id)
+  to: r({DATES}.calendar_date)
+  match: @aql
+    {ORDERS}.order_created_date <= {DATES}.calendar_date
+  ;;
 }}
 """
 DIAMOND = (
@@ -166,6 +176,8 @@ GROUP_FORM = re.compile(r"Start it with (?P<own>\S+) \| group\((?P<listed>[^)]*)
 # Where a listed dimension's stated form starts: ". If listing from <model> is
 # intended, state it with | with_relationships(...)".
 STATE_FORM = ". If listing from "
+# Where no pin fixes it: the suggestion offers nothing to apply.
+NO_PIN_FORM = "No single with_relationships pin fixes it: "
 GROUPED = (
     f"{SPEND} | group({DATES}.calendar_date) | select(x: sum("
     f"{SPEND}.marketing_spend_excl_vat_eur)) | avg(x)"
@@ -562,6 +574,35 @@ CASES = {
         DATES,
         {"average_daily_spend": FLIGHT_AVERAGE},
     ),
+    # The orders meet the dates in a window of their own too. anfra walks the
+    # fewest joins from the dates, through the orders to the channels and not
+    # through the flights, so it lists the orders' days: it warns, though the
+    # orders lie on the flights' own walk. The pin switches the orders' window
+    # off, and anfra then walks the flights.
+    "flights_own_orders_in_window": Case(
+        [CHANNELS, DATES, ORDERS, FLIGHTS],
+        [
+            join(IN_FORCE, one_way=False),
+            join(ORDERS_IN_WINDOW, one_way=False),
+            join(FLIGHTS_ORDER),
+            join(ORDERS_CHANNEL),
+        ],
+        DATES,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
+    # The flights reach the dates only through their orders' window, so anfra
+    # lists the orders' days, and no pin leaves the flights a way of their own:
+    # it warns and says so.
+    "flights_only_through_orders_window": Case(
+        [CHANNELS, DATES, ORDERS, FLIGHTS],
+        [
+            join(ORDERS_IN_WINDOW, one_way=False),
+            join(FLIGHTS_ORDER),
+            join(ORDERS_CHANNEL),
+        ],
+        DATES,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
     # The returns reach the dates and, through their orders, the channels. The
     # orders on the way decide the rows but reach no date, so the pin switches
     # off the returns' own joins, and anfra then reads FROM the dates through
@@ -653,11 +694,15 @@ def applied(cases: dict[str, Case], warnings: Iterable[Problem]) -> dict[str, Ca
     offers: `pinned_<metric>` adds its with_relationships, `grouped_<metric>`
     starts from the fact it names. A fact reached only through a many_to_many
     gets the pin alone: "Add | with_relationships(...) to list ...". A listed
-    dimension adds `stated_<metric>`, which states its joins as intended. One
-    case per warned dataset, holding only these metrics."""
+    dimension adds `stated_<metric>`, which states its joins as intended. A
+    warning that says no pin fixes it offers nothing to apply. One case per
+    warned dataset with something to apply, holding only these metrics."""
     found: dict[str, dict[str, str]] = {}
     for problem in warnings:
         assert isinstance(problem.value, dict), problem
+        if problem.suggestion.startswith(NO_PIN_FORM):
+            assert "with_relationships(" not in problem.suggestion, problem
+            continue
         name = str(problem.value["dataset"])
         metric = str(problem.name).split(".")[-1]
         definition = cases[name].metrics[metric]

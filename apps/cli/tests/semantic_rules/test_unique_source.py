@@ -33,9 +33,11 @@ from .unique_source_support import (
     LINES,
     MARKETS,
     MODELS,
+    NO_PIN_FORM,
     ORDERS,
     ORDERS_CHANNEL,
     ORDERS_DATE,
+    ORDERS_IN_WINDOW,
     PERIODS,
     PROMOTIONS,
     PROMOTIONS_CHANNEL,
@@ -128,6 +130,8 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("dates_listed_before_targets_one", TARGETS),
         ("diamond", CUSTOMERS),
         ("flights_in_force_before_targets_one", TARGETS),
+        ("flights_only_through_orders_window", ORDERS),
+        ("flights_own_orders_in_window", ORDERS),
         ("flights_own_orders_listed_first", ORDERS),
         ("flights_own_returns_listed_first", ORDERS),
         ("named_orders_listed_first", ORDERS),
@@ -503,6 +507,8 @@ def test_a_many_to_many_ranks_below_every_other_join(tmp_path: Path) -> None:
     flights = [str(value(w)["dataset"]) for w in warnings(tmp_path)]
     assert sorted(name for name in flights if "flights" in name) == [
         "flights_in_force_before_targets_one",
+        "flights_only_through_orders_window",
+        "flights_own_orders_in_window",
         "flights_own_orders_listed_first",
         "flights_own_returns_listed_first",
     ]
@@ -701,3 +707,50 @@ def test_a_fact_on_the_metrics_own_walk_stays_silent_and_no_pin_is_empty(
         w for w in found if value(w)["dataset"] == "flights_own_orders_on_the_way"
     ]
     assert not [w for w in found if "with_relationships()" in w.suggestion]
+
+
+def test_a_fact_anfra_reaches_around_the_metrics_own_walk_is_named(
+    tmp_path: Path,
+) -> None:
+    """The orders lie on the flights' walk to the channels, but they meet the
+    dates in a window of their own: anfra walks from the dates through the orders
+    alone and lists their days. Only a fact the pick reaches through the metric's
+    own fact lists the metric's rows, so the orders are named and their window
+    pinned off."""
+    (reading,) = [
+        r
+        for r in unique_readings(blocks(tmp_path))
+        if r.dataset.name == "flights_own_orders_in_window" and r.breakdown == CHANNELS
+    ]
+    assert (reading.ranked, reading.joined) == ((DATES,), (DATES, CHANNELS, ORDERS))
+    assert (reading.lists, reading.reads) == (ORDERS, (FLIGHTS,))
+    (found,) = [
+        w
+        for w in warnings(tmp_path / "w")
+        if value(w)["dataset"] == "flights_own_orders_in_window"
+    ]
+    assert found.what == (
+        f"metric average_daily_spend: by {CHANNELS}, unique({DATES}.calendar_date) "
+        f"lists the rows of {DATES} joined to {ORDERS}, not {FLIGHTS}"
+    )
+    assert found.suggestion == (
+        f"Add | with_relationships(relationship('{ORDERS_IN_WINDOW}', false)) "
+        f"to list the rows {FLIGHTS} joins"
+    )
+
+
+def test_a_fact_no_pin_can_free_is_still_warned(tmp_path: Path) -> None:
+    """The flights reach the dates only through their orders' window, so every
+    join that would take the orders out takes the flights' only way too. The
+    check still warns, names the orders and says no pin fixes it."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "flights_only_through_orders_window"
+    ]
+    assert (value(found)["lists"], value(found)["own"]) == (ORDERS, [FLIGHTS])
+    assert found.suggestion == (
+        f"{NO_PIN_FORM}{FLIGHTS} reaches {DATES} only through {ORDERS}, so a join "
+        f"switched off to take {ORDERS} out takes {FLIGHTS}' way too. Join "
+        f"{FLIGHTS} to {DATES} directly to give it rows of its own"
+    )
