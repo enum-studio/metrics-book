@@ -445,7 +445,9 @@ file and grants no read or write operation.
   the api process and the reader's own kind, id, roles and row rule values.
   The route needs a credential, reads no data, writes no audit row, names
   none of those values, and is open to a view as someone else like the
-  shell. The tab asks it every minute while visible and on returning to it,
+  shell. It is a deliberate exception to rule 5: it makes no Cerbos decision
+  and writes no `audit_event`, because it reads no data and answers only this
+  digest. The tab asks it every minute while visible and on returning to it,
   so a publish or a change to the reader's access shows within a minute; a
   revocation through Cerbos policy alone reaches the tab with the deploy
   that ships it. Outside the window, or under another version, a kept answer
