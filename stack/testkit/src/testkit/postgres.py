@@ -6,7 +6,7 @@ import secrets
 import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
 import psycopg
@@ -52,6 +52,63 @@ DOCKER_TIMEOUT_SECONDS = 60.0
 DOCKER_BUILD_TIMEOUT_SECONDS = 600.0
 
 
+def _run_name(arguments: tuple[str, ...]) -> str | None:
+    for index, argument in enumerate(arguments):
+        if argument == "--name":
+            return arguments[index + 1]
+        if argument.startswith("--name="):
+            return argument.removeprefix("--name=")
+    return None
+
+
+def _remove_late_run(
+    client: subprocess.Popen[str], name: str, failure: Exception
+) -> None:
+    """Remove a timed-out run's container, which holds the volumes it mounts.
+
+    Killing the client is not enough: the daemon finishes the requests already
+    sent, so the container can appear, or start, after the kill, and --rm never
+    removes one that did not start. A client still waiting means a request may
+    still be open, so remove by name until it exits."""
+    remove = ("rm", "--force", "--volumes", name)
+    deadline = time.monotonic() + DOCKER_TIMEOUT_SECONDS
+    while client.poll() is None and time.monotonic() < deadline:
+        # Not there yet, or --rm is already removing it: try again.
+        with suppress(RuntimeError):
+            docker(*remove)
+        with suppress(subprocess.TimeoutExpired):
+            client.communicate(timeout=1)
+    if client.poll() is None:
+        client.kill()
+        client.wait()
+        failure.add_note(f"the daemon never answered, so {name} may still appear")
+    # A detached run's client exits and leaves its container.
+    try:
+        docker(*remove)
+    except RuntimeError as error:
+        failure.add_note(f"removing {name} also failed: {error}")
+
+
+def _run_client(
+    arguments: tuple[str, ...], argv: list[str], timeout: float
+) -> subprocess.CompletedProcess[str]:
+    """subprocess.run for `docker run`, which removes the container on timeout."""
+    with subprocess.Popen(
+        argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    ) as client:
+        try:
+            stdout, stderr = client.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            failure = RuntimeError(f"docker run timed out after {timeout}s")
+            if name := _run_name(arguments):
+                _remove_late_run(client, name, failure)
+            raise failure from None
+        finally:
+            if client.poll() is None:
+                client.kill()
+    return subprocess.CompletedProcess(argv, client.returncode, stdout, stderr)
+
+
 def docker(*arguments: str, timeout: float | None = None) -> str:
     """Runs one docker command. `timeout` is for a `docker run` whose container
     does a test's whole workload, which the CLI deadline does not cover."""
@@ -64,14 +121,14 @@ def docker(*arguments: str, timeout: float | None = None) -> str:
             if arguments[0] == "build"
             else DOCKER_TIMEOUT_SECONDS
         )
+    argv = ["docker", *owned_arguments(arguments)]
     try:
-        completed = subprocess.run(
-            ["docker", *owned_arguments(arguments)],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
-        )
+        if arguments[0] == "run":
+            completed = _run_client(arguments, argv, timeout)
+        else:
+            completed = subprocess.run(
+                argv, capture_output=True, text=True, check=False, timeout=timeout
+            )
     except subprocess.TimeoutExpired:
         raise RuntimeError(
             f"docker {arguments[0]} timed out after {timeout}s"

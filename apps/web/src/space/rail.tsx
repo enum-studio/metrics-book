@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { ChevronRight, Folder, FolderPlus } from "lucide-react";
+import { ChevronRight, Folder, FolderPlus, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { useRailPreference } from "../pages/rail";
 import { NewFolder } from "../saved/new-folder";
@@ -134,7 +134,10 @@ function SectionGroup({
         {expanded && (
           <>
             {itemsIn(items, id).map((item) => {
-              const icon = KINDS[item.kind][1];
+              // One the person may no longer open opens its section, where
+              // its card says so and offers Remove.
+              const icon =
+                item.state === "ok" ? KINDS[item.kind][1] : TriangleAlert;
               // A block draws only in the space, so it opens its section.
               if (item.kind === "block" || item.href === null)
                 return (
