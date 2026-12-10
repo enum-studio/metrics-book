@@ -105,16 +105,15 @@ readers who see different blocks. Each block item therefore stores:
 The space's read (`GET /api/v1/me/saved`) resolves each block item through
 the reader's own visible pages (`linkPages`, Cerbos decided, audited):
 
-1. The page is not visible to the reader: the item is **left out**, exactly
-   like a page they may not see.
+1. The page is not visible to the reader, or the project no longer has it:
+   the item is **left out**.
 2. The block at `block_place` has `block_key`: it is the block.
 3. Otherwise the first block on the visible page with `block_key`: it moved;
    the answer carries its new place.
-4. No visible block has the key, but the page definition still does (its
-   metric or dataset is now refused to the reader): **left out**. Nothing in
-   the answer says it exists.
-5. Neither: the block is gone from the page, `state: "moved_or_removed"`,
-   shown as a card with Remove, like any other saved item that moved.
+4. No visible block has the key: **left out**, whether its metric or dataset
+   is now refused to the reader or the block is gone from the page. The two
+   answer alike, so a person cannot watch whether a page or block they lost
+   still exists. The row stays, and shows again if the block comes back.
 
 Every item in the answer carries `block: {page, place, filters} | null`; the
 web reads `place`, never the stored one.

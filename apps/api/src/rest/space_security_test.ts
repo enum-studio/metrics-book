@@ -27,7 +27,8 @@ import { visibleSections } from "../services/pages.js";
 // A person's space (docs/specs/2026-12-10-your-space.md): blocks of pages
 // filed in their saved folders. A block is found again by what it reads when
 // its page is edited; a block whose page or dataset the person may no longer
-// see is left out exactly like one that never existed; nobody else can list,
+// see, or that was deleted, is left out exactly like one that never existed,
+// so the answer never tells the two apart; nobody else can list,
 // move, rename or remove it; and every read and change is audited.
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -271,16 +272,15 @@ it("adds a block with its filters, lists it at its place and finds it again afte
     block: { place: "1.1" },
   });
 
-  // Gone from the page: it stays, to be removed, and names nothing.
+  // Gone from the page: left out, as a hidden one is, so the answer never
+  // tells a removed block from one the person may no longer see.
   definitions.set("sales/overview", {
     ...page,
     sections: [{ blocks: [tiles(open, "orders")] }],
   });
   space = await readSpace(me);
-  expect(space.items[0]).toMatchObject({
-    state: "moved_or_removed",
-    href: null,
-  });
+  expect(space.items).toEqual([]);
+  expect(space.folders.find((one) => one.id === monday)?.count).toBe(0);
   const audited = await migrator.query<{ action: string; decision: string }>(
     "select action, decision from audit_event where principal_id=$1 and action='save_block'",
     [me.id],
@@ -288,7 +288,7 @@ it("adds a block with its filters, lists it at its place and finds it again afte
   expect(audited.rows).toEqual([{ action: "save_block", decision: "allow" }]);
 });
 
-it("leaves out a block whose page or dataset the person may no longer see, like one that never existed", async () => {
+it("leaves out a block whose page or dataset the person may no longer see, like one that never existed or was deleted", async () => {
   const me = await person();
   const shelf = await section(me, "Shelf");
   openPages = new Set(["sales/overview", "finance/costs"]);
@@ -307,6 +307,25 @@ it("leaves out a block whose page or dataset the person may no longer see, like 
   const text = JSON.stringify(space);
   for (const word of ["finance/costs", "revenue", open])
     expect(text).not.toContain(word);
+
+  // A hidden page answers like a deleted one, so whether finance/costs still
+  // exists cannot be watched from outside it.
+  datasets = new Set([open]);
+  const pageHidden = await readSpace(me);
+  definitions.delete("finance/costs");
+  expect(await readSpace(me)).toEqual(pageHidden);
+
+  // A tile over a hidden dataset answers like a tile deleted from the page.
+  datasets = new Set();
+  const datasetHidden = await readSpace(me);
+  datasets = new Set([open]);
+  const page = definitions.get("sales/overview");
+  if (!page) throw new Error("Missing page");
+  definitions.set("sales/overview", {
+    ...page,
+    sections: [{ blocks: [tiles(open, "orders")] }],
+  });
+  expect(await readSpace(me)).toEqual(datasetHidden);
 });
 
 it("refuses a block on a hidden page, at a hidden or missing place, and a member or guide block", async () => {

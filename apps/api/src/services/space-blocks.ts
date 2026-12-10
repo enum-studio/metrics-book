@@ -100,12 +100,6 @@ export function findBlock(
   return null;
 }
 
-/** Whether any block of the sections has the key. */
-export const hasBlock = (sections: PageSections, key: string) =>
-  sections.some((section) =>
-    section.blocks.some((block) => blockKey(block) === key),
-  );
-
 /** The words a block shows under in a space: its title, else its kind on its page. */
 export function blockLabel(
   block: Block,

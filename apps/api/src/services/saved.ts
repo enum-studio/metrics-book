@@ -20,7 +20,6 @@ import {
   blockKind,
   blockLabel,
   findBlock,
-  hasBlock,
   MEMBER_BLOCKS,
   PLACE,
   type PageSections,
@@ -452,9 +451,10 @@ export function createSaved(deps: {
     ).length;
   };
   /**
-   * Each block item as the person may see it now (spec Y3): left out when
-   * its page or its block is hidden from them, moved_or_removed when the
-   * project no longer has it, else at its place on the page as they see it.
+   * Each block item as the person may see it now (spec Y3): at its place
+   * on the page as they see it, else left out. A block hidden from them and
+   * one the project no longer has answer alike, so a person who lost a page
+   * cannot watch whether it still exists.
    */
   async function findBlocks(
     principal: Principal,
@@ -467,7 +467,7 @@ export function createSaved(deps: {
         label: string;
         href: string | null;
         link_target: LinkTarget | null;
-        state: "ok" | "moved_or_removed";
+        state: "ok";
         block: z.infer<typeof savedBlockShape>;
       }
     >();
@@ -482,7 +482,6 @@ export function createSaved(deps: {
     for (const row of rows) {
       const path = row.page_path ?? "";
       const key = row.block_key ?? "";
-      const definition = pages.definition(path);
       const page = visible.get(path);
       const place =
         page === undefined
@@ -506,26 +505,7 @@ export function createSaved(deps: {
             filters: row.filters,
           },
         });
-        continue;
       }
-      // A page or block the person may not see answers like nothing at all.
-      if (
-        definition !== undefined &&
-        (page === undefined || hasBlock(definition.sections, key))
-      )
-        continue;
-      found.set(row.target, {
-        label: "A block that was removed",
-        href: null,
-        link_target: null,
-        state: "moved_or_removed",
-        block: {
-          page: path,
-          place: row.block_place ?? "",
-          kind: "",
-          filters: row.filters,
-        },
-      });
     }
     return found;
   }
