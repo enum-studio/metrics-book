@@ -157,7 +157,13 @@ def generate_artifacts(
         **context.warehouse.dbt_catalog_environment(run_id=run_id),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_profile(out_dir, context.warehouse.dbt_target(), TARGET_NAME)
+    # A run reads its own build, and never a stand-in for it.
+    target = (
+        context.warehouse.dbt_catalog_target(out_dir)
+        if run_id is None
+        else context.warehouse.dbt_target()
+    )
+    write_profile(out_dir, target, TARGET_NAME)
     argv = [
         str(DBT),
         "docs",
