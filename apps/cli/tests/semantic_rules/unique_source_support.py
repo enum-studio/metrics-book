@@ -260,7 +260,7 @@ CASES = {
         TARGETS,
         {"average_daily_spend": AVERAGE},
     ),
-    # A comparison join: anfra shows >= as one_to_one, so targets reach the dates.
+    # anfra compiles >= as an = join, one_to_one, so targets reach the dates.
     "targets_with_dates_ge": Case(
         [CHANNELS, TARGETS, DATES, SPEND],
         [join(TARGETS_CHANNEL), *SPEND_JOINS, join(TARGETS_DATE_GE)],
@@ -330,8 +330,9 @@ CASES = {
         PROMOTIONS,
         {"average_daily_spend": AVERAGE},
     ),
-    # The dates reach the channels through the promotions by a comparison join,
-    # so each channel's days are those on the promotions' side of the range.
+    # The dates reach the channels through the promotions by >=, which anfra
+    # compiles as an = join, one_to_one: each channel's days are the days its
+    # promotions start on, as with -, and the check is silent.
     "dates_through_promotions_ge": Case(
         [CHANNELS, DATES, PROMOTIONS, SPEND],
         [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_GE), *SPEND_JOINS],

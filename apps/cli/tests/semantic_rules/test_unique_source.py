@@ -109,8 +109,6 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("by_channel_and_market", ORDERS),
         ("chain_union", ORDERS),
         ("dates_listed_before_targets_one", TARGETS),
-        ("dates_through_promotions_ge", PROMOTIONS),
-        ("dates_through_promotions_lt", PROMOTIONS),
         ("diamond", CUSTOMERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
@@ -250,26 +248,28 @@ def test_a_dimension_the_fact_bypasses_on_its_way_to_the_breakdown_is_named(
     )
 
 
-def test_a_comparison_join_on_the_way_decides_the_list(tmp_path: Path) -> None:
-    """The dates reach the channels through the promotions. Joined by a
-    comparison, each date meets a range of promotions, so each channel lists
-    the days on the promotions' side of it, whatever the operator."""
-    for operator in (">=", "<=", "!=", "<"):
-        comparison = PROMOTIONS_DATE_GE.replace(">=", operator)
+def test_every_short_join_but_greater_than_is_read_as_one_to_one(
+    tmp_path: Path,
+) -> None:
+    """The dates reach the channels through the promotions. anfra compiles every
+    short operator but > as an = join, one_to_one, so the dates list the days a
+    promotion of the channel starts on, as with -: silent, the accepted limit of
+    a one_to_one partner missing rows."""
+    for index, operator in enumerate(("-", "=", "==", ">=", "<=", "!=", "<")):
+        joined = PROMOTIONS_DATE_GE.replace(">=", operator)
         case = CASES["dates_through_promotions_ge"]._replace(
-            joins=[join(PROMOTIONS_CHANNEL), join(comparison), *SPEND_JOINS]
+            joins=[join(PROMOTIONS_CHANNEL), join(joined), *SPEND_JOINS]
         )
-        (found,) = warnings(tmp_path / operator, {"d": case})
-        assert value(found)["candidates"][0] == DATES  # type: ignore[index]
-        assert value(found)["lists"] == PROMOTIONS
-        assert found.what.endswith(
-            f"lists the rows of {DATES} joined to {PROMOTIONS}, not {SPEND}"
-        )
-        # anfra takes the comparison pinned with -.
-        assert found.suggestion.endswith(
-            f"with_relationships(relationship({PROMOTIONS}.start_date - "
-            f"{DATES}.calendar_date, false))"
-        )
+        root = tmp_path / str(index)
+        (reading,) = [
+            r
+            for r in unique_readings(blocks(root, {"d": case}))
+            if r.breakdown == CHANNELS
+        ]
+        assert reading.ranked[0] == DATES, operator
+        assert reading.joined == (DATES, CHANNELS, PROMOTIONS), operator
+        assert reading.lists is None, operator
+        assert warnings(root, {"d": case}) == [], operator
 
 
 def test_with_the_date_order_rule_off_facts_follow_the_marts_prefixes() -> None:
@@ -351,7 +351,8 @@ def test_the_suggested_pin_and_group_form_silence_it(tmp_path: Path) -> None:
 def test_a_comparison_join_is_pinned_as_the_one_to_one_anfra_takes(
     tmp_path: Path,
 ) -> None:
-    """anfra refuses >=, <= and != inside with_relationships and takes -."""
+    """anfra refuses >=, <= and != inside with_relationships and takes -, the
+    one_to_one it compiles them as."""
     found = {value(w)["dataset"]: w.suggestion for w in warnings(tmp_path)}
     for operator in ("ge", "le", "ne", "lt"):
         assert found[f"targets_with_dates_{operator}"].endswith(

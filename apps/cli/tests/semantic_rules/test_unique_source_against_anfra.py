@@ -35,13 +35,17 @@ from .unique_source_support import (
     DATES,
     MARKETS,
     PROMOTIONS,
+    PROMOTIONS_CHANNEL,
+    PROMOTIONS_DATE_GE,
     REGIONS,
     SEGMENTS,
     SPEND,
+    SPEND_JOINS,
     TARGETS,
     Case,
     applied,
     files,
+    join,
 )
 
 MARTS = re.compile(r'"marts"\."(\w+)"')
@@ -73,6 +77,24 @@ def first_cte(
     found = MARTS.findall(sql.split("GROUP BY", 1)[0])
     assert found, sql
     return list(found)
+
+
+def join_on(
+    repo: Path, anfra_tool: str, dataset: str, metric: str, first: str, second: str
+) -> str:
+    """The ON condition by which the first CTE, broken down by the channels,
+    joins two models: what anfra compiles their relationship to."""
+    query = f"explore {{ dimensions {{ {CHANNELS}.channel }} measures {{ {metric} }} }}"
+    answer = anfra_answer(
+        repo, anfra_tool, "query", "compile", "--dataset", dataset, query
+    )
+    cte = str(answer["sql"]).split("GROUP BY", 1)[0]
+    (condition,) = [
+        on
+        for on in re.findall(r" ON (.+)", cte)
+        if f'"{first}".' in on and f'"{second}".' in on
+    ]
+    return str(condition).strip()
 
 
 def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
@@ -120,18 +142,36 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         "orders_listed_first_dates_targets_one",
     ):
         assert TARGETS in joined[(name, "average_daily_spend", CHANNELS)]
-    # And the promotions, by the comparison join, on theirs, < included.
+    # anfra 0.25 documents only > and - as short forms. Every other operator it
+    # takes it shows as one_to_one, as written, and compiles as an = join.
+    shown = {
+        "targets_with_dates_ge": (TARGETS, "target_date"),
+        "targets_with_dates_le": (TARGETS, "target_date"),
+        "targets_with_dates_ne": (TARGETS, "target_date"),
+        "targets_with_dates_lt": (TARGETS, "target_date"),
+    }
+    for name, (model, column) in shown.items():
+        (relationship,) = [
+            r
+            for r in anfra_show(repo, name, anfra_tool)["relationships"]
+            if r["from"] == f"{model}.{column}"
+        ]
+        assert (relationship["to"], relationship["type"]) == (
+            f"{DATES}.calendar_date",
+            "one_to_one",
+        ), name
+        condition = join_on(repo, anfra_tool, name, "average_daily_spend", model, DATES)
+        assert sorted(condition.split(" = ")) == sorted(
+            [f'"{model}"."{column}"', f'"{DATES}"."calendar_date"']
+        ), (name, condition)
+    # So the dates, joined to the promotions by >= or <, list the days a
+    # promotion starts on, as with -, and the check is silent.
     for name in ("dates_through_promotions_ge", "dates_through_promotions_lt"):
         key = (name, "average_daily_spend", CHANNELS)
         assert joined[key][0] == DATES
         assert PROMOTIONS in joined[key]
-    # anfra reads < as the comparisons: one_to_one as written, not a > backwards.
-    (less,) = [
-        r
-        for r in anfra_show(repo, "targets_with_dates_lt", anfra_tool)["relationships"]
-        if r["from"] == f"{TARGETS}.target_date"
-    ]
-    assert (less["to"], less["type"]) == (f"{DATES}.calendar_date", "one_to_one")
+        assert readings[key].lists is None
+        assert key not in warned
     # The diamond: the customers are read first and joined to both, though the
     # orders reach the regions without them.
     key = ("diamond", "average_daily_spend", REGIONS)
@@ -144,6 +184,53 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
     assert first_cte(repo, anfra_tool, orders, "average_daily_spend", None) == [DATES]
     grouped = first_cte(repo, anfra_tool, orders, "grouped_daily_spend", CHANNELS)
     assert grouped[0] == SPEND
+
+
+def test_every_short_join_but_greater_than_compiles_as_one_to_one_equality(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """The promotions joined to the dates by each short operator but >: anfra
+    shows a one_to_one, compiles an = join, and reads FROM the dates, as it does
+    for -. The check reads each the same way and is silent."""
+    operators = ("-", "=", "==", ">=", "<=", "!=", "<")
+    shape = CASES["dates_through_promotions_ge"]
+    cases = {
+        f"promotions_{index}": shape._replace(
+            joins=[
+                join(PROMOTIONS_CHANNEL),
+                join(PROMOTIONS_DATE_GE.replace(">=", operator)),
+                *SPEND_JOINS,
+            ]
+        )
+        for index, operator in enumerate(operators)
+    }
+    repo = repository(tmp_path / "repo", cases)
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    blocks = read_repo(repo)
+    assert list(unique_source_warnings(repo, blocks)) == []
+    readings = {
+        r.dataset.name: r for r in unique_readings(blocks) if r.breakdown == CHANNELS
+    }
+    for name in cases:
+        (relationship,) = [
+            r
+            for r in anfra_show(repo, name, anfra_tool)["relationships"]
+            if r["from"] == f"{PROMOTIONS}.start_date"
+        ]
+        assert (relationship["to"], relationship["type"]) == (
+            f"{DATES}.calendar_date",
+            "one_to_one",
+        ), name
+        condition = join_on(
+            repo, anfra_tool, name, "average_daily_spend", PROMOTIONS, DATES
+        )
+        assert sorted(condition.split(" = ")) == sorted(
+            [f'"{PROMOTIONS}"."start_date"', f'"{DATES}"."calendar_date"']
+        ), (name, condition)
+        models = first_cte(repo, anfra_tool, name, "average_daily_spend", CHANNELS)
+        assert models[0] == readings[name].ranked[0] == DATES, name
+        assert set(models) == set(readings[name].joined), name
+        assert readings[name].lists is None, name
 
 
 def test_every_suggestion_applied_lists_the_metrics_own_fact(
@@ -169,11 +256,10 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
                 for breakdown in value["breakdowns"]:
                     key = (dataset, f"{form}_{metric}", breakdown)
                     expected[key] = value["own"][0]
-    # The pin of the two-breakdown market case, and a comparison join pinned
-    # with -.
+    # The pin of the two-breakdown market case, and a >= join pinned with -.
     assert {
         ("by_channel_and_market", "pinned_average_daily_spend", MARKETS),
         ("by_channel_and_market", "pinned_average_daily_spend", CHANNELS),
-        ("dates_through_promotions_ge", "pinned_average_daily_spend", CHANNELS),
+        ("targets_with_dates_ge", "pinned_average_daily_spend", CHANNELS),
     } <= set(expected)
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected

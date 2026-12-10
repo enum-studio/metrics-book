@@ -101,12 +101,9 @@ kind of scan `metricSources` in the API already runs for query warnings.
    default); where none can be told apart, every model counts as one. The
    check is silent when the pick is a fact the metric reads. Otherwise it
    warns when the pick's shortest paths to U and B pass through a fact the
-   metric does not read, or reach a model other than U and B by a comparison
-   join (`>=`, `<=`, `!=`, `<`), and names that model. anfra shows `<` as a
-   one_to_one from the side written first, like the other comparisons, not as
-   a `>` read backwards. With no such model on the way, it is silent when the
-   pick is U or B, a dimension that reaches U through equality one_to_one
-   joins (`-`, `=`, `==`) only, or a dimension that reaches U through `>`
+   metric does not read, and names that fact. With no such fact on the way,
+   it is silent when the pick is U or B, a dimension that reaches U through
+   one_to_one joins only, or a dimension that reaches U through `>`
    joins only and through which the metric's own fact reaches U and B on its
    shortest paths. It warns when the pick is another fact or another dimension
    whose rows map many to one onto U's. It gives one finding
@@ -188,14 +185,20 @@ Each was run on the pinned image, and the check follows the result.
   the four of its path lengths summed; ad spend joining all three directly
   also counts three, and the first in `models:` wins. The `chain_union` case
   fails if the count is changed to a sum.
-- **`>=`, `<=`, `!=` and `-` join like `>`.** A fact joined to a dimension by
-  any of them is listed. A comparison still lists other rows than an
-  equality: with the channels, dates, promotions and ad spend in that
-  `models:` order, `promotions.start_date >= dates.calendar_date` and
+- **Every short operator but `>` is a one_to_one equality join.** anfra
+  0.25's
+  [with_relationships reference](https://github.com/holistics/anfra/blob/v0.25.0/skills/plugins/anfra/skills/anfra-aql/references/aql/with_relationships.md)
+  documents two short forms, `>` (many_to_one) and `-` (one_to_one); any
+  other relationship is named. The pinned anfra still takes `<`, `=`, `==`,
+  `>=`, `<=` and `!=` in a dataset's `relationships:`, shows each as a
+  one_to_one from the side written first, and compiles each as an `=` join.
+  With the channels, dates, promotions and ad spend in that `models:` order,
+  `promotions.start_date >= dates.calendar_date` and
   `promotions.channel > channels.channel`, anfra reads `FROM` the dates and
-  joins the promotions on the way to the channels, so each channel's days
-  are those on the promotions' side of the range. The model a comparison
-  join reaches decides the list, whatever its prefix, unless it is U or B.
+  joins the promotions `ON dates.calendar_date = promotions.start_date`, as
+  it would for `-`. So the check reads every one of them as `-`: a fact
+  joined to a dimension by any of them is listed, and a dimension reached
+  by one is the one_to_one partner described below.
 - **A one_to_one counts both ways, whichever side it is written from, and
   every model competes.** The direction a one_to_one is written in never
   changed what anfra read:
@@ -224,9 +227,11 @@ Each was run on the pinned image, and the check follows the result.
   went silent. With only dimensions on the way:
   - U or B lists its own rows: silent, the rows the metric lists with no
     breakdown.
-  - A dimension joined to U by `-`, `=` or `==`, such as the fiscal dates,
-    lists the U rows it has a partner for: silent. A partner missing some of
-    U's rows narrows the list, and the check does not catch it.
+  - A dimension joined to U by `-`, or any other operator but `>`, such as
+    the fiscal dates, lists the U rows it has a partner for: silent. A
+    partner missing some of U's rows narrows the list, and the check does not
+    catch it. The promotions joined to the dates by `>=` are such a partner:
+    each channel lists the days its promotions start on.
   - A dimension many to one onto U lists its own rows, which cover U only
     where every U row has one. A promotions dimension (`start_date > dates`,
     `channel > channels`) listed first lists each channel's promotion start
@@ -253,9 +258,9 @@ Each was run on the pinned image, and the check follows the result.
   the grouped metric from it, and compiles them under every breakdown the
   warning names, the two-breakdown market case included: anfra reads `FROM`
   the metric's own fact and the check is silent. Inside `with_relationships`
-  anfra takes only `>` and `-`, so a pin of a `>=`, `<=` or `!=` join is
-  written with `-`, the one_to_one anfra shows it as; written with its own
-  operator the pin fails validation.
+  anfra takes only `>` and `-`, so a pin of a join written with any other
+  operator is written with `-`, the one_to_one anfra compiles it as; written
+  with its own `>=`, `<=` or `!=` the pin fails validation.
 - **A `where()` changes nothing.** Filtering on the other fact's column lists
   the same fact as without the filter, so a name inside `where(...)` is not
   the metric reading that fact and does not silence the warning.

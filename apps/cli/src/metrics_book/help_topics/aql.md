@@ -80,12 +80,10 @@ the metric sums. A one_to_one join counts both ways, whichever side it is
 written from, and the dimensions compete too. A model lists only its rows
 that join each model on its way to the breakdown, so a dimension that
 reaches it through a fact lists that fact's days. A filter does not switch
-it; a breakdown does. A comparison join (`>=`, `<=`, `!=`, `<`) on the way
-meets a range of rows, so the model it reaches decides the list too.
-`mb check` warns with `semantic.unique_source_other_fact`
+it; a breakdown does. `mb check` warns with `semantic.unique_source_other_fact`
 unless the model is the metric's own fact, or reaches the breakdown through
-no other fact (a `fct_` model, or the project's fact-mart prefix) and no
-comparison join, and is the `unique()` model, the breakdown, a dimension
+no other fact (a `fct_` model, or the project's fact-mart prefix), and is
+the `unique()` model, the breakdown, a dimension
 joined to the `unique()` model by `-`, or a dimension through which the
 metric's own fact reaches both the `unique()` model and the breakdown.
 One finding per metric, dataset, `unique()` fields and
@@ -97,9 +95,8 @@ Fix the definition in git: start from the metric's fact, such as
 to average over that fact's own days, or switch the other fact's join to the
 `unique()` dimension off with
 `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
-as the warning's suggestion writes. A `>=`, `<=` or `!=` join is pinned with
-`-`, `relationship(<model>.<key> - <dimension>.<key>, false)`: inside
-`with_relationships` anfra takes only `>` and `-`. A `with_relationships`
+as the warning's suggestion writes. Write joins with the short forms anfra
+documents: `>` for many_to_one and `-` for one_to_one. A `with_relationships`
 that names the metric's own joins does not choose the fact.
 
 ## 3. Run it

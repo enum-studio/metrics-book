@@ -24,16 +24,12 @@ from metrics_book.output import codes
 from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import Problem
 
-# The operators anfra shows as many_to_one (>) and as one_to_one, the comparisons
-# >=, <=, != and < among them, each from the side written first: < is not a >
-# read backwards. Proved in test_unique_source_against_anfra.py: a fact joined to
-# a dimension by any of them is listed like one joined by >.
+# The short operators anfra accepts in a dataset's relationships. Its
+# with_relationships reference documents only > (many_to_one) and - (one_to_one),
+# but the pinned anfra also takes <, =, ==, >=, <= and !=, shows each as a
+# one_to_one from the side written first and compiles it as an = join
+# (test_unique_source_against_anfra.py). So every one but > is read as -.
 ONE_TO_ONE = ("-", "<", "=", "==", ">=", "<=", "!=")
-# The one_to_one joins that declare rows one for one. A comparison does not: its
-# rows on one side meet a range of rows on the other, though the pinned anfra
-# compiles it as an equality.
-EQUAL = ("-", "=", "==")
-COMPARISON = tuple(operator for operator in ONE_TO_ONE if operator not in EQUAL)
 # a.x <operator> b.y as _source spaces it: each operator character a token.
 JOIN = re.compile(r"(\w+)\.(\w+) [^\w ]+(?: [^\w ]+)? (\w+)\.(\w+)")
 WORD = re.compile(r"[A-Za-z_][\w.]*")
@@ -239,17 +235,15 @@ def _lists(
 ) -> str | None:
     """Whose rows unique() lists in place of the metric's own, or None. A fact
     the metric reads lists its own rows. Any other pick lists only the rows that
-    join each model on its shortest paths to the wanted models, so the first one
-    that decides them is named: a fact the metric does not read, or any model
-    the pick reaches by a comparison join, whose rows meet a range of the pick's.
-    Without one, a wanted model lists its own rows, and so does a dimension
-    joined to the unique() models by equality one_to_one joins: each of its rows
-    is one of theirs. So does a dimension on the metric's own fact's way to the
-    unique() models and to the breakdown, many to one onto the unique() models:
-    the fact reaches both through it, so it lists the pairs the fact reaches and
-    more, as the unique() model itself does. Another fact, or another
-    dimension whose rows map many to one onto theirs, lists its own rows instead
-    of the metric's."""
+    join each model on its shortest paths to the wanted models, so the first fact
+    on that way the metric does not read is named. Without one, a wanted model
+    lists its own rows, and so does a dimension joined to the unique() models by
+    one_to_one joins: each of its rows is one of theirs. So does a dimension on
+    the metric's own fact's way to the unique() models and to the breakdown,
+    many to one onto the unique() models: the fact reaches both through it, so
+    it lists the pairs the fact reaches and more, as the unique() model itself
+    does. Another fact, or another dimension whose rows map many to one onto
+    theirs, lists its own rows instead of the metric's."""
     if pick in reads - wanted:
         return None
     steps = _steps(arrows, pick, wanted) or {}
@@ -257,11 +251,7 @@ def _lists(
     other = [
         model
         for model in dataset.models
-        if model in on_way - wanted - {pick}
-        and (
-            (model not in reads and is_fact(model))
-            or dataset.relationships[steps[model]][6] in COMPARISON
-        )
+        if model in on_way - wanted - {pick} and model not in reads and is_fact(model)
     ]
     if other:
         return other[0]
@@ -272,7 +262,7 @@ def _lists(
     operators = {
         dataset.relationships[index][6] for index in _paths(arrows, pick, targets) or ()
     }
-    if operators <= set(EQUAL):
+    if operators <= set(ONE_TO_ONE):
         return None
     # The pick must sit on the fact's way to every wanted model, the breakdown
     # too: a fact that reaches the breakdown another way meets pairs the pick
@@ -344,8 +334,8 @@ def _pin(
 
 def _entry(dataset: AmlBlock, index: int) -> str:
     """A relationship(..., false) entry for one dataset join. Inside
-    with_relationships anfra takes only > and -: a comparison join is written
-    with -, the one_to_one anfra shows it as (test_unique_source_against_anfra.py
+    with_relationships anfra takes only > and -, so any other operator is written
+    with -, the one_to_one anfra compiles it as (test_unique_source_against_anfra.py
     applies it)."""
     named = {detail.index: detail.name for detail in dataset.join_details}
     if index in named:
