@@ -433,6 +433,29 @@ def test_a_job_that_raises_is_recorded_failed_with_its_error(
     assert run["finished_at"] is not None
 
 
+@pytest.mark.parametrize(
+    ("body", "status", "code"),
+    [("pass\n", "passed", 0), ('raise RuntimeError("no rows")\n', "failed", 1)],
+)
+def test_run_with_json_prints_one_document_apart_from_the_job_s_output(
+    database: Database, project: Project, body: str, status: str, code: int
+) -> None:
+    write_job(project.root, "talks", 'print("from the job")\n' + body)
+    with embedded_lane_entry():
+        result = CliRunner().invoke(app, ["run", "talks", "--json"])
+
+    assert result.exit_code == code, result.output
+    document = json.loads(result.stdout)
+    assert document["command"] == "mbr run"
+    assert document["ok"] is (status == "passed")
+    assert (document["job"], document["status"]) == ("talks", status)
+    assert document["run_id"] == str(runs(database)[0]["id"])
+    assert [refusal["code"] for refusal in document["refusals"]] == (
+        [] if status == "passed" else ["run.failed"]
+    )
+    assert "from the job" in result.stderr
+
+
 def test_an_unknown_job_is_refused_naming_the_known_ones(project: Project) -> None:
     write_job(project.root, "load_shop", "pass")
 

@@ -12,7 +12,7 @@ import tempfile
 import time
 import traceback
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -26,7 +26,8 @@ import typer
 from psycopg.types.json import Jsonb
 
 from metrics_book.ops import CHAIN_PENDING
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import Project, ProjectError, load_project
 from metrics_book.project.schedules import maintenance_refusal
@@ -396,7 +397,9 @@ def run_command(
         typer.Option(
             "--args",
             help="The job's arguments, one JSON object. chain and transform take "
-            'dbt selectors: \'{"select": "state:modified+", "exclude": "fct_x"}\'.',
+            'dbt selectors, \'{"select": "state:modified+", "exclude": "fct_x"}\', '
+            "and '{\"full_refresh\": true}', which builds incremental models "
+            "from nothing.",
         ),
     ] = "{}",
     max_wait_seconds: Annotated[
@@ -405,10 +408,21 @@ def run_command(
             help="Seconds to wait for the build lock: its schedule's, or 600."
         ),
     ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print the run's outcome and each step's measurements as one "
+            "JSON document; the job's own output goes to stderr.",
+        ),
+    ] = False,
 ) -> None:
     """Run a job now, once the build lock is free, and record the run.
 
     Exits 0 when it passed, 1 when it failed and 75 when it was skipped.
+
+    Example, rebuilding incremental marts from scratch:
+    mbr run chain --args '{"full_refresh": true}' --json
     """
     if job == "model_profiles":
         fail("Use mb model profile to request authorized model work.", code=1)
@@ -421,17 +435,45 @@ def run_command(
         except ProjectError as error:
             fail(str(error))
         try:
-            outcome = execute(
-                project,
-                job,
-                trigger=triggered,
-                arguments=job_arguments(arguments),
-                max_wait_seconds=max_wait_seconds,
-            )
+            with redirect_stdout(sys.stderr) if json_output else nullcontext():
+                outcome = execute(
+                    project,
+                    job,
+                    trigger=triggered,
+                    arguments=job_arguments(arguments),
+                    max_wait_seconds=max_wait_seconds,
+                )
         except JobError as error:
             # An import error is the job's own code talking.
             fail(redact(str(error), secret_values(project, os.environ)))
+    if json_output:
+        typer.echo(json.dumps(run_result(outcome).document("mbr run"), indent=2))
     raise typer.Exit(code=outcome.exit_code)
+
+
+def run_result(outcome: Outcome) -> Result:
+    """What mbr run --json prints of a finished run; its error is redacted."""
+    refusals: tuple[Refusal, ...] = ()
+    if outcome.status != "passed":
+        refusals = (
+            Refusal(
+                codes.RUN_FAILED,
+                "status",
+                outcome.status,
+                outcome.error or "The run did not pass.",
+                f"Read the run: mb ops run {outcome.run_id} --json",
+            ),
+        )
+    return Result(
+        refusals=refusals,
+        details={
+            "run_id": outcome.run_id,
+            "job": outcome.job,
+            "status": outcome.status,
+            "duration_seconds": outcome.duration_seconds,
+            "steps": [asdict(step) for step in outcome.steps],
+        },
+    )
 
 
 def emit_request(request_id: str | None, json_output: bool) -> NoReturn:

@@ -107,6 +107,16 @@ def test_a_chain_refuses_arguments_that_are_not_a_selection(
     assert steps(context.run_id) == []
 
 
+def test_a_chain_refuses_a_full_refresh_that_is_not_true_or_false(
+    context: JobContext,
+) -> None:
+    context.args = {"full_refresh": "yes"}
+    with pytest.raises(RefusalError) as refused:
+        chain.run(context)
+    assert refused.value.refusals[0].code == "transform_full_refresh_invalid"
+    assert steps(context.run_id) == []
+
+
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_unchanged_incremental_chain_reaches_transform(
     chained: Project, warehouse: Warehouse

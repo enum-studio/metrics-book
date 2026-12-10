@@ -515,6 +515,7 @@ remote.url
 report.preview.attributes
 repository.not_found
 rollback_before_upgrade
+run.failed
 saved.cycle
 saved.depth
 saved.folder_limit
@@ -658,6 +659,7 @@ template.sample_not_installed
 template.unknown
 transaction.busy
 transaction.rollback_failed
+transform_full_refresh_invalid
 transform_selector_invalid
 unknown_field
 upgrade.changelog_missing

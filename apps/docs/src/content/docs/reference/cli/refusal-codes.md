@@ -147,6 +147,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.metric_domain` | current |
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
+| `run.failed` | current |
 | `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
 | `semantic.moves_with_form` | current |
@@ -669,6 +670,7 @@ and add a line under Changes. Do not delete the row.
 | `template.unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
+| `transform_full_refresh_invalid` | current |
 | `transform_selector_invalid` | current |
 | `unknown_field` | current |
 | `upgrade.changelog_missing` | current |
@@ -988,6 +990,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   values its notes are narrowed to are masked for readers without the tag.
   The API also refuses a records read that filters on a masked narrow key,
   with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
+- 2026-12-10: `run.failed` and `transform_full_refresh_invalid` added.
+  `mbr run --json` refuses with the first when the run failed or was skipped;
+  the second is a `full_refresh` job argument that is not true or false.
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
   added for `access/apps.yml`, a project's declared frontends.
