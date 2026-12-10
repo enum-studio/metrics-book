@@ -20,7 +20,7 @@ import { publishHover } from "../../charts/hover-sync";
 import { markersOn, trendNotesQuery } from "./trend";
 import { verdict } from "../../charts/change";
 import { changeHint, compactValue } from "./kpi-tiles";
-import { againstWords } from "../../shell/status-chip";
+import { againstWords, statusChange } from "../../shell/status-chip";
 
 vi.mock("../../charts/line", () => ({
   LineView: (props: {
@@ -430,6 +430,65 @@ it.each([
     expect(change?.textContent).toBe(text);
     expect(change?.getAttribute("data-verdict")).toBe(said);
     expect(change?.hasAttribute("data-outcome")).toBe(said !== "flat");
+  },
+);
+
+it.each([
+  [0.0049, "Level with €0.00 in the previous period."],
+  [-0.0049, "Level with €0.00 in the previous period."],
+  [0.0051, "Up €0.01 on €0.00 in the previous period."],
+  [-0.0051, "Down €0.01 on €0.00 in the previous period."],
+])("words a change from 0 by its amount: %s is %s", (value, sentence) => {
+  expect(
+    changeHint({
+      value,
+      comparison: 0,
+      compare: "prior_period",
+      format: "[$€]#,##0.00",
+      brand: BRAND,
+    }),
+  ).toBe(sentence);
+});
+
+it("says Level with only when the percent rounds to zero too, and otherwise writes the percent", () => {
+  const hint = (value: number, comparison: number, format: string) =>
+    changeHint({
+      value,
+      comparison,
+      compare: "prior_period",
+      format,
+      brand: BRAND,
+    });
+  // The amount shows as 0.0% but the change is 2.0% of the base.
+  expect(hint(0.0102, 0.01, "0.0%")).toBe(
+    "Up 2.0% on 1.0% in the previous period.",
+  );
+  expect(hint(0.0098, 0.01, "0.0%")).toBe(
+    "Down 2.0% on 1.0% in the previous period.",
+  );
+  // The percent rounds to zero: level, whatever the amount.
+  expect(hint(1000276, 1000000, "#,##0")).toBe(
+    "Level with 1,000,000 in the previous period.",
+  );
+});
+
+it.each([
+  [0.0049, "0.00"],
+  [-0.0049, "0.00"],
+  [0.0051, "\u2191 0.01"],
+  [-0.0051, "\u2193 0.01"],
+])(
+  "draws no arrow on a status change from 0 whose amount rounds to zero (%s)",
+  (value, figure) => {
+    expect(
+      statusChange(
+        value,
+        0,
+        "[<0][status:worse]#,##0.00;[status:better]#,##0.00",
+        "prior_period",
+        BRAND,
+      )?.figure,
+    ).toBe(figure);
   },
 );
 

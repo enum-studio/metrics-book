@@ -688,7 +688,29 @@ describe("differenceRoundsToZero", () => {
         locale: "ar-EG",
       }),
     ).toBe(true);
+    expect(
+      differenceRoundsToZero(0.0051, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        locale: "ar-EG",
+      }),
+    ).toBe(false);
   });
+
+  it.each([
+    [0.0049, '#,##0.00 "kg CO2"', true],
+    [-0.0049, '#,##0.00 "kg CO2"', true],
+    [0.0051, '#,##0.00 "kg CO2"', false],
+    [-0.0051, '#,##0.00 "kg CO2"', false],
+    [0.0049, '"Q1 "#,##0.00', true],
+    [0.0051, '"Q1 "#,##0.00', false],
+    [0.04, '#,##0.0 "per 1000"', true],
+    [0.06, '#,##0.0 "per 1000"', false],
+  ])(
+    "%s on %s ignores the digits of a unit: %s",
+    (difference, format, neutral) => {
+      expect(rounds(difference, format)).toBe(neutral);
+    },
+  );
 
   it("gives a change with no relative one the amount's rule", () => {
     const brand = DEFAULT_NUMBER_BRAND;

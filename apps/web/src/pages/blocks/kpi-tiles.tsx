@@ -102,9 +102,16 @@ export function changeHint({
       : "in the previous period";
   const delta = value - comparison;
   const before = formatValue(comparison, format, brand);
-  const lead = differenceRoundsToZero(delta, format, brand)
+  const percent = comparison === 0 ? null : delta / Math.abs(comparison);
+  const direction = delta > 0 ? "Up" : "Down";
+  // "Level with" follows the tile's verdict: the percent decides when there is
+  // one. An amount that rounds to zero beside a percent that does not is said
+  // in the percent.
+  const lead = changeRoundsToZero(delta, percent, format, brand)
     ? `Level with ${before} ${when}.`
-    : `${delta > 0 ? "Up" : "Down"} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
+    : percent !== null && differenceRoundsToZero(delta, format, brand)
+      ? `${direction} ${formatValue(Math.abs(percent), "0.0%", brand)} on ${before} ${when}.`
+      : `${direction} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;

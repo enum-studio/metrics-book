@@ -493,20 +493,23 @@ export const roundsToZero = (change: number) =>
  * Like a relative change that `roundsToZero`, such a difference is neutral: no
  * arrow, no better or worse, and no sign. The precision is the format's own, so
  * it agrees with the text `formatDifference` writes; a compact or percent
- * format rounds at its own scale.
+ * format rounds at its own scale. The difference and zero are formatted the
+ * same way and compared, so digits in a unit or prefix ("kg CO2", "Q1") do
+ * not matter.
  */
 export const differenceRoundsToZero = (
   difference: number,
   format: string | null,
   brand: NumberBrand,
-) =>
-  !/[1-9]/.test(
-    formatDifference(Math.abs(difference), format, {
-      ...brand,
-      locale: "en",
-      signDisplay: "never",
-    }),
+) => {
+  const options = { ...brand, locale: "en", signDisplay: "never" } as const;
+  // The difference and zero through the same section and options: equal text
+  // means it shows as zero, whatever digits a unit or prefix carries.
+  return (
+    formatDifference(Math.abs(difference), format, options) ===
+    formatDifference(0, format, options)
   );
+};
 
 /**
  * Whether a change is neutral because it shows as zero: its relative change

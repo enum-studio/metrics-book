@@ -1,3 +1,6 @@
+import copy
+import re
+
 import pytest
 from brand_support import png, svg
 
@@ -7,6 +10,7 @@ from metrics_book.brand.assets import effective, read_folder
 from metrics_book.brand.check import check_brand
 from metrics_book.output import codes
 from metrics_book.output.result import Check
+from metrics_book.palettes.colour import contrast
 from metrics_book.palettes.resolve import CORE, resolve
 
 
@@ -196,3 +200,23 @@ def test_the_core_mark_and_logo_pass_contrast_on_every_core_palette(
         "brand/mark-dark.svg (dark)",
     }
     assert [(c.field, c.value) for c in checks if not c.passed] == []
+
+    # The tile itself, not only the median pixel, reaches 3:1 on the dark
+    # surface, and its lines reach 3:1 on the tile.
+    surface = palette["dark"]["surface"]
+    for file in ("mark-dark.svg", "logo-dark.svg"):
+        tile, lines = re.findall(rb'(?:fill|stroke)="(#[0-9a-f]{6})"', files[file])[:2]
+        assert contrast(tile.decode(), surface) >= 3, file
+        assert contrast(lines.decode(), tile.decode()) >= 3, file
+
+
+def test_a_dark_accent_under_3_to_1_on_the_dark_surface_gives_an_ink_tile() -> None:
+    palette = copy.deepcopy(resolve("harbor"))
+    palette["dark"]["accent"] = palette["dark"]["surface"]
+
+    shown = effective({}, palette)
+
+    for file in ("mark-dark.svg", "logo-dark.svg"):
+        tile, lines = re.findall(rb'(?:fill|stroke)="(#[0-9a-f]{6})"', shown[file])[:2]
+        assert tile.decode() == palette["dark"]["ink"]
+        assert lines.decode() == palette["dark"]["surface"]

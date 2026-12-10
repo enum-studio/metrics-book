@@ -189,7 +189,7 @@ def test_the_accent_soft_tint_follows_the_accent_at_harbors_share(
         assert contrast(shown, HARBOR[mode]["surface"]) < 1.5
 
 
-def test_the_core_mark_is_the_light_accent_tile_and_the_dark_mark_a_fixed_light_tile(
+def test_the_core_mark_is_each_modes_accent_tile_and_never_stored(
     project: Path,
 ) -> None:
     run("brand", "accent", "#0b6e4f")
@@ -198,15 +198,16 @@ def test_the_core_mark_is_the_light_accent_tile_and_the_dark_mark_a_fixed_light_
     shown = effective({}, palette)
     code, _ = document("brand", "preview", "--png", "shots")
 
-    ground, lines = tile_colours(palette["light"])
-    for name in ("mark.svg", "logo.svg", "logo-dark.svg"):
-        assert f'rx="9" fill="{ground}"'.encode() in shown[name] or (
-            f'rx="9.75" fill="{ground}"'.encode() in shown[name]
-        )
-        assert lines.encode() in shown[name]
-    # The dark mark is one light tile on every palette, so it reads on any dark surface.
-    assert b'fill="#f2f4f7"' in shown["mark-dark.svg"]
-    assert b"#0b6e4f" not in shown["mark-dark.svg"]
+    for mode, names in (
+        ("light", ("mark.svg", "logo.svg")),
+        ("dark", ("mark-dark.svg", "logo-dark.svg")),
+    ):
+        ground, lines = tile_colours(palette[mode])
+        for name in names:
+            assert f'rx="9" fill="{ground}"'.encode() in shown[name] or (
+                f'rx="9.75" fill="{ground}"'.encode() in shown[name]
+            )
+            assert lines.encode() in shown[name]
     assert palette["light"]["ink"].encode() in shown["logo.svg"]
     assert palette["dark"]["ink"].encode() in shown["logo-dark.svg"]
     assert b"#0b6e4f" in shown["mark.svg"] and b"#0b6e4f" in shown["logo.svg"]
