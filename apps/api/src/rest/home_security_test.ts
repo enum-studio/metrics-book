@@ -69,7 +69,6 @@ const resolve = createTargetResolver({
   authorizer,
   catalog,
   reports: new Map(),
-  pagePaths: () => ["sales/overview"],
   linkPages: () =>
     Promise.resolve([{ path: "sales/overview", title: "Sales overview" }]),
 });
