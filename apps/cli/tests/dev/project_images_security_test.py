@@ -310,7 +310,7 @@ def test_the_api_config_loads_the_access_files_of_its_image(
     )
 
     assert started.returncode == 0, started.stderr[-2000:]
-    assert json.loads(started.stdout) == ["assignments", "serviceAccounts"]
+    assert json.loads(started.stdout) == ["assignments", "serviceAccounts", "apps"]
 
 
 def test_catalog_snapshots_and_job_definitions_are_read_only(
