@@ -13,6 +13,7 @@ import {
   Book,
   BookMarked,
   BookOpen,
+  PanelsTopLeft,
   ChevronRight,
   FileCode2,
   House,
@@ -55,7 +56,6 @@ import {
 import { BOOK_TITLE, BookSubLinks, useBookPlace } from "../book/sidebar";
 import { ShellPages, useRailPreference } from "../pages/rail";
 import { CatalogTree, NAV_HEADING, ReportsTree } from "./tree";
-import { SavedNav } from "../saved/sidebar";
 import { DataSourcesNav, ReverseEtlNav } from "./pipeline-navigation";
 import { ModelFoldersNav } from "../catalog/models/folder-tree";
 import { useViewing } from "./viewing";
@@ -320,6 +320,7 @@ function NavItem({
 
 const SECTION_ICONS = {
   "/catalog": BookOpen,
+  "/catalog/pages": PanelsTopLeft,
   "/catalog/datasets": Layers,
   "/catalog/models": FileCode2,
   "/catalog/data-sources": Database,
@@ -460,7 +461,6 @@ function SectionNav() {
   }
   if (path === "/reports" || path.startsWith("/reports/"))
     return <ReportsTree />;
-  if (path === "/saved" || path === "/saved/") return <SavedNav />;
   return null;
 }
 

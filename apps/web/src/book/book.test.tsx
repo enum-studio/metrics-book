@@ -207,7 +207,7 @@ it("puts the Metrics Book in Resources after Catalog, its pages under it only wh
     "/book/areas/profit",
     "/book/areas/sales",
     "/pages/book/names",
-    "/catalog/datasets",
+    "/catalog/pages",
   ]);
   // No separate Metrics Book section any more.
   expect(rail().querySelector("nav[aria-label='Metrics Book']")).toBeNull();
@@ -231,11 +231,7 @@ it("puts the Metrics Book in Resources after Catalog, its pages under it only wh
   const outside = [...rail().querySelectorAll("nav[aria-label=Main] a")].map(
     (link) => link.getAttribute("href"),
   );
-  expect(outside.slice(0, 3)).toEqual([
-    "/catalog",
-    "/book",
-    "/catalog/datasets",
-  ]);
+  expect(outside.slice(0, 3)).toEqual(["/catalog", "/book", "/catalog/pages"]);
   expect(
     rail().querySelector("a[href='/book']")?.getAttribute("aria-current"),
   ).toBeNull();

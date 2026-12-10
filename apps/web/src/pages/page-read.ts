@@ -169,21 +169,35 @@ export const startSnapshot = (): PageReadSnapshot => ({
   queries: null,
 });
 
-export type PageReadKey = readonly [
-  "pages",
-  "read",
-  string,
-  FilterSearch,
-  string | null,
-  PageViewer | null,
-];
+export type PageReadKey =
+  | readonly [
+      "pages",
+      "read",
+      string,
+      FilterSearch,
+      string | null,
+      PageViewer | null,
+    ]
+  | readonly [
+      "pages",
+      "read",
+      string,
+      FilterSearch,
+      string | null,
+      PageViewer | null,
+      readonly string[],
+    ];
 
 const readKey = (
   path: string,
   filters: FilterSearch,
   parameter: string | null,
   viewer: PageViewer | null,
-): PageReadKey => ["pages", "read", path, filters, parameter, viewer];
+  blocks?: readonly string[],
+): PageReadKey =>
+  blocks === undefined
+    ? ["pages", "read", path, filters, parameter, viewer]
+    : ["pages", "read", path, filters, parameter, viewer, blocks];
 
 /**
  * The open page's one read, keyed by its path, its own filters, its entity
@@ -198,9 +212,11 @@ export const pageReadQuery = (
   parameter: string | null,
   viewer: PageViewer | null,
   caller: "interactive" | "renderer" = "interactive",
+  /** Only these blocks, by place, as a block in a person's space reads. */
+  blocks?: readonly string[],
 ) =>
   queryOptions({
-    queryKey: readKey(path, filters, parameter, viewer),
+    queryKey: readKey(path, filters, parameter, viewer, blocks),
     retry: false,
     // The snapshot holds Maps; nothing in it is worth comparing deeply.
     structuralSharing: false,
@@ -220,6 +236,7 @@ export const pageReadQuery = (
           body: {
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
             ...(parameter !== null && { parameter }),
+            ...(blocks !== undefined && { blocks: [...blocks] }),
           },
           parseAs: "stream",
           signal,

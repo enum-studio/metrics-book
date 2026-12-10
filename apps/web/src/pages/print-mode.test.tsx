@@ -41,6 +41,8 @@ const DAY_ROWS = ["03", "01", "02"].map((day, at) => ({
   // Only a real zero and nothing: the column stays.
   credits: at === 0 ? 0 : null,
 }));
+/** One block's settings, as a page carries them. */
+type Block = Page["sections"][number]["blocks"][number][string];
 const page = (...sections: Page["sections"]): Page => ({
   ...PAGE,
   exports: ["pdf"],
@@ -218,7 +220,7 @@ it("escapes a footer so it cannot end its string", () => {
 });
 
 it("prints a record column for every row, not only the first page of the screen", async () => {
-  const NOTES = {
+  const NOTES: Block = {
     rows: "shop.day",
     page_size: 1,
     columns: [
@@ -298,7 +300,7 @@ it("writes a period the way a reader says it, in the project's locale", () => {
 });
 
 it("leaves out a column asked to hide when every row is zero, and only that column", async () => {
-  const hiding = {
+  const hiding: Block = {
     ...DAYS,
     columns: [
       { metric: "visits", dataset: "shop", hide_when_all_zero: true },
