@@ -301,7 +301,8 @@ def test_the_api_config_loads_the_access_files_of_its_image(
             "-e",
             "import('./dist/config.js').then((module) => {"
             " const config = module.loadConfig(process.env);"
-            " console.log(JSON.stringify(Object.keys(config.access)));"
+            " console.log(JSON.stringify({"
+            " keys: Object.keys(config.access), apps: config.access.apps.size }));"
             "})",
         ],
         capture_output=True,
@@ -310,7 +311,10 @@ def test_the_api_config_loads_the_access_files_of_its_image(
     )
 
     assert started.returncode == 0, started.stderr[-2000:]
-    assert json.loads(started.stdout) == ["assignments", "serviceAccounts", "apps"]
+    loaded = json.loads(started.stdout)
+    assert loaded["keys"] == ["assignments", "serviceAccounts", "apps"]
+    # The example declares no frontend, so its image carries none.
+    assert loaded["apps"] == 0
 
 
 def test_catalog_snapshots_and_job_definitions_are_read_only(
