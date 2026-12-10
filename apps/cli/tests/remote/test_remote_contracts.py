@@ -184,6 +184,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "delete_saved_folder",
         "restore_saved_folder",
         "save_item",
+        "save_block",
+        "update_saved_item",
         "remove_saved_item",
     }
     question_operations = {

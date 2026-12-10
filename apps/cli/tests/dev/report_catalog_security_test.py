@@ -4,6 +4,7 @@ from pathlib import Path
 import testkit
 from testkit.reports import install_reports
 
+from metrics_book import guide_tree
 from metrics_book.page_catalog import page_catalog_json
 from metrics_book.report_catalog import report_catalog_json
 
@@ -25,10 +26,21 @@ def test_example_catalog_serves_native_pages() -> None:
     pages = json.loads(page_catalog_json(root))["pages"]
 
     assert reports == []
-    assert {page["path"] for page in pages} == {
-        path.relative_to(root / "pages").with_suffix("").as_posix()
-        for path in (root / "pages").rglob("*.yml")
-    }
+    # The project's own pages, then the core's guides, which come from the wheel.
+    # Sorted lists, not sets: a page listed twice fails.
+    assert sorted(page["path"] for page in pages) == sorted(
+        [
+            *(
+                path.relative_to(root / "pages").with_suffix("").as_posix()
+                for path in (root / "pages").rglob("*.yml")
+            ),
+            *(guide.path for guide in guide_tree.core_guides()),
+        ]
+    )
+    core = [page for page in pages if page["path"].startswith("help/")]
+    assert len(core) == len(guide_tree.core_guides()) > 0
+    assert all(page["kind"] == "guide" for page in core)
+    assert all(page["audience"] == "everyone" for page in core)
     overview = next(page for page in pages if page["path"] == "management/overview")
     assert overview["audience"] == "everyone"
     assert {"dataset": "ecommerce_sales", "metric": "total_net_sales_excl_vat"} in (
