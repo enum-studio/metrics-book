@@ -10,7 +10,7 @@
     ],
     "feature": null,
     "order": 1,
-    "digest": "f190ae8a14bd2be3"
+    "digest": "c9cdc00625593cfe"
   },
   {
     "slug": "your-agent",
@@ -99,15 +99,15 @@
   {
     "slug": "saved",
     "path": "metrics-book/saved",
-    "title": "Save what you come back to",
-    "description": "Save metrics, pages and datasets, pin them to your home, and keep views of a dashboard.",
+    "title": "Your space",
+    "description": "Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.",
     "screens": [
       "/saved",
       "/saved/*"
     ],
     "feature": null,
     "order": 9,
-    "digest": "56872335905d7993"
+    "digest": "b55b01f69bb352f9"
   },
   {
     "slug": "questions",

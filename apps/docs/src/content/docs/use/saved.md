@@ -1,17 +1,23 @@
 ---
-title: Save what you come back to
-description: Save metrics, pages and datasets, pin them to your home, and keep views of a dashboard.
+title: Your space
+description: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.
 screens: ["/saved", "/saved/*"]
 order: 9
 ---
 
-## Save a metric, a page or a dataset
+## Make sections for how you work
 
-Press Save in its header to pin it to your home, in your order, or to file it in a folder. `P` pins or unpins it at once. Only you see what you save.
+[Your space](app:/saved) is the first choice of the Team switcher. Make a section with "New section", such as Monday morning, and put what you read then in it. Only you see your space.
 
-## Find it again in Saved
+## Add a whole page or one block of it
 
-The Save button's "Open Saved" leads to [Saved](app:/saved). Pinned and your folders sit on its left. Each row's "Move or remove" moves it to another folder or removes it.
+Press Save in a page's, a report's or a metric's header to pin it to your home, in your order, or to put it in a section. `P` pins or unpins it at once.
+
+On a dashboard, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page. A block you can no longer read leaves your space.
+
+## Order, rename and remove
+
+Each section and each item has a menu: Move up, Move down, move to another section, Rename and Remove. Removing a section moves what it held up a level, and Undo brings it back. The menus work the same on a phone.
 
 ## Keep a view of a dashboard
 

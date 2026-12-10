@@ -10,7 +10,10 @@ import { meQuery, useShownTheme } from "../shell/theme";
 import { BLOCKS } from "./blocks";
 import { figureFilters } from "./blocks/guide/value";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
-import { PageContent } from "./content";
+import { BlockControls, PageContent } from "./content";
+import { AddBlock } from "../space/add-block";
+import { useSectionOn } from "../shell/ui";
+import { useViewing } from "../shell/viewing";
 import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { FilterBar } from "./filter-bar";
 import { FreshnessPill } from "./freshness";
@@ -100,6 +103,8 @@ export default function PageScreen() {
     // Only on opening Present or a new key, which the hash names; a new
     // key's read starts on its own and is left to run.
   }, [presenting, client, readHash]);
+  const spaceOn = useSectionOn("saved");
+  const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
@@ -190,93 +195,108 @@ export default function PageScreen() {
       {bar}
     </div>
   );
+  // A person adds a block of the live page to their space as they see it;
+  // the alert and record lists belong to their page, so they stay there.
+  const addable =
+    live &&
+    resource &&
+    spaceOn &&
+    me.data?.kind === "person" &&
+    viewingAs === null;
+  const blockControls = addable
+    ? (place: string, name: string) => (
+        <AddBlock page={path} place={place} name={name} filters={ownFilters} />
+      )
+    : undefined;
   const body = (
-    <PageReadContext.Provider value={reading ? readOptions : undefined}>
-      <ClearFilters.Provider value={clear}>
-        {format !== undefined && controls}
-        <PageContent
-          key={path}
-          blocks={BLOCKS}
-          exportFormat={format}
-          controls={format === undefined ? controls : undefined}
-          tabs={
-            format === undefined && page.data.family !== null ? (
-              // The opened address: an entity page's tab paths carry its key.
-              <PageTabs family={page.data.family} open={path} />
-            ) : undefined
-          }
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              {resource && (
-                <ResourceMeta
-                  kind="page"
-                  target={path}
-                  label={page.data.title}
+    <BlockControls.Provider value={blockControls}>
+      <PageReadContext.Provider value={reading ? readOptions : undefined}>
+        <ClearFilters.Provider value={clear}>
+          {format !== undefined && controls}
+          <PageContent
+            key={path}
+            blocks={BLOCKS}
+            exportFormat={format}
+            controls={format === undefined ? controls : undefined}
+            tabs={
+              format === undefined && page.data.family !== null ? (
+                // The opened address: an entity page's tab paths carry its key.
+                <PageTabs family={page.data.family} open={path} />
+              ) : undefined
+            }
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                {resource && (
+                  <ResourceMeta
+                    kind="page"
+                    target={path}
+                    label={page.data.title}
+                  />
+                )}
+                {format === undefined && (
+                  <MetricAlertAction
+                    key={path}
+                    context="page"
+                    {...pageAlertChoices(page.data)}
+                  />
+                )}
+                <ExportMenu
+                  signedIn={me.data?.kind === "person"}
+                  page={page.data}
+                  filters={exportFilters}
+                  theme={theme}
+                  present={() => {
+                    if (document.fullscreenEnabled)
+                      void document.documentElement.requestFullscreen().then(
+                        () => true,
+                        () => false,
+                      );
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        export: "present",
+                        step: "1",
+                      }),
+                    });
+                  }}
                 />
-              )}
-              {format === undefined && (
-                <MetricAlertAction
-                  key={path}
-                  context="page"
-                  {...pageAlertChoices(page.data)}
-                />
-              )}
-              <ExportMenu
-                signedIn={me.data?.kind === "person"}
-                page={page.data}
-                filters={exportFilters}
-                theme={theme}
-                present={() => {
-                  if (document.fullscreenEnabled)
-                    void document.documentElement.requestFullscreen().then(
-                      () => true,
-                      () => false,
-                    );
-                  void navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      export: "present",
-                      step: "1",
-                    }),
-                  });
-                }}
+              </div>
+            }
+            page={page.data}
+            filters={values}
+            theme={theme}
+            metricSearch={{
+              value:
+                typeof search.metric_search === "string"
+                  ? search.metric_search
+                  : "",
+              change: (value) => {
+                void navigate({
+                  search: (previous) => ({
+                    ...previous,
+                    metric_search: value,
+                  }),
+                  replace: true,
+                });
+              },
+            }}
+          />
+          {resource && (
+            <div
+              className={
+                page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
+              }
+            >
+              <QuestionsSection
+                kind="page"
+                target={path}
+                label={page.data.title}
               />
             </div>
-          }
-          page={page.data}
-          filters={values}
-          theme={theme}
-          metricSearch={{
-            value:
-              typeof search.metric_search === "string"
-                ? search.metric_search
-                : "",
-            change: (value) => {
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  metric_search: value,
-                }),
-                replace: true,
-              });
-            },
-          }}
-        />
-        {resource && (
-          <div
-            className={
-              page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"
-            }
-          >
-            <QuestionsSection
-              kind="page"
-              target={path}
-              label={page.data.title}
-            />
-          </div>
-        )}
-      </ClearFilters.Provider>
-    </PageReadContext.Provider>
+          )}
+        </ClearFilters.Provider>
+      </PageReadContext.Provider>
+    </BlockControls.Provider>
   );
   // A dashboard has no sheet context: its metric links keep the metric's page.
   return isGuidePage(shell.data, path) ? (

@@ -1,5 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useMemo, useId, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useId,
+  useState,
+  type ReactNode,
+} from "react";
 import { ChevronDown } from "lucide-react";
 import {
   exportSections,
@@ -34,6 +41,15 @@ const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
+
+/**
+ * Draws a control on each block of the live page, such as Add to Your space,
+ * from its place and kind; undefined draws none, as on an export or a block
+ * in a space.
+ */
+export const BlockControls = createContext<
+  ((place: string, name: string) => ReactNode) | undefined
+>(undefined);
 
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
 function sectionRows(section: PlacedSection, dashboard: boolean) {
@@ -86,6 +102,9 @@ function PageBlock({
     place === undefined
       ? undefined
       : `${String(place.section)}.${String(place.block)}`;
+  const controls = useContext(BlockControls);
+  const control =
+    controls === undefined || id === undefined ? null : controls(id, name);
   return (
     <div
       data-block={name}
@@ -100,8 +119,9 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`col-span-1 min-w-0 ${SPAN[width]}`}
+      className={`col-span-1 min-w-0 ${SPAN[width]} ${control === null ? "" : "block-host"}`}
     >
+      {control}
       {Block === undefined ? (
         <p
           data-not-drawn
@@ -407,6 +427,54 @@ export function PageContent({
             </div>
           </PageFailureNotices>
         )}
+      </div>
+    </PageDefinition.Provider>
+  );
+}
+
+/**
+ * One block of a page on its own, at its place on the page as the reader
+ * sees it, as a block in a person's space draws it
+ * (docs/specs/2026-12-10-your-space.md, Y2). Its data comes from the page
+ * read in PageReadContext, which reads this block alone. A place the page no
+ * longer has draws nothing.
+ */
+export function PinnedBlock({
+  page,
+  place,
+  filters,
+  theme,
+  blocks,
+}: {
+  page: Page;
+  place: string;
+  filters: PageFilters;
+  theme: Theme;
+  blocks: Readonly<Record<string, Block>>;
+}) {
+  const [section = -1, index = -1] = place.split(".").map(Number);
+  const block = page.sections[section]?.blocks[index];
+  const entry =
+    block === undefined ? undefined : Object.entries<unknown>(block)[0];
+  if (entry === undefined) return null;
+  const [name, inputs] = entry;
+  return (
+    <PageDefinition.Provider value={page}>
+      <div className="grid grid-cols-1">
+        <PageBlock
+          blocks={blocks}
+          name={name}
+          inputs={inputs}
+          place={{ section, block: index }}
+          areas={page.areas}
+          recordTypes={page.record_types}
+          hasNaming={false}
+          filters={filters}
+          filtered={page.filters.length > 0}
+          parameter={page.parameter}
+          theme={theme}
+          actions={[]}
+        />
       </div>
     </PageDefinition.Provider>
   );

@@ -4668,6 +4668,31 @@ mb saved remove metric sales.net_sales --json
 
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
 
+### `mb saved space`
+
+Your space as the web shows it: your sections in order, each with its items (pages, reports, metrics and page blocks) and sub-sections. A block names its page, its place and the filters it keeps; one you can no longer read is left out.
+
+**Usage**
+
+```text
+mb saved space [OPTIONS]
+```
+
+**Options**
+
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb saved space --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `saved.target_unavailable`, `saved.folder_unavailable`, `saved.folder_limit`, `saved.item_limit`, `saved.depth`, `saved.cycle`, `saved.name_taken`, `saved.restore_conflict`, `saved.person_required`, `pins.limit`, `pins.revision_conflict`, `pins.order_invalid`, `access.impersonation_read_only`, `usage`.
+
 ### `mb saved unpin`
 
 Unpin a resource from your home. A saved copy stays in its folder.

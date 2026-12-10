@@ -55,6 +55,17 @@ export const pageReadInput = z.strictObject({
   parameter: z.string().min(1).max(1024).optional(),
   /** Answer the plan, run nothing. */
   plan: z.boolean().default(false),
+  /**
+   * Read only these blocks, by their place on the page as the reader sees it
+   * (`<section>.<block>`), as a block in a person's space does
+   * (docs/specs/2026-12-10-your-space.md, Y2). A place not on the page reads
+   * nothing.
+   */
+  blocks: z
+    .array(z.string().regex(/^[0-9]{1,4}[.][0-9]{1,4}$/u))
+    .min(1)
+    .max(20)
+    .optional(),
 });
 export type PageReadInput = z.input<typeof pageReadInput>;
 
@@ -245,13 +256,27 @@ export function createPageRead(deps: Deps) {
       },
       lookups,
     );
-    const plan = planPage(asks, {
+    const only = input.blocks === undefined ? undefined : new Set(input.blocks);
+    const kept = (part: { block: string }) =>
+      only === undefined || only.has(part.block);
+    const plan = planPage(asks.filter(kept), {
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     const scope = principal.page_export;
-    if (scope === undefined) return { input, asks, planned: plan, refused };
+    if (scope === undefined)
+      return {
+        input,
+        asks: asks.filter(kept),
+        planned: plan,
+        refused: refused.filter(kept),
+      };
     const { planned, outside } = exportScoped(scope, plan);
-    return { input, asks, planned, refused: [...refused, ...outside] };
+    return {
+      input,
+      asks: asks.filter(kept),
+      planned,
+      refused: [...refused.filter(kept), ...outside],
+    };
   }
 
   /** The catalog reads the asks need, each as this principal may see it, each once. */
