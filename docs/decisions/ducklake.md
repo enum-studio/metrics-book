@@ -274,6 +274,16 @@ snapshot. It would need a reader role and `postgres_scanner` and `ducklake`
 in the image. And DuckDB names the catalog after its connection string, which
 then shows in `duckdb_databases()`.
 
+## Upgrading is a fresh start
+
+Moving a project to format 4 rewrites its files with `mb upgrade`, and nothing
+else: the core carries no old run into the lake and no rollback reaches one.
+An operator removes the build and marts volumes and runs the load and the build
+again. Martin chose this on 10 December 2026 because his one project is small,
+so code that converts old on-disk state would serve nobody. What #281 removes
+at bootstrap, the step identity's old run folders, is a safety guard, not a
+conversion.
+
 ## Where data lives
 
 DuckLake can put a schema's or a table's files elsewhere, so hot facts on
@@ -291,6 +301,8 @@ which is a boundary change of its own.
 - Footer-only file skipping is too slow at a large project's size. Then serve
   a frozen catalog instead, with the extension in our anfra image layer.
 - anfra takes `ATTACH` options. Then the frozen-catalog route needs no freeze.
+- A second organisation runs the core with more data than a rebuild can
+  load in one sitting. Then an upgrade needs a path that keeps the old runs.
 - The VM numbers differ from the laptop's. The first VM run repeats `bench.py`,
   `scale.py` and `views.py scale`, and a run at a large project's size
   measures the daily refresh and the publish rewrite against the 30-minute
