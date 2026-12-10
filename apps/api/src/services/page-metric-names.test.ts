@@ -17,6 +17,9 @@ it("names every metric a block reads a descriptor for, drawn or not", () => {
             columns: ["shop.channel", { metric: "e", dataset: "shop" }],
           },
         },
+        {
+          map: { points: "stores.location_id", metrics: [ref("f"), ref("g")] },
+        },
       ],
     },
   ] as unknown as CatalogPage["sections"];
@@ -26,6 +29,8 @@ it("names every metric a block reads a descriptor for, drawn or not", () => {
     "shop.c",
     "shop.d",
     "shop.e",
+    "shop.f",
+    "shop.g",
   ]);
 });
 

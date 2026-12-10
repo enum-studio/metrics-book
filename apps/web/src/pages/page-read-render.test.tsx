@@ -24,6 +24,22 @@ vi.mock("../api/client", async (importOriginal) => {
     }),
   };
 });
+// ECharts needs a real layout; the map's chart is a stand-in that shows the
+// points the block hands it.
+vi.mock("../charts/map", () => ({
+  default: (props: {
+    points: readonly { label: string; value: unknown }[];
+    metric: string;
+  }) => (
+    <div
+      data-chart
+      data-metric={props.metric}
+      data-points={props.points
+        .map((point) => `${point.label}=${String(point.value)}`)
+        .join("|")}
+    />
+  ),
+}));
 afterEach(() => {
   close();
   served.answer = undefined;
@@ -123,7 +139,7 @@ async function openPage({
   await openAt(at, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, page);
     // The page's read and the blocks' own queries run; the rest is seeded.
-    for (const name of ["read", "tile", "notice", "trend"])
+    for (const name of ["read", "tile", "notice", "trend", "map"])
       client.setQueryDefaults(["pages", name], { enabled: true });
     seed?.(client);
   });
@@ -453,3 +469,77 @@ it.each([
     vi.unstubAllGlobals();
   },
 );
+
+it("draws a map's first metric from the read, and reads a second picked metric on its own", async () => {
+  const stores = (field: string, values: readonly number[]) => ({
+    ...answer(0),
+    columns: [],
+    total_rows: values.length,
+    result: {
+      fields: ["location_id", "latitude", "longitude", "store_name", field],
+      records: values.map((value, index) => [
+        `s-${String(index + 1)}`,
+        55 + index,
+        12 + index,
+        `Store ${String(index + 1)}`,
+        value,
+      ]),
+    },
+  });
+  const queried: unknown[] = [];
+  const page = await openPage({
+    blocks: [
+      {
+        map: {
+          points: "stores.location_id",
+          latitude: "stores.latitude",
+          longitude: "stores.longitude",
+          label: "stores.store_name",
+          metrics: [SALES, ORDERS],
+        },
+      },
+    ],
+    query: (body) => {
+      queried.push(body);
+      return stores("orders", [7, 3]);
+    },
+  });
+  await vi.waitFor(() => {
+    expect(page.requests).toHaveLength(1);
+  });
+  const points = () =>
+    document.querySelector("[data-chart]")?.getAttribute("data-points");
+  await page.write(
+    line({
+      block: "0.0",
+      part: "map:0:current",
+      answer: stores("net_sales", [900, 450]),
+    }) + line({ done: true, queries: 1, timings: [] }),
+  );
+  await vi.waitFor(() => {
+    expect(points()).toBe("Store 1=900|Store 2=450");
+  });
+  // The first metric came from the read alone.
+  expect(page.requests.map((request) => request.path)).toEqual([READ]);
+  const choice = [...document.querySelectorAll("[data-map] button")].find(
+    (each) => each.textContent === "Orders",
+  );
+  if (!(choice instanceof HTMLElement)) throw new Error("No Orders choice");
+  act(() => {
+    choice.click();
+  });
+  await vi.waitFor(() => {
+    expect(points()).toBe("Store 1=7|Store 2=3");
+  });
+  // One query of its own for the metric the read did not plan, no second read.
+  expect(page.requests.map((request) => request.path)).toEqual([
+    READ,
+    "/api/v1/query",
+  ]);
+  expect(queried).toHaveLength(1);
+  expect(queried[0]).toHaveProperty("dataset", "shop");
+  expect(queried[0]).toHaveProperty(
+    "aql",
+    expect.stringContaining("orders: orders"),
+  );
+});

@@ -654,6 +654,33 @@ it("hides a built-in dimension-only table whose inferred dataset cannot be descr
   ]);
 });
 
+it("drops a map whose explicit dataset the reader may not describe, though its metric is described", async () => {
+  const built = build([]);
+  const places = {
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+    metrics: [metric],
+  };
+  const drawing = page("places", "Places", "everyone");
+  drawing.sections = [
+    {
+      blocks: [
+        { map: { ...places, dataset: "orders" } },
+        { map: { ...places, dataset: "margins" } },
+      ],
+    },
+  ];
+  const app = application(built.auth, real, { ...catalog, pages: [drawing] });
+  const viewer = await signIn(built, ["viewer"]);
+  expect(
+    (await body(await get(app, "/pages/places", viewer))).sections,
+  ).toEqual([{ blocks: [{ map: { ...places, dataset: "orders" } }] }]);
+  expect(
+    JSON.stringify(await body(await get(app, "/pages/places", viewer))),
+  ).not.toContain('"dataset":"margins"');
+});
+
 it.each([false, true])(
   "checks dataset query permission once for custom code and skips it for a plain page (%s)",
   async (hasCustom) => {

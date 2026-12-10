@@ -423,6 +423,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
 | `pages.link_parameter` | current |
+| `pages.map_dataset` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
@@ -936,6 +937,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
   added for `access/apps.yml`, a project's declared frontends.
+- 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
+  one dataset can answer, or whose `dataset` lacks its points' model or one
+  of its metrics, and suggests the dataset that holds them all.
 - 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
   the `pivot` block: no single dataset holds its rows, columns and metrics, or
   its rows and columns name the same dimension.
