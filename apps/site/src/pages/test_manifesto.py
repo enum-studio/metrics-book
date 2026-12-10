@@ -2,7 +2,9 @@
 
 The page states the thesis, then eight numbered beliefs, each a heading that
 makes a claim and a standfirst, then what we are building and the thesis again.
-A belief that cites a number folds its source under it (test_home_sources.py
+The opening names what it stands against: Power BI, Tableau and Looker,
+and building everything from scratch. A belief that cites a number or a
+price folds its sources under it (test_home_sources.py
 checks each fold's words against src/lib/sources.ts).
 """
 
@@ -43,15 +45,26 @@ def test_eight_beliefs_in_order_each_with_a_claim_and_a_standfirst() -> None:
         assert re.search(r'<p class="standfirst', belief)
 
 
+# Each belief that names a number or a price, and the sources it folds.
+CITES = {
+    "built-for-agents": ["powerbi", "tableau", "looker"],
+    "right-or-no-answer": ["dbt"],
+    "one-server": ["motherduck", "looker"],
+}
+
+
 def test_each_number_folds_its_source_under_its_belief() -> None:
     for belief in beliefs():
-        cites = re.findall(r'data-sources="([^"]+)"', belief)
-        if re.search(r"78 wrong answers", belief):
-            assert cites == ["dbt"]
-        elif re.search(r"29 times", belief):
-            assert cites == ["motherduck"]
-        else:
-            assert cites == []
+        [belief_id] = re.findall(r'<li class="belief"[^>]*\bid="([^"]+)"', belief)
+        folded = re.findall(r'data-sources="([^"]+)"', belief)
+        expected = CITES.get(belief_id)
+        assert folded == ([" ".join(expected)] if expected else []), belief_id
+
+
+def test_the_opening_names_what_we_stand_against() -> None:
+    [opening] = re.findall(r'<div class="opening"[^>]*>(.*?)</div>', HTML, flags=re.S)
+    for name in ("Power BI", "Tableau", "Looker", "from scratch"):
+        assert name in text(opening), name
 
 
 def test_the_copy_uses_no_dashes_or_curly_quotes() -> None:

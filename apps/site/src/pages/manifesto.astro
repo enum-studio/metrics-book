@@ -3,7 +3,8 @@
 // way it is. One reading column: the thesis, a short opening, eight numbered
 // beliefs, what we are building, the thesis again and the sign-off. Every
 // fact a belief rests on traces to the website spec's "Facts the copy relies
-// on" table; the two numbers fold their sources under their section.
+// on" table; each belief that cites a number or a price folds its sources
+// under it.
 // test_manifesto.py holds the page to its structure and its links.
 import Closing from "../components/Closing.astro";
 import Page from "../components/Page.astro";
@@ -26,14 +27,15 @@ interface Belief {
 
 const beliefs: Belief[] = [
   {
-    id: "agents-do-the-work",
-    heading: "Agents do the work. People decide what matters.",
-    standfirst: "Agents build the stack, keep it running and answer the questions. People set the direction.",
+    id: "built-for-agents",
+    heading: "BI should be built for the agent, not the seat.",
+    standfirst: "The old tools are built for people clicking and priced per person. The work has moved to agents.",
     body: [
       "Two things changed. Coding agents can now work in a repository for hours, run commands and open pull requests. And the models behind them got good at data: writing SQL and dbt, reading a metric's definition, checking one number against another.",
       "So most analysis becomes a conversation. You ask, and the agent queries, explains what it found and suggests what to change. A few dashboards stay, because you still want to see where the business stands at a glance. The deep questions move to the agent.",
-      "That makes the agent the main reader of your BI, and its main maintainer too. A stack should be built for whoever does most of the work.",
+      "Power BI, Tableau and Looker price the person at the screen. Power BI Pro lists at $14 a user a month, Tableau's Enterprise edition at $35 a viewer, and Looker sells named users on top of a platform fee. When an agent does the work, the seat prices the wrong thing, and a drag-and-drop canvas is built for the wrong worker.",
     ],
+    cites: ["powerbi", "tableau", "looker"],
   },
   {
     id: "right-or-no-answer",
@@ -48,10 +50,11 @@ const beliefs: Belief[] = [
   },
   {
     id: "definitions-in-git",
-    heading: "Definitions change in git, never in a screen.",
+    heading: "Definitions change in git, not in a vendor's app.",
     standfirst: "If anyone can change what net sales means without a record, nobody can trust net sales.",
     body: [
-      "Every metric, policy, pipeline and page is a plain file in your own repository. A change is a pull request: the checks run, a person reviews it, and nothing goes live until they merge it.",
+      "In Power BI and Tableau, a metric is built in the vendor's app and kept in the vendor's format. Looker got half of this right: its LookML models live in git. But the engine that runs them is closed, and every person who reads them needs a licence.",
+      "Here every metric, policy, pipeline and page is a plain file in your own repository. A change is a pull request: the checks run, a person reviews it, and nothing goes live until they merge it.",
       "No screen, tool or API writes a metric. A closed month's number moves only when the pull request says it will. That takes a minute longer than editing a formula in a browser, and it is why the number still holds next quarter.",
     ],
   },
@@ -62,7 +65,16 @@ const beliefs: Belief[] = [
     body: [
       "Metrics Book is built this way itself. Agents write its code. People design the system, make the calls on taste and approve what only a person may: deploys, secrets and access.",
       "So every part is built for an agent first. Files are the interface. Every command takes <code>--json</code>, never prompts, and refuses with the rule it broke and a value that would pass. A person who opens the project later can follow all of it too.",
-      "Standards are written down for the same reason. Left alone, an agent decides names, layers and tests again in every session. Written standards, templates and checks make every change land the same way.",
+    ],
+  },
+  {
+    id: "not-from-scratch",
+    heading: "A blank repository is not a BI platform.",
+    standfirst: "An agent can write you a data stack from scratch. Keeping it right for years is the hard part.",
+    body: [
+      "Left alone, an agent decides names, layers and tests again in every session. Ask it twice and you get two stacks. A platform gives it a project format, written standards, templates and checks, so every change lands the same way, whoever or whatever makes it.",
+      "The parts a fast agent gets quietly wrong are the ones that matter most: sign-in, who may read what, the audit log, masking personal data. Here they are built once, for every project, and held by security tests that are never loosened to make a change pass.",
+      "A stack built from scratch is also yours alone to maintain. Metrics Book moves forward with every release, and <code>mb upgrade</code> carries a project to the next version. Build from scratch what makes your business different. The rest should be a platform your agent stands on.",
     ],
   },
   {
@@ -82,7 +94,7 @@ const beliefs: Belief[] = [
       "When a number looks wrong, an agent reads its way to the cause: the metric's definition, the model under it, the pipeline that loaded the rows. With open source it can follow that trail to the last line, in tools it already writes well. With a closed tool, the trail ends at a vendor's API and the agent is left to guess.",
       "Your definitions are your business. What net sales means, who may see margin and which customers count as active belong in plain files in your own repository, in formats anyone can run. Then your agent can change them, test them and take them elsewhere, and so can whoever comes after you.",
       "Open code is also the only access model you can check. When an agent reads data on your behalf, you should be able to read exactly what decides what it sees, from the policy down to the code that enforces it.",
-      "Where a part is not open, we say so. anfra's compiler and query runner ship as closed binaries, so Metrics Book reaches anfra through one module, and replacing it changes that one place.",
+      `dlt, dbt, DuckDB, anfra and Cerbos do the hard parts, and they get the credit. Where a part is not open, we say so: anfra's compiler and query runner ship as closed binaries, so Metrics Book reaches anfra through one module, and replacing it changes that one place. <a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives.`,
     ],
   },
   {
@@ -90,20 +102,11 @@ const beliefs: Belief[] = [
     heading: "Open source on one server is the sensible default now.",
     standfirst: "The open stack was always cheap to rent and expensive to run. Agents change that sum.",
     body: [
-      "Most companies pay twice for BI: a cloud warehouse with a margin for the service around it, and a BI tool priced per seat for people. Agents make the first bill worse. On MotherDuck, agents ran 29 times more queries than humans, and a cloud warehouse bills every one. A server costs the same however many questions it answers, and an agent stuck in a loop makes it slow, not expensive.",
+      "Most companies pay twice for BI: a cloud warehouse with a margin for the service around it, and a BI tool priced per seat. Agents make both bills worse. On MotherDuck, agents ran 29 times more queries than humans, and a cloud warehouse bills every one. From February 2027, Looker bills its conversational analytics by the token beyond each instance's monthly pool. A server costs the same however many questions it answers, and an agent stuck in a loop makes it slow, not expensive.",
       "An open-source stack on your own server has been possible for years. It needed a skilled person to set it up and keep it running, and that person cost more than the margin saved. An agent now does that work, held to checks on every change.",
       `It is not for everyone. With petabytes of data or hundreds of thousands of users, one server is the wrong shape. Below tens of terabytes, it is enough. <a href="${LINKS.cost}">What it costs</a> shows the numbers.`,
     ],
-    cites: ["motherduck"],
-  },
-  {
-    id: "credit-open-source",
-    heading: "The hard parts belong to open source, and they get the credit.",
-    standfirst: "dlt loads the data, dbt transforms it, DuckDB stores it, anfra holds the metrics and Cerbos decides access.",
-    body: [
-      "Each is the best tool we found for its job in a stack an agent maintains, and each deserves to be named. We build only what they do not: the agent tooling, access and audit, the catalog and the pages people read.",
-      `<a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives, including where they win.`,
-    ],
+    cites: ["motherduck", "looker"],
   },
 ];
 
@@ -116,13 +119,17 @@ const number = (index: number) => String(index + 1).padStart(2, "0");
       <h1 id="manifesto-h">Agents now run BI.<br />So every number has to be right.</h1>
       <div class="opening">
         <p>
-          For as long as BI has existed, people built it for other people. Analysts loaded the data, modelled it and
-          drew the dashboards, and everyone else clicked through them. The tools were priced per seat and made for a
-          mouse, because a person did every step.
+          BI, as most companies know it, is Power BI, Tableau or Looker. They were built for people: an analyst models
+          the data and draws the dashboards, and everyone else clicks through them. They are sold per seat, because a
+          person did every step.
         </p>
         <p>
-          That era is ending. Agents now write the pipelines, the models and the metrics, and they ask most of the
-          questions too. This is what we believe follows, and why we built Metrics Book the way we did.
+          Now each is adding AI to that design. Tableau sells it in its premium package, and Looker will meter it by the
+          token on top of its seats. We think the design itself has to change, not the chat box on top of it.
+        </p>
+        <p>
+          The other answer on offer is to skip the platform and have an agent build everything from scratch. That trades
+          one problem for another. This is what we believe instead, and why we built Metrics Book the way we did.
         </p>
       </div>
     </header>
@@ -148,7 +155,8 @@ const number = (index: number) => String(index + 1).padStart(2, "0");
     <section class="building" aria-labelledby="building-h">
       <h2 id="building-h">What we are building</h2>
       <p>
-        Metrics Book is an open-source BI platform your agent sets up and runs, on a server you own. Every number comes
+        Metrics Book sits in the gap between a seat licence with a chat box and a stack your agent has to invent from
+        nothing. It is an open-source BI platform your agent sets up and runs, on a server you own. Every number comes
         from one agreed definition, every change goes through a pull request, and every request is on record.
       </p>
       <p>

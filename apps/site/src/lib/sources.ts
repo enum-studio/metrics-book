@@ -80,6 +80,33 @@ export const SOURCES = [
     detail: "Documentation: a 60-second minimum each time a warehouse starts.",
   },
   {
+    key: "powerbi",
+    publisher: "Microsoft",
+    title: "Power BI pricing",
+    href: LINKS.powerBiPricing,
+    date: "Read 10 December 2026",
+    detail:
+      "List price in USD: Power BI Pro at $14.00 per user a month, paid yearly, and Premium Per User at $24.00. Sharing reports needs Pro or Premium; publishing to a Fabric capacity needs a Pro licence too.",
+  },
+  {
+    key: "tableau",
+    publisher: "Tableau",
+    title: "Tableau Pricing for Teams & Organizations",
+    href: LINKS.tableauPricing,
+    date: "Read 10 December 2026",
+    detail:
+      "List price in USD for the Enterprise edition, per user a month, billed annually: Creator $115, Explorer $70 and Viewer $35. Tableau+ is the premium package for AI-powered analytics, through sales.",
+  },
+  {
+    key: "looker",
+    publisher: "Google Cloud",
+    title: "Looker pricing",
+    href: LINKS.lookerPricing,
+    date: "Read 10 December 2026",
+    detail:
+      "A platform fee and named user licences, each through sales on an annual commitment. From 1 February 2027, conversational analytics beyond each instance's monthly token pool is billed per token: $3.00 per million input and $20.00 per million output.",
+  },
+  {
     key: "dlt",
     publisher: "dltHub",
     title: "Getting started",
