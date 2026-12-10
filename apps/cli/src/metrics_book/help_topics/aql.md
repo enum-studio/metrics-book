@@ -77,7 +77,10 @@ day of the dates model. Broken down by a second dimension that several facts
 share, anfra 0.25 lists the (dimension, day) pairs of one model: the one with
 the fewest joins, then the first in the dataset's `models:`, whichever fact
 the metric sums. A one_to_one join counts both ways, whichever side it is
-written from, and the dimensions compete too. A model lists only its rows
+written from, and the dimensions compete too. A path through a
+`many_to_many` join, such as an "in force on" date range, ranks below every
+other path, however short or early in `models:`; a breakdown only such a path
+reaches is not checked. A model lists only its rows
 that join each model on its way to the breakdown, so a dimension that
 reaches it through a fact lists that fact's days. A filter does not switch
 it; a breakdown does. `mb check` warns with `semantic.unique_source_other_fact`
@@ -97,7 +100,8 @@ Fix the definition in git: start from the metric's fact, such as
 to average over that fact's own days, or switch the other fact's join to the
 `unique()` dimension off with
 `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
-as the warning's suggestion writes. Write joins with the short forms anfra
+or `relationship('<name>', false)` for a join declared as a `Relationship`
+block, as the warning's suggestion writes. Write joins with the short forms anfra
 documents: `>` for many_to_one and `-` for one_to_one. A `with_relationships`
 that names the metric's own joins does not choose the fact.
 

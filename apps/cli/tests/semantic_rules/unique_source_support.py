@@ -28,6 +28,9 @@ X_ORDERS = "fct_x__orders"
 CUSTOMERS = "dim_x__customers"
 REGIONS = "dim_x__regions"
 SEGMENTS = "dim_x__segments"
+# Campaign flights are in force from one day to another: they meet the dates
+# through a many_to_many, like any period fact with an "in force on" join.
+FLIGHTS = "fct_marketing_base__campaign_flights"
 
 SPEND_CHANNEL = f"{SPEND}.channel > {CHANNELS}.channel"
 SPEND_DATE = f"{SPEND}.ad_spend_date > {DATES}.calendar_date"
@@ -53,6 +56,37 @@ PROMOTIONS_CHANNEL = f"{PROMOTIONS}.channel > {CHANNELS}.channel"
 PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
 PROMOTIONS_DATE_GE = f"{PROMOTIONS}.start_date >= {DATES}.calendar_date"
 CUSTOMERS_REGION = f"{CUSTOMERS}.region > {REGIONS}.region"
+FLIGHTS_CHANNEL = f"{FLIGHTS}.channel > {CHANNELS}.channel"
+FLIGHTS_MARKET = f"{FLIGHTS}.market > {MARKETS}.market"
+# Relationship blocks a dataset lists by name.
+IN_FORCE = "flight_in_force_on"
+IN_FORCE_MONTH = "flight_in_force_in_month"
+ORDERS_ON_DATE = "orders_on_date"
+RELATIONSHIPS = f"""\
+Relationship {IN_FORCE} {{
+  type: 'many_to_many'
+  from: r({FLIGHTS}.campaign_flight_id)
+  to: r({DATES}.calendar_date)
+  match: @aql
+    {FLIGHTS}.valid_from_date <= {DATES}.calendar_date
+      and {FLIGHTS}.valid_to_date > {DATES}.calendar_date
+  ;;
+}}
+Relationship {IN_FORCE_MONTH} {{
+  type: 'many_to_many'
+  from: r({FLIGHTS}.campaign_flight_id)
+  to: r({MONTHS}.month_start)
+  match: @aql
+    {FLIGHTS}.valid_from_date <= {MONTHS}.month_start
+      and {FLIGHTS}.valid_to_date > {MONTHS}.month_start
+  ;;
+}}
+Relationship {ORDERS_ON_DATE} {{
+  type: 'many_to_one'
+  from: r({ORDERS}.order_created_date)
+  to: r({DATES}.calendar_date)
+}}
+"""
 DIAMOND = (
     f"{X_ORDERS}.customer_id > {CUSTOMERS}.customer_id",
     CUSTOMERS_REGION,
@@ -80,6 +114,11 @@ OWN_DAYS = (
 CHAIN = (
     f"unique({DATES}.calendar_date, {MONTHS}.month_start) | select(x: "
     f"coalesce(sum({SPEND}.marketing_spend_excl_vat_eur), 0)) | avg(x)"
+)
+# The flights' budget per day: the flights reach the dates only in force.
+FLIGHT_AVERAGE = (
+    f"unique({DATES}.calendar_date) | select(x: coalesce(sum("
+    f"{FLIGHTS}.budget_eur), 0)) | avg(x)"
 )
 # The same average over months, which a breakdown can list from the dates.
 MONTHLY = AVERAGE.replace(f"{DATES}.calendar_date", f"{MONTHS}.month_start")
@@ -155,6 +194,14 @@ COLUMNS = {
         ("amount", "number"),
     ),
     CUSTOMERS: (("customer_id", "text"), ("region", "text"), ("segment", "text")),
+    FLIGHTS: (
+        ("campaign_flight_id", "text"),
+        ("valid_from_date", "date"),
+        ("valid_to_date", "date"),
+        ("channel", "text"),
+        ("market", "text"),
+        ("budget_eur", "number"),
+    ),
     REGIONS: (("region", "text"),),
     SEGMENTS: (("segment", "text"),),
 }
@@ -410,6 +457,54 @@ CASES = {
     # lists their (region, segment) pairs. The orders reach the segments through
     # them but the regions directly, by where they were delivered: the pairs
     # they meet are not the customers'.
+    # Flights listed first reach the dates through a many_to_many in as few
+    # joins as ad spend's many_to_one. anfra ranks a path through a many_to_many
+    # below every other, whatever the models: order, and reads ad spend: silent.
+    # The metric switches the orders' dates off, as a project pins its own fact.
+    "flights_in_force_listed_first": Case(
+        [CHANNELS, MARKETS, DATES, FLIGHTS, ORDERS, SPEND],
+        [
+            join(IN_FORCE, one_way=False),
+            join(FLIGHTS_CHANNEL),
+            join(FLIGHTS_MARKET),
+            *ORDER_JOINS,
+            join(ORDERS_MARKET),
+            *SPEND_JOINS,
+            join(SPEND_MARKET),
+        ],
+        SPEND,
+        {"average_daily_spend": PINNED},
+    ),
+    # By month the flights need two joins and ad spend three, through the
+    # dates: the many_to_many still ranks below, whatever its length.
+    "flights_in_force_by_month": Case(
+        [CHANNELS, MONTHS, FLIGHTS, DATES, SPEND],
+        [
+            join(IN_FORCE_MONTH, one_way=False),
+            join(FLIGHTS_CHANNEL),
+            join(DATES_MONTH),
+            *SPEND_JOINS,
+        ],
+        SPEND,
+        {"average_daily_spend": MONTHLY},
+    ),
+    # The flights' own budget reaches the dates only in force, so the orders,
+    # whose joins are all many_to_one, list the days: it warns, and no pin can
+    # make anfra rank the flights, so it suggests the group form alone.
+    "flights_own_orders_listed_first": Case(
+        [CHANNELS, DATES, ORDERS, FLIGHTS],
+        [join(IN_FORCE, one_way=False), join(FLIGHTS_CHANNEL), *ORDER_JOINS],
+        ORDERS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
+    # The orders meet the dates through a Relationship block: the pin names it
+    # as a text literal, the only form anfra takes for a name.
+    "named_orders_listed_first": Case(
+        [CHANNELS, DATES, ORDERS, SPEND],
+        [join(ORDERS_ON_DATE), join(ORDERS_CHANNEL), *SPEND_JOINS],
+        ORDERS,
+        {"average_daily_spend": AVERAGE},
+    ),
     "diamond": Case(
         [X_ORDERS, CUSTOMERS, REGIONS, SEGMENTS],
         [join(text) for text in DIAMOND],
@@ -423,18 +518,24 @@ CASES = {
 def applied(cases: dict[str, Case], warnings: Iterable[Problem]) -> dict[str, Case]:
     """Each warned metric with its warning's suggestion applied, both ways it
     offers: `pinned_<metric>` adds its with_relationships, `grouped_<metric>`
-    starts from the fact it names. One case per warned dataset, holding only
-    these metrics."""
+    starts from the fact it names. A fact reached only through a many_to_many
+    gets the pin alone: "Add | with_relationships(...) to list ...". One case
+    per warned dataset, holding only these metrics."""
     found: dict[str, dict[str, str]] = {}
     for problem in warnings:
         assert isinstance(problem.value, dict), problem
         name = str(problem.value["dataset"])
         metric = str(problem.name).split(".")[-1]
         definition = cases[name].metrics[metric]
+        metrics = found.setdefault(name, {})
+        if problem.suggestion.startswith("Add | "):
+            pin = problem.suggestion.removeprefix("Add | ").split(" to list ")[0]
+            assert pin.startswith("with_relationships("), problem.suggestion
+            metrics[f"pinned_{metric}"] = f"{definition} | {pin}"
+            continue
         start, _, pin = problem.suggestion.partition(" or add | ")
         group = GROUP_FORM.search(start)
         assert group is not None, problem.suggestion
-        metrics = found.setdefault(name, {})
         metrics[f"grouped_{metric}"] = definition.replace(
             f"unique({group['listed']})", f"{group['own']} | group({group['listed']})"
         )
@@ -447,6 +548,7 @@ def files(cases: dict[str, Case] = CASES) -> dict[str, str]:
     """The AML of every case, under the paths a semantic folder holds them."""
     return {
         **{f"models/{name}.model.aml": text for name, text in MODELS.items()},
+        "datasets/relationships.aml": RELATIONSHIPS,
         **{
             f"datasets/{name}.dataset.aml": dataset(
                 name, case.models, case.joins, case.metrics

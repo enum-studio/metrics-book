@@ -3,8 +3,9 @@
 Status: approved and built. `mb check` warns with
 `semantic.unique_source_other_fact`, and
 `apps/cli/tests/semantic_rules/test_unique_source_against_anfra.py` proves the
-prediction on the pinned image. The prediction leaves out `many_to_many`
-joins: a fact that reaches a dimension only through one is not ranked.
+prediction on the pinned image. A `many_to_many` join ranks below every
+other: a model that reaches a dimension only through one is not ranked, and a
+breakdown only such a path reaches is not checked.
 
 ## Problem
 
@@ -261,6 +262,28 @@ Each was run on the pinned image, and the check follows the result.
   anfra takes only `>` and `-`, so a pin of a join written with any other
   operator is written with `-`, the one_to_one anfra compiles it as; written
   with its own `>=`, `<=` or `!=` the pin fails validation.
+- **A `many_to_many` ranks below every other join.** Campaign flights in force
+  from one day to another meet the dates through a `many_to_many` block and
+  the channels by `>`: two joins, as many as ad spend's. Listed first in
+  `models:`, they still lose to ad spend, and so they do when ad spend needs
+  three joins (through `dates > months`, for `unique(months)`). This is the
+  tier rule of the with_relationships reference: a path of many_to_one joins
+  ranks before a path through a many_to_many, before length or order. With no
+  other path, anfra reads `FROM` the dates, joined to the flights by the
+  match condition, and lists the dates beside the flights' (channel, day)
+  pairs: a shape the check does not rank, so it stays silent there. A fact
+  the metric reads that reaches the dates only in force still counts as its
+  own: when another fact is listed in its place the check warns. anfra refuses
+  the `group` form for it (a fan-out error), so the suggestion is the pin
+  alone, which switches off every model ranked in its place; anfra then reads
+  `FROM` the dates and joins that fact through the match condition. Read as a
+  step, the `many_to_many` made the check predict the flights and print a pin
+  anfra cannot parse.
+- **A pin names a `Relationship` block as a text literal.** Inside
+  `with_relationships` anfra takes `a.x > b.y`, `a.x - b.y` or a name in quotes,
+  `relationship('orders_on_date', false)`; a bare name fails validation. The
+  check prints each entry in one of these forms, reads them back, and the
+  contract test compiles every suggestion it prints across the cases.
 - **A `where()` changes nothing.** Filtering on the other fact's column lists
   the same fact as without the filter, so a name inside `where(...)` is not
   the metric reading that fact and does not silence the warning.

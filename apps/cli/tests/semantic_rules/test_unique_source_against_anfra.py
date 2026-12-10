@@ -129,6 +129,12 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
             assert reading.lists is None, key
             others = set(joined[key]) - {*reading.reads, *reading.wanted}
             assert not [model for model in others if is_fact(model)], key
+    # A many_to_many ranks below every other join: ad spend, not the flights
+    # listed first, under both breakdowns.
+    for breakdown in (CHANNELS, MARKETS):
+        key = ("flights_in_force_listed_first", "average_daily_spend", breakdown)
+        assert compiled[key] == SPEND
+        assert key not in warned
     # The table of the spec, both suggested pins included.
     assert compiled[("orders_listed_first", "pinned_daily_spend", CHANNELS)] == SPEND
     assert compiled[("two_facts_listed_first", "pinned_daily_spend", CHANNELS)] == SPEND
@@ -237,8 +243,9 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     tmp_path: Path, anfra_tool: str
 ) -> None:
     """Each warning's suggestion, read from the warning and applied as written,
-    the pin and the group form, compiles to a first CTE that reads the metric's
-    own fact under every breakdown it names, and the check is then silent."""
+    the pin and the group form, parses and compiles to a first CTE that reads the
+    metric's own fact under every breakdown it names, and the check is then
+    silent. Every suggestion the check prints across the cases is applied."""
     warned = write_files(tmp_path / "warned", files())
     found = list(unique_source_warnings(warned, read_repo(warned)))
     fixed = applied(CASES, found)
@@ -246,7 +253,12 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
     assert list(unique_source_warnings(repo, read_repo(repo))) == []
     expected: dict[tuple[str, str, str], str] = {}
+    # A fact that reaches the dates only through a many_to_many is never ranked:
+    # pinned, anfra reads FROM the unique() model and joins that fact.
+    through: dict[tuple[str, str, str], tuple[str, str]] = {}
+    printed = 0
     for problem in found:
+        printed += 2 if " or add | " in problem.suggestion else 1
         value = problem.value
         assert isinstance(value, dict)
         metric = str(problem.name).split(".")[-1]
@@ -255,11 +267,26 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
             if f"{form}_{metric}" in fixed[dataset].metrics:
                 for breakdown in value["breakdowns"]:
                     key = (dataset, f"{form}_{metric}", breakdown)
-                    expected[key] = value["own"][0]
-    # The pin of the two-breakdown market case, and a >= join pinned with -.
+                    own = value["own"][0]
+                    if own in value["candidates"]:
+                        expected[key] = own
+                    else:
+                        through[key] = (value["unique"][0].split(".")[0], own)
+    # The pin of the two-breakdown market case, a >= join pinned with -, a
+    # Relationship block pinned by its name, and the pin of a fact that reaches
+    # the dates only through a many_to_many.
     assert {
         ("by_channel_and_market", "pinned_average_daily_spend", MARKETS),
         ("by_channel_and_market", "pinned_average_daily_spend", CHANNELS),
         ("targets_with_dates_ge", "pinned_average_daily_spend", CHANNELS),
+        ("named_orders_listed_first", "pinned_average_daily_spend", CHANNELS),
     } <= set(expected)
+    assert set(through) == {
+        ("flights_own_orders_listed_first", "pinned_average_daily_spend", CHANNELS)
+    }
+    # Every printed suggestion was applied: each warning, each form it offers.
+    assert sum(len(case.metrics) for case in fixed.values()) == printed
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
+    for key, (model, own) in through.items():
+        models = first_cte(repo, anfra_tool, *key)
+        assert (models[0], own in models) == (model, True), (key, models)
