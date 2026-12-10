@@ -183,6 +183,7 @@ const pages: PageCatalog = {
           "sales/long",
           "sales/pivot",
           "sales/pivot_customers",
+          "sales/pivot_by_customer",
         ],
       },
       { name: "Finance", pages: ["finance/costs"] },
@@ -205,6 +206,12 @@ const pages: PageCatalog = {
       "sales/pivot_customers",
       CUSTOMER,
       `${ORDERS}.shipping_country_code`,
+    ),
+    // The masked customer runs across the columns, not down the rows.
+    pivotPage(
+      "sales/pivot_by_customer",
+      `${ORDERS}.shipping_country_code`,
+      CUSTOMER,
     ),
     {
       ...page(MARKET, ["finance_viewer"], [SALES]),
@@ -964,6 +971,81 @@ describe("a pivot's parts", () => {
         [[TAGGED, DIMENSION, COUNTRY_DIMENSION]],
       );
     }
+  });
+
+  /** Tags the customer column pii for the duration of `run`. */
+  async function withTaggedCustomer(run: () => Promise<void>) {
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_sales']),
+              ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array['ecommerce_sales'])
+       on conflict (id) do nothing`,
+      [TAGGED, DIMENSION, CUSTOMER, COUNTRY_DIMENSION, COUNTRY_FIELD],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [[TAGGED, DIMENSION, COUNTRY_DIMENSION]],
+      );
+    }
+  }
+
+  it("refuses the cells and the column total as their own queries when the masked dimension is the columns", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await withTaggedCustomer(async () => {
+      const masked = byPart(
+        (await readLines(person(["viewer"]), "sales/pivot_by_customer")).lines,
+      );
+      expect([...masked.keys()].sort()).toEqual([...PARTS].sort());
+      for (const part of ["pivot:0:cells", "pivot:0:columns"])
+        expect(masked.get(part)).toMatchObject({
+          error: { status: 403, code: "masked_field_use", field: CUSTOMER },
+        });
+      // The row total and the grand total read no masked column.
+      for (const part of ["pivot:0:rows", "pivot:0:grand"])
+        expect(answered(masked.get(part)).masked_fields ?? []).toEqual([]);
+      const open = byPart(
+        (
+          await readLines(
+            person(["viewer", "pii_reader"]),
+            "sales/pivot_by_customer",
+          )
+        ).lines,
+      );
+      for (const part of PARTS)
+        expect(answered(open.get(part)).masked_fields ?? []).toEqual([]);
+    });
+  });
+
+  it("denies the parts that read a field whose tag denies every reader", async () => {
+    policies = new Map([
+      [
+        pii.tag,
+        tagPolicy("pii", "Identifies a single person.", {
+          mask: "deny",
+          aggregates: "deny",
+        }),
+      ],
+    ]);
+    await withTaggedCustomer(async () => {
+      for (const [page, denied] of [
+        ["sales/pivot_customers", ["pivot:0:cells", "pivot:0:rows"]],
+        ["sales/pivot_by_customer", ["pivot:0:cells", "pivot:0:columns"]],
+      ] as const) {
+        const lines = byPart((await readLines(person(["viewer"]), page)).lines);
+        for (const part of denied)
+          expect(lines.get(part)).toMatchObject({
+            error: {
+              status: 403,
+              code: "masked_field_denied",
+              field: CUSTOMER,
+            },
+          });
+      }
+    });
   });
 });
 

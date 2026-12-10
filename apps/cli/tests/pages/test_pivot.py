@@ -18,18 +18,9 @@ SESSIONS = "fct_web_analytics_base__daily_sessions"
 ROWS = f"{COUNTRIES}.shipping_country_code"
 COLUMNS = f"{PRODUCTS}.product_category"
 
-# The sales dataset over a country and a product model, a second and third
-# dataset over the same models with a metric of their own, and a model no
-# dataset shares with the countries.
-MODELS = (
-    f"Model {COUNTRIES} {{ dimension shipping_country_code "
-    "{ type: 'text' primary_key: true } }\n"
-    f"Model {PRODUCTS} {{ dimension product_id {{ type: 'text' primary_key: true }} "
-    "dimension product_category { type: 'text' } }\n"
-    "Dataset ecommerce_sales "
-    f"{{ models: [{COUNTRIES}, {PRODUCTS}] "
-    "metric number_of_orders { type: 'number' } }\n"
-)
+# Beside the sales dataset the pivot_project fixture writes: a second and
+# third dataset over the same models with a metric of their own, and a model
+# no dataset shares with the countries.
 SITE = (
     f"Model {SESSIONS} {{ dimension daily_sessions_sk "
     "{ type: 'text' primary_key: true } "
@@ -44,7 +35,6 @@ SITE = (
 
 
 def write_pivot(root: Path, pivot: dict[str, object]) -> None:
-    (root / "semantic/models/ecommerce_sales.aml").write_text(MODELS)
     document = {
         "page": "Sales overview",
         "filters": ["period"],
@@ -69,11 +59,11 @@ BASE = {"rows": ROWS, "columns": COLUMNS}
 
 
 def test_a_pivot_one_dataset_answers_passes_and_the_catalog_names_it(
-    page_project: Path,
+    pivot_project: Path,
 ) -> None:
-    write_pivot(page_project, {**BASE, "metrics": ["number_of_orders"]})
-    assert findings(page_project) == []
-    pivot = pivot_of(page_project)
+    write_pivot(pivot_project, {**BASE, "metrics": ["number_of_orders"]})
+    assert findings(pivot_project) == []
+    pivot = pivot_of(pivot_project)
     assert pivot["dataset"] == "ecommerce_sales"
     assert pivot["metrics"] == [
         {"metric": "number_of_orders", "dataset": "ecommerce_sales"}
@@ -81,16 +71,16 @@ def test_a_pivot_one_dataset_answers_passes_and_the_catalog_names_it(
     assert pivot["columns"] == COLUMNS
 
 
-def test_a_pivot_refuses_unknown_dimensions_and_metrics(page_project: Path) -> None:
+def test_a_pivot_refuses_unknown_dimensions_and_metrics(pivot_project: Path) -> None:
     write_pivot(
-        page_project,
+        pivot_project,
         {
-            "rows": f"{COUNTRIES}.nation",
+            "rows": f"{COUNTRIES}.shipping_country_cod",
             "columns": COLUMNS,
             "metrics": ["nope"],
         },
     )
-    problems = {p.code: p for p in findings(page_project)}
+    problems = {p.code: p for p in findings(pivot_project)}
     assert problems["pages.unknown_dimension"].field.endswith(".pivot.rows")
     assert problems["pages.unknown_dimension"].suggestion == ROWS
     assert problems["pages.unknown_metric"].field.endswith(".pivot.metrics.0")
@@ -98,16 +88,16 @@ def test_a_pivot_refuses_unknown_dimensions_and_metrics(page_project: Path) -> N
     assert "pages.pivot_dataset" not in problems
 
 
-def test_a_pivot_refuses_the_same_dimension_twice(page_project: Path) -> None:
+def test_a_pivot_refuses_the_same_dimension_twice(pivot_project: Path) -> None:
     write_pivot(
-        page_project,
+        pivot_project,
         {
             "rows": ROWS,
             "columns": ROWS,
             "metrics": ["number_of_orders"],
         },
     )
-    [problem] = findings(page_project)
+    [problem] = findings(pivot_project)
     assert problem.code == "pages.pivot_same_dimension"
     assert problem.field.endswith(".pivot.columns")
     assert problem.value == ROWS
@@ -115,46 +105,46 @@ def test_a_pivot_refuses_the_same_dimension_twice(page_project: Path) -> None:
     assert "table" in problem.suggestion
 
 
-def test_a_pivot_several_datasets_answer_must_name_one(page_project: Path) -> None:
-    (page_project / "semantic/models/site.aml").write_text(SITE)
-    write_pivot(page_project, {**BASE, "metrics": ["total_net_sales_excl_vat"]})
-    [problem] = findings(page_project)
+def test_a_pivot_several_datasets_answer_must_name_one(pivot_project: Path) -> None:
+    (pivot_project / "semantic/models/site.aml").write_text(SITE)
+    write_pivot(pivot_project, {**BASE, "metrics": ["total_net_sales_excl_vat"]})
+    [problem] = findings(pivot_project)
     assert problem.code == "pages.pivot_dataset"
     assert problem.field.endswith(".pivot.dataset")
-    assert problem.value == "ecommerce_marketing, ecommerce_profit"
-    assert (
-        problem.suggestion == "Set dataset to ecommerce_marketing or ecommerce_profit"
+    assert problem.value == "ecommerce_marketing, ecommerce_profit, ecommerce_sales"
+    assert problem.suggestion == (
+        "Set dataset to ecommerce_marketing or ecommerce_profit or ecommerce_sales"
     )
     with pytest.raises(RefusalError):
-        page_catalog_json(page_project)
+        page_catalog_json(pivot_project)
 
     write_pivot(
-        page_project,
+        pivot_project,
         {
             **BASE,
             "metrics": ["total_net_sales_excl_vat"],
             "dataset": "ecommerce_marketing",
         },
     )
-    assert findings(page_project) == []
-    assert pivot_of(page_project)["metrics"] == [
+    assert findings(pivot_project) == []
+    assert pivot_of(pivot_project)["metrics"] == [
         {"metric": "total_net_sales_excl_vat", "dataset": "ecommerce_marketing"}
     ]
 
 
 def test_a_pivot_refuses_a_metric_no_dataset_of_its_dimensions_holds(
-    page_project: Path,
+    pivot_project: Path,
 ) -> None:
-    (page_project / "semantic/models/site.aml").write_text(SITE)
+    (pivot_project / "semantic/models/site.aml").write_text(SITE)
     write_pivot(
-        page_project,
+        pivot_project,
         {
             **BASE,
             "metrics": ["number_of_orders", "number_of_sessions"],
             "dataset": "ecommerce_sales",
         },
     )
-    [problem] = findings(page_project)
+    [problem] = findings(pivot_project)
     assert problem.code == "pages.pivot_dataset"
     assert problem.field.endswith(".pivot.metrics")
     assert problem.value == "number_of_orders, number_of_sessions"
@@ -164,17 +154,17 @@ def test_a_pivot_refuses_a_metric_no_dataset_of_its_dimensions_holds(
     )
 
 
-def test_a_pivot_refuses_dimensions_no_dataset_shares(page_project: Path) -> None:
-    (page_project / "semantic/models/site.aml").write_text(SITE)
+def test_a_pivot_refuses_dimensions_no_dataset_shares(pivot_project: Path) -> None:
+    (pivot_project / "semantic/models/site.aml").write_text(SITE)
     write_pivot(
-        page_project,
+        pivot_project,
         {
             "rows": ROWS,
             "columns": f"{SESSIONS}.channel",
             "metrics": ["number_of_sessions"],
         },
     )
-    [problem] = findings(page_project)
+    [problem] = findings(pivot_project)
     assert problem.code == "pages.pivot_dataset"
     assert problem.field.endswith(".pivot.columns")
     assert problem.value == f"{SESSIONS}.channel"
