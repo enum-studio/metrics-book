@@ -140,13 +140,13 @@ without a status renders as text, as today. There is no pivot on main. The
 Status chip raised the kit to 0.4.0 and its minified budget from 12 KB to
 12.5 KB: 0.3.0 had 36 bytes left, and the chip needs about 160.
 
-The default palettes differ on warning: Harbor's `warning` is an amber
-(`#9a5b00` on `#fdf3e1`), while Bottle's, the default, is a grey
-(`#444d54` on `#f1f3f4`), so a Watch chip in Bottle barely differs from a
-neutral value. `packages/tokens` has an amber, `--load-warning`, but only for
-a skipped load and outside the `--mb-` roles the kit may name. Follow-up for
-the design system: give Bottle a warning hue of its own, measured for
-contrast like the others.
+Bottle's `warning` was a grey (`#444d54` on `#f1f3f4`), so a Watch chip in
+the default palette barely differed from a neutral value. It now uses the
+shared amber, `--load-warning` in `packages/tokens` (`#905f00` in light,
+`#f2be55` in dark), on soft grounds chosen for contrast (`#f3ece4` and
+`#392e20`; `docs/design/palettes.md`). The app has one amber. The token stays
+outside the `--mb-` roles the kit may name; the chip reads the palette's
+`warning` role, which Bottle sets to the same value.
 
 ## anfra
 

@@ -293,6 +293,99 @@ it("shows the family's title, the page's own lede and a tab per page", async () 
   ).toBe(true);
 });
 
+it("keeps an entity page's key and the filters on every tab", async () => {
+  const partner = "partners/a@b.com";
+  const parameter = {
+    name: "partner",
+    dimension: "partners.partner",
+    value: "a@b.com",
+  };
+  const family = {
+    title: "Partner",
+    tabs: [
+      { path: partner, tab: "Overview" },
+      { path: `${partner}/usage`, tab: "Usage" },
+    ],
+  };
+  const { router } = await openAt(
+    "/pages/partners/a%40b.com/usage?period=last_30_days",
+    (client) => {
+      seedFamily(client);
+      client.setQueryData(pageQuery(partner).queryKey, {
+        ...PAGE,
+        path: "partners/[partner]",
+        title: "Partner",
+        filters: ["period"],
+        parameter,
+        family,
+      });
+      client.setQueryData(pageQuery(`${partner}/usage`).queryKey, {
+        ...PAGE,
+        path: "partners/[partner]/usage",
+        title: "Partner usage",
+        filters: ["period"],
+        parameter,
+        family,
+      });
+    },
+  );
+  await settle();
+  const tabs = () => [
+    ...(document
+      .querySelector("nav[aria-label='Pages in Partner']")
+      ?.querySelectorAll("a") ?? []),
+  ];
+  expect(
+    tabs().map((tab) => [
+      tab.textContent,
+      decodeURIComponent(tab.getAttribute("href") ?? ""),
+      tab.getAttribute("aria-current"),
+    ]),
+  ).toEqual([
+    ["Overview", "/pages/partners/a@b.com", null],
+    ["Usage", "/pages/partners/a@b.com/usage", "page"],
+  ]);
+  await act(() => {
+    tabs()[0]?.click();
+    return Promise.resolve();
+  });
+  await settle();
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(
+    "/pages/partners/a@b.com",
+  );
+  expect(router.state.location.search).toEqual({ period: "last_30_days" });
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([
+    "page",
+    null,
+  ]);
+  // A filter changed on the parent, as the filter bar does: it replaces the entry.
+  await act(() =>
+    router.navigate({
+      to: "/pages/$",
+      params: { _splat: partner },
+      search: { period: "last_7_days" },
+      replace: true,
+    }),
+  );
+  await settle();
+  expect(router.state.location.search).toEqual({ period: "last_7_days" });
+  // The back button returns to the tab left, with its key and its own filters,
+  // not the parent's.
+  await act(() => {
+    router.history.back();
+    return Promise.resolve();
+  });
+  await settle();
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(
+    "/pages/partners/a@b.com/usage",
+  );
+  expect(router.state.location.search).toEqual({ period: "last_30_days" });
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([
+    null,
+    "page",
+  ]);
+});
+
 it("lists the sub pages under their parent, which reads as current", async () => {
   await openAt("/pages/management/profit/by-market", seedFamily);
   await settle();

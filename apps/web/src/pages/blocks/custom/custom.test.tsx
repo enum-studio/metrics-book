@@ -109,6 +109,7 @@ it("draws the declared table result with raw metadata and live record columns", 
     rows: [{ "partners.partner": "Acme", "partners.id": "p1" }],
     key: "partners.id",
     formats: {},
+    types: {},
     csv: "/result.csv",
     capped: false,
     data: {

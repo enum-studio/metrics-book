@@ -48,6 +48,7 @@ it.each([undefined, "orders.id"])(
       return Promise.resolve(
         Response.json({
           result_id: "stored",
+          columns: [],
           result: {
             fields: ["name", "id", "sales", "profit"],
             records: [["Name", nextPage ? "b" : "a", "20", "5"]],
@@ -134,6 +135,7 @@ it.each([false, true])(
       return Promise.resolve(
         Response.json({
           result_id: "orders",
+          columns: [],
           result: {
             fields: [
               "order_number",
@@ -225,6 +227,7 @@ it("groups a read-only report by its declared dimension without adding individua
     return Promise.resolve(
       Response.json({
         result_id: "grouped",
+        columns: [],
         result: {
           fields: ["channel", "orders_count"],
           records: [["Retail", 42]],
@@ -290,6 +293,7 @@ it.each([
       return Promise.resolve(
         Response.json({
           result_id: "orders",
+          columns: [],
           result: {
             fields: ["id"],
             records: Array.from({ length: count }, (_, index) => [index]),
@@ -320,6 +324,111 @@ it.each([
   },
 );
 
+it("reads an unnamed table from the first dataset holding its label, passing over one the reader may not see", async () => {
+  const requests: Request[] = [];
+  const fields = (extra: string[]) => ({
+    models: [
+      {
+        name: "orders",
+        fields: [
+          { name: "id", primary_key: true },
+          ...extra.map((name) => ({ name })),
+        ],
+      },
+    ],
+    dimensions: [],
+  });
+  vi.stubGlobal("fetch", (request: Request) => {
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/catalog/tree"))
+      return Promise.resolve(
+        Response.json({
+          datasets: [
+            { name: "broken" },
+            { name: "plain" },
+            { name: "named" },
+            { name: "later" },
+          ],
+        }),
+      );
+    if (path.endsWith("/datasets/broken"))
+      return Promise.resolve(new Response("{}", { status: 403 }));
+    if (path.endsWith("/datasets/plain"))
+      return Promise.resolve(Response.json(fields([])));
+    if (path.includes("/datasets/"))
+      return Promise.resolve(Response.json(fields(["title"])));
+    return Promise.resolve(
+      Response.json({
+        result_id: "orders",
+        columns: [],
+        result: { fields: ["id"], records: [] },
+        next_cursor: null,
+      }),
+    );
+  });
+  await new QueryClient().query(
+    tableQuery(
+      { rows: "orders.id", label: "orders.title", columns: [] },
+      pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+      null,
+      undefined,
+      "person:p-1",
+    ),
+  );
+  const paths = requests.map((request) => new URL(request.url).pathname);
+  expect(paths.some((path) => path.endsWith("/datasets/later"))).toBe(false);
+  const post = requests.find((request) => request.method === "POST");
+  expect(((await post?.json()) as { dataset: string }).dataset).toBe("named");
+});
+
+it.each([
+  [404, "is", true],
+  [500, "is not", false],
+  [503, "is not", false],
+])(
+  "an unnamed table's dataset answering %i %s passed over",
+  async (status, _verb, passedOver) => {
+    vi.stubGlobal("fetch", (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/catalog/tree"))
+        return Promise.resolve(
+          Response.json({ datasets: [{ name: "first" }, { name: "second" }] }),
+        );
+      if (path.endsWith("/datasets/first"))
+        return Promise.resolve(new Response("{}", { status }));
+      if (path.includes("/datasets/"))
+        return Promise.resolve(
+          Response.json({
+            models: [
+              { name: "orders", fields: [{ name: "id", primary_key: true }] },
+            ],
+            dimensions: [],
+          }),
+        );
+      return Promise.resolve(
+        Response.json({
+          result_id: "orders",
+          columns: [],
+          result: { fields: ["id"], records: [] },
+          next_cursor: null,
+        }),
+      );
+    });
+    const answer = new QueryClient().query(
+      tableQuery(
+        { rows: "orders.id", columns: [] },
+        pageFilters([], {}, { today: "2026-11-24", weekStarts: "monday" }),
+        null,
+        undefined,
+        "person:p-1",
+      ),
+    );
+    if (passedOver) await expect(answer).resolves.toBeDefined();
+    else await expect(answer).rejects.toMatchObject({ status });
+  },
+);
+
 it("breaks ties on every other dimension when an anonymous table is cut", async () => {
   const requests: Request[] = [];
   vi.stubGlobal("fetch", (request: Request) => {
@@ -342,6 +451,7 @@ it("breaks ties on every other dimension when an anonymous table is cut", async 
     return Promise.resolve(
       Response.json({
         result_id: "orders",
+        columns: [],
         result: { fields: ["channel", "id"], records: [] },
         next_cursor: null,
       }),
@@ -400,6 +510,7 @@ it("runs an unsigned table's query and its pages inside the Page read allowance"
     if (page) active--;
     return Response.json({
       result_id: "stored",
+      columns: [],
       result: { fields: ["d0", "m0"], records: [["Name", "1"]] },
       next_cursor: page ? null : "next",
     });

@@ -170,6 +170,9 @@ with the reason.
 
 What it cannot see, so a person or a test must:
 
+- Text of a disabled control (`:disabled`, a disabled fieldset's descendants,
+  or `aria-disabled="true"`): WCAG 1.4.3 exempts it, so the contrast check
+  skips it.
 - Text it cannot read: on a canvas, in an image, in a `::before` or `::after`,
   with a gradient fill, or in a frame (the report's sandboxed frame included,
   though the frame's failed requests do count).

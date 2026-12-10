@@ -32,7 +32,7 @@
 }
 
 /* A failing check: an amber-tinted row with its warning icon. The load token
-   stays amber in a monochrome project palette, where the warning role is grey. */
+   keeps it amber in a project palette whose warning role is grey. */
 .ops-fail {
   display: flex;
   align-items: flex-start;

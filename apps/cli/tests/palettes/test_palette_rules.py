@@ -1,3 +1,4 @@
+import math
 import re
 from pathlib import Path
 from xml.etree import ElementTree
@@ -54,6 +55,22 @@ def test_bottles_dark_comparison_uses_the_visible_control_grey() -> None:
     assert contrast(dark["previous"], dark["surface"]) >= 3
 
 
+@pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_every_core_warning_is_an_amber_that_reads_as_a_chip(
+    name: str, mode: str
+) -> None:
+    colours = resolve(name)[mode]
+    warning, soft = colours["warning"], colours["warning-soft"]
+    chroma, hue = oklch(warning)[1], math.degrees(oklch(warning)[2])
+
+    assert 55 <= hue <= 85
+    assert chroma >= 0.06
+    assert contrast(warning, soft) >= 4.5
+    assert contrast(warning, colours["surface"]) >= 4.5
+    assert contrast(warning, colours["page"]) >= 4.5
+
+
 def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
     source = (
         Path(__file__).resolve().parents[4] / "packages/tokens/tokens.css"
@@ -77,6 +94,7 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         "chart-grid": "line",
         "chart-axis": "line-strong",
         "worse": "out",
+        "warning": "load-warning",
     }
     palette = resolve("bottle")
     for mode, block in (("light", light), ("dark", dark)):

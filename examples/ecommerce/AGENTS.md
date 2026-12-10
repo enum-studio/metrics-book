@@ -376,6 +376,15 @@ For the semantic layer:
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
+- `unique(<dimension>.<field>)` broken down by a second dimension that several
+  facts share lists the rows of one fact: anfra 0.25 takes the fewest joins,
+  then the first in the dataset's `models:`, not the fact the metric sums.
+  `mb check` warns with `semantic.unique_source_other_fact` and names both.
+  Switch the other fact's joins off in the definition with
+  `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
+  as its suggestion writes, or start from the fact with
+  `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
+  numbers: list them in `expected_changes`.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
@@ -899,9 +908,15 @@ under its title. `pages/partners/overview.yml` lists them in tab order with
 `subpages: [by-country]`, and `pages/partners/overview/by-country.yml` is one.
 Its tab reads its `tab:` label, or its `page:` title; the parent's tab reads
 Overview. A sub page is an ordinary page with its own filters, but no sub pages
-of its own. `mb check` refuses a listed file that is missing
+of its own. An entity page has tabs the same way: `pages/partners/[partner].yml`
+lists `subpages: [usage]`, and `pages/partners/[partner]/usage.yml` is read for
+the same partner at `/pages/partners/P-1/usage`, scoped by the parameter like
+its parent; pass `--parameter P-1` with its path to `mb page export`.
+`mb check` refuses a listed file that is missing
 (`pages.subpage_missing`), a file the parent does not list
-(`pages.subpage_unlisted`) and a second level (`pages.subpage_nested`).
+(`pages.subpage_unlisted`), a second level (`pages.subpage_nested`) and a sub
+page with an entity parameter of its own (`pages.subpage_entity`), and a page in
+a `[name]` folder whose entity page is missing (`pages.subpage_orphan`).
 `mb page list --json` gives each page's `parent` and `subpages`. In the browser,
 a filter value set on one page fills the same filter on the next page that
 declares it; agents pass filters on every call.
@@ -917,6 +932,19 @@ names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
 the page URL keeps its stable entity key. The label is queried through the API
 with the page filters and entity key. Without a label the statement prints the key.
+A `table` reads every column from one dataset that holds its rows. Set
+`dataset: sales` when several datasets hold them; otherwise the table
+reads from the first dataset holding its rows, label, columns and the page's
+active filter fields. `label: orders.order_number` shows a display dimension
+of the rows' model in the first column while the stable key still links the
+row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+table opens in; leave `direction` out and a metric sorts highest first, a
+dimension A to Z. A text or date metric, such as a status or latest order date,
+shows as text. Each table keeps its own search, sort and page in the address,
+so two tables with the same rows never share them. `mb check` refuses a
+`dataset` that lacks a column and a table no one dataset can answer
+(`pages.table_dataset`), a label outside the rows' model
+(`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
@@ -960,6 +988,9 @@ blocks and parts it serves and its AQL. Add `--measure` to run the read and add
 each query's compile and run time. Repeat `--filter period=last_30_days` and
 use `--parameter P-1` as for export. A page over 40 queries is refused with
 `page.too_many_queries`, whose suggestion names the blocks to move to a sub page.
+`mb check` counts the same plan from the page file and refuses such a page before
+it is deployed; it counts only the queries it is sure of (guide figures and row
+rules can add more), so `mb pages plan` stays the exact answer.
 
 Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
 `blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`
