@@ -476,7 +476,7 @@ def test_railway_images_run_without_shared_files_or_baked_passwords(
         )
         assert (
             execute("anfra", "stat", "-c", "%u:%g %a", "/repo/.anfra").strip()
-            == "0:0 755"
+            == "0:0 555"
         )
         assert execute("anfra", "stat", "-c", "%u:%g %a", "/repo").strip() == "0:0 555"
         source = execute("anfra", "cat", source_path).encode()
