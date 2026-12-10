@@ -3,7 +3,7 @@
 # turns off. Project format 4; mb check validates it.
 format: 4
 name: ecommerce_example
-core: 0.3.2
+core: 0.4.0
 warehouse:
   type: duckdb
   settings: {}

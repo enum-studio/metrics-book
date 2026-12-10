@@ -1211,3 +1211,154 @@ def test_a_cause_keeps_only_allowlisted_codes_and_routes(tmp_path: Path) -> None
     policy.fail("preview_dataset_undeclared", "GET", "/api/v1/datasets/secret")
     assert policy.last_failure == "preview_dataset_undeclared"
     assert policy.cause is None
+
+
+def test_a_block_still_loading_crosses_the_pipe_named_by_place_and_kind_only(
+    tmp_path: Path,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        BlockNotDrawnError,
+        child_diagnostic,
+        frame_result,
+    )
+
+    def framed(message: object) -> Exception | bytes:
+        return frame_result(
+            json.dumps(message).encode(), "test-token", "http://api", tmp_path
+        )
+
+    sent = BlockNotDrawnError(["1.0 map", "page", "1.0 map", "2.3 custom"])
+    returned = framed(child_diagnostic(sent))
+    assert isinstance(returned, BlockNotDrawnError)
+    assert str(returned) == "preview_block_not_drawn"
+    assert returned.blocks == ("1.0 map", "page", "2.3 custom")
+    # The child is untrusted: a name holding data or of any other shape is
+    # named "unnamed_block", keeping a strict place, and a ninth block is left out;
+    # the code alone still fails the render.
+    hostile = framed(
+        {
+            "code": "preview_block_not_drawn",
+            "blocks": [
+                "customer@example.com map",
+                "1.0 Map",
+                "1.0 map extra",
+                "\u0663.\u0663 map",
+                1,
+                *(f"{index}.0 map" for index in range(10)),
+            ],
+        }
+    )
+    assert isinstance(hostile, BlockNotDrawnError)
+    assert hostile.blocks == (
+        "unnamed_block",
+        "1.0 unnamed_block",
+        *(f"{index}.0 map" for index in range(6)),
+    )
+    for blocks in ("1.0 map", None, {"1.0": "map"}):
+        dropped = framed({"code": "preview_block_not_drawn", "blocks": blocks})
+        assert isinstance(dropped, BlockNotDrawnError)
+        assert dropped.blocks == ("unnamed_block",)
+
+
+class LoadingPage:
+    """A page whose loading query answers as given, recording its bound."""
+
+    def __init__(self, answer: object) -> None:
+        self.answer = answer
+        self.timeouts: list[float] = []
+
+    def wait_for_function(self, script: str, *, arg: object, timeout: float) -> Any:
+        self.timeouts.append(timeout)
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        answer = self.answer
+        return SimpleNamespace(json_value=lambda: answer, dispose=lambda: None)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "1000.0 map",
+        "1.1000 map",
+        "1.0 Sales_funnel",
+        "1.0 9lives",
+        "1.0 " + "a" * 65,
+        "1.0 sales_funnel",
+        "Sales",
+    ],
+)
+def test_an_export_fails_when_its_only_loading_block_has_a_refused_name(
+    name: str,
+) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        BlockNotDrawnError,
+        refuse_loading,
+    )
+
+    # The count decides, not the names kept, so a name the detail refuses
+    # still fails the export, named "unnamed_block" with its place when that is strict.
+    page = LoadingPage({"count": 1, "names": [name]})
+    with pytest.raises(BlockNotDrawnError) as raised:
+        refuse_loading(page, 5000)  # type: ignore[arg-type]
+    assert raised.value.blocks in {("unnamed_block",), ("1.0 unnamed_block",)}
+    assert page.timeouts == [5000]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"count": 3, "names": []},
+        {"count": 2},
+        {"count": "0", "names": []},
+        {"count": -1, "names": []},
+        {"count": True, "names": []},
+        None,
+        [],
+    ],
+)
+def test_a_loading_count_of_any_other_shape_fails_the_export(answer: object) -> None:
+    from metrics_book_runner.jobs.report_previews import (
+        BlockNotDrawnError,
+        refuse_loading,
+    )
+
+    with pytest.raises(BlockNotDrawnError):
+        refuse_loading(LoadingPage(answer), 5000)  # type: ignore[arg-type]
+
+
+def test_a_page_with_no_rendered_loading_state_prints() -> None:
+    from metrics_book_runner.jobs.report_previews import refuse_loading
+
+    # The page script counts only rendered loading states: a hidden one
+    # would not print, so the count it answers is 0.
+    refuse_loading(LoadingPage({"count": 0, "names": []}), 5000)  # type: ignore[arg-type]
+
+
+def test_a_page_too_busy_to_answer_never_counts_as_drawn() -> None:
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    from metrics_book_runner.jobs.report_previews import (
+        LOADING_SCRIPT,
+        refuse_loading,
+    )
+
+    # The query is bounded, and its timeout reaches the render's failure
+    # path rather than a count of none.
+    page = LoadingPage(BrowserTimeout("busy"))
+    with pytest.raises(BrowserTimeout):
+        refuse_loading(page, 1234)  # type: ignore[arg-type]
+    assert page.timeouts == [1234]
+    assert "checkVisibility" in LOADING_SCRIPT
+
+
+def test_block_kinds_match_the_web_registry() -> None:
+    import re
+
+    from metrics_book_runner.jobs.report_previews import BLOCK_KINDS
+
+    root = Path(__file__).resolve().parents[4]
+    registry = (root / "apps/web/src/pages/blocks/registry.ts").read_text()
+    body = registry.split("export const pageBlocks", 1)[1].split("});", 1)[0]
+    kinds = set(re.findall(r"^\s+([a-z_]+)(?::|,)", body, re.MULTILINE))
+    assert kinds
+    assert kinds == BLOCK_KINDS

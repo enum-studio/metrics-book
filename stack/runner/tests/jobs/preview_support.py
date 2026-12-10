@@ -214,7 +214,9 @@ decoded_png(render_child(payload["api"], payload["token"], payload["path"], "lig
 IMAGE_RENDER = """
 import base64, json, sys
 from pathlib import Path
-from metrics_book_runner.jobs.report_previews import BlockedRequestError, render_child
+from metrics_book_runner.jobs.report_previews import (
+    BlockedRequestError, BlockNotDrawnError, render_child,
+)
 payload = json.loads(sys.stdin.read())
 try:
     png = render_child(payload["api"], payload["token"], payload["path"],
@@ -228,6 +230,8 @@ try:
         timeout_seconds=payload["timeout_seconds"])
 except BlockedRequestError as error:
     print(json.dumps({"blocked": error.url}))
+except BlockNotDrawnError as error:
+    print(json.dumps({"error": str(error), "blocks": list(error.blocks)}))
 except ValueError as error:
     print(json.dumps({"error": str(error)}))
 else:
@@ -323,6 +327,12 @@ def image_render_child(
             answer = json.loads(done.stdout)
             if "blocked" in answer:
                 raise blocked_request(answer["blocked"], served, api, assets)
+            if "blocks" in answer:
+                from metrics_book_runner.jobs.report_previews import (
+                    BlockNotDrawnError,
+                )
+
+                raise BlockNotDrawnError(answer["blocks"])
             if "error" in answer:
                 raise ValueError(answer["error"])
             return base64.b64decode(answer["png"])

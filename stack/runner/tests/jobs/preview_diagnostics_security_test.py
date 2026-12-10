@@ -38,30 +38,52 @@ def test_only_api_and_pinned_origins_can_remain_in_diagnostics(tmp_path: Path) -
     )
 
 
-def test_browser_flags_are_pinned_exactly() -> None:
+BROWSER_FLAGS = [
+    "--proxy-server=http://127.0.0.1:9",
+    "--proxy-bypass-list=<-loopback>",
+    "--host-resolver-rules=MAP * ~NOTFOUND",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--dns-prefetch-disable",
+    "--disable-quic",
+    "--disable-gpu",
+    "--disable-partial-raster",
+    "--run-all-compositor-stages-before-draw",
+    "--font-render-hinting=none",
+]
+
+
+def launches() -> dict[str, list[object]]:
+    """Every Chromium launch in the renderer, by the function it is in, with
+    the flags it passes."""
     import ast
     import inspect
 
-    from metrics_book_runner.jobs.report_previews import render
+    from metrics_book_runner.jobs import report_previews
 
-    tree = ast.parse(inspect.getsource(render))
-    flags = next(
-        ast.literal_eval(keyword.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "launch"
-        for keyword in node.keywords
-        if keyword.arg == "args"
-    )
-    assert flags == [
-        "--proxy-server=http://127.0.0.1:9",
-        "--proxy-bypass-list=<-loopback>",
-        "--host-resolver-rules=MAP * ~NOTFOUND",
-        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-        "--dns-prefetch-disable",
-        "--disable-quic",
-    ]
+    found: dict[str, list[object]] = {}
+    for function in ast.walk(ast.parse(inspect.getsource(report_previews))):
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        for node in ast.walk(function):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "launch"
+            ):
+                args = [k.value for k in node.keywords if k.arg == "args"]
+                found.setdefault(function.name, []).append(
+                    ast.literal_eval(args[0]) if args else None
+                )
+    return found
+
+
+def test_browser_flags_are_pinned_exactly_on_every_launch() -> None:
+    # Both renders launch their own browser: a pin on one alone would let the
+    # other drift unseen, and a new launch must be pinned before it ships.
+    found = launches()
+    assert sorted(found) == ["render", "render_targets"], found
+    for name, flags in found.items():
+        assert flags == [BROWSER_FLAGS], name
 
 
 @pytest.mark.parametrize(

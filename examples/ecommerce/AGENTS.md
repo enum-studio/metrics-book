@@ -105,7 +105,7 @@ One metric and period has either a total or values of one dimension:
 Split values must already be NFC, with no outer whitespace, controls or the
 declared invisible format characters, fillers and variation selectors.
 `records.split_value_case` refuses a different spelling with the same NFKC
-casefold value across all live periods and suggests the existing spelling.
+casefold value across all live periods and names the record holding the existing spelling.
 These checks do not prove dimension membership or identify every visual lookalike.
 Different values must have aligned periods. The metric's budget owner sets
 all values; ownership per value is not supported. Targets are immutable.
@@ -384,7 +384,14 @@ For the semantic layer:
   `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
   as its suggestion writes, or start from the fact with
   `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
-  numbers: list them in `expected_changes`.
+  numbers: list them in `expected_changes`. A pin is printed only where, once
+  applied, the metric's own fact is the first fact read. When only some
+  breakdowns get a pin, or the pins together do not clear every breakdown,
+  the warning comes once per breakdown. Where it says no single pin fixes it, it
+  names the models the fact reaches only through models a pin would take out,
+  or says no pin makes it the fact listed. It names no join to add: one can
+  still leave another model's rows listed. Change the definition or the
+  dataset's joins and rerun `mb check` until the warning clears.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
