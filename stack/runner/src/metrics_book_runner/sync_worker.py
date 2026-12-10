@@ -211,6 +211,7 @@ def run_request(
         raise
     except Exception as error:
         detail["code"] = "sync.unavailable"
+        detail["cause"] = type(error).__name__
         print(f"mbr: sync failed ({type(error).__name__})", file=sys.stderr)
     finally:
         if child is not None:

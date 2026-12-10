@@ -191,9 +191,21 @@ def main() -> None:
                 }
             )
         )
-    except Exception:
-        # Native and dlt diagnostics can contain credentials or row values.
-        print(json.dumps({"status": "failed", "detail": {"code": "sync.unavailable"}}))
+    except Exception as error:
+        # Native and dlt diagnostics can contain credentials or row values, so
+        # the message stays here. The class name carries neither and says
+        # which step gave out, such as a timeout or a refused connection.
+        print(
+            json.dumps(
+                {
+                    "status": "failed",
+                    "detail": {
+                        "code": "sync.unavailable",
+                        "cause": type(error).__name__,
+                    },
+                }
+            )
+        )
 
 
 if __name__ == "__main__":
