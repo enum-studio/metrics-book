@@ -82,7 +82,6 @@
   "fct_ecommerce_high_level__variant_days": [
     "calendar_date",
     "stock_counted_date",
-    "is_variant_for_sale",
     "unit_cost_excl_vat_eur",
     "stock_value_at_cost_excl_vat_eur",
     "is_out_of_stock",
@@ -183,10 +182,7 @@
     "exchange_rate_published_date",
     "is_carried_forward_exchange_rate"
   ],
-  "int_ecommerce_high_level__calculate_abc_grades": [
-    "is_variant_for_sale",
-    "net_sales_excl_vat_eur"
-  ],
+  "int_ecommerce_high_level__calculate_abc_grades": ["net_sales_excl_vat_eur"],
   "int_ecommerce_high_level__calculate_daily_movements": [
     "calendar_date",
     "net_sales_after_refunds_excl_vat_eur"

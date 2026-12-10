@@ -344,7 +344,7 @@ Dimensions tagged `term`, beside the ones the marts carry today:
 | Active customer | `is_active_customer` on customer months (replaces Recent customer) | an order in the 365 days to the month's end. Not the lifecycle stage `active`, which is a last order within 180 days |
 | Lifecycle stage | `lifecycle_stage` on customer lifetimes, as of the build's last day | the first that holds: `new` (first order within 90 days), `active` (last order within 180 days), `at_risk` (last order 181 to 365 days ago), `lapsed` (over 365). Within N days includes day N |
 | RFM segment | `rfm_segment` on customer lifetimes, as of the build's last day | recency (days since the last order) and value (lifetime net sales after refunds) scored 1 to 3 by tertile of identified customers, ties sharing a score (`ceil(3 * cume_dist)`); frequency by lifetime orders that went ahead: F1 one, F2 two, F3 three or more, because most customers order once and a tertile cannot split them. `champions` (R3 F3), `loyal` (R2 F3), `potential_loyal` (R3 F2), `recent` (R3 F1), `needs_attention` (R2 F1 or F2), `at_risk` (R1 F2 or F3), `inactive` (R1 F1). The value score is a column of its own; no segment uses it |
-| ABC grade | `abc_grade` on variant days, by the 365 days to the build's last day | `a` (the variants making the top 80% of net sales), `b` (the next 15%), `c` (the rest, and variants with no sales). The grade is on variant days, which reach variants one way, and order lines reach variants only by an inactive relationship, so the grade splits stock and sell-through and cannot split net sales |
+| ABC grade | `abc_grade` on variant grades, by the 365 days to the build's last day | `a` (the variants making the top 80% of net sales), `b` (the next 15%), `c` (the rest, and variants with no sales). The grade relates to variant days alone, so it splits stock and sell-through and cannot split net sales |
 | Return resolution | `return_resolution` on returns | `refund`, `exchange`, `store_credit` |
 
 Term files, for concepts with no field: **Cohort**, **Contribution margin
@@ -505,7 +505,8 @@ In `docs/design/sample_data.md`, deterministic like the rest:
     and `has_cost_recorded`;
   - daily campaign results gain the platform columns;
   - variant days gain `full_price_units_sold`,
-    `estimated_lost_net_sales_excl_vat_eur` and `abc_grade`;
+    `estimated_lost_net_sales_excl_vat_eur`; `abc_grade` is on
+    `dim_ecommerce_high_level__variant_grades`;
   - `fct_ecommerce_high_level__customer_lifetimes`: one row per identified
     customer with first and second order, acquisition channel and first
     category, net sales, gross profit and orders within 90 and 365 days,

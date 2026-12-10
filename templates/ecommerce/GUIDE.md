@@ -385,6 +385,22 @@ each model's SQL. Use the [dbt documentation templates](https://github.com/enum-
 when you add a model to your own project. Publish the catalog after a
 documentation change so readers see the new descriptions.
 
+## The incremental mart
+
+On DuckDB, `fct_ecommerce_high_level__variant_days` is the one incremental
+mart: it is the largest, with a row per variant, warehouse and day. Each run
+computes the whole grid, because dead stock and lost sales look back across
+history, and writes only the rows that differ from the last run
+(`transform/macros/templates/ecommerce/changed_rows_incremental.sql`). So it
+equals a full rebuild however late an order, return or receipt arrives, and
+has no look-back to set. It is partitioned by year, so publish links the years
+that did not change. On Postgres it is rebuilt every run.
+
+For the same reason the fact holds only what was true on the day. The ABC
+grade is on `dim_ecommerce_high_level__variant_grades` and whether a variant is
+for sale on `dim_products_base__variants`. A sync cannot read an incremental
+mart: send a `table` mart, such as the grades, or build a small one over it.
+
 ## Pages
 
 The shell groups shared pages under Overview, Operational and Metrics Book.

@@ -269,15 +269,27 @@ models:
       - **Coverage and scope**: Both warehouses, the online one and the stores'. From the first day on or after the first stock count of all on which a variant sold, came in or was counted in a warehouse, to the last day of the data. Sales before that first count are in the order marts, not here, because stock is unknown then
 
       ### Key business rules
-      - **Rules and calculations**: A day carries the units on hand and unit cost of the latest weekly count on or before it. Units sold, returned and received are totalled on their own day. Dead stock is judged for the whole product and is true only when positive stock is recorded. A day out of stock estimates the net sales it lost: the variant's average daily units in the warehouse over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. The ABC grade ranks the variant by its net sales in the 365 days up to the last order day of the data
+      - **Rules and calculations**: A day carries the units on hand and unit cost of the latest weekly count on or before it. Units sold, returned and received are totalled on their own day. Dead stock is judged for the whole product and is true only when positive stock is recorded. A day out of stock estimates the net sales it lost: the variant's average daily units in the warehouse over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them.
       - **Edge cases**: A product none of whose variants was ever counted has unknown stock and is never dead stock. Stock does not move between counts, so a Wednesday shows the Monday's count even after Tuesday's sales. A day before the variant's own first count carries that first count. Oversold stock counts as out of stock. A stock-out with no in-stock day or no sales in the 28 days before it estimates no lost sales, and a variant launched less than 28 days before is averaged over the days it had
 
       ### Usage
       - **Primary use cases**: Stock value, stock cover, sell-through, out of stock and dead stock by day, product, category and warehouse
-      - **Join to**: dim_products_base__variants on variant_id; dim_ecommerce_high_level__dates on calendar_date
-      - **Caveats**: Never sum units on hand over days. Pick one day, such as the latest. Amounts are in EUR and never rounded
+      - **Join to**: dim_products_base__variants on variant_id, for whether it is for sale; dim_ecommerce_high_level__variant_grades on variant_id, for its ABC grade; dim_ecommerce_high_level__dates on calendar_date
+      - **Caveats**: Never sum units on hand over days. Pick one day, such as the latest. Amounts are in EUR and never rounded. On DuckDB a run writes only the rows that changed since the last one, and the table equals a full rebuild however late the data arrived; on Postgres it is rebuilt every run
     config:
       <<: *layer
+      # Each run builds the whole grid, because dead stock and lost sales look
+      # back across history, and writes only the rows that differ
+      # (macros/changed_rows_incremental.sql). Postgres rebuilds it: the demo
+      # warehouse gains nothing from deleting rows it must then vacuum.
+      materialized: "{{ 'incremental' if target.type == 'duckdb' else 'table' }}"
+      incremental_strategy: changed_rows
+      unique_key: variant_day_sk
+      on_schema_change: append_new_columns
+      # Publish copies only the files that changed, so an untouched year is
+      # linked from the last generation. A month a file is too small for the
+      # sample's rows (docs/standards/performance.md, Storage).
+      partitioned_by: year(calendar_date)
       sorted_by: calendar_date
       contract:
         enforced: true
@@ -337,9 +349,6 @@ models:
       - name: stock_counted_date
         data_type: *type_date
         description: The day of the stock count this day carries. Null only if the warehouse never counted the variant.
-      - name: is_variant_for_sale
-        data_type: *type_boolean
-        description: True if the variant is active and not a gift card. False for a discontinued variant and for gift cards.
       - name: units_on_hand
         data_type: *type_bigint
         description: Units in the warehouse at the count this day carries. Null when there is no count.
@@ -377,9 +386,52 @@ models:
         description: On a day out of stock, the net sales the variant would have made in the warehouse, excl VAT, in EUR, after refunds as the template's net sales are. Its average daily units over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. 0 on a day with stock, and when those days were none or sold nothing.
         tags: ["template:ecommerce"]
         data_tests: [not_null]
+
+  - name: dim_ecommerce_high_level__variant_grades
+    description: |
+      ### Description
+      One row per variant, with its ABC grade today: how much of the shop's net sales it made in the 365 days up to the last order day of the data. Used to split stock into the few variants that sell and the long tail.
+
+      ### Business purpose and context
+      - **Primary domain**: Inventory
+      - **Key stakeholders**: Buying and merchandising
+      - **Business need addressed**: Which variants to keep in stock and which to clear
+
+      ### Data overview
+      - **Data grain**: One row per variant
+      - **Coverage and scope**: Every variant, whether or not it sold
+
+      ### Key business rules
+      - **Rules and calculations**: The variants making the top 80% of net sales after refunds are a, the next 15% b, the rest c
+      - **Edge cases**: A variant with no sales in the 365 days is c
+
+      ### Usage
+      - **Primary use cases**: Stock value and sell-through by grade
+      - **Join to**: dim_products_base__variants and fct_ecommerce_high_level__variant_days on variant_id
+      - **Caveats**: The grade is today's. It is not what the variant was graded on an earlier day
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant. Join to dim_products_base__variants.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__variants')
+                field: variant_id
       - name: abc_grade
         data_type: *type_string
-        description: "The variant's grade by its net sales in the 365 days up to the last order day of the data, the same on every day. Values: 'a' (the variants making the top 80% of net sales), 'b' (the next 15%), 'c' (the rest, and variants with no sales)."
+        description: "The variant's grade by its net sales in the 365 days up to the last order day of the data. Values: 'a' (the variants making the top 80% of net sales), 'b' (the next 15%), 'c' (the rest, and variants with no sales)."
         tags: ["template:ecommerce"]
         data_tests:
           - not_null
@@ -915,6 +967,7 @@ unit_tests:
     description: Units sold on the 1st count for the 28th, not for the day after.
     model: fct_ecommerce_high_level__variant_days
     config: { tags: ["template:ecommerce"] }
+    overrides: { macros: { is_incremental: false } }
     given:
       - input: ref('int_ecommerce_high_level__create_variant_days')
         format: csv
@@ -923,11 +976,11 @@ unit_tests:
           var_1,wh_cph,2025-02-01,5
           var_1,wh_cph,2025-02-28,1
           var_1,wh_cph,2025-03-01,1
-      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+      - input: ref('dim_products_base__variants')
         format: csv
         rows: |
-          variant_id,product_id,is_variant_for_sale,abc_grade
-          var_1,prd_1,true,
+          variant_id,product_id
+          var_1,prd_1
     expect:
       format: csv
       rows: |
@@ -940,6 +993,7 @@ unit_tests:
     description: The grid's out-of-stock flag comes through as it is, true for a count of 0 and false for 3; a day with no count is not out of stock; stock is valued at cost.
     model: fct_ecommerce_high_level__variant_days
     config: { tags: ["template:ecommerce"] }
+    overrides: { macros: { is_incremental: false } }
     given:
       - input: ref('int_ecommerce_high_level__create_variant_days')
         format: csv
@@ -948,11 +1002,11 @@ unit_tests:
           var_1,wh_cph,2025-02-01,0,10.00,true
           var_1,wh_cph,2025-02-02,3,10.00,false
           var_1,wh_cph,2025-02-03,,,
-      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+      - input: ref('dim_products_base__variants')
         format: csv
         rows: |
-          variant_id,product_id,is_variant_for_sale,abc_grade
-          var_1,prd_1,true,
+          variant_id,product_id
+          var_1,prd_1
     expect:
       format: csv
       rows: |
@@ -962,9 +1016,10 @@ unit_tests:
         2025-02-03,,false
 
   - name: a_stock_out_loses_the_daily_sales_of_the_28_days_before_it
-    description: A variant launched two days before a stock-out at 4 a day and 40.00 each loses 160.00 on each of its days; its second stock-out reads the three in-stock days before it, leaving out the first stock-out's days and their sale, and loses 130.00; a 28-day window leaves out the 29th day back; a stock-out on a variant's first day, with no in-stock day before it, loses nothing; full-price units and the grade come through.
+    description: A variant launched two days before a stock-out at 4 a day and 40.00 each loses 160.00 on each of its days; its second stock-out reads the three in-stock days before it, leaving out the first stock-out's days and their sale, and loses 130.00; a 28-day window leaves out the 29th day back; a stock-out on a variant's first day, with no in-stock day before it, loses nothing; full-price units come through.
     model: fct_ecommerce_high_level__variant_days
     config: { tags: ["template:ecommerce"] }
+    overrides: { macros: { is_incremental: false } }
     given:
       - input: ref('int_ecommerce_high_level__create_variant_days')
         format: csv
@@ -981,33 +1036,34 @@ unit_tests:
           var_3,wh_cph,2025-01-05,false,10,10,400.00
           var_3,wh_cph,2025-01-06,false,1,1,30.00
           var_3,wh_cph,2025-02-03,true,0,0,0.00
-      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+      - input: ref('dim_products_base__variants')
         format: csv
         rows: |
-          variant_id,product_id,is_variant_for_sale,abc_grade
-          var_1,prd_1,true,a
-          var_2,prd_2,true,c
-          var_3,prd_3,true,b
+          variant_id,product_id
+          var_1,prd_1
+          var_2,prd_2
+          var_3,prd_3
     expect:
       format: csv
       rows: |
-        variant_id,calendar_date,full_price_units_sold,estimated_lost_net_sales_excl_vat_eur,abc_grade
-        var_1,2025-02-01,4,0.00,a
-        var_1,2025-02-02,3,0.00,a
-        var_1,2025-02-03,0,160.00,a
-        var_1,2025-02-04,2,160.00,a
-        var_1,2025-02-05,2,0.00,a
-        var_1,2025-02-06,0,130.00,a
-        var_2,2025-02-01,3,0.00,c
-        var_2,2025-02-02,0,0.00,c
-        var_3,2025-01-05,10,0.00,b
-        var_3,2025-01-06,1,0.00,b
-        var_3,2025-02-03,0,30.00,b
+        variant_id,calendar_date,full_price_units_sold,estimated_lost_net_sales_excl_vat_eur
+        var_1,2025-02-01,4,0.00
+        var_1,2025-02-02,3,0.00
+        var_1,2025-02-03,0,160.00
+        var_1,2025-02-04,2,160.00
+        var_1,2025-02-05,2,0.00
+        var_1,2025-02-06,0,130.00
+        var_2,2025-02-01,3,0.00
+        var_2,2025-02-02,0,0.00
+        var_3,2025-01-05,10,0.00
+        var_3,2025-01-06,1,0.00
+        var_3,2025-02-03,0,30.00
 
   - name: stock_with_no_movement_for_91_days_is_dead
     description: A sale 70 or 90 days back or a delivery 35 days back keeps a product alive; 91 days with neither and recorded stock is dead. Zero, negative or unknown stock is never dead; day 60 and day 90 of the data are never dead and day 91 can be.
     model: fct_ecommerce_high_level__variant_days
     config: { tags: ["template:ecommerce"] }
+    overrides: { macros: { is_incremental: false } }
     given:
       - input: ref('int_ecommerce_high_level__create_variant_days')
         format: csv
@@ -1024,16 +1080,16 @@ unit_tests:
           var_5,2024-12-30,5,0,0,2024-10-01
           var_5,2024-12-31,5,0,0,2024-10-01
           var_6,2025-06-01,,0,0,2024-10-01
-      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+      - input: ref('dim_products_base__variants')
         format: csv
         rows: |
-          variant_id,product_id,is_variant_for_sale,abc_grade
-          var_1,prd_1,true,
-          var_2,prd_2,true,
-          var_3,prd_3,true,
-          var_4,prd_4,true,
-          var_5,prd_5,true,
-          var_6,prd_6,true,
+          variant_id,product_id
+          var_1,prd_1
+          var_2,prd_2
+          var_3,prd_3
+          var_4,prd_4
+          var_5,prd_5
+          var_6,prd_6
     expect:
       format: csv
       rows: |
