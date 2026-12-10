@@ -783,7 +783,10 @@ def test_install_replaces_a_stopped_container_only_when_told_yes(
     assert [call for call in calls if call.startswith(REPLACING)] == [
         call for call in calls if call.startswith(("docker rm", "docker run"))
     ]
-    assert not [call for call in calls if " exec " in call and "uv sync" not in call]
+    # Only the new container is looked into: once it answers, then uv sync.
+    assert [call for call in calls if " exec " in call and "uv sync" not in call] == [
+        "docker exec metrics-book-test docker info"
+    ]
 
 
 def test_install_refuses_a_stopped_container_whose_data_is_not_on_the_volume(
@@ -816,6 +819,10 @@ def test_install_starts_a_container_that_does_not_exist_yet(
 
     assert result.returncode == 0, result.stderr
     assert [call for call in calls if call.startswith("docker run ")]
+    # A fresh cache volume is root's until the entrypoint has started.
+    ready = calls.index("docker exec metrics-book-test docker info")
+    synced = next(index for index, call in enumerate(calls) if "uv sync" in call)
+    assert ready < synced
 
 
 def test_install_changes_nothing_when_docker_cannot_say_whether_it_exists(
