@@ -129,7 +129,7 @@ def solid(layers: Sequence[str]) -> str | None:
 class Roles:
     """A mode's palette, so a colour is told by the role whose value it is.
 
-    A translucent role (dark `worse-soft` is #d98a801f) paints a colour of its
+    A translucent role (a `worse-soft` such as #d98a801f) paints a colour of its
     own over whatever is under it, so it is matched blended over that layer.
     """
 

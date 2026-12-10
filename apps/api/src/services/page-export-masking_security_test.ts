@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "./ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -80,6 +81,36 @@ const pages: PageCatalog = {
       exports: ["markdown", "pdf"],
       csv: true,
       sections: [{ blocks: [{ table: { rows: customer, dataset } }] }],
+    },
+    {
+      path: "sales/pivot",
+      title: "Pivot",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Pivot",
+      kind: "dashboard",
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["markdown", "pdf"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            {
+              pivot: {
+                rows: customer,
+                columns: `${orders}.channel`,
+                metrics: [{ dataset, metric: "total_net_sales_excl_vat" }],
+                dataset,
+                totals: true,
+              },
+            },
+          ],
+        },
+      ],
     },
     {
       path: "sales/alerts",
@@ -232,6 +263,7 @@ function exports(
     pageService,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries,
       catalog: fixture.catalog,
       records,
@@ -319,9 +351,9 @@ const person = (id: string, roles: string[]): Principal => ({
   attributes: {},
   connection: { kind: "session", id: `session-${id}` },
 });
-const markdownOf = async (principal: Principal) => {
+const markdownOf = async (principal: Principal, path = "sales/customers") => {
   const { pageExports } = exports();
-  const answer = await pageExports.export(principal, "sales/customers", {
+  const answer = await pageExports.export(principal, path, {
     format: "markdown",
   });
   if (!("markdown" in answer)) throw new Error("Expected a Markdown export");
@@ -359,6 +391,38 @@ describe("a page export", () => {
     expect(readerQueries.length).toBeGreaterThan(0);
     for (const after of readerQueries)
       expect(after).toEqual({ unmasked: ["pii"], masked: [] });
+  });
+
+  it("leaves a pivot over a masked dimension out of a masked requester's Markdown and writes real ids for one who may unmask it", async () => {
+    const viewer = person(`export-viewer-${randomUUID()}`, ["viewer"]);
+    const reader = person(`export-reader-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+    ]);
+    const masked = await markdownOf(viewer, "sales/pivot");
+    const real = await markdownOf(reader, "sales/pivot");
+    // The unmasking requester's grid: a row per customer, with totals.
+    const ids = real.match(/cus_\d+/gu) ?? [];
+    expect(ids.length).toBeGreaterThan(0);
+    expect(real).toContain("### total_net_sales_excl_vat");
+    expect(real).toContain("| Total |");
+    expect(real.match(HASH)).toBeNull();
+    // The masked requester's cells are refused (sorting by the customer
+    // would reveal the order of the real ids), so the grid is left out: no
+    // id, no row, no total of it reaches the file.
+    expect(masked).not.toContain("### total_net_sales_excl_vat");
+    expect(masked).not.toMatch(/cus_\d+/u);
+    for (const id of new Set(ids)) expect(masked).not.toContain(id);
+    expect(masked).not.toContain("| Total |");
+    // Each requester's queries are their own, with their own masking.
+    const viewerQueries = await queryMasking(viewer.id);
+    expect(viewerQueries.length).toBeGreaterThan(0);
+    for (const after of viewerQueries)
+      expect(after).not.toMatchObject({ unmasked: ["pii"] });
+    const readerQueries = await queryMasking(reader.id);
+    expect(readerQueries).toContainEqual({ unmasked: ["pii"], masked: [] });
+    for (const after of readerQueries)
+      expect(after).not.toMatchObject({ masked: ["pii"] });
   });
 
   it("refuses a rendered file showing a tag in the clear once it is masked for the requester", async () => {

@@ -4,12 +4,14 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+import yaml
 
 from metrics_book.assets import ASSETS
 from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, oklch, over
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check, warnings, worst_adjacent
+from metrics_book.palettes.status import ANCHOR, STATUSES, TRIO_ROLES, trio
 from metrics_book.palettes.suggest import nearest_passing
 
 # The reference validator's own example: Harbor's categorical colours.
@@ -17,9 +19,10 @@ LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 LIGHT += ["#6250d6", "#e34948"]
 DARK = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
 DARK += ["#9085e9", "#e66767"]
+CORE = ["bottle", "harbor", "fjord", "graphite", "iris"]
 
 
-def changed(mode: str, **roles: str) -> Palette:
+def changed(mode: str, **roles: str) -> dict[str, dict[str, str]]:
     palette = {name: dict(colours) for name, colours in resolve("harbor").items()}
     palette[mode].update({role.replace("_", "-"): hex for role, hex in roles.items()})
     return palette
@@ -93,8 +96,6 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         "chart-text": "ink-3",
         "chart-grid": "line",
         "chart-axis": "line-strong",
-        "worse": "out",
-        "warning": "load-warning",
     }
     palette = resolve("bottle")
     for mode, block in (("light", light), ("dark", dark)):
@@ -102,6 +103,133 @@ def test_bottle_matches_the_shared_theme_in_both_modes() -> None:
         assert {role: palette[mode][role] for role in roles} == {
             role: tokens[token] for role, token in roles.items()
         }
+        # The status trio is derived from the shared amber, not tied role by role:
+        # light keeps it exactly; dark lowers its chroma to what the red holds
+        # (docs/design/palettes.md, The status trio).
+        assert ANCHOR[mode] == tokens["load-warning"]
+    assert palette["light"]["warning"] == ANCHOR["light"]
+
+
+@pytest.mark.parametrize("name", CORE)
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_every_core_palette_carries_the_derived_status_trio(
+    name: str, mode: str
+) -> None:
+    colours = resolve(name)[mode]
+
+    assert {role: colours[role] for role in TRIO_ROLES} == trio(
+        mode, colours["surface"]
+    )
+
+
+@pytest.mark.parametrize("name", CORE)
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_each_status_trio_is_one_family_that_reads(name: str, mode: str) -> None:
+    colours = resolve(name)[mode]
+    surface = colours["surface"]
+    for roles in (STATUSES, tuple(f"{role}-soft" for role in STATUSES)):
+        solid = [over(colours[role], surface) for role in roles]
+        lightness = [oklch(colour)[0] for colour in solid]
+        chroma = [oklch(colour)[1] for colour in solid]
+        assert max(lightness) - min(lightness) <= 0.02, (roles, lightness)
+        assert max(chroma) - min(chroma) <= 0.02, (roles, chroma)
+    for role in STATUSES:
+        text = colours[role]
+        assert contrast(text, over(colours[f"{role}-soft"], surface)) >= 4.5
+        assert contrast(text, surface) >= 4.5
+
+
+def test_the_dark_trio_sits_at_lightness_078_so_the_red_reads_as_red() -> None:
+    dark = trio("dark", "#191e22")
+
+    assert [dark[role] for role in STATUSES] == ["#77ce8b", "#e0af4c", "#ff968a"]
+    for role in STATUSES:
+        assert oklch(dark[role])[0] == pytest.approx(0.78, abs=0.005)
+        assert contrast(dark[role], "#191e22") >= 4.5
+        assert contrast(dark[role], dark[f"{role}-soft"]) >= 4.5
+    # Light stays on the amber's own lightness and exact hex.
+    assert trio("light", "#ffffff")["warning"] == ANCHOR["light"]
+
+
+def project_palette(root: Path, name: str, text: str) -> None:
+    (root / "palettes").mkdir(exist_ok=True)
+    (root / "palettes" / f"{name}.yml").write_text(text)
+
+
+def test_a_hand_edited_status_colour_breaks_the_equality_and_the_family(
+    tmp_path: Path,
+) -> None:
+    # A copy of the core file with one status colour changed by hand, resolved
+    # through the real path.
+    document = yaml.safe_load((ASSETS / "palettes/bottle.yml").read_text())
+    document["light"]["worse"] = "#c4382f"
+    project_palette(tmp_path, "edited", yaml.safe_dump(document))
+
+    colours = resolve("edited", tmp_path)["light"]
+    chroma = [oklch(colours[role])[1] for role in STATUSES]
+
+    assert colours["worse"] == "#c4382f"
+    assert {role: colours[role] for role in TRIO_ROLES} != trio(
+        "light", colours["surface"]
+    )
+    assert max(chroma) - min(chroma) > 0.02
+
+
+def test_the_core_palette_files_set_no_status_colour() -> None:
+    for file in (ASSETS / "palettes").glob("*.yml"):
+        document = yaml.safe_load(file.read_text())
+        for mode in ("light", "dark"):
+            assert not set(TRIO_ROLES) & set(document.get(mode, {})), file.name
+
+
+@pytest.mark.parametrize(
+    ("base", "surface", "dark_surface"),
+    [
+        ("bottle", "#f4f0e6", "#1a1b1f"),
+        ("harbor", "#f0ebdf", "#15181d"),
+        ("iris", "#eeeae0", "#161722"),
+    ],
+)
+def test_a_project_palette_with_its_own_surface_gets_a_trio_that_passes(
+    tmp_path: Path, base: str, surface: str, dark_surface: str
+) -> None:
+    project_palette(
+        tmp_path,
+        "paper",
+        f'extends: {base}\nlight:\n  surface: "{surface}"\n'
+        f'dark:\n  surface: "{dark_surface}"\n',
+    )
+
+    palette = resolve("paper", tmp_path)
+
+    for mode, own in (("light", surface), ("dark", dark_surface)):
+        assert {role: palette[mode][role] for role in TRIO_ROLES} == trio(mode, own)
+    assert [
+        f.what for f in check(palette) if f.refusal.field.split(".")[-1] in STATUSES
+    ] == []
+
+
+def test_a_palette_that_sets_a_status_colour_keeps_it(tmp_path: Path) -> None:
+    project_palette(
+        tmp_path,
+        "own",
+        'extends: harbor\nlight:\n  surface: "#f4f0e6"\n  better: "#0e7743"\n',
+    )
+
+    light = resolve("own", tmp_path)["light"]
+
+    assert light["better"] == "#0e7743"
+    assert light["worse"] == trio("light", "#f4f0e6")["worse"]
+
+
+def test_a_status_suggestion_keeps_the_family() -> None:
+    palette = changed("light", worse="#e0807a")
+    finding = next(f for f in check(palette) if "worse is" in f.what)
+
+    assert (
+        finding.refusal.suggestion
+        == trio("light", palette["light"]["surface"])["worse"]
+    )
 
 
 def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
@@ -138,7 +266,7 @@ def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
             changed("light", worse="#e0807a"),
             [
                 "light: worse is 2.78:1 on surface, below 4.5:1",
-                "light: worse is 2.42:1 on worse-soft, below 4.5:1",
+                "light: worse is 2.46:1 on worse-soft, below 4.5:1",
             ],
         ),
         (
@@ -168,7 +296,7 @@ def test_the_dark_core_mark_is_a_tile_that_reads_on_a_dark_surface() -> None:
             changed("light", warning="#f0b44c"),
             [
                 "light: warning is 1.85:1 on surface, below 4.5:1",
-                "light: warning is 1.68:1 on warning-soft, below 4.5:1",
+                "light: warning is 1.64:1 on warning-soft, below 4.5:1",
             ],
         ),
         (

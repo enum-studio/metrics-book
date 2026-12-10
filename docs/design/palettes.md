@@ -122,8 +122,10 @@ OKLCH:
   colour is moved to a tone by its OKLCH lightness at its own hue, and brought
   into sRGB by lowering chroma only, so the hue never shifts.
 - The theme also sets the nav highlight, the current, previous and plan
-  series and the sequential ramp. The breakdown and change colours stay the
-  base palette's, already checked for colour-blind separation.
+  series and the sequential ramp. It checks the status trio (below) on the
+  theme's own surface and reports its contrast, but writes none of the six
+  roles: the resolver derives them when the palette is read. The breakdown colours stay the base palette's, already
+  checked for colour-blind separation.
 
 The result is written as `palettes/<project>.yml` extending the base palette,
 then held to the rules below like any palette, and a failure is refused with
@@ -214,6 +216,64 @@ ordering for the agent to fix.
 Categorical slots may sit below 3:1 on the surface: every chart that uses
 them carries a legend, and a table or tooltip gives each value.
 
+## The status trio
+
+`better`, `warning` and `worse`, with their `-soft` grounds, are one family,
+derived by one function, `metrics_book.palettes.status.trio`. It is derived on
+the resolved palette's own surface: a core palette, a project palette that
+extends one and sets its own surface, and `mb brand theme` all get a trio that
+reads on their own surface. The core palette files do not carry the six roles.
+The resolver fills any of them the chain does not set, after the chain is
+merged, so a palette that sets one keeps its own value. No core status colour
+is picked by hand: `apps/cli/tests/palettes/test_palette_rules.py` compares each
+resolved core palette with the function, so a hand edit fails. When a status
+text fails a rule, the suggestion is the trio's colour on that surface, so the
+fix keeps the family.
+
+Upgrade note: the status colours changed in every core palette and in every
+palette that extends one. After upgrading, run `mb fmt` to refresh each
+report's palette block (`palette.report.stale` names the reports that need
+it).
+
+- The anchor is the shared amber, `--load-warning` in `packages/tokens`:
+  `#905f00` in light and `#f2be55` in dark.
+- Light texts take the anchor's OKLCH lightness. Dark texts take L 0.78, not
+  the amber's 0.83: at 0.83 the red holds so little chroma that it reads as
+  salmon, and at 0.78 it reads as red while the amber stays close to the
+  tokens' `#f2be55`. All three share one chroma, the most that all three hues
+  hold in sRGB, up to the anchor's. Only the hue changes: green at 150
+  degrees, the anchor's own amber (74 in light, 82 in dark) and red at 27.
+  150 is a leaf green, clear of teal and of yellow-green. 27 is a red that
+  reads as a loss, clear of the amber and of pink.
+- The grounds do the same at the anchor ground's lightness and chroma
+  (`#fcf0e0` and `#3a2c18`).
+- Every text reads at 4.5:1 on its ground and on the surface. A ground that
+  falls short moves towards the surface. Texts that fall short on a brand's
+  surface move away from it together, so they stay one family.
+
+In light mode every hue holds the amber's chroma, so the amber stays exactly
+`#905f00`. In dark mode the three texts share chroma 0.128 at L 0.78, so the
+amber is `#e0af4c` beside the tokens' `#f2be55`. On Bottle's dark surface the
+texts read at 8.8:1 (`better`), 8.3:1 (`warning`) and 8.0:1 (`worse`). The test
+bounds each trio's lightness and chroma spread at 0.02, texts and grounds, in
+both modes.
+
+| Role | Light | Dark |
+|---|---|---|
+| `better` | `#327c47` | `#77ce8b` |
+| `better-soft` | `#e9f6eb` | `#203424` |
+| `warning` | `#905f00` | `#e0af4c` |
+| `warning-soft` | `#faf0e4` | `#382d17` |
+| `worse` | `#a14e46` | `#ff968a` |
+| `worse-soft` | `#ffedeb` | `#402724` |
+
+`packages/tokens/tokens.css` is a look shared with another product, so it is
+not edited here, and Bottle's tie to it is narrower. Bottle's grounds, lines,
+text and accent still match the tokens role by role, and the trio's anchor is
+the tokens' `--load-warning` in both modes. Bottle's `worse` no longer matches
+`--out` (`#9a2f22` and `#d98a80`), and its dark `warning` is
+`--load-warning` at lower chroma.
+
 ## Iris
 
 A cool page ground separates the white surfaces in light mode. Deep navy
@@ -244,9 +304,9 @@ and categorical charts use Harbor's validated sequence.
 | `current` | `#5445bc` | `#b4a9ff` |
 | `previous` | `#797f96` | `#7983a4` |
 | `plan` | `#424960` | `#c5cae0` |
-| `worse` | `#b63236` | `#f3958e` |
-| `better` | `#0e7743` | `#4cc38a` |
-| `warning` | `#9a5b00` | `#f0b44c` |
+| `worse` | `#a14e46` | `#ff968a` |
+| `better` | `#327c47` | `#77ce8b` |
+| `warning` | `#905f00` | `#e0af4c` |
 | `seq-1` to `seq-7` | `#e9e6fb` `#cbc3f5` `#b0a3eb` `#8979dc` `#6959cc` `#5445bc` `#3b2f8e` | `#30284e` `#463778` `#6150a9` `#806dd1` `#a08ced` `#b4a9ff` `#d6ccff` |
 
 ## Bottle (the default)
@@ -280,18 +340,16 @@ for the current period, grey for the comparison and eight hues for breakdowns.
 | `plan` | `#444d54` | `#b0bac1` |
 | `cat-1` to `cat-8` | `#1d865a` `#d2983f` `#3d73b6` `#cc7044` `#7955a0` `#83963a` `#c66b89` `#4f509c` | `#339c6d` `#b57e26` `#4c88d3` `#cc7044` `#926abe` `#83963a` `#ca6e8c` `#6769bf` |
 | `seq-1` to `seq-7` | `#cfeddc` `#a3d9bb` `#6fbe95` `#3f9a6f` `#277a55` `#1b5a3e` `#133f2b` | `#133f2b` `#1b5a3e` `#277a55` `#3f9a6f` `#6fbe95` `#a3d9bb` `#cfeddc` |
-| `better` | `#1f4a3a` | `#8fc1a6` |
-| `better-soft` | `#e5efe9` | `#21332b` |
-| `worse` | `#9a2f22` | `#d98a80` |
-| `worse-soft` | `#f4e4e1` | `#d98a801f` |
-| `warning` | `#905f00` | `#f2be55` |
-| `warning-soft` | `#f3ece4` | `#392e20` |
+| `better` | `#327c47` | `#77ce8b` |
+| `better-soft` | `#e9f6eb` | `#203424` |
+| `worse` | `#a14e46` | `#ff968a` |
+| `worse-soft` | `#ffedeb` | `#402724` |
+| `warning` | `#905f00` | `#e0af4c` |
+| `warning-soft` | `#faf0e4` | `#382d17` |
 
 Supporting roles use the tokens' surface, lines, control edge and secondary ink.
-Warning is the tokens' own amber, `--load-warning`, so the app has one amber.
-Its soft ground is chosen for contrast: `#f3ece4` in light and `#392e20` in
-dark hold the amber at 4.69:1 and 7.74:1. The dark worse wash uses the tokens'
-red at 12% opacity. Dark sequential colours reverse the light ramp.
+The status colours are the status trio above, as in every core palette.
+Dark sequential colours reverse the light ramp.
 Dark `previous` uses the tokens' control grey.
 Two supplied values needed the smallest passing 0.005 OKLCH lightness steps:
 light `previous` moves from `#c4c5bf` (1.73:1 on white) to `#94958f` (3.01:1),
@@ -328,12 +386,12 @@ method's validated eight-hue order for breakdowns.
 | `plan` | `#3f444c` | `#c8cdd4` |
 | `cat-1` to `cat-8` | `#2a78d6` `#eb6834` `#1baf7a` `#eda100` `#e87ba4` `#008300` `#6250d6` `#e34948` | `#3987e5` `#d95926` `#199e70` `#c98500` `#d55181` `#008300` `#9085e9` `#e66767` |
 | `seq-1` to `seq-7` | `#cde2fb` `#9ec5f4` `#6da7ec` `#3987e5` `#256abf` `#184f95` `#0d366b` | `#16263b` `#184f95` `#256abf` `#3987e5` `#6da7ec` `#9ec5f4` `#cde2fb` |
-| `better` | `#0e7743` | `#4cc38a` |
-| `better-soft` | `#e7f4ec` | `#11291d` |
-| `worse` | `#c4382f` | `#f07a6e` |
-| `worse-soft` | `#fbeceb` | `#3a1a17` |
-| `warning` | `#9a5b00` | `#f0b44c` |
-| `warning-soft` | `#fdf3e1` | `#33270f` |
+| `better` | `#327c47` | `#77ce8b` |
+| `better-soft` | `#e9f6eb` | `#203424` |
+| `worse` | `#a14e46` | `#ff968a` |
+| `worse-soft` | `#ffedeb` | `#402724` |
+| `warning` | `#905f00` | `#e0af4c` |
+| `warning-soft` | `#faf0e4` | `#382d17` |
 
 ## Fjord and Graphite
 

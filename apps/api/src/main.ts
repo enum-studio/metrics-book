@@ -765,6 +765,7 @@ const app = createApp({
       records: recordService,
       alerts: alertService,
       ui,
+      brand,
     }),
   }),
   recordService,

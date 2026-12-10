@@ -9,6 +9,8 @@ What an agent that sets a palette calls, with no second copy of any of it:
 - suggest.nearest_passing(colour, minimum, against): the nearest colour at the same
   hue that reaches a contrast;
 - colour.contrast and colour.oklch;
+- status.trio(mode, surface): better, warning and worse and their grounds, one
+  family derived from the shared amber;
 - render.block and render.stylesheet.
 """
 
