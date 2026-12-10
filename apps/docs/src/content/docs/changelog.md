@@ -45,6 +45,14 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+### Monitoring
+
+- A kit render run (`mb kit preview`) reports under its own job name,
+  `kit_preview`, and the rendered Gatus configuration lists it. It reported as
+  `unknown` before. The CLI's list of job names had missed it since the job
+  shipped in 0.1.3, and the security test that compares that list with the
+  runner's jobs had been failing since then.
+
 ### For contributors
 
 - The goals security test of a withheld window passes again. It was red
