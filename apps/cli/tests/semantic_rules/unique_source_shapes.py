@@ -49,10 +49,19 @@ DATE_JOINS = {
 CHANNEL_JOINS = {FLIGHTS: s.join(s.FLIGHTS_CHANNEL), ORDERS: s.join(s.ORDERS_CHANNEL)}
 
 
+# The message anfra gives a join shape it cannot resolve, anchored at its start
+# as the API anchors it (RELATIONSHIP_NOT_FOUND_V2 in apps/api/src/semantic/engine.ts).
+RELATIONSHIP_NOT_FOUND = re.compile(
+    r'compile AQL for dataset "[^"\n]*": Relationship not found\. '
+    r"Cannot resolve relationship between selected fields"
+)
+
+
 def anfra_refusal(stderr: str) -> bool:
-    """Whether anfra refused the query itself: its YAML error, code query_invalid,
-    scope user. Anything else, a docker or anfra failure under load included, is
-    not a reading of the shape."""
+    """Whether anfra refused the join shape itself: its YAML error, code
+    query_invalid in scope user, saying it cannot resolve the relationship.
+    Anything else, a docker or anfra failure under load or a query anfra refuses
+    for another reason, is not a reading of the shape."""
     try:
         error = yaml.safe_load(stderr)["error"]
     except (yaml.YAMLError, KeyError, TypeError):
@@ -61,6 +70,7 @@ def anfra_refusal(stderr: str) -> bool:
         isinstance(error, dict)
         and error.get("code") == "query_invalid"
         and error.get("scope") == "user"
+        and RELATIONSHIP_NOT_FOUND.match(str(error.get("message", ""))) is not None
     )
 
 

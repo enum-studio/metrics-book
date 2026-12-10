@@ -125,7 +125,8 @@ def test_every_no_pin_text_is_true_of_its_joins(tmp_path: Path) -> None:
 def test_only_anfras_own_refusal_records_a_shape_as_refused() -> None:
     refused = (
         "---\nerror:\n  code: query_invalid\n  scope: user\n  message: 'compile AQL"
-        ' for dataset "x": Relationship not found.\'\n  request_id: ""\n'
+        ' for dataset "x": Relationship not found. Cannot resolve relationship'
+        ' between selected fields \'\n  request_id: ""\n'
     )
     assert anfra_refusal(refused)
     for failure in (
@@ -133,6 +134,8 @@ def test_only_anfras_own_refusal_records_a_shape_as_refused() -> None:
         "Error response from daemon: container is not running\n",
         "---\nerror:\n  code: internal\n  scope: system\n  message: boom\n",
         "---\nerror:\n  code: query_invalid\n  scope: system\n",
+        "---\nerror:\n  code: query_invalid\n  scope: user\n"
+        "  message: 'compile AQL for dataset \"x\": unknown field m'\n",
         "Traceback (most recent call last):\n  File x\n",
         "- not\n- a mapping\n",
     ):

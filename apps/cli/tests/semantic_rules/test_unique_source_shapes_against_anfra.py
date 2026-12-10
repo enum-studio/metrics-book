@@ -21,6 +21,7 @@ which rewrites the file and passes; review the diff, one entry a line.
 import os
 import re
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -52,8 +53,9 @@ ATTEMPTS = 3
 def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> object:
     """The models of the CTE that lists the channels' rows: the first, unless
     anfra first builds a many_to_many bridge without them. REFUSED when anfra
-    refuses the query; any other failure is tried again, then fails the test
-    with what docker and anfra printed, rather than reading as a refusal."""
+    refuses the join shape. Any other failure is tried again, then fails the
+    test with what docker and anfra printed, and SQL that reads no channels
+    fails it at once: neither reads as a refusal."""
     query = f"explore {{ dimensions {{ {CHANNELS}.channel }} measures {{ {metric} }} }}"
     failures: list[str] = []
     for _ in range(ATTEMPTS):
@@ -71,7 +73,12 @@ def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> objec
             break
         if anfra_refusal(run.stderr):
             return REFUSED
-        failures.append(f"exit {run.returncode}: {run.stderr.strip()[-2000:]}")
+        failures.append(
+            f"exit {run.returncode}: {run.stderr.strip()[-2000:]}"
+            f" {run.stdout.strip()[-2000:]}"
+        )
+        # A failure under load gets a moment to clear before the next try.
+        time.sleep(1)
     else:
         raise AssertionError(
             f"{dataset}|{metric} did not compile and anfra did not refuse it, "
@@ -84,7 +91,9 @@ def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> objec
         found = MARTS.findall(part)
         if CHANNELS in found:
             return [short(model) for model in found]
-    return REFUSED
+    raise AssertionError(
+        f"{dataset}|{metric} compiled, but no CTE reads {CHANNELS}:\n{sql}"
+    )
 
 
 def test_every_recorded_shape_still_reads_as_recorded(
