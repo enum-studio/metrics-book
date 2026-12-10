@@ -1106,7 +1106,7 @@ def read():
     for path in Path('/proc').glob('[0-9]*/status'):
         try:
             fields = dict(line.split(':',1) for line in path.read_text().splitlines())
-            argv = (path.parent / 'cmdline').read_bytes().decode().split('\0')
+            argv = (path.parent / 'cmdline').read_bytes().decode().split(chr(0))
         except (FileNotFoundError, ProcessLookupError):
             continue
         uid = fields['Uid'].split()[0]
