@@ -37,8 +37,8 @@ const click = async (element: Element | null | undefined) => {
 };
 const text = (selector: string) =>
   [...document.querySelectorAll(selector)].map((each) => each.textContent);
-const tree = () =>
-  document.querySelector("aside nav[aria-label='Your space sections']");
+/** The sidebar's Your space: a group per section, like a team's pages. */
+const tree = () => document.querySelector("aside nav[aria-label='Your space']");
 const popButton = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(".pop button")].find(
     (each) => each.textContent.includes(label),
@@ -50,23 +50,16 @@ const sections = () =>
     each.getAttribute("aria-label"),
   );
 
-it("shows All sections, Pinned, then the sections with counts, in the sidebar", async () => {
+it("lists each section in the sidebar as a group, with no second list", async () => {
   await show();
-  const links = [...(tree()?.querySelectorAll("a") ?? [])];
-  expect(links.map((each) => each.textContent)).toEqual([
-    "All sections3",
-    "Pinned2",
-    "Q4 review2",
-    "To read1",
+  const groups = [...(tree()?.querySelectorAll("section") ?? [])];
+  expect(groups.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Q4 review",
+    "To read",
   ]);
-  expect(links.map((each) => each.getAttribute("href"))).toEqual([
-    "/saved",
-    "/saved?folder=pinned",
-    "/saved?folder=f1",
-    "/saved?folder=f3",
-  ]);
-  expect(links[0]?.getAttribute("aria-current")).toBe("page");
-  expect(tree()?.querySelector("p")?.textContent).toBe("Your space");
+  expect(
+    document.querySelector("aside nav[aria-label='Your space sections']"),
+  ).toBeNull();
   expect(document.querySelector("h1")?.textContent).toBe("Your space");
 });
 
@@ -115,17 +108,16 @@ it("opens one section in the URL under its name, with a way back", async () => {
   ).toBe("/saved");
   expect(document.querySelector("main h2")).toBeNull();
   expect(document.querySelector("main h3")?.textContent).toBe("Board pack");
-  const open = tree()?.querySelector("[aria-current=page]");
-  expect(open?.getAttribute("href")).toBe("/saved?folder=f1");
 });
 
-it("changes the URL when a section is chosen in the tree", async () => {
+it("opens a sub-section from its row in the sidebar, marked as open", async () => {
   const { router } = await show();
-  await click(tree()?.querySelector("a[href='/saved?folder=f3']"));
-  expect(router.state.location.search).toEqual({ folder: "f3" });
-  expect(document.querySelector("h1")?.textContent).toBe("To read");
-  await click(tree()?.querySelector("a[href='/saved']"));
-  expect(router.state.location.search).toEqual({});
+  await click(tree()?.querySelector("a[href='/saved?folder=f2']"));
+  expect(router.state.location.search).toEqual({ folder: "f2" });
+  expect(document.querySelector("h1")?.textContent).toBe("Board pack");
+  expect(
+    tree()?.querySelector("[aria-current=page]")?.getAttribute("href"),
+  ).toBe("/saved?folder=f2");
 });
 
 it("has the sections in the menu drawer on a phone", async () => {
@@ -143,19 +135,19 @@ it("has the sections in the menu drawer on a phone", async () => {
     },
   });
   await click(open);
-  const inDrawer = drawer.querySelector(
-    "nav[aria-label='Your space sections']",
-  );
-  expect(inDrawer?.querySelector("[aria-current=page]")?.textContent).toContain(
-    "To read",
-  );
+  const inDrawer = drawer.querySelector("nav[aria-label='Your space']");
+  expect(
+    [...(inDrawer?.querySelectorAll("section") ?? [])].map((each) =>
+      each.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Q4 review", "To read"]);
 });
 
-it("shows no sections in the sidebar on another page", async () => {
+it("keeps the sections in the sidebar on every other page", async () => {
   await openAt("/catalog", (client) => {
     seedSaved(client);
   });
-  expect(tree()).toBeNull();
+  expect(tree()?.querySelectorAll("section")).toHaveLength(2);
 });
 
 it("says how to fill an empty section, and how to start a space", async () => {
@@ -184,7 +176,6 @@ it("says while it loads", async () => {
   expect(document.querySelector("[data-loading]")?.textContent).toContain(
     "Your space",
   );
-  expect(tree()?.textContent).toContain("Loading");
 });
 
 it("shows the api's refusal to someone who cannot save", async () => {

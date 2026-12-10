@@ -4,17 +4,9 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  BookOpen,
-  ChartColumn,
-  Database,
-  FileText,
   Folder,
-  LayoutDashboard,
-  type LucideIcon,
   MoreHorizontal,
   Pencil,
-  SquareDashed,
-  Table2,
   X,
 } from "lucide-react";
 import { useId, useMemo, useRef, useState, type SubmitEvent } from "react";
@@ -36,41 +28,11 @@ import {
   useSavedActions,
 } from "../saved/queries";
 import { filterWords } from "./add-block";
+import { KINDS, foldersIn, itemsIn } from "./order";
 import { SPACE_TITLE } from "./title";
 import "./space.css";
 
 type Notice = (message: string, undo: () => Promise<unknown>) => void;
-
-const KINDS: Record<SavedItem["kind"], [string, LucideIcon]> = {
-  metric: ["Metric", ChartColumn],
-  dataset: ["Dataset", Database],
-  model: ["dbt model", Table2],
-  page: ["Page", LayoutDashboard],
-  report: ["Report", FileText],
-  term: ["Term", BookOpen],
-  source: ["Source", Database],
-  block: ["Block", SquareDashed],
-};
-
-/** A folder's items in the order the person put them. */
-export const itemsIn = (items: readonly SavedItem[], folder: string | null) =>
-  items
-    .filter((item) => item.folder_id === folder)
-    .toSorted(
-      (a, b) =>
-        a.position - b.position || a.created_at.localeCompare(b.created_at),
-    );
-
-/** A folder's sub-folders in their order. */
-export const foldersIn = (
-  folders: readonly SavedFolder[],
-  parent: string | null,
-) =>
-  folders
-    .filter((folder) => folder.parent_id === parent)
-    .toSorted(
-      (a, b) => a.position - b.position || a.name.localeCompare(b.name),
-    );
 
 /**
  * One section of the space: its heading and menu, its items in order (a block

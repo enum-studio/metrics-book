@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type SubmitEvent } from "react";
 import { Popover } from "../shell/popover";
 import {
@@ -16,11 +16,13 @@ export function NewFolder({
   folders,
   label,
   className = "mb-button",
+  icon: Icon = FolderPlus,
 }: {
   parent: SavedFolder | null;
   folders: readonly SavedFolder[];
   label: string;
   className?: string;
+  icon?: LucideIcon;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const field = useId();
@@ -60,7 +62,7 @@ export function NewFolder({
           setOpen(!open);
         }}
       >
-        <FolderPlus size={14} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
         {label}
       </button>
       <Popover

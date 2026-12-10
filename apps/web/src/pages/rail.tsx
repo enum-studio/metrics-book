@@ -44,7 +44,7 @@ import {
 import type { PageFilters } from "./filters";
 import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
-import { SpaceGroup, useOwnSpace } from "../space/rail";
+import { SpaceGroups, useOwnSpace } from "../space/rail";
 import { SPACE_TITLE } from "../space/title";
 
 // Use familiar destination symbols when a project's route describes that subject.
@@ -388,7 +388,9 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
           }}
         />
       )}
-      {space && selected === "" && <SpaceGroup compact={compact} />}
+      {space && selected === "" && (
+        <SpaceGroups compact={compact} viewer={viewer} />
+      )}
       {shown.length > 0 && (
         <nav aria-label="Pages" className={compact ? "space-y-1" : undefined}>
           {shown.map((group, index) => (

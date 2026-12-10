@@ -7,6 +7,7 @@ import { badgeQuery, pageQuery, shellQuery, type Shell } from "./data";
 import { meQuery } from "../shell/theme";
 import { pageFilters } from "./filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
+import { SAVED, seedSaved } from "../saved/test-saved";
 
 afterEach(() => {
   close();
@@ -403,11 +404,35 @@ it("keeps a person's curated home available alongside page-only team choices", a
 it("puts a person's own space first, with the pages for everyone, and keeps team pages under their team", async () => {
   const { router } = await openAt("/pages/sales/overview", (cache) => {
     cache.setQueryData(shellQuery.queryKey, teamShell);
+    seedSaved(cache);
   });
   expect(teamSelect().options[0]?.textContent).toBe("Your space");
   expect(teamSelect().value).toBe("");
-  const space = rail().querySelector('nav[aria-label="Your space"] a');
-  expect(space?.getAttribute("href")).toBe("/saved");
+  // Each top section is a group like a team's, its items and sub-sections
+  // under it in order, then a New section row.
+  const space = rail().querySelector('nav[aria-label="Your space"]');
+  const groups = [...(space?.querySelectorAll("section") ?? [])].map(
+    (group) => [
+      group.getAttribute("aria-label"),
+      [...group.querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    ],
+  );
+  expect(groups).toEqual([
+    [
+      "Q4 review",
+      [
+        ["Sales overview", "/pages/sales/overview"],
+        ["Board pack", "/saved?folder=f2"],
+      ],
+    ],
+    ["To read", [["gone.html", "/saved?folder=f3"]]],
+  ]);
+  expect(
+    space?.querySelector("button[aria-haspopup=dialog]")?.textContent,
+  ).toBe("New section");
   expect(teamPageNames()).toEqual(["How it works"]);
   act(() => {
     selectTeam("marketing");
@@ -426,13 +451,20 @@ it("puts a person's own space first, with the pages for everyone, and keeps team
 });
 
 it("shows a person without teams their space with no switcher", async () => {
-  await openAt("/pages/sales/overview");
+  await openAt("/pages/sales/overview", (cache) => {
+    seedSaved(cache, {
+      ...SAVED,
+      items: [],
+      folders: SAVED.folders.filter((folder) => folder.id === "f3"),
+    });
+  });
   expect(rail().querySelector("select[aria-label=Team]")).toBeNull();
-  expect(
-    rail()
-      .querySelector('nav[aria-label="Your space"] a')
-      ?.getAttribute("href"),
-  ).toBe("/saved");
+  // An empty section still opens: its one row says it is empty.
+  const empty = rail().querySelector(
+    'nav[aria-label="Your space"] section[aria-label="To read"] a',
+  );
+  expect(empty?.textContent).toBe("Empty");
+  expect(empty?.getAttribute("href")).toBe("/saved?folder=f3");
 });
 
 it("keeps a fold made in the drawer, while the compact rail shows every page", async () => {
