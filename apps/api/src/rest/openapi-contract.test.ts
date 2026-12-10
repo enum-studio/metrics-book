@@ -5,7 +5,12 @@ import { generateOpenApiDocument } from "../../scripts/openapi.js";
 import { APP_SCOPE_CEILING } from "../auth/client-ids.js";
 import { ACCESS_WRITE_SCOPE, OPS_WRITE_SCOPE } from "../auth/oauth.js";
 import { SERVICE_CODES } from "../services/codes.js";
-import { SCOPE_DESCRIPTIONS, TAGS, tagFor } from "./openapi-contract.js";
+import {
+  SCOPE_DESCRIPTIONS,
+  TAGS,
+  securityRequirements,
+  tagFor,
+} from "./openapi-contract.js";
 import { REFUSAL_CODES } from "./validation.js";
 
 const METHODS = ["get", "post", "put", "patch", "delete"] as const;
@@ -85,6 +90,7 @@ describe("the OpenAPI document as a published contract", () => {
       "bearerAuth",
       "cliToken",
       "oauth2",
+      "renderTicket",
       "sessionCookie",
     ]);
     for (const scheme of Object.values(schemes))
@@ -193,6 +199,19 @@ describe("the OpenAPI document as a published contract", () => {
     expect(by("set_preferences")?.security).toEqual([{ sessionCookie: [] }]);
     // A download link is its own credential.
     expect(by("download_query_link")?.security).toEqual([]);
+    // The renderer's exchange takes its one-time ticket and nothing else.
+    expect(by("exchange_page_export_render")?.security).toEqual([
+      { renderTicket: [] },
+    ]);
+    // A list with no credential would read as public: generating refuses it.
+    expect(() =>
+      securityRequirements(
+        { scope: "metrics:read", sessionCookie: false } as never,
+        "post",
+        "/api/v1/me/pins",
+        "session",
+      ),
+    ).toThrow(/would accept no credential/);
   });
 
   it("lists only the errors an operation can return", async () => {

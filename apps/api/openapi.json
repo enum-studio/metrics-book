@@ -5977,6 +5977,11 @@
         },
         "type": "oauth2"
       },
+      "renderTicket": {
+        "description": "A one-time ticket the API gives the page export renderer, sent as Authorization: Bearer <ticket>. No other caller holds one; a frontend never calls the operations that take it.",
+        "scheme": "bearer",
+        "type": "http"
+      },
       "sessionCookie": {
         "description": "The browser session of a signed-in person. Only the web app calls with it; its writes also pass the same-origin check.",
         "in": "cookie",
@@ -38793,13 +38798,7 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "cliToken": ["metrics:read"]
-          },
-          {
-            "sessionCookie": []
+            "renderTicket": []
           }
         ],
         "summary": "Exchange a render ticket for a render token",

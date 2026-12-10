@@ -257,6 +257,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  * - session_or_app_profile: a browser session, or a declared app's token that
  *   holds profile and the resource's read scope (viaAppWithProfile in
  *   services/preferences.ts; authenticate asks every token for the scope).
+ * - renderer: the page export renderer alone, with the one-time render ticket
+ *   the API gave it (auth/page-export-render.ts); no other caller holds one.
  */
 export type Callers =
   | "any"
@@ -264,7 +266,8 @@ export type Callers =
   | "person"
   | "own_sign_in"
   | "session"
-  | "session_or_app_profile";
+  | "session_or_app_profile"
+  | "renderer";
 
 /** The operations whose callers a route module declares (Callers); every operation must have one. */
 export const operationCallers = new Map<string, Callers>();

@@ -209,6 +209,8 @@ export const SECURITY_SCHEMES_DESCRIPTIONS = {
   cliToken: `The Metrics Book CLI's access token for a person, from the device flow (mb login), sent as Authorization: Bearer <token>. It holds ${DATA_SCOPE}, and for at most one hour ${ACCESS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[ACCESS_WRITE_SCOPE] ?? ""}) or ${OPS_WRITE_SCOPE} (${SCOPE_DESCRIPTIONS[OPS_WRITE_SCOPE] ?? ""}), with no refresh token. An operation lists the scope it needs.`,
   sessionCookie:
     "The browser session of a signed-in person. Only the web app calls with it; its writes also pass the same-origin check.",
+  renderTicket:
+    "A one-time ticket the API gives the page export renderer, sent as Authorization: Bearer <ticket>. No other caller holds one; a frontend never calls the operations that take it.",
 } as const;
 
 /**
@@ -227,6 +229,7 @@ export function securityRequirements(
   who: Callers,
   extraScopes: readonly string[] = [],
 ): Record<string, string[]>[] {
+  if (who === "renderer") return [{ renderTicket: [] }];
   const appReads = readsOnlyRequest(method, path);
   const requirements: Record<string, string[]>[] = [];
   if (who === "any" || who === "no_app") requirements.push({ bearerAuth: [] });
@@ -248,6 +251,11 @@ export function securityRequirements(
   )
     requirements.push({ cliToken: [resource.scope, ...extraScopes] });
   if (resource.sessionCookie) requirements.push({ sessionCookie: [] });
+  // OpenAPI reads an empty list as "no credential needed".
+  if (requirements.length === 0)
+    throw new Error(
+      `${method.toUpperCase()} ${path} would accept no credential: its callers (${who}) and its resource share none.`,
+    );
   return requirements;
 }
 

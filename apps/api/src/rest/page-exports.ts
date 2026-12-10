@@ -20,7 +20,8 @@ import {
   callers,
 } from "./validation.js";
 // Who may call these: any credential the resource takes
-callers("any", "exchange_page_export_render", "export_page", "get_page_export");
+callers("any", "export_page", "get_page_export");
+callers("renderer", "exchange_page_export_render");
 
 export const pageExportInput = z.strictObject({
   format: z.enum(["present", "markdown", "pdf", "pptx"]),

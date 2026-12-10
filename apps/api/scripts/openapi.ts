@@ -533,6 +533,11 @@ export async function generateOpenApiDocument() {
             name: sessionCookieName(auth),
             description: SECURITY_SCHEMES_DESCRIPTIONS.sessionCookie,
           },
+          renderTicket: {
+            type: "http",
+            scheme: "bearer",
+            description: SECURITY_SCHEMES_DESCRIPTIONS.renderTicket,
+          },
         },
       },
     },
