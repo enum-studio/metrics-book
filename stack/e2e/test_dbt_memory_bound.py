@@ -8,8 +8,11 @@ from e2e_support import E2eStack, JobRun, run
 def test_the_dbt_build_stays_under_its_memory_bound(
     stack: E2eStack, first_run: JobRun
 ) -> None:
-    (build,) = [s for s in stack.steps(first_run.id) if s["kind"] == "dbt_build"]
-    assert build["status"] == "passed"
+    steps = [s for s in stack.steps(first_run.id) if s["kind"] == "dbt_build"]
+    # On duckdb the lake steps run as dbt_build too, under the same memory limit
+    # (docs/specs/2026-12-09-ducklake-marts.md, D9), so every one must pass.
+    assert [s["name"] for s in steps].count("dbt build") == 1
+    assert [(s["name"], s["status"]) for s in steps if s["status"] != "passed"] == []
     assert stack.sql(
         "jobs_rw", "metrics_book", "select id from run where job = %s", ("chain",)
     ) == [{"id": first_run.id}]
