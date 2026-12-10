@@ -7,9 +7,28 @@ from runner_support import REPOSITORY
 from metrics_book_runner.restore import (
     FUNCTIONS,
     NOTIFICATION_TIMEZONE_PREDICATE,
+    VIEWS,
     RestoreError,
     selected_toc,
 )
+
+
+def created(kind: str) -> set[str]:
+    """Every name a migration creates of this kind, read from the migration
+    files alone, so the check needs no Postgres and runs in the light gate."""
+    return {
+        name.lower()
+        for path in (REPOSITORY / "apps/api/drizzle").glob("*.sql")
+        for name in re.findall(
+            r"create\s+(?:or\s+replace\s+)?" + kind + r"\s+public\.([a-z_][a-z0-9_]*)",
+            path.read_text(),
+            flags=re.IGNORECASE,
+        )
+    }
+
+
+MIGRATION_FUNCTIONS = created("function")
+MIGRATION_VIEWS = created(r"(?:materialized\s+)?view")
 
 
 def current_inventory() -> bytes:
@@ -130,6 +149,7 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public publish_intent_abandon(uuid, uuid, "
         "timestamp with time zone) migrator",
         "FUNCTION public connector_grant_live(text, text) migrator",
+        "FUNCTION public page_export_note_masking(uuid, jsonb) migrator",
     ],
 )
 def test_known_executable_definitions_are_skipped(description: str) -> None:
@@ -169,14 +189,35 @@ def test_timezone_check_uses_trusted_migration_body() -> None:
 
 
 def test_every_migration_function_is_in_the_restore_inventory() -> None:
-    created = {
-        name.lower()
-        for path in (REPOSITORY / "apps/api/drizzle").glob("*.sql")
-        for name in re.findall(
-            r"create\s+(?:or\s+replace\s+)?function\s+public\.([a-z_][a-z0-9_]*)",
-            path.read_text(),
-            flags=re.IGNORECASE,
-        )
-    }
-    assert "usage_rollup" in created
-    assert sorted(created - FUNCTIONS) == []
+    assert "usage_rollup" in MIGRATION_FUNCTIONS
+    missing = sorted(MIGRATION_FUNCTIONS - FUNCTIONS)
+    assert missing == [], (
+        f"Restore refuses every backup that holds {missing}: a migration creates "
+        "them and restore.py's FUNCTIONS does not name them. Add each name to "
+        "FUNCTIONS in stack/runner/src/metrics_book_runner/restore.py, and its "
+        "signature to test_known_executable_definitions_are_skipped."
+    )
+
+
+def test_every_migration_view_is_in_the_restore_inventory() -> None:
+    assert "record_published" in MIGRATION_VIEWS
+    missing = sorted(MIGRATION_VIEWS - VIEWS)
+    assert missing == [], (
+        f"Restore refuses every backup that holds {missing}: a migration creates "
+        "them and restore.py's VIEWS does not name them. Add each name to VIEWS "
+        "in stack/runner/src/metrics_book_runner/restore.py."
+    )
+
+
+@pytest.mark.parametrize("name", sorted(MIGRATION_FUNCTIONS))
+def test_every_migration_function_is_skipped_on_restore(name: str) -> None:
+    inventory = current_inventory()
+    entry = f"9999; 0 1 FUNCTION public {name}(text) migrator\n".encode()
+    assert selected_toc(inventory + entry) == selected_toc(inventory)
+
+
+@pytest.mark.parametrize("name", sorted(MIGRATION_VIEWS))
+def test_every_migration_view_is_skipped_on_restore(name: str) -> None:
+    inventory = current_inventory()
+    entry = f"9999; 0 1 VIEW public {name} migrator\n".encode()
+    assert selected_toc(inventory + entry) == selected_toc(inventory)
