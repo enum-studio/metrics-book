@@ -54,10 +54,10 @@ unless the host's `fs.protected_hardlinks` is 1, as it did before.
   period. `mb check` proves a total or a group against its sum in
   `metric_tree.yml` and refuses one that does not add up. The ecommerce
   template's Profit page opens with one, in place of the daily costs table.
-  Subtotals show as grey bands and the bottom line above a double rule, so
-  colour means only better or worse. `ratio: true` lines show a governed rate
-  such as gross margin in italics with its change in points, and `section`
-  lines draw grey bands between the statement's parts.
+  Subtotals show bold over a rule and the bottom line alone on a light tint,
+  so colour means only better or worse. `ratio: true` lines show a governed
+  rate such as gross margin with its change in points, and `section` lines
+  open each part of the statement with a bold heading.
   [Pages](/docs/guides/pages/) shows how to write one.
 
 ### Sign-in

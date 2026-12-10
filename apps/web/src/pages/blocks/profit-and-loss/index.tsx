@@ -72,16 +72,21 @@ export default function ProfitAndLoss(props: BlockProps) {
   );
 }
 
+/** A statement's minus is the true minus sign, as wide as a digit, not a hyphen. */
+const minus = (text: string) => text.replace("-", "\u2212");
+
 /** A cell's amount in whole units once it reaches a thousand; the exact amount is its title. */
 function amount(value: number, format: string | null, brand: NumberBrand) {
-  const exact = formatValue(value, format, brand);
+  const exact = minus(formatValue(value, format, brand));
   const whole =
     Math.abs(value) >= 1000
-      ? formatValue(value, format, {
-          ...brand,
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 0,
-        })
+      ? minus(
+          formatValue(value, format, {
+            ...brand,
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
+        )
       : exact;
   return { text: whole, exact };
 }
@@ -102,11 +107,19 @@ function Amount({
       </span>
     );
   const { text, exact } = amount(value, format, brand);
+  // An amount that rounds to nothing prints as nil, as a statement writes it,
+  // never as "-€0.00".
+  if (!/[1-9]/.test(text))
+    return (
+      <span className="mb-pl-none" aria-label="Nil">
+        <span aria-hidden="true">-</span>
+      </span>
+    );
   return <span title={text === exact ? undefined : exact}>{text}</span>;
 }
 
 const percent = (value: number, brand: NumberBrand) =>
-  formatValue(value, "0.0%", brand);
+  minus(formatValue(value, "0.0%", brand));
 
 export function Statement({
   data,

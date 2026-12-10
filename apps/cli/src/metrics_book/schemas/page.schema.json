@@ -1098,7 +1098,7 @@
                   "total": {
                     "type": "boolean",
                     "default": false,
-                    "description": "A subtotal of the lines above it, drawn as a light grey band below a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
+                    "description": "A subtotal of the lines above it, drawn bold over a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                   },
                   "base": {
                     "type": "boolean",
@@ -1137,7 +1137,7 @@
                             "total": {
                               "type": "boolean",
                               "default": false,
-                              "description": "A subtotal of the lines above it, drawn as a light grey band below a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
+                              "description": "A subtotal of the lines above it, drawn bold over a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                             },
                             "base": {
                               "type": "boolean",
@@ -1176,7 +1176,7 @@
                                       "total": {
                                         "type": "boolean",
                                         "default": false,
-                                        "description": "A subtotal of the lines above it, drawn as a light grey band below a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
+                                        "description": "A subtotal of the lines above it, drawn bold over a rule; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                                       },
                                       "base": {
                                         "type": "boolean",

@@ -63,7 +63,8 @@ const data: StatementData = {
     [360, 240],
     [null, null],
     [30, 20],
-    [20, null],
+    // A hair above nothing: the statement writes it as nil, not "-€0".
+    [20, 0.004],
     [190, 130],
     [0.3167, 0.325],
   ],
@@ -126,34 +127,34 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
     ],
     [
       "Cost of goods",
-      "-€360",
-      "-€240",
-      "-€600",
-      "-60.0%",
+      "−€360",
+      "−€240",
+      "−€600",
+      "−60.0%",
       expect.stringContaining("20.0%"),
     ],
     [
       "Fulfilment",
-      "-€50",
-      "-€20",
-      "-€80",
-      "-8.0%",
+      "−€50",
+      "−€20",
+      "−€80",
+      "−8.0%",
       expect.stringContaining("14.3%"),
     ],
     [
       "Order costs",
-      "-€30",
-      "-€20",
-      "-€50",
-      "-5.0%",
+      "−€30",
+      "−€20",
+      "−€50",
+      "−5.0%",
       expect.stringContaining("0.0%"),
     ],
     [
       "Return costs",
-      "-€20",
+      "−€20",
       "-",
-      "-€30",
-      "-3.0%",
+      "−€30",
+      "−3.0%",
       expect.stringContaining("50.0%"),
     ],
     [
@@ -174,6 +175,12 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
       expect.stringContaining("3.3 pt"),
     ],
   ]);
+  const returns = [...document.querySelectorAll("tbody tr")][5];
+  expect(
+    returns
+      ?.querySelector("td:nth-child(3) [aria-label]")
+      ?.getAttribute("aria-label"),
+  ).toBe("Nil");
   const verdicts = [...document.querySelectorAll("td[data-change]")].map(
     (cell) => cell.getAttribute("data-verdict"),
   );
