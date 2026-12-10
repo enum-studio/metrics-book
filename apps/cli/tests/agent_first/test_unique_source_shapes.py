@@ -15,6 +15,7 @@ from semantic_rules.unique_source_shapes import (
     load_recording,
     no_pin_errors,
     pinned_cases,
+    pins_not_own_first,
     recorded_cases,
     short,
 )
@@ -77,8 +78,13 @@ def test_every_recorded_shape_reads_as_the_check_predicts(tmp_path: Path) -> Non
             if is_fact(m) and m not in reads and not set(models[:i]) & reads
         ]
         truth = bool(others) and bool(reads) and models[0] not in reads
-        if key.split("|")[0] in CASES:
-            # The named cases state their own expectation, tested elsewhere.
+        listed = warned[key].value["lists"] if key in warned else None
+        if key.split("|")[0] in CASES or (
+            listed is not None and not is_fact(listed) and listed == models[0]
+        ):
+            # The named cases state their own expectation, tested elsewhere, and
+            # so does a dimension anfra reads FROM that the warning names, such
+            # as one row per channel per day (channel_days_listed_first).
             truth = truth or key in warned
         if (key in warned) != truth:
             wrong.append((key, "warning", cte, key in warned, reading.reads))
@@ -89,7 +95,6 @@ def test_every_printed_pin_puts_the_metrics_own_fact_first(tmp_path: Path) -> No
     cases = recorded_cases()
     repo = write_files(tmp_path / "repo", files(cases))
     found = list(unique_source_warnings(repo, read_repo(repo)))
-    is_fact = fact_test(DEFAULTS)
     fixed, pins = pinned_cases(cases, found)
     recording = load_recording()
     assert set(recording["pins"]) == set(pins), "the recording is stale"
@@ -97,26 +102,7 @@ def test_every_printed_pin_puts_the_metrics_own_fact_first(tmp_path: Path) -> No
     # The pin, applied, leaves the check silent for what it was printed for.
     pinned = write_files(tmp_path / "pinned", files(fixed))
     assert still_warned(found, unique_source_warnings(pinned, read_repo(pinned))) == []
-    warned = {
-        f"{p.value['dataset']}|{str(p.name).split('.')[-1]}": p
-        for p in found
-        if CHANNELS in p.value["breakdowns"]
-    }
-    wrong = []
-    for key, cte in recording["pins"].items():
-        own = warned[key].value["own"][0]
-        if cte == REFUSED:
-            wrong.append((key, "anfra refuses the pinned dataset"))
-            continue
-        models = [FULL[name] for name in cte]
-        before = [
-            m
-            for i, m in enumerate(models)
-            if is_fact(m) and m != own and own not in models[:i]
-        ]
-        if own not in models or before:
-            wrong.append((key, cte, own))
-    assert not wrong, wrong
+    assert pins_not_own_first(found, recording["pins"]) == []
 
 
 def test_every_no_pin_text_is_true_of_its_joins(tmp_path: Path) -> None:
