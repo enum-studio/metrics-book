@@ -367,9 +367,9 @@ def _unrecognised(
     models = document.get("models") if isinstance(document, dict) else None
     for model in models if isinstance(models, list) else []:
         config = model.get("config") if isinstance(model, dict) else None
-        value = config.get("materialized") if isinstance(config, dict) else None
-        if value is not None and str(value) not in known:
-            yield left(f"{model.get('name')}.config.materialized", str(value))
+        materialized = config.get("materialized") if isinstance(config, dict) else None
+        if materialized is not None and str(materialized) not in known:
+            yield left(f"{model.get('name')}.config.materialized", str(materialized))
 
 
 def _project_values(text: str, known: frozenset[str]) -> Iterator[tuple[str, str]]:

@@ -28,6 +28,13 @@ now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
 before you upgrade.
 
+Each time `jobs` or `serve_init` starts, and each time a root `mbr` runs in the
+jobs container, it removes anything a build step made directly in the marts
+volume's root under an older version, before any step runs, and logs what it
+removed. No release wrote anything there, so a volume that only Metrics Book used
+loses nothing. A start that finds such an entry it cannot remove still refuses
+unless the host's `fs.protected_hardlinks` is 1, as it did before.
+
 ### For contributors
 
 - The goals security test of a withheld window passes again. It was red

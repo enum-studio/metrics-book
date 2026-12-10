@@ -7,9 +7,11 @@ kit compare against the same pins the image build enforces.
 
 import json
 import re
+from pathlib import Path
 
 import pytest
-from runner_support import REPOSITORY
+from runner_support import REPOSITORY, write_project
+from uid_boundary_security_test import WORKER_OPTIONS
 
 DOCKERFILE = REPOSITORY / "stack/runner/Dockerfile"
 PINS = json.loads((REPOSITORY / "stack/runner/ducklake_extension.json").read_text())
@@ -113,12 +115,7 @@ def test_project_image_inherits_and_leaves_the_extension_alone() -> None:
     assert "ducklake" not in project.lower()
 
 
-def test_the_image_loads_the_extension_from_its_baked_folder(runner_image: str) -> None:
-    """Docker. As the step identity, with autoload and autoinstall off, `ducklake`
-    loads and its path is under /opt/duckdb: the image fetches nothing (D9)."""
-    from testkit.postgres import container_name, docker
-
-    script = """
+LOAD = """
 import os, duckdb
 folder = os.environ['MB_DUCKDB_EXTENSION_DIR']
 connection = duckdb.connect(config={'extension_directory': folder,
@@ -131,6 +128,13 @@ path, = connection.execute(
 assert path.startswith('/opt/duckdb/'), path
 print('checked')
 """
+
+
+def test_the_image_loads_the_extension_from_its_baked_folder(runner_image: str) -> None:
+    """Docker. As the step identity, with autoload and autoinstall off, `ducklake`
+    loads and its path is under /opt/duckdb: the image fetches nothing (D9)."""
+    from testkit.postgres import container_name, docker
+
     assert (
         docker(
             "run",
@@ -144,7 +148,69 @@ print('checked')
             runner_image,
             "-I",
             "-c",
-            script,
+            LOAD,
         ).strip()
         == "checked"
     )
+
+
+# The console the image's entrypoint starts. Where the lane launches its child,
+# the step identity runs with exactly the environment that child would receive.
+STEP_PREAMBLE = """
+import os
+from metrics_book_runner.warehouses.lake import extension_directory
+assert os.geteuid() == 1000, os.geteuid()
+assert os.environ['MB_LANE'] == 'build', os.environ.get('MB_LANE')
+assert 'MB_LANE_PROBE_DROPPED' not in os.environ
+assert extension_directory() == '/opt/duckdb/extensions'
+"""
+LANE_PROBE = f"""
+import os, subprocess, sys
+from metrics_book_runner import entry
+from metrics_book_runner.identity import child_command
+from metrics_book_runner.lane_environment import CONSOLE_ENTRY, enter_lane
+assert os.geteuid() == 1001, os.geteuid()
+assert os.environ['MB_LANE_PROBE_DROPPED'] == 'outside'
+STEP = {STEP_PREAMBLE + LOAD!r}
+def launch(environment):
+    result = subprocess.run(child_command([sys.executable, '-I', '-c', STEP]),
+        env=dict(environment), stdin=subprocess.DEVNULL, capture_output=True,
+        text=True, timeout=60)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    raise SystemExit(result.returncode)
+entry.launch_lane = launch
+CONSOLE_ENTRY.set(True)
+enter_lane('run')
+raise AssertionError('the console entered no lane')
+"""
+
+
+def test_the_build_lane_keeps_the_extension_folder_through_the_entrypoint(
+    runner_image: str, tmp_path: Path
+) -> None:
+    """Docker. The image's own entrypoint as Compose starts jobs (root with its
+    capabilities, then the worker) and no network. The build lane's environment
+    policy keeps MB_DUCKDB_EXTENSION_DIR and drops a name it does not know, and the
+    step identity loads the pinned extension from /opt/duckdb with it (D9)."""
+    from testkit.postgres import container_name, docker
+
+    project = write_project(tmp_path / "project")
+    output = docker(
+        "run",
+        "--rm",
+        "--init",
+        "--pids-limit=256",
+        f"--name={container_name()}_lane_extension",
+        *WORKER_OPTIONS,
+        "--network=none",
+        f"--volume={project}:/project:ro",
+        "--env=MB_SECRETS_PROVIDER=env",
+        "--env=MB_LANE_PROBE_DROPPED=outside",
+        runner_image,
+        "python",
+        "-I",
+        "-c",
+        LANE_PROBE,
+    )
+    assert output.strip().splitlines()[-1] == "checked", output

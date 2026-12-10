@@ -556,8 +556,8 @@ when needed.
   applies equally to base and high-level packages.
 - List every mart column and its type in yml, with an enforced contract.
   If the materialization cannot enforce contracts, `mb check` instead
-  compares the yml with `catalog.json` types. Phase 2 verifies whether
-  dbt-duckdb enforces a contract for a Parquet mart.
+  compares the yml with `catalog.json` types. dbt-duckdb enforces a
+  contract on a DuckLake mart as on any table.
 - Supply at least one dbt unit test for the logic of every `int_`, `fct_`
   and `dim_` model. Give input and expected output rows, covering the edge
   cases stated in its description. A model doing only selection and
