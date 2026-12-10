@@ -21,6 +21,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
   refuses a row rule on a masked column; a record's history refuses it before
   matching, so a match and a miss answer alike. A PDF export folds its notes'
   decision into its own, so its release is rechecked like a stored answer.
+- A budget refusal for a period another record holds
+  (`records.split_value_case`, `split_and_total`, `split_conflict`,
+  `period_overlaps`, `period_taken`) names that record by id, grain and dates,
+  and its split by dimension, never by value. `records.split_value_case` now
+  suggests reading the record that holds the spelling instead of quoting it.
+  A write narrowed by a key a policy tag masks for the writer is refused with
+  `masked_field_filter`, or `masked_field_denied` for `deny`. A narrow is
+  masked by the tags the served run declares before the catalog sync, as a
+  query is. A record's history answers a row rule on a masked key like a
+  missing record, and a refused read records its masking decision.
 - `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
   `attach.narrow_by` names a dimension carrying a policy tag. A warning only:
   nothing that passed fails.

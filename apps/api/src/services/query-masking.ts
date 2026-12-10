@@ -840,9 +840,12 @@ const SEMANTIC_TYPES: ReadonlySet<string> = new Set([
 /**
  * The tags of each named dimension (`model.field`), read from the same tag
  * catalog a query reads: a listed dimension carries its published tags, as a
- * query's output column of it does (fieldTags); one the catalog does not list
- * takes every tag of its model, and a name without a model every tag of the
- * catalog, so a field it cannot name fails closed. A dimension reading a
+ * query's output column of it does (fieldTags), and the tags of the columns
+ * its `reads` edges name, the served run's declared tags included, as the
+ * proof of a plan that reads them does; with no edge, every tag of its model.
+ * One the catalog does not list takes every tag of its model, and a name
+ * without a model every tag of the catalog, so a field it cannot name fails
+ * closed. A dimension reading a
  * column the served run's lineage step flags is denied for everyone, as a
  * plan reading that column is refused. Null when the catalog carries no tag
  * and flags nothing.
@@ -869,18 +872,36 @@ export async function dimensionTags(
     const key = fold(field);
     const dot = key.indexOf(".");
     const listed = dot > 0 && catalog.listed.has(key);
+    const id = `dimension:${field}`;
+    const read = reads.rows
+      .filter((edge) => edge.child_id === id)
+      .map((edge) => splitId(edge.parent_id, "dbt_column").map(fold));
+    const columns = read.map(([, column = ""]) => column);
+    // A listed dimension carries its published tags and, as a plan reading
+    // its columns would, the tags the served run declares on them before the
+    // catalog sync copies them (tagCatalog keeps both in catalog.marts). One
+    // with no edge may read any column of its model, so it takes them all.
+    const placed = new Set<string>();
+    const placedUnfit = new Set<string>();
+    if (listed && read.length > 0)
+      for (const [mart = "", column = ""] of read) {
+        for (const tag of catalog.marts.get(mart)?.get(column) ?? [])
+          placed.add(tag);
+        for (const tag of catalog.unfit.get(mart)?.get(column) ?? [])
+          placedUnfit.add(tag);
+      }
+    else if (listed)
+      for (const tag of modelTags(catalog, key.slice(0, dot))) placed.add(tag);
     const tags = listed
-      ? (catalog.fields.get(key) ?? [])
+      ? [...new Set([...(catalog.fields.get(key) ?? []), ...placed])].sort()
       : dot > 0
         ? modelTags(catalog, key.slice(0, dot))
         : [...catalog.all].sort();
-    const unfit = listed ? (catalog.fieldsUnfit.get(key) ?? []) : [];
-    const id = `dimension:${field}`;
-    const columns = reads.rows
-      .filter((edge) => edge.child_id === id)
-      .map((edge) =>
-        fold(edge.parent_id.slice(edge.parent_id.indexOf(".") + 1)),
-      );
+    const unfit = listed
+      ? [
+          ...new Set([...(catalog.fieldsUnfit.get(key) ?? []), ...placedUnfit]),
+        ].sort()
+      : [];
     // A field with no edge may read any column of its model: any flag counts.
     const [lineage] =
       listed && columns.length > 0

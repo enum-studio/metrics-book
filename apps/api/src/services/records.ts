@@ -293,6 +293,7 @@ export function createRecordService({
       rules?: readonly NarrowRowRule[];
       split: { metric: string | null | undefined } | null;
     },
+    keepMasking?: (audit: MaskingAudit) => void,
   ): Promise<{ records: RecordAnswer[]; masking?: MaskingAudit }> {
     const filters = Object.keys(read.filters ?? {});
     const ruled = (read.rules ?? []).flatMap((rule) => rule.keys);
@@ -303,7 +304,13 @@ export function createRecordService({
     ]);
     if (keys.size === 0) return { records };
     const masking = await narrowMasking(
-      { db: pool, authorizer, policies: tagPolicies, key: maskingKey },
+      {
+        db: pool,
+        authorizer,
+        policies: tagPolicies,
+        key: maskingKey,
+        ...(keepMasking && { record: keepMasking }),
+      },
       principal,
       await narrowFields(pool, keys, read.split),
     );
@@ -316,15 +323,12 @@ export function createRecordService({
         ? record
         : { ...record, narrow, masked_fields };
     });
-    if (principal.page_export && masking.audit)
+    if (principal.page_export && masking.decided)
       await pool.query(
         "select public.page_export_note_masking($1::uuid,$2::jsonb)",
         [principal.page_export.id, JSON.stringify(masking.audit)],
       );
-    return {
-      records: masked,
-      ...(masking.audit && { masking: masking.audit }),
-    };
+    return { records: masked, masking: masking.audit };
   }
 
   /** Cerbos `read` on the type and `query` on every dataset, asked together; any refusal is not-found. */
@@ -410,7 +414,7 @@ export function createRecordService({
       "record_read",
       principal,
       auditId(name),
-      async () => {
+      async (keepMasking) => {
         refuseQualifiedMetric(query.metric);
         const declared = byName.get(name);
         // A type read in the wrong form answers like a missing type.
@@ -444,6 +448,7 @@ export function createRecordService({
                 ? { metric: query.metric }
                 : null,
           },
+          keepMasking,
         );
         return {
           ...(masking && { masking }),
@@ -477,7 +482,7 @@ export function createRecordService({
         "record_read",
         principal,
         auditId(name),
-        async () => {
+        async (keepMasking) => {
           if (keys.length < 1 || keys.length > MAX_KEYS)
             throw refuse(
               "records.too_many_keys",
@@ -510,6 +515,7 @@ export function createRecordService({
                   a.id.localeCompare(b.id),
               ),
             { split: null },
+            keepMasking,
           );
           return {
             answer: { records },
@@ -598,7 +604,7 @@ export function createRecordService({
         "record_read",
         principal,
         auditId(name),
-        async () => {
+        async (keepMasking) => {
           const declared = byName.get(name);
           let datasets: string[];
           let narrowRules: NarrowRowRule[] = [];
@@ -651,9 +657,25 @@ export function createRecordService({
               // A row rule on a key masked for the reader is refused before
               // it is matched, as the list refuses it: a refusal for a match
               // and not-found for a miss would answer for a masked value.
-              await maskNarrows(principal, [], {
-                rules,
-                split: declared.attach.date === "period" ? { metric } : null,
+              // Here the refusal answers like a missing record, as the split
+              // binding conflict above does: a refusal only for an existing
+              // id would tell the reader the record exists.
+              await maskNarrows(
+                principal,
+                [],
+                {
+                  rules,
+                  split: declared.attach.date === "period" ? { metric } : null,
+                },
+                keepMasking,
+              ).catch((error: unknown) => {
+                if (
+                  error instanceof ServiceError &&
+                  (error.code === "masked_field_filter" ||
+                    error.code === "masked_field_denied")
+                )
+                  throw notFound("record_type_not_found");
+                throw error;
               });
               if (!narrowMeetsRules(rules, target.narrow))
                 throw notFound("record_type_not_found");
@@ -681,6 +703,7 @@ export function createRecordService({
                   ? { metric: versions[0]?.attach_metric }
                   : null,
             },
+            keepMasking,
           );
           return {
             answer: { records },

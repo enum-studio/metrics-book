@@ -253,6 +253,127 @@ describe("a note's narrow on a masked dimension", () => {
     });
   });
 
+  it("masks a narrow on a dimension whose column only the served run tags, before the catalog sync, as a query on it is masked", async () => {
+    const country = `${orders}.shipping_country_code`;
+    const COUNTRY = `dbt_column:${country}`;
+    const byCountry = `explore { dimensions { s: ${country} } measures { n: count(${orders}.order_id) } }`;
+    const narrowed = async (principal: Principal, value: string) => {
+      const decided = await narrowMasking(
+        {
+          db: pool,
+          authorizer,
+          policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+          key,
+        },
+        principal,
+        new Map([[country, [country]]]),
+      );
+      if (decided === null) throw new Error("Expected a masking decision");
+      return decided.apply({ [country]: value });
+    };
+    // The dimension reads the column, as the sync records it; the column's
+    // node carries no tag.
+    const added = await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'shipping_country_code', '{}'::jsonb, array[$2])
+       on conflict (id) do nothing returning id`,
+      [COUNTRY, dataset],
+    );
+    await migrator.query(
+      "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+      [`dimension:${country}`, COUNTRY],
+    );
+    try {
+      // Untagged everywhere: the narrow is shown as written.
+      expect((await narrowed(viewer(), "DK")).narrow).toEqual({
+        [country]: "DK",
+      });
+      const served = await serveFlaggedRun(
+        migrator,
+        {},
+        { columns: { [COUNTRY]: { tags: ["pii"] } } },
+      );
+      try {
+        const shown = await migrator.query(
+          "select 1 from catalog_node where id = any($1::text[]) and attrs ? 'policy_tags'",
+          [[COUNTRY, `dimension:${country}`]],
+        );
+        expect(shown.rows).toEqual([]);
+        const { queries } = services();
+        const real = await everyRow(queries, reader(), byCountry);
+        const masked = await everyRow(queries, viewer(), byCountry);
+        expect(masked.first.masked_fields).toEqual([
+          expect.objectContaining({ field: "s", tag: "pii", mask: "sha256" }),
+        ]);
+        const plain = viewer();
+        const rows = [];
+        for (const [value, count] of real.records) {
+          if (typeof value !== "string") {
+            rows.push([value, count]);
+            continue;
+          }
+          const each = await narrowed(plain, value);
+          expect(each.masked_fields).toEqual([
+            {
+              field: `narrow.${country}`,
+              tag: "pii",
+              mask: "sha256",
+              semantic_field: country,
+            },
+          ]);
+          rows.push([each.narrow[country], count]);
+        }
+        expect(sorted(rows)).toEqual(sorted(masked.records));
+        const [first] = real.records.filter(
+          ([value]) => typeof value === "string",
+        );
+        expect(
+          (await narrowed(reader(), first?.[0] as string)).narrow[country],
+        ).toBe(first?.[0]);
+      } finally {
+        await served.drop();
+      }
+    } finally {
+      await migrator.query(
+        "delete from catalog_edge where parent_id = $1 and child_id = $2",
+        [COUNTRY, `dimension:${country}`],
+      );
+      if (added.rows.length > 0)
+        await migrator.query("delete from catalog_node where id = $1", [
+          COUNTRY,
+        ]);
+    }
+  });
+
+  it("hashes no value the caller chooses: a literal over a tagged model is refused, one that reads none is itself (L2)", async () => {
+    // Why a narrow on a key masked for its writer is refused (actions.ts):
+    // a query gives no keyed hash of a chosen value, so a stored narrow
+    // read back masked would be a dictionary oracle no query offers.
+    await tagged(async () => {
+      const chosen = "customer-guess-0001";
+      const { queries } = services();
+      // Refused once the answer's header names the aggregate, before any
+      // row is kept.
+      for (const aql of [
+        `explore { measures { g: min(${orders}, '${chosen}') } }`,
+        `explore { dimensions { k: ${orders}.shipping_country_code } measures { g: min(${orders}, '${chosen}') } }`,
+      ])
+        expect(
+          await refusal(queries.queryDataset(viewer(), { dataset, aql })),
+        ).toMatchObject({
+          status: 403,
+          code: "masked_field_use",
+          value: "pii",
+        });
+      const free = await queries.queryDataset(viewer(), {
+        dataset,
+        aql: `explore { measures { g: '${chosen}' } }`,
+      });
+      expect(free.masked_fields).toBeUndefined();
+      expect(free.result.records).toEqual([[chosen]]);
+    });
+  });
+
   it("refuses a query whose row rule filters on a masked column, as the narrow read refuses it, and applies it for a reader who may unmask", async () => {
     await tagged(async () => {
       // One real customer, read before the dataset is row scoped.

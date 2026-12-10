@@ -15,7 +15,13 @@ export async function auditedRead<T>(
   kind: string,
   principal: Principal,
   id: string,
-  work: () => Promise<{
+  work: (
+    /**
+     * Keeps a masking decision as it is made, so a read refused after it
+     * still records it, as a query's audit row does.
+     */
+    record: (masking: MaskingAudit) => void,
+  ) => Promise<{
     answer: T;
     rows: number;
     status?: string;
@@ -37,8 +43,11 @@ export async function auditedRead<T>(
       }
     | undefined;
   let failure: ServiceError | undefined;
+  let recorded: MaskingAudit | undefined;
   try {
-    result = await work();
+    result = await work((masking) => {
+      recorded = masking;
+    });
   } catch (cause) {
     failure = cause instanceof ServiceError ? cause : unavailable(cause);
   }
@@ -54,7 +63,9 @@ export async function auditedRead<T>(
       ...(failure === undefined
         ? { rows: result?.rows }
         : { reason: failure.code }),
-      ...(result?.masking && { masking: result.masking }),
+      ...((result?.masking ?? recorded) && {
+        masking: result?.masking ?? recorded,
+      }),
     });
   } catch (cause) {
     throw unavailable(cause);

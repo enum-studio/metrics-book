@@ -42,18 +42,23 @@ type KeyView =
     };
 
 export type NarrowMasking = {
-  /** Refuses a filter or row rule on a narrow key masked for the reader. */
-  refuseFilters(keys: Iterable<string>, rule?: "row_rule"): void;
+  /**
+   * Refuses a filter or row rule on a narrow key masked for the reader, or a
+   * write that narrows a record by one.
+   */
+  refuseFilters(keys: Iterable<string>, rule?: "row_rule" | "write"): void;
   /** A record's narrow as the reader sees it, with what it masks. */
   apply(narrow: Readonly<Record<string, string>>): {
     narrow: Record<string, string>;
     masked_fields: MaskedField[];
   };
   /**
-   * The decision for audit_event, and what a page export folds into its
-   * own; undefined when no tag was asked.
+   * The decision for audit_event: empty lists when no key carries a tag, as
+   * a query that reads no tagged column records them.
    */
-  audit: MaskingAudit | undefined;
+  audit: MaskingAudit;
+  /** Whether any key carries a tag: only then does a page export fold the decision in. */
+  decided: boolean;
 };
 
 export type NarrowMaskingDeps = {
@@ -62,14 +67,21 @@ export type NarrowMaskingDeps = {
   policies: TagPolicies;
   /** The HMAC key of sha256 masks; a keyed mask without it is unavailable. */
   key: Buffer | undefined;
+  /**
+   * Called with empty lists once the catalog is known to carry a tag, then
+   * with the decision once it is made, so a read refused on the way still
+   * records what was decided (auditedRead).
+   */
+  record?: (audit: MaskingAudit) => void;
 };
 
 /**
  * The dimensions each narrow key stands for. A period record's key is a
  * breakdown name the published catalog binds to its fields; any other
  * record's key is the qualified dimension itself. A key the catalog binds to
- * nothing is read as itself, which names no dimension, so it takes every tag
- * of the catalog.
+ * nothing is read as itself: with a dot, for a model the catalog knows, it
+ * takes that model's tags; with no dot, or for an unknown model, every tag
+ * of the catalog (dimensionTags).
  */
 export async function narrowFields(
   db: Queryable,
@@ -103,6 +115,7 @@ export async function narrowMasking(
   const fields = [...new Set([...keys.values()].flat())];
   const tags = await dimensionTags(deps.db, fields);
   if (tags === null) return null;
+  deps.record?.({ unmasked: [], masked: [] });
   const carried = (key: string) =>
     (keys.get(key) ?? []).flatMap((field) => {
       const found = tags.get(field);
@@ -124,6 +137,7 @@ export async function narrowMasking(
         : unavailable(error);
     },
   );
+  deps.record?.(maskingAudit(decision));
   const policies =
     decision.masked.size === 0
       ? new Map<string, TagPolicy>()
@@ -184,16 +198,21 @@ export async function narrowMasking(
         throw new ServiceError(
           403,
           denied ? "masked_field_denied" : "masked_field_filter",
-          `narrow.${key} carries the policy tag ${tag}, which is masked for you, and this read filters on it.`,
+          `narrow.${key} carries the policy tag ${tag}, which is masked for you, and this ${rule === "write" ? "write narrows by" : "read filters on"} it.`,
           undefined,
           {
             field: `narrow.${key}`,
             value: tag,
-            rule: `${tag}: ${view.policy.description ?? "no description is published"}. Its mask is ${view.policy.mask}: a filter on a masked value would reveal it.`,
+            rule:
+              rule === "write"
+                ? `${tag}: ${view.policy.description ?? "no description is published"}. Its mask is ${view.policy.mask}: a value you write and read back masked would show you the mask of a value you chose.`
+                : `${tag}: ${view.policy.description ?? "no description is published"}. Its mask is ${view.policy.mask}: a filter on a masked value would reveal it.`,
             suggestion:
               rule === "row_rule"
                 ? `Your row rule filters on narrow.${key}, which is masked for you: ask for the ${tag} tag, or have the row rule written on an unmasked field.`
-                : `Remove narrow.${key}: a filter on a masked value would reveal it.`,
+                : rule === "write"
+                  ? `Leave narrow.${key} out, or ask for the ${tag} tag, which lets you read the values you would narrow by.`
+                  : `Remove narrow.${key}: a filter on a masked value would reveal it.`,
           },
         );
       }
@@ -227,6 +246,7 @@ export async function narrowMasking(
       }
       return { narrow: shown, masked_fields };
     },
-    audit: asked.length > 0 ? maskingAudit(decision) : undefined,
+    audit: maskingAudit(decision),
+    decided: asked.length > 0,
   };
 }

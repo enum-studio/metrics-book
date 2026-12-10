@@ -1,5 +1,7 @@
 -- Reverses 0120: no note decision on a page export, the answer trigger of
--- 0091, and a decision only beside an answer.
+-- 0091, and a decision only beside an answer. The record target check 0120
+-- redefines stays: it reads nothing 0120 adds, and 0107's would show other
+-- records' split values in a refusal again. down/0107 replaces it.
 drop function public.page_export_note_masking(uuid, jsonb);
 create or replace function public.page_export_answer() returns trigger
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$

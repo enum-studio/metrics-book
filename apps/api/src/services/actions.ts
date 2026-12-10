@@ -26,6 +26,8 @@ import {
 import { actionKeyDimension, actionRowVisible } from "./action-row-scope.js";
 import type { QueryService } from "./query.js";
 import { recordDatasets, refuseQualifiedMetric } from "./records.js";
+import { narrowFields, narrowMasking } from "./narrow-masking.js";
+import { catalogTagPolicies, type TagPolicies } from "./query-masking.js";
 import {
   editDistance,
   recordProblem,
@@ -55,6 +57,8 @@ export type ActionDeps = {
     | "explainAlertFollowUp"
     | "setBudgetBatch"
   >;
+  /** Reads the policies of the named tags; the catalog's by default. */
+  tagPolicies?: TagPolicies;
 };
 
 const fields = z.record(z.string(), z.json());
@@ -181,8 +185,37 @@ export function createActionService({
   queries,
   audit,
   records,
+  tagPolicies = catalogTagPolicies(pool),
 }: ActionDeps) {
   const byName = new Map(actions.map((action) => [action.name, action]));
+
+  /**
+   * Refuses a record narrowed by a key a policy tag masks for the writer, as
+   * a read refuses a filter on it (spec 2026-11-28, decision 5). The writer
+   * would read the value back as its mask: a keyed hash of a value they chose,
+   * which no query gives, and a refusal naming whether a held period matches.
+   * Decided per key, never per value, so the refusal says nothing of values.
+   */
+  async function refuseMaskedNarrow(
+    principal: Principal,
+    declared: CatalogRecordType | undefined,
+    target: { attach_metric: string; narrow?: Record<string, string> },
+  ) {
+    const keys = Object.keys(target.narrow ?? {});
+    if (keys.length === 0) return;
+    const masking = await narrowMasking(
+      { db: pool, authorizer, policies: tagPolicies, key: undefined },
+      principal,
+      await narrowFields(
+        pool,
+        keys,
+        declared?.attach?.date === "period"
+          ? { metric: target.attach_metric }
+          : null,
+      ),
+    );
+    masking?.refuseFilters(keys, "write");
+  }
   const byType = new Map(recordTypes.map((type) => [type.name, type]));
 
   async function record(
@@ -458,6 +491,7 @@ export function createActionService({
                 action.target.explanation !== undefined
               )
                 throw invalidBody();
+              await refuseMaskedNarrow(principal, declared, item);
             } catch (error) {
               throw batchRefusal(error, index);
             }
@@ -598,6 +632,8 @@ export function createActionService({
       const type = action.target.records;
       let written: RecordWrite;
       try {
+        if ("attach_metric" in body)
+          await refuseMaskedNarrow(principal, declared, body);
         if (type === "budget") {
           if ("fields" in body && "value" in body.fields)
             checkBudgetValue(body.fields.value);

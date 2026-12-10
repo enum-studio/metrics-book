@@ -1206,14 +1206,22 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
     `dimension:${CUSTOMER}`,
     "dimension:orders.channel",
     "policy_tag:pii",
+    "dbt_column:orders.channel",
   ];
-  // pii is masked for a viewer and unmasked for pii_reader.
+  // pii is masked for a viewer and unmasked for pii_reader. orders.channel
+  // reads an untagged column, as the sync records it: with no edge it could
+  // read any column of its model and would take the model's tags.
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
      ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$4]),
      ($2, 'dimension', 'semantic', $5, '{"policy_tags":["pii"]}'::jsonb, array[$4]),
-     ($3, 'dimension', 'semantic', 'channel', '{}'::jsonb, array[$4])`,
-    [...nodes.slice(0, 3), RULE.metric.dataset, CUSTOMER],
+     ($3, 'dimension', 'semantic', 'channel', '{}'::jsonb, array[$4]),
+     ($6, 'dbt_column', 'mart', 'channel', '{}'::jsonb, array[$4])`,
+    [...nodes.slice(0, 3), RULE.metric.dataset, CUSTOMER, nodes[4]],
+  );
+  await migrator.query(
+    "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+    [nodes[2], nodes[4]],
   );
   const policy = (mask: string) =>
     migrator.query(
