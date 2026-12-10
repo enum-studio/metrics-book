@@ -801,3 +801,56 @@ def test_a_narrow_by_dimension_without_a_tag_is_silent(
     root = notes_project(tmp_path, meta=meta)
 
     assert codes.POLICY_TAGS_NARROW_BY_TAGGED not in by_code(root)
+
+
+def budget_project(tmp_path: Path, meta: str = "{ policy_tags: [pii] }") -> Path:
+    root = notes_project(tmp_path, meta=meta)
+    (root / "records/annotation.yml").unlink()
+    (root / "records/budget.yml").write_text(
+        "attach:\n  metrics: [orders]\n  date: period\n"
+        "split_by:\n  orders: [channel, buyer]\n"
+        "fields:\n  - { name: value, type: number, required: true }\n"
+        "edit: owner\n"
+    )
+    (root / "metric_values.yml").write_text(
+        "datasets:\n  fct_notes:\n    breakdowns:\n"
+        "      channel: fct_notes.channel\n"
+        "      buyer: fct_notes.customer_email\n"
+    )
+    return root
+
+
+def test_a_budget_split_by_a_tagged_dimension_warns_and_passes(
+    tmp_path: Path,
+) -> None:
+    root = budget_project(tmp_path)
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_SPLIT_BY_TAGGED]
+
+    assert warning["severity"] == "warning"
+    assert warning["field"] == "records/budget.yml:split_by.orders"
+    assert warning["value"] == "buyer"
+    assert warning["line"] == 5
+    assert "pii" in str(warning["what"])
+    assert "_split_value" in str(warning["suggestion"])
+    # The narrow_by code is untouched: a budget has no narrow_by here.
+    assert codes.POLICY_TAGS_NARROW_BY_TAGGED not in by_code(root)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "metrics_book.checks.policy_tags",
+            str(root / "records/budget.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout
+    assert codes.POLICY_TAGS_SPLIT_BY_TAGGED in result.stdout
+
+
+def test_a_budget_split_by_an_untagged_dimension_is_silent(tmp_path: Path) -> None:
+    root = budget_project(tmp_path, meta="{}")
+
+    assert codes.POLICY_TAGS_SPLIT_BY_TAGGED not in by_code(root)

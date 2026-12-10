@@ -374,6 +374,23 @@ export function createActionService({
         });
       throw error;
     }
+    // Before the row rule: a writer whose rule sits on a masked key must get
+    // one answer for a value inside the rule and one outside it.
+    if ("attach_metric" in body) {
+      try {
+        await refuseMaskedNarrow(principal, declared, body);
+      } catch (error) {
+        if (error instanceof ServiceError)
+          await record(principal, requestId, action.name, {
+            action: verb,
+            decision: "deny",
+            status: error.code,
+            reason: error.code,
+            dataset,
+          });
+        throw error;
+      }
+    }
     let keyDimension: string | null;
     let visible: boolean;
     try {
@@ -491,7 +508,6 @@ export function createActionService({
                 action.target.explanation !== undefined
               )
                 throw invalidBody();
-              await refuseMaskedNarrow(principal, declared, item);
             } catch (error) {
               throw batchRefusal(error, index);
             }
@@ -632,8 +648,6 @@ export function createActionService({
       const type = action.target.records;
       let written: RecordWrite;
       try {
-        if ("attach_metric" in body)
-          await refuseMaskedNarrow(principal, declared, body);
         if (type === "budget") {
           if ("fields" in body && "value" in body.fields)
             checkBudgetValue(body.fields.value);

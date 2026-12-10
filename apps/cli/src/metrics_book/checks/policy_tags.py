@@ -22,7 +22,7 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,7 @@ from metrics_book.project.column_tags import (
     trace_lineage,
     upward_text,
 )
+from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.package_hooks import (
     PACKAGE_HOOKS,
     PACKAGE_LOCK,
@@ -393,17 +394,23 @@ def _narrow_by_tagged(
             tags |= carried(column)
         return tags
 
+    breakdowns = _breakdown_targets(read_metric_values(root))
     for path in sorted(records.glob("*.yml")):
         try:
             text = path.read_text()
             document = yaml.safe_load(text)
         except (OSError, yaml.YAMLError):
             continue  # The records check refuses a file it cannot read.
+        file = path.relative_to(root).as_posix()
+        split_by = document.get("split_by") if isinstance(document, dict) else None
+        if isinstance(split_by, dict):
+            yield from _split_by_findings(
+                root, path, file, text, split_by, breakdowns, tags_of
+            )
         attach = document.get("attach") if isinstance(document, dict) else None
         narrow_by = attach.get("narrow_by") if isinstance(attach, dict) else None
         if not isinstance(narrow_by, list):
             continue
-        file = path.relative_to(root).as_posix()
         for index, dimension in enumerate(narrow_by):
             if not isinstance(dimension, str):
                 continue
@@ -432,6 +439,73 @@ def _narrow_by_tagged(
                 "value left out. A warning: it does not fail the check.",
                 f"Narrow {path.stem} by an untagged dimension instead of "
                 f"{dimension}, or keep it if masked narrows are what you want.",
+            )
+            finding["severity"] = "warning"
+            yield finding
+
+
+def _breakdown_targets(values: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Each breakdown key to every dimension a dataset or a metric override of
+    metric_values.yml binds it to."""
+    found: dict[str, set[str]] = {}
+    for section in ("datasets", "metrics"):
+        entries = values.get(section)
+        for entry in entries.values() if isinstance(entries, dict) else ():
+            bound = entry.get("breakdowns") if isinstance(entry, dict) else None
+            for key, target in bound.items() if isinstance(bound, dict) else ():
+                if isinstance(key, str) and isinstance(target, str):
+                    found.setdefault(key, set()).add(target)
+    return found
+
+
+def _split_by_findings(
+    root: Path,
+    path: Path,
+    file: str,
+    text: str,
+    split_by: Mapping[Any, Any],
+    breakdowns: Mapping[str, set[str]],
+    tags_of: Callable[[str], set[str]],
+) -> Iterator[Finding]:
+    """Warns on each budget split key bound to a dimension that carries a
+    policy tag. The split's value is published to the warehouse as
+    `_split_value`, so the project must tag that column itself: nothing there
+    masks it for a reader without the tag."""
+    for metric, requested in split_by.items():
+        if not isinstance(requested, list):
+            continue
+        for key in requested:
+            if not isinstance(key, str):
+                continue
+            tags = sorted(
+                {tag for target in breakdowns.get(key, ()) for tag in tags_of(target)}
+            )
+            if not tags:
+                continue
+            line = next(
+                (
+                    number
+                    for number, each in enumerate(text.splitlines(), 1)
+                    if key in each
+                ),
+                None,
+            )
+            finding = _finding(
+                root,
+                file,
+                line,
+                codes.POLICY_TAGS_SPLIT_BY_TAGGED,
+                f"{path.stem} splits {metric} by {key}, which is bound to a "
+                f"dimension carrying the policy tag{'s' if len(tags) > 1 else ''} "
+                f"{', '.join(tags)}",
+                f"{file}:split_by.{metric}",
+                key,
+                "A split's value is published to the warehouse as "
+                "`_split_value`, which no tag on the dimension masks: the API "
+                "masks the split it reads, the published column is the "
+                "project's to tag. A warning: it does not fail the check.",
+                f"Tag the `_split_value` column of raw_records.{path.stem} with "
+                f"{', '.join(tags)}, or split {metric} by an untagged breakdown.",
             )
             finding["severity"] = "warning"
             yield finding

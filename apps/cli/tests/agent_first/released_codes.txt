@@ -415,6 +415,7 @@ policy_tags.mask_type
 policy_tags.narrow_by_tagged
 policy_tags.package_hook
 policy_tags.rollback_unrecorded
+policy_tags.split_by_tagged
 policy_tags.undeclared
 policy_tags.upstream_untagged
 project.assignments_retired

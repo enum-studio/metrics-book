@@ -31,9 +31,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
   masked by the tags the served run declares before the catalog sync, as a
   query is. A record's history answers a row rule on a masked key like a
   missing record, and a refused read records its masking decision.
+- A dimension with no `reads` edge now takes every tag of its model, which
+  masks reads and refuses writes more widely than before.
+- A writer can now be refused. A write narrowed by a dimension carrying a
+  policy tag the writer may not unmask is refused with `masked_field_filter`,
+  or `masked_field_denied` for `deny`, before the row rule is checked, so the
+  refusal says nothing of which values the rule allows. A write that passed
+  before can fail now.
 - `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
-  `attach.narrow_by` names a dimension carrying a policy tag. A warning only:
-  nothing that passed fails.
+  `attach.narrow_by` names a dimension carrying a policy tag, and with
+  `policy_tags.split_by_tagged` when a budget's `split_by` names a breakdown
+  bound to one: the budget publishes its split value as `_split_value`, which
+  the project must tag itself. Both are warnings, and neither fails the check.
 
 ### Design kit
 

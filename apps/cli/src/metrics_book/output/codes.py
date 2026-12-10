@@ -994,6 +994,7 @@ POLICY_TAGS_DECLASSIFY_NOT_INHERITED: Final = "policy_tags.declassify_not_inheri
 POLICY_TAGS_DECLASSIFY_UNCHANGED: Final = "policy_tags.declassify_unchanged"
 POLICY_TAGS_DECLASSIFIED: Final = "policy_tags.declassified"
 POLICY_TAGS_NARROW_BY_TAGGED: Final = "policy_tags.narrow_by_tagged"
+POLICY_TAGS_SPLIT_BY_TAGGED: Final = "policy_tags.split_by_tagged"
 POLICY_TAGS_UPSTREAM_UNTAGGED: Final = "policy_tags.upstream_untagged"
 POLICY_TAGS_LINEAGE_UNTAGGED: Final = "policy_tags.lineage_untagged"
 POLICY_TAGS_COLUMN_UNKNOWN: Final = "policy_tags.column_unknown"

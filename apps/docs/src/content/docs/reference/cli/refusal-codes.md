@@ -207,6 +207,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.split_by_tagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `records.drop_required` | current |
@@ -788,6 +789,14 @@ target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
 
+`policy_tags.split_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
+a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
+a policy tag. The split's value is published to the warehouse as
+`_split_value`, which no tag on the dimension masks. The suggestion is to tag
+that column of `raw_records.<type>` with the same tags, or to split by an
+untagged breakdown.
+
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
 through unchanged or renamed too, so an upstream preview never shows what the
@@ -936,6 +945,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-10: `policy_tags.split_by_tagged` added, a warning. A budget's
+  `split_by` names a breakdown bound to a dimension carrying a policy tag, so
+  the `_split_value` column the budget publishes needs the tag too.
 - 2026-12-10: `policy_tags.narrow_by_tagged` added, a warning. A record
   type's `attach.narrow_by` names a dimension carrying a policy tag, so the
   values its notes are narrowed to are masked for readers without the tag.
