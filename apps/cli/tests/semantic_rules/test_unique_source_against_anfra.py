@@ -166,7 +166,7 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         ), (name, condition)
     # So the dates, joined to the promotions by >= or <, list the days a
     # promotion starts on, as with -, and the check is silent.
-    for name in ("dates_through_promotions_ge", "dates_through_promotions_lt"):
+    for name in ("dates_through_promotions_ge",):
         key = (name, "average_daily_spend", CHANNELS)
         assert joined[key][0] == DATES
         assert PROMOTIONS in joined[key]

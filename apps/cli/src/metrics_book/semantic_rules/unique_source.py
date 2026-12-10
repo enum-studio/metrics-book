@@ -21,7 +21,7 @@ from pathlib import Path
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions, fact_prefixes
 from metrics_book.output import codes
-from metrics_book.semantic_rules.aml import TOKEN, AmlBlock, AmlField
+from metrics_book.semantic_rules.aml import JOIN_OPERATORS, TOKEN, AmlBlock, AmlField
 from metrics_book.semantic_rules.rules import Problem
 
 # The short operators anfra accepts in a dataset's relationships. Its
@@ -29,7 +29,7 @@ from metrics_book.semantic_rules.rules import Problem
 # but the pinned anfra also takes <, =, ==, >=, <= and !=, shows each as a
 # one_to_one from the side written first and compiles it as an = join
 # (test_unique_source_against_anfra.py). So every one but > is read as -.
-ONE_TO_ONE = ("-", "<", "=", "==", ">=", "<=", "!=")
+ONE_TO_ONE = tuple(op for op in JOIN_OPERATORS if op != ">")
 # a.x <operator> b.y as _source spaces it: each operator character a token.
 JOIN = re.compile(r"(\w+)\.(\w+) [^\w ]+(?: [^\w ]+)? (\w+)\.(\w+)")
 WORD = re.compile(r"[A-Za-z_][\w.]*")
@@ -357,8 +357,7 @@ def _arrows(dataset: AmlBlock, active: set[int]) -> dict[str, list[tuple[str, in
         source, _, target, _, _, _, operator = dataset.relationships[index]
         if source not in dataset.models or target not in dataset.models:
             continue
-        if operator == ">" or operator in ONE_TO_ONE:
-            arrows.setdefault(source, []).append((target, index))
+        arrows.setdefault(source, []).append((target, index))
         if operator in ONE_TO_ONE:
             arrows.setdefault(target, []).append((source, index))
     return arrows

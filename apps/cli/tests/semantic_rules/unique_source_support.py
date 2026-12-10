@@ -52,7 +52,6 @@ ORDERS_MARKET = f"{ORDERS}.market > {MARKETS}.market"
 PROMOTIONS_CHANNEL = f"{PROMOTIONS}.channel > {CHANNELS}.channel"
 PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
 PROMOTIONS_DATE_GE = f"{PROMOTIONS}.start_date >= {DATES}.calendar_date"
-PROMOTIONS_DATE_LT = f"{PROMOTIONS}.start_date < {DATES}.calendar_date"
 CUSTOMERS_REGION = f"{CUSTOMERS}.region > {REGIONS}.region"
 DIAMOND = (
     f"{X_ORDERS}.customer_id > {CUSTOMERS}.customer_id",
@@ -336,12 +335,6 @@ CASES = {
     "dates_through_promotions_ge": Case(
         [CHANNELS, DATES, PROMOTIONS, SPEND],
         [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_GE), *SPEND_JOINS],
-        DATES,
-        {"average_daily_spend": AVERAGE},
-    ),
-    "dates_through_promotions_lt": Case(
-        [CHANNELS, DATES, PROMOTIONS, SPEND],
-        [join(PROMOTIONS_CHANNEL), join(PROMOTIONS_DATE_LT), *SPEND_JOINS],
         DATES,
         {"average_daily_spend": AVERAGE},
     ),

@@ -348,7 +348,7 @@ def test_the_suggested_pin_and_group_form_silence_it(tmp_path: Path) -> None:
     }
 
 
-def test_a_comparison_join_is_pinned_as_the_one_to_one_anfra_takes(
+def test_a_join_not_written_with_greater_than_is_pinned_with_dash(
     tmp_path: Path,
 ) -> None:
     """anfra refuses >=, <= and != inside with_relationships and takes -, the

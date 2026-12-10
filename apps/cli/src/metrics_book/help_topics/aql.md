@@ -84,11 +84,13 @@ it; a breakdown does. `mb check` warns with `semantic.unique_source_other_fact`
 unless the model is the metric's own fact, or reaches the breakdown through
 no other fact (a `fct_` model, or the project's fact-mart prefix), and is
 the `unique()` model, the breakdown, a dimension
-joined to the `unique()` model by `-`, or a dimension through which the
+joined to the `unique()` model by `-` (or any short form but `>`), or a dimension through which the
 metric's own fact reaches both the `unique()` model and the breakdown.
 One finding per metric, dataset, `unique()` fields and
 listed model, with every breakdown that lists it, and the `own` and
 `candidates` of the first.
+Known limit: a `one_to_one` partner with missing rows narrows the list
+without a warning.
 anfra tracks the rule at https://github.com/holistics/anfra/issues/210.
 Fix the definition in git: start from the metric's fact, such as
 `fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) | select(x: sum(fct_marketing_base__ad_spend.marketing_spend_excl_vat_eur)) | avg(x)`,

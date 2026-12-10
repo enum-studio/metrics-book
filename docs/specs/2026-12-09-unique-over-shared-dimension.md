@@ -142,7 +142,7 @@ write `unique()` in ad hoc queries (`audit_event` shows it), add the warning.
   "code": "semantic.unique_source_other_fact",
   "severity": "warning",
   "field": "definition",
-  "name": "ecommerce_marketing.average_daily_marketing_spend_excl_vat",
+  "name": "ecommerce_marketing.average_daily_spend",
   "value": {
     "dataset": "ecommerce_marketing",
     "breakdowns": ["dim_ecommerce_high_level__channels"],
@@ -157,7 +157,7 @@ write `unique()` in ad hoc queries (`audit_event` shows it), add the warning.
 ```
 
 The text line reads:
-`metric average_daily_marketing_spend_excl_vat: by dim_ecommerce_high_level__channels, unique(dim_ecommerce_high_level__dates.calendar_date) lists the rows of fct_orders_base__orders, not fct_marketing_base__ad_spend`.
+`metric average_daily_spend: by dim_ecommerce_high_level__channels, unique(dim_ecommerce_high_level__dates.calendar_date) lists the rows of fct_orders_base__orders, not fct_marketing_base__ad_spend`.
 `lists` is the model whose rows decide the list, and `candidates` starts
 with the model anfra's first CTE reads. They differ when the pick reaches
 the breakdown through another fact: with the dates listed first and
