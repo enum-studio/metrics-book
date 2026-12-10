@@ -1,6 +1,10 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CatalogBlock } from "../access/page-catalog.js";
-import { exportCatalogDatasets, withParameter } from "./page-export-scope.js";
+import {
+  exportCatalogDatasets,
+  permitsAttachment,
+  withParameter,
+} from "./page-export-scope.js";
 
 const described = ["customers", "orders", "payroll"];
 const domains = (
@@ -41,4 +45,45 @@ it("fills only the first parameter segment, as page resolution reads it", () => 
   expect(withParameter("[customer]/[customer]", "customer", "C-1")).toBe(
     "C-1/[customer]",
   );
+});
+
+describe("permitsAttachment", () => {
+  const scope = {
+    metric: "net_sales",
+    from: "2026-01-01",
+    to: "2026-12-31",
+    narrow: { "orders.channel": ["web"] },
+  };
+  const ask = (extra: Record<string, string> = {}) =>
+    new URLSearchParams({
+      metric: "net_sales",
+      from: "2026-01-01",
+      to: "2026-12-31",
+      "narrow.orders.channel": "web",
+      ...extra,
+    });
+
+  it("permits the trend's own notes read, which asks for narrower notes too", () => {
+    expect(permitsAttachment(ask(), scope)).toBe(true);
+    expect(permitsAttachment(ask({ include_narrower: "true" }), scope)).toBe(
+      true,
+    );
+  });
+
+  it("refuses any other include_narrower, key or value", () => {
+    expect(permitsAttachment(ask({ include_narrower: "false" }), scope)).toBe(
+      false,
+    );
+    const twice = ask({ include_narrower: "true" });
+    twice.append("include_narrower", "true");
+    expect(permitsAttachment(twice, scope)).toBe(false);
+    expect(permitsAttachment(ask({ from: "2026-02-01" }), scope)).toBe(false);
+    expect(
+      permitsAttachment(ask({ "narrow.orders.channel": "shop" }), scope),
+    ).toBe(false);
+    expect(permitsAttachment(ask({ keys: "C-1" }), scope)).toBe(false);
+    expect(
+      permitsAttachment(ask({ include_narrower: "true", keys: "C-1" }), scope),
+    ).toBe(false);
+  });
 });
