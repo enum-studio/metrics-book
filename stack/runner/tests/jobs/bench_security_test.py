@@ -10,6 +10,7 @@ from contextlib import AbstractContextManager, suppress
 from decimal import Decimal
 from pathlib import Path
 from types import FrameType, SimpleNamespace
+from typing import Any
 
 import duckdb
 import psycopg
@@ -561,7 +562,9 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
         "SOURCES__SAMPLE_ECOMMERCE__TOKEN",
         "SOURCES__OTHER__TOKEN",
     )
-    original = JobContext.run_step
+    # Every step goes through run_watched_step, run_step included, so the probe
+    # sees the dbt build whichever of the two a job calls.
+    original = JobContext.run_watched_step
     observed = []
 
     def probe(
@@ -570,6 +573,7 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
+        **options: Any,
     ) -> StepResult:
         assert scratch.benchmark_environment is not None
         assert not set(names) & scratch.benchmark_environment.keys()
@@ -593,12 +597,17 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
         )
         try:
             result = original(
-                scratch, name, kind, [sys.executable, "-c", script, *argv], env
+                scratch,
+                name,
+                kind,
+                [sys.executable, "-c", script, *argv],
+                env,
+                **options,
             )
         finally:
             scratch.benchmark_environment = producer
         assert json.loads(path.read_text()) == []
-        observed.append(kind)
+        observed.append((name, kind))
         return result
 
     capacity_stages = []
@@ -616,7 +625,7 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
         check_capacity(scratch)
 
     monkeypatch.setattr(bench, "check_capacity", observed_capacity)
-    monkeypatch.setattr(JobContext, "run_step", probe)
+    monkeypatch.setattr(JobContext, "run_watched_step", probe)
     with psycopg.connect(database.url("jobs_rw"), autocommit=True) as connection:
         assert take_build_lock(connection, TEST_WAIT_SECONDS)
         context = JobContext(
@@ -637,8 +646,25 @@ def test_sample_children_receive_no_source_or_embedding_credentials(
         for name in names:
             monkeypatch.setenv(name, "synthetic-test-value")
         bench.run(context)
-    assert observed == ["dlt_pipeline", "dbt_build", "lineage"]
-    assert capacity_stages == ["sample_ecommerce", "dbt build", "publish", "catalog"]
+    # A duckdb build restores its lake before dbt and compacts it after, each its
+    # own build-kind step. The probe holds them to the credential check the dbt
+    # build passes: none of the names, and no warehouse login, reaches them.
+    lake_steps = type(context.warehouse).__name__ == "DuckdbWarehouse"
+    assert observed == [
+        ("sample_ecommerce", "dlt_pipeline"),
+        *([("lake_prepare", "dbt_build")] if lake_steps else []),
+        ("dbt build", "dbt_build"),
+        *([("lake_maintain", "dbt_build")] if lake_steps else []),
+        ("dbt docs generate", "lineage"),
+    ]
+    # The capacity check after the build reads the latest build-kind step, which
+    # on a lake is its compaction.
+    assert capacity_stages == [
+        "sample_ecommerce",
+        "lake_maintain" if lake_steps else "dbt build",
+        "publish",
+        "catalog",
+    ]
 
 
 def test_result_writer_confirms_locks_and_redacts_strings(context: JobContext) -> None:
