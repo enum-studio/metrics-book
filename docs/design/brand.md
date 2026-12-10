@@ -90,12 +90,17 @@ A project with no `brand:` and no `brand/` folder looks exactly like Metrics
 Book: the core ships its own name, logo, mark and social image as the
 defaults. The core's mark is the Metrics Book tile from
 `packages/tokens/tile.svg`: a rounded square filled with the palette's `accent`,
-the line mark drawn in its `accent-ink`. The tile brings its own ground, so it
-is the same drawing in light and dark, the light palette's. Where that accent is
-too pale for the light surface (under 3:1), the tile is the light `ink` with
-the lines in the light `surface`. The default palette gives the site's green
-tile in both modes. The logo is that tile beside the name in the mode's `ink`, and
-replacing either changes no project. Each file may also be a PNG (`logo.png`, `mark.png`) where the
+the line mark drawn in its `accent-ink`. The tile brings its own ground, in
+each mode: the light mark is drawn from the light palette's `accent`, and
+`mark-dark.svg` from the dark palette's own `accent`, with the lines from
+`tile_colours` of that mode. Where the accent is under 3:1 on that mode's
+surface, the tile is that mode's `ink` with the lines in its `surface`. The
+default palette, Bottle, gives a green tile, lighter in dark; the files on
+disk are drawn in Harbor's colours. The
+logo is that tile beside the name in the mode's `ink`, and
+replacing either changes no project. A project that brings only `logo-dark` or
+`mark-dark`, with no light file, keeps it as it is and shows the core's light
+logo or mark, recoloured in its palette; nothing refuses. Each file may also be a PNG (`logo.png`, `mark.png`) where the
 organisation has no vector logo.
 
 ## Icons, made from the mark
@@ -334,9 +339,9 @@ beside the other keys, the palette first. `accent: null` is `reset accent`;
 `palette: null` also names the default palette.
 
 A project with no mark or logo of its own shows the core's tile and logo drawn
-in the resolved palette's colours: the tile in the light `accent` with its
-`accent-ink` lines in both modes, the name in the mode's `ink`. An accent too
-pale for the light surface gives an `ink` tile. That copy is
+in the resolved palette's colours: the tile in each mode's own `accent`
+with its `accent-ink` lines, the name in the mode's `ink`. An accent under 3:1
+on its mode's surface gives an `ink` tile. That copy is
 made each time the icons or the preview are, and is never written into the
 project.
 

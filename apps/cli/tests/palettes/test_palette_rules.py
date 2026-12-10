@@ -51,6 +51,18 @@ def test_the_core_palettes_pass_every_rule(name: str) -> None:
     assert check(resolve(name)) == []
 
 
+@pytest.mark.parametrize("name", ["bottle", "harbor", "fjord", "graphite", "iris"])
+def test_the_map_basemap_reads_in_every_core_palette(name: str) -> None:
+    """The map takes water from `surface`, land `chart-axis`, borders `chart-text`."""
+    for mode, colours in resolve(name).items():
+        water = colours["surface"]
+        land = over(colours["chart-axis"], water)
+        border = over(colours["chart-text"], land)
+
+        assert contrast(land, water) >= 1.3, (mode, contrast(land, water))
+        assert contrast(border, land) >= 3, (mode, contrast(border, land))
+
+
 def test_bottles_dark_comparison_uses_the_visible_control_grey() -> None:
     dark = resolve("bottle")["dark"]
 

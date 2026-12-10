@@ -3481,6 +3481,10 @@ the route in `apps/api/src/rest/pages.ts`.
   asks merge only when they share one date range, and the merged query is a
   plain filtered select with no filtered measures, which the row-plan proof
   accepts as before. The planner never emits a filtered measure there.
+- **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
+  points (2,000 for an anonymous visitor), and a masked latitude or longitude
+  refuses the whole map's part with `masked_field_filter` rather than
+  plotting it. Tests: `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
