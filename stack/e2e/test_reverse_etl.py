@@ -729,17 +729,13 @@ def test_crash_preserves_renderer_publish_and_replay(
         assert wait_sync(stack, discard.json()["request_id"])["status"] == "passed"
         lap("refused send and discard")
         count = len(puts(stack))
-        deadline = time.monotonic() + 1800
-        while time.monotonic() < deadline and not build.done():
-            if lane_pids(stack)["1002"]:
-                break
-            time.sleep(0.1)
-        else:
-            raise AssertionError("The live renderer was not observed")
-        lap("wait for renderer")
         # Cleanup must overlap the live renderer, so its supervisor is held
-        # before the replay starts, however quickly Chromium finishes.
-        peer = lane_pids(stack, "hold")["held_renderer"][0]
+        # before the replay starts, however quickly Chromium finishes. One
+        # process in jobs waits for it and holds it, so a renderer of a few
+        # seconds is never missed between two reads.
+        peer = lane_pids(stack, "hold", wait=900)["held_renderer"][0]
+        assert not build.done(), "The live renderer was not observed"
+        lap("wait for renderer")
         try:
             mode(stack, "hold")
             request = queue(stack, "replay", source_run_id=original)

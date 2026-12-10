@@ -406,7 +406,15 @@ def full_warning_sweep(requested: bool, warehouse: str) -> bool:
 def chain_scale(group: str) -> str:
     # These groups prove that a chain publishes, not what it computes, and
     # operations groups prove what an operation does to whatever was published.
-    if group in {"bootstrap_failure", "reverse_etl_legacy", *OPERATIONS_GROUPS}:
+    # The replay proves what a sync crash leaves of a publish, the renderer and
+    # the generation it read, never what the marts hold; its sync models read
+    # four and seventeen orders.
+    if group in {
+        "bootstrap_failure",
+        "reverse_etl_legacy",
+        "reverse_etl_replay",
+        *OPERATIONS_GROUPS,
+    }:
         return "0.01"
     if group == "sample" and os.environ.get("MB_TEST_ROTATION") != "all":
         return "0.01"

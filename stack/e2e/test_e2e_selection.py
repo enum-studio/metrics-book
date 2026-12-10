@@ -607,6 +607,7 @@ def test_only_volume_groups_use_scale_one(
     assert chain_scale("sample") == ("0.1" if full else "0.01")
     assert chain_scale("bootstrap_failure") == "0.01"
     assert chain_scale("reverse_etl_legacy") == "0.01"
+    assert chain_scale("reverse_etl_replay") == "0.01"
     for group in OPERATIONS_GROUPS:
         assert chain_scale(group) == "0.01"
     assert chain_scale("reverse_etl_sync") == "0.1"
