@@ -2,7 +2,10 @@ import * as echarts from "echarts";
 import { describe, expect, it, vi } from "vitest";
 import {
   BOTTLE_ROLES as roles,
+  changeRoundsToZero,
   changeText,
+  differenceRoundsToZero,
+  formatDifference,
   roundsToZero,
   DEFAULT_NUMBER_BRAND,
   formatValue,
@@ -645,6 +648,55 @@ describe("formatIsTextOnly", () => {
   it("is false without a value or a readable format", () => {
     expect(formatIsTextOnly(null, format)).toBe(false);
     expect(formatIsTextOnly(1, null)).toBe(false);
+  });
+});
+
+describe("differenceRoundsToZero", () => {
+  const rounds = (difference: number, format: string | null) =>
+    differenceRoundsToZero(difference, format, DEFAULT_NUMBER_BRAND);
+
+  it.each([
+    [0.0049, "[$€]#,##0.00", true],
+    [-0.0049, "[$€]#,##0.00", true],
+    [0.0051, "[$€]#,##0.00", false],
+    [-0.0051, "[$€]#,##0.00", false],
+    [0.49, "#,##0", true],
+    [-0.49, "#,##0", true],
+    [0.51, "#,##0", false],
+    [-0.51, "#,##0", false],
+    [0.04, "0.0", true],
+    [0.06, "0.0", false],
+    [0, "#,##0", true],
+  ])("%s on %s is neutral: %s", (difference, format, neutral) => {
+    expect(rounds(difference, format)).toBe(neutral);
+  });
+
+  it("agrees with the text formatDifference writes", () => {
+    const shown = (difference: number) =>
+      formatDifference(difference, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        signDisplay: "never",
+      });
+    expect(shown(0.0049)).toBe("€0.00");
+    expect(shown(0.0051)).toBe("€0.01");
+  });
+
+  it("reads the precision from the format, not the locale", () => {
+    expect(
+      differenceRoundsToZero(0.0049, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        locale: "ar-EG",
+      }),
+    ).toBe(true);
+  });
+
+  it("gives a change with no relative one the amount's rule", () => {
+    const brand = DEFAULT_NUMBER_BRAND;
+    expect(changeRoundsToZero(0.0049, null, "#,##0.00", brand)).toBe(true);
+    expect(changeRoundsToZero(0.0051, null, "#,##0.00", brand)).toBe(false);
+    // With a relative change, that one decides: 0.04% is neutral whatever the amount.
+    expect(changeRoundsToZero(500, 0.0004, "#,##0.00", brand)).toBe(true);
+    expect(changeRoundsToZero(0.0049, 0.2, "#,##0.00", brand)).toBe(false);
   });
 });
 

@@ -406,6 +406,33 @@ it.each([
   },
 );
 
+it.each([
+  ["[$€]#,##0.00", 0.0049, "€0.00", "flat"],
+  ["[$€]#,##0.00", -0.0049, "€0.00", "flat"],
+  ["[$€]#,##0.00", 0.0051, "↑ €0.01 better", "better"],
+  ["[$€]#,##0.00", -0.0051, "↓ €0.01 worse", "worse"],
+  ["#,##0", 0.49, "0", "flat"],
+  ["#,##0", -0.49, "0", "flat"],
+  ["#,##0", 0.51, "↑ 1 better", "better"],
+  ["#,##0", -0.51, "↓ 1 worse", "worse"],
+])(
+  "shows an amount that rounds to zero as neutral when the comparison is 0 (%s, %s)",
+  async (format, value, text, said) => {
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        format,
+        value,
+        comparison: 0,
+      });
+    });
+    const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+    expect(change?.textContent).toBe(text);
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+    expect(change?.hasAttribute("data-outcome")).toBe(said !== "flat");
+  },
+);
+
 it("keeps the arrow and tone for a change just over half a tenth of a percent", async () => {
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
     client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {

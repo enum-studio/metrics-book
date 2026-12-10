@@ -487,6 +487,42 @@ export const roundsToZero = (change: number) =>
     }).format(Math.abs(change)),
   );
 
+/**
+ * Whether an amount difference shows as zero at the precision of the format it
+ * is written in: 0.004 is "€0.00" on `€#,##0.00`, and 0.49 is "0" on `#,##0`.
+ * Like a relative change that `roundsToZero`, such a difference is neutral: no
+ * arrow, no better or worse, and no sign. The precision is the format's own, so
+ * it agrees with the text `formatDifference` writes; a compact or percent
+ * format rounds at its own scale.
+ */
+export const differenceRoundsToZero = (
+  difference: number,
+  format: string | null,
+  brand: NumberBrand,
+) =>
+  !/[1-9]/.test(
+    formatDifference(Math.abs(difference), format, {
+      ...brand,
+      locale: "en",
+      signDisplay: "never",
+    }),
+  );
+
+/**
+ * Whether a change is neutral because it shows as zero: its relative change
+ * (`relative`, when there is one) rounds to 0.0%, and with none, as when the
+ * comparison is 0, its amount rounds to zero at the metric's format.
+ */
+export const changeRoundsToZero = (
+  difference: number,
+  relative: number | null,
+  format: string | null,
+  brand: NumberBrand,
+) =>
+  relative === null
+    ? differenceRoundsToZero(difference, format, brand)
+    : roundsToZero(relative);
+
 const STATUS_LEVEL: Record<FormatStatus, number> = {
   better: 0,
   warning: 1,
