@@ -125,12 +125,14 @@ web reads `place`, never the stored one.
   person's own label, 1 to 60 characters, null for the resource's own
   label). Existing items get positions by `created_at`, so they show in the
   order they always did. Nothing else about them changes.
-- `PATCH /api/v1/me/saved/items` `{kind, target, folder_id?, position?,
-  name?}` moves an item to a folder, to a place among its siblings (the
-  others renumber), or renames it. `name: null` restores the resource's
-  label.
-- A folder's `position` patch now places it among its siblings and
-  renumbers them, so Move up and Move down are one call each.
+- `PATCH /api/v1/me/saved/items` `{kind, target, folder_id?, index?,
+  name?}` moves an item to a folder (it goes last there), to a place among
+  its siblings (the others renumber), or renames it. `name: null` restores
+  the resource's label.
+- A folder patch takes `index`, its place among its siblings, which
+  renumbers them, so Move up and Move down are one call each. The existing
+  `position` field keeps its meaning (the raw value), so older callers are
+  unchanged; a patch names one or the other.
 - Sections rename and delete through the folder routes that exist; delete
   keeps its Undo.
 - **Desktop and phone use the same controls**: each section and item has a
@@ -140,17 +142,21 @@ web reads `place`, never the stored one.
 
 ### Y5. Where it lives
 
-- Route `/space`, titled Your space. `/saved` redirects there, and
-  `/saved?folder=<id>` opens that section. The Saved screen's Pinned place
-  becomes a link to the home's Pinned section.
+- The route stays `/saved`, titled Your space, and `/saved?folder=<id>`
+  opens one section. Keeping the address keeps every link, bookmark and the
+  `saved` key of `shell.yml`'s `ui.sections` working, so a project that
+  turned the section off has it off still. The sidebar on the space lists
+  All sections, Pinned and the section tree, as Saved's did.
 - The space shows each top-level folder as a section, in order, its
   sub-folders as sub-sections, and items without a folder last, under "Not
   in a section". Blocks draw live at their page width rules (full width on a
   phone); pages and reports show as link cards; other kinds as rows.
 - **The team switcher's first choice becomes Your space** for a person
-  signed in as themselves. Under it the sidebar shows a Your space group
-  (the space, then each section, linking to it), then the groups that name
-  no team. Groups that name teams show only under their teams. A visitor
+  signed in as themselves, with the space served. Choosing it opens the
+  space. Under it the sidebar shows a Your space link, then the groups that
+  name no team; a person with no team choices sees the link without a
+  switcher. The sections show in the sidebar once the space is open, so
+  they are not listed twice. Groups that name teams show only under their teams. A visitor
   who cannot have a space (the demo, a service account, viewing as
   someone) keeps All teams as today.
 - **Every page stays one click away**: Resources gains Pages
@@ -170,9 +176,10 @@ see with `saved.target_unavailable`, the same answer as a missing one.
 
 - `mb saved --json` carries the new fields (`position`, `name`, `block`)
   with no change to the command.
-- `mb space [--json]` prints the space as sections: each section's items in
-  order, blocks with their page and place. It reads `GET /me/saved` like
-  `mb saved`.
+- `mb saved space [--json]` prints the space as sections: each section's
+  items in order, blocks with their page, place and kept filters, then what
+  sits in no section. It reads `GET /me/saved` like `mb saved`, so a block
+  the reader can no longer see is not in it.
 - MCP gets no space tool in this change: saved items are refused to every
   client but the browser and `mb-cli` today, and widening that is Martin's
   call (Q1).
