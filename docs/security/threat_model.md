@@ -9154,7 +9154,13 @@ comparison. Within one dataset the pin bounds days, not blocks: any query
 the render bearer runs on that dataset may read any pinned day. Trend notes
 get one exact attachment scope per attached metric and distinct trend range,
 from that trend's first day to its last, and none for a trend with
-`annotations: false`; a request for any other `from` is refused. Custom blocks use the same restricted
+`annotations: false`; a request for any other `from` is refused. Besides the
+scope's own keys, a notes read may carry only `include_narrower=true`, which
+the trend sends; any other key or value is refused. The key only widens
+which notes of the same metric and range match, to include notes narrowed on
+a dimension the page leaves unfiltered; the reader's row rules and their
+Cerbos decision on the type and every dataset of the metric still apply, so
+the PDF shows the notes the reader's own page read shows. Custom blocks use the same restricted
 blank frame host. Paged query results carry their originating export id in
 Postgres. The API's column-scoped INSERT grant includes that provenance field;
 it cannot update result metadata or supply the database-owned creation clock.
