@@ -76,6 +76,17 @@ unless the host's `fs.protected_hardlinks` is 1, as it did before.
   shipped in 0.1.3, and the security test that compares that list with the
   runner's jobs had been failing since then.
 
+### Security
+
+- The agent eval grader's file phase checks a read-only copy of the graded
+  project again. Since 0.3.0
+  ([#235](https://github.com/enum-studio/metrics-book/pull/235)) it checked a
+  writable copy, so a file check that ran the agent's dbt Jinja could rewrite
+  a file before another check read it, and the phase passed a project it
+  should fail. No shipped file check runs agent Jinja, so only a misclassified
+  check could do this, and the sealed SQL lint still refused such a project.
+  The verdict security test that proves the phase on its own passes again.
+
 ### For contributors
 
 - The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.

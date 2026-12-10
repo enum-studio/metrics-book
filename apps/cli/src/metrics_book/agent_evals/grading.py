@@ -275,6 +275,8 @@ def check_phases(root: Path) -> bool:
             # the agent's tree on top. mb check strips GIT_DIR and GIT_WORK_TREE
             # from every check, so a check finds its repository from its folder.
             shutil.copytree(root, project)
+            if not agent_code:
+                read_only(project)
             environment = grader_environment(home)
             environment.update(
                 ANFRA_NO_UPDATE_NOTIFIER="1",
@@ -305,6 +307,23 @@ def check_phases(root: Path) -> bool:
         if passed and Path("/seed/transform").is_dir()
         else passed
     )
+
+
+def read_only(root: Path) -> None:
+    """Takes every write bit off root and all it holds, its .git included.
+
+    The file phase runs no agent code, yet a check that is misclassified can
+    still run the agent's dbt Jinja, which can write files with DuckDB. On a
+    read-only tree what each check reads is the agent's own, as it was when
+    the phase checked the read-only /work in place. TemporaryDirectory puts the
+    bits back when it removes the copy.
+    """
+    for folder, folders, files in os.walk(root, topdown=False):
+        for name in [*files, *folders]:
+            path = Path(folder, name)
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode & ~0o222)
+    root.chmod(root.stat().st_mode & ~0o222)
 
 
 def project_refusal(root: Path, seed: Path = Path("/seed")) -> str | None:

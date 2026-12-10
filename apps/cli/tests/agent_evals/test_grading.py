@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -118,3 +119,39 @@ def test_capture_grades_package_refusal_as_failed_check(
     assert grading.REFUSALS == [
         "captured SQL lint failed: Missing or invalid package lock YAML"
     ]
+
+
+def test_file_phase_checks_a_read_only_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A misclassified file check that writes the tree, as agent dbt Jinja can
+    # through DuckDB, must meet a read-only copy; agent code gets a writable one.
+    root = tmp_path / "project"
+    (root / ".git").mkdir(parents=True)
+    (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
+    (root / "transform").mkdir()
+    (root / "bad.yml").write_text("---\na: 1\na: 2\n")
+    writable: dict[bool, list[str]] = {}
+
+    def phase(argv: list[str], cwd: Path, environment: dict[str, str]) -> Any:
+        agent_code = argv[-1].endswith("check_phase(True)")
+        writable[agent_code] = sorted(
+            str(path.relative_to(cwd))
+            for path in [cwd, *cwd.rglob("*")]
+            if path.stat().st_mode & 0o222
+        )
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(grading, "run_command", phase)
+    monkeypatch.setattr(grading, "reap", lambda: None)
+    monkeypatch.setattr(grading, "REFUSALS", [])
+    assert grading.check_phases(root)
+    assert writable[False] == []
+    assert writable[True] == [
+        ".",
+        ".git",
+        ".git/HEAD",
+        "bad.yml",
+        "transform",
+    ]
+    assert (root / "bad.yml").stat().st_mode & 0o200
