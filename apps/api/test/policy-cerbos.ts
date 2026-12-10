@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -21,7 +21,18 @@ import {
 const CHECKOUT = fileURLToPath(new URL("../../../", import.meta.url));
 const CONFIG = join(CHECKOUT, "stack/cerbos/config.yaml");
 
-export type PolicyCerbos = { url: URL; close(): void };
+export type PolicyCerbos = {
+  url: URL;
+  close(): void;
+  /** Makes Cerbos reread the policy folder now; needs `adminReload`. */
+  reload(): Promise<void>;
+};
+
+// Cerbos takes the admin password only as a bcrypt hash, and nothing in the
+// checkout computes bcrypt. So the password stays Cerbos's default and the
+// per-run secret is a random username, which Cerbos must also match.
+const ADMIN_PASSWORD = "cerbosAdmin";
+const ADMIN_API_OFF = "  adminAPI:\n    enabled: false\n";
 
 function docker(commandArguments: string[]): string {
   const done = spawnSync("docker", commandArguments, { encoding: "utf8" });
@@ -43,24 +54,31 @@ function image(): string {
 /**
  * A Cerbos of its own for a test whose policies differ from the shipped ones.
  * It serves `policies` with the stack's config, hardened as the stack runs it
- * and published on 127.0.0.1 only. `watchForChanges` reloads a policy file
- * the test rewrites. `cpus` defaults to 0.25; a caller whose timing depends
- * on Cerbos noticing a change passes more. Returns once Cerbos answers its
- * health check.
+ * and published on 127.0.0.1 only. `adminReload` turns on Cerbos's admin
+ * API for this Cerbos alone, under a random per-run username, so `reload()`
+ * makes it reread a policy file the test rewrites. A file watch would not do:
+ * inotify events from the host do not cross Docker Desktop's bind mounts.
+ * `cpus` defaults to 0.25. Returns once Cerbos answers its health check.
  */
 export function startPolicyCerbos(options: {
   policies: string;
-  watchForChanges?: boolean;
+  adminReload?: boolean;
   cpus?: number;
 }): PolicyCerbos {
+  const shipped = readFileSync(CONFIG, "utf8");
+  if (options.adminReload === true && !shipped.includes(ADMIN_API_OFF))
+    throw new Error("stack/cerbos/config.yaml no longer turns adminAPI off");
+  const adminUser = `reload${randomBytes(16).toString("hex")}`;
   const config = mkdtempSync(join(tmpdir(), "mb-policy-cerbos-"));
   chmodSync(config, 0o755);
   writeFileSync(
     join(config, "config.yaml"),
-    readFileSync(CONFIG, "utf8").replace(
-      "watchForChanges: false",
-      `watchForChanges: ${String(options.watchForChanges ?? false)}`,
-    ),
+    options.adminReload === true
+      ? shipped.replace(
+          ADMIN_API_OFF,
+          `  adminAPI:\n    enabled: true\n    adminCredentials:\n      username: ${adminUser}\n`,
+        )
+      : shipped,
   );
   // Cerbos reads it as uid 10001, whatever the caller's umask left.
   chmodSync(join(config, "config.yaml"), 0o644);
@@ -130,7 +148,25 @@ export function startPolicyCerbos(options: {
       }
       Atomics.wait(pause, 0, 0, 100);
     }
-    return { url: new URL(`http://127.0.0.1:${port}`), close };
+    const url = new URL(`http://127.0.0.1:${port}`);
+    const reload = async () => {
+      if (options.adminReload !== true)
+        throw new Error("startPolicyCerbos needs adminReload to reload");
+      const credentials = Buffer.from(`${adminUser}:${ADMIN_PASSWORD}`);
+      const response = await fetch(
+        new URL("/admin/store/reload?wait=true", url),
+        {
+          headers: {
+            authorization: `Basic ${credentials.toString("base64")}`,
+          },
+        },
+      );
+      if (!response.ok)
+        throw new Error(
+          `Cerbos reload failed: ${String(response.status)} ${await response.text()}`,
+        );
+    };
+    return { url, close, reload };
   } catch (error) {
     close();
     throw error;
