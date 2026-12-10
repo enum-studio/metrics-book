@@ -442,8 +442,9 @@ def test_the_format_3_example_migrates_to_the_committed_example(
     tmp_path: Path,
 ) -> None:
     """The example and the migration agree. The committed side is the example's
-    marts as they stood once the migration shipped, frozen, so the template's
-    later changes to a mart do not reach this test. The template's own changes
+    marts as they stood at b537ddc^, just before the template's incremental
+    variant days mart, frozen, so the template's later changes to a mart do not
+    reach this test. The template's own changes
     before then, each fact mart's sorted_by and the comment that marts are lake
     tables, are not the migration's, so they are left out of the committed side."""
     example = FROZEN / "example_format_4_marts"
