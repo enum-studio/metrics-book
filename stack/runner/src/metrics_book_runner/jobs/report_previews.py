@@ -1231,6 +1231,9 @@ def render(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
+                # Linux's glyph hinting rounds each advance to whole pixels, which
+                # a printed page keeps as uneven letter gaps ("mont h").
+                "--font-render-hinting=none",
             ]
         )
         try:
@@ -1264,6 +1267,9 @@ def render_targets(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
+                # Linux's glyph hinting rounds each advance to whole pixels, which
+                # a printed page keeps as uneven letter gaps ("mont h").
+                "--font-render-hinting=none",
             ]
         )
         try:

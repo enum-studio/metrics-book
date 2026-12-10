@@ -66,6 +66,12 @@ export function printsAsDocument(page: Page, format?: ExportFormat): boolean {
   );
 }
 
+/** A number that is zero, however the warehouse wrote it: 0, "0", "0.00". */
+export const isZero = (value: unknown) =>
+  (typeof value === "number" || typeof value === "string") &&
+  String(value).trim() !== "" &&
+  Number(value) === 0;
+
 /** A value a printed table leaves out: no value at all, never a zero. */
 export const isEmptyValue = (value: unknown) =>
   value === null || value === undefined || value === "";

@@ -38,7 +38,12 @@ import {
   type TableRow,
 } from "./data";
 import { partSource, useBlockRead } from "../../page-read";
-import { isEmptyValue, usePrintMode, useReportEmpty } from "../../print-mode";
+import {
+  isEmptyValue,
+  isZero,
+  usePrintMode,
+  useReportEmpty,
+} from "../../print-mode";
 import {
   usePageMetricDescriptors,
   usePageViewer,
@@ -190,7 +195,11 @@ export default function Table(props: BlockProps) {
           (column, index) =>
             index === 0 ||
             column.kind === "record" ||
-            rows.some((row) => !isEmptyValue(row[column.name])),
+            rows.some(
+              (row) =>
+                !isEmptyValue(row[column.name]) &&
+                !(column.hideWhenAllZero === true && isZero(row[column.name])),
+            ),
         );
   useReportEmpty(
     place === undefined

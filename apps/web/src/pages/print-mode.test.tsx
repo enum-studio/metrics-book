@@ -296,3 +296,37 @@ it("writes a period the way a reader says it, in the project's locale", () => {
   // Not a date: shown as it came, never as "Invalid Date".
   expect(periodText("soon", "later", "en-GB")).toBe("soon to later");
 });
+
+it("leaves out a column asked to hide when every row is zero, and only that column", async () => {
+  const hiding = {
+    ...DAYS,
+    columns: [
+      { metric: "visits", dataset: "shop", hide_when_all_zero: true },
+      { metric: "credits", dataset: "shop", hide_when_all_zero: true },
+      { metric: "refunds", dataset: "shop" },
+    ],
+  };
+  const zeros = DAY_ROWS.map((row) => ({
+    ...row,
+    refunds: 0,
+    credits: row.credits === null ? "0.00" : row.credits,
+  }));
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(
+      page(
+        { blocks: [STATEMENT] },
+        { title: "Days", blocks: [{ table: hiding }] },
+      ),
+    )(client);
+    client.setQueryData(
+      tableQuery(hiding, FILTERS, null, undefined, "person:viewer").queryKey,
+      result(zeros, "shop.day"),
+    );
+  });
+  const heads = [...document.querySelectorAll(".print-table th")].map(
+    (each) => each.textContent,
+  );
+  // Credits is zero on every row (0 and "0.00") and asked to hide; visits has a value;
+  // refunds is all zero too but did not ask, so a real zero stays.
+  expect(heads).toEqual(["Day", "Visits", "Refunds"]);
+});

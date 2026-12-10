@@ -132,6 +132,8 @@ export type TableColumn = {
   show?: unknown;
   /** The column's heading when the page names one: display text, 1 to 60 characters. */
   label?: string;
+  /** A printed table leaves the column out when every row is zero (or has no value). */
+  hideWhenAllZero?: boolean;
 };
 
 /** A column's declared heading; `mb check` refuses an empty or long one, so a page that got past it reads the text as written. */
@@ -162,6 +164,9 @@ export const columnsOf = (
           dataset:
             typeof column.dataset === "string" ? column.dataset : undefined,
           ...headingOf(column.label),
+          ...(column.hide_when_all_zero === true
+            ? { hideWhenAllZero: true }
+            : {}),
         },
       ];
     if (typeof column.dimension === "string")

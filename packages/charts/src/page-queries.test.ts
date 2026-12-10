@@ -405,6 +405,23 @@ describe("a table's dataset and label", () => {
     expect(tableDataset(table)).toBeUndefined();
   });
 
+  it("reads hide_when_all_zero from a metric column only", () => {
+    const columns = columnsOf({
+      rows: "shop.day",
+      columns: [
+        { metric: "visits", hide_when_all_zero: true },
+        { metric: "refunds", hide_when_all_zero: "yes" },
+        { dimension: "channel", hide_when_all_zero: true },
+      ],
+    });
+    expect(columns.map((column) => column.hideWhenAllZero)).toEqual([
+      undefined,
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("holds a table only when the dataset has its rows, label, columns and filtered fields", () => {
     expect(tableHolds(table, partners)).toBe(true);
     expect(tableHolds(table, partners, ["partners.manager"])).toBe(true);

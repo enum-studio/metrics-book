@@ -61,6 +61,7 @@ def test_browser_flags_are_pinned_exactly() -> None:
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         "--dns-prefetch-disable",
         "--disable-quic",
+        "--font-render-hinting=none",
     ]
 
 

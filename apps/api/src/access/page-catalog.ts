@@ -106,6 +106,7 @@ const inputs = z
             metric.extend({
               bar: z.boolean().optional(),
               label: heading.optional(),
+              hide_when_all_zero: z.boolean().optional(),
             }),
             z.strictObject({ dimension: name, label: heading.optional() }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),

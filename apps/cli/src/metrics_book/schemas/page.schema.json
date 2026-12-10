@@ -331,6 +331,10 @@
                     "type": "string",
                     "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
                     "examples": ["Excess charges"]
+                  },
+                  "hide_when_all_zero": {
+                    "type": "boolean",
+                    "description": "A printed statement leaves this column out when every row is zero or has no value. Default false: a real zero is a value and stays."
                   }
                 },
                 "required": ["metric"]
