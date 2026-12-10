@@ -20,6 +20,8 @@ import {
   signIn,
 } from "../../test/service-account.js";
 import pg from "pg";
+import { fixtureSemanticDigest } from "../../test/anfra-fixture.js";
+import { publishRecordRowPolicy } from "../../test/records.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { logger } from "../../test/log-sink.js";
@@ -81,13 +83,21 @@ function application(
     now?: () => Date;
     previews?: boolean;
     rowRules?: DatasetCatalog["rowRules"];
+    /** The semantic digest the API was built with, which a published row policy must match. */
+    semanticSourceDigest?: string;
     /** Sees each query the page read runs, as it runs it. */
     onRead?: (input: Parameters<QueryService["queryDataset"]>[1]) => void;
   } = {},
 ) {
   const runtime = fixture.withAuthorizer(authorizer, pages.alert_rules);
   const datasets = options.rowRules
-    ? { ...runtime.datasets, rowRules: options.rowRules }
+    ? {
+        ...runtime.datasets,
+        rowRules: options.rowRules,
+        ...(options.semanticSourceDigest !== undefined && {
+          semanticSourceDigest: options.semanticSourceDigest,
+        }),
+      }
     : runtime.datasets;
   const pageService = createPageService({
     pool,
@@ -871,25 +881,35 @@ async function withBlocks(
   }
 }
 
-/**
- * Queues a PDF of the page as it stands and reads the export's notes for one
- * `from` day. `narrower` sends include_narrower=true, as the trend does.
- */
-async function notesReader() {
+/** Deploys the annotation type the pages' trends read their notes from, as `type` declares it. */
+async function deployNotes(type: typeof NOTES = NOTES) {
   await migrator.query(
-    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do nothing",
+    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do update set attach=excluded.attach",
     [
-      NOTES.name,
-      JSON.stringify(NOTES.attach),
-      JSON.stringify(NOTES.fields),
-      NOTES.edit,
+      type.name,
+      JSON.stringify(type.attach),
+      JSON.stringify(type.fields),
+      type.edit,
     ],
   );
+}
+
+/**
+ * Queues a PDF of the page as it stands and reads the export's notes for one
+ * `from` day. `narrower` sends include_narrower=true, as the trend does;
+ * `extra` appends keys after it.
+ */
+async function notesReader() {
+  await deployNotes();
   const app = application(undefined, { now: NOW });
   const { export_id } = await queue("pdf", app);
   const render = createPageExportRender(fixture.built.auth);
   const { access_token } = await render.exchange(await claim(export_id));
-  return async (day: string, narrower = false) => {
+  return async (
+    day: string,
+    narrower = false,
+    extra: readonly (readonly [string, string])[] = [],
+  ) => {
     const input = new URLSearchParams({
       metric: RULE.metric.metric,
       from: day,
@@ -897,6 +917,7 @@ async function notesReader() {
       "narrow.orders.channel": "web",
       ...(narrower && { include_narrower: "true" }),
     });
+    for (const [key, value] of extra) input.append(key, value);
     return (
       await from(app, `/api/v1/records/annotation?${input.toString()}`, {
         headers: { authorization: `Bearer ${access_token}` },
@@ -920,6 +941,14 @@ it("lets a trend shorter than the page period read its own notes, and the page's
         expect(await read("2026-01-01", narrower)).toBe(200);
         expect(await read("2026-04-01", narrower)).toBe(401);
       }
+      // Near misses of the one extra key the trend sends: another value, the
+      // key twice, or the key beside an entity read's keys.
+      for (const [narrower, extra] of [
+        [false, [["include_narrower", "false"]]],
+        [true, [["include_narrower", "true"]]],
+        [true, [["keys", "order-1"]]],
+      ] as const)
+        expect(await read("2026-07-01", narrower, extra)).toBe(401);
     },
   );
 });
@@ -949,6 +978,269 @@ it("lets two trends of one metric read notes from each window's own first day", 
       expect(await read("2026-11-01")).toBe(401);
     },
   );
+});
+
+const PROFIT = {
+  dataset: "ecommerce_profit",
+  metric: "total_cost_of_goods_sold_excl_vat",
+};
+const CUSTOMER = "fct_orders_base__orders.customer_id";
+/** The notes type of the equality tests: on a sales and a finance metric, narrowed by channel, country or customer. */
+const WIDE_NOTES = {
+  ...NOTES,
+  attach: {
+    ...NOTES.attach,
+    metrics: [RULE.metric, PROFIT],
+    narrow_by: ["orders.channel", "orders.country", CUSTOMER],
+  },
+};
+const notesAnswer = z.object({
+  records: z.array(
+    z.looseObject({
+      id: z.uuid(),
+      fields: z.record(z.string(), z.unknown()),
+      narrow: z.record(z.string(), z.string()),
+    }),
+  ),
+});
+
+/** Writes a shown note on `metric` from `day`, narrowed as given, and returns its id. */
+async function writeNote(
+  metric: string,
+  day: string,
+  narrow: Record<string, string>,
+  text: string,
+) {
+  const id = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,narrow,created_by,created_by_kind)
+     values($1,'annotation',$2,$3,$4,'fixture','person')`,
+    [id, metric, day, JSON.stringify(narrow)],
+  );
+  await migrator.query(
+    "insert into record_version(record_id,version,fields,author) values($1,1,$2,'fixture')",
+    [id, JSON.stringify({ text })],
+  );
+  return id;
+}
+
+type NotesRead = {
+  status: number;
+  records: z.infer<typeof notesAnswer>["records"] | null;
+};
+
+/**
+ * Reads `metric`'s notes twice under the same filters: through a PDF export's
+ * bearer, as the render does, and as `session`'s own page read, as the trend
+ * on screen does. Both send the trend's query: its range, the page's channel
+ * and include_narrower=true. The range is the page trend's own attachment
+ * scope, so a metric the export holds no scope for is asked the same way.
+ */
+async function readNotesBothWays(
+  app: ReturnType<typeof application>,
+  session: string,
+  metric: string,
+) {
+  const { export_id } = await queue("pdf", app, undefined, session);
+  const scopes = z
+    .array(z.unknown())
+    .parse(
+      (
+        await pool.query<{ required_filters: unknown }>(
+          "select required_filters from page_export where id=$1",
+          [export_id],
+        )
+      ).rows[0]?.required_filters,
+    )
+    .flatMap((entry) => {
+      const parsed = z
+        .object({
+          attachment: z.object({
+            metric: z.string(),
+            from: z.iso.date(),
+            to: z.iso.date(),
+          }),
+        })
+        .safeParse(entry);
+      return parsed.success ? [parsed.data.attachment] : [];
+    });
+  const range = scopes.find((scope) => scope.metric === RULE.metric.metric);
+  if (!range) throw new Error("Missing the page trend's attachment scope");
+  const input = new URLSearchParams({
+    metric,
+    from: range.from,
+    to: range.to,
+    "narrow.orders.channel": "web",
+    include_narrower: "true",
+  });
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  const read = async (headers: Record<string, string>): Promise<NotesRead> => {
+    const response = await from(
+      app,
+      `/api/v1/records/annotation?${input.toString()}`,
+      { headers },
+    );
+    return {
+      status: response.status,
+      records:
+        response.status === 200
+          ? notesAnswer
+              .parse(await response.json())
+              .records.sort((a, b) => a.id.localeCompare(b.id))
+          : null,
+    };
+  };
+  return {
+    scoped: scopes.map((scope) => scope.metric),
+    exported: await read({ authorization: `Bearer ${access_token}` }),
+    page: await read({ cookie: session }),
+  };
+}
+const idsOf = (read: NotesRead) => read.records?.map((note) => note.id) ?? [];
+
+// The PDF must never show a note its requester could not see on the page:
+// the export's notes read answers exactly what the requester's own page read
+// answers, ids and content, under the same filters.
+it("answers a row-scoped requester's PDF notes exactly as their page read, without a note their row rules exclude", async () => {
+  const restore = await publishRecordRowPolicy(
+    migrator,
+    RULE.metric.dataset,
+    fixtureSemanticDigest(),
+  );
+  try {
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], grain: "month" } }],
+      "year_to_date",
+      async () => {
+        pages.record_types = [WIDE_NOTES];
+        await deployNotes(WIDE_NOTES);
+        const app = application(undefined, {
+          now: NOW,
+          semanticSourceDigest: fixtureSemanticDigest(),
+          rowRules: (name) =>
+            name === RULE.metric.dataset
+              ? [{ field: "orders.country", attribute: "markets" }]
+              : [],
+        });
+        const session = await signIn(fixture.built, ["viewer"], {
+          markets: ["DK"],
+        });
+        // Both are narrowed on the country the page leaves unfiltered, so
+        // only include_narrower brings either into the read.
+        const allowed = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          { "orders.channel": "web", "orders.country": "DK" },
+          "Denmark's web orders after the change",
+        );
+        const excluded = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          { "orders.channel": "web", "orders.country": "SE" },
+          "Sweden's web orders after the change",
+        );
+        const { exported, page } = await readNotesBothWays(
+          app,
+          session,
+          RULE.metric.metric,
+        );
+        expect(page.status).toBe(200);
+        expect(exported).toEqual(page);
+        expect(idsOf(page)).toContain(allowed);
+        expect(idsOf(page)).not.toContain(excluded);
+      },
+    );
+  } finally {
+    await restore();
+  }
+});
+
+it("answers no note on a restricted domain's metric through the PDF, as the requester's page read refuses it", async () => {
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric], grain: "month" } },
+      { trend: { metrics: [PROFIT], grain: "month" } },
+    ],
+    "year_to_date",
+    async () => {
+      pages.record_types = [WIDE_NOTES];
+      await deployNotes(WIDE_NOTES);
+      const app = application(undefined, { now: NOW });
+      const restricted = await writeNote(
+        PROFIT.metric,
+        "2026-03-10",
+        { "orders.channel": "web" },
+        "Costs rose with the new supplier",
+      );
+      // The note is there: a finance reader's page read shows it.
+      const finance = await readNotesBothWays(
+        app,
+        await signIn(fixture.built, ["viewer", "finance_viewer"]),
+        PROFIT.metric,
+      );
+      expect(idsOf(finance.page)).toContain(restricted);
+      expect(finance.exported).toEqual(finance.page);
+      // A viewer cannot open finance: neither read answers a note.
+      const { scoped, exported, page } = await readNotesBothWays(
+        app,
+        cookie,
+        PROFIT.metric,
+      );
+      expect(page).toEqual({ status: 404, records: null });
+      expect(scoped).not.toContain(PROFIT.metric);
+      expect(exported).toEqual({ status: 401, records: null });
+    },
+  );
+});
+
+it("answers a note narrowed on a tagged dimension the same through the PDF as on the requester's page", async () => {
+  const nodes = [`dbt_column:${CUSTOMER}`, `dimension:${CUSTOMER}`];
+  // pii is masked for a viewer and unmasked for pii_reader.
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
+     ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$3]),
+     ($2, 'dimension', 'semantic', $4, '{"policy_tags":["pii"]}'::jsonb, array[$3])`,
+    [...nodes, RULE.metric.dataset, CUSTOMER],
+  );
+  try {
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], grain: "month" } }],
+      "year_to_date",
+      async () => {
+        pages.record_types = [WIDE_NOTES];
+        await deployNotes(WIDE_NOTES);
+        const app = application(undefined, { now: NOW });
+        const narrow = { "orders.channel": "web", [CUSTOMER]: "customer-4711" };
+        const tagged = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          narrow,
+          "A large order from one customer",
+        );
+        for (const roles of [["viewer"], ["viewer", "pii_reader"]]) {
+          const session = await signIn(fixture.built, roles);
+          const { exported, page } = await readNotesBothWays(
+            app,
+            session,
+            RULE.metric.metric,
+          );
+          expect(page.status).toBe(200);
+          expect(exported).toEqual(page);
+          // Today a note's narrow is what its author wrote, for every reader:
+          // records are not a masked exit, so neither read masks or drops it.
+          expect(
+            page.records?.find((note) => note.id === tagged)?.narrow,
+          ).toEqual(narrow);
+        }
+      },
+    );
+  } finally {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [nodes],
+    );
+  }
 });
 
 it("widens only the windowed trend's own dataset's pinned dates", async () => {

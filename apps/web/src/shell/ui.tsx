@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import {
@@ -22,10 +22,12 @@ export type { LinkKind, Section, Ui };
  * link in a block adds no request, and a render with no shell route (an
  * export's page) shows everything. It names only the shell's cache key, not
  * `shellQuery`, so the isolated page preview's bundle carries no shell route.
+ * It is disabled and sets no `queryFn`, so a refetch of the shell, as an
+ * invalidation runs, borrows `shellQuery`'s from the shell route's reader.
  */
 export function useUi(): Ui {
   return uiOf(
-    useQuery<Shell>({ queryKey: shellQueryKey, queryFn: skipToken }).data,
+    useQuery<Shell>({ queryKey: shellQueryKey, enabled: false }).data,
   );
 }
 
