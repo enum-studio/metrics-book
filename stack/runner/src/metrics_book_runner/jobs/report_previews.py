@@ -1225,6 +1225,16 @@ def render(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
+                # Rendering only: raster on the CPU, every tile whole, and
+                # finish every compositor stage before a frame is drawn. A
+                # partly re-rastered tile drew a card's rounded corner a shade
+                # apart from one render to the next.
+                "--disable-gpu",
+                "--disable-partial-raster",
+                "--run-all-compositor-stages-before-draw",
+                # Linux's glyph hinting rounds each advance to whole pixels,
+                # which a printed page keeps as uneven letter gaps.
+                "--font-render-hinting=none",
             ]
         )
         try:
@@ -1258,6 +1268,16 @@ def render_targets(
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--dns-prefetch-disable",
                 "--disable-quic",
+                # Rendering only: raster on the CPU, every tile whole, and
+                # finish every compositor stage before a frame is drawn. A
+                # partly re-rastered tile drew a card's rounded corner a shade
+                # apart from one render to the next.
+                "--disable-gpu",
+                "--disable-partial-raster",
+                "--run-all-compositor-stages-before-draw",
+                # Linux's glyph hinting rounds each advance to whole pixels,
+                # which a printed page keeps as uneven letter gaps.
+                "--font-render-hinting=none",
             ]
         )
         try:
