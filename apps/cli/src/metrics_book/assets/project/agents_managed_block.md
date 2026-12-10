@@ -991,6 +991,21 @@ hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
 true) colours numbers, `totals: true` adds row, column and grand totals, each
 its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
+A `profit_and_loss` block is a statement: `lines:` lists metrics top to bottom, each a name or
+`{metric, label, sign, total, base, lines}`. `sign: -1` takes a line off, such as a cost, and it
+shows as a negative amount so every column adds down. `total: true` marks a subtotal of the lines
+above it since the last total; the last top-level total is the bottom line. `lines:` nests lines under
+a group, three deep and 40 lines in all; a group with only a `label` shows its lines' sum. `base: true`
+on one line, such as net sales, adds a share column. It shows a column per month (`grain: week` for
+weeks), the period's total and, unless `compare: false`, each line's change on the comparison period,
+coloured by whether it helps the bottom line. Where `metric_tree.yml` defines a total or a group as a
+sum, `mb check` proves the lines add up to it and refuses with `pages.statement_does_not_add_up`,
+naming the tree's terms. Totals show bold over a rule, the bottom line alone on a light tint; colour means only better or worse. `{metric, label, ratio: true}`
+at the top level shows a governed rate, such as `gross_margin_rate`, in its own format with its
+change in points; it adds to nothing and is never a total or the base. `{section: Marketing}` at the
+top level opens a part with a bold heading (`section: ""` for a plain gap). Totals merge with
+the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
+the statement as one table.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:
@@ -1075,6 +1090,40 @@ each refusal gives the minutes of every guide or area and a suggestion.
 important first. A critical or high importance metric that lacks Why it
 matters, Caveats, Decisions, When it moves or Moves with gets the warning
 `semantic.section_missing`, which does not fail `mb check`.
+
+### Guides
+
+The app has a Guides section for the people who sign in. The core ships its
+guides to every project, listed from the installed core and never copied into
+the project: `help/<slug>` pages in the sections Get started, Metrics Book,
+Read the numbers, Plan ahead and Keep track. Change them with one top-level
+key in `shell.yml`:
+
+```yaml
+guides:
+  hide: [budgets]
+  pages:
+    - guides/asking-for-access
+    - { page: guides/our-goals, replaces: goals, reviewed: <digest> }
+    - { page: guides/month-end, section: plan }
+```
+
+A plain entry is your own guide of `kind: guide`, first in Get started, in the
+order written; `section:` (`start`, `book`, `read`, `plan` or `follow`) places
+it first in another section. `replaces: <slug>` takes a core guide's place and
+its screen's help link. `hide:` drops a core guide. `reviewed:` records the
+digest of the core guide you last read. When the core changes it, `mb check`
+adds the note `shell.guide_replaced_changed` with the current digest; the note
+never fails the check. `mb check` refuses a `guides.pages` entry that is not a
+guide (`shell.guide_not_guide`), a slug the core does not ship
+(`shell.guide_unknown`), two entries replacing one guide
+(`shell.guide_replaced_twice`), a page in both the book group and
+`guides.pages` (`shell.guide_listed_twice`), a `section:` that is not one of
+the five (`shell.guide_section_unknown`), a page under `help/`
+(`pages.reserved_path`) and an app guide over 3 minutes
+(`pages.app_guide_too_long`). The core's guides are written for the people who
+use the setup, so write yours the same way. Agents read the list with
+`get_page("guides")`. `mb upgrade` never rewrites your guides.
 
 ### Quality score
 
@@ -1227,6 +1276,10 @@ Run a development chain without changing its schedule: `mb dev run chain --wait 
 The command is local to this checkout. A failed run names its step; read more
 with `mb dev logs jobs`. A second pending chain returns `dev.chain_running`;
 wait for the first to finish and retry.
+
+An incremental model whose column was removed or changed type is rebuilt from
+scratch on a deployment, in the jobs service, only when a person asks for it:
+`mbr run chain --args '{"full_refresh": true}' --json`.
 
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service

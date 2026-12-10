@@ -40,6 +40,7 @@ BLOCKS = {
     "statement",
     "map",
     "pivot",
+    "profit_and_loss",
     "custom",
 }
 
@@ -113,6 +114,7 @@ def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
     loaded = load_pages(root)
     assert {page.path for page in loaded} == {
         "guides/how-the-shop-makes-money",
+        "guides/how-we-work-here",
         "guides/reading-a-metric-name",
         "management/acquisition",
         "management/funnel",

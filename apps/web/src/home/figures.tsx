@@ -5,7 +5,7 @@ import {
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { changeArrow } from "../charts/change";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { queryRetryDelay, rateLimitRetry } from "../api/query-retry";
 import {
   metricQuery,
@@ -19,22 +19,6 @@ import { LineView } from "../charts/line";
 import { compactValue } from "../pages/blocks/kpi-tiles";
 import { brandQuery } from "../shell/brand";
 import { tileReads } from "./tile-reads";
-
-const WIDE = "(min-width: 768px)";
-const subscribeWide = (listener: () => void) => {
-  if (typeof window.matchMedia !== "function") return () => undefined;
-  const media = window.matchMedia(WIDE);
-  if (!("addEventListener" in media)) return () => undefined;
-  media.addEventListener("change", listener);
-  return () => {
-    media.removeEventListener("change", listener);
-  };
-};
-const isWide = () =>
-  typeof window.matchMedia !== "function" || window.matchMedia(WIDE).matches;
-
-/** True from 768 px up, where a tile has room for the full value. */
-const useWide = () => useSyncExternalStore(subscribeWide, isWide, () => true);
 
 type Verdict = "better" | "worse" | "flat" | null;
 
@@ -127,15 +111,15 @@ export function PinnedFigure({
   const answer = values.data;
   // The catalog's format, as the values page formats its headline.
   const format = metric.data?.format ?? answer?.format ?? null;
-  const wide = useWide();
   const raw = answer?.headline.value ?? null;
   const full =
     raw === null || brand.data === undefined
       ? "No value"
       : formatValue(raw, format, brand.data);
-  // Below 768 px a long value shows compact, the full one in title and name.
+  // A long value shows compact at every width, so a tile never breaks a
+  // number; the full one is its title and accessible name.
   const short =
-    wide || raw === null || brand.data === undefined
+    raw === null || brand.data === undefined
       ? null
       : compactValue(Number(raw), format, brand.data);
   return (
@@ -147,7 +131,7 @@ export function PinnedFigure({
         {answer !== undefined && brand.data !== undefined && (
           <>
             <span
-              className="look-numbers min-w-0 text-title leading-7 font-semibold tabular-nums [overflow-wrap:anywhere]"
+              className="look-numbers text-title leading-7 font-semibold whitespace-nowrap tabular-nums"
               data-home-headline
               title={short === null ? undefined : full}
             >

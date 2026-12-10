@@ -147,6 +147,7 @@ and add a line under Changes. Do not delete the row.
 | `areas.metric_domain` | current |
 | `areas.unknown_domain` | current |
 | `areas.unknown_metric` | current |
+| `run.failed` | current |
 | `semantic.format_invalid` | current |
 | `semantic.importance_required` | current |
 | `semantic.moves_with_form` | current |
@@ -428,6 +429,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.request_failed` | current |
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
+| `pages.app_guide_too_long` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -440,6 +442,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
 | `pages.reserved_path` | current |
+| `pages.statement_base` | current |
+| `pages.statement_does_not_add_up` | current |
+| `pages.statement_repeated_line` | current |
+| `pages.statement_too_many_lines` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
 | `pages.subpage_missing` | current |
@@ -573,6 +579,12 @@ and add a line under Changes. Do not delete the row.
 | `serving_directory_unsafe` | current |
 | `serving_manifest_unsupported` | current |
 | `serving_retirement_unreadable` | current |
+| `shell.guide_listed_twice` | current |
+| `shell.guide_not_guide` | current |
+| `shell.guide_replaced_changed` | current |
+| `shell.guide_replaced_twice` | current |
+| `shell.guide_section_unknown` | current |
+| `shell.guide_unknown` | current |
 | `shell.home_metric_repeated` | current |
 | `shell.home_metric_unknown` | current |
 | `shell.home_metrics_too_many` | current |
@@ -658,6 +670,7 @@ and add a line under Changes. Do not delete the row.
 | `template.unknown` | current |
 | `transaction.busy` | current |
 | `transaction.rollback_failed` | current |
+| `transform_full_refresh_invalid` | current |
 | `transform_selector_invalid` | current |
 | `unknown_field` | current |
 | `upgrade.changelog_missing` | current |
@@ -977,12 +990,21 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   values its notes are narrowed to are masked for readers without the tag.
   The API also refuses a records read that filters on a masked narrow key,
   with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
+- 2026-12-10: `run.failed` and `transform_full_refresh_invalid` added.
+  `mbr run --json` refuses with the first when the run failed, was skipped or
+  never started;
+  the second is a `full_refresh` job argument that is not true or false.
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
   added for `access/apps.yml`, a project's declared frontends.
 - 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
   one dataset can answer, or whose `dataset` lacks its points' model or one
   of its metrics, and suggests the dataset that holds them all.
+- 2026-12-10: `pages.statement_does_not_add_up`, `pages.statement_repeated_line`,
+  `pages.statement_base` and `pages.statement_too_many_lines` added for the
+  `profit_and_loss` block: a total or group whose lines do not add up to its
+  sum in `metric_tree.yml`, a metric on two lines, a second base line, or more
+  than 40 lines.
 - 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
   the `pivot` block: no single dataset holds its rows, columns and metrics, or
   its rows and columns name the same dimension.

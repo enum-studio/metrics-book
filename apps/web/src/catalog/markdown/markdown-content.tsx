@@ -34,7 +34,14 @@ export function MarkdownContent<T extends { to?: string }>({
   label,
   internalLink,
   names = false,
+  look = "compact",
 }: {
+  /**
+   * `prose` reads inside a `.prose` column (a guide): the shared reading
+   * look draws its links, lists and tables, so none of this component's own
+   * utilities apply. `compact` is every other place, such as a metric card.
+   */
+  look?: "prose" | "compact";
   /**
    * A bare snake_case name that `lookup` knows, such as total_net_sales,
    * reads as its label and links like [[total_net_sales]]. Off by default,
@@ -126,7 +133,14 @@ export function MarkdownContent<T extends { to?: string }>({
     visit(tree);
   };
   return (
-    <div className="min-w-0 max-w-full space-y-3 break-words [&_a]:text-accent [&_a]:underline [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc [&_pre]:overflow-x-auto">
+    <div
+      data-markdown-look={look}
+      className={
+        look === "prose"
+          ? "min-w-0 max-w-full break-words [&_pre]:overflow-x-auto"
+          : "min-w-0 max-w-full space-y-3 break-words [&_a]:text-accent [&_a]:underline [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc [&_pre]:overflow-x-auto"
+      }
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, plugin]}
         urlTransform={(url) =>
@@ -167,18 +181,22 @@ export function MarkdownContent<T extends { to?: string }>({
           li: ({ node, ...props }) => (
             <li {...props} data-link-only={linkOnly(node) ? "" : undefined} />
           ),
-          table: ({ children }) => (
-            <div
-              role="region"
-              aria-label="Scrollable table"
-              tabIndex={0}
-              className="max-w-full overflow-x-auto rounded border border-border"
-            >
-              <table className="w-full min-w-max border-collapse text-ui [&_td]:border-b [&_td]:border-border [&_td]:px-3 [&_td]:py-3 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:bg-sunken [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold">
-                {children}
-              </table>
-            </div>
-          ),
+          table: ({ children }) =>
+            look === "prose" ? (
+              // The prose table is a card that scrolls inside itself.
+              <table>{children}</table>
+            ) : (
+              <div
+                role="region"
+                aria-label="Scrollable table"
+                tabIndex={0}
+                className="max-w-full overflow-x-auto rounded border border-border"
+              >
+                <table className="w-full min-w-max border-collapse text-ui [&_td]:border-b [&_td]:border-border [&_td]:px-3 [&_td]:py-3 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:bg-sunken [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold">
+                  {children}
+                </table>
+              </div>
+            ),
         }}
       >
         {text}

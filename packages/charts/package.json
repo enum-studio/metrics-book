@@ -18,6 +18,10 @@
     "./page-queries": {
       "types": "./src/page-queries.ts",
       "default": "./src/page-queries.ts"
+    },
+    "./profit-and-loss": {
+      "types": "./src/profit-and-loss.ts",
+      "default": "./src/profit-and-loss.ts"
     }
   },
   "scripts": {

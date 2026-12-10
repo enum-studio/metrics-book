@@ -16623,7 +16623,7 @@ export interface operations {
         content: {
           "application/json": {
             folders: {
-              /** @description Saved items the person can see in this folder and every folder below it. */
+              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -16960,7 +16960,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items the person can see in this folder and every folder below it. */
+            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
             count: number;
             /** Format: uuid */
             id: string;
@@ -17125,7 +17125,7 @@ export interface operations {
         content: {
           "application/json": {
             folder: {
-              /** @description Saved items the person can see in this folder and every folder below it. */
+              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -17433,7 +17433,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items the person can see in this folder and every folder below it. */
+            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
             count: number;
             /** Format: uuid */
             id: string;
@@ -27626,6 +27626,25 @@ export interface operations {
                 title: string;
               }[];
               teams?: string[];
+            }[];
+            guide_jobs: {
+              anchor: string;
+              line: string;
+              path: string;
+              title: string;
+            }[];
+            guides: {
+              /** @enum {string} */
+              key: "start" | "book" | "read" | "plan" | "follow";
+              pages: {
+                core: boolean;
+                path: string;
+                reading_minutes: number | null;
+                screens: string[];
+                subtitle: string;
+                title: string;
+              }[];
+              title: string;
             }[];
             home?: {
               metrics: {

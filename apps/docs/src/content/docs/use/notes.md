@@ -2,7 +2,8 @@
 title: Read the notes on a chart
 description: A note explains a day on a metric's trend, on every page that shows it.
 screens: []
-order: 8
+order: 9
+section: read
 ---
 
 ## A dot on a trend line is a note
@@ -17,4 +18,4 @@ When an alert fires, its follow-up can be assigned to someone. In [Alerts](app:/
 
 ## Your agent reads the notes too
 
-Ask your agent why a number moved, and it reads the same notes with the values. See [Connect Claude, ChatGPT or the CLI](/docs/use/your-agent/).
+Ask your agent why a number moved, and it reads the same notes with the values. See [Ask your agent about the numbers](/docs/use/ask-your-agent/).

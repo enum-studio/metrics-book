@@ -8,6 +8,7 @@ import {
   constraintOf,
   createGate,
   invalidBody,
+  noLongerAvailable,
   SAVED_KINDS,
   targetKey,
   type TargetResolver,
@@ -128,7 +129,7 @@ export const folderShape = z.object({
     .number()
     .int()
     .describe(
-      "Saved items the person can see in this folder and every folder below it.",
+      "Saved items in this folder and every folder below it, including ones no longer available.",
     ),
 });
 export const savedBlockShape = z
@@ -411,50 +412,28 @@ export function createSaved(deps: {
     );
     return rows[0]?.next ?? 0;
   };
-  /** Saved items the person can see in the folder and every folder below it. */
-  const visibleCount = async (
-    client: pg.PoolClient,
-    principal: Principal,
-    requestId: string,
-    id: string,
-  ) => {
+  /**
+   * Saved items in the folder and every folder below it, each one counted
+   * whether the person may still open it or it shows as no longer available.
+   */
+  const itemCount = async (client: pg.PoolClient, user: string, id: string) => {
     const { rows } = await client
-      .query<ItemRow>(
+      .query<{ count: number }>(
         `with recursive tree(id) as (
            select id from saved_folder where user_id=$1 and id=$2
            union all
            select f.id from saved_folder f join tree t on f.parent_id=t.id where f.user_id=$1
          )
-         select kind, target, folder_id, position, created_at, name, page_path, block_place, block_key, filters
-           from saved_item where user_id=$1 and folder_id in (select id from tree)`,
-        [principal.id, id],
+         select count(*)::int as count from saved_item where user_id=$1 and folder_id in (select id from tree)`,
+        [user, id],
       )
       .catch(refuse);
-    const [found, blocks] = await Promise.all([
-      resolve(
-        principal,
-        rows
-          .filter((row) => row.kind !== "block")
-          .map(({ kind, target }) => ({ kind: kind as never, target })),
-        requestId,
-      ),
-      findBlocks(
-        principal,
-        rows.filter((row) => row.kind === "block"),
-        requestId,
-      ),
-    ]);
-    return rows.filter((row) =>
-      row.kind === "block"
-        ? blocks.has(row.target)
-        : found.has(targetKey(row.kind, row.target)),
-    ).length;
+    return rows[0]?.count ?? 0;
   };
   /**
-   * Each block item as the person may see it now (spec Y3): at its place
-   * on the page as they see it, else left out. A block hidden from them and
-   * one the project no longer has answer alike, so a person who lost a page
-   * cannot watch whether it still exists.
+   * Each block item the person may see now (spec Y3), at its place on the
+   * page as they see it. One that is missing here, hidden from them or gone
+   * from the project, is shown as no longer available by the read.
    */
   async function findBlocks(
     principal: Principal,
@@ -561,7 +540,7 @@ export function createSaved(deps: {
           const [found, blocks] = await Promise.all([
             resolve(
               principal,
-              [...items, ...pins]
+              items
                 .filter((row) => row.kind !== "block")
                 .map(({ kind, target }) => ({ kind: kind as never, target })),
               requestId,
@@ -572,28 +551,35 @@ export function createSaved(deps: {
               requestId,
             ),
           ]);
-          // Counts and items include only what the person can see.
-          const shown = items.flatMap((row) => {
-            const block = blocks.get(row.target);
+          // Every item keeps its place and its count. One the person may no
+          // longer open, hidden from them or deleted alike, is the same card,
+          // built only from what they stored.
+          const shown = items.map((row) => {
             const resolved =
               row.kind === "block"
-                ? block
+                ? blocks.get(row.target)
                 : found.get(targetKey(row.kind, row.target));
-            return resolved === undefined
-              ? []
-              : [
-                  savedItemShape.parse({
-                    kind: row.kind,
-                    target: row.target,
-                    folder_id: row.folder_id,
-                    position: row.position,
-                    created_at: row.created_at.toISOString(),
-                    name: row.name,
+            const answer =
+              resolved?.state === "ok"
+                ? resolved
+                : {
+                    ...noLongerAvailable(
+                      // A block's target is its own id: nothing of its page.
+                      row.kind === "block" ? "A saved block" : row.target,
+                    ),
                     block: null,
-                    ...resolved,
-                    label: row.name ?? resolved.label,
-                  }),
-                ];
+                  };
+            return savedItemShape.parse({
+              kind: row.kind,
+              target: row.target,
+              folder_id: row.folder_id,
+              position: row.position,
+              created_at: row.created_at.toISOString(),
+              name: row.name,
+              block: null,
+              ...answer,
+              label: row.name ?? answer.label,
+            });
           });
           const parentOf = new Map(
             folderRows.map((row) => [row.id, row.parent_id]),
@@ -610,9 +596,7 @@ export function createSaved(deps: {
           return savedShape.parse({
             folders: folderRows.map((row) => toShape(row, counts.get(row.id))),
             items: shown,
-            pinned_count: pins.filter((pin) =>
-              found.has(targetKey(pin.kind, pin.target)),
-            ).length,
+            pinned_count: pins.length,
           });
         },
       );
@@ -887,7 +871,7 @@ export function createSaved(deps: {
               previous_id: undo.folder.id,
               folder: toShape(
                 created,
-                await visibleCount(client, principal, requestId, created.id),
+                await itemCount(client, principal.id, created.id),
               ),
             });
           }),

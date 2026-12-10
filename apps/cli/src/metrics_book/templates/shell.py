@@ -22,11 +22,20 @@ from metrics_book.templates.lock import sha256
 from metrics_book.templates.paths import project_path
 
 SHELL = "shell.yml"
-SECTIONS = ("groups", "filters", "home")
+SECTIONS = ("groups", "filters", "home", "guides")
 # What install adds to a shell without a home, and removal takes away again.
 HOME = "home:\n  metrics: []\n"
+# The same for the guides: the project's own guides are guides.pages.
+GUIDES = "guides:\n  pages: []\n"
+# What install adds for a section whose sequence sits under another key.
+NESTED = {"home": HOME, "guides": GUIDES}
 # Where each section's sequence sits: the home's key numbers are home.metrics.
-PATHS = {"groups": ("groups",), "filters": ("filters",), "home": ("home", "metrics")}
+PATHS = {
+    "groups": ("groups",),
+    "filters": ("filters",),
+    "home": ("home", "metrics"),
+    "guides": ("guides", "pages"),
+}
 
 
 def _value(document: dict[str, Any] | None, section: str) -> Any:
@@ -41,8 +50,11 @@ def _entries(document: dict[str, Any] | None, section: str) -> list[Any]:
 
 
 def _key(entry: Any) -> str:
-    """A group or filter is owned by its name, a key number by itself."""
-    return entry if isinstance(entry, str) else entry["name"]
+    """A group or filter is owned by its name, a key number or a guide by
+    itself (a guide written as a mapping, by its page)."""
+    if isinstance(entry, str):
+        return entry
+    return str(entry["page"] if "page" in entry else entry["name"])
 
 
 def _node(document: yaml.Node | None, section: str) -> yaml.Node | None:
@@ -52,6 +64,24 @@ def _node(document: yaml.Node | None, section: str) -> yaml.Node | None:
             return None
         node = next((value for k, value in node.value if k.value == key), None)
     return node
+
+
+def _add_empty_list(text: str, section: str) -> str:
+    """Give an existing mapping such as `guides: {hide: [...]}` its empty list."""
+    top, key = PATHS[section]
+    parent = next(
+        (value for k, value in (yaml.compose(text).value) if k.value == top),
+        None,
+    )
+    if not isinstance(parent, yaml.MappingNode):
+        raise TemplateError(f"shell.yml: {top} must list {key}: []")
+    if parent.flow_style:
+        at = parent.end_mark.index - 1
+        return text[:at] + (", " if parent.value else "") + f"{key}: []" + text[at:]
+    at = parent.end_mark.index
+    lead = "" if text[:at].endswith("\n") else "\n"
+    pad = " " * parent.value[0][0].start_mark.column
+    return text[:at] + f"{lead}{pad}{key}: []\n" + text[at:]
 
 
 def shell_block(document: dict[str, Any], names: dict[str, set[str]]) -> bytes:
@@ -75,6 +105,10 @@ def shell_block(document: dict[str, Any], names: dict[str, set[str]]) -> bytes:
     if home:
         # Shaped as in shell.yml; without key numbers the digest is unchanged.
         block["home"] = {"metrics": home}
+    guides = block.pop("guides")
+    if guides:
+        # The same: a template without guides keeps its digest.
+        block["guides"] = {"pages": guides}
     return json.dumps(block, sort_keys=True).encode()
 
 
@@ -148,19 +182,22 @@ def _splice(text: str, template: Template, source: dict[str, Any]) -> str:
             remaining = parse_yaml(SHELL, text)
             if span is not None and _value(remaining, section) is None:
                 text = text[: span[0]] + f"\n{' ' * depth}[]\n" + text[span[0] :]
-            if span is not None and section == "home" and HOME in text:
-                # What install added for an absent home goes again with it.
-                start = text.index(HOME)
+            if span is not None and section in NESTED and NESTED[section] in text:
+                # What install added for an absent home or guides goes again with it.
+                added = NESTED[section]
+                start = text.index(added)
                 if start == 0 or text[start - 1] == "\n":
-                    text = text[:start] + text[start + len(HOME) :]
+                    text = text[:start] + text[start + len(added) :]
             continue
         node = _node(yaml.compose(text), section)
         if node is None:
-            if section == "home" and "home" in (parse_yaml(SHELL, text) or {}):
-                raise TemplateError("shell.yml: home must list metrics: []")
-            text += ("" if not text or text.endswith("\n") else "\n") + (
-                HOME if section == "home" else f"{section}: []\n"
-            )
+            top = PATHS[section][0]
+            if section in NESTED and top in (parse_yaml(SHELL, text) or {}):
+                text = _add_empty_list(text, section)
+            else:
+                text += ("" if not text or text.endswith("\n") else "\n") + (
+                    NESTED.get(section, f"{section}: []\n")
+                )
             node = _node(yaml.compose(text), section)
         if not isinstance(node, yaml.SequenceNode):
             raise TemplateError(

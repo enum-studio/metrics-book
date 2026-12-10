@@ -1,0 +1,149 @@
+/* Reading text in the docs' look, for any long text a product shows: the
+   docs site's pages and the app's guides. Scoped to `.prose`; each rule
+   skips anything inside `.not-content`, so a component drawn inside the
+   text (a list of steps, a link card, tabs, a figure) keeps its own look.
+   Every value is a token, so dark mode needs no rule of its own. */
+
+.prose {
+  color: var(--ink-2);
+  font-size: var(--type-body);
+  line-height: 1.7;
+}
+.prose :is(h2, h3, h4, h5, h6):not(:where(.not-content *)) {
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.prose h2:not(:where(.not-content *)) {
+  margin-top: calc(2 * var(--space-6));
+  font-size: var(--type-heading);
+  letter-spacing: -0.01em;
+}
+.prose h3:not(:where(.not-content *)) {
+  margin-top: var(--space-8);
+  font-size: var(--type-body);
+}
+.prose :is(h4, h5, h6):not(:where(.not-content *)) {
+  margin-top: var(--space-6);
+  font-size: var(--type-ui);
+}
+.prose :is(h2, h3, h4, h5, h6):not(:where(.not-content *)) + * {
+  margin-top: var(--space-3);
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose :is(strong, b):not(:where(.not-content *)) {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Links: the accent, underlined below the letters. */
+.prose a:not(:where(.not-content *)) {
+  color: var(--accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+.prose a:not(:where(.not-content *)):hover {
+  text-decoration-color: currentColor;
+}
+
+.prose :is(ul, ol):not(:where(.not-content *)) {
+  padding-inline-start: var(--space-5);
+  /* The browser's markers, where a reset took them away. */
+  list-style-type: revert;
+}
+.prose li:not(:where(.not-content *)) + li {
+  margin-top: var(--space-2);
+}
+.prose li::marker {
+  color: var(--ink-3);
+}
+.prose hr:not(:where(.not-content *)) {
+  margin-block: calc(2 * var(--space-6));
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* A quote, and a block that is not one (`.callout`): the grey panel. */
+.prose blockquote:not(:where(.not-content *)),
+.prose .callout:not(:where(.not-content *)) {
+  padding: var(--space-4) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  color: var(--ink-2);
+}
+
+/* A figure the product draws: a grey card, as the docs' cards. Cards inside
+   it sit on the page's white. */
+.prose .panel {
+  padding: var(--space-5);
+  border: 0;
+  border-radius: var(--radius-sheet);
+  background: var(--raised);
+}
+
+/* Code in a sentence: mono on the grey, a little smaller than the words. */
+.prose :not(pre) > code {
+  padding: 0.1em 0.4em;
+  border: 0;
+  border-radius: var(--radius-control);
+  background-color: var(--raised);
+  color: var(--ink);
+  /* Never under the tokens' smallest reading size, in a table cell too. */
+  font-size: max(var(--type-meta), 0.86em);
+  overflow-wrap: anywhere;
+}
+
+/* Tables: a card that scrolls inside itself on a phone. */
+.prose table:not(:where(.not-content *)) {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin-block: var(--space-5);
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-sheet);
+  font-size: var(--type-ui);
+  line-height: 1.5;
+  overscroll-behavior-x: contain;
+}
+.prose :is(th, td):not(:where(.not-content *)) {
+  min-width: 8rem;
+  padding: 10px var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.prose th:not(:where(.not-content *)) {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.prose tr:last-child td:not(:where(.not-content *)) {
+  border-bottom: 0;
+}
+.prose td:not(:where(.not-content *)) {
+  color: var(--ink-2);
+}
+.prose td:first-child:not(:where(.not-content *)) {
+  color: var(--ink);
+}
+.prose :is(th, td) code {
+  white-space: nowrap;
+}
+/* On a phone the words keep a readable column and the table scrolls. */
+@media (max-width: 40rem) {
+  .prose td:not(:first-child):not(:where(.not-content *)) {
+    min-width: 14rem;
+  }
+}

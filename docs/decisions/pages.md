@@ -510,3 +510,43 @@ outbound work through the restore procedure.
 
 This stops being right if several projects share one application database or
 sending is allowed to outlive the current bounded child lifetime.
+
+## Profit and loss
+
+`profit_and_loss` is a core block: governed metrics as lines, top to bottom,
+each added or taken off (`sign`), with subtotals (`total`), one `base` line
+every share is a share of, and labelled groups nested at most three deep. It
+draws a month or week column for each step of the page's period, the period's
+total, its share of the base and its change on the page's comparison. A line
+taken off shows as a negative amount, so every column adds down to the bottom
+line, and a change is judged by what it does to the bottom line: costs rising
+are worse.
+
+The statement adds nothing of its own to the numbers. Every line is a metric
+the semantic layer already governs, read through the API query service with
+the page's filters and row rules, like any other block. A group with no
+metric of its own is the sum of its lines, added in the browser and the
+Markdown from values the reader may already see. `mb check` proves the
+footing before deploy: a group or a subtotal that names a metric must equal
+its lines under `metric_tree.yml`'s sum edges, expanded to signed leaf
+metrics on both sides, or the page is refused with
+`pages.statement_does_not_add_up`. A statement that does not add up never
+reaches a reader.
+
+One module, `packages/charts/src/profit-and-loss.ts`, reads a block's lines
+and names its parts, so the browser, the API's page read and the page's
+Markdown (what MCP `get_page` and exports read) ask the same questions. Each
+line's total is a scalar the planner merges with the other scalars of its
+dataset; the columns are one query per dataset and date field. A 40-line
+statement over two datasets is therefore a handful of queries, and
+`page_plan.py` counts them against the page's query limit like the rest.
+
+A rate on a statement (`ratio: true`) is a governed rate metric, such as
+`gross_margin_rate`, never a division the page works out: the semantic layer
+already says how the rate rolls up, so each month's rate is the warehouse's,
+not an average of shown cells. A rate and a section band add to nothing, so
+the footing proof skips them and they stand only at the top level.
+
+This stops being right when a statement needs lines that are not metrics,
+such as a manual adjustment or a budget line; those belong in the semantic
+layer as metrics first, not in the page file.

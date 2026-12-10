@@ -39,8 +39,8 @@ sections:
   blocks:
   - prose:
       text: |
-        - **Follow** sends you its alerts. See [Get alerts](/pages/metrics-book/alerts).
-        - **Save** keeps it in your [Saved](/pages/metrics-book/saved) list.
-        - **Ask the owner** in its Questions section. See [Ask a question](/pages/metrics-book/questions).
+        - **Follow** sends you its alerts. See [Get alerts](/pages/help/alerts).
+        - **Save** keeps it in your [Saved](/pages/help/saved) list.
+        - **Ask the owner** in its Questions section. See [Ask a question](/pages/help/questions).
 
-        If a metric's page says "This metric does not exist, or you do not have access to it", read [Why a number is hidden](/pages/metrics-book/hidden-values).
+        If a metric's page says "This metric does not exist, or you do not have access to it", read [Why a number is hidden](/pages/help/hidden-values).

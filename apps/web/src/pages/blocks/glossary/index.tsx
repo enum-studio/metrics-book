@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { PageDefinition } from "../../definition-context";
 import type { Tree } from "../../../api/catalog";
 import { title } from "../../../catalog/terms/data";
 import { DataRow, DataTable } from "../../../shell/data-table";
@@ -66,6 +67,7 @@ export function GlossaryTerms({
   group?: unknown;
   skipNamePatterns?: boolean;
 }) {
+  const prose = useContext(PageDefinition)?.kind === "guide";
   const byName = new Map(
     allMetrics(tree).map((metric) => [
       `${metric.dataset}.${metric.name}`,
@@ -95,27 +97,55 @@ export function GlossaryTerms({
           <h3 className="look-label text-label text-ink-secondary mb-2">
             {sentence(name)}
           </h3>
-          <DataTable
-            label={sentence(name)}
-            head={["Term", "Definition", "Related metrics"]}
-          >
-            {entries.map((term) => (
-              <DataRow
-                key={term.id}
-                lead={1}
-                cells={[
-                  <a
-                    href={`/catalog/terms/${encodeURIComponent(term.id)}`}
-                    className="link"
-                  >
-                    {title(term)}
-                  </a>,
-                  term.summary,
-                  <RelatedMetrics term={term} byName={byName} />,
-                ]}
-              />
-            ))}
-          </DataTable>
+          {prose ? (
+            // In a guide the terms read as the prose's table.
+            <table aria-label={sentence(name)}>
+              <thead>
+                <tr>
+                  <th scope="col">Term</th>
+                  <th scope="col">Definition</th>
+                  <th scope="col">Related metrics</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((term) => (
+                  <tr key={term.id}>
+                    <td>
+                      <a href={`/catalog/terms/${encodeURIComponent(term.id)}`}>
+                        {title(term)}
+                      </a>
+                    </td>
+                    <td>{term.summary}</td>
+                    <td>
+                      <RelatedMetrics term={term} byName={byName} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <DataTable
+              label={sentence(name)}
+              head={["Term", "Definition", "Related metrics"]}
+            >
+              {entries.map((term) => (
+                <DataRow
+                  key={term.id}
+                  lead={1}
+                  cells={[
+                    <a
+                      href={`/catalog/terms/${encodeURIComponent(term.id)}`}
+                      className="link"
+                    >
+                      {title(term)}
+                    </a>,
+                    term.summary,
+                    <RelatedMetrics term={term} byName={byName} />,
+                  ]}
+                />
+              ))}
+            </DataTable>
+          )}
         </section>
       ))}
     </div>

@@ -111,6 +111,8 @@ on their import path. pytest's `pythonpath` setting does not set their
   checkout, test run and worker, shared by the Python service fixtures.
 - `testkit.postgres.docker(*arguments)`: Docker with ownership recording and
   separate command and build deadlines. anfra and Cerbos use this helper too.
+  A `run` that times out removes its container by `--name` before it raises,
+  so name every run: the container would otherwise hold its volumes.
 - `testkit.postgres.published_port(container, port="5432/tcp", timeout=300)`:
   wait for a published port, reporting a stopped container's state and logs.
 - `testkit.postgres.start_database(*, name=None, pids_limit=None, init=False,

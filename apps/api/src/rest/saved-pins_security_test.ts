@@ -286,7 +286,7 @@ it("pins, orders and unpins, resolving labels and links", async () => {
   );
 });
 
-it("answers a hidden target exactly like a missing one and leaves hidden pins out", async () => {
+it("answers a hidden target exactly like a missing one, and a hidden pin like a deleted one", async () => {
   const me = await person();
   const hiddenAnswer = await call(me, "POST", "pins", {
     kind: "metric",
@@ -311,7 +311,8 @@ it("answers a hidden target exactly like a missing one and leaves hidden pins ou
   expect(savedHidden.status).toBe(404);
   expect(await savedHidden.text()).toBe(await savedMissing.text());
 
-  // Access taken away after the fact: the rows stay, the answers leave them out.
+  // Access taken away after the fact: the rows stay, and a hidden one shows
+  // as the same "No longer available" card as a deleted one.
   const gone = `${visible}.removed`;
   const box = await folder(me, "Box", null);
   await ok(
@@ -331,17 +332,26 @@ it("answers a hidden target exactly like a missing one and leaves hidden pins ou
   );
   const listed = await readPins(me);
   expect(listed.items.map(({ target, state }) => [target, state])).toEqual([
+    [secret, "moved_or_removed"],
     [gone, "moved_or_removed"],
     [metric, "ok"],
   ]);
+  // The two cards differ only in what the person stored and where.
+  const card = ({ target, label, ...rest }: (typeof listed.items)[number]) => {
+    expect(label).toBe(target);
+    return rest;
+  };
+  const [hiddenCard, goneCard] = listed.items;
+  if (!hiddenCard || !goneCard) throw new Error("Missing card");
+  expect(card(hiddenCard)).toEqual({ ...card(goneCard), position: 0 });
   expect(JSON.stringify(listed)).not.toContain("Margin");
   const all = await readSaved(me);
   expect(all.items.map(({ target }) => target).sort()).toEqual(
-    [gone, metric].sort(),
+    [secret, gone, metric].sort(),
   );
-  expect(all.folders.find(({ id }) => id === box)?.count).toBe(2);
-  expect(all.pinned_count).toBe(2);
-  expect(JSON.stringify(all)).not.toContain(secret);
+  expect(all.folders.find(({ id }) => id === box)?.count).toBe(3);
+  expect(all.pinned_count).toBe(3);
+  expect(JSON.stringify(all)).not.toContain("Margin");
   // A reorder keeps a pin the person cannot see.
   await ok(
     await call(me, "PUT", "pins", {
@@ -361,7 +371,7 @@ it("answers a hidden target exactly like a missing one and leaves hidden pins ou
   ).toEqual([metric, gone, secret]);
 });
 
-it("answers a saved page or view on a hidden page exactly like one on a deleted page", async () => {
+it("shows a saved page or view on a hidden page as the same card as one on a deleted page", async () => {
   const me = await person();
   const box = await folder(me, "Pages", null);
   // sales/old is in the project but no reader may open it; sales/gone was
@@ -383,15 +393,26 @@ it("answers a saved page or view on a hidden page exactly like one on a deleted 
     `insert into saved_item(user_id,kind,target,folder_id) values($1,'page','sales/old',$2),($1,'page','sales/gone',$2),($1,'page','sales/overview',$2)`,
     [me.id, box],
   );
-  // Both answer like nothing at all, so whether a page one lost still exists
-  // cannot be watched from outside it.
+  // Both are the same card under what the person stored, so whether a page
+  // one lost still exists cannot be watched from outside it.
   const listed = await readPins(me);
-  expect(listed.items.map(({ target }) => target)).toEqual(["sales/overview"]);
+  expect(
+    listed.items.map(({ label, state, href }) => [label, state, href]),
+  ).toEqual([
+    ["sales/old", "moved_or_removed", null],
+    ["Old Nordics", "moved_or_removed", null],
+    ["sales/gone", "moved_or_removed", null],
+    ["Gone Nordics", "moved_or_removed", null],
+    ["Sales overview", "ok", "/pages/sales/overview"],
+  ]);
   const all = await readSaved(me);
-  expect(all.items.map(({ target }) => target)).toEqual(["sales/overview"]);
-  expect(all.folders.find(({ id }) => id === box)?.count).toBe(1);
-  for (const word of ["sales/old", "sales/gone", "Nordics"])
-    expect(JSON.stringify([listed, all])).not.toContain(word);
+  expect(all.items.map(({ target, state }) => [target, state])).toEqual([
+    ["sales/gone", "moved_or_removed"],
+    ["sales/old", "moved_or_removed"],
+    ["sales/overview", "ok"],
+  ]);
+  expect(all.folders.find(({ id }) => id === box)?.count).toBe(3);
+  expect(all.pinned_count).toBe(5);
 });
 
 it("pins a saved view of one's own and refuses another person's", async () => {

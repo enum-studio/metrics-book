@@ -108,4 +108,20 @@ def pivot_project(page_project: Path) -> Path:
         "metric number_of_orders { type: 'number' } "
         "metric total_net_sales_excl_vat { type: 'number' } }\n"
     )
+    # The profit lines the profit and loss block's example names.
+    (page_project / "semantic/models/ecommerce_profit.aml").write_text(
+        "Dataset ecommerce_profit { models: [dim_ecommerce_high_level__countries] "
+        + " ".join(
+            f"metric {name} {{ type: 'number' }}"
+            for name in (
+                "total_net_sales_on_order_lines_excl_vat",
+                "total_cost_of_goods_sold_excl_vat",
+                "total_gross_profit_excl_vat",
+                "total_order_costs_excl_vat",
+                "total_return_costs_excl_vat",
+                "gross_margin_rate",
+            )
+        )
+        + " }\n"
+    )
     return page_project

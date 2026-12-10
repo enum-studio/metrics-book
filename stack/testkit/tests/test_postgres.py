@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 from testkit import postgres
 from testkit.postgres import Database, joined
@@ -18,6 +20,59 @@ def disconnect_fails(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
 
 
 SERVERS = (Database("first", 1), Database("second", 2))
+
+
+@pytest.mark.parametrize(
+    "named",
+    [("--name=probe",), ("--name", "probe"), ()],
+    ids=["equals", "pair", "none"],
+)
+def test_a_timed_out_run_is_removed_while_its_client_waits(
+    monkeypatch: pytest.MonkeyPatch, named: tuple[str, ...]
+) -> None:
+    """The daemon still creates the container after the first removal, so the
+    client is not killed before a later one ends its request."""
+    events: list[str] = []
+
+    class Client:
+        returncode: int | None = None
+
+        def __init__(self, argv: list[str], **options: object) -> None:
+            pass
+
+        def __enter__(self) -> "Client":
+            return self
+
+        def __exit__(self, *error: object) -> None:
+            pass
+
+        def communicate(self, timeout: float) -> tuple[str, str]:
+            # The second removal is the first to find a container.
+            if events.count("rm probe") < 2:
+                raise subprocess.TimeoutExpired("docker", timeout)
+            self.returncode = 137
+            return "", ""
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def kill(self) -> None:
+            events.append("client killed")
+            self.returncode = -9
+
+    run = postgres.docker
+
+    def docker(*arguments: str) -> str:
+        assert arguments[:3] == ("rm", "--force", "--volumes")
+        events.append(f"rm {arguments[3]}")
+        return ""
+
+    monkeypatch.setattr(postgres.subprocess, "Popen", Client)
+    monkeypatch.setattr(postgres, "docker", docker)
+    with pytest.raises(RuntimeError, match="docker run timed out after 3s"):
+        run("run", "--rm", *named, "image", timeout=3)
+    # Two while the client waits, one for a detached run's container.
+    assert events == (["rm probe"] * 3 if named else ["client killed"])
 
 
 def test_joined_keeps_the_body_exception_and_notes_disconnect_failures(

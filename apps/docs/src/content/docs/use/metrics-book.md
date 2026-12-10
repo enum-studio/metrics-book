@@ -2,7 +2,9 @@
 title: Read the Metrics Book
 description: Guides that explain how the numbers fit together, with each metric one click away.
 screens: ["/book", "/book/*"]
-order: 5
+order: 6
+section: book
+feature: book
 ---
 
 ## The Metrics Book explains how the business works

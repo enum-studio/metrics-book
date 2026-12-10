@@ -12,6 +12,9 @@
     unique_key is one column, tested unique and not_null. Whole rows are
     compared as multisets, so a duplicated key still reaches the unique test.
 
+    A column removed or given another type is refused: a full refresh rebuilds
+    the table with the new columns (docs/standards/performance.md, Builds).
+
     The two statements are outside sqlfmt, which formats queries only.
 #}
 {% macro get_incremental_changed_rows_sql(arg_dict) %}
@@ -40,8 +43,10 @@
                     ~ column.name
                     ~ " of "
                     ~ target.identifier
-                    ~ " was removed or changed type. Build the model once with"
-                    ~ " materialized: table, then set it back to incremental."
+                    ~ " was removed or changed type. Rebuild it from scratch with"
+                    ~ " dbt's --full-refresh; on a deployment: mbr run chain"
+                    ~ " --args '{\"full_refresh\": true}'"
+                    ~ " (docs/standards/performance.md, Builds)."
                 )
             }}
         {%- endif -%}

@@ -9,6 +9,7 @@
 export const USE_PAGES = [
   "find-your-way",
   "your-agent",
+  "ask-your-agent",
   "dashboards",
   "metrics",
   "metrics-book",
@@ -19,6 +20,27 @@ export const USE_PAGES = [
   "questions",
   "alerts",
   "hidden-values",
+];
+
+/** The sections of "Using Metrics Book", in the app's order (R1 of the guides spec). */
+export const USE_SECTIONS = [
+  {
+    key: "start",
+    label: "Get started",
+    pages: ["find-your-way", "your-agent", "ask-your-agent"],
+  },
+  { key: "book", label: "Metrics Book", pages: ["metrics-book"] },
+  {
+    key: "read",
+    label: "Read the numbers",
+    pages: ["dashboards", "metrics", "notes", "hidden-values"],
+  },
+  { key: "plan", label: "Plan ahead", pages: ["goals", "budgets"] },
+  {
+    key: "follow",
+    label: "Keep track",
+    pages: ["saved", "questions", "alerts"],
+  },
 ];
 
 export const FEATURES = [
@@ -53,9 +75,12 @@ export const SIDEBAR = [
   },
   {
     // The app's guides for readers (docs/specs/2026-12-02-in-app-help.md):
-    // the app shows the same pages in its Metrics Book, in this order.
+    // the app shows the same pages under Guides, in these sections.
     label: "Using Metrics Book",
-    items: USE_PAGES.map((name) => `use/${name}`),
+    items: USE_SECTIONS.map((section) => ({
+      label: section.label,
+      items: section.pages.map((name) => `use/${name}`),
+    })),
   },
   {
     label: "Concepts",
@@ -147,9 +172,16 @@ export const SIDEBAR = [
   },
 ];
 
-/** Every page's slug, in sidebar order. */
+/** Every page's slug, in sidebar order, nested groups flattened. */
 export function sidebarSlugs() {
-  return SIDEBAR.flatMap((group) =>
-    group.items.map((item) => (typeof item === "string" ? item : item.slug)),
-  );
+  /** @param {import("./lib/llms").SidebarItem[]} items @returns {string[]} */
+  const flatten = (items) =>
+    items.flatMap((item) =>
+      typeof item === "string"
+        ? [item]
+        : "items" in item
+          ? flatten(item.items)
+          : [item.slug],
+    );
+  return flatten(SIDEBAR.flatMap((group) => group.items));
 }

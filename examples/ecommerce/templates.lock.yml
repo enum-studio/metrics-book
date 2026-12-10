@@ -14,12 +14,13 @@ templates:
       blocks/step_chart.js: df86af957ac381750ab87af588963c98ac2043ac5c78a4af05edd0e5422543c6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
-      pages/guides/how-the-shop-makes-money.yml: b075f83854b51d5e83ee9ef049aa57043b8903cd082275ec83fc407181a808f5
-      pages/guides/reading-a-metric-name.yml: 8e1795d34c694e59ea2bc768470bfb742b139c8a334fb5f8424a10e854851847
+      pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
+      pages/guides/how-we-work-here.yml: a2603f34d3f374114d38784220ca1cdb3cec8540da3ec04fbf251521f2e8a477
+      pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: d23ec3f415d84b8fe2ffd5334a27897df9433d81dff31d42fd11f7ceae83d8d9
       pages/management/funnel.yml: d07c2add99fe3382406755c10b94b2210676acdc3a2cf0b051c3c4ad98ed99ae
       pages/management/overview.yml: d28a21b4076e8eaa093115d309316a7f007da7645cc5d1c3ac2ac6c7275a22d3
-      pages/management/profit.yml: 50c66f73338dfe2fdd71ddde6a46b5a3af3310a9fa3802110a0715a57b17ecd2
+      pages/management/profit.yml: a130f023702875c3c0e1e9d0b558d56e18b0dcf6900afe1b4a78f7167b022203
       pages/management/profit/by-market.yml: b1ecb4472a1c6277afbae3893f0c8bb6d951c002e8a8576355fab0eb17c45066
       pages/management/retention.yml: 4e97c5b1e8537cbad15f41d9d0ec6cb362ff0b868fec6ff4885dfe99a9f1e9c0
       pages/operations/[order].yml: 4db1ac7ca12c54062a7de580732a986a13ddbe54cea293bb04f0354c8f79cac4
@@ -99,7 +100,7 @@ templates:
       terms/templates/ecommerce/expected_returns.md: 438e3e4d69dd39490c8303099a8d926e34e97b68f313189d9ce1467c39a9f019
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
-      transform/macros/templates/ecommerce/changed_rows_incremental.sql: ea1cf41e97ce8e12f6d4c1d6ee48f6950ebdd9e6794d54ad08af2337c61503cd
+      transform/macros/templates/ecommerce/changed_rows_incremental.sql: 0040495ec1343c1eeb2b2a24f0b350cca3983f8214d19d6f393ea891ee896ba7
       transform/macros/templates/ecommerce/channel_from_utm_medium.sql: 826b3b28d3debf2c299513ad8327221d21a0ad63c829d6869c724987a731df9c
       transform/macros/templates/ecommerce/currency_conversion/accepted_currencies.sql: b2c2d6816f240644ead56156fe569572fa7b4c4d2a92ebd20dce55bee1363f51
       transform/macros/templates/ecommerce/currency_conversion/convert_currency.sql: d6d440f92c3ef15c6a855ce953436d6ac5702186b88366d1cc210d9fe6478e9a
@@ -287,7 +288,7 @@ templates:
       : 0c51d44ac157b17fd37423db5342b8f761e4cfdf3cb9903ca4b348c9d56c8c99
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__variant_days.sql
       : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: a9321c4bc5d3dcd3113d64b063533be6ba39e9a5fc037087e483e74989e7b8ce
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: ace2ba6d8cd46e1ac9b74219e9694b769ebdd54e281f5de4961c94fa6957bfe4
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
       transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: e7fc899373b94fd5b8936bdc236e76aed5d7bd8816834b48543a446cc69d9db0
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9
@@ -332,13 +333,14 @@ templates:
     - labels:ecommerce:470ec4c302a4f351f598f55a0d3f7aaf4e6a90f7bed5ac1bde1e48c4c9ea93af
     - policy_tags:ecommerce:5f0ba965f74ddc7b2ccab3087525293ce70f62f15b073a147b0f5caa9e09ffa3
     - service_accounts:ecommerce:96813f2bb9d6f2bfb74eedd9c95d25bb87b6476e9a9bf5f7b6c646e412f965a1
-    - shell:ecommerce:0d8fa8a3d261626e102e26e6020c6a41ebc4d77de540c10a1776f97f1d28021f
+    - shell:ecommerce:d7a86c8ce3cbc82d301bfdb817142e6b12e522b5f2048ac6ca79b74b0b86865c
     - shell_filters:ecommerce:channel
     - shell_groups:ecommerce:Finance
     - shell_groups:ecommerce:Marketing
     - shell_groups:ecommerce:Metrics Book
     - shell_groups:ecommerce:Operational
     - shell_groups:ecommerce:Overview
+    - shell_guides:ecommerce:guides/how-we-work-here
     - shell_home:ecommerce:ecommerce_customers.number_of_new_customers
     - shell_home:ecommerce:ecommerce_marketing.customer_acquisition_cost_excl_vat
     - shell_home:ecommerce:ecommerce_profit.total_expected_contribution_profit_excl_vat

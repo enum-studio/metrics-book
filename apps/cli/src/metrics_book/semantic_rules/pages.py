@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from difflib import get_close_matches
@@ -22,6 +23,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.page_plan import (
     MAX_PAGE_QUERIES,
+    STATEMENT_MAX_LINES,
     MetricRef,
     blocks_to_move,
     plan_page,
@@ -42,6 +44,7 @@ from metrics_book.project.pages import (
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead
+from metrics_book.semantic_rules.guides import guide_problems
 from metrics_book.semantic_rules.rules import (
     Problem,
     markdown_safety_sentences,
@@ -54,6 +57,17 @@ from metrics_book.templates.library import MANIFEST
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
 COLUMN_LABEL_MAX = 60
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
+
+
+def free_path(leaf: str, taken: Iterable[str]) -> str:
+    """guides/<leaf>, or the first of guides/<leaf>-2, -3 ... no page uses."""
+    taken = set(taken)
+    path = f"guides/{leaf}"
+    n = 2
+    while path in taken:
+        path = f"guides/{leaf}-{n}"
+        n += 1
+    return path
 
 
 def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
@@ -137,12 +151,23 @@ def check_pages(
     }
     tree_roots = set()
     edge_parents: dict[str, set[str]] = {"sum": set(), "product": set()}
+    # Each sum edge's signed children, the first edge per parent, to prove a
+    # profit and loss statement adds up.
+    sum_edges: dict[str, list[tuple[str, int]]] = {}
     for path in root.rglob("metric_tree.yml"):
         tree = parse_yaml(path.relative_to(home).as_posix(), path.read_text())
         tree_roots.update(tree["roots"])
         for edge in tree.get("edges", []):
             if edge.get("operator") in edge_parents:
                 edge_parents[edge["operator"]].add(edge["parent"])
+            if edge.get("operator") == "sum":
+                sum_edges.setdefault(
+                    edge["parent"],
+                    [
+                        (child["metric"], -1 if child.get("sign") == -1 else 1)
+                        for child in edge.get("children", [])
+                    ],
+                )
     found: list[Problem] = list(script_problems)
     where: tuple[str | int, ...]
     terms = {p.stem for p in (home / "terms").rglob("*.md")}
@@ -357,6 +382,158 @@ def check_pages(
             suggestion,
         )
 
+    def statement_terms(metric: str, sign: int, seen: frozenset[str]) -> Counter[str]:
+        """A metric as the signed sum of the metrics its sum edges reach, all
+        the way down: what two ways of writing one amount must agree on."""
+        bare = metric.rsplit(".", 1)[-1]
+        children = sum_edges.get(bare)
+        if children is None or bare in seen:
+            return Counter({bare: sign})
+        terms: Counter[str] = Counter()
+        for child, child_sign in children:
+            terms.update(statement_terms(child, sign * child_sign, seen | {bare}))
+        return terms
+
+    def line_terms(line: Any, sign: int) -> Counter[str]:
+        """A statement line's terms: its metric's, or its group's lines'."""
+        if isinstance(line, str):
+            return statement_terms(line, sign, frozenset())
+        own = sign * (-1 if line.get("sign") == -1 else 1)
+        if "metric" in line:
+            return statement_terms(line["metric"], own, frozenset())
+        terms: Counter[str] = Counter()
+        for child in line.get("lines", []):
+            terms.update(line_terms(child, own))
+        return terms
+
+    def same_terms(left: Counter[str], right: Counter[str]) -> bool:
+        return {k: v for k, v in left.items() if v} == {
+            k: v for k, v in right.items() if v
+        }
+
+    def tree_sum(metric: str) -> str:
+        bare = metric.rsplit(".", 1)[-1]
+        return ", ".join(
+            ("-" if sign == -1 else "") + child for child, sign in sum_edges[bare]
+        )
+
+    def check_statement(
+        document: Document, where: Sequence[str | int], inputs: dict[str, Any]
+    ) -> None:
+        """A profit and loss statement names known metrics, each once, at most
+        one base line and 40 lines; and where metric_tree.yml defines a total
+        or a group as a sum, the lines that make it up add up to the same
+        metrics with the same signs. Rates and section bands add to nothing."""
+        shown: set[str] = set()
+        bases: list[tuple[str | int, ...]] = []
+        count = 0
+
+        def walk(lines: list[Any], at: tuple[str | int, ...]) -> None:
+            nonlocal count
+            running: list[tuple[Any, int]] = []
+            for k, line in enumerate(lines):
+                place = (*at, k)
+                entry = line if isinstance(line, dict) else {"metric": line}
+                if "section" in entry:
+                    # A band holds no number: it neither counts nor adds.
+                    continue
+                count += 1
+                metric = entry.get("metric")
+                location = place if isinstance(line, str) else (*place, "metric")
+                if isinstance(metric, str):
+                    reference(
+                        document,
+                        location,
+                        metric,
+                        metrics
+                        | {f"{d}.{m}" for m, ds in metric_datasets.items() for d in ds},
+                        codes.PAGES_UNKNOWN_METRIC,
+                    )
+                    bare = metric.rsplit(".", 1)[-1]
+                    if bare in shown:
+                        refuse_at(
+                            document,
+                            location,
+                            codes.PAGES_STATEMENT_REPEATED_LINE,
+                            metric,
+                            "A statement shows each metric on one line",
+                            f"Remove the second {metric} line",
+                        )
+                    shown.add(bare)
+                if entry.get("base") is True:
+                    bases.append((*place, "base"))
+                if "lines" in entry:
+                    walk(entry["lines"], (*place, "lines"))
+                    if (
+                        isinstance(metric, str)
+                        and metric.rsplit(".", 1)[-1] in sum_edges
+                    ):
+                        parts: Counter[str] = Counter()
+                        for child in entry["lines"]:
+                            parts.update(line_terms(child, 1))
+                        if not same_terms(
+                            parts, statement_terms(metric, 1, frozenset())
+                        ):
+                            refuse_at(
+                                document,
+                                (*place, "lines"),
+                                codes.PAGES_STATEMENT_DOES_NOT_ADD_UP,
+                                metric,
+                                "A group's lines add up to its metric as "
+                                "metric_tree.yml defines it",
+                                f"metric_tree.yml makes {metric} of "
+                                f"{tree_sum(metric)}: list those lines, with "
+                                "-1 on the ones it takes off",
+                            )
+                if entry.get("ratio") is True:
+                    # A rate is shown beside the amounts and added to nothing.
+                    continue
+                if entry.get("total") is True and isinstance(metric, str):
+                    if metric.rsplit(".", 1)[-1] in sum_edges:
+                        above: Counter[str] = Counter()
+                        for each, sign in running:
+                            above.update(line_terms(each, sign))
+                        if not same_terms(
+                            above, statement_terms(metric, 1, frozenset())
+                        ):
+                            refuse_at(
+                                document,
+                                location,
+                                codes.PAGES_STATEMENT_DOES_NOT_ADD_UP,
+                                metric,
+                                "A total adds up the lines above it, from the "
+                                "last total, as metric_tree.yml defines it",
+                                f"metric_tree.yml makes {metric} of "
+                                f"{tree_sum(metric)}: show those lines above it "
+                                "since the last total, with sign: -1 on the ones "
+                                "it takes off, or drop total: true",
+                            )
+                    running = [({"metric": metric}, 1)]
+                else:
+                    running.append((line, 1))
+
+        walk(inputs.get("lines", []), (*where, "lines"))
+        for extra in bases[1:]:
+            refuse_at(
+                document,
+                extra,
+                codes.PAGES_STATEMENT_BASE,
+                True,
+                "A statement has at most one base line",
+                "Keep base: true on the one line the shares are of, such as net sales",
+            )
+        if count > STATEMENT_MAX_LINES:
+            refuse_at(
+                document,
+                (*where, "lines"),
+                codes.PAGES_STATEMENT_TOO_MANY_LINES,
+                count,
+                f"A statement shows at most {STATEMENT_MAX_LINES} lines, "
+                "nested ones included",
+                "Fold detail into group metrics, or split the statement "
+                "over two blocks",
+            )
+
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
         listed in its subpages, one level deep. A sub page of an entity page is
@@ -496,15 +673,20 @@ def check_pages(
                             )
         if path != shell_path:
             page_path = path.relative_to(home / "pages").with_suffix("").as_posix()
-            if page_path == "book" or BOOK_AREA_PATH.fullmatch(page_path):
+            if (
+                page_path in ("book", "help", "guides")
+                or page_path.startswith("help/")
+                or BOOK_AREA_PATH.fullmatch(page_path)
+            ):
                 refuse_at(
                     document,
                     ("page",),
                     codes.PAGES_RESERVED_PATH,
                     page_path,
-                    "The paths book and book/areas/<area> belong to the Metrics Book",
-                    "Move the page to another folder, such as guides/"
-                    + page_path.rsplit("/", 1)[-1],
+                    "The paths book, book/areas/<area>, guides and help/<guide> are "
+                    "the app's own: the Metrics Book and Guides",
+                    "Move the page to another folder, such as "
+                    + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
         problems = document.schema_problems("shell" if path == shell_path else "page")
         found.extend(problems)
@@ -942,6 +1124,8 @@ def check_pages(
                     check_map(document, where, inputs)
                 if name == "pivot":
                     check_pivot(document, where, inputs)
+                if name == "profit_and_loss":
+                    check_statement(document, where, inputs)
                 if name != "table":
                     continue
                 rows = inputs["rows"]
@@ -1088,6 +1272,13 @@ def check_pages(
                         )
     if shell:
         found.extend(book_problems(root, shell, documents, blocks))
+        found.extend(
+            guide_problems(
+                shell,
+                documents,
+                lambda area: reading_time.metrics_in_area(blocks, area),
+            )
+        )
     found.extend(area_problems(root, blocks))
     for name, path in scripts.items():
         if name not in used_scripts:
