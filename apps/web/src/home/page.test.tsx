@@ -31,6 +31,7 @@ import { shellQuery, type Shell } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import { type Pin, pinsQuery, type Pins } from "../saved/queries";
 import { brandQuery, parseBrand } from "../shell/brand";
+import { compactValue } from "../pages/blocks/kpi-tiles";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
@@ -592,7 +593,7 @@ it("shows each section in order, each thing once", async () => {
   expect(pins?.textContent).toContain("Sales · Orders");
   expect(pins?.textContent).toContain("What the shop sold.");
   expect(pins?.querySelector("[data-pin-gone]")?.textContent).toContain(
-    "Moved or removed",
+    "No longer available",
   );
   expect(pins?.querySelector("[data-also-pinned]")?.textContent).toContain(
     "Also pinnedProfit",
@@ -851,23 +852,40 @@ describe("a pinned tile's value by width", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows the compact value below 768 px, the full value in its title and name", async () => {
-    width(false);
-    await open(seed);
-    const value = tile("m0")?.querySelector("[data-home-headline]");
-    const full = formatValue("106713.81", "#,##0", BRAND);
-    const compact = value?.querySelector("[aria-hidden]")?.textContent;
-    expect(compact).not.toBe(full);
-    expect(compact?.length).toBeLessThan(full.length);
-    expect(value?.getAttribute("title")).toBe(full);
-    expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
-  });
+  it.each([
+    ["below 768 px", false],
+    ["from 768 px up", true],
+  ])(
+    "shows the compact value %s, the full value in its title and name, on one line",
+    async (_, wide) => {
+      width(wide);
+      await open(seed);
+      const value = tile("m0")?.querySelector("[data-home-headline]");
+      const full = formatValue("106713.81", "#,##0", BRAND);
+      const compact = value?.querySelector("[aria-hidden]")?.textContent;
+      expect(compact).toBe(
+        compactValue(106713.81, "#,##0", BRAND) ?? "no compact form",
+      );
+      expect(compact?.length).toBeLessThan(full.length);
+      expect(value?.getAttribute("title")).toBe(full);
+      expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
+      // A number never breaks across lines.
+      expect(value?.className).toContain("whitespace-nowrap");
+      expect(value?.className).not.toContain("overflow-wrap");
+    },
+  );
 
-  it("shows the full value from 768 px up", async () => {
+  it("shows a value too short to compact as it is, with no title", async () => {
     width(true);
-    await open(seed);
+    await open((cache) => {
+      seed(cache);
+      cache.setQueryData(
+        valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+        answer("8771", 0.125),
+      );
+    });
     const value = tile("m0")?.querySelector("[data-home-headline]");
-    expect(value?.textContent).toBe(formatValue("106713.81", "#,##0", BRAND));
+    expect(value?.textContent).toBe(formatValue("8771", "#,##0", BRAND));
     expect(value?.getAttribute("title")).toBeNull();
   });
 });
@@ -1114,6 +1132,40 @@ describe("the pin menu", () => {
     expect(document.querySelector(".pop-note[role=alert]")?.textContent).toBe(
       "Your pins changed since this page read them. Reload the page and move it again.",
     );
+  });
+
+  it("removes a pin the person may no longer open from its card, with no Undo", async () => {
+    const gone = {
+      kind: "metric" as const,
+      target: "shop.gone",
+      position: 3,
+      label: "shop.gone",
+      href: null,
+      link_target: null,
+      state: "moved_or_removed" as const,
+    };
+    await open(asPerson({ pins: [...pins, gone] }));
+    const card = document.querySelector("[data-pin-gone]");
+    expect(card?.textContent).toContain("No longer availableshop.gone");
+    await act(async () => {
+      card
+        ?.querySelector<HTMLButtonElement>(
+          "button[aria-label='Remove shop.gone']",
+        )
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(calls[0]).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/me/pins",
+      query: "?kind=metric&target=shop.gone",
+    });
+    expect(document.body.textContent).toContain("Removed shop.gone");
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (each) => each.textContent === "Undo",
+      ),
+    ).toBe(false);
   });
 
   it("unpins, and Undo pins it again", async () => {

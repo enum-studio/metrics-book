@@ -1,3 +1,4 @@
+import { statementLines } from "@metrics-book/charts/profit-and-loss";
 import type { CatalogPage } from "../access/page-catalog.js";
 
 const CAP = 64;
@@ -5,8 +6,9 @@ const CAP = 64;
 /**
  * The metrics whose descriptor the page's blocks read, at most 64: tiles and
  * trends (drawn by a custom block or not) over the whole page first, then
- * notices, table metric columns, pivot and map metrics, so a table, notice, pivot or
- * map early on the page never uses up the cap before a later tile.
+ * notices, table metric columns, pivot and map metrics, then profit and loss
+ * lines, so a table, notice, pivot, map or statement early on the page never
+ * uses up the cap before a later tile.
  */
 export function descriptorMetricNames(sections: CatalogPage["sections"]) {
   const names = new Set<string>();
@@ -35,6 +37,12 @@ export function descriptorMetricNames(sections: CatalogPage["sections"]) {
       Array.isArray(block.table?.columns) ? block.table.columns : [],
     (block: (typeof blocks)[number]) => block.pivot?.metrics ?? [],
     (block: (typeof blocks)[number]) => block.map?.metrics ?? [],
+    (block: (typeof blocks)[number]) =>
+      block.profit_and_loss === undefined
+        ? []
+        : statementLines(block.profit_and_loss).flatMap(
+            (line) => line.ref ?? [],
+          ),
   ])
     for (const block of blocks) if (full(pick(block))) return [...names];
   return [...names];

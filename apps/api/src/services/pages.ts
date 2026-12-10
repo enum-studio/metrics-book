@@ -135,19 +135,13 @@ export const visibleSections = (
           (inputs.datasets ?? []).every(
             (dataset) => datasets.has(dataset) && queryable.has(dataset),
           ) &&
-          [
-            inputs,
-            inputs.metric,
-            ...(inputs.metrics ?? []),
-            ...(Array.isArray(inputs.columns) ? inputs.columns : []),
-          ].every((entry) => {
-            const name = datasetOf(entry);
-            return (
-              name === undefined ||
-              (datasets.has(name) &&
-                (inputs.code === undefined || queryable.has(name)))
-            );
-          }),
+          // Every dataset the block names anywhere, nested lines included,
+          // so a block shape that nests its metrics cannot slip past.
+          pageDatasets(inputs).every(
+            (name) =>
+              datasets.has(name) &&
+              (inputs.code === undefined || queryable.has(name)),
+          ),
       ),
     );
     return blocks.length === 0 && section.blocks.length > 0

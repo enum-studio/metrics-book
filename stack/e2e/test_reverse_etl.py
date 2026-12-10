@@ -19,7 +19,7 @@ from reverse_etl_support import (
     wait_sync,
 )
 
-from metrics_book.project import load_project
+from metrics_book.project import FORMAT, load_project
 
 TEST_WAREHOUSES = {
     "test_no_sync_project_keeps_build_and_query_available": ("duckdb",),
@@ -70,7 +70,8 @@ def test_no_sync_project_keeps_build_and_query_available(
 ) -> None:
     stack = legacy_stack
     project = load_project(stack.root)
-    assert project.stack.format == 1
+    # A project with no syncs at the current format still builds and answers.
+    assert project.stack.format == FORMAT
     assert project.syncs == ()
     assert not (stack.root / "syncs.yml").exists()
     before = run(
@@ -666,8 +667,11 @@ def test_crash_preserves_renderer_publish_and_replay(
             rejected = wait_sync(
                 stack, queue(stack, "failed_publish", source_run_id=original)
             )
-            assert rejected["status"] == "failed", rejected
-            assert rejected["detail"]["code"] == "sync.contract", rejected
+            # Whole, so a refusal before the send names its field and value:
+            # pytest cuts a dict short, and several causes share one code.
+            refusal = json.dumps(rejected, default=str)
+            assert rejected["status"] == "failed", refusal
+            assert rejected["detail"]["code"] == "sync.contract", refusal
             assert len(puts(stack)) == count + 1
             assert puts(stack)[-1]["credential_ok"] is True
             assert stack.served_run() == original

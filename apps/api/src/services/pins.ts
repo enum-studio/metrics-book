@@ -72,6 +72,18 @@ export type Resolved = {
   link_target: LinkTarget | null;
   state: z.infer<typeof pinState>;
 };
+/**
+ * What a person reads of a pin or saved item they may no longer open, hidden
+ * from them or deleted from the project alike: the one "No longer
+ * available" card, built only from what they stored, so the two answers are
+ * the same and nothing says which it is.
+ */
+export const noLongerAvailable = (label: string): Resolved => ({
+  label,
+  href: null,
+  link_target: null,
+  state: "moved_or_removed",
+});
 export const targetKey = (kind: string, target: string) =>
   `${kind}\u0000${target}`;
 
@@ -234,8 +246,11 @@ type ViewRow = {
 /**
  * Resolves what a pin or saved item points at, through the visibility the
  * catalog uses. A target the person may not see is left out of the answer,
- * exactly like one that never existed; a target that is gone shows as
- * moved_or_removed. Cerbos is asked before a connection is taken.
+ * and one that is gone shows as moved_or_removed under its target, so the
+ * answer tells the two apart: a caller must treat everything that is not
+ * `ok` alike, as one `noLongerAvailable` card or by leaving it out, as the
+ * pins, saved, recents and home readers do. Cerbos is asked before a
+ * connection is taken.
  */
 export function createTargetResolver(deps: {
   pool: pg.Pool;
@@ -529,6 +544,20 @@ export function createPins(deps: {
       .catch((cause: unknown) => {
         throw unavailable(cause);
       });
+  /** The names a person gave their pinned views: what a view's card shows. */
+  const namesOfViews = async (user: string, rows: readonly PinRow[]) => {
+    const ids = rows.filter((row) => isView(row)).map((row) => row.target);
+    if (ids.length === 0) return new Map<string, string>();
+    const { rows: views } = await pool
+      .query<{ id: string; name: string }>(
+        "select id::text as id, name from saved_view where user_id=$1 and id::text = any($2::text[])",
+        [user, ids],
+      )
+      .catch((cause: unknown) => {
+        throw unavailable(cause);
+      });
+    return new Map(views.map((view) => [view.id, view.name]));
+  };
   return {
     list(principal: Principal, requestId: string) {
       return decide(
@@ -539,12 +568,24 @@ export function createPins(deps: {
         "list",
         async (allow) => {
           const rows = await readAll(pool, principal.id);
-          const found = await resolve(principal, rows, requestId);
-          const items = rows.flatMap((row) => {
+          const [found, viewNames] = await Promise.all([
+            resolve(principal, rows, requestId),
+            namesOfViews(principal.id, rows),
+          ]);
+          // Every pin keeps its place: one the person may no longer open,
+          // hidden or deleted, is the same card under the name they stored.
+          const items = rows.map((row) => {
             const resolved = found.get(targetKey(row.kind, row.target));
-            return resolved === undefined
-              ? []
-              : [pinItemShape.parse({ ...row, ...resolved })];
+            return pinItemShape.parse({
+              ...row,
+              ...(resolved?.state === "ok"
+                ? resolved
+                : noLongerAvailable(
+                    isView(row)
+                      ? (viewNames.get(row.target) ?? "A saved view")
+                      : row.target,
+                  )),
+            });
           });
           await allow();
           return pinsShape.parse({ items, revision: revisionOf(rows) });
@@ -640,7 +681,7 @@ export function createPins(deps: {
                   "Send the kind and target of pins GET /api/v1/me/pins listed.",
               },
             );
-          // Pins the caller cannot see keep their relative order after the listed ones.
+          // Pins left out of the order keep their relative order after the listed ones.
           const listed = new Set(wanted);
           const next = [
             ...input.order,

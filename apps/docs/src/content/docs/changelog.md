@@ -9,6 +9,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Project format 4: marts are tables in DuckLake.
 
+`mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
+from nothing, and `mbr run` takes `--json`.
+
 ### Before you upgrade
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.
@@ -57,6 +60,21 @@ Guides overview, as `book` opens the Metrics Book, so `mb check` and
 `mb build` refuse a page there with `pages.reserved_path`. Move the page to
 another path, for example `pages/team/guides.yml`. Pages under
 `pages/guides/` are not affected.
+
+### Pages
+
+- A `profit_and_loss` block draws a profit and loss statement from your
+  metrics: lines added and taken off down to the bottom line, subtotals,
+  nested lines that fold, a column per month, the period's total, each line's
+  share of a base line such as net sales, and its change on the comparison
+  period. `mb check` proves a total or a group against its sum in
+  `metric_tree.yml` and refuses one that does not add up. The ecommerce
+  template's Profit page opens with one, in place of the daily costs table.
+  Subtotals show bold over a rule and the bottom line alone on a light tint,
+  so colour means only better or worse. `ratio: true` lines show a governed
+  rate such as gross margin with its change in points, and `section` lines
+  open each part of the statement with a bold heading.
+  [Pages](/docs/guides/pages/) shows how to write one.
 
 ### Sign-in
 

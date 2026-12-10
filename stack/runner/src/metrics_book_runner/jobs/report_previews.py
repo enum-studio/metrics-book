@@ -323,6 +323,7 @@ BLOCK_KINDS = frozenset(
         "naming",
         "notice",
         "pivot",
+        "profit_and_loss",
         "prose",
         "records",
         "statement",

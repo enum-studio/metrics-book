@@ -1,0 +1,459 @@
+/* The profit and loss statement, drawn as a modern finance screen draws
+   one: white rows on hairlines, so grey and colour stay rare and mean
+   something. A section opens each part with a bold label and room above it;
+   a subtotal is bold over a rule; the bottom line alone sits on a tint; a
+   rate reads quietly under its total; colour means only better or worse. The
+   label column holds still on the left and the total, its share and its
+   change hold still on the right while the months scroll sideways between
+   them, so a long period never widens the page and never hides the numbers a
+   reader came for. The block sizes itself by its own width, not the
+   screen's: in a narrow block (a half-width section, a phone) the months
+   give way and the total, its share and its change stay. Colour comes only
+   from the palette's roles. */
+.mb-pl-block {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-3, 0.75rem);
+}
+/* The fold control sits at the left, over the labels it folds, which keeps
+   the block's top right free for its Add to Your space button. */
+.mb-pl-tools {
+  display: flex;
+  justify-content: flex-start;
+}
+.mb-pl-frame {
+  container-type: inline-size;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card, 0.5rem);
+  background: var(--mb-surface);
+}
+.mb-pl {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.mb-pl:focus-visible {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: calc(var(--mb-focus-width) * -1);
+}
+.mb-pl table {
+  --mb-pl-change: 6.5rem;
+  --mb-pl-share: 7rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.mb-pl th,
+.mb-pl td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--mb-border);
+  white-space: nowrap;
+  text-align: right;
+  color: var(--mb-ink);
+}
+.mb-pl thead th {
+  vertical-align: bottom;
+  font-size: var(--type-meta, 0.75rem);
+  font-weight: 500;
+  color: var(--mb-ink-secondary);
+  background: var(--mb-surface);
+}
+.mb-pl-to-date {
+  display: block;
+  font-weight: 400;
+  color: var(--mb-ink-muted);
+}
+/* The labels stay in view as the months scroll. */
+.mb-pl th[scope="row"],
+.mb-pl .mb-pl-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 12rem;
+  max-width: 20rem;
+  text-align: left;
+  background: var(--mb-surface);
+  box-shadow: inset -1px 0 0 var(--mb-border);
+}
+.mb-pl .mb-pl-corner {
+  z-index: 2;
+}
+/* The summary columns stay in view at the right edge. Their widths are fixed
+   so each knows its offset; a column that is not drawn takes no room. */
+.mb-pl table:not(:has([data-change])) {
+  --mb-pl-change: 0rem;
+}
+.mb-pl table:not(:has([data-share])) {
+  --mb-pl-share: 0rem;
+}
+.mb-pl [data-total],
+.mb-pl [data-share],
+.mb-pl [data-change] {
+  position: sticky;
+  z-index: 1;
+  box-sizing: border-box;
+  background-color: var(--mb-surface);
+}
+.mb-pl [data-change] {
+  right: 0;
+  width: var(--mb-pl-change);
+  min-width: var(--mb-pl-change);
+}
+.mb-pl [data-share] {
+  right: var(--mb-pl-change);
+  width: var(--mb-pl-share);
+  min-width: var(--mb-pl-share);
+}
+.mb-pl [data-total] {
+  right: calc(var(--mb-pl-change) + var(--mb-pl-share));
+  min-width: 8rem;
+  box-shadow: inset 1px 0 0 var(--mb-border);
+}
+.mb-pl thead [data-share],
+.mb-pl thead [data-change] {
+  white-space: normal;
+}
+.mb-pl th[scope="row"] {
+  font-weight: 400;
+  color: var(--mb-ink);
+}
+.mb-pl-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1, 0.25rem);
+  padding-left: calc(var(--mb-pl-depth, 0) * 1.25rem);
+  overflow: hidden;
+}
+.mb-pl-label > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mb-pl tr[data-depth="1"] {
+  --mb-pl-depth: 1;
+}
+.mb-pl tr[data-depth="2"] {
+  --mb-pl-depth: 2;
+}
+.mb-pl-fold,
+.mb-pl-fold-space {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.mb-pl-fold {
+  border: 0;
+  border-radius: var(--radius-control, 0.25rem);
+  padding: 0;
+  color: var(--mb-ink-secondary);
+  background: none;
+  cursor: pointer;
+}
+.mb-pl-fold:hover {
+  background: var(--mb-state-hover);
+}
+.mb-pl-fold:focus-visible {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
+}
+.mb-pl-fold > svg {
+  transition: transform var(--mb-duration-short) var(--mb-ease);
+}
+.mb-pl-fold[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.mb-pl-link {
+  color: inherit;
+  text-decoration: none;
+}
+.mb-pl-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.mb-pl-link:focus-visible {
+  outline: var(--mb-focus-width) solid var(--mb-accent);
+  outline-offset: var(--mb-focus-offset);
+  border-radius: var(--radius-control, 0.25rem);
+}
+/* The period's total is the column a reader comes for. */
+.mb-pl [data-total] {
+  font-weight: 500;
+  background-color: color-mix(
+    in oklab,
+    var(--mb-sunken) 35%,
+    var(--mb-surface)
+  );
+}
+.mb-pl [data-share] {
+  color: var(--mb-ink-secondary);
+}
+.mb-pl td[data-verdict="better"] {
+  color: var(--mb-better);
+}
+.mb-pl td[data-verdict="worse"] {
+  color: var(--mb-worse);
+}
+.mb-pl td[data-verdict="flat"] {
+  color: var(--mb-ink-secondary);
+}
+.mb-pl-none {
+  color: var(--mb-ink-muted);
+}
+/* A group line: a metric made of the lines folded under it. */
+.mb-pl tr[data-row="group"] > th {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+/* A subtotal is bold over a rule and keeps the plain row; the bottom line
+   alone sits on a light tint below a firmer rule, so the eye lands on it.
+   Both run across every column, the held ones included, and keep colour for
+   better or worse. */
+.mb-pl tr[data-row="total"] > *,
+.mb-pl tr[data-row="bottom"] > * {
+  font-weight: 600;
+  color: var(--mb-ink);
+}
+.mb-pl tr[data-row="total"] > * {
+  border-top: 1px solid var(--mb-ink-muted);
+}
+.mb-pl tr[data-row="bottom"] > * {
+  padding-block: 0.75rem;
+  font-size: var(--type-body, 0.9375rem);
+  font-weight: 700;
+  border-top: 1px solid var(--mb-ink-secondary);
+  background-color: color-mix(
+    in oklab,
+    var(--mb-sunken) 70%,
+    var(--mb-surface)
+  );
+}
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="better"] {
+  color: var(--mb-better);
+}
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="worse"] {
+  color: var(--mb-worse);
+}
+/* On the bottom line's tint its verdict leans toward the ink, so better and
+   worse keep their contrast on it in light and dark alike. */
+.mb-pl tr[data-row="bottom"] > td[data-verdict="better"] {
+  color: color-mix(in oklab, var(--mb-better) 80%, var(--mb-ink));
+}
+.mb-pl tr[data-row="bottom"] > td[data-verdict="worse"] {
+  color: color-mix(in oklab, var(--mb-worse) 80%, var(--mb-ink));
+}
+/* A rate: quiet, a step in under the total it explains, added to nothing.
+   Its change keeps its verdict colour. */
+.mb-pl tr[data-row="ratio"] {
+  --mb-pl-depth: 1;
+}
+.mb-pl tr[data-row="ratio"] > th,
+.mb-pl tr[data-row="ratio"] > td:not([data-change]) {
+  color: var(--mb-ink-secondary);
+}
+/* A section opens a part of the statement and is the strongest label on
+   it: a larger bold name with room above it, on the plain row, so the eye
+   finds each part before any number. Its name is held at the left as the
+   months scroll. A section with no name is a plain gap. */
+.mb-pl tr[data-row="section"] > th {
+  padding-block: 1.5rem 0.5rem;
+  text-align: left;
+  font-size: var(--type-body, 0.9375rem);
+  font-weight: 650;
+  color: var(--mb-ink);
+}
+.mb-pl tbody tr[data-row="section"]:first-child > th {
+  padding-top: 0.875rem;
+}
+.mb-pl tr[data-row="section"] > th:has(> .mb-pl-section:empty) {
+  padding-block: 0.375rem;
+}
+.mb-pl-section {
+  position: sticky;
+  left: 0.75rem;
+}
+.mb-pl-section:empty {
+  display: block;
+  height: 0.25rem;
+}
+.mb-pl tbody tr:last-child > * {
+  border-bottom-width: 0;
+}
+/* The hover tint lies over each cell's own fill, so a held column stays
+   opaque and the months never show through it. */
+.mb-pl tbody tr:hover > * {
+  background-image: linear-gradient(
+    var(--mb-state-hover),
+    var(--mb-state-hover)
+  );
+}
+.mb-pl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A block with no room for three months beside the label and the summary
+   keeps the total, its share and its change, and they fit without
+   scrolling, so nothing needs holding still. */
+@container (max-width: 52rem) {
+  .mb-pl [data-step] {
+    display: none;
+  }
+  .mb-pl [data-total],
+  .mb-pl [data-share],
+  .mb-pl [data-change] {
+    position: static;
+    width: auto;
+    min-width: 0;
+  }
+  .mb-pl tr[data-depth="1"] {
+    --mb-pl-depth: 0.6;
+  }
+  .mb-pl tr[data-depth="2"] {
+    --mb-pl-depth: 1.2;
+  }
+  .mb-pl th[scope="row"],
+  .mb-pl .mb-pl-corner {
+    min-width: 0;
+    max-width: 55cqi;
+    white-space: normal;
+  }
+  .mb-pl-label > :last-child {
+    white-space: normal;
+  }
+}
+/* On a phone the statement reads as a list, the way a finance app shows one:
+   each line's label on the left and its amount on the right with the change
+   under it, so no label wraps and nothing scrolls sideways. The share column
+   gives way: the rates under each total already carry it. The column
+   headings stay for screen readers only. A section heading stays in view
+   below the top bar while its lines scroll. */
+@container (max-width: 30rem) {
+  .mb-pl-frame {
+    overflow: clip;
+  }
+  .mb-pl {
+    overflow: visible;
+  }
+  .mb-pl table,
+  .mb-pl tbody {
+    display: block;
+    min-width: 0;
+  }
+  .mb-pl thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mb-pl tbody tr[data-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+    row-gap: 0.125rem;
+    align-items: baseline;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--mb-border);
+  }
+  .mb-pl tbody tr[data-row] > * {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+    white-space: normal;
+  }
+  .mb-pl tbody tr[data-row] > th[scope="row"] {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .mb-pl tbody tr[data-row] > [data-total] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .mb-pl tbody tr[data-row] > [data-change] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: var(--type-meta, 0.75rem);
+  }
+  .mb-pl tbody tr[data-row] > :is([data-step], [data-share]) {
+    display: none;
+  }
+  .mb-pl tbody tr[data-row="total"] {
+    margin-top: -1px;
+    border-top: 1px solid var(--mb-ink-muted);
+  }
+  .mb-pl tbody tr[data-row="bottom"] {
+    margin-top: -1px;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--mb-ink-secondary);
+    background-color: color-mix(
+      in oklab,
+      var(--mb-sunken) 70%,
+      var(--mb-surface)
+    );
+  }
+  .mb-pl tbody tr[data-row="section"] {
+    display: block;
+    position: sticky;
+    top: calc(var(--viewing-bar, 0px) + var(--top-bar, 0px));
+    z-index: 2;
+    padding: 1.25rem 0.875rem 0.5rem;
+    background: var(--mb-surface);
+  }
+  /* Every heading is the same height, so a stuck one covers the last. */
+  .mb-pl tbody tr[data-row="section"] > th,
+  .mb-pl tbody tr[data-row="section"]:first-child > th {
+    display: block;
+    padding: 0;
+  }
+  .mb-pl tbody tr[data-row="section"]:first-child {
+    padding-top: 1rem;
+  }
+  .mb-pl tbody tr:last-child {
+    border-bottom: 0;
+  }
+}
+/* On a phone the fold control steps back to a small text button, so it does
+   not take a row's weight above the statement. */
+@container (max-width: 30rem) {
+  .mb-pl-tools .mb-button {
+    min-height: 0;
+    padding: 0.25rem 0.5rem;
+    border-color: transparent;
+    background: none;
+    font-size: var(--type-meta, 0.75rem);
+    color: var(--mb-ink-secondary);
+  }
+}
+@media print {
+  .mb-pl-tools {
+    display: none;
+  }
+  .mb-pl-frame,
+  .mb-pl {
+    overflow: visible;
+  }
+  .mb-pl th[scope="row"],
+  .mb-pl .mb-pl-corner,
+  .mb-pl [data-total],
+  .mb-pl [data-share],
+  .mb-pl [data-change] {
+    position: static;
+  }
+}

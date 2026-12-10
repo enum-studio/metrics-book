@@ -27,8 +27,8 @@ import { visibleSections } from "../services/pages.js";
 // A person's space (docs/specs/2026-12-10-your-space.md): blocks of pages
 // filed in their saved folders. A block is found again by what it reads when
 // its page is edited; a block whose page or dataset the person may no longer
-// see, or that was deleted, is left out exactly like one that never existed,
-// so the answer never tells the two apart; nobody else can list,
+// see, or that was deleted, shows as one and the same "No longer available"
+// card, so the answer never tells the two apart; nobody else can list,
 // move, rename or remove it; and every read and change is audited.
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -271,15 +271,25 @@ it("adds a block with its filters, lists it at its place and finds it again afte
     block: { place: "1.1" },
   });
 
-  // Gone from the page: left out, as a hidden one is, so the answer never
-  // tells a removed block from one the person may no longer see.
+  // Gone from the page: the "No longer available" card, which names nothing
+  // of the page, keeps its place and is still counted.
   definitions.set("sales/overview", {
     ...page,
     sections: [{ blocks: [tiles(open, "orders")] }],
   });
   space = await readSpace(me);
-  expect(space.items).toEqual([]);
-  expect(space.folders.find((one) => one.id === monday)?.count).toBe(0);
+  expect(space.items).toEqual([
+    expect.objectContaining({
+      target: added.target,
+      folder_id: monday,
+      position: 0,
+      label: "A saved block",
+      state: "moved_or_removed",
+      href: null,
+      block: null,
+    }),
+  ]);
+  expect(space.folders.find((one) => one.id === monday)?.count).toBe(1);
   const audited = await migrator.query<{ action: string; decision: string }>(
     "select action, decision from audit_event where principal_id=$1 and action='save_block'",
     [me.id],
@@ -287,36 +297,40 @@ it("adds a block with its filters, lists it at its place and finds it again afte
   expect(audited.rows).toEqual([{ action: "save_block", decision: "allow" }]);
 });
 
-it("leaves out a block whose page or dataset the person may no longer see, like one that never existed or was deleted", async () => {
+it("shows a block whose page or dataset the person may no longer see as the same card as a deleted one", async () => {
   const me = await person();
   const shelf = await section(me, "Shelf");
   openPages = new Set(["sales/overview", "finance/costs"]);
   await ok(await addBlock(me, { folder_id: shelf }));
   await ok(await addBlock(me, { page: "finance/costs", place: "0.0" }));
+  const raw = async () => {
+    const response = await call(me, "GET", "saved");
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+
+  // finance/costs closed: its block is the card, at its place, counted.
   openPages = new Set(["sales/overview"]);
-  datasets = new Set([open]);
-  // finance/costs closed: its block is not listed.
-  let space = await readSpace(me);
-  expect(space.items.map((one) => one.block?.page)).toEqual(["sales/overview"]);
-  // The revenue dataset closed too: the page shows, its tile does not.
-  datasets = new Set();
-  space = await readSpace(me);
-  expect(space.items).toEqual([]);
-  expect(space.folders.find((one) => one.id === shelf)?.count).toBe(0);
-  const text = JSON.stringify(space);
-  for (const word of ["finance/costs", "revenue", open])
-    expect(text).not.toContain(word);
-
-  // A hidden page answers like a deleted one, so whether finance/costs still
-  // exists cannot be watched from outside it.
-  datasets = new Set([open]);
-  const pageHidden = await readSpace(me);
+  const pageHidden = await raw();
+  const space = await readSpace(me);
+  expect(space.items.map((one) => [one.state, one.label])).toEqual([
+    ["ok", "Revenue"],
+    ["moved_or_removed", "A saved block"],
+  ]);
+  expect(space.items[1]).toMatchObject({ href: null, block: null });
+  expect(space.folders.find((one) => one.id === shelf)?.count).toBe(1);
+  // Deleted from the project: byte for byte the same answer, so whether
+  // finance/costs still exists cannot be watched from outside it.
   definitions.delete("finance/costs");
-  expect(await readSpace(me)).toEqual(pageHidden);
+  expect(await raw()).toBe(pageHidden);
+  for (const word of ["finance/costs", "costs"])
+    expect(pageHidden).not.toContain(word);
 
-  // A tile over a hidden dataset answers like a tile deleted from the page.
+  // A tile over a hidden dataset answers like a tile deleted from its page.
   datasets = new Set();
-  const datasetHidden = await readSpace(me);
+  const datasetHidden = await raw();
+  expect(datasetHidden).not.toContain("Revenue");
+  expect(datasetHidden).not.toContain(open);
   datasets = new Set([open]);
   const page = definitions.get("sales/overview");
   if (!page) throw new Error("Missing page");
@@ -324,7 +338,7 @@ it("leaves out a block whose page or dataset the person may no longer see, like 
     ...page,
     sections: [{ blocks: [tiles(open, "orders")] }],
   });
-  expect(await readSpace(me)).toEqual(datasetHidden);
+  expect(await raw()).toBe(datasetHidden);
 });
 
 it("refuses a block on a hidden page, at a hidden or missing place, and a member or guide block", async () => {

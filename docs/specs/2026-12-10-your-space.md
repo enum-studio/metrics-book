@@ -106,14 +106,22 @@ The space's read (`GET /api/v1/me/saved`) resolves each block item through
 the reader's own visible pages (`linkPages`, Cerbos decided, audited):
 
 1. The page is not visible to the reader, or the project no longer has it:
-   the item is **left out**.
+   the item is **no longer available** (below).
 2. The block at `block_place` has `block_key`: it is the block.
 3. Otherwise the first block on the visible page with `block_key`: it moved;
    the answer carries its new place.
-4. No visible block has the key: **left out**, whether its metric or dataset
-   is now refused to the reader or the block is gone from the page. The two
-   answer alike, so a person cannot watch whether a page or block they lost
-   still exists. The row stays, and shows again if the block comes back.
+4. No visible block has the key, whether its metric or dataset is now
+   refused to the reader or the block is gone from the page: **no longer
+   available**.
+
+An item the person may no longer open, of any kind, block or not, hidden or
+deleted, shows as one "No longer available" card with Remove and no Undo:
+`state: "moved_or_removed"`, `href: null`, `block: null`, labelled with the
+person's own name for it, else its stored target ("A saved block" for a
+block, whose target is its own id). It keeps its place and is counted. Both
+cases answer byte for byte the same, so a person cannot watch whether a page,
+block or metric they lost still exists. The row stays, and the item shows
+again if it comes back.
 
 Every item in the answer carries `block: {page, place, filters} | null`; the
 web reads `place`, never the stored one.

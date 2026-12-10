@@ -74,7 +74,7 @@ it("draws every section in order with its items and sub-sections, a removed one 
   expect(text("#section-f1 > ul .sv-text")).toEqual(["Sales overviewPage"]);
   expect(text("#section-f2 .sv-text")).toEqual(["SalesMetric"]);
   expect(text("#section-f3 .sv-text")).toEqual([
-    "Moved or removedgone.html is no longer in the catalog.",
+    "No longer availablegone.htmlRemove",
   ]);
   expect(
     document.querySelector("#section-f2 a.font-medium")?.getAttribute("href"),
@@ -93,7 +93,7 @@ it("keeps the order the person gave, and lists what sits in no section last", as
     ],
   });
   expect(text("#section-f3 .sv-text")).toEqual([
-    "Moved or removedgone.html is no longer in the catalog.",
+    "No longer availablegone.htmlRemove",
     "SalesMetric",
   ]);
   expect(sections().at(-1)).toBe("Not in a section");
@@ -303,6 +303,53 @@ it("removes an item, and Undo files it back in its section", async () => {
   });
 });
 
+it("removes an item the person may no longer open in one press, with no Undo", async () => {
+  const del = vi
+    .spyOn(api, "DELETE")
+    .mockResolvedValue(answer(200, { removed: true }));
+  await show();
+  const card = document.querySelector("#section-f3 [data-unavailable]");
+  await click(card?.querySelector("button[aria-label='Remove gone.html']"));
+  expect(del).toHaveBeenCalledWith("/api/v1/me/saved/items", {
+    params: { query: { kind: "report", target: "gone.html" } },
+  });
+  expect(document.querySelector(".saved-undo")?.textContent).toBe(
+    "Removed gone.html",
+  );
+  expect(document.querySelector(".saved-undo button")).toBeNull();
+});
+
+it("unpins a pin the person may no longer open from Pinned, with no Undo", async () => {
+  mockReads(NONE, SAVED, {
+    items: [
+      {
+        kind: "report",
+        target: "gone.html",
+        position: 0,
+        label: "gone.html",
+        href: null,
+        link_target: null,
+        state: "moved_or_removed",
+      },
+    ],
+    revision: "r",
+  });
+  const del = vi
+    .spyOn(api, "DELETE")
+    .mockResolvedValue(answer(200, { changed: true, count: 0, revision: "s" }));
+  await openAt("/saved?folder=pinned", (client) => {
+    seedSaved(client);
+  });
+  await settle();
+  await click(document.querySelector("button[aria-label='Remove gone.html']"));
+  expect(del).toHaveBeenCalledWith("/api/v1/me/pins", {
+    params: { query: { kind: "report", target: "gone.html" } },
+  });
+  expect(document.querySelector(".saved-undo")?.textContent).toBe(
+    "Removed gone.html",
+  );
+});
+
 it("shows the refusal when a move is refused", async () => {
   vi.spyOn(api, "PATCH").mockRejectedValue(
     new ApiError(404, "saved.folder_unavailable", "That folder is gone."),
@@ -466,7 +513,7 @@ it("lists the pins under Pinned, with the removed one named", async () => {
   expect(document.querySelector("h1")?.textContent).toBe("Pinned");
   expect(text(".sv-list .sv-text")).toEqual([
     "Salesmetric",
-    "gone.htmlMoved or removed",
+    "gone.htmlNo longer available",
   ]);
 });
 
