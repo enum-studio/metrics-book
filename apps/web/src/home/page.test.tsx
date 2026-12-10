@@ -737,7 +737,15 @@ const answer = (
     value,
     comparison: "100",
     change,
-    verdict: change === null ? null : change > 0 ? "better" : "worse",
+    // The API calls any change under 0.5% flat.
+    verdict:
+      change === null
+        ? null
+        : Math.abs(change) < 0.005
+          ? "flat"
+          : change > 0
+            ? "better"
+            : "worse",
   },
   series: [
     {
@@ -771,8 +779,11 @@ const tile = (name: string) =>
 it.each([
   [0.00049, "0.0%", "flat"],
   [-0.00049, "0.0%", "flat"],
-  [0.00051, "↑ 0.1%", "better"],
-  [-0.00051, "↓ 0.1%", "worse"],
+  [0.00051, "↑ 0.1%", "flat"],
+  [-0.00051, "↓ 0.1%", "flat"],
+  [0.003, "↑ 0.3%", "flat"],
+  [-0.003, "↓ 0.3%", "flat"],
+  [0.02, "↑ 2.0%", "better"],
 ])(
   "shows a pinned change of %s as %s, with no arrow when it rounds to zero",
   async (change, text, said) => {

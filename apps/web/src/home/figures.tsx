@@ -65,7 +65,7 @@ function Change({
       className={`text-meta whitespace-nowrap tabular-nums ${VERDICT_CLASS[said ?? "none"]}`}
       title="Change on last year"
     >
-      {changeArrow(change, said)}
+      {changeArrow(change, neutral ? "flat" : null)}
       {formatValue(Math.abs(change), "0.0%", {
         ...brand,
         signDisplay: "never",
