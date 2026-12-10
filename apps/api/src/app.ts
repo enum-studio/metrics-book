@@ -1172,6 +1172,7 @@ export function createApp(
             : "",
         devSignIn,
         devEmail,
+        apps: declaredApps(),
       }),
       200,
       signInHeaders,
@@ -1186,27 +1187,43 @@ export function createApp(
     if (refusal !== null) return refusal;
     const { provider, oauth_query, return_to, dev_email, email, password } =
       await c.req.parseBody();
+    const signedQuery =
+      typeof oauth_query === "string" && oauth_query !== ""
+        ? oauth_query
+        : undefined;
     // The dev form, only while the dev sign-in is open: Better Auth's rate
     // limiter writes a row for any path it is asked, open or not.
     if (typeof dev_email === "string") {
       if (!servedAuthRoutes(await deps.auth.$context).has("POST /dev/sign-in"))
         return c.json({ error: "not_found" }, 404);
+      // With a client's signed query, the provider carries on with the
+      // client's request once the session is set, as after a password.
       const signedIn = await authHandler(
-        jsonRequest(c, `${AUTH_BASE_PATH}/dev/sign-in`, { email: dev_email }),
+        jsonRequest(
+          c,
+          `${AUTH_BASE_PATH}/dev/sign-in`,
+          {
+            email: dev_email,
+            ...(signedQuery !== undefined && { oauth_query: signedQuery }),
+          },
+          { answerAsJson: true },
+        ),
       );
-      return signedIn.ok
-        ? seeOther(signInLanding(return_to, ui), signedIn)
-        : signedIn;
+      if (!signedIn.ok) return signedIn;
+      const answer: unknown = await signedIn
+        .clone()
+        .json()
+        .catch(() => undefined);
+      return seeOther(
+        continuedTo(answer) ?? signInLanding(return_to, ui),
+        signedIn,
+      );
     }
     // The password form, only while stack.yml declares password.
     if (typeof password === "string" || typeof email === "string") {
       if (!deps.auth.password) return c.json({ error: "not_found" }, 404);
       if (typeof password !== "string" || typeof email !== "string")
         return c.json({ error: "email and password are required" }, 400);
-      const signedQuery =
-        typeof oauth_query === "string" && oauth_query !== ""
-          ? oauth_query
-          : undefined;
       const request = jsonRequest(
         c,
         `${AUTH_BASE_PATH}${PASSWORD_SIGN_IN_PATH}`,
@@ -1224,15 +1241,11 @@ export function createApp(
         .clone()
         .json()
         .catch(() => undefined);
-      if (answered.ok) {
-        const url = field(answer, "url");
+      if (answered.ok)
         return seeOther(
-          field(answer, "redirect") === true && typeof url === "string"
-            ? url
-            : signInLanding(return_to, ui),
+          continuedTo(answer) ?? signInLanding(return_to, ui),
           answered,
         );
-      }
       const code = field(answer, "code");
       if (answered.status === 403 && code === "access_denied")
         return toSignIn({ error: "access_denied" });
@@ -1243,6 +1256,7 @@ export function createApp(
         signInPage(signInOptions(await deps.auth.$context), shown, {
           oauthQuery: signedQuery,
           returnTo: authorizeReturn(return_to, ui),
+          apps: declaredApps(),
           email,
           refusal:
             answered.status === 401
@@ -1264,8 +1278,7 @@ export function createApp(
         provider,
         callbackURL: signInLanding(return_to, ui),
         // Back from the provider, Better Auth finishes the client's request.
-        ...(typeof oauth_query === "string" &&
-          oauth_query !== "" && { oauth_query }),
+        ...(signedQuery !== undefined && { oauth_query: signedQuery }),
       }),
     );
     const location = started.headers.get("location");
@@ -1629,6 +1642,18 @@ function tooManyAttempts(retryAfter: string | null): string {
   return minutes <= 1
     ? "Too many attempts. Wait a minute and try again."
     : `Too many attempts. Wait ${String(minutes)} minutes and try again.`;
+}
+
+/**
+ * Where the provider sends a person who has just signed in inside a client's
+ * request: the consent page, or the client with its code. Undefined when the
+ * sign-in carried no client's request.
+ */
+function continuedTo(answer: unknown): string | undefined {
+  const url = field(answer, "url");
+  return field(answer, "redirect") === true && typeof url === "string"
+    ? url
+    : undefined;
 }
 
 /** The query string of a request when it is the provider's signed one, else "". */

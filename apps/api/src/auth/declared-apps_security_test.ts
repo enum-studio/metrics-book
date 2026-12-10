@@ -17,7 +17,9 @@ import {
   consentPageFor,
   declareApp,
   forge,
+  formPostHeaders,
   freshAddress,
+  invitePerson,
   json,
   mcp,
   migrator,
@@ -210,6 +212,92 @@ describe("a declared app's sign-in", () => {
     expect(
       (await whoami(String((await json(refreshed)).access_token))).status,
     ).toBe(200);
+  });
+});
+
+// The person's first sign-in starts inside the client's request: the sign-in
+// page hands the provider's signed query back, so the provider carries on to
+// the consent page instead of the site's home.
+describe("a first sign-in inside a client's request", () => {
+  it.each([
+    [
+      "a declared app",
+      async () => {
+        const app = await declareApp();
+        return {
+          client: app.client,
+          resource: API,
+          says: `<bdi>${app.name}</bdi> (an app of`,
+        };
+      },
+    ],
+    [
+      "a registered connector",
+      async () => ({
+        client: await register(),
+        resource: MCP,
+        says: "An MCP client asks to connect as you.",
+      }),
+    ],
+  ])("goes on to the consent page for %s", async (_, made) => {
+    const { client, resource, says } = await made();
+    const { email } = await invitePerson();
+    const states = () =>
+      migrator.query<{ state: string }>(
+        "select state from access_assignment where email=$1",
+        [email],
+      );
+    expect((await states()).rows.map((row) => row.state)).toEqual(["pending"]);
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: client,
+      redirect_uri: APP_REDIRECT,
+      scope: SCOPE,
+      state: "state-1",
+      resource,
+      code_challenge: createHash("sha256")
+        .update(randomBytes(32).toString("base64url"))
+        .digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const asked = await send(`/api/auth/oauth2/authorize?${query.toString()}`);
+    expect(asked.status).toBe(302);
+    const login = new URL(asked.headers.get("location") ?? "", BASE);
+    expect(login.pathname).toBe("/sign-in");
+    const page = await send(login.pathname + login.search);
+    const text = await page.text();
+    expect(text).toContain(says);
+    const handed = [...text.matchAll(/name="oauth_query" value="([^"]*)"/g)]
+      .map(([, value = ""]) => value.replaceAll("&amp;", "&"))
+      .filter((value) => value !== "");
+    expect(handed).toEqual([login.search.slice(1)]);
+
+    const signedIn = await send("/sign-in", {
+      method: "POST",
+      headers: {
+        ...formPostHeaders(page),
+        "content-type": "application/x-www-form-urlencoded",
+        "sec-fetch-mode": "navigate",
+        accept: "text/html",
+      },
+      body: new URLSearchParams({
+        dev_email: email,
+        oauth_query: handed[0] ?? "",
+      }).toString(),
+    });
+    expect(signedIn.status).toBe(303);
+    const consent = new URL(signedIn.headers.get("location") ?? "", BASE);
+    expect(consent.pathname).toBe("/consent");
+    const cookie = signedIn.headers
+      .getSetCookie()
+      .map((each) => each.split(";")[0])
+      .join("; ");
+    const consentPage = await send(consent.pathname + consent.search, {
+      headers: { cookie },
+    });
+    expect(consentPage.status).toBe(200);
+    expect(await consentPage.text()).toContain(email);
+    expect((await states()).rows.map((row) => row.state)).toEqual(["active"]);
   });
 });
 
