@@ -40,6 +40,7 @@ from .unique_source_support import (
     FLIGHTS,
     GROUPED_FLIGHTS,
     MARKETS,
+    NO_PIN_FORM,
     ORDERS,
     PROMOTIONS,
     PROMOTIONS_CHANNEL,
@@ -125,9 +126,9 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         key: set(r.joined) for key, r in readings.items()
     }
     # Where the check is silent, anfra reads a fact the metric reads, or a model
-    # that joins no fact the rule tells apart on its way, or the metric's own
-    # fact reaches no pair at all (the flights by the orders): it has no rows of
-    # its own to lose.
+    # that joins every other fact the rule tells apart only after a fact the
+    # metric reads, or the metric's own fact reaches no pair at all (the flights
+    # by the orders): it has no rows of its own to lose.
     is_fact = fact_test(DEFAULTS)
     warned = {
         (value["dataset"], str(problem.name).split(".")[-1], breakdown)
@@ -142,13 +143,16 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
                 assert reading.reads == (), key
                 unreached.add(key)
                 continue
-            others = set(joined[key]) - {*reading.reads, *reading.wanted}
-            if key[0] == "flights_own_orders_on_the_way":
-                # The orders lie on the flights' own walk to the channels:
-                # anfra reads FROM the dates through the flights.
-                assert others <= {ORDERS} and compiled[key] == DATES, key
-                continue
-            assert not [model for model in others if is_fact(model)], key
+            # anfra joins in walk order: a fact joined after one the metric
+            # reads lists only rows that join the metric's fact first.
+            models = joined[key]
+            others = set(models) - {*reading.reads, *reading.wanted}
+            assert not [
+                model
+                for model in others
+                if is_fact(model)
+                and not set(models[: models.index(model)]) & set(reading.reads)
+            ], (key, models)
     assert unreached == {
         ("flights_own_returns_listed_first", "average_daily_spend", ORDERS)
     }
@@ -173,6 +177,14 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
     key = ("flights_own_orders_on_the_way", "average_daily_spend", CHANNELS)
     assert joined[key] == [DATES, FLIGHTS, ORDERS, CHANNELS]
     assert key not in warned
+    # With a window of their own the orders take the dates to the channels in
+    # fewer joins than through the flights: anfra lists the orders' days, and
+    # the check warns though the orders lie on the flights' own walk. Without
+    # the flights' own join to the dates it warns too.
+    for name in ("flights_own_orders_in_window", "flights_only_through_orders_window"):
+        key = (name, "average_daily_spend", CHANNELS)
+        assert joined[key] == [DATES, ORDERS, CHANNELS], (name, joined[key])
+        assert key in warned
     # Stating the channel days' joins leaves anfra's first CTE as it was, and
     # the check silent.
     stated = ("channel_days_listed_first", "stated_daily_spend", CHANNELS)
@@ -301,13 +313,18 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     # pinned, anfra reads FROM the unique() model and joins that fact.
     through: dict[tuple[str, str, str], tuple[str, str, str]] = {}
     printed = 0
+    unpinned = set()
     for problem in found:
-        printed += 2 if " or add | " in problem.suggestion else 1
-        printed += STATE_FORM in problem.suggestion
         value = problem.value
         assert isinstance(value, dict)
         metric = str(problem.name).split(".")[-1]
         dataset = str(value["dataset"])
+        if problem.suggestion.startswith(NO_PIN_FORM):
+            # Nothing to apply: the warning says no pin fixes it.
+            unpinned.add(dataset)
+            continue
+        printed += 2 if " or add | " in problem.suggestion else 1
+        printed += STATE_FORM in problem.suggestion
         for form in ("pinned", "grouped", "stated"):
             if f"{form}_{metric}" in fixed[dataset].metrics:
                 for breakdown in value["breakdowns"]:
@@ -341,18 +358,25 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
         (name, "pinned_average_daily_spend", CHANNELS)
         for name in (
             "flights_own_orders_listed_first",
+            "flights_own_orders_in_window",
             "flights_own_returns_listed_first",
             "two_in_force_sponsorships_joined_first",
         )
     }
+    assert unpinned == {"flights_only_through_orders_window"}
     # Every printed suggestion was applied: each warning, each form it offers.
     assert sum(len(case.metrics) for case in fixed.values()) == printed
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
     for key, (model, own, named) in through.items():
         models = first_cte(repo, anfra_tool, *key)
         assert (models[0], own in models) == (model, True), (key, models)
-        # The model the warning named no longer decides the rows.
-        assert named not in models, (key, named, models)
+        # The model the warning named no longer decides the rows: it is gone,
+        # or joined only after the metric's own fact.
+        assert named not in models or own in models[: models.index(named)], (
+            key,
+            named,
+            models,
+        )
 
 
 def test_anfra_refuses_the_group_form_of_a_fact_in_force(

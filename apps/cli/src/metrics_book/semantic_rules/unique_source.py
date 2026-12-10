@@ -122,13 +122,19 @@ def unique_source_warnings(
                 suggestion += f", or add {pins}"
         # A fact that reaches the unique() model only through a many_to_many
         # cannot start a group(): anfra refuses the fan-out. With the others
-        # switched off, anfra lists the unique() model's rows through it. When
-        # there is no join to switch off the pin is empty and says nothing, so
-        # no warning is given.
-        elif not pin:
-            continue
-        else:
+        # switched off, anfra lists the unique() model's rows through it.
+        elif pin:
             suggestion = f"Add {pins} to list the rows {own} joins"
+        # Where every join that leads to the listed fact leads the metric's own
+        # fact too, no pin frees it: say so rather than print an empty pin.
+        else:
+            models = ", ".join(dict.fromkeys(w.split(".")[0] for w in first.unique))
+            suggestion = (
+                f"No single with_relationships pin fixes it: {own} reaches "
+                f"{models} only through {source}, so a join switched off to take "
+                f"{source} out takes {own}' way too. Join {own} to {models} "
+                "directly to give it rows of its own"
+            )
         state = list(dict.fromkeys(entry for r in readings for entry in r.state))
         if state:
             suggestion += (
@@ -247,15 +253,7 @@ def _by_breakdown(
         pick = ranked[0]
         joins = _paths(arrows, pick, wanted) or set()
         on_way = _models(dataset, joins) - {pick}
-        in_force = _arrows(dataset, active, many_to_many=True)
-        walk = (
-            _models(dataset, _paths(in_force, own[0], wanted) or set())
-            if own
-            else set()
-        )
-        lists = _lists(
-            dataset, arrows, pick, targets, wanted, reads, own, is_fact, on, walk
-        )
+        lists = _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact, on)
         yield UniqueReading(
             field,
             dataset,
@@ -302,24 +300,24 @@ def _lists(
     own: tuple[str, ...],
     is_fact: Callable[[str], bool],
     stated: set[int],
-    walk: set[str],
 ) -> str | None:
     """Whose rows unique() lists in place of the metric's own, or None. A fact
     the metric reads lists its own rows. Any other pick lists only the rows that
-    join each model on its shortest paths to the wanted models, so the first fact
-    on that way the metric does not read is named, unless it lies on the metric's
-    own fact's walk to the wanted models (`walk`): anfra reads from the unique()
-    model through that fact, so its rows are the metric's own. Without one, a
-    wanted model lists its own rows, and so does a dimension joined to the
-    unique() models by one_to_one joins: each of its rows is one of theirs. So
-    does a dimension on
-    the metric's own fact's way to the unique() models and to the breakdown,
-    many to one onto the unique() models: the fact reaches both through it, so
-    it lists the pairs the fact reaches and more, as the unique() model itself
-    does. Another fact, or another dimension whose rows map many to one onto
-    theirs, lists its own rows instead of the metric's, unless the metric
-    states every join on that dimension's way as active in with_relationships:
-    listing from it is then intended, as from one row per channel per day."""
+    join each model on its shortest paths to the wanted models, so the first
+    fact on that way the metric does not read is named, unless the pick reaches
+    it through a fact the metric reads: each row then joins the metric's fact
+    first, so the rows are the metric's own. A fact that merely lies on the
+    metric's fact's own walk is named when the pick reaches it another way.
+    Without one, a wanted model lists its own rows, and so does a dimension
+    joined to the unique() models by one_to_one joins: each of its rows is one
+    of theirs. So does a dimension on the metric's own fact's way to the
+    unique() models and to the breakdown, many to one onto the unique() models:
+    the fact reaches both through it, so it lists the pairs the fact reaches
+    and more, as the unique() model itself does. Another fact, or another
+    dimension whose rows map many to one onto theirs, lists its own rows
+    instead of the metric's, unless the metric states every join on that
+    dimension's way as active in with_relationships: listing from it is then
+    intended, as from one row per channel per day."""
     if pick in reads - wanted:
         return None
     steps = _steps(arrows, pick, wanted) or {}
@@ -329,7 +327,7 @@ def _lists(
         for model in dataset.models
         if model in on_way - wanted - {pick}
         and model not in reads
-        and model not in walk
+        and not set(_before(dataset, steps, model)) & (reads - wanted)
         and is_fact(model)
     ]
     if other:
@@ -355,6 +353,17 @@ def _lists(
     if on_own_way and operators == {">"}:
         return None
     return pick
+
+
+def _before(dataset: AmlBlock, steps: dict[str, int], model: str) -> list[str]:
+    """The models the walk passes before it reaches model, nearest first: each
+    step's join leads back to the model it came from, up to the walk's start."""
+    chain: list[str] = []
+    while model in steps:
+        source, _, target, *_ = dataset.relationships[steps[model]]
+        model = source if target == model else target
+        chain.append(model)
+    return chain
 
 
 def _models(dataset: AmlBlock, joins: set[int]) -> set[str]:
@@ -422,7 +431,6 @@ def _pin(
             () if own is None else (own,),
             is_fact,
             set(),
-            _models(dataset, _paths(in_force, own or facts[0], wanted) or set()),
         )
         if listed is None:
             return tuple(_entry(dataset, index) for index in sorted(switched))
@@ -436,7 +444,9 @@ def _pin(
             set(),
         )
         if not first:
-            return ()
+            # Every join left leads the metric's own fact too: what is switched
+            # so far is all a pin can do.
+            return tuple(_entry(dataset, index) for index in sorted(switched))
         switched.extend(first)
 
 
