@@ -134,6 +134,8 @@ def build(state: Path | None = None) -> None:
         [str(dev_build), "--keep", str(built), "tag:template:ecommerce"], check=True
     )
     run_id = (built / "run_id").read_text().strip()
+    # dbt builds marts into the lake now, so nothing else makes the served folder.
+    marts.mkdir(parents=True, exist_ok=True)
     warehouse = DuckdbWarehouse(
         build_path=built / "build.duckdb", marts=marts, anfra_config=anfra_config
     )
