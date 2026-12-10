@@ -43,7 +43,7 @@ uv run mb check --no-docker       # the light set when Docker is unavailable or 
 
 Install the pre-commit hook with `pnpm exec lefthook install`. It runs `mb fmt --check` and `mb check --staged` before each commit. Run the light set on your branch. If `mb check --no-docker` left tests out, say which in the pull request. Add the area's checks for changes to dbt models, API routes or security tests. You do not need a full run before review: maintainers run it before merging.
 
-On GitHub, a pull request gets a light gate that finishes in under a minute: zizmor on the workflows, ruff, and Prettier on the files you changed. The heavier set (mypy, the fast suite, ESLint, type checks and the API unit tests) runs only before a release, so run `mb check` yourself.
+On GitHub, a pull request gets a light gate that finishes in under a minute: zizmor on the workflows, ruff, Prettier on the files you changed, and the page preview bundle check. The heavier set (mypy, the fast suite, ESLint, type checks and the API unit tests) runs only before a release, so run `mb check` yourself.
 
 ### Test tiers
 

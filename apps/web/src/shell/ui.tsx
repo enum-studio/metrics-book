@@ -11,7 +11,8 @@ import {
   served,
   type Ui,
 } from "../../../api/src/services/ui-core";
-import { type Shell, shellQuery } from "../pages/data";
+import type { Shell } from "../pages/data";
+import { shellQueryKey } from "../pages/shell-key";
 
 export type { LinkKind, Section, Ui };
 
@@ -19,10 +20,15 @@ export type { LinkKind, Section, Ui };
  * What the stack serves: everything on until the shell says otherwise. It
  * reads the shell the shell route's screen loads and never fetches it, so a
  * link in a block adds no request, and a render with no shell route (an
- * export's page) shows everything.
+ * export's page) shows everything. It names only the shell's cache key, not
+ * `shellQuery`, so the isolated page preview's bundle carries no shell route.
+ * It is disabled and sets no `queryFn`, so a refetch of the shell, as an
+ * invalidation runs, borrows `shellQuery`'s from the shell route's reader.
  */
 export function useUi(): Ui {
-  return uiOf(useQuery({ ...shellQuery, enabled: false }).data);
+  return uiOf(
+    useQuery<Shell>({ queryKey: shellQueryKey, enabled: false }).data,
+  );
 }
 
 /** The shell's `ui`, or everything on for a shell that has none. */

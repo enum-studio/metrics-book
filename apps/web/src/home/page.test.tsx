@@ -737,7 +737,15 @@ const answer = (
     value,
     comparison: "100",
     change,
-    verdict: change === null ? null : change > 0 ? "better" : "worse",
+    // The API calls any change under 0.5% flat.
+    verdict:
+      change === null
+        ? null
+        : Math.abs(change) < 0.005
+          ? "flat"
+          : change > 0
+            ? "better"
+            : "worse",
   },
   series: [
     {
@@ -767,6 +775,31 @@ const tile = (name: string) =>
   document.querySelector(
     `[data-home-section=pins] [data-pin] a[href$="/${name}"]`,
   );
+
+it.each([
+  [0.00049, "0.0%", "flat"],
+  [-0.00049, "0.0%", "flat"],
+  [0.00051, "↑ 0.1%", "flat"],
+  [-0.00051, "↓ 0.1%", "flat"],
+  [0.003, "↑ 0.3%", "flat"],
+  [-0.003, "↓ 0.3%", "flat"],
+  [0.02, "↑ 2.0%", "better"],
+])(
+  "shows a pinned change of %s as %s, with no arrow when it rounds to zero",
+  async (change, text, said) => {
+    await open((cache) => {
+      asPerson({ pins: [metricPin("m0", 0)] })(cache);
+      cache.setQueryData(metricQuery("shop.m0").queryKey, definition("m0"));
+      cache.setQueryData(
+        valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+        answer("1234", change, ["1", "2", "3"]),
+      );
+    });
+    const shown = tile("m0")?.querySelector("[data-home-change]");
+    expect(shown?.textContent).toBe(text);
+    expect(shown?.getAttribute("data-verdict")).toBe(said);
+  },
+);
 
 it("shows a pinned metric's value, change on last year and trend, sharing the values page's answer when its default compares with last year", async () => {
   await open((cache) => {

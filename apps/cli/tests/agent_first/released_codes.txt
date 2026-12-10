@@ -540,6 +540,7 @@ semantic.section_link_unknown
 semantic.section_missing
 semantic.tag_count
 semantic.tag_value
+semantic.unique_source_other_fact
 serving_directory_unsafe
 serving_manifest_unsupported
 serving_retirement_unreadable

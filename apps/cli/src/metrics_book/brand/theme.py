@@ -11,14 +11,18 @@ placed in OKLCH and brought into sRGB by lowering chroma only, so a hue never
 shifts (docs/design/palettes.md, A theme from brand colours).
 
 The theme sets the grounds, the text greys, the accent and its text, the nav
-highlight, the current, previous and plan series and the sequential ramp. The
-breakdown (categorical) and change colours stay the base palette's, already checked
-for colour-blind separation; the result is checked by the palette rules like every
-other.
+highlight, the current, previous and plan series and the sequential ramp, and
+checks the status colours the resolver derives on the theme's own surface by the
+core's one rule (metrics_book.palettes.status) and reports their contrast, but
+does not write them: the project file leaves them to the resolver. The breakdown
+(categorical) colours stay the base palette's, already checked for colour-blind
+separation; the result is checked by the palette rules like every other.
 """
 
 import math
+import tempfile
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -31,14 +35,15 @@ from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import GRADIENT_ROLES, MODES, Palette
 from metrics_book.palettes.colour import (
     contrast,
-    linear_rgb,
+    fit,
     luminance,
     oklch,
     over,
     to_hex,
 )
-from metrics_book.palettes.resolve import PaletteError, resolve
+from metrics_book.palettes.resolve import PALETTES_FOLDER, PaletteError, resolve
 from metrics_book.palettes.rules import TEXT_CONTRAST, check, warnings
+from metrics_book.palettes.status import trio
 from metrics_book.palettes.suggest import nearest
 from metrics_book.project import DEFAULT_PALETTE
 
@@ -97,6 +102,10 @@ SEQUENTIAL = {
     "light": (92, 82, 70, 58, 46, 35, 25),
     "dark": (22, 32, 44, 56, 68, 80, 90),
 }
+# The roles the resolver derives on the surface; the theme checks, never writes, them.
+STATUS_ROLES = frozenset(
+    role for name in ("better", "warning", "worse") for role in (name, f"{name}-soft")
+)
 # The pairs the result reports in each mode: what is read on what.
 REPORTED = (
     ("ink", "page"),
@@ -107,6 +116,9 @@ REPORTED = (
     ("accent-ink", "accent"),
     ("accent", "surface"),
     ("ink", "nav-highlight"),
+    ("better", "surface"),
+    ("warning", "surface"),
+    ("worse", "surface"),
 )
 
 
@@ -114,22 +126,6 @@ def tone_of(colour: str) -> float:
     """CIELAB L* of a solid colour: Material's tone."""
     y = luminance(colour)
     return 116 * (y ** (1 / 3) if y > 216 / 24389 else (24389 / 27 * y + 16) / 116) - 16
-
-
-def _in_gamut(lightness: float, chroma: float, hue: float) -> bool:
-    return all(-1e-6 <= v <= 1 + 1e-6 for v in linear_rgb(lightness, chroma, hue))
-
-
-def _fit(lightness: float, chroma: float, hue: float) -> float:
-    """The most chroma, up to chroma, at which the point is inside sRGB."""
-    if _in_gamut(lightness, chroma, hue):
-        return chroma
-    low, high = 0.0, chroma
-    for _ in range(24):
-        middle = (low + high) / 2
-        inside = _in_gamut(lightness, middle, hue)
-        low, high = (middle, high) if inside else (low, middle)
-    return low
 
 
 def at_tone(tone: float, chroma: float, hue: float) -> str:
@@ -141,9 +137,9 @@ def at_tone(tone: float, chroma: float, hue: float) -> str:
     low, high = 0.0, 1.0
     for _ in range(40):
         middle = (low + high) / 2
-        found = to_hex(middle, _fit(middle, chroma, hue), hue)
+        found = to_hex(middle, fit(middle, chroma, hue), hue)
         low, high = (middle, high) if tone_of(found) < tone else (low, middle)
-    return to_hex(high, _fit(high, chroma, hue), hue)
+    return to_hex(high, fit(high, chroma, hue), hue)
 
 
 def derive(
@@ -184,6 +180,7 @@ def derive(
         colours |= {"accent-soft": soft, "nav-highlight": soft}
         ramp = (at_tone(t, chroma, hue) for t in SEQUENTIAL[mode])
         colours |= {f"seq-{n}": colour for n, colour in enumerate(ramp, 1)}
+        colours |= trio(mode, colours["surface"])
         roles[mode] = colours
         accents[mode] = {
             "colour": accent,
@@ -333,10 +330,6 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         ]:
             return bad
         base = _base(brand)
-        try:
-            base_colours = resolve(base, brand.root)
-        except PaletteError as error:
-            return [error.refusal]
         roles, derived = derive(
             primary.lower(),
             neutral.lower() if neutral else None,
@@ -346,17 +339,23 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         # sign-in brand panel's dark too.
         offered = drawn_modes(brand.settings)
         gradient = _own_gradient(brand)
-        colours = {
-            m: {**base_colours[m], **roles[m], **gradient.get(m, {})} for m in offered
-        }
+        document: dict[str, Any] = {"extends": base}
+        for mode in offered:
+            # The status roles are the resolver's: derived on this surface at read.
+            written = {r: c for r, c in roles[mode].items() if r not in STATUS_ROLES}
+            document[mode] = {**written, **gradient.get(mode, {})}
+        file = f"{brand.project}.yml"
+        # The colours the project gets are those of the document about to be
+        # written, resolved: a base that sets its own status roles keeps them.
+        try:
+            resolved = _resolved(brand, file, _yaml(document), offered)
+            colours = {m: dict(c) for m, c in resolved.items()}
+        except PaletteError as error:
+            return [error.refusal]
         if findings := check(colours):
             fields = {"light": "primary", "dark": "--dark" if dark else "primary"}
             refusals = [finding.refusal for finding in findings]
             return _given_refusals(refusals, colours, derived, fields)
-        document: dict[str, Any] = {"extends": base}
-        for mode in offered:
-            document[mode] = {**roles[mode], **gradient.get(mode, {})}
-        file = f"{brand.project}.yml"
         return replace(
             brand,
             palette=brand.project,
@@ -371,6 +370,22 @@ def set_theme(primary: str, neutral: str | None, dark: str | None) -> Change:
         )
 
     return change
+
+
+def _resolved(brand: Brand, file: str, text: str, modes: tuple[str, ...]) -> Palette:
+    """The palette file text stands for, resolved in the project's palettes folder
+    with the file written beside them."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        palettes = root / PALETTES_FOLDER
+        palettes.mkdir()
+        if (own := brand.root / PALETTES_FOLDER).is_dir():
+            for existing in own.glob("*.yml"):
+                (palettes / existing.name).write_bytes(existing.read_bytes())
+        for name, content in brand.palette_files.items():
+            (palettes / name).write_bytes(content)
+        (palettes / file).write_text(text)
+        return resolve(file.removesuffix(".yml"), root, modes=modes)
 
 
 def _yaml(document: dict[str, Any]) -> str:

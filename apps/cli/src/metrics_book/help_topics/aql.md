@@ -71,6 +71,36 @@ In `ecommerce_returns.dataset.aml` the cancellation rate divides by
 denominator ignores the breakdown. Read a metric's definition before you
 break it down by a field it modifies.
 
+A metric that calls `unique()` averages over a list of rows. With no
+breakdown, `unique(dim_ecommerce_high_level__dates.calendar_date)` lists every
+day of the dates model. Broken down by a second dimension that several facts
+share, anfra 0.25 lists the (dimension, day) pairs of one model: the one with
+the fewest joins, then the first in the dataset's `models:`, whichever fact
+the metric sums. A one_to_one join counts both ways, whichever side it is
+written from, and the dimensions compete too. A model lists only its rows
+that join each model on its way to the breakdown, so a dimension that
+reaches it through a fact lists that fact's days. A filter does not switch
+it; a breakdown does. `mb check` warns with `semantic.unique_source_other_fact`
+unless the model is the metric's own fact, or reaches the breakdown through
+no other fact (a `fct_` model, or the project's fact-mart prefix), and is
+the `unique()` model, the breakdown, a dimension
+joined to the `unique()` model by `-` (or any short form but `>`), or a dimension through which the
+metric's own fact reaches both the `unique()` model and the breakdown.
+One finding per metric, dataset, `unique()` fields and
+listed model, with every breakdown that lists it, and the `own` and
+`candidates` of the first.
+Known limit: a `one_to_one` partner with missing rows narrows the list
+without a warning.
+anfra tracks the rule at https://github.com/holistics/anfra/issues/210.
+Fix the definition in git: start from the metric's fact, such as
+`fct_marketing_base__ad_spend | group(dim_ecommerce_high_level__dates.calendar_date) | select(x: sum(fct_marketing_base__ad_spend.marketing_spend_excl_vat_eur)) | avg(x)`,
+to average over that fact's own days, or switch the other fact's join to the
+`unique()` dimension off with
+`| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
+as the warning's suggestion writes. Write joins with the short forms anfra
+documents: `>` for many_to_one and `-` for one_to_one. A `with_relationships`
+that names the metric's own joins does not choose the fact.
+
 ## 3. Run it
 
 ```

@@ -69,15 +69,21 @@ export const markdownTable = (
 
 type Definition = { key: string; definition: string | null };
 
-/** A change as text: one decimal of a percent, or empty without a comparison. */
-export const changeText = (current: unknown, prior: unknown) =>
-  current === null ||
-  current === undefined ||
-  prior === null ||
-  prior === undefined ||
-  Number(prior) === 0
-    ? ""
-    : `${(((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100).toFixed(1)}%`;
+/** A change as text: one decimal of a percent, or empty without a comparison. One that rounds to zero reads "0.0%", never "-0.0%". */
+export const changeText = (current: unknown, prior: unknown) => {
+  if (
+    current === null ||
+    current === undefined ||
+    prior === null ||
+    prior === undefined ||
+    Number(prior) === 0
+  )
+    return "";
+  const percent =
+    ((Number(current) - Number(prior)) / Math.abs(Number(prior))) * 100;
+  const text = percent.toFixed(1);
+  return `${Number(text) === 0 ? "0.0" : text}%`;
+};
 const share = (value: number | null) =>
   value === null ? "" : ` (${(value * 100).toFixed(1)}%)`;
 const minutes = (value: number | null) =>

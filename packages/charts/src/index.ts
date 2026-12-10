@@ -404,6 +404,21 @@ export const formatStatus = (
   return sectionFor(parsed, Number(value))?.section.status ?? null;
 };
 
+/**
+ * Whether the section a value shows through is words alone, such as "At
+ * risk", not a figure: a status with a figure beside it keeps the figure. A
+ * value with no readable section is not text only.
+ */
+export const formatIsTextOnly = (
+  value: string | number | null,
+  format: string | null,
+): boolean => {
+  const parsed = value === null ? null : readable(format);
+  if (parsed === null || value === null) return false;
+  if (typeof value === "string" && !isDecimal(value)) return true;
+  return sectionFor(parsed, Number(value))?.section.text ?? false;
+};
+
 const ACRONYMS =
   /\b(?:abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|eur|gbp|id|ip|kpi|ltv|mcp|mer|rfm|roas|sk|sku|url|usd|utm|vat)\b/gu;
 
@@ -456,6 +471,46 @@ export const relativeChange = (value: number | null, base: number | null) =>
  */
 export const changeText = (change: number, brand: NumberBrand) =>
   formatValue(change, "0.0%", { ...brand, signDisplay: "exceptZero" });
+
+/**
+ * Whether a relative change shows as zero at the one decimal `changeText`
+ * writes: 0.049% is "0.0%". Such a change is neutral:
+ * no arrow and no better or worse, whatever the amount beside it. The rounding
+ * is Intl's, so it agrees with the text `changeText` writes.
+ */
+export const roundsToZero = (change: number) =>
+  !/[1-9]/.test(
+    new Intl.NumberFormat("en", {
+      style: "percent",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 1,
+    }).format(Math.abs(change)),
+  );
+
+const STATUS_LEVEL: Record<FormatStatus, number> = {
+  better: 0,
+  warning: 1,
+  worse: 2,
+};
+
+/**
+ * The change under a status, in words only: how many levels the value's
+ * status moved from the comparison's, "1 level worse than last year" or
+ * "Same level as the prior period". No arrow and no sign, so it carries no
+ * colour of its own; the status does. Null when either value has no status.
+ */
+export const statusChangeText = (
+  now: FormatStatus | null,
+  before: FormatStatus | null,
+  against: string,
+) => {
+  if (now === null || before === null) return null;
+  const moved = STATUS_LEVEL[now] - STATUS_LEVEL[before];
+  if (moved === 0) return `Same level as ${against}`;
+  const levels = Math.abs(moved) === 1 ? "level" : "levels";
+  const way = moved > 0 ? "worse" : "better";
+  return `${Math.abs(moved)} ${levels} ${way} than ${against}`;
+};
 
 /** The one chart of a metric's values: the screen and the api's SVG and PNG draw this. */
 export function valuesOption(

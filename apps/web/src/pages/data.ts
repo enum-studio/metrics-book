@@ -11,6 +11,7 @@ import {
 import type { PageFilters, Range } from "./filters";
 import type { QueryAnswer } from "./page-read";
 import type { PageViewer } from "./viewer";
+import { shellQueryKey } from "./shell-key";
 
 export type Shell =
   operations["get_shell"]["responses"][200]["content"]["application/json"];
@@ -35,7 +36,7 @@ export function isGuidePage(shell: Shell | undefined, path: string) {
 }
 
 export const shellQuery = queryOptions({
-  queryKey: ["pages", "shell"],
+  queryKey: shellQueryKey,
   queryFn: () => read(api.GET("/api/v1/shell")),
   staleTime: Infinity,
 });
