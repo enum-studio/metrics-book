@@ -21,6 +21,7 @@ which rewrites the file and passes; review the diff, one entry a line.
 import os
 import re
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from .unique_source_shapes import (
     CHANNELS,
     RECORDING,
     REFUSED,
+    anfra_refusal,
     dump_recording,
     load_recording,
     pinned_cases,
@@ -44,25 +46,44 @@ from .unique_source_shapes import (
 
 MARTS = re.compile(r'"marts"\."(\w+)"')
 Job = tuple[Path, str, str]
+# A compile that fails without anfra refusing it is tried this many times.
+ATTEMPTS = 3
 
 
 def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> object:
     """The models of the CTE that lists the channels' rows: the first, unless
     anfra first builds a many_to_many bridge without them. REFUSED when anfra
-    will not compile the query."""
+    refuses the join shape. Any other failure is tried again, then fails the
+    test with what docker and anfra printed, and SQL that reads no channels
+    fails it at once: neither reads as a refusal."""
     query = f"explore {{ dimensions {{ {CHANNELS}.channel }} measures {{ {metric} }} }}"
-    run = subprocess.run(
-        [
-            *("docker", "exec", "--workdir", str(repo.resolve()), anfra_tool),
-            *("anfra", "query", "compile", "--dataset", dataset, query),
-        ],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if run.returncode:
-        return REFUSED
+    failures: list[str] = []
+    for _ in range(ATTEMPTS):
+        run = subprocess.run(
+            [
+                *("docker", "exec", "--workdir", str(repo.resolve()), anfra_tool),
+                *("anfra", "query", "compile", "--dataset", dataset, query),
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if not run.returncode:
+            break
+        if anfra_refusal(run.stderr):
+            return REFUSED
+        failures.append(
+            f"exit {run.returncode}: {run.stderr.strip()[-2000:]}"
+            f" {run.stdout.strip()[-2000:]}"
+        )
+        # A failure under load gets a moment to clear before the next try.
+        time.sleep(1)
+    else:
+        raise AssertionError(
+            f"{dataset}|{metric} did not compile and anfra did not refuse it, "
+            f"{ATTEMPTS} times:\n" + "\n".join(failures)
+        )
     sql = str(yaml.safe_load(run.stdout)["sql"])
     # A query with no GROUP BY is one CTE.
     parts = sql.split("GROUP BY")
@@ -70,7 +91,9 @@ def channel_cte(repo: Path, anfra_tool: str, dataset: str, metric: str) -> objec
         found = MARTS.findall(part)
         if CHANNELS in found:
             return [short(model) for model in found]
-    return REFUSED
+    raise AssertionError(
+        f"{dataset}|{metric} compiled, but no CTE reads {CHANNELS}:\n{sql}"
+    )
 
 
 def test_every_recorded_shape_still_reads_as_recorded(
