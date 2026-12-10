@@ -644,6 +644,75 @@ describe("a page export", () => {
     });
   });
 
+  // Migration 0120: a render's note read folds the tags its narrows show
+  // into the export's decision, beside its answers, so the release rechecks
+  // them. records.ts calls page_export_note_masking as the note read does;
+  // page-export-pdf_security_test.ts proves a PDF's note read folds pii.
+  it("refuses a finished file whose notes showed a tag in the clear beside an answer that showed none, and releases it without the notes", async () => {
+    const listed = `dimension:${orders}.order_id`;
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', 'order_id', '{}'::jsonb, array[$2])
+       on conflict (id) do nothing`,
+      [listed, dataset],
+    );
+    try {
+      const { pageExports, queries } = exports();
+      const untagged = `explore { measures { n: count(${orders}.order_id) } }`;
+      for (const notes of [false, true]) {
+        const reader = await exporter(["viewer", "pii_reader"]);
+        const exportId = await queued(pageExports, reader, "sales/customers");
+        // The runner claims it: only an export being rendered keeps a fold.
+        await migrator.query("select public.page_export_claim($1)", [exportId]);
+        await queries.queryDataset(await renderer(reader, exportId), {
+          dataset,
+          aql: untagged,
+        });
+        if (notes)
+          await pool.query(
+            "select public.page_export_note_masking($1::uuid,$2::jsonb)",
+            [exportId, JSON.stringify({ unmasked: ["pii"], masked: [] })],
+          );
+        const recorded = await migrator.query<{ masking: unknown }>(
+          "select masking from page_export where id = $1",
+          [exportId],
+        );
+        // The fold adds the note's tags and keeps the answer's catalog.
+        expect(recorded.rows[0]?.masking).toEqual({
+          unmasked: notes ? ["pii"] : [],
+          masked: [],
+          catalog: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+        });
+        await finish(exportId);
+        await expect(pageExports.get(reader, exportId)).resolves.toMatchObject({
+          id: exportId,
+        });
+        const lost: unknown = await pageExports
+          .get(person(reader.id, ["viewer"]), exportId)
+          .catch((error: unknown) => error);
+        if (notes)
+          expect(lost).toMatchObject({
+            status: 403,
+            code: "stored_result_masking_changed",
+            value: "pii",
+          });
+        else expect(lost).toMatchObject({ id: exportId });
+      }
+      // A fold is refused for an export that is not being rendered.
+      const done = await exporter(["viewer"]);
+      const finished = await queued(pageExports, done, "sales/customers");
+      await finish(finished);
+      await expect(
+        pool.query(
+          "select public.page_export_note_masking($1::uuid,$2::jsonb)",
+          [finished, JSON.stringify({ unmasked: [], masked: [] })],
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await migrator.query("delete from catalog_node where id = $1", [listed]);
+    }
+  });
+
   it("refuses a finished file of alert blocks only once its metric's tag is masked for the requester", async () => {
     await migrator.query(
       `update catalog_node set attrs = attrs || '{"policy_tags":["fin"],"policy_tags_own":["fin"]}'::jsonb where id = $1`,

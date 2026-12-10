@@ -17,8 +17,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
   Each record lists what it masks in `masked_fields`, and the read's
   `audit_event` records the tags unmasked and masked. A filter on a masked
   narrow key is refused with `masked_field_filter`, or `masked_field_denied`
-  for `deny`. A PDF export folds its notes' decision into its own, so its
-  release is rechecked like a stored answer.
+  for `deny`. So is a reader's row rule on a masked narrow key, as a query
+  refuses a row rule on a masked column; a record's history refuses it before
+  matching, so a match and a miss answer alike. A PDF export folds its notes'
+  decision into its own, so its release is rechecked like a stored answer.
 - `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
   `attach.narrow_by` names a dimension carrying a policy tag. A warning only:
   nothing that passed fails.

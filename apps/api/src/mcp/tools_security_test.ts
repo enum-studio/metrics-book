@@ -1,5 +1,6 @@
 import { DEFAULT_UI } from "../services/ui.js";
-import type { PageCatalog } from "../access/page-catalog.js";
+import type { CatalogRecordType, PageCatalog } from "../access/page-catalog.js";
+import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
@@ -7,7 +8,7 @@ import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
 import { createAlertService } from "../services/alerts.js";
 import { createQueryEvidence } from "../services/query-evidence.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMetricOwnerReader } from "../services/metric-owners.js";
@@ -26,6 +27,7 @@ import {
   beforeEach,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
@@ -775,6 +777,138 @@ it("get_metric carries the newest notes on the metric, read under the caller's o
       to: "9999-12-31",
     },
   ]);
+});
+
+// Spec 2026-11-28 decision 5: get_metric's notes mask a tagged narrow per
+// caller, as a query masks the dimension, and audit what they masked.
+it("get_metric masks a note's tagged narrow for a caller without the tag, shows it to one who may unmask it, and keeps a denied note", async () => {
+  const metric = fixture.id.netSales.split(".").at(-1) ?? "";
+  const dimension = fixture.id.customerKey.slice("dimension:".length);
+  const narrowKey = maskingKey("6c".repeat(32));
+  const policy = (mask: "sha256" | "deny") =>
+    fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+         jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', $1::text,
+           'aggregates', case when $1 = 'deny' then 'deny' else 'count_only' end))
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [mask],
+    );
+  // Seeded in the fixture's session, so it goes when the fixture does.
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || '{"policy_tags":["pii"]}'::jsonb where id = $1`,
+    [fixture.id.customerKey],
+  );
+  await policy("sha256");
+  const notes: CatalogRecordType = {
+    name: "annotation",
+    attach: {
+      metrics: [{ metric, dataset: fixture.sales }],
+      date: "range",
+      narrow_by: [dimension],
+    },
+    fields: [{ name: "text", type: "text", max: 280 }],
+    edit: "role",
+  };
+  // Records are insert only: the note stays, on this fixture's own metric.
+  await migrator.query(
+    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do update set attach=excluded.attach",
+    [
+      notes.name,
+      JSON.stringify(notes.attach),
+      JSON.stringify(notes.fields),
+      notes.edit,
+    ],
+  );
+  const real = "customer-4711";
+  const id = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,attach_to,narrow,created_by,created_by_kind)
+     values($1,'annotation',$2,'2026-03-10','2026-03-12',$3,'fixture','person')`,
+    [id, metric, JSON.stringify({ [dimension]: real })],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author) values($1,1,'{"text":"One customer"}','fixture')`,
+    [id],
+  );
+  onTestFinished(() => {
+    app = appWith(audit);
+  });
+  app = appWith(
+    audit,
+    authorizer,
+    createRecordService({
+      // The fixture's session holds the metric and the tagged dimension.
+      pool: fixture.db,
+      authorizer,
+      catalog: fixture.datasetCatalog,
+      audit,
+      recordTypes: [notes],
+      store: createRecordStore(api, authorizer, {
+        actions: [],
+        record_types: [notes],
+      }),
+      maskingKey: narrowKey,
+    }),
+  );
+  const hashed = maskCell(
+    real,
+    tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+    "text",
+    narrowKey,
+  );
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  const noteShape = z.object({
+    annotations: z.array(
+      z.looseObject({
+        id: z.string(),
+        narrow: z.record(z.string(), z.string()),
+        masked_fields: z.array(z.unknown()).optional(),
+      }),
+    ),
+  });
+  const read = async (role: string) => {
+    const result = await call(role, "get_metric", {
+      name: fixture.id.netSales,
+    });
+    expect(result.isError).toBeFalsy();
+    const { rows } = await migrator.query<{ after: unknown }>(
+      "select after from audit_event where resource_kind='record_read' and client_id=$1 order by id desc limit 1",
+      [identity(role).client],
+    );
+    return {
+      note: noteShape
+        .parse(result.structuredContent)
+        .annotations.find((each) => each.id === id),
+      audit: rows.map((row) => row.after),
+    };
+  };
+  const listed = (mask: string) => [
+    {
+      field: `narrow.${dimension}`,
+      tag: "pii",
+      mask,
+      semantic_field: dimension,
+    },
+  ];
+  const plain = await read("sales_viewer");
+  expect(plain.note?.narrow).toEqual({ [dimension]: hashed });
+  expect(plain.note?.masked_fields).toEqual(listed("sha256"));
+  expect(plain.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
+  // admin may unmask every tag.
+  const clear = await read("admin");
+  expect(clear.note?.narrow).toEqual({ [dimension]: real });
+  expect(clear.note?.masked_fields).toBeUndefined();
+  expect(clear.audit).toEqual([{ unmasked: ["pii"], masked: [] }]);
+  // deny leaves the value out, lists it, and keeps the note.
+  await policy("deny");
+  const denied = await read("sales_viewer");
+  expect(denied.note?.narrow).toEqual({});
+  expect(denied.note?.masked_fields).toEqual(listed("deny"));
+  expect(denied.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
+  expect((await read("admin")).note?.narrow).toEqual({ [dimension]: real });
 });
 
 it.each(["sales_viewer", "finance_viewer"])(

@@ -648,6 +648,13 @@ export function createRecordService({
                   throw notFound("record_type_not_found");
                 throw error;
               });
+              // A row rule on a key masked for the reader is refused before
+              // it is matched, as the list refuses it: a refusal for a match
+              // and not-found for a miss would answer for a masked value.
+              await maskNarrows(principal, [], {
+                rules,
+                split: declared.attach.date === "period" ? { metric } : null,
+              });
               if (!narrowMeetsRules(rules, target.narrow))
                 throw notFound("record_type_not_found");
               narrowRules = rules;

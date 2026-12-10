@@ -25,7 +25,7 @@ import { publishRecordRowPolicy } from "../../test/records.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createApp } from "../app.js";
@@ -1097,6 +1097,7 @@ async function readNotesBothWays(
   };
   return {
     export_id,
+    access_token,
     scoped: scopes.map((scope) => scope.metric),
     exported: await read({ authorization: `Bearer ${access_token}` }),
     page: await read({ cookie: session }),
@@ -1325,6 +1326,69 @@ it("masks a note's tagged narrow for a reader without the tag on the page, the R
           { headers: { cookie: reader, origin: BASE } },
         );
         expect(allowed.status).toBe(200);
+        // The release of a finished file is rechecked for the pii its notes
+        // showed in the clear: the pii reader's file is released to them and
+        // refused once they may no longer unmask pii. That the fold alone
+        // refuses it, beside an answer that showed none, is proved in
+        // page-export-masking_security_test.ts.
+        const cerbos = createAuthorizer(cerbosUrl());
+        const strip = (principal: Principal): Principal => ({
+          ...principal,
+          roles: principal.roles.filter((role) => role !== "pii_reader"),
+        });
+        const withoutPii: Authorizer = {
+          hasAdminPermission: (principal, actions) =>
+            cerbos.hasAdminPermission(strip(principal), actions),
+          authorize: (principal, action, resources, options) =>
+            cerbos.authorize(strip(principal), action, resources, options),
+        };
+        const lost = application(withoutPii, { now: NOW });
+        const released = async () => {
+          const { export_id: exportId, access_token: token } =
+            await readNotesBothWays(app, reader, RULE.metric.metric);
+          const pageRead = await from(
+            app,
+            "/api/v1/pages/sales/overview/read",
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ filters: { channel: ["web"] } }),
+            },
+          );
+          expect(pageRead.status).toBe(200);
+          await pageRead.text();
+          const masking = await auditOf(exportId);
+          await migrator.query("select page_export_finish($1,$2)", [
+            exportId,
+            Buffer.from("%PDF-"),
+          ]);
+          const download = async (target: typeof app) => {
+            const response = await from(
+              target,
+              `/api/v1/page-exports/${exportId}`,
+              { headers: { cookie: reader } },
+            );
+            return {
+              status: response.status,
+              body: response.status === 200 ? null : await response.json(),
+            };
+          };
+          return {
+            masking,
+            kept: await download(app),
+            lost: await download(lost),
+          };
+        };
+        const noted = await released();
+        expect(noted.masking).toMatchObject({ unmasked: ["pii"], masked: [] });
+        expect(noted.kept.status).toBe(200);
+        expect(noted.lost).toMatchObject({
+          status: 403,
+          body: { error: "stored_result_masking_changed", value: "pii" },
+        });
         // A deny tag leaves the value out and keeps the note.
         await policy("deny");
         const denied = await readNotesBothWays(app, viewer, RULE.metric.metric);

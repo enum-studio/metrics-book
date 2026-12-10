@@ -26,6 +26,8 @@ import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
 import { createQueryService } from "./query.js";
 import { readRunsInForce, RUNS_IN_FORCE } from "./lineage-flags.js";
 import { requestMasking } from "./query-masking.js";
+import { narrowMasking } from "./narrow-masking.js";
+import type { RowRule } from "./row-scope.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { type QueryAnswerCache, queryAnswerCache } from "./query-answers.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -99,6 +101,8 @@ function services(
   // Kept answers. Off unless a case is about them, so every other case
   // counts what anfra runs for each request.
   queryAnswers: QueryAnswerCache = queryAnswerCache({ bytes: 0 }),
+  // The reader's row rules, none unless a case is about them.
+  rowRules: (dataset: string) => readonly RowRule[] = () => [],
 ) {
   const asked = { rows: 0, compiles: 0 };
   const counted: SemanticEngine = {
@@ -119,7 +123,7 @@ function services(
     catalog: {
       ...fixture.datasets,
       semanticSourceDigest: fixtureSemanticDigest(),
-      rowRules: () => [],
+      rowRules,
       rowJoins: () => [],
     },
     authorizer,
@@ -194,6 +198,119 @@ async function everyRow(
   expect(records).toHaveLength(first.total_rows);
   return { first, records };
 }
+
+// Spec 2026-11-28 decision 5: a note's narrow is masked as a query masks its
+// dimension, and a row rule on a masked column is refused on both paths.
+describe("a note's narrow on a masked dimension", () => {
+  const field = `${orders}.customer_id`;
+  const DIMENSION = `dimension:${field}`;
+  // The sync tags a dimension with what it reads (catalog/policy_tags.py).
+  const tagged = async (run: () => Promise<void>) => {
+    await migrator.query(
+      `update catalog_node set attrs = '{"policy_tags":["pii"]}'::jsonb where id = $1`,
+      [DIMENSION],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs = '{}'::jsonb where id = $1",
+        [DIMENSION],
+      );
+    }
+  };
+  const narrowOf = async (principal: Principal, value: string | null) => {
+    const masking = await narrowMasking(
+      {
+        db: pool,
+        authorizer,
+        policies: () => Promise.resolve(new Map([[sha256.tag, sha256]])),
+        key,
+      },
+      principal,
+      new Map([[field, [field]]]),
+    );
+    if (masking === null) throw new Error("Expected a masking decision");
+    return value === null
+      ? null
+      : masking.apply({ [field]: value }).narrow[field];
+  };
+
+  it("masks every value as the query shows it under the same key", async () => {
+    await tagged(async () => {
+      const { queries } = services();
+      const real = await everyRow(queries, reader(), byCustomer);
+      const masked = await everyRow(queries, viewer(), byCustomer);
+      expect(real.records.length).toBeGreaterThan(10);
+      const plain = viewer();
+      const narrowed = [];
+      for (const [value, count] of real.records)
+        narrowed.push([await narrowOf(plain, value as string | null), count]);
+      // Every customer a note could name reads as the chart's value.
+      expect(sorted(narrowed)).toEqual(sorted(masked.records));
+      const [first] = real.records;
+      expect(await narrowOf(reader(), first?.[0] as string)).toBe(first?.[0]);
+    });
+  });
+
+  it("refuses a query whose row rule filters on a masked column, as the narrow read refuses it, and applies it for a reader who may unmask", async () => {
+    await tagged(async () => {
+      // One real customer, read before the dataset is row scoped.
+      const real = await everyRow(services().queries, reader(), byCustomer);
+      const customer = real.records.find(([value]) => value !== null)?.[0];
+      if (typeof customer !== "string") throw new Error("No customer");
+      await migrator.query(
+        "update catalog_node set attrs = attrs || jsonb_build_object('row_scoped', true, 'semantic_source_digest', $2::text) where id = $1",
+        [`dataset:${dataset}`, fixtureSemanticDigest()],
+      );
+      try {
+        const rule: RowRule = {
+          field,
+          attribute: "customers",
+          table: `marts.${orders}`,
+          column: "customer_id",
+        };
+        const { queries } = services(
+          sha256,
+          [],
+          false,
+          undefined,
+          engine,
+          undefined,
+          (name) => (name === dataset ? [rule] : []),
+        );
+        const limited = (roles: string[], customers: string[]): Principal => ({
+          ...caller(roles),
+          attributes: { customers },
+        });
+        const aql = `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count(${orders}.order_id) } }`;
+        for (const customers of [[customer], ["no-such-customer"]])
+          expect(
+            await refusal(
+              queries.queryDataset(limited(["viewer"], customers), {
+                dataset,
+                aql,
+              }),
+            ),
+          ).toMatchObject({
+            status: 403,
+            code: "masked_field_filter",
+            value: "pii",
+          });
+        const allowed = await queries.queryDataset(
+          limited(["viewer", "pii_reader"], [customer]),
+          { dataset, aql },
+        );
+        expect(allowed.result.records.length).toBeGreaterThan(0);
+      } finally {
+        await migrator.query(
+          "update catalog_node set attrs = attrs || '{\"row_scoped\":false}'::jsonb where id = $1",
+          [`dataset:${dataset}`],
+        );
+      }
+    });
+  });
+});
 
 describe("a query answer", () => {
   it("gives a viewer keyed hashes and masked_fields, and the reader and admin real values", async () => {
