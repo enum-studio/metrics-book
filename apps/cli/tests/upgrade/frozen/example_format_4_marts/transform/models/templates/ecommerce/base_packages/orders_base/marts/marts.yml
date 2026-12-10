@@ -1,0 +1,1177 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_double_precision "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+
+models:
+  - name: fct_orders_base__orders
+    description: |
+      ### Description
+      One row per order placed, online and in store, with where and when it was placed, how the customer found the shop, whether it went ahead, and how it shipped. The one place orders are counted.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales
+      - **Key stakeholders**: The commercial team for orders and conversion; marketing for new and returning customers and ad orders; operations for shipping speed and delivery
+      - **Business need addressed**: How many orders, from whom, from which channel, and how well they were delivered
+
+      ### Data overview
+      - **Data grain**: One row per order
+      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history. Test orders are left out
+
+      ### Key business rules
+      - **Rules and calculations**: The first order is the customer's first that went ahead. Its customer is new until then and returning after; an order with no customer is unidentified. An order is early when it went ahead within 12 months of that first order. A customer is a repeat customer when their second order came within 90 days of the first. An order is delivered when every parcel is, and on time when every parcel arrived by its promised day
+      - **Edge cases**: Cancelled orders stay in, marked by is_cancelled_order, because the cancellation rate counts them. A customer whose orders were all cancelled has no first order day. Marketplace orders and many store orders have no customer, so they are neither first nor repeat orders. Store and marketplace orders have the channel no_tracked_visit, and store orders no parcel, so shipping columns are empty or false
+
+      ### Usage
+      - **Primary use cases**: Order counts, new and returning customers, conversion, delivery performance
+      - **Join to**: fct_orders_base__order_lines and fct_orders_base__order_costs on order_id; the customers mart on customer_id
+      - **Caveats**: Amounts are in EUR and never rounded. Sales amounts are on the order lines, not here
+    config:
+      <<: *layer
+      sorted_by: order_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    data_tests:
+      - dbt_utils.expression_is_true:
+          config: { tags: ["template:ecommerce"] }
+          arguments:
+            expression: "is_online_shop_order = (channel <> 'no_tracked_visit')"
+      - dbt_utils.expression_is_true:
+          config: { tags: ["template:ecommerce"] }
+          arguments:
+            expression: "is_identified_customer = (customer_type <> 'unidentified')"
+      - dbt_utils.expression_is_true:
+          config: { tags: ["template:ecommerce"] }
+          arguments:
+            expression: "(location_id is not null) = (sales_channel = 'store')"
+    columns:
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order. Every row is a placed order.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_number
+        data_type: *type_bigint
+        description: The number the customer sees, counted up from 1001.
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer who placed the order. Join to dim_customers_base__customers. Null when the order has no customer, as on every marketplace order and some store orders.
+      - name: is_identified_customer
+        data_type: *type_boolean
+        description: True when the order has a customer the shop knows. False for every marketplace order and store orders paid without a receipt email or loyalty card.
+      - name: order_created_timestamp
+        data_type: *type_timestamp
+        description: When the order was placed, in UTC.
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed.
+      - name: sales_channel
+        data_type: *type_string
+        description: "Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [web, app, marketplace, store]
+      - name: is_online_shop_order
+        data_type: *type_boolean
+        description: True for web and app orders, the ones web analytics tracks. False for marketplace and store orders.
+      - name: location_id
+        data_type: *type_string
+        description: "The store where the order was paid, as identified by its source. Null for orders not placed in a store."
+        tags: ["template:ecommerce"]
+      - name: channel
+        data_type: *type_string
+        description: "The marketing channel of the visit the order came from. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other', and 'no_tracked_visit' for marketplace and store orders, which come from no visit."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    paid_search,
+                    paid_social,
+                    email,
+                    affiliate,
+                    organic_search,
+                    referral,
+                    direct,
+                    other,
+                    no_tracked_visit,
+                  ]
+      - name: landing_utm_source
+        data_type: *type_string
+        description: The source of the visit the order came from, such as google or newsletter. Null when the visit had none.
+      - name: landing_utm_medium
+        data_type: *type_string
+        description: The medium of the visit the order came from, such as cpc or email. Null for a direct visit and for orders without a visit.
+      - name: landing_utm_campaign
+        data_type: *type_string
+        description: The paid campaign the customer arrived from. Null for every unpaid visit, so most rows are null; join to ad spend only where it is set.
+      - name: is_ad_order
+        data_type: *type_boolean
+        description: True when the visit came from a paid search or paid social ad. False for every other order, store orders included.
+      - name: shipping_country_code
+        data_type: *type_string
+        description: "The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'."
+      - name: financial_status
+        data_type: *type_string
+        description: "Where the money stands. Values: 'paid', 'partially_refunded', 'refunded', 'voided'."
+        tags: ["template:ecommerce"]
+      - name: fulfillment_status
+        data_type: *type_string
+        description: "How much of the order has shipped. Values: 'fulfilled' (every line), 'partial' (some lines), 'unfulfilled' (nothing, or cancelled)."
+        tags: ["template:ecommerce"]
+      - name: is_cancelled_order
+        data_type: *type_boolean
+        description: True if the order was cancelled before it shipped. False means it went ahead, even if items came back later.
+      - name: order_cancelled_timestamp
+        data_type: *type_timestamp
+        description: When the order was cancelled, in UTC. Null for an order that went ahead.
+      - name: cancellation_reason
+        data_type: *type_string
+        description: "Why it was cancelled. Values: 'customer', 'fraud', 'inventory', 'other'. Null unless cancelled."
+        tags: ["template:ecommerce"]
+      - name: has_discount_code
+        data_type: *type_boolean
+        description: True when the customer used at least one discount code, of any type, free shipping included. False when none.
+      - name: is_first_order
+        data_type: *type_boolean
+        description: True if this is the customer's first order that went ahead. Useful for comparing new and returning customers. False for every other order, cancelled ones and those with no customer included.
+      - name: customer_type
+        data_type: *type_string
+        description: "Who placed the order. Values: 'new' (the customer's first order that went ahead, or a cancelled one before it), 'returning' (a later order), 'unidentified' (no known customer: marketplace and many store orders)."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [new, returning, unidentified]
+      - name: customer_first_order_date
+        data_type: *type_date
+        description: The UTC day of the customer's first order that went ahead. Null for a customer whose orders were all cancelled.
+      - name: is_early_order
+        data_type: *type_boolean
+        description: True when the order went ahead and was placed within 12 months of the customer's first order. False for cancelled orders and later ones.
+      - name: is_repeat_customer
+        data_type: *type_boolean
+        description: True when the customer's second order came within 90 days of their first. The same on every order of the customer. False for a customer with one order or a slower second.
+      - name: time_to_ship_in_hours
+        data_type: *type_double_precision
+        description: Hours from placing the order to the carrier taking its first parcel. Null when nothing has shipped.
+      - name: is_delivered_order
+        data_type: *type_boolean
+        description: True when every parcel has been delivered. False when any is still on its way or failed, and for orders with no parcel.
+      - name: is_delivered_on_time
+        data_type: *type_boolean
+        description: True when every parcel was delivered on or before its promised day. False when any is late or not delivered, and for orders with no parcel.
+      - name: time_to_deliver_in_days
+        data_type: *type_double_precision
+        description: Days from placing the order to its last parcel's delivery. Null until every parcel is delivered, and for orders with no parcel.
+      - name: is_failed_delivery
+        data_type: *type_boolean
+        description: True when the carrier could not deliver at least one parcel. False when every parcel was delivered or is on its way, and for orders with no parcel.
+      - name: shipping_price_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the customer paid for shipping, excl VAT, in EUR.
+      - name: shipping_refunds_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Shipping paid back to the customer, excl VAT, in EUR. 0 when none.
+      - name: shipping_revenue_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the shop kept of the shipping the customer paid, excl VAT, in EUR. Shipping price less shipping refunds.
+      - name: order_total_incl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the customer paid at checkout, in EUR. The lines after every discount plus shipping, incl VAT, before any refund.
+      - name: transaction_fee_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The payment provider's fee for the order, excl VAT, in EUR. 0 for store orders paid in cash.
+
+  - name: fct_orders_base__order_lines
+    description: |
+      ### Description
+      One row per order line: every item a customer ordered, online and in store, with the amounts the sales and return metrics add up.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales
+      - **Key stakeholders**: The commercial team for sales and discount tracking; finance for refunds; buying for category performance and returns
+      - **Business need addressed**: The one place sales, discounts and returns are counted per item, so every sales metric agrees
+
+      ### Data overview
+      - **Data grain**: One row per order line, the smallest unit of an order
+      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history; test orders left out
+
+      ### Key business rules
+      - **Rules and calculations**: Net sales is what the customer paid for the item after sale prices (markdowns) and discount codes (promotional discounts), with VAT removed at the line's own rate. A sold item is an item that is not a gift card on an order that was not cancelled. Refunds are the money paid back for the line, whenever it was paid
+      - **Edge cases**: Cancelled orders and gift cards stay in, marked by is_sold_item, and every sales metric leaves them out. Net sales is before refunds. Lines with no refund or return have zeros, not nulls
+
+      ### Usage
+      - **Primary use cases**: Sales, discount, refund and return reporting by day, product, channel and country
+      - **Join to**: fct_orders_base__orders on order_id; dim_customers_base__customers on customer_id; dim_products_base__variants on variant_id
+      - **Caveats**: Amounts are in EUR and never rounded. Net sales less refunds is the sales figure; refunds are not subtracted on these rows
+    config:
+      <<: *layer
+      sorted_by: order_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: order_line_id
+        data_type: *type_string
+        description: Unique ID for one order line.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order the line is on. Join to fct_orders_base__orders.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__orders')
+                field: order_id
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer who placed the order. Join to dim_customers_base__customers. Null when the order has no customer.
+      - name: customer_type
+        data_type: *type_string
+        description: "The order's customer type, from fct_orders_base__orders. Values: 'new', 'returning', 'unidentified'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [new, returning, unidentified]
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the product ordered. Join to dim_products_base__products.
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant ordered. Join to dim_products_base__variants.
+      - name: order_created_timestamp
+        data_type: *type_timestamp
+        description: When the order was placed, in UTC.
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed.
+      - name: sales_channel
+        data_type: *type_string
+        description: "Where the order was placed. Values: 'web', 'app', 'marketplace', 'store'."
+      - name: shipping_country_code
+        data_type: *type_string
+        description: "The country the order ships to, in upper case. Values: 'DK', 'SE', 'DE', 'NL'."
+      - name: is_cancelled_order
+        data_type: *type_boolean
+        description: True if the order was cancelled before it shipped. False means it went ahead.
+      - name: is_gift_card
+        data_type: *type_boolean
+        description: True when the line is a gift card, which is a way to pay later and not a sale. False for every other line.
+      - name: is_sold_item
+        data_type: *type_boolean
+        description: True when the line is not a gift card and its order was not cancelled. One unit of quantity is one sold item. False otherwise.
+      - name: is_full_price_item
+        data_type: *type_boolean
+        description: True when the line is a sold item at its list price, with no markdown; a discount code may still apply. False for marked-down lines and lines that are not sold items.
+      - name: quantity
+        data_type: *type_bigint
+        description: Units on the line.
+      - name: vat_rate
+        data_type: *type_double_precision
+        description: The VAT rate of the line, such as 0.25.
+      - name: gross_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The list price of the units, excl VAT, in EUR.
+      - name: discounts_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Sale prices and discount codes together, excl VAT, in EUR. Gross sales less net sales, and markdowns plus promotional discounts.
+      - name: markdowns_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What sale prices took off the list price of the units, excl VAT, in EUR. 0 for a line sold at its list price.
+      - name: promotional_discounts_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What discount codes and bundle deals took off the line after its sale price, excl VAT, in EUR. 0 for a line with none.
+      - name: net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the customer paid for the line after sale prices and discounts, excl VAT, in EUR. Before refunds.
+      - name: refunded_quantity
+        data_type: *type_bigint
+        description: Units paid back, for any reason. 0 when none.
+      - name: unsent_quantity
+        data_type: *type_bigint
+        description: Units paid back because they could not be sent. 0 when none.
+      - name: returned_quantity
+        data_type: *type_bigint
+        description: Units of returns that were received. 0 when none.
+      - name: refunds_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.
+      - name: returned_gross_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The list price of the returned units, excl VAT, in EUR. Gross sales for the returned share of the line. 0 when none.
+
+  - name: fct_orders_base__order_costs
+    description: |
+      ### Description
+      One row per order and kind of cost: shipping out, packaging and payment fees. The costs of getting an order to the customer and being paid for it.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales and operations
+      - **Key stakeholders**: Finance for contribution profit; operations for shipping and packaging cost
+      - **Business need addressed**: What an order costs besides the goods, so profit is counted after those costs
+
+      ### Data overview
+      - **Data grain**: One row per order and cost type
+      - **Coverage and scope**: The full history; test orders left out. Only orders with a parcel have shipping and packaging rows; every order has a payment fee row
+
+      ### Key business rules
+      - **Rules and calculations**: Shipping and packaging are what the carriers and the packaging cost for all of the order's parcels. The payment fee is the payment provider's fee
+      - **Edge cases**: The sample source records no cost for handling returns, so there is no such cost type. Cancelled orders stay in, marked by is_cancelled_order
+
+      ### Usage
+      - **Primary use cases**: Order costs by type, day and country; the average cost per order
+      - **Join to**: fct_orders_base__orders on order_id
+      - **Caveats**: Amounts are excl VAT, in EUR. Store orders have only a payment fee
+    config:
+      <<: *layer
+      sorted_by: order_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [profit, shopify]
+    columns:
+      - name: order_cost_sk
+        data_type: *type_string
+        description: Unique ID for one cost of one order, made from the order and the cost type.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order. Join to fct_orders_base__orders.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__orders')
+                field: order_id
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed.
+      - name: is_cancelled_order
+        data_type: *type_boolean
+        description: True if the order was cancelled before it shipped. False means it went ahead.
+      - name: order_cost_type
+        data_type: *type_string
+        description: "What the cost is for. Values: 'shipping_out' and 'packaging' (orders with a parcel), 'payment_fees' (every order)."
+      - name: order_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The cost, excl VAT, in EUR.
+
+  - name: fct_orders_base__refund_lines
+    description: |
+      ### Description
+      One row per order line paid back in a refund, with the money excl VAT and the day and reason of the refund. The one place refunds are counted.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales and finance
+      - **Key stakeholders**: Finance for money paid back; the commercial team for refunds by reason and month
+      - **Business need addressed**: How much was paid back, when, and why
+
+      ### Data overview
+      - **Data grain**: One row per refund line
+      - **Coverage and scope**: The full history; refunds of test orders left out
+
+      ### Key business rules
+      - **Rules and calculations**: The refunded amount is excl VAT as the source states the VAT. A refund counts against the order it belongs to, so it carries the order's day
+      - **Edge cases**: A refund can be paid long after the order. Shipping paid back is not here; it is on the order
+
+      ### Usage
+      - **Primary use cases**: Refunds by reason, by the month paid and by the month of the order
+      - **Join to**: fct_orders_base__orders on order_id; fct_orders_base__order_lines on order_line_id
+      - **Caveats**: Amounts are in EUR. Refunds are already in the order lines mart as refunds_excl_vat_eur; do not add them twice
+    config:
+      <<: *layer
+      sorted_by: refund_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['refund_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [returns, shopify]
+    columns:
+      - name: refund_line_id
+        data_type: *type_string
+        description: Unique ID for one order line paid back in one refund.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: refund_id
+        data_type: *type_string
+        description: Unique ID for the refund.
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order the refund belongs to. Join to fct_orders_base__orders.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__orders')
+                field: order_id
+      - name: order_line_id
+        data_type: *type_string
+        description: Unique ID for the order line paid back. Join to fct_orders_base__order_lines.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__order_lines')
+                field: order_line_id
+      - name: refund_created_timestamp
+        data_type: *type_timestamp
+        description: When the refund was paid, in UTC.
+      - name: refund_created_date
+        data_type: *type_date
+        description: The UTC day the refund was paid.
+      - name: refund_reason
+        data_type: *type_string
+        description: "Why the customer was paid back. Values: 'return', 'cancellation' (a line that could not be sent), 'goodwill'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [return, cancellation, goodwill]
+      - name: refunded_quantity
+        data_type: *type_bigint
+        description: Units paid back.
+      - name: refund_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the customer was paid back for those units, excl VAT, in EUR.
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed, which may be long before the refund.
+      - name: is_cancelled_order
+        data_type: *type_boolean
+        description: True if the order was cancelled before it shipped. False means it went ahead.
+      - name: is_sold_item
+        data_type: *type_boolean
+        description: True when the order line paid back is a sold item, so refunds by the day they were paid add up to the refunds of sold items. False for gift cards and cancelled orders.
+
+  - name: fct_orders_base__returns
+    description: |
+      ### Description
+      One row per return: an order line a customer sent back, with the units, the reason, how far the return has got and the value of the units at list price.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales and operations
+      - **Key stakeholders**: Buying for why products come back; operations for returns in progress; finance for the value of returns
+      - **Business need addressed**: How many items come back, why, and what they were worth
+
+      ### Data overview
+      - **Data grain**: One row per return
+      - **Coverage and scope**: The full history; returns of test orders left out
+
+      ### Key business rules
+      - **Rules and calculations**: A returned item is one that was received and accepted. The value is the line's list price excl VAT per unit times the units returned. A return counts against the order it came from
+      - **Edge cases**: Returns still on their way, and rejected ones, are kept but are not returned items. Returns of gift cards and cancelled orders are marked by is_sold_item, so return metrics filter them like sales
+
+      ### Usage
+      - **Primary use cases**: Return rate and returns by reason, product and month
+      - **Join to**: fct_orders_base__order_lines on order_line_id; dim_products_base__variants on variant_id
+      - **Caveats**: The value is at list price, not what the customer paid, and not the money refunded
+    config:
+      <<: *layer
+      sorted_by: order_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [returns, shopify]
+    columns:
+      - name: return_id
+        data_type: *type_string
+        description: Unique ID for the return.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order the return came from.
+      - name: order_line_id
+        data_type: *type_string
+        description: Unique ID for the order line sent back. Join to fct_orders_base__order_lines.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__order_lines')
+                field: order_line_id
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the product sent back. Join to dim_products_base__products.
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant sent back. Join to dim_products_base__variants.
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed, so a return counts against the order it came from.
+      - name: is_sold_item
+        data_type: *type_boolean
+        description: True when the order line is a sold item. False for gift cards and cancelled orders.
+      - name: return_requested_timestamp
+        data_type: *type_timestamp
+        description: When the customer asked to return, in UTC.
+      - name: return_requested_date
+        data_type: *type_date
+        description: The UTC day the customer asked to return.
+      - name: return_received_timestamp
+        data_type: *type_timestamp
+        description: When the return arrived at the warehouse, in UTC. Null until it is received.
+      - name: return_reason
+        data_type: *type_string
+        description: "Why it was sent back. Values: 'size_too_small', 'size_too_large', 'not_as_described', 'damaged', 'changed_mind', 'other'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    size_too_small,
+                    size_too_large,
+                    not_as_described,
+                    damaged,
+                    changed_mind,
+                    other,
+                  ]
+      - name: return_status
+        data_type: *type_string
+        description: "How far it has got. Values: 'requested', 'in_transit', 'received', 'rejected'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [requested, in_transit, received, rejected]
+      - name: is_returned_item
+        data_type: *type_boolean
+        description: True when the return was received and accepted. False while it is on its way and when it was rejected. One unit of returned_quantity is one returned item.
+      - name: return_resolution
+        data_type: *type_string
+        description: "What the customer chose. Values: 'refund' (money back), 'exchange' (another item), 'store_credit' (credit to spend later). Only a received return resolved as a refund is paid back."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [refund, exchange, store_credit]
+      - name: returned_quantity
+        data_type: *type_bigint
+        description: Units sent back.
+      - name: returned_gross_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The list price of the returned units, excl VAT, in EUR. The line's gross sales per unit times returned_quantity.
+      - name: return_costs_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the return cost the shop, excl VAT, in EUR. Its share of the return label plus inspecting and restocking; 0 for a rejected return.
+      - name: refunded_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Money paid back for the return, excl VAT, in EUR. A refund names order lines, never a return, so the line's return refunds are split over its returns that make a refund (received, resolved as a refund) by returned units, each taking refunds times its units over the units of all such returns on the line. 0 for an exchange, store credit, rejected return or one not yet received.
+      - name: time_to_refund_in_days
+        data_type: *type_double_precision
+        description: Days from receiving the return to paying the refund. Null when nothing was paid back for it yet.
+
+  - name: fct_orders_base__customer_months
+    description: |
+      ### Description
+      One row per customer and calendar month, from the month of their first order to the last month with an order, with whether they ordered that month and whether they count as an active customer.
+
+      ### Business purpose and context
+      - **Primary domain**: Marketing and customers
+      - **Key stakeholders**: Marketing for active customers and retention; finance for customer lifetime value
+      - **Business need addressed**: How many customers are active at the end of a month, and how many come back month after month
+
+      ### Data overview
+      - **Data grain**: One row per customer and month
+      - **Coverage and scope**: Customers with at least one order that went ahead; every month from the first to the last in the data, months without an order included
+
+      ### Key business rules
+      - **Rules and calculations**: A recent customer ordered within the 365 days up to the month's last day. Months since first order count whole calendar months from the first order's month
+      - **Edge cases**: A cancelled order counts for neither the order in the month nor recency. A customer whose orders were all cancelled has no rows
+
+      ### Usage
+      - **Primary use cases**: Active customers at a month end, cohort retention by months since first order
+      - **Join to**: dim_customers_base__customers on customer_id
+      - **Caveats**: Count active customers in the latest month of the period; adding months together counts the same customer many times
+    config:
+      <<: *layer
+      sorted_by: month_start_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['month_start_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: customer_month_sk
+        data_type: *type_string
+        description: Unique ID for one customer in one month, made from the customer and the month.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer. Join to dim_customers_base__customers.
+      - name: month_start_date
+        data_type: *type_date
+        description: The first day of the month.
+      - name: customer_first_order_date
+        data_type: *type_date
+        description: The UTC day of the customer's first order that went ahead.
+      - name: months_since_first_order
+        data_type: *type_bigint
+        description: Calendar months from the month of the first order. 0 in that month.
+      - name: has_order_in_month
+        data_type: *type_boolean
+        description: True when the customer had an order that went ahead in the month. False for a month without one.
+      - name: is_active_customer
+        data_type: *type_boolean
+        description: True when the customer had an order that went ahead in the 365 days up to the month's last day. False once a year has passed since their latest.
+
+unit_tests:
+  - name: first_early_and_repeat_flags_follow_the_customers_orders
+    description: Orders on day 0, day 30 and month 13 give a first order on the first only, repeat on all three, early on the first two; a cancelled order is never first or early.
+    model: fct_orders_base__orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,is_cancelled_order,is_test_order
+          ord_1,cus_1,2025-01-01,false,false
+          ord_2,cus_1,2025-01-31,false,false
+          ord_3,cus_1,2026-02-01,false,false
+          ord_4,cus_1,2025-01-15,true,false
+          ord_5,cus_2,2025-01-10,true,false
+          ord_6,cus_3,2025-01-10,false,true
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id,first_order_id,customer_first_order_date,customer_second_order_date
+          cus_1,ord_1,2025-01-01,2025-01-31
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_discount_codes')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_id,is_first_order,customer_first_order_date,is_early_order,is_repeat_customer
+        ord_1,true,2025-01-01,true,true
+        ord_2,false,2025-01-01,true,true
+        ord_3,false,2025-01-01,false,true
+        ord_4,false,2025-01-01,false,true
+        ord_5,false,,false,false
+
+  - name: repeat_and_early_flags_switch_on_their_boundaries
+    description: A second order on day 90 makes a repeat customer and on day 91 does not; an order one day before 12 months is early and one exactly at 12 months is not.
+    model: fct_orders_base__orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,is_cancelled_order,is_test_order
+          ord_1,cus_1,2025-01-01,false,false
+          ord_2,cus_1,2025-04-01,false,false
+          ord_3,cus_1,2025-12-31,false,false
+          ord_4,cus_1,2026-01-01,false,false
+          ord_5,cus_2,2025-01-01,false,false
+          ord_6,cus_2,2025-04-02,false,false
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id,first_order_id,customer_first_order_date,customer_second_order_date
+          cus_1,ord_1,2025-01-01,2025-04-01
+          cus_2,ord_5,2025-01-01,2025-04-02
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_discount_codes')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_id,is_early_order,is_repeat_customer
+        ord_1,true,true
+        ord_2,true,true
+        ord_3,true,true
+        ord_4,false,true
+        ord_5,true,false
+        ord_6,true,false
+
+  - name: discount_codes_and_parcels_set_their_flags
+    description: A free shipping code sets has_discount_code; an order with no parcel has null time to ship and is not delivered.
+    model: fct_orders_base__orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,is_test_order
+          ord_1,cus_1,false
+          ord_2,cus_2,false
+      - input: ref('stg_orders_base__order_discount_codes')
+        format: csv
+        rows: |
+          order_id,discount_code_type
+          ord_1,free_shipping
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id,time_to_ship_in_hours,is_delivered_order,is_delivered_on_time
+          ord_2,24,true,true
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_id,has_discount_code,time_to_ship_in_hours,is_delivered_order,is_delivered_on_time
+        ord_1,true,,false,false
+        ord_2,false,24,true,true
+
+  - name: shipping_comes_off_vat_at_the_order_rate
+    description: 49.00 at 0.25 gives 39.20; no shipping refund gives 0; two shipping refunds add up and come off the shipping revenue; a test order gets no row.
+    model: fct_orders_base__orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,shipping_price_incl_vat_eur,is_test_order
+          ord_1,49.00,false
+          ord_2,49.00,false
+          ord_3,49.00,true
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_id,vat_rate
+          ord_1,0.25
+          ord_2,0.25
+          ord_2,0.25
+          ord_3,0.25
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          order_id,shipping_refund_incl_vat_eur
+          ord_2,12.50
+          ord_2,12.50
+      - input: ref('stg_orders_base__order_discount_codes')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_id,shipping_price_excl_vat_eur,shipping_refunds_excl_vat_eur,shipping_revenue_excl_vat_eur
+        ord_1,39.20,0.00,39.20
+        ord_2,39.20,20.00,19.20
+
+  - name: customer_type_follows_the_customers_orders
+    description: The first order that went ahead and a cancelled one before it are new, later orders returning, a customer whose orders were all cancelled is new, and an order with no customer is unidentified, neither first nor repeat.
+    model: fct_orders_base__orders
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_timestamp,is_cancelled_order,is_test_order
+          ord_1,cus_1,2025-01-05 10:00:00,true,false
+          ord_2,cus_1,2025-01-10 10:00:00,false,false
+          ord_3,cus_1,2025-02-10 10:00:00,false,false
+          ord_4,cus_1,2025-02-20 10:00:00,true,false
+          ord_5,,2025-01-10 10:00:00,false,false
+          ord_6,cus_2,2025-01-10 10:00:00,true,false
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id,first_order_id,customer_first_order_timestamp,customer_first_order_date,customer_second_order_date
+          cus_1,ord_2,2025-01-10 10:00:00,2025-01-10,2025-02-10
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_discount_codes')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_id
+      - input: ref('stg_orders_base__refunds')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_id,customer_type,is_identified_customer,is_first_order,is_repeat_customer
+        ord_1,new,true,false,true
+        ord_2,new,true,true,true
+        ord_3,returning,true,false,true
+        ord_4,returning,true,false,true
+        ord_5,unidentified,false,false,false
+        ord_6,new,true,false,false
+
+  - name: gift_cards_and_cancelled_orders_are_not_sold_items
+    description: A gift card line and a line of a cancelled order are not sold items; a line with no refund or return gets zeros; returned gross sales are the returned share of gross sales.
+    model: fct_orders_base__order_lines
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_orders_base__calculate_order_line_amounts')
+        format: csv
+        rows: |
+          order_line_id,order_id,is_cancelled_order,is_gift_card,quantity,gross_sales_excl_vat_eur
+          oli_1,ord_1,false,false,2,160.00
+          oli_2,ord_1,false,true,1,40.00
+          oli_3,ord_2,true,false,1,40.00
+      - input: ref('int_orders_base__calculate_line_refunds_and_returns')
+        format: csv
+        rows: |
+          order_line_id,refunded_quantity,unsent_quantity,refunds_excl_vat_eur,returned_quantity
+          oli_1,1,0,80.0000,1
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id
+    expect:
+      format: csv
+      rows: |
+        order_line_id,is_sold_item,refunded_quantity,unsent_quantity,returned_quantity,refunds_excl_vat_eur,returned_gross_sales_excl_vat_eur
+        oli_1,true,1,0,1,80.0000,80.00
+        oli_2,false,0,0,0,0.0000,0.00
+        oli_3,false,0,0,0,0.0000,0.00
+
+  - name: a_marked_down_line_is_not_a_full_price_item
+    description: A marked-down line with a code is not a full-price item and a line with only a code is; gift cards and lines of cancelled orders are not; each line takes its order's customer type.
+    model: fct_orders_base__order_lines
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_orders_base__calculate_order_line_amounts')
+        format: csv
+        rows: |
+          order_line_id,order_id,is_cancelled_order,is_gift_card,quantity,markdowns_excl_vat_eur,promotional_discounts_excl_vat_eur
+          oli_1,ord_1,false,false,1,16.00,6.40
+          oli_2,ord_1,false,false,1,0.00,5.00
+          oli_3,ord_2,false,true,1,0.00,0.00
+          oli_4,ord_3,true,false,1,0.00,0.00
+      - input: ref('int_orders_base__calculate_line_refunds_and_returns')
+        format: csv
+        rows: |
+          order_line_id
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_type
+          ord_1,new
+          ord_2,unidentified
+          ord_3,returning
+    expect:
+      format: csv
+      rows: |
+        order_line_id,markdowns_excl_vat_eur,promotional_discounts_excl_vat_eur,is_full_price_item,customer_type
+        oli_1,16.00,6.40,false,new
+        oli_2,0.00,5.00,true,new
+        oli_3,0.00,0.00,false,unidentified
+        oli_4,0.00,0.00,false,returning
+
+  - name: costs_come_per_order_and_type
+    description: An order with parcels gets a shipping out and a packaging row with its parcels' costs (already added up per order); every order, a store order included, gets one payment fees row.
+    model: fct_orders_base__order_costs
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,transaction_fee_excl_vat_eur,is_test_order
+          ord_1,2.10,false
+          ord_2,0.80,false
+      - input: ref('int_orders_base__calculate_order_deliveries')
+        format: csv
+        rows: |
+          order_id,shipping_cost_excl_vat_eur,packaging_cost_excl_vat_eur
+          ord_1,8.00,1.50
+    expect:
+      format: csv
+      rows: |
+        order_id,order_cost_type,order_cost_excl_vat_eur
+        ord_1,shipping_out,8.00
+        ord_1,packaging,1.50
+        ord_1,payment_fees,2.10
+        ord_2,payment_fees,0.80
+
+  - name: a_refund_keeps_the_date_of_its_order
+    description: A refund paid a month after the order keeps its own date and the order's; a refunded gift card is not a sold item.
+    model: fct_orders_base__refund_lines
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_orders_base__calculate_refund_line_amounts')
+        format: csv
+        rows: |
+          refund_line_id,order_id,order_line_id,refund_created_date
+          rfl_1,ord_1,oli_1,2025-02-15
+          rfl_2,ord_1,oli_2,2025-02-15
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,order_created_date,is_cancelled_order,is_sold_item
+          oli_1,2025-01-15,false,true
+          oli_2,2025-01-15,false,false
+    expect:
+      format: csv
+      rows: |
+        refund_line_id,refund_created_date,order_created_date,is_sold_item
+        rfl_1,2025-02-15,2025-01-15,true
+        rfl_2,2025-02-15,2025-01-15,false
+
+  - name: only_received_returns_are_returned_items
+    description: A received return is a returned item; one on its way or rejected is not; the value is at the line's list price excl VAT.
+    model: fct_orders_base__returns
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__returns')
+        format: csv
+        rows: |
+          return_id,order_line_id,return_status,returned_quantity
+          ret_1,oli_1,received,1
+          ret_2,oli_1,in_transit,1
+          ret_3,oli_1,rejected,2
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,quantity,gross_sales_excl_vat_eur
+          oli_1,2,160.00
+      - input: ref('int_orders_base__calculate_refund_line_amounts')
+        format: csv
+        rows: |
+          order_line_id
+    expect:
+      format: csv
+      rows: |
+        return_id,is_returned_item,returned_gross_sales_excl_vat_eur
+        ret_1,true,80.00
+        ret_2,false,80.00
+        ret_3,false,160.00
+
+  - name: only_a_refunded_return_carries_its_refund
+    description: A received return resolved as a refund carries the return refund of its line and the days it took; an exchange and a rejected return pay nothing back, and a goodwill refund is not a return's; return costs are the label and the handling.
+    model: fct_orders_base__returns
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__returns')
+        format: csv
+        rows: |
+          return_id,order_line_id,return_status,return_resolution,returned_quantity,return_received_timestamp,return_shipping_cost_excl_vat_eur,return_handling_cost_excl_vat_eur
+          ret_1,oli_1,received,refund,1,2025-01-10 08:00:00,5.00,2.00
+          ret_2,oli_2,received,exchange,1,2025-01-10 08:00:00,5.00,2.00
+          ret_3,oli_3,rejected,refund,1,2025-01-10 08:00:00,0.00,0.00
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,quantity,gross_sales_excl_vat_eur
+          oli_1,1,40.00
+          oli_2,1,40.00
+          oli_3,1,40.00
+      - input: ref('int_orders_base__calculate_refund_line_amounts')
+        format: csv
+        rows: |
+          order_line_id,refund_reason,refund_created_timestamp,refund_excl_vat_eur
+          oli_1,return,2025-01-11 20:00:00,40.00
+          oli_1,goodwill,2025-01-20 08:00:00,10.00
+          oli_2,goodwill,2025-01-12 08:00:00,10.00
+    expect:
+      format: csv
+      rows: |
+        return_id,return_resolution,return_costs_excl_vat_eur,refunded_excl_vat_eur,time_to_refund_in_days
+        ret_1,refund,7.00,40.00,1.5
+        ret_2,exchange,7.00,0.00,
+        ret_3,refund,0.00,0.00,
+
+  - name: a_line_return_refund_is_split_over_its_returns_by_units
+    description: Two refunded returns of 1 and 2 units on one line share its one return refund of 30.00 as 10.00 and 20.00, so the line's refund is counted once; an exchange on the same line gets nothing.
+    model: fct_orders_base__returns
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_orders_base__returns')
+        format: csv
+        rows: |
+          return_id,order_line_id,return_status,return_resolution,returned_quantity,return_shipping_cost_excl_vat_eur,return_handling_cost_excl_vat_eur
+          ret_1,oli_1,received,refund,1,0.00,0.00
+          ret_2,oli_1,received,refund,2,0.00,0.00
+          ret_3,oli_1,received,exchange,1,0.00,0.00
+      - input: ref('fct_orders_base__order_lines')
+        format: csv
+        rows: |
+          order_line_id,quantity,gross_sales_excl_vat_eur
+          oli_1,4,120.00
+      - input: ref('int_orders_base__calculate_refund_line_amounts')
+        format: csv
+        rows: |
+          order_line_id,refund_reason,refund_created_timestamp,refund_excl_vat_eur
+          oli_1,return,2025-01-11 20:00:00,30.00
+    expect:
+      format: csv
+      rows: |
+        return_id,refunded_excl_vat_eur
+        ret_1,10.00
+        ret_2,20.00
+        ret_3,0.00
+
+  - name: a_month_without_an_order_gets_a_row
+    description: Orders in January and March give a February row with no order; a cancelled order counts for neither flag.
+    model: fct_orders_base__customer_months
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id,customer_first_order_date
+          cus_1,2025-01-10
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          customer_id,order_created_date,is_cancelled_order,is_test_order
+          cus_1,2025-01-10,false,false
+          cus_1,2025-02-15,true,false
+          cus_1,2025-03-20,false,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,month_start_date,months_since_first_order,has_order_in_month,is_active_customer
+        cus_1,2025-01-01,0,true,true
+        cus_1,2025-02-01,1,false,true
+        cus_1,2025-03-01,2,true,true
+
+  - name: a_customer_stays_active_for_365_days
+    description: Up to the last day of a month, an order 364 days back keeps the customer active and one 365 days back does not. A cancelled order in January 2026 only ends the months at the data's last month.
+    model: fct_orders_base__customer_months
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_orders_base__find_first_orders')
+        format: csv
+        rows: |
+          customer_id,customer_first_order_date
+          cus_1,2025-01-31
+          cus_2,2025-02-01
+      - input: ref('stg_orders_base__orders')
+        format: csv
+        rows: |
+          customer_id,order_created_date,is_cancelled_order,is_test_order
+          cus_1,2025-01-31,false,false
+          cus_2,2025-02-01,false,false
+          cus_2,2026-01-10,true,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,month_start_date,is_active_customer
+        cus_1,2025-01-01,true
+        cus_1,2025-02-01,true
+        cus_1,2025-03-01,true
+        cus_1,2025-04-01,true
+        cus_1,2025-05-01,true
+        cus_1,2025-06-01,true
+        cus_1,2025-07-01,true
+        cus_1,2025-08-01,true
+        cus_1,2025-09-01,true
+        cus_1,2025-10-01,true
+        cus_1,2025-11-01,true
+        cus_1,2025-12-01,true
+        cus_1,2026-01-01,false
+        cus_2,2025-02-01,true
+        cus_2,2025-03-01,true
+        cus_2,2025-04-01,true
+        cus_2,2025-05-01,true
+        cus_2,2025-06-01,true
+        cus_2,2025-07-01,true
+        cus_2,2025-08-01,true
+        cus_2,2025-09-01,true
+        cus_2,2025-10-01,true
+        cus_2,2025-11-01,true
+        cus_2,2025-12-01,true
+        cus_2,2026-01-01,true

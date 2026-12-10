@@ -1,0 +1,182 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_timestamp "{{ 'datetime' if target.type == 'bigquery' else 'timestamp' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+
+models:
+  - name: dim_products_base__products
+    description: |
+      ### Description
+      One row per product in the catalogue, with its title, category, subcategory and brand. The one place a product is described.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales
+      - **Key stakeholders**: Buying for category and brand performance; the commercial team for sales by product
+      - **Business need addressed**: Break any number down by product category, subcategory or brand
+
+      ### Data overview
+      - **Data grain**: One row per product
+      - **Coverage and scope**: Every product ever added to the catalogue, discontinued ones included
+
+      ### Key business rules
+      - **Rules and calculations**: None; the product's details are passed on as the shop holds them
+      - **Edge cases**: Exactly one product is the gift card, which is a way to pay later and not a sale
+
+      ### Usage
+      - **Primary use cases**: Sales, returns and stock by product category or brand
+      - **Join to**: dim_products_base__variants on product_id
+      - **Caveats**: Categories describe the product today, not when an old order was placed
+    config:
+      <<: *layer
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the product.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_title
+        data_type: *type_string
+        description: The product's name as shown in the shop.
+      - name: product_category
+        data_type: *type_string
+        description: "The top level of the catalogue. Values: 'apparel', 'footwear', 'accessories', 'home', 'gift_card'."
+      - name: product_subcategory
+        data_type: *type_string
+        description: The second level of the catalogue, such as jackets, sneakers, bags or candles.
+      - name: brand
+        data_type: *type_string
+        description: The brand that makes the product.
+      - name: is_gift_card
+        data_type: *type_boolean
+        description: True for the gift card. False for every other product, which counts as a sale when sold.
+      - name: product_created_timestamp
+        data_type: *type_timestamp
+        description: When the product was added to the catalogue, in UTC.
+
+  - name: dim_products_base__variants
+    description: |
+      ### Description
+      One row per variant, a size and colour of a product, with its product's title, category and brand, its list price and unit cost today, and whether it is on offer.
+
+      ### Business purpose and context
+      - **Primary domain**: Sales and inventory
+      - **Key stakeholders**: Buying for assortment and stock; the commercial team for the share of variants out of stock
+      - **Business need addressed**: Which variants exist, which are for sale, and what they cost to buy
+
+      ### Data overview
+      - **Data grain**: One row per variant
+      - **Coverage and scope**: Every variant ever added, discontinued ones included, so old orders and stock counts still find theirs
+
+      ### Key business rules
+      - **Rules and calculations**: A variant is for sale when it is still active and is not the gift card
+      - **Edge cases**: Size is empty for home products, accessories and the gift card. List price and unit cost are today's; an order keeps the price it was sold at, and stock counts keep their own unit cost
+
+      ### Usage
+      - **Primary use cases**: Sales and stock by size, colour or brand; the share of variants out of stock
+      - **Join to**: dim_products_base__products on product_id
+      - **Caveats**: Do not use the unit cost here for cost of goods sold; it is today's, not the cost at the time of the order
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+      meta:
+        <<: *layer_meta
+        labels: [sales, shopify]
+    columns:
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the product. Join to dim_products_base__products.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__products')
+                field: product_id
+      - name: product_title
+        data_type: *type_string
+        description: The product's name as shown in the shop.
+      - name: product_category
+        data_type: *type_string
+        description: "The product's top level of the catalogue. Values: 'apparel', 'footwear', 'accessories', 'home', 'gift_card'."
+      - name: product_subcategory
+        data_type: *type_string
+        description: The product's second level of the catalogue, such as jackets, sneakers, bags or candles.
+      - name: brand
+        data_type: *type_string
+        description: The brand that makes the product.
+      - name: is_gift_card
+        data_type: *type_boolean
+        description: True when the product is the gift card. False for every other product.
+      - name: sku
+        data_type: *type_string
+        description: The stock keeping unit code the warehouse and the stores use.
+      - name: size
+        data_type: *type_string
+        description: The size of the variant. Null for products that have no sizes.
+      - name: color
+        data_type: *type_string
+        description: The colour of the variant.
+      - name: list_price_incl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Today's list price of one unit, incl VAT, in EUR.
+      - name: unit_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Today's purchase cost of one unit, excl VAT, in EUR.
+      - name: is_active_variant
+        data_type: *type_boolean
+        description: True while the variant is sold. False once it is discontinued.
+      - name: variant_created_timestamp
+        data_type: *type_timestamp
+        description: When the variant was added to the catalogue, in UTC.
+      - name: is_variant_for_sale
+        data_type: *type_boolean
+        description: True when the variant is active and is not the gift card. False for discontinued variants and the gift card.
+
+unit_tests:
+  - name: only_active_variants_of_real_products_are_for_sale
+    description: A discontinued variant and the gift card are not for sale; an active apparel variant is.
+    model: dim_products_base__variants
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('stg_products_base__variants')
+        format: csv
+        rows: |
+          variant_id,product_id,is_active_variant
+          var_1,prd_1,true
+          var_2,prd_1,false
+          var_3,prd_2,true
+      - input: ref('stg_products_base__products')
+        format: csv
+        rows: |
+          product_id,product_category,is_gift_card
+          prd_1,apparel,false
+          prd_2,gift_card,true
+    expect:
+      format: csv
+      rows: |
+        variant_id,is_variant_for_sale
+        var_1,true
+        var_2,false
+        var_3,false

@@ -1,0 +1,75 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+
+models:
+  - name: fct_stores_base__daily_store_visits
+    description: |
+      ### Description
+      One row per day and store: how many people came in, counted at the door. It is the one place store visits are counted, so every store traffic metric agrees.
+
+      ### Business purpose and context
+      - **Primary domain**: Stores
+      - **Key stakeholders**: Store operations for footfall by store and weekday; the commercial team for how many visits turn into orders
+      - **Business need addressed**: How many people visit each store, so the store's orders can be set against its traffic
+
+      ### Data overview
+      - **Data grain**: One row per day and store
+      - **Coverage and scope**: Every physical store, every day the data holds. Visits to the web shop are web sessions and are not here
+
+      ### Key business rules
+      - **Rules and calculations**: A visit is one person counted at the door, so the same person coming back is another visit
+      - **Edge cases**: A day with no row has no count, which is not the same as zero visits. A store's orders can be taken with no visit counted if the door counter missed them
+
+      ### Usage
+      - **Primary use cases**: Visits by day and store; store conversion rate when set against the store's orders
+      - **Join to**: orders on location_id and the day, through the date model in the high-level package
+      - **Caveats**: Visits are people counted, not buyers. A store's order count and its visits are both needed for a conversion rate
+    config:
+      <<: *layer
+      sorted_by: store_visit_date
+      tags: ["template:ecommerce", "no_logic"]
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['store_visit_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [site]
+    columns:
+      - name: daily_store_visits_sk
+        data_type: *type_string
+        description: Unique key for one day of visits to one store.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: store_visit_date
+        data_type: *type_date
+        description: The UTC day of the visits.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: location_id
+        data_type: *type_string
+        description: Unique ID for the store, the same one its orders carry as their location.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+      - name: store_visits
+        data_type: *type_bigint
+        description: How many people came into the store, counted at the door.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null

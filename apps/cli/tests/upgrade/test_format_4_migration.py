@@ -441,10 +441,12 @@ def test_a_format_2_project_reaches_format_4_through_both_migrations(
 def test_the_format_3_example_migrates_to_the_committed_example(
     tmp_path: Path,
 ) -> None:
-    """The example and the migration agree. The template's own changes, each fact
-    mart's sorted_by and the comment that marts are lake tables, are not the
-    migration's, so they are left out of the committed side."""
-    example = Path(__file__).resolve().parents[4] / "examples/ecommerce"
+    """The example and the migration agree. The committed side is the example's
+    marts as they stood once the migration shipped, frozen, so the template's
+    later changes to a mart do not reach this test. The template's own changes
+    before then, each fact mart's sorted_by and the comment that marts are lake
+    tables, are not the migration's, so they are left out of the committed side."""
+    example = FROZEN / "example_format_4_marts"
     root = tmp_path / "example"
     shutil.copytree(FROZEN / "example_format_3", root)
     (root / "stack.yml").write_text("format: 3\nname: ecommerce_example\n")
@@ -481,4 +483,5 @@ def test_the_format_3_example_migrates_to_the_committed_example(
         k: v for k, v in before.items() if k not in marts
     }
     assert "format: 4" in (root / "stack.yml").read_text()
-    assert "format: 4" in (example / "stack.yml").read_text()
+    live = Path(__file__).resolve().parents[4] / "examples/ecommerce"
+    assert "format: 4" in (live / "stack.yml").read_text()

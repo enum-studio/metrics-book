@@ -1,0 +1,1519 @@
+# The layer's config, merged into each model below (docs/standards/sql.md, Layers).
+anchors:
+  - &layer
+    meta:
+      &layer_meta {
+        metrics_book: { profile_every_hours: 24, profile_on_publish: true },
+      }
+    materialized: table
+    tags: ["template:ecommerce"]
+
+  - &type_string string
+  - &type_boolean "{{ 'bool' if target.type == 'bigquery' else 'boolean' }}"
+  - &type_date "{{ 'date' if target.type == 'bigquery' else 'date' }}"
+  - &type_decimal_18_4 "{{ 'numeric' if target.type == 'bigquery' else 'decimal(18, 4)' }}"
+  - &type_double_precision "{{ 'float64' if target.type == 'bigquery' else 'double precision' }}"
+  - &type_bigint "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+
+models:
+  - name: fct_ecommerce_high_level__order_line_profits
+    description: |
+      ### Description
+      One row per order line, with its unit cost, the cost of the goods the customer kept, and the returns and goods cost expected from it. The one place profit is worked out per item, joining what was sold with what the stock cost.
+
+      ### Business purpose and context
+      - **Primary domain**: Profit
+      - **Key stakeholders**: Finance for gross profit and contribution; the commercial team for margin by category; marketing for the profit of customers and campaigns
+      - **Business need addressed**: How much is left of a sale after the goods, the returns still to come and the order costs
+
+      ### Data overview
+      - **Data grain**: One row per order line, the grain of fct_orders_base__order_lines
+      - **Coverage and scope**: Denmark, Sweden, Germany and the Netherlands; web, app, marketplace and store orders; the full history. Test orders are left out
+
+      ### Key business rules
+      - **Rules and calculations**: Cost of goods uses the unit cost at the time of the order and only the units the customer kept. While the return window is open, which is for orders placed in the 60 days up to and including the last order day of the data, expected returns apply the return rate of the line's category, country and month to what is left of net sales after refunds. Once it has closed, the expected amounts are what happened: no returns are still expected and the goods kept are the goods sold. Expected return losses are the expected returns less the cost of the goods coming back with them
+      - **Edge cases**: Cancelled orders and gift cards stay in, marked by is_cancelled_order and is_sold_item, and every profit metric leaves them out. A gift card costs nothing. A line in an open window whose category and country had no sales in the year before has no expected return rate, so its expected amounts are null. A variant never counted has no unit cost, so its cost amounts are null and has_cost_recorded is false. The last day comes from the data, not the clock, so a build on the same data gives the same numbers
+
+      ### Usage
+      - **Primary use cases**: Gross profit, contribution, customer lifetime value and expected returns by day, product, category, channel and country
+      - **Join to**: fct_orders_base__order_lines on order_line_id; dim_products_base__variants on variant_id; dim_customers_base__customers on customer_id
+      - **Caveats**: Amounts are in EUR and never rounded. Expected amounts in an open window are estimates from past returns, not what customers will send back, so the last 60 days move as returns come in and a closed month does not
+    config:
+      <<: *layer
+      sorted_by: order_created_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['order_created_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [profit]
+    columns:
+      - name: order_line_id
+        data_type: *type_string
+        description: Unique ID for the order line. Join to fct_orders_base__order_lines.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__order_lines')
+                field: order_line_id
+      - name: order_id
+        data_type: *type_string
+        description: Unique ID for the order the line is on. Join to fct_orders_base__orders.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders_base__orders')
+                field: order_id
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer who placed the order. Join to dim_customers_base__customers.
+      - name: customer_type
+        data_type: *type_string
+        description: "The order's customer type, from fct_orders_base__orders. Values: 'new', 'returning', 'unidentified'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [new, returning, unidentified]
+      - name: is_first_order
+        data_type: *type_boolean
+        description: True if the line's order is the customer's first order that went ahead, from fct_orders_base__orders. False for every other order, cancelled ones and those with no customer included.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the product ordered. Join to dim_products_base__variants.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__variants')
+                field: product_id
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant ordered. Join to dim_products_base__variants.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__variants')
+                field: variant_id
+      - name: order_created_date
+        data_type: *type_date
+        description: The UTC day the order was placed.
+      - name: is_return_window_open
+        data_type: *type_boolean
+        description: True if the order was placed in the 60 days up to and including the last order day of the data, so its returns may still come. False means the window has closed and the expected amounts are what happened.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: is_cancelled_order
+        data_type: *type_boolean
+        description: True if the order was cancelled before it shipped. False means it went ahead, even if items came back later.
+      - name: is_sold_item
+        data_type: *type_boolean
+        description: True if the line is a sale, which means it is not a gift card and its order was not cancelled. False means no profit metric counts it.
+      - name: product_category
+        data_type: *type_string
+        description: The category of the product ordered, such as apparel or footwear.
+      - name: net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the customer paid for the line after sale prices and discounts, excl VAT, in EUR, before refunds.
+      - name: refunds_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Money paid back for the line, for any reason, excl VAT, in EUR. 0 when none.
+      - name: unit_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What one unit cost to buy in at the time of the order, excl VAT, in EUR. 0 for a gift card. Null when the variant was never counted.
+      - name: has_cost_recorded
+        data_type: *type_boolean
+        description: True if the line has a unit cost, so its cost of goods and profit are known. False when the variant was never counted.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: cost_of_goods_sold_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The unit cost times the units the customer kept, which leaves out units that could not be sent and units returned. Excl VAT, in EUR.
+      - name: expected_return_rate
+        data_type: *type_double_precision
+        description: The share of net sales that came back in the past year in the line's category and country, such as 0.15. The expected amounts use it only while the return window is open. Null when that past had no sales.
+      - name: expected_returns_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: While the return window is open, net sales left after refunds times the expected return rate, excl VAT, in EUR; once it has closed, 0, since nothing more comes back. 0 for a line already fully refunded. Null in an open window with no rate.
+      - name: expected_cost_of_goods_kept_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: While the return window is open, cost of goods times one less the expected return rate, the cost of the goods expected to stay sold; once it has closed, the cost of goods sold. Excl VAT, in EUR. Null in an open window with no rate, and when there is no unit cost.
+      - name: expected_return_losses_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Expected returns less the cost of the goods coming back with them, which go back on the shelf. What the returns still to come take off profit, excl VAT, in EUR. 0 once the return window has closed. Null in an open window with no rate or no unit cost.
+
+  - name: fct_ecommerce_high_level__daily_campaign_results
+    description: |
+      ### Description
+      One row per reporting day, platform and campaign recorded in the marketing spend mart. Compare what a campaign cost, what its platform reported and what the shop attributes to that campaign on the order date.
+
+      ### Business purpose and context
+      - **Primary domain**: Marketing
+      - **Key stakeholders**: Marketing for return and profit on ad spend; finance for what each channel earns after its cost
+      - **Business need addressed**: What each campaign cost, and what it brought back in sales and in profit
+
+      ### Data overview
+      - **Data grain**: One row per day, platform and campaign, the grain of fct_marketing_base__ad_spend
+      - **Coverage and scope**: Every campaign with spend that day, paid or not; the full history
+
+      ### Key business rules
+      - **Rules and calculations**: An order belongs to the campaign its visit came from, on the day it was placed. Sales are net of refunds. Contribution is sales less expected returns, the expected cost of goods kept and the order's costs, before the marketing spend
+      - **Edge cases**: Cancelled orders are not attributed. Only sold items count in sales and contribution. Orders that name a campaign with no spend that day have no row here. A day without orders has zeros
+
+      ### Usage
+      - **Primary use cases**: Return on ad spend and profit on ad spend by campaign, platform and channel
+      - **Join to**: dim_ecommerce_high_level__dates on ad_spend_date
+      - **Caveats**: The shop matches landing campaign ID and order date. Keep campaign IDs distinct across platforms so a reused ID cannot repeat attributed orders on several spend rows. Platform conversions use each platform's own attribution and may count the same order more than once. Amounts are in EUR
+    config:
+      <<: *layer
+      sorted_by: ad_spend_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['ad_spend_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [marketing]
+    columns:
+      - name: ad_spend_sk
+        data_type: *type_string
+        description: Unique ID for one day, platform and campaign.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: ad_spend_date
+        data_type: *type_date
+        description: The UTC day of the spend and of the orders. Join to dim_ecommerce_high_level__dates.
+      - name: platform
+        data_type: *type_string
+        description: "Where the campaign ran. Values: 'google_ads', 'meta_ads', 'tiktok_ads', 'email', 'affiliate'."
+        tags: ["template:ecommerce"]
+      - name: campaign_id
+        data_type: *type_string
+        description: Unique ID for the campaign. Orders carry it as their landing campaign.
+      - name: campaign_name
+        data_type: *type_string
+        description: The campaign's name.
+      - name: campaign_type
+        data_type: *type_string
+        description: "What kind of campaign it is. Values: 'search', 'shopping', 'prospecting', 'retargeting', 'newsletter', 'affiliate'."
+        tags: ["template:ecommerce"]
+      - name: channel
+        data_type: *type_string
+        description: "The marketing channel of the campaign, worked out from the medium its links carry. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    paid_search,
+                    paid_social,
+                    email,
+                    affiliate,
+                    organic_search,
+                    referral,
+                    direct,
+                    other,
+                  ]
+      - name: is_paid_ads
+        data_type: *type_boolean
+        description: True for Google, Meta and TikTok campaigns. False for email and affiliate.
+      - name: impressions
+        data_type: *type_bigint
+        description: Times the ads were shown this day.
+      - name: clicks
+        data_type: *type_bigint
+        description: Times the ads were clicked this day.
+      - name: marketing_spend_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the campaign cost this day, excl VAT, in EUR. For affiliate, the commission.
+      - name: platform_conversions
+        data_type: *type_bigint
+        description: How many purchases the platform claims for the campaign this day, by its own attribution, from fct_marketing_base__ad_spend. It is higher than attributed_orders, except for email, where the two are equal.
+      - name: platform_conversion_value_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What the purchases the platform claims were worth, excl VAT, in EUR, as the shop's pixel sends it.
+      - name: attributed_orders
+        data_type: *type_bigint
+        description: Orders that went ahead, placed this day by visitors the campaign brought. 0 when none.
+      - name: attributed_net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales of those orders' sold items after refunds, excl VAT, in EUR. 0 when none.
+      - name: attributed_contribution_before_marketing_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds less expected returns, the expected cost of goods kept and the orders' costs, excl VAT, in EUR, before this day's spend. 0 when none.
+
+  - name: fct_ecommerce_high_level__variant_days
+    description: |
+      ### Description
+      One row per variant, warehouse and day, with the stock counted, its value and the units sold, returned and received that day. Every day a variant could sell from a warehouse, from the first stock count on, has a row, so every unit sold from then on is on one.
+
+      ### Business purpose and context
+      - **Primary domain**: Inventory
+      - **Key stakeholders**: Buying for sell-through, stock cover and out-of-stock variants; finance for the value of stock and dead stock
+      - **Business need addressed**: How much stock there is, what it is worth, how fast it sells and what has stopped moving
+
+      ### Data overview
+      - **Data grain**: One row per variant, warehouse and day
+      - **Coverage and scope**: Both warehouses, the online one and the stores'. From the first day on or after the first stock count of all on which a variant sold, came in or was counted in a warehouse, to the last day of the data. Sales before that first count are in the order marts, not here, because stock is unknown then
+
+      ### Key business rules
+      - **Rules and calculations**: A day carries the units on hand and unit cost of the latest weekly count on or before it. Units sold, returned and received are totalled on their own day. Dead stock is judged for the whole product and is true only when positive stock is recorded. A day out of stock estimates the net sales it lost: the variant's average daily units in the warehouse over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. The ABC grade ranks the variant by its net sales in the 365 days up to the last order day of the data
+      - **Edge cases**: A product none of whose variants was ever counted has unknown stock and is never dead stock. Stock does not move between counts, so a Wednesday shows the Monday's count even after Tuesday's sales. A day before the variant's own first count carries that first count. Oversold stock counts as out of stock. A stock-out with no in-stock day or no sales in the 28 days before it estimates no lost sales, and a variant launched less than 28 days before is averaged over the days it had
+
+      ### Usage
+      - **Primary use cases**: Stock value, stock cover, sell-through, out of stock and dead stock by day, product, category and warehouse
+      - **Join to**: dim_products_base__variants on variant_id; dim_ecommerce_high_level__dates on calendar_date
+      - **Caveats**: Never sum units on hand over days. Pick one day, such as the latest. Amounts are in EUR and never rounded
+    config:
+      <<: *layer
+      sorted_by: calendar_date
+      contract:
+        enforced: true
+      # Stock measures read one day of a period: its first or last. DuckDB's
+      # marts are lake tables and take no index.
+      indexes: "{{ [{'columns': ['calendar_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [inventory]
+    columns:
+      - name: variant_day_sk
+        data_type: *type_string
+        description: Unique ID for one variant, warehouse and day.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+      - name: variant_id
+        data_type: *type_string
+        description: Unique ID for the variant. Join to dim_products_base__variants.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__variants')
+                field: variant_id
+      - name: product_id
+        data_type: *type_string
+        description: Unique ID for the variant's product. Join to dim_products_base__variants.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products_base__variants')
+                field: product_id
+      - name: warehouse_id
+        data_type: *type_string
+        description: "The warehouse the stock is in. Values: 'wh_cph' (online), 'wh_stores' (the stores)."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [wh_cph, wh_stores]
+      - name: calendar_date
+        data_type: *type_date
+        description: The UTC day. Join to dim_ecommerce_high_level__dates.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_ecommerce_high_level__dates')
+                field: calendar_date
+      - name: stock_counted_date
+        data_type: *type_date
+        description: The day of the stock count this day carries. Null only if the warehouse never counted the variant.
+      - name: is_variant_for_sale
+        data_type: *type_boolean
+        description: True if the variant is active and not a gift card. False for a discontinued variant and for gift cards.
+      - name: units_on_hand
+        data_type: *type_bigint
+        description: Units in the warehouse at the count this day carries. Null when there is no count.
+      - name: unit_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: What one unit cost to buy in at that count, excl VAT, in EUR. Null when there is no count.
+      - name: stock_value_at_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Units on hand times unit cost, excl VAT, in EUR. Null when there is no count.
+      - name: is_out_of_stock
+        data_type: *type_boolean
+        description: True if the count has no units on hand, or fewer than none because more was sold than counted. False when stock is left, and when the warehouse never counted the variant.
+      - name: units_sold
+        data_type: *type_bigint
+        description: Units of sold items on orders placed this day. 0 when none.
+      - name: full_price_units_sold
+        data_type: *type_bigint
+        description: Units of those sold items sold at their list price, with no markdown. A discount code may still apply. 0 when none.
+      - name: units_returned
+        data_type: *type_bigint
+        description: Units of those sold items that came back in a received return, counted on the order's day. 0 when none.
+      - name: units_received
+        data_type: *type_bigint
+        description: Units delivered into the warehouse this day. 0 when none.
+      - name: units_sold_in_last_28_days
+        data_type: *type_bigint
+        description: Units sold in the 28 days up to and including this day.
+      - name: is_dead_stock
+        data_type: *type_boolean
+        description: True if positive stock is recorded for the product and none of its variants sold or received a unit in the 91 days up to this day. False means it moved, has no positive stock recorded, or the data is too young to tell.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: estimated_lost_net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: On a day out of stock, the net sales the variant would have made in the warehouse, excl VAT, in EUR, after refunds as the template's net sales are. Its average daily units over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. 0 on a day with stock, and when those days were none or sold nothing.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: abc_grade
+        data_type: *type_string
+        description: "The variant's grade by its net sales in the 365 days up to the last order day of the data, the same on every day. Values: 'a' (the variants making the top 80% of net sales), 'b' (the next 15%), 'c' (the rest, and variants with no sales)."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [a, b, c]
+
+  - name: dim_ecommerce_high_level__dates
+    description: |
+      ### Description
+      One row per day spanning orders and target periods. Every fact relates its dates to this one, so numbers from two marts share a day.
+
+      ### Business purpose and context
+      - **Primary domain**: Reporting
+      - **Key stakeholders**: Anyone who divides numbers from two marts, such as marketing for spend against sales and the commercial team for sessions against orders
+      - **Business need addressed**: One shared calendar, so a metric built from two marts lines up by day
+
+      ### Data overview
+      - **Data grain**: One row per day
+      - **Coverage and scope**: Every UTC day from the first order or target start to the last order or target end, including days without orders
+
+      ### Key business rules
+      - **Rules and calculations**: The days span every order and target period, with no gap
+      - **Edge cases**: A target extends the calendar before the first order or after the last, so its full period can be queried
+
+      ### Usage
+      - **Primary use cases**: Relating facts by day
+      - **Join to**: Any mart's date column on calendar_date
+      - **Caveats**: Days are UTC days
+    config:
+      <<: *layer
+      contract:
+        enforced: true
+    columns:
+      - name: calendar_date
+        data_type: *type_date
+        description: A UTC day.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: is_within_order_history
+        data_type: *type_boolean
+        description: True from the first order day through the last; false for plan-only days, including every day before any order exists. Actual-history calculations filter to true so a future budget cannot age customers or stock.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+
+  - name: fct_ecommerce_high_level__customer_lifetimes
+    description: |
+      ### Description
+      One row per identified customer, with their first and second order, what they bought and earned in the 90 and 365 days from the first order, and where they stand on the last order day of the data: lifecycle stage and RFM segment.
+
+      ### Business purpose and context
+      - **Primary domain**: Customers
+      - **Key stakeholders**: Retention and CRM for who to win back; marketing for what a new customer is worth by channel; finance for lifetime value against acquisition cost
+      - **Business need addressed**: What a new customer brings in over their first quarter and year, and which customers are drifting away
+
+      ### Data overview
+      - **Data grain**: One row per customer with at least one order that went ahead
+      - **Coverage and scope**: Every identified customer; orders with no known customer and customers whose orders were all cancelled are not here
+
+      ### Key business rules
+      - **Rules and calculations**: Only orders that went ahead count. Within N days of the first order includes day N. Net sales are after refunds, of sold items. Gross profit is those net sales less the cost of goods sold, as the profit dataset counts it. Stages and scores are as of the last order day, never today
+      - **Edge cases**: A window is finished for orders once the last order day is N days after the first order; refunds can lower its values for 60 days after an order. An order with no sold item adds an order and no sales
+
+      ### Usage
+      - **Primary use cases**: Repeat rate and value within 90 and 365 days, median days to a second order, customers by lifecycle stage and RFM segment
+      - **Join to**: dim_customers_base__customers on customer_id
+      - **Caveats**: Count windowed values only over customers whose window has finished. Amounts are in EUR and never rounded
+    config:
+      <<: *layer
+      sorted_by: customer_first_order_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['customer_first_order_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [customers]
+    columns:
+      - name: customer_id
+        data_type: *type_string
+        description: Unique ID for the customer. Join to dim_customers_base__customers.
+        tags: ["template:ecommerce"]
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers_base__customers')
+                field: customer_id
+      - name: customer_first_order_date
+        data_type: *type_date
+        description: The UTC day of the customer's first order that went ahead.
+        tags: ["template:ecommerce"]
+        data_tests: [not_null]
+      - name: customer_second_order_date
+        data_type: *type_date
+        description: The UTC day of the customer's second order that went ahead. Null for a customer with one order.
+      - name: days_to_second_order
+        data_type: *type_bigint
+        description: Days from the first order to the second, 0 when both fell on one day. Null for a customer with one order.
+      - name: acquisition_channel
+        data_type: *type_string
+        description: "The marketing channel of the visit the first order came from. Values: 'paid_search', 'paid_social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'other', 'no_tracked_visit'."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    paid_search,
+                    paid_social,
+                    email,
+                    affiliate,
+                    organic_search,
+                    referral,
+                    direct,
+                    other,
+                    no_tracked_visit,
+                  ]
+      - name: first_order_main_product_category
+        data_type: *type_string
+        description: The product category with the most net sales after refunds in the first order, the first by name on a tie. Null when the first order had no sold item.
+      - name: number_of_orders_within_90_days
+        data_type: *type_bigint
+        description: Orders that went ahead in the 90 days from the first order, day 90 included and the first order counted.
+      - name: number_of_orders_within_365_days
+        data_type: *type_bigint
+        description: Orders that went ahead in the 365 days from the first order, day 365 included and the first order counted.
+      - name: net_sales_within_90_days_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds of the orders within 90 days of the first order, excl VAT, in EUR.
+      - name: net_sales_within_365_days_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds of the orders within 365 days of the first order, excl VAT, in EUR.
+      - name: gross_profit_within_90_days_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds less the cost of goods sold of the orders within 90 days of the first order, excl VAT, in EUR.
+      - name: gross_profit_within_365_days_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds less the cost of goods sold of the orders within 365 days of the first order, excl VAT, in EUR.
+      - name: has_finished_90_days
+        data_type: *type_boolean
+        description: True when the last order day of the data is at least 90 days after the first order, so no more orders fall in the 90 days. Their net sales and gross profit can still fall while an order's return window is open, as refunds come up to 60 days after it. False while orders can still come. The 90-day totals and repeat counts take only customers where it is true, and divide by their number.
+      - name: has_finished_365_days
+        data_type: *type_boolean
+        description: True when the last order day of the data is at least 365 days after the first order, so no more orders fall in the 365 days. Their net sales and gross profit can still fall while an order's return window is open, as refunds come up to 60 days after it. False while orders can still come. The 365-day totals and repeat counts take only customers where it is true, and divide by their number.
+      - name: last_order_date
+        data_type: *type_date
+        description: The UTC day of the customer's latest order that went ahead.
+      - name: number_of_orders
+        data_type: *type_bigint
+        description: Every order of the customer that went ahead.
+      - name: lifetime_net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds of every order of the customer, excl VAT, in EUR.
+      - name: rfm_recency_score
+        data_type: *type_bigint
+        description: 1 to 3 by tertile of days since the last order among identified customers, 3 the most recent, ties sharing a score (ceil(3 * cume_dist)).
+      - name: rfm_frequency_score
+        data_type: *type_bigint
+        description: 1 for one lifetime order that went ahead, 2 for two, 3 for three or more.
+      - name: rfm_value_score
+        data_type: *type_bigint
+        description: 1 to 3 by tertile of lifetime net sales after refunds among identified customers, 3 the highest, ties sharing a score (ceil(3 * cume_dist)). No segment uses it.
+      - name: rfm_segment
+        data_type: *type_string
+        description: "The customer's segment by recency (R) and frequency (F) score. Values: 'champions' (R3 F3), 'loyal' (R2 F3), 'potential_loyal' (R3 F2), 'recent' (R3 F1), 'needs_attention' (R2 F1 or F2), 'at_risk' (R1 F2 or F3), 'inactive' (R1 F1)."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [
+                    champions,
+                    loyal,
+                    potential_loyal,
+                    recent,
+                    needs_attention,
+                    at_risk,
+                    inactive,
+                  ]
+      - name: lifecycle_stage
+        data_type: *type_string
+        description: "The first that holds on the last order day of the data, within N days including day N. Values: 'new' (first order within 90 days), 'active' (last order within 180 days), 'at_risk' (last order 181 to 365 days ago), 'lapsed' (over 365)."
+        tags: ["template:ecommerce"]
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [new, active, at_risk, lapsed]
+
+  - name: fct_ecommerce_high_level__cohort_months
+    description: |
+      ### Description
+      One row per acquisition cohort and month since its first orders, with how many of the cohort ordered, their net sales, and the cohort's gross profit per customer so far. A cohort is the customers whose first order fell in one month.
+
+      ### Business purpose and context
+      - **Primary domain**: Customers
+      - **Key stakeholders**: Retention for how each month's new customers keep buying; finance for when acquisition pays back
+      - **Business need addressed**: The cohort grid of customers and of net sales, and the running profit payback is measured against
+
+      ### Data overview
+      - **Data grain**: One row per cohort month and calendar month since it, 0 in the cohort's own month
+      - **Coverage and scope**: Every cohort, from its own month to the last month with an order
+
+      ### Key business rules
+      - **Rules and calculations**: Months are calendar months from the first order's month. Net sales are after refunds, of sold items. Cumulative gross profit per customer adds the cohort's gross profit from month 0 to this one and divides by the cohort size
+      - **Edge cases**: A month in which no customer of the cohort ordered has a row with zeros. The month still running is not finished
+
+      ### Usage
+      - **Primary use cases**: Cohort retention and net sales retention by month since the first order; payback
+      - **Join to**: fct_ecommerce_high_level__acquisition_cohorts on cohort_month_start_date
+      - **Caveats**: Compare cohorts only over months they have finished. Amounts are in EUR and never rounded
+    config:
+      <<: *layer
+      sorted_by: cohort_month_start_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [customers]
+    columns:
+      - name: cohort_month_sk
+        data_type: *type_string
+        description: Unique ID for one cohort and month since its first orders.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: cohort_month_start_date
+        data_type: *type_date
+        description: The first day of the month of the cohort's first orders.
+      - name: months_since_first_order
+        data_type: *type_bigint
+        description: Calendar months from the cohort's month. 0 in that month.
+      - name: number_of_cohort_customers
+        data_type: *type_bigint
+        description: The customers in the cohort, the same in every month of it.
+      - name: number_of_ordering_customers
+        data_type: *type_bigint
+        description: Customers of the cohort with an order that went ahead in the month.
+      - name: net_sales_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Net sales after refunds of the cohort's orders in the month, excl VAT, in EUR. 0 when none.
+      - name: cumulative_gross_profit_per_customer_excl_vat_eur
+        data_type: *type_double_precision
+        description: The cohort's gross profit from month 0 to this month, divided by its customers, excl VAT, in EUR.
+      - name: has_finished_month
+        data_type: *type_boolean
+        description: True once the month has ended by the last order day of the data, so the cohort has been through all of it. False for the month still running, whose counts still grow.
+
+  - name: fct_ecommerce_high_level__acquisition_cohorts
+    description: |
+      ### Description
+      One row per acquisition cohort, the customers whose first order fell in one month, with that month's marketing spend, what acquiring each customer cost, their value per customer within 90 and 365 days, and the months it took to earn the cost back.
+
+      ### Business purpose and context
+      - **Primary domain**: Marketing
+      - **Key stakeholders**: Marketing and finance for acquisition cost against lifetime value, and payback
+      - **Business need addressed**: Whether the customers a month's marketing bought earn back what they cost, and how fast
+
+      ### Data overview
+      - **Data grain**: One row per month with marketing spend or a new customer, so the cohorts' spend adds up to all marketing spend
+      - **Coverage and scope**: Every month from the first order to the last
+
+      ### Key business rules
+      - **Rules and calculations**: Acquisition cost is the month's marketing spend over its new customers. Values per customer are the cohort's net sales after refunds or gross profit within 90 or 365 days of each customer's first order, over its new customers. Payback is the first month since acquisition whose cumulative gross profit per customer reaches the acquisition cost
+      - **Edge cases**: A month without ad spend spent nothing. A month with spend and no new customers has 0 of them and no acquisition cost, values per customer, payback or finished flags. A cohort that has not paid back has no months to payback. A window is finished once the cohort's last customer has finished it
+
+      ### Usage
+      - **Primary use cases**: Customer acquisition cost, lifetime value to acquisition cost ratio and payback by cohort
+      - **Join to**: fct_ecommerce_high_level__cohort_months on cohort_month_start_date
+      - **Caveats**: Compare 90 and 365-day values only over cohorts that finished them. Amounts are in EUR and never rounded
+    config:
+      <<: *layer
+      sorted_by: cohort_month_start_date
+      contract:
+        enforced: true
+      # The date the semantic layer filters on; DuckDB's marts are lake tables
+      # and take no index (performance.md, Storage).
+      indexes: "{{ [{'columns': ['cohort_month_start_date']}] if target.type == 'postgres' else [] }}"
+      meta:
+        <<: *layer_meta
+        labels: [marketing]
+    columns:
+      - name: cohort_month_start_date
+        data_type: *type_date
+        description: The first day of the month of the cohort's first orders.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+      - name: number_of_cohort_customers
+        data_type: *type_bigint
+        description: The cohort's size, its new customers. Identified customers whose first order that went ahead fell in the month. 0 in a month with spend and none.
+      - name: marketing_spend_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: Marketing spend of every platform in the month, excl VAT, in EUR. 0 for a month without spend.
+      - name: customer_acquisition_cost_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The month's marketing spend over its new customers, excl VAT, in EUR. Null in a month without new customers.
+      - name: net_sales_within_90_days_per_customer_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The cohort's net sales after refunds within 90 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.
+      - name: net_sales_within_365_days_per_customer_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The cohort's net sales after refunds within 365 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.
+      - name: gross_profit_within_90_days_per_customer_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The cohort's gross profit within 90 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.
+      - name: gross_profit_within_365_days_per_customer_excl_vat_eur
+        data_type: *type_decimal_18_4
+        description: The cohort's gross profit within 365 days of each first order, over its new customers, excl VAT, in EUR. Null in a month without new customers.
+      - name: has_finished_90_days
+        data_type: *type_boolean
+        description: True when every customer of the cohort has finished 90 days, so no more orders fall in them; net sales and gross profit can still fall while a return window is open. False while orders can still come. Null in a month without new customers.
+      - name: has_finished_365_days
+        data_type: *type_boolean
+        description: True when every customer of the cohort has finished 365 days, so no more orders fall in them; net sales and gross profit can still fall while a return window is open. False while orders can still come. Null in a month without new customers.
+      - name: months_to_payback
+        data_type: *type_bigint
+        description: The first month since acquisition, 0 in the cohort's own, whose cumulative gross profit per customer reaches the acquisition cost. Null when it has not yet, and in a month without new customers.
+
+  - name: dim_ecommerce_high_level__countries
+    description: |
+      ### Description
+      One row per shipping country code found in actuals or budgets.
+      ### Business purpose and context
+      Compare actuals and plans by the same member, including a member only in a budget.
+      ### Data overview
+      The distinct non-null members of the facts and period targets.
+      ### Key business rules
+      A total or another split dimension has no member. Its null foreign key keeps the amount in the unallocated group.
+      ### Usage
+      Relate facts many to one with one-way filtering. Never allocate a total over these members.
+    config:
+      <<: *layer
+      contract: { enforced: true }
+    columns:
+      - name: shipping_country_code
+        data_type: *type_string
+        description: The shared member key used by actuals and plans.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+
+  - name: dim_ecommerce_high_level__channels
+    description: |
+      ### Description
+      One row per channel found in actuals or budgets.
+      ### Business purpose and context
+      Compare actuals and plans by the same member, including a member only in a budget.
+      ### Data overview
+      The distinct non-null members of the facts and period targets.
+      ### Key business rules
+      A total or another split dimension has no member. Its null foreign key keeps the amount in the unallocated group.
+      ### Usage
+      Relate facts many to one with one-way filtering. Never allocate a total over these members.
+    config:
+      <<: *layer
+      contract: { enforced: true }
+    columns:
+      - name: channel
+        data_type: *type_string
+        description: The shared member key used by actuals and plans.
+        tags: ["template:ecommerce"]
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: cost_of_goods_leaves_out_unsent_and_returned_units
+    description: Five units with one unsent and two returned cost two units; the kept goods expected back follow the rate.
+    model: fct_ecommerce_high_level__order_line_profits
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
+        format: csv
+        rows: |
+          order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,unit_cost_excl_vat_eur
+          oli_1,2025-03-15,DK,apparel,5,1,2,10.00
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
+        format: csv
+        rows: |
+          product_category,shipping_country_code,month_start_date,expected_return_rate
+          apparel,DK,2025-03-01,0.1
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-03-31,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        order_line_id,cost_of_goods_sold_excl_vat_eur,expected_cost_of_goods_kept_excl_vat_eur
+        oli_1,20.00,18.00
+
+  - name: expected_returns_work_on_net_sales_after_refunds
+    description: A fully refunded line expects no returns; a gift card has no cost and, with no rate, no expected returns.
+    model: fct_ecommerce_high_level__order_line_profits
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
+        format: csv
+        rows: |
+          order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
+          oli_1,2025-03-15,DK,apparel,1,0,0,100.00,0.00,10.00
+          oli_2,2025-03-16,DK,apparel,1,0,0,100.00,100.00,10.00
+          oli_3,2025-03-16,DK,gift_card,1,0,0,50.00,0.00,0.00
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
+        format: csv
+        rows: |
+          product_category,shipping_country_code,month_start_date,expected_return_rate
+          apparel,DK,2025-03-01,0.2
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-03-31,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        order_line_id,cost_of_goods_sold_excl_vat_eur,expected_returns_excl_vat_eur
+        oli_1,10.00,20.00
+        oli_2,10.00,0.00
+        oli_3,0.00,
+
+  - name: expected_amounts_apply_only_while_the_return_window_is_open
+    description: With the last order on the 30th of May, a line placed on the 1st of April, 59 days before and so the first of the 60 days, expects returns at its rate and loses them less the goods coming back; a line placed on the 31st of March, the day before the 60, expects nothing more and keeps the goods it sold.
+    model: fct_ecommerce_high_level__order_line_profits
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
+        format: csv
+        rows: |
+          order_line_id,order_created_date,shipping_country_code,product_category,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
+          oli_1,2025-04-01,DK,apparel,2,0,0,100.00,0.00,20.00
+          oli_2,2025-03-31,DK,apparel,2,0,1,100.00,50.00,20.00
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
+        format: csv
+        rows: |
+          product_category,shipping_country_code,month_start_date,expected_return_rate
+          apparel,DK,2025-03-01,0.25
+          apparel,DK,2025-04-01,0.25
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-03-01,true
+          2025-05-30,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        order_line_id,is_return_window_open,cost_of_goods_sold_excl_vat_eur,expected_returns_excl_vat_eur,expected_cost_of_goods_kept_excl_vat_eur,expected_return_losses_excl_vat_eur
+        oli_1,true,40.00,25.00,30.00,15.00
+        oli_2,false,20.00,0.00,20.00,0.00
+
+  - name: a_line_without_a_unit_cost_has_no_cost_recorded
+    description: A line with a unit cost has its cost recorded and one without does not, so its losses are unknown; the customer type and first order come through.
+    model: fct_ecommerce_high_level__order_line_profits
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__find_line_unit_costs')
+        format: csv
+        rows: |
+          order_line_id,order_created_date,shipping_country_code,product_category,customer_type,is_first_order,quantity,unsent_quantity,returned_quantity,net_sales_excl_vat_eur,refunds_excl_vat_eur,unit_cost_excl_vat_eur
+          oli_1,2025-03-15,DK,apparel,new,true,1,0,0,100.00,0.00,10.00
+          oli_2,2025-03-15,DK,apparel,unidentified,false,1,0,0,100.00,0.00,
+      - input: ref('int_ecommerce_high_level__calculate_return_rates')
+        format: csv
+        rows: |
+          product_category,shipping_country_code,month_start_date,expected_return_rate
+          apparel,DK,2025-03-01,0.2
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-03-31,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        order_line_id,customer_type,is_first_order,has_cost_recorded,expected_return_losses_excl_vat_eur
+        oli_1,new,true,true,18.00
+        oli_2,unidentified,false,false,
+
+  - name: campaign_orders_add_up_and_a_cancelled_order_is_left_out
+    description: Two orders of one campaign and day add up in orders, sales and contribution; a cancelled order is not attributed; a day without orders has zeros; what the platform claims comes through beside them.
+    model: fct_ecommerce_high_level__daily_campaign_results
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_marketing_base__ad_spend')
+        format: csv
+        rows: |
+          ad_spend_sk,ad_spend_date,campaign_id,platform_conversions,platform_conversion_value_excl_vat_eur
+          sk_1,2025-03-01,cmp_1,3,210.00
+          sk_2,2025-03-02,cmp_1,1,45.00
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,order_created_date,landing_utm_campaign,is_cancelled_order
+          ord_1,2025-03-01,cmp_1,false
+          ord_2,2025-03-01,cmp_1,false
+          ord_3,2025-03-01,cmp_1,true
+      - input: ref('fct_ecommerce_high_level__order_line_profits')
+        format: csv
+        rows: |
+          order_id,is_sold_item,net_sales_excl_vat_eur,refunds_excl_vat_eur,expected_returns_excl_vat_eur,expected_cost_of_goods_kept_excl_vat_eur
+          ord_1,true,100.00,10.00,9.00,30.00
+          ord_2,true,50.00,0.00,5.00,15.00
+          ord_3,false,80.00,0.00,8.00,24.00
+      - input: ref('fct_orders_base__order_costs')
+        format: csv
+        rows: |
+          order_id,is_cancelled_order,order_cost_excl_vat_eur
+          ord_1,false,5.00
+          ord_2,false,3.00
+          ord_3,true,4.00
+    expect:
+      format: csv
+      rows: |
+        ad_spend_sk,platform_conversions,platform_conversion_value_excl_vat_eur,attributed_orders,attributed_net_sales_excl_vat_eur,attributed_contribution_before_marketing_excl_vat_eur
+        sk_1,3,210.00,2,140.00,73.00
+        sk_2,1,45.00,0,0.00,0.00
+
+  - name: the_28_days_include_the_day_and_leave_out_the_29th_back
+    description: Units sold on the 1st count for the 28th, not for the day after.
+    model: fct_ecommerce_high_level__variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__create_variant_days')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_sold
+          var_1,wh_cph,2025-02-01,5
+          var_1,wh_cph,2025-02-28,1
+          var_1,wh_cph,2025-03-01,1
+      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+        format: csv
+        rows: |
+          variant_id,product_id,is_variant_for_sale,abc_grade
+          var_1,prd_1,true,
+    expect:
+      format: csv
+      rows: |
+        calendar_date,units_sold_in_last_28_days
+        2025-02-01,5
+        2025-02-28,6
+        2025-03-01,2
+
+  - name: a_day_carried_from_a_count_of_zero_units_is_out_of_stock
+    description: The grid's out-of-stock flag comes through as it is, true for a count of 0 and false for 3; a day with no count is not out of stock; stock is valued at cost.
+    model: fct_ecommerce_high_level__variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__create_variant_days')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,units_on_hand,unit_cost_excl_vat_eur,is_out_of_stock
+          var_1,wh_cph,2025-02-01,0,10.00,true
+          var_1,wh_cph,2025-02-02,3,10.00,false
+          var_1,wh_cph,2025-02-03,,,
+      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+        format: csv
+        rows: |
+          variant_id,product_id,is_variant_for_sale,abc_grade
+          var_1,prd_1,true,
+    expect:
+      format: csv
+      rows: |
+        calendar_date,stock_value_at_cost_excl_vat_eur,is_out_of_stock
+        2025-02-01,0.00,true
+        2025-02-02,30.00,false
+        2025-02-03,,false
+
+  - name: a_stock_out_loses_the_daily_sales_of_the_28_days_before_it
+    description: A variant launched two days before a stock-out at 4 a day and 40.00 each loses 160.00 on each of its days; its second stock-out reads the three in-stock days before it, leaving out the first stock-out's days and their sale, and loses 130.00; a 28-day window leaves out the 29th day back; a stock-out on a variant's first day, with no in-stock day before it, loses nothing; full-price units and the grade come through.
+    model: fct_ecommerce_high_level__variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__create_variant_days')
+        format: csv
+        rows: |
+          variant_id,warehouse_id,calendar_date,is_out_of_stock,units_sold,full_price_units_sold,net_sales_after_refunds_excl_vat_eur
+          var_1,wh_cph,2025-02-01,false,4,4,160.00
+          var_1,wh_cph,2025-02-02,false,4,3,160.00
+          var_1,wh_cph,2025-02-03,true,0,0,0.00
+          var_1,wh_cph,2025-02-04,true,2,2,80.00
+          var_1,wh_cph,2025-02-05,false,2,2,70.00
+          var_1,wh_cph,2025-02-06,true,0,0,0.00
+          var_2,wh_cph,2025-02-01,true,3,3,120.00
+          var_2,wh_cph,2025-02-02,true,0,0,0.00
+          var_3,wh_cph,2025-01-05,false,10,10,400.00
+          var_3,wh_cph,2025-01-06,false,1,1,30.00
+          var_3,wh_cph,2025-02-03,true,0,0,0.00
+      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+        format: csv
+        rows: |
+          variant_id,product_id,is_variant_for_sale,abc_grade
+          var_1,prd_1,true,a
+          var_2,prd_2,true,c
+          var_3,prd_3,true,b
+    expect:
+      format: csv
+      rows: |
+        variant_id,calendar_date,full_price_units_sold,estimated_lost_net_sales_excl_vat_eur,abc_grade
+        var_1,2025-02-01,4,0.00,a
+        var_1,2025-02-02,3,0.00,a
+        var_1,2025-02-03,0,160.00,a
+        var_1,2025-02-04,2,160.00,a
+        var_1,2025-02-05,2,0.00,a
+        var_1,2025-02-06,0,130.00,a
+        var_2,2025-02-01,3,0.00,c
+        var_2,2025-02-02,0,0.00,c
+        var_3,2025-01-05,10,0.00,b
+        var_3,2025-01-06,1,0.00,b
+        var_3,2025-02-03,0,30.00,b
+
+  - name: stock_with_no_movement_for_91_days_is_dead
+    description: A sale 70 or 90 days back or a delivery 35 days back keeps a product alive; 91 days with neither and recorded stock is dead. Zero, negative or unknown stock is never dead; day 60 and day 90 of the data are never dead and day 91 can be.
+    model: fct_ecommerce_high_level__variant_days
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('int_ecommerce_high_level__create_variant_days')
+        format: csv
+        rows: |
+          variant_id,calendar_date,units_on_hand,units_sold,units_received,data_start_date
+          var_1,2025-01-01,5,1,0,2024-10-01
+          var_1,2025-03-12,5,0,0,2024-10-01
+          var_1,2025-04-01,5,0,0,2024-10-01
+          var_1,2025-04-02,5,0,0,2024-10-01
+          var_2,2025-01-01,5,0,10,2024-10-01
+          var_2,2025-02-05,15,0,0,2024-10-01
+          var_3,2025-06-01,0,0,0,2024-10-01
+          var_4,2024-11-30,5,0,0,2024-10-01
+          var_5,2024-12-30,5,0,0,2024-10-01
+          var_5,2024-12-31,5,0,0,2024-10-01
+          var_6,2025-06-01,,0,0,2024-10-01
+      - input: ref('int_ecommerce_high_level__calculate_abc_grades')
+        format: csv
+        rows: |
+          variant_id,product_id,is_variant_for_sale,abc_grade
+          var_1,prd_1,true,
+          var_2,prd_2,true,
+          var_3,prd_3,true,
+          var_4,prd_4,true,
+          var_5,prd_5,true,
+          var_6,prd_6,true,
+    expect:
+      format: csv
+      rows: |
+        product_id,calendar_date,is_dead_stock
+        prd_1,2025-01-01,false
+        prd_1,2025-03-12,false
+        prd_1,2025-04-01,false
+        prd_1,2025-04-02,true
+        prd_2,2025-01-01,false
+        prd_2,2025-02-05,false
+        prd_3,2025-06-01,false
+        prd_4,2024-11-30,false
+        prd_5,2024-12-30,false
+        prd_5,2024-12-31,true
+        prd_6,2025-06-01,false
+
+  - name: the_days_run_from_the_first_order_to_the_last_with_no_gap
+    description: Orders on the 30th of January and the 2nd of February give four days.
+    model: dim_ecommerce_high_level__dates
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_created_date
+          2025-01-30
+          2025-02-02
+          2025-02-02
+      - input: ref('fct_planning_base__targets')
+        rows: []
+    expect:
+      format: csv
+      rows: |
+        calendar_date
+        2025-01-30
+        2025-01-31
+        2025-02-01
+        2025-02-02
+
+  - name: a_second_order_on_day_90_is_in_the_90_days_and_on_day_91_is_not
+    description: A second order 90 days after the first counts in the 90-day window, one 91 days after only in the 365-day one; a window is finished on its 90th day and not its 89th; the first order's main category has the most net sales of its own sold items, the first by name on a tie; a cancelled order and one without a customer count nowhere.
+    model: fct_ecommerce_high_level__customer_lifetimes
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,customer_first_order_date,is_first_order,is_cancelled_order,channel
+          o1,c1,2025-01-01,2025-01-01,true,false,paid_search
+          o2,c1,2025-04-01,2025-01-01,false,false,direct
+          o5,c1,2025-01-15,2025-01-01,false,true,direct
+          o3,c2,2025-01-01,2025-01-01,true,false,email
+          o4,c2,2025-04-02,2025-01-01,false,false,direct
+          o6,c3,2025-01-02,2025-01-02,true,false,direct
+          o7,c4,2025-01-03,2025-01-03,true,false,direct
+          o8,,2025-01-03,,false,false,no_tracked_visit
+      - input: ref('fct_ecommerce_high_level__order_line_profits')
+        format: csv
+        rows: |
+          order_id,is_sold_item,is_first_order,product_category,net_sales_excl_vat_eur,refunds_excl_vat_eur
+          o1,true,true,footwear,60.00,0.00
+          o1,true,true,apparel,60.00,0.00
+          o2,true,false,footwear,500.00,0.00
+          o3,true,true,footwear,70.00,0.00
+          o3,true,true,apparel,30.00,0.00
+          o3,false,true,gift_cards,500.00,0.00
+      - input: ref('int_ecommerce_high_level__calculate_order_profits')
+        format: csv
+        rows: |
+          order_id,net_sales_excl_vat_eur,gross_profit_excl_vat_eur
+          o1,120.00,80.00
+          o2,40.00,20.00
+          o3,100.00,60.00
+          o4,40.00,20.00
+          o8,40.00,30.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-04-02,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,days_to_second_order,acquisition_channel,first_order_main_product_category,number_of_orders_within_90_days,number_of_orders_within_365_days,net_sales_within_90_days_excl_vat_eur,gross_profit_within_90_days_excl_vat_eur,net_sales_within_365_days_excl_vat_eur,gross_profit_within_365_days_excl_vat_eur,has_finished_90_days,has_finished_365_days,number_of_orders
+        c1,90,paid_search,apparel,2,2,160.00,100.00,160.00,100.00,true,false,2
+        c2,91,email,footwear,1,2,100.00,60.00,140.00,80.00,true,false,2
+        c3,,direct,,1,1,0.00,0.00,0.00,0.00,true,false,1
+        c4,,direct,,1,1,0.00,0.00,0.00,0.00,false,false,1
+
+  - name: lifecycle_stages_change_on_days_91_181_and_366
+    description: On the last order day of the data, a first order 90 days back is new and 91 days back active; a last order 180 days back is active, 181 at risk, 365 at risk and 366 lapsed; a first order 200 days back with a last 10 days back is active.
+    model: fct_ecommerce_high_level__customer_lifetimes
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,customer_first_order_date,is_first_order,is_cancelled_order
+          o1,c90,2025-10-03,2025-10-03,true,false
+          o2,c91,2025-10-02,2025-10-02,true,false
+          o3,c180,2025-07-05,2025-07-05,true,false
+          o4,c181,2025-07-04,2025-07-04,true,false
+          o5,c365,2025-01-01,2025-01-01,true,false
+          o6,c366,2024-12-31,2024-12-31,true,false
+          o7,c200,2025-06-15,2025-06-15,true,false
+          o8,c200,2025-12-22,2025-06-15,false,false
+      - input: ref('fct_ecommerce_high_level__order_line_profits')
+        rows: []
+      - input: ref('int_ecommerce_high_level__calculate_order_profits')
+        rows: []
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2026-01-01,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,lifecycle_stage
+        c90,new
+        c91,active
+        c180,active
+        c181,at_risk
+        c365,at_risk
+        c366,lapsed
+        c200,active
+
+  - name: rfm_scores_share_ties_and_segments_follow_recency_frequency
+    description: Recency and value score by tertile with ties sharing a score, a tie on a third exactly scoring the lower and a tie across it the higher; frequency is one, two, or three and more orders; each of the nine recency and frequency pairs gets its segment.
+    model: fct_ecommerce_high_level__customer_lifetimes
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__orders')
+        format: csv
+        rows: |
+          order_id,customer_id,order_created_date,customer_first_order_date,is_first_order,is_cancelled_order
+          a1,a,2025-01-10,2025-01-10,true,false
+          b1,b,2024-12-01,2024-12-01,true,false
+          b2,b,2025-01-10,2024-12-01,false,false
+          c1,c,2024-12-01,2024-12-01,true,false
+          c2,c,2024-12-02,2024-12-01,false,false
+          c3,c,2025-01-10,2024-12-01,false,false
+          d1,d,2025-06-10,2025-06-10,true,false
+          e1,e,2024-12-01,2024-12-01,true,false
+          e2,e,2025-06-10,2024-12-01,false,false
+          f1,f,2024-12-01,2024-12-01,true,false
+          f2,f,2024-12-02,2024-12-01,false,false
+          f3,f,2025-06-10,2024-12-01,false,false
+          g1,g,2025-12-10,2025-12-10,true,false
+          h1,h,2024-12-01,2024-12-01,true,false
+          h2,h,2025-12-10,2024-12-01,false,false
+          i1,i,2024-12-01,2024-12-01,true,false
+          i2,i,2024-12-02,2024-12-01,false,false
+          i3,i,2024-12-03,2024-12-01,false,false
+          i4,i,2025-12-10,2024-12-01,false,false
+      - input: ref('fct_ecommerce_high_level__order_line_profits')
+        rows: []
+      - input: ref('int_ecommerce_high_level__calculate_order_profits')
+        format: csv
+        rows: |
+          order_id,net_sales_excl_vat_eur,gross_profit_excl_vat_eur
+          a1,10.00,0.00
+          b2,10.00,0.00
+          c3,20.00,0.00
+          d1,20.00,0.00
+          e2,30.00,0.00
+          f3,40.00,0.00
+          g1,50.00,0.00
+          h2,50.00,0.00
+          i4,50.00,0.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2026-01-01,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        customer_id,rfm_recency_score,rfm_frequency_score,rfm_value_score,rfm_segment
+        a,1,1,1,inactive
+        b,1,2,1,at_risk
+        c,1,3,2,at_risk
+        d,2,1,2,needs_attention
+        e,2,2,2,needs_attention
+        f,2,3,2,loyal
+        g,3,1,3,recent
+        h,3,2,3,potential_loyal
+        i,3,3,3,champions
+
+  - name: cumulative_gross_profit_per_customer_adds_up_the_cohorts_months
+    description: A cohort's gross profit runs from month 0 over its size, a month nobody ordered in has zeros and keeps the running total, an order without a customer counts nowhere, and the month still running is not finished.
+    model: fct_ecommerce_high_level__cohort_months
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__customer_months')
+        format: csv
+        rows: |
+          customer_id,month_start_date,customer_first_order_date,months_since_first_order,has_order_in_month
+          k1,2025-01-01,2025-01-10,0,true
+          k1,2025-02-01,2025-01-10,1,false
+          k1,2025-03-01,2025-01-10,2,true
+          k2,2025-01-01,2025-01-20,0,true
+          k2,2025-02-01,2025-01-20,1,false
+          k2,2025-03-01,2025-01-20,2,false
+          m1,2025-02-01,2025-02-05,0,true
+          m1,2025-03-01,2025-02-05,1,false
+      - input: ref('int_ecommerce_high_level__calculate_order_profits')
+        format: csv
+        rows: |
+          customer_id,order_created_date,net_sales_excl_vat_eur,gross_profit_excl_vat_eur
+          k1,2025-01-10,100.00,60.00
+          k1,2025-03-05,40.00,20.00
+          k2,2025-01-20,80.00,50.00
+          ,2025-01-20,25.00,10.00
+          m1,2025-02-05,30.00,20.00
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2025-03-15,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        cohort_month_start_date,months_since_first_order,number_of_cohort_customers,number_of_ordering_customers,net_sales_excl_vat_eur,cumulative_gross_profit_per_customer_excl_vat_eur,has_finished_month
+        2025-01-01,0,2,2,180.00,55.00,true
+        2025-01-01,1,2,0,0.00,55.00,true
+        2025-01-01,2,2,1,40.00,65.00,false
+        2025-02-01,0,1,1,30.00,20.00,true
+        2025-02-01,1,1,0,0.00,20.00,false
+
+  - name: cumulative_gross_profit_per_customer_keeps_near_tie_precision
+    description: Real cohort totals retain their unrounded ratios on both warehouses.
+    model: fct_ecommerce_high_level__cohort_months
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_orders_base__customer_months')
+        format: csv
+        rows: |
+          customer_id,month_start_date,customer_first_order_date,months_since_first_order,has_order_in_month
+          1,2025-10-01,2024-03-01,19,true
+          2,2025-10-01,2024-03-01,19,true
+          3,2025-10-01,2024-03-01,19,true
+          4,2025-10-01,2024-03-01,19,true
+          5,2025-10-01,2024-03-01,19,true
+          6,2025-10-01,2024-03-01,19,true
+          7,2025-10-01,2024-03-01,19,true
+          8,2025-10-01,2024-03-01,19,true
+          9,2025-10-01,2024-03-01,19,true
+          10,2025-10-01,2024-03-01,19,true
+          11,2025-10-01,2024-03-01,19,true
+          12,2025-10-01,2024-03-01,19,true
+          13,2025-10-01,2024-03-01,19,true
+          14,2025-10-01,2024-03-01,19,true
+          15,2025-10-01,2024-03-01,19,true
+          16,2025-10-01,2024-03-01,19,true
+          17,2025-10-01,2024-03-01,19,true
+          18,2025-10-01,2024-03-01,19,true
+          19,2025-10-01,2024-03-01,19,true
+          20,2025-10-01,2024-03-01,19,true
+          21,2025-10-01,2024-03-01,19,true
+          22,2025-10-01,2024-03-01,19,true
+          23,2025-10-01,2024-03-01,19,true
+          24,2025-10-01,2024-03-01,19,true
+          25,2025-10-01,2024-03-01,19,true
+          26,2025-10-01,2024-03-01,19,true
+          27,2025-10-01,2024-03-01,19,true
+          28,2025-10-01,2024-03-01,19,true
+          29,2025-10-01,2024-03-01,19,true
+          30,2025-10-01,2024-03-01,19,true
+          31,2025-10-01,2024-03-01,19,true
+          32,2025-10-01,2024-03-01,19,true
+          33,2025-10-01,2024-03-01,19,true
+          34,2025-10-01,2024-03-01,19,true
+          35,2025-10-01,2024-03-01,19,true
+          36,2025-10-01,2024-03-01,19,true
+          37,2025-10-01,2024-03-01,19,true
+          38,2025-10-01,2024-03-01,19,true
+          39,2025-10-01,2024-03-01,19,true
+          40,2025-10-01,2024-03-01,19,true
+          41,2025-10-01,2024-03-01,19,true
+          42,2025-10-01,2024-03-01,19,true
+          43,2025-10-01,2024-03-01,19,true
+          44,2025-10-01,2024-03-01,19,true
+          45,2025-10-01,2024-03-01,19,true
+          46,2025-10-01,2024-03-01,19,true
+          47,2025-10-01,2024-03-01,19,true
+          48,2025-10-01,2024-03-01,19,true
+          49,2025-10-01,2024-03-01,19,true
+          50,2025-10-01,2024-03-01,19,true
+          51,2025-10-01,2024-03-01,19,true
+          52,2025-10-01,2024-03-01,19,true
+          53,2025-10-01,2024-03-01,19,true
+          54,2025-10-01,2024-03-01,19,true
+          55,2025-10-01,2024-03-01,19,true
+          56,2025-10-01,2024-03-01,19,true
+          57,2025-10-01,2024-03-01,19,true
+          58,2025-10-01,2024-03-01,19,true
+          59,2025-10-01,2024-03-01,19,true
+          60,2025-10-01,2024-03-01,19,true
+          61,2025-10-01,2024-03-01,19,true
+          62,2025-10-01,2024-03-01,19,true
+          63,2025-10-01,2024-03-01,19,true
+          64,2025-10-01,2024-03-01,19,true
+          65,2025-10-01,2024-03-01,19,true
+          66,2025-10-01,2024-03-01,19,true
+          67,2025-10-01,2024-03-01,19,true
+          68,2025-10-01,2024-03-01,19,true
+          69,2025-10-01,2024-03-01,19,true
+          70,2025-10-01,2024-03-01,19,true
+          71,2025-10-01,2024-03-01,19,true
+          72,2025-10-01,2024-03-01,19,true
+          73,2025-10-01,2024-03-01,19,true
+          74,2025-10-01,2024-03-01,19,true
+          b1,2026-06-01,2025-07-01,11,true
+          b2,2026-06-01,2025-07-01,11,true
+          b3,2026-06-01,2025-07-01,11,true
+          b4,2026-06-01,2025-07-01,11,true
+          b5,2026-06-01,2025-07-01,11,true
+          b6,2026-06-01,2025-07-01,11,true
+          b7,2026-06-01,2025-07-01,11,true
+          b8,2026-06-01,2025-07-01,11,true
+          b9,2026-06-01,2025-07-01,11,true
+          b10,2026-06-01,2025-07-01,11,true
+          b11,2026-06-01,2025-07-01,11,true
+          b12,2026-06-01,2025-07-01,11,true
+          b13,2026-06-01,2025-07-01,11,true
+          b14,2026-06-01,2025-07-01,11,true
+          b15,2026-06-01,2025-07-01,11,true
+          b16,2026-06-01,2025-07-01,11,true
+          b17,2026-06-01,2025-07-01,11,true
+          b18,2026-06-01,2025-07-01,11,true
+          b19,2026-06-01,2025-07-01,11,true
+          b20,2026-06-01,2025-07-01,11,true
+          b21,2026-06-01,2025-07-01,11,true
+          b22,2026-06-01,2025-07-01,11,true
+      - input: ref('int_ecommerce_high_level__calculate_order_profits')
+        format: csv
+        rows: |
+          customer_id,order_created_date,net_sales_excl_vat_eur,gross_profit_excl_vat_eur
+          1,2025-10-01,0,15367.0361
+          b1,2026-06-01,0,4205.4243
+      - input: ref('dim_ecommerce_high_level__dates')
+        format: csv
+        rows: |
+          calendar_date,is_within_order_history
+          2026-10-24,true
+          1900-01-01,false
+          2099-12-31,false
+    expect:
+      format: csv
+      rows: |
+        cohort_month_sk,cohort_month_start_date,months_since_first_order,number_of_cohort_customers,number_of_ordering_customers,net_sales_excl_vat_eur,cumulative_gross_profit_per_customer_excl_vat_eur,has_finished_month
+        f7998df6e61361dde4c35c9204c1c454,2024-03-01,19,74,74,0.0000,207.66264999999999,true
+        c247c3bad5675718e81e15f405699380,2025-07-01,11,22,22,0.0000,191.15564999999998,true
+
+  - name: a_cohort_pays_back_in_month_0_and_one_short_never_does
+    description: Acquisition cost is the month's spend over its new customers; a cohort whose month-0 gross profit per customer equals it pays back in month 0, one that stays below it has no payback; a window is finished only when every customer of the cohort has finished it; a month with spend and no new customers keeps its spend, with no acquisition cost or payback.
+    model: fct_ecommerce_high_level__acquisition_cohorts
+    config: { tags: ["template:ecommerce"] }
+    given:
+      - input: ref('fct_ecommerce_high_level__customer_lifetimes')
+        format: csv
+        rows: |
+          customer_first_order_date,net_sales_within_90_days_excl_vat_eur,net_sales_within_365_days_excl_vat_eur,gross_profit_within_90_days_excl_vat_eur,gross_profit_within_365_days_excl_vat_eur,has_finished_90_days,has_finished_365_days
+          2025-01-05,100.00,150.00,40.00,60.00,true,true
+          2025-01-20,60.00,60.00,20.00,20.00,true,false
+          2025-02-10,30.00,30.00,10.00,10.00,true,false
+      - input: ref('fct_marketing_base__ad_spend')
+        format: csv
+        rows: |
+          ad_spend_date,marketing_spend_excl_vat_eur
+          2025-01-01,30.00
+          2025-01-31,10.00
+          2025-02-14,500.00
+          2025-03-10,70.00
+      - input: ref('fct_ecommerce_high_level__cohort_months')
+        format: csv
+        rows: |
+          cohort_month_start_date,months_since_first_order,cumulative_gross_profit_per_customer_excl_vat_eur
+          2025-01-01,0,20.00
+          2025-01-01,1,30.00
+          2025-02-01,0,10.00
+          2025-02-01,1,15.00
+    expect:
+      format: csv
+      rows: |
+        cohort_month_start_date,number_of_cohort_customers,marketing_spend_excl_vat_eur,customer_acquisition_cost_excl_vat_eur,net_sales_within_90_days_per_customer_excl_vat_eur,gross_profit_within_365_days_per_customer_excl_vat_eur,months_to_payback,has_finished_90_days,has_finished_365_days
+        2025-01-01,2,40.00,20.00,80.00,40.00,0,true,false
+        2025-02-01,1,500.00,500.00,30.00,10.00,,true,false
+        2025-03-01,0,70.00,,,,,,
+  - name: countries_include_plan_only_members_once
+    model: dim_ecommerce_high_level__countries
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_orders_base__orders')
+        rows:
+          - shipping_country_code: existing
+          - shipping_country_code: null
+      - input: ref('fct_planning_base__daily_targets')
+        rows:
+          - { dimension_name: country, dimension_value: existing }
+          - { dimension_name: country, dimension_value: planned }
+          - { dimension_name: null, dimension_value: null }
+          - { dimension_name: another_level, dimension_value: excluded }
+    expect:
+      rows:
+        - shipping_country_code: existing
+        - shipping_country_code: planned
+  - name: channels_include_plan_only_members_once
+    model: dim_ecommerce_high_level__channels
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_orders_base__orders')
+        rows:
+          - channel: existing
+          - channel: null
+      - input: ref('fct_marketing_base__ad_spend')
+        rows:
+          - channel: existing
+          - channel: null
+      - input: ref('fct_planning_base__daily_targets')
+        rows:
+          - { dimension_name: channel, dimension_value: existing }
+          - { dimension_name: channel, dimension_value: planned }
+          - { dimension_name: null, dimension_value: null }
+          - { dimension_name: another_level, dimension_value: excluded }
+    expect:
+      rows:
+        - channel: existing
+        - channel: planned
+  - name: calendar_includes_plan_periods_without_actual_orders
+    model: dim_ecommerce_high_level__dates
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_orders_base__orders')
+        rows: []
+      - input: ref('fct_planning_base__targets')
+        rows:
+          - period_start_date: "2028-02-28"
+            period_end_date: "2028-03-01"
+    expect:
+      rows:
+        - calendar_date: "2028-02-28"
+          is_within_order_history: false
+        - calendar_date: "2028-02-29"
+          is_within_order_history: false
+        - calendar_date: "2028-03-01"
+          is_within_order_history: false
+  - name: future_budget_dates_do_not_become_observed_history
+    model: dim_ecommerce_high_level__dates
+    config:
+      tags:
+        - template:ecommerce
+    given:
+      - input: ref('fct_orders_base__orders')
+        rows:
+          - order_created_date: "2028-02-28"
+      - input: ref('fct_planning_base__targets')
+        rows:
+          - period_start_date: "2028-02-28"
+            period_end_date: "2028-03-01"
+    expect:
+      rows:
+        - calendar_date: "2028-02-28"
+          is_within_order_history: true
+        - calendar_date: "2028-02-29"
+          is_within_order_history: false
+        - calendar_date: "2028-03-01"
+          is_within_order_history: false
