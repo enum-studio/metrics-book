@@ -121,10 +121,11 @@ function pageReadsDataset(
           ...(inputs.datasets ?? []),
           inputs.metric?.dataset,
           ...(inputs.metrics ?? []).map((entry) => entry.dataset),
-          ...(inputs.columns ?? []).map((column) =>
-            typeof column === "object" && "dataset" in column
-              ? column.dataset
-              : undefined,
+          ...(Array.isArray(inputs.columns) ? inputs.columns : []).map(
+            (column) =>
+              typeof column === "object" && "dataset" in column
+                ? column.dataset
+                : undefined,
           ),
         ].includes(dataset),
       ),
@@ -147,7 +148,9 @@ export function pageNames(
         for (const entry of [inputs.metric, ...(inputs.metrics ?? [])])
           if (entry?.metric === metric && entry.dataset === dataset)
             return true;
-        for (const column of inputs.columns ?? [])
+        for (const column of Array.isArray(inputs.columns)
+          ? inputs.columns
+          : [])
           if (
             typeof column === "object" &&
             "metric" in column &&

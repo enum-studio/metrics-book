@@ -1,4 +1,5 @@
 import { DEFAULT_UI } from "./ui.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
@@ -600,6 +601,7 @@ it("writes get_page Markdown for equation, bridge and drivers without a hidden t
   const { queries, catalog, asked } = governed();
   const markdown = createPageMarkdown({
     ui: DEFAULT_UI,
+    brand: DEFAULT_NUMBER_BRAND,
     queries,
     catalog,
     records: { listByKeys: () => Promise.reject(new Error("unused")) },

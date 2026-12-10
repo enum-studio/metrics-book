@@ -374,7 +374,12 @@ it("retains the statement's size, entity and resolved dates without a data query
     ),
   ).toEqual({
     datasets: {},
-    data: { size: "letter", title: "a", range: props.filters.range },
+    data: {
+      size: "letter",
+      title: "a",
+      facts: [],
+      range: props.filters.range,
+    },
   });
   expect(
     client

@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANONYMOUS_PIVOT_CELLS,
+  PIVOT_MAX_CELLS,
+  type PivotPart,
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
+  partNames,
+  pivotDataset,
+  pivotHeading,
+  pivotText,
+  pivotAliases,
+  pivotMetricPlanned,
+  pivotOf,
+  pivotParts,
+  pivotQuery,
+  pivotWholeRows,
   readableAliases,
   readPlansTable,
   scalarAql,
@@ -255,6 +268,110 @@ describe("table queries", () => {
   });
 });
 
+describe("pivot queries", () => {
+  const inputs = {
+    rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+    columns: "dim_products_base__products.product_category",
+    metrics: [
+      { metric: "number_of_orders", dataset: "ecommerce_sales" },
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+    ],
+  };
+
+  it("reads each part of a metric with its own query, cells by both dimensions", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    expect(pivotParts(pivot)).toEqual(["cells", "rows", "columns", "grand"]);
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells"),
+    ).toEqual({
+      aql: "explore { dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code, product_category: dim_products_base__products.product_category } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { shipping_country_code asc, product_category asc } }",
+      limit: 50_000,
+      page_size: 1000,
+    });
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "rows").aql,
+    ).toBe(
+      "explore { dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } sorts { shipping_country_code asc } }",
+    );
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "columns").aql,
+    ).toBe(
+      "explore { dimensions { product_category: dim_products_base__products.product_category } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } sorts { product_category asc } }",
+    );
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "grand"),
+    ).toEqual({
+      aql: "explore { measures { total_net_sales_excl_vat: total_net_sales_excl_vat } }",
+      limit: 1,
+      page_size: 1000,
+    });
+    expect(partNames.pivot(1, "grand")).toBe("pivot:1:grand");
+    // The output names head the CSV, so they read as words, and never collide.
+    expect(pivotAliases(pivot, "total_net_sales_excl_vat")).toEqual({
+      r: "shipping_country_code",
+      c: "product_category",
+      v: "total_net_sales_excl_vat",
+    });
+    expect(pivotAliases({ rows: "a.name", columns: "b.name" }, "name")).toEqual(
+      { r: "name", c: "name_2", v: "name_3" },
+    );
+  });
+
+  it("asks an anonymous reader for the demo's cells and one more, and never past it", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    const limit = (part: PivotPart, anonymous: boolean) =>
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, part, {
+        anonymous,
+      }).limit;
+    for (const part of ["cells", "rows", "columns"] as const) {
+      expect(limit(part, true)).toBe(ANONYMOUS_PIVOT_CELLS + 1);
+      expect(limit(part, false)).toBe(PIVOT_MAX_CELLS);
+    }
+    expect(limit("grand", true)).toBe(1);
+    // The query itself is the same text for every reader.
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells", {
+        anonymous: true,
+      }).aql,
+    ).toBe(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells").aql,
+    );
+  });
+
+  it("asks for cells alone without totals and plans only the first metric", () => {
+    expect(pivotOf(inputs)?.heat).toBe(true);
+    expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
+    expect(pivotParts({ totals: false })).toEqual(["cells"]);
+    expect([0, 1, 5].map(pivotMetricPlanned)).toEqual([true, false, false]);
+  });
+
+  it("reads one dataset, never the first of several", () => {
+    const mixed = pivotOf({
+      ...inputs,
+      metrics: [
+        { metric: "number_of_orders", dataset: "ecommerce_sales" },
+        { metric: "total_net_sales_excl_vat", dataset: "site" },
+      ],
+    });
+    if (mixed === null) throw new Error("The pivot should parse");
+    expect(pivotDataset(mixed)).toBeNull();
+    expect(pivotDataset({ ...mixed, dataset: "site" })).toBe("site");
+    const one = pivotOf(inputs);
+    expect(one && pivotDataset(one)).toBe("ecommerce_sales");
+  });
+
+  it("refuses names that are not plain model.field dimensions or metrics", () => {
+    expect(pivotOf({ ...inputs, rows: "shipping_country_code" })).toBeNull();
+    expect(pivotOf({ ...inputs, columns: "a.b } measures { x" })).toBeNull();
+    expect(
+      pivotOf({ ...inputs, metrics: [{ metric: "v } x", dataset: "d" }] }),
+    ).toBeNull();
+    expect(pivotOf({ ...inputs, metrics: [] })).toBeNull();
+  });
+});
+
 describe("a table's dataset and label", () => {
   const partners = {
     models: [
@@ -377,5 +494,46 @@ describe("a table's dataset and label", () => {
     expect(tableQuery(plain, partners, options)?.aql).toBe(
       "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
     );
+  });
+});
+
+describe("pivotWholeRows", () => {
+  const cell = (r: unknown, n: number) => ({ r, n });
+  it("drops the last row, which a cut may have left partial", () => {
+    const cells = [cell("a", 1), cell("a", 2), cell("b", 3), cell("b", 4)];
+    expect(pivotWholeRows(cells)).toEqual([cell("a", 1), cell("a", 2)]);
+  });
+  it("drops the last row of a page that ends on a row boundary too", () => {
+    expect(pivotWholeRows([cell("a", 1), cell("b", 2)])).toEqual([
+      cell("a", 1),
+    ]);
+  });
+  it("keeps every cell when they all belong to one row", () => {
+    const cells = [cell("a", 1), cell("a", 2)];
+    expect(pivotWholeRows(cells)).toEqual(cells);
+  });
+  it("returns nothing for no cells", () => {
+    expect(pivotWholeRows([])).toEqual([]);
+  });
+});
+
+describe("the pivot's shared wording", () => {
+  const en = { locale: "en", currency: "EUR" };
+  it("writes a number in the metric's format and the project's locale, text as text, nothing as empty", () => {
+    expect(pivotText(1644.9157, "#,##0.00", en)).toBe("1,644.92");
+    expect(
+      pivotText("1644.9157", "#,##0.00", { locale: "da-DK", currency: "DKK" }),
+    ).toBe("1.644,92");
+    expect(pivotText("Gold", null, en)).toBe("Gold");
+    expect(pivotText("2026-01-01", "#,##0", en)).toBe("2026-01-01");
+    expect(pivotText(null, null, en)).toBe("");
+    expect(pivotText(undefined, null, en)).toBe("");
+  });
+
+  it("names a field by its last part, in words", () => {
+    expect(pivotHeading("dim_products_base__products.product_category")).toBe(
+      "Product category",
+    );
+    expect(pivotHeading("shipping_country_code")).toBe("Shipping country code");
   });
 });

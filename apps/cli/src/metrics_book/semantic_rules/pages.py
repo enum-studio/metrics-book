@@ -56,6 +56,17 @@ COLUMN_LABEL_MAX = 60
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
+def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
+    """The datasets whose models include the dimension's model, or which are
+    named by it."""
+    owner = dimension.split(".")[0]
+    return {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and (owner in b.models or b.name == owner)
+    }
+
+
 def shell_icons() -> list[str]:
     """The lucide icon names a shell page may name; the web draws the same."""
     names: list[str] = json.loads((ASSETS / "shell_icons.json").read_text())
@@ -166,6 +177,78 @@ def check_pages(
             else {f.name for f in dimensions if model is None or f.owner == model}
         )
         reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    def check_pivot(
+        document: Document, where: Sequence[str | int], inputs: dict[str, Any]
+    ) -> None:
+        """A pivot's two dimensions differ, and one dataset holds both and
+        every metric. Unknown names are refused by the shared references, so
+        the dataset rule speaks only once every name is known."""
+        rows, columns = inputs["rows"], inputs["columns"]
+        for key in ("rows", "columns"):
+            dimension(document, (*where, key), inputs[key])
+        if rows == columns:
+            refuse_at(
+                document,
+                (*where, "columns"),
+                codes.PAGES_PIVOT_SAME_DIMENSION,
+                columns,
+                "A pivot's rows and columns name two different dimensions",
+                "Use a table with rows: " + rows + " for one dimension, or "
+                "name another dimension of " + rows.split(".")[0] + " as columns",
+            )
+        listed = inputs["metrics"]
+        if (
+            rows not in qualified
+            or columns not in qualified
+            or any(metric not in metrics for metric in listed)
+        ):
+            return
+
+        both = datasets_holding(blocks, rows) & datasets_holding(blocks, columns)
+        answering = set(both)
+        for metric in listed:
+            answering &= metric_datasets.get(metric, set())
+        chosen = inputs.get("dataset")
+        if chosen is not None and chosen in answering:
+            return
+        if chosen is None and len(answering) == 1:
+            return
+        field: tuple[str | int, ...]
+        if answering:
+            # The pivot names no dataset, or one that cannot answer it.
+            field = (*where, "dataset")
+            value = chosen if chosen is not None else ", ".join(sorted(answering))
+            suggestion = "Set dataset to " + " or ".join(sorted(answering))
+        elif both:
+            # The dimensions share a dataset; a metric lives elsewhere.
+            field = (*where, "metrics")
+            value = ", ".join(listed)
+            suggestion = (
+                "Use only metrics of "
+                + " or ".join(sorted(both))
+                + ", which hold both dimensions, or show the rest in another block"
+            )
+        else:
+            field = (*where, "columns")
+            value = columns
+            suggestion = (
+                "Name columns from a model of "
+                + " or ".join(
+                    sorted(datasets_holding(blocks, rows)) or ["the rows' dataset"]
+                )
+                + ", which hold "
+                + rows
+            )
+        refuse_at(
+            document,
+            field,
+            codes.PAGES_PIVOT_DATASET,
+            value,
+            "One dataset must hold a pivot's rows, columns and every metric, "
+            "and a pivot names it when several do",
+            suggestion,
+        )
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
@@ -748,6 +831,8 @@ def check_pages(
                                 "A statement fact must be a dimension "
                                 "of the label's model",
                             )
+                if name == "pivot":
+                    check_pivot(document, where, inputs)
                 if name != "table":
                     continue
                 rows = inputs["rows"]

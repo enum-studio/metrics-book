@@ -344,6 +344,8 @@ pages.export_not_yet
 pages.export_off
 pages.link_parameter
 pages.notice_value
+pages.pivot_dataset
+pages.pivot_same_dimension
 pages.reserved_path
 pages.statement_fact
 pages.subpage_entity
