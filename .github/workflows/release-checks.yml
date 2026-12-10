@@ -74,7 +74,11 @@ jobs:
       # astro:content's types are generated, not committed; without them ESLint
       # reads the docs collection as `any`.
       - run: pnpm --dir apps/docs exec astro sync
+      # Typed lint of the whole repository passed Node's default heap of about
+      # 4 GB at v0.4.0. The runner has 16 GB.
       - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm --dir apps/api typecheck
       - run: pnpm --dir apps/web typecheck
       - run: pnpm --dir apps/api test:unit
