@@ -209,8 +209,14 @@ function ReportSection({
 function PrintLogo({ theme }: { theme: Theme }) {
   const { data: brand } = useQuery(brandQuery);
   if (brand === undefined) return null;
-  const logo = brand.ownLogo
-    ? brandFile(brand, "logo", theme === "dark")
+  // Only a logo the project drew: with just a dark one, the light path names
+  // the core's logo, which a partner's statement must not carry.
+  const own =
+    theme === "dark"
+      ? brand.ownLogoDark || brand.ownLogoLight
+      : brand.ownLogoLight;
+  const logo = own
+    ? brandFile(brand, "logo", theme === "dark" && brand.ownLogoDark)
     : undefined;
   return (
     <div data-print-logo className="print-only">

@@ -73,6 +73,24 @@ const seed = (document: Page, footer?: string) => (client: QueryClient) => {
       }),
     );
 };
+const seedLogo =
+  (document: Page, own: { light: boolean; dark: boolean }) =>
+  (client: QueryClient) => {
+    seed(document)(client);
+    client.setQueryData(
+      brandQuery.queryKey,
+      parseBrand({
+        name: "Acme",
+        own_logo: own.light || own.dark,
+        own_logo_light: own.light,
+        own_logo_dark: own.dark,
+        // paths.logo names the core's logo when the project drew no light one.
+        paths: { logo: "/brand/logo.svg", logo_dark: "/brand/logo-dark.svg" },
+        ...DEFAULT_NUMBER_BRAND,
+        ...DEFAULT_LOOK,
+      }),
+    );
+  };
 const STATEMENT = { statement: { size: "a4" } };
 const text = () => document.querySelector("main")?.textContent ?? "";
 afterEach(close);
@@ -237,4 +255,25 @@ it("prints a record column for every row, not only the first page of the screen"
   expect(cells[0]).toContain("First day note");
   expect(cells[1]).toContain("Second day note");
   expect(cells[2]).toContain("Third day note");
+});
+
+it("prints the project's own light logo in the masthead, else its name", async () => {
+  await openAt(
+    "/pages/sales/overview?export=pdf",
+    seedLogo(page({ blocks: [STATEMENT] }), { light: true, dark: false }),
+  );
+  expect(
+    document.querySelector("[data-print-logo] img")?.getAttribute("src"),
+  ).toBe("/brand/logo.svg");
+});
+
+it("prints the name, never the core's logo, when the project drew only a dark logo", async () => {
+  await openAt(
+    "/pages/sales/overview?export=pdf",
+    seedLogo(page({ blocks: [STATEMENT] }), { light: false, dark: true }),
+  );
+  expect(document.querySelector("[data-print-logo] img")).toBeNull();
+  expect(
+    document.querySelector("[data-print-logo] .print-brand-name")?.textContent,
+  ).toBe("Acme");
 });

@@ -99,6 +99,14 @@ export const brandDocumentSchema = z.looseObject(
       .boolean()
       .optional()
       .describe("True when paths.logo is the project's own."),
+    own_logo_light: z
+      .boolean()
+      .optional()
+      .describe("True when the project has a logo file of its own."),
+    own_logo_dark: z
+      .boolean()
+      .optional()
+      .describe("True when the project has a logo-dark file of its own."),
     paths: z
       .record(z.string(), z.string({ error: "names no file the api serves" }), {
         error: "is not an object",
