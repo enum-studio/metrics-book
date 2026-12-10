@@ -503,8 +503,6 @@ export const differenceRoundsToZero = (
   brand: NumberBrand,
 ) => {
   const options = { ...brand, locale: "en", signDisplay: "never" } as const;
-  // The difference and zero through the same section and options: equal text
-  // means it shows as zero, whatever digits a unit or prefix carries.
   return (
     formatDifference(Math.abs(difference), format, options) ===
     formatDifference(0, format, options)

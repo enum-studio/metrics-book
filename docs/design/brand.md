@@ -95,7 +95,8 @@ each mode: the light mark is drawn from the light palette's `accent`, and
 `mark-dark.svg` from the dark palette's own `accent`, with the lines from
 `tile_colours` of that mode. Where the accent is under 3:1 on that mode's
 surface, the tile is that mode's `ink` with the lines in its `surface`. The
-default palette gives Harbor's blue tile, lighter in dark. The
+default palette, Bottle, gives a green tile, lighter in dark; the files on
+disk are drawn in Harbor's colours. The
 logo is that tile beside the name in the mode's `ink`, and
 replacing either changes no project. Each file may also be a PNG (`logo.png`, `mark.png`) where the
 organisation has no vector logo.

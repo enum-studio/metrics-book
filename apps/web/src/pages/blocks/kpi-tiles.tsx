@@ -6,6 +6,7 @@ import {
   formatDifference,
   formatStatus,
   formatValue,
+  relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
@@ -102,7 +103,7 @@ export function changeHint({
       : "in the previous period";
   const delta = value - comparison;
   const before = formatValue(comparison, format, brand);
-  const percent = comparison === 0 ? null : delta / Math.abs(comparison);
+  const percent = relativeChange(value, comparison);
   const direction = delta > 0 ? "Up" : "Down";
   // "Level with" follows the tile's verdict: the percent decides when there is
   // one. An amount that rounds to zero beside a percent that does not is said
