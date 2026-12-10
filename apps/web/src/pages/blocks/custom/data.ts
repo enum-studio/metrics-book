@@ -1,4 +1,10 @@
-import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
+import {
+  partNames,
+  pivotMetricPlanned,
+  pivotOf,
+  pivotParts,
+  tableRecordKey,
+} from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { reportDataset } from "../../../reports/data";
 import { datasetQuery } from "../../../catalog/dataset/queries";
@@ -9,6 +15,7 @@ import { trendData, trendNotesQuery } from "../trend";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
 import { columnsOf, tableQuery } from "../table/data";
+import { mapQuery } from "../map/data";
 import { historyQuery, recordsQuery, recordText } from "../records/data";
 import { treeQuery } from "../../../api/catalog";
 import { metricQuery } from "../../../catalog/metric/queries";
@@ -19,6 +26,7 @@ import {
 import { ownersQuery } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
+import { pivotPartQuery } from "../pivot/data";
 import { trendAnnotations } from "../data";
 import { trendRanges } from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
@@ -366,6 +374,38 @@ export const customDataQuery = (
             ),
           };
         }
+        case "map": {
+          // A script gets the first metric's points, and the comparison's
+          // when the map compares: what the page read plans for the map.
+          const ref = metricRefs(inputs.metrics)[0];
+          if (ref === undefined) throw new Error("Map metric missing");
+          const periods =
+            inputs.compare === true && props.filters.comparison !== null
+              ? (["current", "comparison"] as const)
+              : (["current"] as const);
+          return {
+            datasets: {},
+            data: await Promise.all(
+              periods.map((period) =>
+                queryPart(
+                  client,
+                  mapQuery(
+                    ref,
+                    inputs,
+                    props.filters,
+                    props.parameter,
+                    period,
+                    metricScope(viewer, ref, descriptors),
+                    partSource(read, partNames.map(0)),
+                    viewer === "anonymous",
+                  ),
+                  read,
+                  signal,
+                ),
+              ),
+            ),
+          };
+        }
         case "notice": {
           const ref = metricRef(inputs.metric);
           if (ref === undefined) throw new Error("Notice metric missing");
@@ -401,6 +441,45 @@ export const customDataQuery = (
             datasets: {},
             data: await client.query(alertsData(rules, viewer)),
           };
+        }
+        case "pivot": {
+          // Every metric's parts, the first from the page read, as a drawn
+          // trend gets every tab.
+          const pivot = pivotOf(inputs);
+          if (pivot === null) throw new Error("Pivot inputs missing");
+          const data = await Promise.all(
+            pivot.metrics.map(async (ref, index) => ({
+              metric: ref.metric,
+              parts: Object.fromEntries(
+                await Promise.all(
+                  pivotParts(pivot).map(
+                    async (part) =>
+                      [
+                        part,
+                        await queryPart(
+                          client,
+                          pivotPartQuery(
+                            inputs,
+                            index,
+                            part,
+                            props.filters,
+                            props.parameter,
+                            viewer ?? undefined,
+                            descriptors,
+                            pivotMetricPlanned(index)
+                              ? partSource(read, partNames.pivot(index, part))
+                              : undefined,
+                          ),
+                          read,
+                          signal,
+                        ),
+                      ] as const,
+                  ),
+                ),
+              ),
+            })),
+          );
+          return { datasets: {}, data };
         }
         default:
           throw new Error("This block has no shared data reader");

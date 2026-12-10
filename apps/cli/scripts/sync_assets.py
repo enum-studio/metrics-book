@@ -84,6 +84,8 @@ COPIED_FILES = (
         "stack/runner/src/metrics_book_runner/warehouses/publish_materialization.json",
         ASSETS / "publish_materialization.json",
     ),
+    # The ducklake build the jobs image pins, which a local lake must load too.
+    ("stack/runner/ducklake_extension.json", ASSETS / "ducklake_extension.json"),
     (
         "apps/cli/src/metrics_book/assets/definition_paths.json",
         REPOSITORY / "apps/api/src/services/definition-paths.json",

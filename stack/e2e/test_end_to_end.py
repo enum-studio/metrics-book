@@ -272,7 +272,9 @@ with tempfile.TemporaryDirectory(prefix="mb_e2e_parquet_") as temporary:
             served = Path(connection_path.split("?")[0])
             run = served.stem.removeprefix("serve-")
             marts = Path.from_uri(os.environ["MARTS_URI"])
-            parquet = marts / run / "fct_orders_base__order_lines.parquet"
+            # A mart's files in the generation: <mart>/<n>.parquet, as many as
+            # the lake held, read together like the views anfra opens.
+            parquet = marts / run / "fct_orders_base__order_lines" / "*.parquet"
         else:
             # Postgres serves views. Preserve their decimal values in a Parquet
             # snapshot so DuckDB, independently of anfra, computes the reference.
@@ -300,7 +302,8 @@ with tempfile.TemporaryDirectory(prefix="mb_e2e_parquet_") as temporary:
             "select cast(extract(year from order_created_date) * 100 "
             "+ extract(month from order_created_date) as integer) as month, "
             "sum(net_sales_excl_vat_eur) - sum(refunds_excl_vat_eur) "
-            "from read_parquet(?) where is_sold_item group by 1",
+            "from read_parquet(?, union_by_name = true) "
+            "where is_sold_item group by 1",
             [str(parquet)],
         ).fetchall()
         print(json.dumps({str(month): str(total) for month, total in rows}))
@@ -366,6 +369,28 @@ def served_views(stack: E2eStack) -> dict[str, int]:
         return counts
     postgres_counts: dict[str, int] = stack.jobs_python(SERVED_POSTGRES_VIEWS)
     return postgres_counts
+
+
+SERVED_ROWS = (
+    SERVED_CATALOG
+    + """
+import duckdb, json, sys
+with duckdb.connect(served_catalog, read_only=True) as connection:
+    print(json.dumps(connection.execute(sys.argv[1]).fetchall(), default=str))
+"""
+)
+
+
+def served_rows(stack: E2eStack, query: str) -> list[list[Any]]:
+    """The rows of a query over the served marts, as anfra's login reads them. On
+    duckdb the marts are in the lake, which no session of the warehouse opens: the
+    served catalog's views are what readers see."""
+    if stack.warehouse == "duckdb":
+        rows: list[list[Any]] = stack.jobs_python(SERVED_ROWS, query)
+        return rows
+    return [
+        list(row.values()) for row in stack.sql("warehouse_reader", "warehouse", query)
+    ]
 
 
 def volumes_of(stack: E2eStack, service: str) -> set[str]:
@@ -498,9 +523,10 @@ def test_records_publish_join_and_orphan_keys(
         ["cus_000001", "Called the customer"],
         ["customer_missing", "Called the customer"],
     ]
-    assert stack.warehouse_sql(
+    assert served_rows(
+        stack,
         "select number_of_notes from marts.dim_customer_notes_high_level__customers "
-        "where customer_id='cus_000001'"
+        "where customer_id='cus_000001'",
     ) == [[1]]
     (step,) = [s for s in stack.steps(first_run.id) if s["name"] == "records_orphans"]
     assert step["status"] == "passed"

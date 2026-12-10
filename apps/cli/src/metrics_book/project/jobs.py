@@ -9,6 +9,7 @@ JOB_NAMES = frozenset(
         "chain",
         "report_previews",
         "page_exports",
+        "kit_preview",
         "records_orphans",
         "sync",
         "load",

@@ -20,6 +20,7 @@ import { publishHover } from "../../charts/hover-sync";
 import { markersOn, trendNotesQuery } from "./trend";
 import { verdict } from "../../charts/change";
 import { changeHint, compactValue } from "./kpi-tiles";
+import { againstWords, statusChange } from "../../shell/status-chip";
 
 vi.mock("../../charts/line", () => ({
   LineView: (props: {
@@ -182,9 +183,27 @@ it("shows a conditional format's label as a chip in its section's kit status", a
   const chip = value?.querySelector("[data-status]");
   expect(chip?.getAttribute("data-status")).toBe("warning");
   expect(chip?.className).toBe("mb-status");
+  // Words alone: the kit draws them one step below the value.
+  expect(chip?.hasAttribute("data-figure")).toBe(false);
+  // The headline look the kit draws: a dot and the word, not a large chip.
+  expect(value?.getAttribute("data-headline")).toBe("dot");
 });
 
-it("writes a labelled tile's change as a number, never as a label", async () => {
+it("keeps the coloured change line of a tile without a status", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, TILE);
+  });
+  const tile = block("kpi_tiles");
+  expect(
+    tile.querySelector("[data-kpi-value]")?.hasAttribute("data-headline"),
+  ).toBe(false);
+  expect(tile.querySelector("[data-kpi-status-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-change]")?.getAttribute("data-outcome"),
+  ).toBe("better");
+});
+
+it("writes a labelled tile's change as muted words of its level, with no arrow or colour", async () => {
   const format =
     '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"';
   await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
@@ -199,9 +218,15 @@ it("writes a labelled tile's change as a number, never as a label", async () => 
   });
   const tile = block("kpi_tiles");
   expect(tile.querySelector("[data-kpi-value]")?.textContent).toBe("Watch");
-  expect(tile.querySelector("[data-kpi-change]")?.textContent).toBe(
-    "↑ 1 better",
+  // Healthy to Watch: the value rose, which its direction calls better, but
+  // its status got worse. The line says the level, and the chip the colour.
+  const change = tile.querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `1 level worse than ${againstWords(FILTERS.compare)}`,
   );
+  expect(change?.hasAttribute("data-kpi-status-change")).toBe(true);
+  expect(change?.hasAttribute("data-outcome")).toBe(false);
+  expect(change?.className).toBe("mb-change");
   expect(
     changeHint({
       value: 3,
@@ -211,6 +236,89 @@ it("writes a labelled tile's change as a number, never as a label", async () => 
       brand: BRAND,
     }),
   ).toBe("Up 3 on Healthy in the previous period.");
+});
+
+const NUMERIC = "[<0][status:worse]0.0%;[status:better]0.0%";
+
+const numericTile = (over: object) => ({
+  ...TILE,
+  data: { ...TILE.data, current: { value: 1, columns: [], rows: [["1"]] } },
+  format: NUMERIC,
+  spark: [],
+  ...over,
+});
+
+it("keeps a numeric status's figure and adds the words, muted", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: -0.01, comparison: 0.04 }),
+    );
+  });
+  const tile = block("kpi_tiles");
+  const value = tile.querySelector("[data-kpi-value]");
+  expect(value?.textContent).toBe("-1.0%");
+  // The figure keeps the headline's size: only a words-only status steps down.
+  expect(
+    value?.querySelector("[data-status]")?.hasAttribute("data-figure"),
+  ).toBe(true);
+  const change = tile.querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
+  );
+  // Two parts: the figure stays whole and the words after it wrap.
+  expect(
+    [...(change?.querySelectorAll(":scope > span") ?? [])].map(
+      (part) => part.textContent,
+    ),
+  ).toEqual(["↓ 5.0%", `2 levels worse than ${againstWords(FILTERS.compare)}`]);
+  expect(change?.hasAttribute("data-kpi-status-change")).toBe(true);
+  expect(change?.hasAttribute("data-outcome")).toBe(false);
+  expect(change?.hasAttribute("data-verdict")).toBe(false);
+});
+
+it("shows no arrow before a status's figure when its change rounds to 0.0%", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: 0.040004, comparison: 0.04 }),
+    );
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe(
+    `0.0% · Same level as ${againstWords(FILTERS.compare)}`,
+  );
+});
+
+it("drops the change line and keeps the dot when nothing is compared", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(
+      tileQuery(SALES, FILTERS, null, false).queryKey,
+      numericTile({ value: -0.01, comparison: null }),
+    );
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-value] [data-status]")?.textContent,
+  ).toBe("-1.0%");
+});
+
+it("drops the change line and keeps the dot when the comparison has no status", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      format: '[>=2][status:worse]"At risk";"Fine"',
+      value: 2,
+      comparison: 1,
+      spark: [],
+    });
+  });
+  const tile = block("kpi_tiles");
+  expect(tile.querySelector("[data-kpi-change]")).toBeNull();
+  expect(
+    tile.querySelector("[data-kpi-value] [data-status]")?.textContent,
+  ).toBe("At risk");
 });
 
 it("draws the tiles with the kit's markup, the change a pill in a dashboard's grid", async () => {
@@ -275,6 +383,125 @@ it("reads an inline change as the arrow, the signed share and what it is against
   );
   // The inline change is the kit's change without its pill.
   expect(change?.className).toBe("mb-change");
+  expect(change?.getAttribute("data-outcome")).toBe("better");
+});
+
+it.each([
+  [1000276, 1000000, "276"],
+  [999724, 1000000, "276"],
+])(
+  "shows a change that rounds to 0.0%% as neutral, with its amount and no arrow or tone (%s against %s)",
+  async (value, comparison, amount) => {
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        value,
+        comparison,
+      });
+    });
+    const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+    expect(change?.textContent).toBe(`${amount} (0.0%)`);
+    expect(change?.getAttribute("data-verdict")).toBe("flat");
+    expect(change?.hasAttribute("data-outcome")).toBe(false);
+  },
+);
+
+it.each([
+  ["[$€]#,##0.00", 0.0049, "€0.00", "flat"],
+  ["[$€]#,##0.00", -0.0049, "€0.00", "flat"],
+  ["[$€]#,##0.00", 0.0051, "↑ €0.01 better", "better"],
+  ["[$€]#,##0.00", -0.0051, "↓ €0.01 worse", "worse"],
+  ["#,##0", 0.49, "0", "flat"],
+  ["#,##0", -0.49, "0", "flat"],
+  ["#,##0", 0.51, "↑ 1 better", "better"],
+  ["#,##0", -0.51, "↓ 1 worse", "worse"],
+])(
+  "shows an amount that rounds to zero as neutral when the comparison is 0 (%s, %s)",
+  async (format, value, text, said) => {
+    await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+      client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+        ...TILE,
+        format,
+        value,
+        comparison: 0,
+      });
+    });
+    const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+    expect(change?.textContent).toBe(text);
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+    expect(change?.hasAttribute("data-outcome")).toBe(said !== "flat");
+  },
+);
+
+it.each([
+  [0.0049, "Level with €0.00 in the previous period."],
+  [-0.0049, "Level with €0.00 in the previous period."],
+  [0.0051, "Up €0.01 on €0.00 in the previous period."],
+  [-0.0051, "Down €0.01 on €0.00 in the previous period."],
+])("words a change from 0 by its amount: %s is %s", (value, sentence) => {
+  expect(
+    changeHint({
+      value,
+      comparison: 0,
+      compare: "prior_period",
+      format: "[$€]#,##0.00",
+      brand: BRAND,
+    }),
+  ).toBe(sentence);
+});
+
+it("says Level with only when the percent rounds to zero too, and otherwise writes the percent", () => {
+  const hint = (value: number, comparison: number, format: string) =>
+    changeHint({
+      value,
+      comparison,
+      compare: "prior_period",
+      format,
+      brand: BRAND,
+    });
+  // The amount shows as 0.0% but the change is 2.0% of the base.
+  expect(hint(0.0102, 0.01, "0.0%")).toBe(
+    "Up 2.0% on 1.0% in the previous period.",
+  );
+  expect(hint(0.0098, 0.01, "0.0%")).toBe(
+    "Down 2.0% on 1.0% in the previous period.",
+  );
+  // The percent rounds to zero: level, whatever the amount.
+  expect(hint(1000276, 1000000, "#,##0")).toBe(
+    "Level with 1,000,000 in the previous period.",
+  );
+});
+
+it.each([
+  [0.0049, "0.00"],
+  [-0.0049, "0.00"],
+  [0.0051, "\u2191 0.01"],
+  [-0.0051, "\u2193 0.01"],
+])(
+  "draws no arrow on a status change from 0 whose amount rounds to zero (%s)",
+  (value, figure) => {
+    expect(
+      statusChange(
+        value,
+        0,
+        "[<0][status:worse]#,##0.00;[status:better]#,##0.00",
+        "prior_period",
+        BRAND,
+      )?.figure,
+    ).toBe(figure);
+  },
+);
+
+it("keeps the arrow and tone for a change just over half a tenth of a percent", async () => {
+  await show([{ kpi_tiles: { metrics: [SALES] } }], (client) => {
+    client.setQueryData(tileQuery(SALES, FILTERS, null, false).queryKey, {
+      ...TILE,
+      value: 1000510,
+      comparison: 1000000,
+    });
+  });
+  const change = block("kpi_tiles").querySelector("[data-kpi-change]");
+  expect(change?.textContent).toBe("↑ 510 (0.1%) better");
   expect(change?.getAttribute("data-outcome")).toBe("better");
 });
 
@@ -764,7 +991,12 @@ it.each([0, null])("hides a notice whose value is %s", async (value) => {
   await show([{ notice: NOTICE }], (client) => {
     client.setQueryData(noticeQuery(SALES, FILTERS, null).queryKey, {
       format: null,
-      data: { value, columns: [], rows: [[value]] },
+      // The api records every number as a string with every digit.
+      data: {
+        value,
+        columns: [],
+        rows: [[value === null ? null : String(value)]],
+      },
       value,
     });
   });

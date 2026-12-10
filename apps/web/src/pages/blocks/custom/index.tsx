@@ -94,6 +94,8 @@ export function CustomFrame({
         }),
         onSettled(state) {
           frame.current?.setAttribute("data-custom-settled", state);
+          // Loading until it has drawn, which an export checks (pages/settled.ts).
+          frame.current?.toggleAttribute("data-loading", state === "pending");
         },
       },
     );
@@ -124,6 +126,7 @@ export function CustomFrame({
         title="Custom block host"
         src={framePath}
         data-custom-settled={error ? "failed" : "pending"}
+        data-loading={error ? undefined : ""}
         className="block h-80 w-full border-0"
         onLoad={() => {
           setLoaded(true);
@@ -152,8 +155,13 @@ export default function CustomBlock(props: BlockProps) {
   const block = props.inputs.block;
   const alerts = block === "alerts";
   const records = block === "records";
+  // A pivot reads like the metric blocks: from the page read, as a viewer.
   const metrics =
-    block === "kpi_tiles" || block === "trend" || block === "notice";
+    block === "kpi_tiles" ||
+    block === "trend" ||
+    block === "notice" ||
+    block === "map" ||
+    block === "pivot";
   const viewer = usePageViewer(
     alerts ||
       records ||

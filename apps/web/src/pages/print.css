@@ -1,0 +1,137 @@
+/*
+ * A page with a statement, exported as a PDF, is a document (print-mode.ts):
+ * its tables in order with no controls, nothing that only a screen needs, and
+ * the footer of the brand on every page. Everything here is display. The page
+ * asks the api for exactly what it asked before.
+ */
+.print-only {
+  display: none;
+}
+
+/*
+ * The paper's width, before the page is printed: a chart measures its box when
+ * it draws, on screen rules, so the sheet is already as wide as the printed
+ * page's content (the paper less its 16mm margins) and a chart is not drawn at
+ * a screen's width and cut off at the paper's edge.
+ */
+main.preview-sheet:has([data-print]) {
+  box-sizing: border-box;
+  width: 178mm;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
+  width: calc(215.9mm - 32mm);
+}
+
+@media print {
+  .print-only {
+    display: block;
+  }
+
+  /* The paper is the sheet's own colour to its edge, in either theme: the page ground would show below the last row of a short last page. */
+  html:has([data-print]),
+  body:has([data-print]) {
+    background: var(--mb-surface);
+  }
+
+  /* The sheet is the paper: its margin is the page's. */
+  main.preview-sheet:has([data-print]) {
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* The entity is named by the statement, and a reader has no use for the key. */
+  [data-print] [data-parameter-title],
+  [data-print] [data-reading-time],
+  /* A statement is the entity's own record: no change against a prior period. A status chip is the value itself and stays. */
+  [data-print] .mb-change {
+    display: none;
+  }
+
+  /*
+   * A reader of paper has nothing to press: every block, not only a table, prints
+   * without its controls (metric tabs, view and size pickers, "Show every point",
+   * "Download CSV"). A label that wraps a picker goes with it.
+   */
+  [data-print]
+    :is(
+      button,
+      select,
+      input,
+      textarea,
+      .mb-button,
+      .mb-segmented,
+      [role="tablist"],
+      a[download],
+      .select-control,
+      label:has(select, input),
+      [data-screen-only]
+    ) {
+    display: none !important;
+  }
+
+  /* Sections flow one after another; a table breaks between rows, never inside one. */
+  body:has([data-print]) main.preview-sheet > .block-stack > section {
+    break-inside: auto;
+  }
+  body:has([data-print]) main.preview-sheet > .block-stack > section + section {
+    break-before: auto;
+  }
+  /*
+   * A heading stays with what it heads. A block that cannot split (a chart, a
+   * map, a grid) moves whole to the next page, and its heading with it; only a
+   * table splits, between rows. The heading is in the section and the blocks sit
+   * in a grid after it, so both ends are told: the heading never ends a page,
+   * and a block with no table in it never starts on one and ends on the next.
+   */
+  [data-print] .mb-section-title {
+    break-after: avoid;
+  }
+  [data-print] .report-section-blocks {
+    break-before: avoid;
+  }
+  [data-print] .report-section-blocks > :not(:has(.print-table)) {
+    break-inside: avoid;
+  }
+
+  [data-print-logo] img {
+    display: block;
+    max-height: 14mm;
+    max-width: 60mm;
+    margin-bottom: var(--space-3);
+  }
+  .print-brand-name {
+    font-weight: 600;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+    font-variant-numeric: tabular-nums;
+  }
+  .print-table thead {
+    display: table-header-group;
+  }
+  .print-table tr {
+    break-inside: avoid;
+  }
+  .print-table th,
+  .print-table td {
+    padding: 3pt 6pt;
+    text-align: left;
+    border-bottom: 0.5pt solid var(--mb-border);
+  }
+  .print-table th {
+    color: var(--mb-ink-secondary);
+    font-weight: 600;
+  }
+  .print-table .print-num {
+    text-align: right;
+  }
+  .print-table .print-nowrap {
+    white-space: nowrap;
+  }
+}

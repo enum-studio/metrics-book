@@ -12,6 +12,7 @@ import { customDataQuery } from "./data";
 import { datasetQuery, type Dataset } from "../../../catalog/dataset/queries";
 import { annotationsQuery, noticeQuery, tileQuery, trendQuery } from "../data";
 import { trendNotesQuery } from "../trend";
+import { mapQuery } from "../map/data";
 
 const tree: Tree = {
   bridge: null,
@@ -73,7 +74,7 @@ it("does not share nested metric results across viewer changes", async () => {
     comparison: null,
     spark: [],
     data: {
-      current: { value, columns: [], rows: [[value]] },
+      current: { value, columns: [], rows: [[String(value)]] },
       comparison: null,
       spark: null,
     },
@@ -85,14 +86,14 @@ it("does not share nested metric results across viewer changes", async () => {
     current: [{ date: "2026-11-25", value }],
     previous: [],
     data: {
-      current: { points: [], columns: [], rows: [[value]] },
+      current: { points: [], columns: [], rows: [[String(value)]] },
       previous: null,
     },
   });
   const notice = (value: number) => ({
     format: null,
     value,
-    data: { value, columns: [], rows: [[value]] },
+    data: { value, columns: [], rows: [[String(value)]] },
   });
   client.setQueryData(
     noticeQuery(ref, props.filters, props.parameter).queryKey,
@@ -374,7 +375,12 @@ it("retains the statement's size, entity and resolved dates without a data query
     ),
   ).toEqual({
     datasets: {},
-    data: { size: "letter", title: "a", range: props.filters.range },
+    data: {
+      size: "letter",
+      title: "a",
+      facts: [],
+      range: props.filters.range,
+    },
   });
   expect(
     client
@@ -483,3 +489,51 @@ it.each(["truncated", "conflicting"])(
     client.clear();
   },
 );
+
+it("gives a drawn map its first metric's points and, when it compares, the comparison's", async () => {
+  const client = clientWithCatalog();
+  const ref = { dataset: "shop", metric: "sales" };
+  const viewer = "person:A" as const;
+  const inputs = {
+    block: "map",
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+    metrics: [ref, { dataset: "shop", metric: "orders" }],
+    compare: true,
+  };
+  const answer = (value: number) => ({
+    points: [
+      {
+        key: "a",
+        label: "a",
+        latitude: 1,
+        longitude: 2,
+        category: null,
+        value,
+      },
+    ],
+    missing: 0,
+    capped: false,
+    label: "Sales",
+    format: null,
+    dated: true,
+    csv: null,
+    data: { columns: [], rows: [] },
+  });
+  for (const [period, value] of [
+    ["current", 10],
+    ["comparison", 8],
+  ] as const)
+    client.setQueryData(
+      mapQuery(ref, inputs, props.filters, props.parameter, period, {
+        viewer,
+      }).queryKey,
+      answer(value),
+    );
+  expect(
+    await client.query(
+      customDataQuery({ ...props, inputs }, undefined, viewer),
+    ),
+  ).toEqual({ datasets: {}, data: [answer(10), answer(8)] });
+});

@@ -3,7 +3,6 @@
  * Do not make direct changes to the file.
  */
 
-import type warehouseProviderMetadata from "../../../../stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json";
 export interface paths {
   "/api/auth/impersonation/context": {
     parameters: {
@@ -1142,6 +1141,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/saved/blocks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["save_block"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/saved/folders": {
     parameters: {
       query?: never;
@@ -1203,7 +1218,7 @@ export interface paths {
     delete: operations["remove_saved_item"];
     options?: never;
     head?: never;
-    patch?: never;
+    patch: operations["update_saved_item"];
     trace?: never;
   };
   "/api/v1/me/saved/state": {
@@ -3265,14 +3280,7 @@ export interface components {
     PasswordLinkRequest: {
       email: string;
     };
-    QueryValue:
-      | string
-      | boolean
-      | null
-      | components["schemas"]["QueryValue"][]
-      | {
-          [key: string]: components["schemas"]["QueryValue"];
-        };
+    QueryValue: QueryValue;
     Question: {
       answer_count: number;
       answers: components["schemas"]["Answer"][];
@@ -3466,6 +3474,14 @@ export interface components {
       kid: string;
       revoked_at: string;
     };
+    SavedBlock: {
+      filters: {
+        [key: string]: string | string[];
+      } | null;
+      kind: string;
+      page: string;
+      place: string;
+    };
     SyncDiscardBody: {
       /** @default false */
       dry_run: boolean;
@@ -3647,7 +3663,7 @@ export interface components {
       soft_percent: number;
     };
     /** @enum {string} */
-    WarehouseResourceProvider: keyof typeof warehouseProviderMetadata.warehouses;
+    WarehouseResourceProvider: "duckdb" | "bigquery" | "snowflake" | "postgres";
     WarehouseResources: {
       configured: boolean;
       policy: components["schemas"]["WarehouseResourcePolicy"];
@@ -3661,42 +3677,10 @@ export interface components {
       };
       warehouse: components["schemas"]["WarehouseResourceProvider"];
     };
-    __schema0:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema0"][]
-      | {
-          [key: string]: components["schemas"]["__schema0"];
-        };
-    __schema1:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema1"][]
-      | {
-          [key: string]: components["schemas"]["__schema1"];
-        };
-    __schema2:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema2"][]
-      | {
-          [key: string]: components["schemas"]["__schema2"];
-        };
-    __schema3:
-      | string
-      | number
-      | boolean
-      | null
-      | components["schemas"]["__schema3"][]
-      | {
-          [key: string]: components["schemas"]["__schema3"];
-        };
+    __schema0: __schema0;
+    __schema1: __schema1;
+    __schema2: __schema2;
+    __schema3: __schema3;
   };
   responses: never;
   parameters: never;
@@ -16648,6 +16632,7 @@ export interface operations {
               position: number;
             }[];
             items: {
+              block: components["schemas"]["SavedBlock"] | null;
               /** Format: date-time */
               created_at: string;
               folder_id: string | null;
@@ -16660,7 +16645,8 @@ export interface operations {
                 | "dataset"
                 | "model"
                 | "term"
-                | "source";
+                | "source"
+                | "block";
               label: string;
               link_target: {
                 key: {
@@ -16677,11 +16663,167 @@ export interface operations {
                   | "question"
                   | "inbox";
               } | null;
+              name: string | null;
+              position: number;
               /** @enum {string} */
               state: "ok" | "moved_or_removed";
               target: string;
             }[];
             pinned_count: number;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  save_block: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          filters: {
+            [key: string]: string | string[];
+          } | null;
+          folder_id: string | null;
+          name?: string | null;
+          page: string;
+          place: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changed: boolean;
+            folder_id: string | null;
+            /** @enum {string} */
+            kind:
+              | "metric"
+              | "page"
+              | "report"
+              | "dataset"
+              | "model"
+              | "term"
+              | "source"
+              | "block";
+            target: string;
           };
         };
       };
@@ -16966,7 +17108,8 @@ export interface operations {
                 | "dataset"
                 | "model"
                 | "term"
-                | "source";
+                | "source"
+                | "block";
               target: string;
             }[];
           };
@@ -17145,7 +17288,8 @@ export interface operations {
                   | "dataset"
                   | "model"
                   | "term"
-                  | "source";
+                  | "source"
+                  | "block";
                 target: string;
               }[];
             };
@@ -17274,6 +17418,7 @@ export interface operations {
     requestBody?: {
       content: {
         "application/json": {
+          index?: number;
           name?: string;
           parent_id?: string | null;
           position?: number;
@@ -17427,7 +17572,8 @@ export interface operations {
             | "dataset"
             | "model"
             | "term"
-            | "source";
+            | "source"
+            | "block";
           target: string;
         };
       };
@@ -17450,7 +17596,8 @@ export interface operations {
               | "dataset"
               | "model"
               | "term"
-              | "source";
+              | "source"
+              | "block";
             target: string;
           };
         };
@@ -17575,7 +17722,8 @@ export interface operations {
           | "dataset"
           | "model"
           | "term"
-          | "source";
+          | "source"
+          | "block";
         target: string;
       };
       header?: never;
@@ -17593,6 +17741,169 @@ export interface operations {
           "application/json": {
             /** @constant */
             removed: true;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  update_saved_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          folder_id?: string | null;
+          index?: number;
+          /** @enum {string} */
+          kind:
+            | "metric"
+            | "page"
+            | "report"
+            | "dataset"
+            | "model"
+            | "term"
+            | "source"
+            | "block";
+          name?: string | null;
+          target: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            changed: boolean;
+            folder_id: string | null;
+            /** @enum {string} */
+            kind:
+              | "metric"
+              | "page"
+              | "report"
+              | "dataset"
+              | "model"
+              | "term"
+              | "source"
+              | "block";
+            name: string | null;
+            position: number;
+            target: string;
           };
         };
       };
@@ -18992,7 +19303,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -19921,7 +20251,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -23062,6 +23411,7 @@ export interface operations {
     requestBody?: {
       content: {
         "application/json": {
+          blocks?: string[];
           filters?: {
             [key: string]: string | string[];
           };
@@ -25761,7 +26111,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -25912,7 +26281,26 @@ export interface operations {
               hidden: boolean;
               id: string;
               key: string | null;
+              /** @description Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny. */
+              masked_fields?: {
+                /** @description narrow.<key>, the masked narrow key. */
+                field: string;
+                /** @enum {string} */
+                mask:
+                  | "sha256"
+                  | "sha256_number"
+                  | "round"
+                  | "null"
+                  | "constant"
+                  | "deny"
+                  | "last4"
+                  | "year";
+                /** @description The dimension behind the key, as model.field. */
+                semantic_field?: string;
+                tag: string;
+              }[];
               metric: string | null;
+              /** @description The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each. */
               narrow: {
                 [key: string]: string;
               };
@@ -29385,3 +29773,48 @@ export interface operations {
     };
   };
 }
+
+export type QueryValue =
+  | string
+  | boolean
+  | null
+  | QueryValue[]
+  | {
+      [key: string]: QueryValue;
+    };
+export type __schema0 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema0[]
+  | {
+      [key: string]: __schema0;
+    };
+export type __schema1 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema1[]
+  | {
+      [key: string]: __schema1;
+    };
+export type __schema2 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema2[]
+  | {
+      [key: string]: __schema2;
+    };
+export type __schema3 =
+  | string
+  | number
+  | boolean
+  | null
+  | __schema3[]
+  | {
+      [key: string]: __schema3;
+    };

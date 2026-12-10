@@ -20,10 +20,13 @@ import {
   signIn,
 } from "../../test/service-account.js";
 import pg from "pg";
+import { fixtureSemanticDigest } from "../../test/anfra-fixture.js";
+import { publishRecordRowPolicy } from "../../test/records.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createApp } from "../app.js";
 import { createMetricOwners } from "../services/metric-owners.js";
@@ -40,6 +43,7 @@ import { createPageRead } from "../services/page-read.js";
 import type { QueryService } from "../services/query.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
+const MASKING_KEY = maskingKey("5e".repeat(32));
 let closeFixture: (() => Promise<void>) | undefined;
 let cookie: string;
 const pages: PageCatalog = {
@@ -81,13 +85,21 @@ function application(
     now?: () => Date;
     previews?: boolean;
     rowRules?: DatasetCatalog["rowRules"];
+    /** The semantic digest the API was built with, which a published row policy must match. */
+    semanticSourceDigest?: string;
     /** Sees each query the page read runs, as it runs it. */
     onRead?: (input: Parameters<QueryService["queryDataset"]>[1]) => void;
   } = {},
 ) {
   const runtime = fixture.withAuthorizer(authorizer, pages.alert_rules);
   const datasets = options.rowRules
-    ? { ...runtime.datasets, rowRules: options.rowRules }
+    ? {
+        ...runtime.datasets,
+        rowRules: options.rowRules,
+        ...(options.semanticSourceDigest !== undefined && {
+          semanticSourceDigest: options.semanticSourceDigest,
+        }),
+      }
     : runtime.datasets;
   const pageService = createPageService({
     pool,
@@ -161,6 +173,7 @@ function application(
       queries: runtime.queries,
       recordTypes: pages.record_types,
       store: createRecordStore(pool, authorizer, pages),
+      maskingKey: MASKING_KEY,
     }),
     alertService: runtime.service,
     metricOwners: createMetricOwners({
@@ -871,28 +884,43 @@ async function withBlocks(
   }
 }
 
-/** Queues a PDF of the page as it stands and reads the export's notes for one `from` day. */
-async function notesReader() {
+/** Deploys the annotation type the pages' trends read their notes from, as `type` declares it. */
+async function deployNotes(type: typeof NOTES = NOTES) {
   await migrator.query(
-    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do nothing",
+    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do update set attach=excluded.attach",
     [
-      NOTES.name,
-      JSON.stringify(NOTES.attach),
-      JSON.stringify(NOTES.fields),
-      NOTES.edit,
+      type.name,
+      JSON.stringify(type.attach),
+      JSON.stringify(type.fields),
+      type.edit,
     ],
   );
+}
+
+/**
+ * Queues a PDF of the page as it stands and reads the export's notes for one
+ * `from` day. `narrower` sends include_narrower=true, as the trend does;
+ * `extra` appends keys after it.
+ */
+async function notesReader() {
+  await deployNotes();
   const app = application(undefined, { now: NOW });
   const { export_id } = await queue("pdf", app);
   const render = createPageExportRender(fixture.built.auth);
   const { access_token } = await render.exchange(await claim(export_id));
-  return async (day: string) => {
+  return async (
+    day: string,
+    narrower = false,
+    extra: readonly (readonly [string, string])[] = [],
+  ) => {
     const input = new URLSearchParams({
       metric: RULE.metric.metric,
       from: day,
       to: "2026-12-05",
       "narrow.orders.channel": "web",
+      ...(narrower && { include_narrower: "true" }),
     });
+    for (const [key, value] of extra) input.append(key, value);
     return (
       await from(app, `/api/v1/records/annotation?${input.toString()}`, {
         headers: { authorization: `Bearer ${access_token}` },
@@ -911,9 +939,19 @@ it("lets a trend shorter than the page period read its own notes, and the page's
     async () => {
       const read = await notesReader();
       // The window's six months start in July; the page's year starts in January.
-      expect(await read("2026-07-01")).toBe(200);
-      expect(await read("2026-01-01")).toBe(200);
-      expect(await read("2026-04-01")).toBe(401);
+      for (const narrower of [false, true]) {
+        expect(await read("2026-07-01", narrower)).toBe(200);
+        expect(await read("2026-01-01", narrower)).toBe(200);
+        expect(await read("2026-04-01", narrower)).toBe(401);
+      }
+      // Near misses of the one extra key the trend sends: another value, the
+      // key twice, or the key beside an entity read's keys.
+      for (const [narrower, extra] of [
+        [false, [["include_narrower", "false"]]],
+        [true, [["include_narrower", "true"]]],
+        [true, [["keys", "order-1"]]],
+      ] as const)
+        expect(await read("2026-07-01", narrower, extra)).toBe(401);
     },
   );
 });
@@ -943,6 +981,459 @@ it("lets two trends of one metric read notes from each window's own first day", 
       expect(await read("2026-11-01")).toBe(401);
     },
   );
+});
+
+const PROFIT = {
+  dataset: "ecommerce_profit",
+  metric: "total_cost_of_goods_sold_excl_vat",
+};
+const CUSTOMER = "fct_orders_base__orders.customer_id";
+/** The notes type of the equality tests: on a sales and a finance metric, narrowed by channel, country or customer. */
+const WIDE_NOTES = {
+  ...NOTES,
+  attach: {
+    ...NOTES.attach,
+    metrics: [RULE.metric, PROFIT],
+    narrow_by: ["orders.channel", "orders.country", CUSTOMER],
+  },
+};
+const notesAnswer = z.object({
+  records: z.array(
+    z.looseObject({
+      id: z.uuid(),
+      fields: z.record(z.string(), z.unknown()),
+      narrow: z.record(z.string(), z.string()),
+      masked_fields: z.array(z.unknown()).optional(),
+    }),
+  ),
+});
+
+/** Writes a shown note on `metric` from `day`, narrowed as given, and returns its id. */
+async function writeNote(
+  metric: string,
+  day: string,
+  narrow: Record<string, string>,
+  text: string,
+) {
+  const id = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,narrow,created_by,created_by_kind)
+     values($1,'annotation',$2,$3,$4,'fixture','person')`,
+    [id, metric, day, JSON.stringify(narrow)],
+  );
+  await migrator.query(
+    "insert into record_version(record_id,version,fields,author) values($1,1,$2,'fixture')",
+    [id, JSON.stringify({ text })],
+  );
+  return id;
+}
+
+type NotesRead = {
+  status: number;
+  records: z.infer<typeof notesAnswer>["records"] | null;
+};
+
+/**
+ * Reads `metric`'s notes twice under the same filters: through a PDF export's
+ * bearer, as the render does, and as `session`'s own page read, as the trend
+ * on screen does. Both send the trend's query: its range, the page's channel
+ * and include_narrower=true. The range is the page trend's own attachment
+ * scope, so a metric the export holds no scope for is asked the same way.
+ */
+async function readNotesBothWays(
+  app: ReturnType<typeof application>,
+  session: string,
+  metric: string,
+) {
+  const { export_id } = await queue("pdf", app, undefined, session);
+  const scopes = z
+    .array(z.unknown())
+    .parse(
+      (
+        await pool.query<{ required_filters: unknown }>(
+          "select required_filters from page_export where id=$1",
+          [export_id],
+        )
+      ).rows[0]?.required_filters,
+    )
+    .flatMap((entry) => {
+      const parsed = z
+        .object({
+          attachment: z.object({
+            metric: z.string(),
+            from: z.iso.date(),
+            to: z.iso.date(),
+          }),
+        })
+        .safeParse(entry);
+      return parsed.success ? [parsed.data.attachment] : [];
+    });
+  const range = scopes.find((scope) => scope.metric === RULE.metric.metric);
+  if (!range) throw new Error("Missing the page trend's attachment scope");
+  const input = new URLSearchParams({
+    metric,
+    from: range.from,
+    to: range.to,
+    "narrow.orders.channel": "web",
+    include_narrower: "true",
+  });
+  const render = createPageExportRender(fixture.built.auth);
+  const { access_token } = await render.exchange(await claim(export_id));
+  const read = async (headers: Record<string, string>): Promise<NotesRead> => {
+    const response = await from(
+      app,
+      `/api/v1/records/annotation?${input.toString()}`,
+      { headers },
+    );
+    return {
+      status: response.status,
+      records:
+        response.status === 200
+          ? notesAnswer
+              .parse(await response.json())
+              .records.sort((a, b) => a.id.localeCompare(b.id))
+          : null,
+    };
+  };
+  return {
+    export_id,
+    access_token,
+    scoped: scopes.map((scope) => scope.metric),
+    exported: await read({ authorization: `Bearer ${access_token}` }),
+    page: await read({ cookie: session }),
+  };
+}
+const idsOf = (read: NotesRead) => read.records?.map((note) => note.id) ?? [];
+
+// The PDF must never show a note its requester could not see on the page:
+// the export's notes read answers exactly what the requester's own page read
+// answers, ids and content, under the same filters.
+it("answers a row-scoped requester's PDF notes exactly as their page read, without a note their row rules exclude", async () => {
+  const restore = await publishRecordRowPolicy(
+    migrator,
+    RULE.metric.dataset,
+    fixtureSemanticDigest(),
+  );
+  try {
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], grain: "month" } }],
+      "year_to_date",
+      async () => {
+        pages.record_types = [WIDE_NOTES];
+        await deployNotes(WIDE_NOTES);
+        const app = application(undefined, {
+          now: NOW,
+          semanticSourceDigest: fixtureSemanticDigest(),
+          rowRules: (name) =>
+            name === RULE.metric.dataset
+              ? [{ field: "orders.country", attribute: "markets" }]
+              : [],
+        });
+        const session = await signIn(fixture.built, ["viewer"], {
+          markets: ["DK"],
+        });
+        // Both are narrowed on the country the page leaves unfiltered, so
+        // only include_narrower brings either into the read.
+        const allowed = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          { "orders.channel": "web", "orders.country": "DK" },
+          "Denmark's web orders after the change",
+        );
+        const excluded = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          { "orders.channel": "web", "orders.country": "SE" },
+          "Sweden's web orders after the change",
+        );
+        const { exported, page } = await readNotesBothWays(
+          app,
+          session,
+          RULE.metric.metric,
+        );
+        expect(page.status).toBe(200);
+        expect(exported).toEqual(page);
+        expect(idsOf(page)).toContain(allowed);
+        expect(idsOf(page)).not.toContain(excluded);
+      },
+    );
+  } finally {
+    await restore();
+  }
+});
+
+it("answers no note on a restricted domain's metric through the PDF, as the requester's page read refuses it", async () => {
+  await withBlocks(
+    [
+      { trend: { metrics: [RULE.metric], grain: "month" } },
+      { trend: { metrics: [PROFIT], grain: "month" } },
+    ],
+    "year_to_date",
+    async () => {
+      pages.record_types = [WIDE_NOTES];
+      await deployNotes(WIDE_NOTES);
+      const app = application(undefined, { now: NOW });
+      const restricted = await writeNote(
+        PROFIT.metric,
+        "2026-03-10",
+        { "orders.channel": "web" },
+        "Costs rose with the new supplier",
+      );
+      // The note is there: a finance reader's page read shows it.
+      const finance = await readNotesBothWays(
+        app,
+        await signIn(fixture.built, ["viewer", "finance_viewer"]),
+        PROFIT.metric,
+      );
+      expect(idsOf(finance.page)).toContain(restricted);
+      expect(finance.exported).toEqual(finance.page);
+      // A viewer cannot open finance: neither read answers a note.
+      const { scoped, exported, page } = await readNotesBothWays(
+        app,
+        cookie,
+        PROFIT.metric,
+      );
+      expect(page).toEqual({ status: 404, records: null });
+      expect(scoped).not.toContain(PROFIT.metric);
+      expect(exported).toEqual({ status: 401, records: null });
+    },
+  );
+});
+
+it("masks a note's tagged narrow for a reader without the tag on the page, the REST read and the PDF, and shows it to a pii reader", async () => {
+  const nodes = [
+    `dbt_column:${CUSTOMER}`,
+    `dimension:${CUSTOMER}`,
+    "dimension:orders.channel",
+    "policy_tag:pii",
+    "dbt_column:orders.channel",
+  ];
+  // pii is masked for a viewer and unmasked for pii_reader. orders.channel
+  // reads an untagged column, as the sync records it: with no edge it could
+  // read any column of its model and would take the model's tags.
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
+     ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$4]),
+     ($2, 'dimension', 'semantic', $5, '{"policy_tags":["pii"]}'::jsonb, array[$4]),
+     ($3, 'dimension', 'semantic', 'channel', '{}'::jsonb, array[$4]),
+     ($6, 'dbt_column', 'mart', 'channel', '{}'::jsonb, array[$4])`,
+    [...nodes.slice(0, 3), RULE.metric.dataset, CUSTOMER, nodes[4]],
+  );
+  await migrator.query(
+    "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+    [nodes[2], nodes[4]],
+  );
+  const policy = (mask: string) =>
+    migrator.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+         jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', $1::text,
+           'aggregates', case when $1 = 'deny' then 'deny' else 'count_only' end))
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [mask],
+    );
+  await policy("sha256");
+  const real = "customer-4711";
+  const hashed = maskCell(
+    real,
+    tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+    "text",
+    MASKING_KEY,
+  );
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  const auditOf = async (exportId: string) =>
+    (
+      await pool.query<{ masking: unknown }>(
+        "select masking from page_export where id=$1",
+        [exportId],
+      )
+    ).rows[0]?.masking;
+  try {
+    await withBlocks(
+      [{ trend: { metrics: [RULE.metric], grain: "month" } }],
+      "year_to_date",
+      async () => {
+        pages.record_types = [WIDE_NOTES];
+        await deployNotes(WIDE_NOTES);
+        const app = application(undefined, { now: NOW });
+        const narrow = { "orders.channel": "web", [CUSTOMER]: real };
+        const tagged = await writeNote(
+          RULE.metric.metric,
+          "2026-03-10",
+          narrow,
+          "A large order from one customer",
+        );
+        const noteOf = (read: NotesRead) =>
+          read.records?.find((note) => note.id === tagged);
+        const viewer = await signIn(fixture.built, ["viewer"]);
+        const reader = await signIn(fixture.built, ["viewer", "pii_reader"]);
+        for (const [session, shown, fields] of [
+          [
+            viewer,
+            { "orders.channel": "web", [CUSTOMER]: hashed },
+            [
+              {
+                field: `narrow.${CUSTOMER}`,
+                tag: "pii",
+                mask: "sha256",
+                semantic_field: CUSTOMER,
+              },
+            ],
+          ],
+          [reader, narrow, undefined],
+        ] as const) {
+          const { exported, page, export_id } = await readNotesBothWays(
+            app,
+            session,
+            RULE.metric.metric,
+          );
+          expect(page.status).toBe(200);
+          // The PDF reads exactly what the requester's page read answers.
+          expect(exported).toEqual(page);
+          expect(noteOf(page)?.narrow).toEqual(shown);
+          expect(noteOf(page)?.masked_fields).toEqual(fields);
+          // The render folded its notes' decision into the export's, so the
+          // release is rechecked for a pii value the file shows in the clear.
+          expect(await auditOf(export_id)).toMatchObject(
+            session === viewer
+              ? { unmasked: [], masked: ["pii"] }
+              : { unmasked: ["pii"], masked: [] },
+          );
+        }
+        // Each read is audited with what it masked and what it unmasked.
+        const listing = `/api/v1/records/annotation?metric=${RULE.metric.metric}&from=2026-01-01&to=2026-12-31&include_narrower=true`;
+        for (const [session, masking] of [
+          [viewer, { unmasked: [], masked: ["pii"] }],
+          [reader, { unmasked: ["pii"], masked: [] }],
+        ] as const) {
+          const response = await from(app, listing, {
+            headers: { cookie: session, origin: BASE },
+          });
+          expect(response.status).toBe(200);
+          const { rows } = await pool.query<{ after: unknown }>(
+            "select after from audit_event where request_id=$1 and resource_kind='record_read'",
+            [response.headers.get("x-request-id")],
+          );
+          expect(rows).toEqual([{ after: masking }]);
+        }
+        // A filter on the masked key is refused: equality would reveal it.
+        const probe = await from(app, `${listing}&narrow.${CUSTOMER}=${real}`, {
+          headers: { cookie: viewer, origin: BASE },
+        });
+        expect(probe.status).toBe(403);
+        expect(await probe.json()).toMatchObject({
+          error: "masked_field_filter",
+          field: `narrow.${CUSTOMER}`,
+          value: "pii",
+        });
+        const allowed = await from(
+          app,
+          `${listing}&narrow.${CUSTOMER}=${real}`,
+          { headers: { cookie: reader, origin: BASE } },
+        );
+        expect(allowed.status).toBe(200);
+        // The release of a finished file is rechecked for the pii its notes
+        // showed in the clear: the pii reader's file is released to them and
+        // refused once they may no longer unmask pii. That the fold alone
+        // refuses it, beside an answer that showed none, is proved in
+        // page-export-masking_security_test.ts.
+        const cerbos = createAuthorizer(cerbosUrl());
+        const strip = (principal: Principal): Principal => ({
+          ...principal,
+          roles: principal.roles.filter((role) => role !== "pii_reader"),
+        });
+        const withoutPii: Authorizer = {
+          hasAdminPermission: (principal, actions) =>
+            cerbos.hasAdminPermission(strip(principal), actions),
+          authorize: (principal, action, resources, options) =>
+            cerbos.authorize(strip(principal), action, resources, options),
+        };
+        const lost = application(withoutPii, { now: NOW });
+        const released = async () => {
+          const { export_id: exportId, access_token: token } =
+            await readNotesBothWays(app, reader, RULE.metric.metric);
+          const pageRead = await from(
+            app,
+            "/api/v1/pages/sales/overview/read",
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ filters: { channel: ["web"] } }),
+            },
+          );
+          expect(pageRead.status).toBe(200);
+          await pageRead.text();
+          const masking = await auditOf(exportId);
+          await migrator.query("select page_export_finish($1,$2)", [
+            exportId,
+            Buffer.from("%PDF-"),
+          ]);
+          const download = async (target: typeof app) => {
+            const response = await from(
+              target,
+              `/api/v1/page-exports/${exportId}`,
+              { headers: { cookie: reader } },
+            );
+            return {
+              status: response.status,
+              body: response.status === 200 ? null : await response.json(),
+            };
+          };
+          return {
+            masking,
+            kept: await download(app),
+            lost: await download(lost),
+          };
+        };
+        const noted = await released();
+        expect(noted.masking).toMatchObject({ unmasked: ["pii"], masked: [] });
+        expect(noted.kept.status).toBe(200);
+        expect(noted.lost).toMatchObject({
+          status: 403,
+          body: { error: "stored_result_masking_changed", value: "pii" },
+        });
+        // A deny tag leaves the value out and keeps the note.
+        await policy("deny");
+        const denied = await readNotesBothWays(app, viewer, RULE.metric.metric);
+        expect(denied.exported).toEqual(denied.page);
+        expect(noteOf(denied.page)?.narrow).toEqual({
+          "orders.channel": "web",
+        });
+        expect(noteOf(denied.page)?.masked_fields).toEqual([
+          {
+            field: `narrow.${CUSTOMER}`,
+            tag: "pii",
+            mask: "deny",
+            semantic_field: CUSTOMER,
+          },
+        ]);
+        const deniedProbe = await from(
+          app,
+          `${listing}&narrow.${CUSTOMER}=${real}`,
+          { headers: { cookie: viewer, origin: BASE } },
+        );
+        expect(deniedProbe.status).toBe(403);
+        expect(await deniedProbe.json()).toMatchObject({
+          error: "masked_field_denied",
+        });
+        expect(
+          noteOf(
+            (await readNotesBothWays(app, reader, RULE.metric.metric)).page,
+          )?.narrow,
+        ).toEqual(narrow);
+      },
+    );
+  } finally {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [nodes],
+    );
+  }
 });
 
 it("widens only the windowed trend's own dataset's pinned dates", async () => {

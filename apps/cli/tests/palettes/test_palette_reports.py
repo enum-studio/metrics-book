@@ -62,7 +62,7 @@ def test_the_block_is_the_text_the_spec_shows() -> None:
         "        --mb-surface: #ffffff;",
     ]
     assert lines[-3:] == [
-        "        --mb-warning-soft: #33270f;",
+        "        --mb-warning-soft: #382d17;",
         "      }",
         "      /* palette end */",
     ]

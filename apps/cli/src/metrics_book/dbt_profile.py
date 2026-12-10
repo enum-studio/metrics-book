@@ -5,9 +5,10 @@ One way to write it, so a build, a parse and a lint all read the same profile.
 Only the target's name differs: dbt projects branch on `target.name`, so the
 runner names its target prod and everything else names it dev.
 
-It reads the environment the runner sets: MB_RUN_MARTS_DIR on duckdb (where the
-run's Parquet marts go) and DBT_ENV_SECRET_WAREHOUSE_PASSWORD on postgres. The
-marts schema on postgres also needs MB_RUN_ID (macros/generate_schema_name.sql).
+On duckdb the target attaches a DuckLake beside the build file as `lake`, which
+the project's `generate_database_name` builds every mart in (metrics_book.lake).
+On postgres it reads DBT_ENV_SECRET_WAREHOUSE_PASSWORD, and the marts schema also
+needs MB_RUN_ID (macros/generate_schema_name.sql).
 
 As a command, `python -m metrics_book.dbt_profile`, it is what dev_build.sh calls.
 """
@@ -18,10 +19,22 @@ from pathlib import Path
 
 import yaml
 
+from metrics_book import lake
+
 # The `profile:` every dbt_project.yml of a Metrics Book project names.
 PROFILE_NAME = "metrics_book"
 DEV_TARGET = "dev"
 THREADS = 4
+Target = Mapping[str, object]
+# Project SQL runs on a dbt connection, so each opens with DuckDB's configuration
+# locked: no SQL can move where extensions load from or turn a loader on. The two
+# names left open are what the profiling pre-hook sets (macros/profiling.sql).
+# It goes in `config_options`, and so does every other setting: dbt-duckdb applies
+# `settings` to each cursor, which a locked DuckDB refuses.
+DUCKDB_LOCK: Target = {
+    "lock_configuration": True,
+    "allowed_configs": ["enable_profiling", "profiling_output"],
+}
 # DuckDB's default budget is 80% of its container, 2,048 MiB of the jobs
 # container's 2,560 MiB. That is too little room for dbt's own process and the
 # worker, and the kernel killed dbt (docs/decisions/runner.md). Past its budget
@@ -35,17 +48,24 @@ NO_MEMORY_LIMIT_BYTES = 2**50
 OUTSIDE_DUCKDB_MIB = 1024
 MIN_DUCKDB_MIB = 512
 
-Target = Mapping[str, object]
 
+def duckdb_target(path: Path, *, moved: bool = False) -> Target:
+    """Builds into the DuckDB file at path, with the marts in the lake beside it.
 
-def duckdb_target(path: Path) -> Target:
-    """Builds into the DuckDB file at path, with the marts as Parquet files."""
+    The extension loads as the connection opens, so the folder it loads from is a
+    connection option. Call lake.prepare on the lake's
+    folder before dbt runs, so it is made with the runner's options. moved: the
+    lake was copied beside path from where it was made."""
     return {
         "type": "duckdb",
         "path": str(path),
-        "external_root": "{{ env_var('MB_RUN_MARTS_DIR') }}",
         "threads": THREADS,
-        "settings": {"memory_limit": DUCKDB_MEMORY_LIMIT},
+        "config_options": {
+            **lake.config(),
+            "memory_limit": DUCKDB_MEMORY_LIMIT,
+            **DUCKDB_LOCK,
+        },
+        **lake.profile_target(path, moved=moved),
     }
 
 
@@ -88,7 +108,11 @@ def postgres_target(port: int) -> Target:
 
 def stand_in_target(warehouse_type: str) -> Target:
     targets: dict[str, Target] = {
-        "duckdb": {"type": "duckdb", "path": ":memory:"},
+        "duckdb": {
+            "type": "duckdb",
+            "path": ":memory:",
+            "config_options": {**lake.CLOSED, **DUCKDB_LOCK},
+        },
         "postgres": {
             "type": "postgres",
             "host": "localhost",
@@ -155,6 +179,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.duckdb_path is None:
             parser.error("--duckdb-path is required for duckdb")
         target = duckdb_target(arguments.duckdb_path)
+        lake.prepare(lake.folder_of(arguments.duckdb_path))
     else:
         if arguments.postgres_port is None:
             parser.error("--postgres-port is required for postgres")

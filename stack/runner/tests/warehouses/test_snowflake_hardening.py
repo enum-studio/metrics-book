@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from snowflake_support import RUN_ID, SETTINGS, GuardDriver, GuardWarehouse
 
 from metrics_book.dbt_rules.harness import dev_harness
-from metrics_book.project import ProjectError, WarehouseConfig, parse_stack
+from metrics_book.project import FORMAT, ProjectError, WarehouseConfig, parse_stack
 from metrics_book_runner.warehouses import WarehouseRefusal, cloud_sql
 from metrics_book_runner.warehouses.snowflake import ConnectorDriver, warehouse
 
@@ -18,7 +18,7 @@ from metrics_book_runner.warehouses.snowflake import ConnectorDriver, warehouse
 def stack(settings: dict[str, Any]) -> str:
     return yaml.safe_dump(
         {
-            "format": 3,
+            "format": FORMAT,
             "name": "sample",
             "core": "0.1.0",
             "warehouse": {"type": "snowflake", "settings": settings},

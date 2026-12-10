@@ -25,6 +25,9 @@ def test_render_every_changed_value_and_its_standard_sections(
         "tag_key": ("owner",),
         "fold_value": {"æ": "ae"},
     }[rule.kind]
+    if rule.kind == "integer":
+        # The lowest allowed value differs from every default.
+        value = rule.minimum
     if rule.shape == "layers":
         value = dict(DEFAULTS.model_prefixes) | {"marts": ("fact_",)}
     if rule.id == "models.date_ordered_prefixes":

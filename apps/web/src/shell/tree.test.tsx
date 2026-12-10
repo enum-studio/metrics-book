@@ -294,6 +294,7 @@ describe("the catalog tree", () => {
       "Catalog",
       // Guides holds the core's guides, so it shows in every project.
       "Guides",
+      "Pages",
       "Datasets",
       "dbt models",
       "Data sources",

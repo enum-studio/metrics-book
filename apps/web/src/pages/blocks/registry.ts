@@ -6,11 +6,13 @@ import Drivers from "./drivers";
 import Equation from "./equation/equation";
 import Glossary from "./glossary";
 import KpiTiles from "./kpi-tiles";
+import MapBlock from "./map";
 import MetricCard from "./metric-card/metric-card";
 import MetricList from "./metric-list";
 import Metrics from "./metrics";
 import Naming from "./naming";
 import Notice from "./notice";
+import Pivot from "./pivot";
 import Records from "./records";
 import Table from "./table";
 import Trend from "./trend";
@@ -39,6 +41,8 @@ export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   notice: Notice,
   prose,
   table: Table,
+  map: MapBlock,
   records: Records,
   statement: Statement,
+  pivot: Pivot,
 });

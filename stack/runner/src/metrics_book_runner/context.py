@@ -74,6 +74,9 @@ BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ")
 # Secrets a step names for itself, by step kind: a pipeline that pseudonymizes
 # gets the key, and no other child does.
 STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
+# A lake step's name starts with this (warehouses/lake_steps.py builds it), and
+# no dbt secret reaches a step so named: the lake steps hold no model (D9).
+LAKE_STEP_PREFIX = "lake_"
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
     "dlt_pipeline": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY", "TMPDIR"}),
@@ -386,6 +389,7 @@ class JobContext:
         timeout_seconds: float | None = None,
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
+        pass_fds: Sequence[int] = (),
     ) -> StepResult:
         """run_step, for a child the worker watches and may hand secrets to.
 
@@ -399,7 +403,7 @@ class JobContext:
             # Under the lock: a step that fails sets this before letting go of it.
             refuse_after_failure()
             return self._run_step(
-                name, kind, argv, env, timeout_seconds, watch, secrets
+                name, kind, argv, env, timeout_seconds, watch, secrets, pass_fds
             )
         finally:
             _STEP_LOCK.release()
@@ -413,6 +417,7 @@ class JobContext:
         timeout_seconds: float | None,
         watch: Callable[[], None] | None = None,
         secrets: Sequence[str] = (),
+        pass_fds: Sequence[int] = (),
     ) -> StepResult:
         if kind == "sync":
             raise ValueError("sync_requires_isolated_core_child")
@@ -445,7 +450,7 @@ class JobContext:
                 argv,
                 environment,
                 stdin=subprocess.DEVNULL,
-                pass_fds=(receipts.child.fileno(),) if receipts else (),
+                pass_fds=(*pass_fds, *((receipts.child.fileno(),) if receipts else ())),
             )
         except BaseException:
             if receipts is not None:
@@ -912,11 +917,17 @@ class JobContext:
             )
             names.update(secret for secret in secrets if secret in declared)
         else:
-            dbt_secrets = {
-                secret_name
-                for secret_name in declared
-                if secret_name.startswith("DBT_ENV_SECRET_")
-            }
+            # The lake steps run as this kind to share its inherited names, but
+            # they hold no model: no dbt secret reaches them (D9).
+            dbt_secrets = (
+                set()
+                if name.startswith(LAKE_STEP_PREFIX)
+                else {
+                    secret_name
+                    for secret_name in declared
+                    if secret_name.startswith("DBT_ENV_SECRET_")
+                }
+            )
             names.update(dbt_secrets)
             allowed_supplied_names.update(dbt_secrets)
         forbidden = (

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MASKS } from "./masking.js";
 
 /** One record as every read answers it: REST, get_metric, values and my_metrics. */
 export const recordAnswer = z.object({
@@ -12,7 +13,27 @@ export const recordAnswer = z.object({
   from: z.string().nullable(),
   to: z.string().nullable(),
   attach_grain: z.string().nullable(),
-  narrow: z.record(z.string(), z.string()),
+  narrow: z
+    .record(z.string(), z.string())
+    .describe(
+      "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
+    ),
+  masked_fields: z
+    .array(
+      z.object({
+        field: z.string().describe("narrow.<key>, the masked narrow key."),
+        tag: z.string(),
+        mask: z.enum(MASKS),
+        semantic_field: z
+          .string()
+          .optional()
+          .describe("The dimension behind the key, as model.field."),
+      }),
+    )
+    .optional()
+    .describe(
+      "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+    ),
   created_at: z.string(),
   updated_at: z.string(),
 });

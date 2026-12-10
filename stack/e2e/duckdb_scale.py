@@ -317,6 +317,7 @@ result = {'build_bytes': warehouse.benchmark_size_bytes(), 'raw_bytes': 0,
     'serving_bytes': sum(p.bytes for p in parts if p.kind == 'serve'
                          and Path(p.name).stem == 'serve-' + str(current)),
     'all_marts_bytes': sum(p.bytes for p in parts if p.kind == 'run'),
+    'lake_bytes': sum(p.bytes for p in parts if p.kind == 'lake'),
     'all_serving_bytes': sum(p.bytes for p in parts if p.kind == 'serve'),
     'disk_free_bytes': shutil.disk_usage(warehouse.build_path.parent).free}
 blocks = set()
@@ -345,8 +346,8 @@ sys.path.insert(0, str(load_project().root / "pipelines"))
 from sample_ecommerce import PRIMARY_KEYS
 warehouse = load_warehouse(load_project().stack.warehouse)
 warehouse.refuse_unsafe_build_file()
-with duckdb.connect(str(warehouse.build_path),
-                    config=warehouse.dbt_target()['settings']) as connection:
+limits = {'memory_limit': warehouse.dbt_memory_limit()}
+with duckdb.connect(str(warehouse.build_path), config=limits) as connection:
     result = multiply(connection, int(sys.argv[1]), PRIMARY_KEYS)
 print(json.dumps(result))
 """
@@ -636,6 +637,7 @@ def final_diagnostics(stack: E2eStack, report: dict[str, Any]) -> dict[str, Any]
             "marts_bytes",
             "serving_bytes",
             "all_marts_bytes",
+            "lake_bytes",
             "all_serving_bytes",
             "disk_free_bytes",
         ),

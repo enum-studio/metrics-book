@@ -4,7 +4,8 @@ DuckDB binds no identifier, and a mart's column names are whatever the
 project's dbt models wrote, so this one module writes them into SQL text.
 Each goes through quoted(), which doubles every double quote inside the name,
 so no name can end its identifier. The rest of the text is fixed or numbered
-aliases; files are parameters. Nothing here takes SQL from a caller. semgrep's
+aliases; files are parameters, each one file or a list of a mart's files.
+Nothing here takes SQL from a caller. semgrep's
 no-sql-built-by-string-formatting-python excludes this file only, and
 apps/cli/tests/marts/marts_sql_security_test.py proves hostile names stay names.
 """
@@ -16,6 +17,8 @@ import duckdb
 # Two doubles closer than this, relative to the larger, are the same number summed
 # in another order: DuckDB's parallel sums move a double's last digits.
 TOLERANCE = 1e-12
+# One side's files: a path, or every file of one mart.
+type Files = str | list[str]
 
 
 def quoted(name: str) -> str:
@@ -29,9 +32,9 @@ def _expression(column: str, as_text: bool) -> str:
 def rows_missing(
     connection: duckdb.DuckDBPyConnection,
     columns: Sequence[tuple[str, bool]],
-    files: Sequence[str],
+    files: Sequence[Files],
 ) -> int:
-    """Rows of the first file, over these columns, missing from the second's.
+    """Rows of the first side, over these columns, missing from the second's.
     Each column is (name, as_text): a column whose type changed is compared as
     text, never cast to the other type."""
     listed = ", ".join(_expression(column, as_text) for column, as_text in columns)
@@ -47,7 +50,7 @@ def pairs_apart(
     connection: duckdb.DuckDBPyConnection,
     keys: Sequence[tuple[str, bool]],
     doubles: Sequence[str],
-    files: Sequence[str],
+    files: Sequence[Files],
 ) -> tuple[int, int]:
     """Rows paired by the keys and their order in the doubles, and how many of
     those pairs have a double further apart than TOLERANCE."""
@@ -91,9 +94,9 @@ def pairs_apart(
 
 
 def sums(
-    connection: duckdb.DuckDBPyConnection, column: str, files: Sequence[str]
+    connection: duckdb.DuckDBPyConnection, column: str, files: Sequence[Files]
 ) -> tuple[float | None, float | None]:
-    """The column's sum in each file, as a double."""
+    """The column's sum on each side, as a double."""
     name = quoted(column)
     total_a, total_b = connection.execute(
         f"select (select sum({name})::double from read_parquet(?)), "

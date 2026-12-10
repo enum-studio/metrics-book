@@ -13,6 +13,7 @@ from sqlglot import exp
 from testkit import anfra
 from testkit.names import label
 
+from metrics_book import lake
 from metrics_book.anfra_check.check import anfra_image, stage
 from metrics_book.anfra_check.container import require_image, run_anfra
 from metrics_book.semantic_rules.aml import read_repo
@@ -341,16 +342,13 @@ def test_the_dev_build_loads_budget_records_on_duckdb(tmp_path: Path) -> None:
     kept = tmp_path / "kept"
     build_with_budget_records(local_process, "duckdb", "--keep", str(kept))
 
-    # The kept build's views name the marts where dbt wrote them, so read the
-    # kept Parquet file.
-    run = (kept / "run_id").read_text().strip()
-    targets = kept / "marts" / run / "fct_planning_base__daily_targets.parquet"
-    with duckdb.connect() as connection:
+    # The kept build's marts are tables of the lake kept beside build.duckdb.
+    with lake.connect(kept / lake.FOLDER, read_only=True) as connection:
         periods = connection.execute(
             "SELECT record_id, shipping_country_code, channel, sum(target_value), "
-            "count(*) FROM read_parquet(?) "
-            "WHERE record_id IS NOT NULL GROUP BY ALL ORDER BY record_id",
-            [str(targets)],
+            f"count(*) FROM {lake.ALIAS}.{lake.SCHEMA}."
+            "fct_planning_base__daily_targets "
+            "WHERE record_id IS NOT NULL GROUP BY ALL ORDER BY record_id"
         ).fetchall()
     assert [(*row[:3], str(row[3]), row[4]) for row in periods] == [
         ("dk", "DK", None, "100.0100", 30),

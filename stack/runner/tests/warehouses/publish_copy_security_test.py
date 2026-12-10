@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -83,35 +84,166 @@ def test_copy_answer_preserves_files_and_refusals() -> None:
     assert str(caught.value) == str(copy_refusal(**answer))
 
 
+def lake_file(
+    root: Path, mart: str = "fct_orders", name: str = "0.parquet"
+) -> tuple[Path, dict[str, object]]:
+    """One file below root and the copy request item that names it."""
+    path = root / mart / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"published bytes")
+    item: dict[str, object] = dict(
+        mart=mart, file=name, path=[mart, name], size=path.stat().st_size, hash=True
+    )
+    return path, item
+
+
+def copy(
+    root: Path,
+    items: list[dict[str, object]],
+    staged: Path | None,
+    owner: int | None = None,
+) -> object:
+    """run_publish_copy over items, walked from root, copied into staged or hashed
+    in place when staged is None."""
+    parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    target = None if staged is None else os.open(staged, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return run_publish_copy(
+            dict(
+                mode="hash" if staged is None else "copy",
+                root=parent,
+                staged=target,
+                files=items,
+                owner=os.getuid() if owner is None else owner,
+                max_bytes=1024,
+                margin_bytes=0,
+            )
+        )
+    finally:
+        os.close(parent)
+        if target is not None:
+            os.close(target)
+
+
 @pytest.mark.parametrize("mode", [0o600, 0o644])
 def test_republish_mode_refusal_names_the_required_mode(
     tmp_path: Path, mode: int
 ) -> None:
-    path = tmp_path / "fct_orders.parquet"
-    path.write_bytes(b"published bytes")
+    path, item = lake_file(tmp_path)
     path.chmod(mode)
-    parent = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        with pytest.raises(WarehouseError) as caught:
-            run_publish_copy(
-                parent,
-                None,
-                dict(
-                    names=["fct_orders"],
-                    parent=parent,
-                    staged=None,
-                    max_bytes=1024,
-                    margin_bytes=0,
-                ),
-            )
-    finally:
-        os.close(parent)
+    with pytest.raises(WarehouseError) as caught:
+        copy(tmp_path, [item], None)
     refusal = json.loads(str(caught.value))
     assert refusal["code"] == "export_changed"
-    assert refusal["field"] == "fct_orders.parquet.mode"
+    assert refusal["field"] == "fct_orders/0.parquet.mode"
     assert refusal["value"] == mode
     assert refusal["rule"] == "A published file a sync reads must have mode 0640."
     assert refusal["suggestion"] == "Build a new run and publish it."
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ["/etc", "passwd"],
+        ["..", "fct_orders", "0.parquet"],
+        ["fct_orders", "..", "fct_orders", "0.parquet"],
+        ["", "0.parquet"],
+        [".", "fct_orders", "0.parquet"],
+        ["fct_orders/0.parquet"],
+        ["fct_orders", "0.parquet\x00"],
+        [],
+        [1, "0.parquet"],
+    ],
+)
+def test_copy_child_refuses_an_absolute_or_dotted_lake_path(
+    tmp_path: Path, path: list[object]
+) -> None:
+    lake, staged = tmp_path / "lake", tmp_path / "staged"
+    _, item = lake_file(lake)
+    (staged / "fct_orders").mkdir(parents=True)
+    with pytest.raises(WarehouseError) as caught:
+        copy(lake, [item | {"path": path}], staged)
+    refusal = json.loads(str(caught.value))
+    assert refusal["code"] == "export_changed"
+    assert refusal["rule"] == (
+        "A lake path is folders and a file name, never absolute, `..` or empty."
+    )
+    assert not any((staged / "fct_orders").iterdir())
+
+
+@pytest.mark.parametrize("planted", ["folder_link", "file_link", "fifo", "hardlink"])
+def test_copy_child_refuses_a_planted_link_or_fifo_in_the_lake(
+    tmp_path: Path, planted: str
+) -> None:
+    lake, staged, outside = tmp_path / "lake", tmp_path / "staged", tmp_path / "x"
+    path, item = lake_file(lake)
+    (staged / "fct_orders").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "0.parquet").write_bytes(path.read_bytes())
+    if planted == "folder_link":
+        path.unlink()
+        path.parent.rmdir()
+        path.parent.symlink_to(outside, target_is_directory=True)
+    elif planted == "file_link":
+        path.unlink()
+        path.symlink_to(outside / "0.parquet")
+    elif planted == "fifo":
+        path.unlink()
+        os.mkfifo(path)
+        item["size"] = 0
+    else:
+        os.link(path, outside / "linked.parquet")
+    with pytest.raises(WarehouseError) as caught:
+        copy(lake, [item], staged)
+    assert json.loads(str(caught.value))["code"] == "export_changed"
+    assert not any((staged / "fct_orders").iterdir())
+
+
+def test_copy_child_refuses_a_size_the_catalog_does_not_record(
+    tmp_path: Path,
+) -> None:
+    lake, staged = tmp_path / "lake", tmp_path / "staged"
+    _, item = lake_file(lake)
+    (staged / "fct_orders").mkdir(parents=True)
+    with pytest.raises(WarehouseError) as caught:
+        copy(lake, [item | {"size": int(item["size"]) - 1}], staged)  # type: ignore[call-overload]
+    refusal = json.loads(str(caught.value))
+    assert (refusal["code"], refusal["field"]) == (
+        "export_changed",
+        "fct_orders/0.parquet.size",
+    )
+    assert not any((staged / "fct_orders").iterdir())
+
+
+def test_copy_child_refuses_a_file_another_uid_owns(tmp_path: Path) -> None:
+    """The child expects the step's uid. A file owned by anyone else, here by the
+    running user while the child expects another, is refused with no root needed."""
+    lake, staged = tmp_path / "lake", tmp_path / "staged"
+    _, item = lake_file(lake)
+    (staged / "fct_orders").mkdir(parents=True)
+    with pytest.raises(WarehouseError) as caught:
+        copy(lake, [item], staged, owner=os.getuid() + 1)
+    refusal = json.loads(str(caught.value))
+    assert (refusal["code"], refusal["field"]) == (
+        "export_changed",
+        "fct_orders/0.parquet.uid",
+    )
+
+
+def test_copy_child_copies_a_good_lake_file(tmp_path: Path) -> None:
+    lake, staged = tmp_path / "lake", tmp_path / "staged"
+    path, item = lake_file(lake)
+    (staged / "fct_orders").mkdir(parents=True)
+    answer = copy(lake, [item], staged)
+    copied = staged / "fct_orders" / "0.parquet"
+    assert copied.read_bytes() == path.read_bytes()
+    assert copied.stat().st_nlink == 1 and copied.stat().st_ino != path.stat().st_ino
+    assert answer == {
+        "fct_orders/0.parquet": {
+            "size": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+    }
 
 
 @pytest.mark.parametrize(
@@ -143,6 +275,7 @@ def test_copy_rule_does_not_depend_on_the_field(rule_key: str, rule: str) -> Non
             "export_bounds",
             "copy_names",
             "copy_unhashed",
+            "copy_files",
         )
     ]
     + [("export_bounds", key) for key in ("export_mode", "export_uid")],
@@ -154,7 +287,7 @@ def test_bad_copy_rule_refuses_cleanly(code: str, rule_key: object) -> None:
     assert refused["rule"] and refused["suggestion"]
 
 
-@pytest.mark.parametrize("code", ["copy_names", "copy_unhashed"])
+@pytest.mark.parametrize("code", ["copy_names", "copy_unhashed", "copy_files"])
 def test_copy_answer_refuses_request_check_codes(code: str) -> None:
     answer = dict(code=code, field=code, value=0)
     with pytest.raises(WarehouseError) as caught:
@@ -166,15 +299,36 @@ def test_copy_answer_refuses_request_check_codes(code: str) -> None:
     assert refused["suggestion"] == "Check the marts volume, then publish again."
 
 
-@pytest.mark.parametrize("field", ["names", "unhashed"])
-@pytest.mark.parametrize("value", [None, 1, "fct_orders", {}, [1], ("mart", None)])
-def test_bad_copy_names_refuse_cleanly(
-    tmp_path: Path, field: str, value: object
-) -> None:
+GOOD_ITEM: dict[str, object] = dict(
+    mart="fct_orders",
+    file="0.parquet",
+    path=["fct_orders", "0.parquet"],
+    size=1,
+    hash=True,
+)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [None, 1, "fct_orders", {}, [1], [None], ("mart", None)]
+    + [[{k: v for k, v in GOOD_ITEM.items() if k != key}] for key in GOOD_ITEM]
+    + [[GOOD_ITEM | {"extra": 1}]]
+    + [
+        [GOOD_ITEM | {key: value}]
+        for key, values in (
+            ("mart", (None, 1, [])),
+            ("file", (None, 1, [])),
+            ("path", (None, "fct_orders/0.parquet", {})),
+            ("size", (None, "1", 1.0, True)),
+            ("hash", (None, 1, "true")),
+        )
+        for value in values
+    ],
+)
+def test_bad_copy_files_refuse_cleanly(tmp_path: Path, files: object) -> None:
     request: dict[str, object] = dict(
-        names=["fct_orders"], staged=None, max_bytes=1024, margin_bytes=0
+        mode="copy", staged=None, files=files, owner=0, max_bytes=1024, margin_bytes=0
     )
-    request[field] = value
     started = []
 
     def observe(frame: FrameType, event: str, argument: object) -> None:
@@ -184,18 +338,20 @@ def test_bad_copy_names_refuse_cleanly(
     parent = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
     previous = sys.getprofile()
     try:
-        request["parent"] = parent
+        request["root"] = parent
         sys.setprofile(observe)
         with pytest.raises(WarehouseError) as caught:
-            run_publish_copy(parent, None, request)
+            run_publish_copy(request)
     finally:
         sys.setprofile(previous)
         os.close(parent)
         assert not started
     refused = json.loads(str(caught.value))
-    assert refused["code"] == refused["field"] == f"copy_{field}"
+    assert refused["code"] == refused["field"] == "copy_files"
     assert refused["value"] == 0 and type(refused["value"]) is int
-    assert refused["rule"] and refused["suggestion"]
-    rule = f"The copy request {field} must be a list or tuple of strings."
-    assert refused["rule"] == rule
-    assert refused["suggestion"] == f"Pass {field} as a list or tuple of strings."
+    assert refused["rule"] == (
+        "The copy request files must be a list of {mart, file, path, size, hash}."
+    )
+    assert refused["suggestion"] == (
+        "Pass each file as a mart, a file name, path segments, a size and a hash flag."
+    )

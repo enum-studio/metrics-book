@@ -1247,10 +1247,7 @@ def test_artifacts_of_the_fixture_project_give_models_layers_and_column_edges(
     } == {
         "dbt_model:stg_orders": ("staging", "table"),
         "dbt_model:stg_shop_orders": ("staging", "table"),
-        "dbt_model:fct_orders": (
-            "mart",
-            "external" if warehouse.type == "duckdb" else "table",
-        ),
+        "dbt_model:fct_orders": ("mart", "table"),
     }
     assert ("dbt_model:fct_orders", "dbt_model:stg_orders", "depends_on") in edges_of(
         graph

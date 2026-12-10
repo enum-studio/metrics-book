@@ -394,8 +394,9 @@ def build_project_images(
                         "name": "dim_contacts",
                         "meta": {"pii": False, "sensitivity": "internal"},
                         "config": {
-                            # External writes exercise the governed marts store.
-                            "materialized": "external",
+                            # A mart is a table; on duckdb it is a lake table
+                            # that publish seals into the governed marts store.
+                            "materialized": "table",
                             "contract": {"enforced": True},
                         },
                         "columns": [

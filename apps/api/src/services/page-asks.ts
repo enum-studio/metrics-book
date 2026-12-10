@@ -7,7 +7,14 @@ import { trendRanges } from "@metrics-book/charts/page-filters";
 import {
   columnsOf,
   drawnByScript,
+  mapDataset,
+  mapMetricPlanned,
+  mapQuery,
   partNames,
+  pivotDataset,
+  pivotOf,
+  pivotParts,
+  pivotQuery,
   readPlansTable,
   seriesAql,
   statementLabel,
@@ -301,6 +308,23 @@ export async function pageAsks(
     } else if (kind === "table") {
       const table = await refusing(partNames.table, tableAsk(inputs));
       if (table !== null) asks.push(own(partNames.table, table));
+    } else if (kind === "map") {
+      for (const { part, ...ask } of await mapAsks(inputs))
+        asks.push(own(part, ask));
+    } else if (kind === "pivot") {
+      let planned;
+      try {
+        planned = await pivotAsks(inputs);
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        // Every part the block reads is refused, not only its cells.
+        for (const part of pivotParts(
+          pivotOf(inputs) ?? { totals: inputs.totals === true },
+        ))
+          refused.push({ ...at, part: partNames.pivot(0, part), error });
+        return;
+      }
+      for (const { part, ask } of planned) asks.push(own(part, ask));
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;
@@ -321,7 +345,10 @@ export async function pageAsks(
           ),
         );
       asks.push(
-        own(partNames.statement, { dataset, ...statementQuery(label) }),
+        own(partNames.statement, {
+          dataset,
+          ...statementQuery(label, inputs.facts),
+        }),
       );
     } else if (
       drawnByScript(inputs) &&
@@ -371,6 +398,46 @@ export async function pageAsks(
   }
 
   /**
+   * A map's first metric over the page's period, and over its comparison when
+   * the map compares and the page does. Another metric reads in the browser
+   * once picked. A metric without a values date reads without a period, and
+   * so has no comparison to read.
+   */
+  async function mapAsks(inputs: Readonly<Record<string, unknown>>) {
+    const planned = [];
+    for (const [index, ref] of refsOf(inputs.metrics).entries()) {
+      if (!mapMetricPlanned(index)) continue;
+      const name = partNames.map(index);
+      const date = await refusing(
+        partNames.period(name, "current"),
+        dateOf(ref),
+      );
+      const periods = [
+        { period: "current" as const, over: range },
+        ...(inputs.compare === true && comparison !== null && date !== null
+          ? [{ period: "comparison" as const, over: comparison }]
+          : []),
+      ];
+      for (const { period, over } of periods) {
+        const built = mapQuery(inputs, ref.metric, {
+          date,
+          range: over,
+          anonymous: context.anonymous,
+        });
+        if (built === null) continue;
+        planned.push({
+          part: partNames.period(name, period),
+          dataset: mapDataset(inputs, ref),
+          aql: built.aql,
+          limit: built.limit,
+          page_size: built.page_size,
+        });
+      }
+    }
+    return planned;
+  }
+
+  /**
    * A table's own query, on the dataset it names, else the first that holds
    * all it reads, else the first that holds its rows, as the browser finds
    * it, passing over a dataset whose schema cannot be read; null when the browser reads the table itself.
@@ -400,7 +467,10 @@ export async function pageAsks(
       // An unnamed table passes over only a dataset the reader may not see.
       const schema =
         named === undefined
-          ? await schemaOf(dataset).catch(passOverHidden)
+          ? await schemaOf(dataset).catch((error: unknown) => {
+              passOverHidden(error);
+              return undefined;
+            })
           : await schemaOf(dataset);
       if (schema === undefined) continue;
       const options = {
@@ -441,6 +511,39 @@ export async function pageAsks(
         suggestion: "Name a dimension of the table's metric's dataset.",
       },
     );
+  }
+
+  /**
+   * A pivot's first metric, the one it opens on: its cells and, with totals
+   * on, each total, all on the pivot's one dataset. Its other metrics read in
+   * the browser once picked (`pivotMetricPlanned`).
+   */
+  async function pivotAsks(inputs: Readonly<Record<string, unknown>>) {
+    const pivot = pivotOf(inputs);
+    const dataset = pivot === null ? null : pivotDataset(pivot);
+    const first = pivot?.metrics[0];
+    if (pivot === null || dataset === null || first === undefined)
+      throw new ServiceError(
+        400,
+        "invalid_query",
+        "The pivot needs two model.field dimensions, its metrics and one dataset that holds them.",
+        undefined,
+        {
+          field: "dataset",
+          rule: "A pivot reads one dataset holding its rows, columns and metrics.",
+          suggestion: "Run mb check and set the pivot's dataset.",
+        },
+      );
+    const date = await dateOf({ dataset, metric: first.metric });
+    return pivotParts(pivot).map((part) => ({
+      part: partNames.pivot(0, part),
+      ask: {
+        dataset,
+        ...pivotQuery(pivot, first.metric, date, context.filters.range, part, {
+          anonymous: context.anonymous,
+        }),
+      },
+    }));
   }
 }
 

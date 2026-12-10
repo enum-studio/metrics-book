@@ -27,9 +27,15 @@ SERVING_INPUTS = (
     "stack/runner/src/metrics_book_runner/warehouses/duckdb.py",
     "stack/runner/src/metrics_book_runner/warehouses/__init__.py",
     "stack/runner/src/metrics_book_runner/warehouses/ddl.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake_catalog.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake_catalog_child.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake_generation.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake_step.py",
+    "stack/runner/src/metrics_book_runner/warehouses/lake_steps.py",
+    "stack/runner/src/metrics_book_runner/warehouses/publish_copy.py",
     "stack/runner/src/metrics_book_runner/warehouses/native.py",
     "stack/runner/src/metrics_book_runner/warehouses/native_child.py",
-    "stack/runner/tests/warehouses/parquet_support.py",
     "stack/runner/tests/warehouses/serving_probe.py",
     "stack/probe/project/**",
     "stack/runner/Dockerfile",
@@ -347,6 +353,12 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             "BUILD_ARTIFACTS_URI=file:///store/build/artifacts",
             "--env",
             "MARTS_URI=file:///store/marts",
+            # The lake in its own folder on the build store, as compose has it.
+            "--env",
+            "LAKE_URI=file:///store/build/lake",
+            # The test stores are small; the floor stays on, below them.
+            "--env",
+            "BUILD_DISK_FLOOR_BYTES=1048576",
             store,
             "python",
             "-I",
@@ -555,6 +567,8 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             )
             schema.raise_for_status()
             assert schema.json()["result"]["records"] == [["11", "11"]]
+            sealed = json.loads(operation("generations"))
+            assert sealed == {"generations": 2, "linked": 2}, sealed
             assert operation("rollback") == runs[0]
 
             def manifest_interleaving() -> None:
@@ -631,16 +645,15 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
                 assert all(actual == expected for actual, expected in immediate), (
                     immediate
                 )
-                # A folder no run owns, so retention leaves it alone. Recovery copies
-                # it on either store.
-                operation("copy_run", runs[1], "template")
+                # Every generation so far, sealed and linked as D5 and D11 state.
+                operation("generations")
                 retention: dict[str, object] = {}
                 # Retention, the grace period and the held reader run the same code
                 # on either store. The tmpfs case keeps the access-list and
                 # filesystem checks above.
                 if storage == "volume":
                     fresh_runs = [str(uuid4()) for _ in range(4 + retention_rounds)]
-                    operation("copy_run", "template", fresh_runs[0])
+                    operation("build", "run1")
                     operation("publish", fresh_runs[0])
                     held = subprocess.Popen(
                         [
@@ -666,7 +679,7 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
                         # Inside the real grace period, runs that fall out of the kept
                         # three stay on disk, so the held reader goes on answering.
                         for fresh in fresh_runs[1:4]:
-                            operation("copy_run", "template", fresh)
+                            operation("build", "run1")
                             operation("publish", fresh)
                             sample(client, (600000, 6600000, 33))
                             assert operation("rollback") == runs[0]
@@ -678,7 +691,7 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
                         # With a short grace period retention really removes files
                         # while the readers go on polling.
                         for fresh in fresh_runs[4:]:
-                            operation("copy_run", "template", fresh)
+                            operation("build", "run1")
                             operation("publish", fresh, grace=SHORT_GRACE_SECONDS)
                             operation("prune", grace=SHORT_GRACE_SECONDS)
                             sample(client, (600000, 6600000, 33))
@@ -698,6 +711,9 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
                         )
                         operation("prune", grace=SHORT_GRACE_SECONDS)
                         sample(client, (400000, 2800000, 21))
+                        # Pruning unlinks a folder: a linked inode a kept
+                        # generation still names stays, within the link rule.
+                        operation("generations")
                     finally:
                         operation("stop_held")
                         held_output, held_error = held.communicate(timeout=30)
@@ -818,10 +834,24 @@ def test_real_anfra_publish_and_rollback_without_mixed_or_failed_answers(
             fifo.raise_for_status()
             assert fifo.json()["result"]["records"] == [["2800000"]]
             assert query(client) == (400000, 2800000, 21)
+            # B5: a step rewrites every lake file in place and corrupts the
+            # catalog after publish. No served byte changes, and the next build
+            # starts from the served generation's catalog copy (D3).
+            rewritten = docker(
+                "exec",
+                *step,
+                store,
+                "/app/.venv/bin/python",
+                "/test/stack/runner/tests/warehouses/serving_probe.py",
+                "step_rewrites_lake",
+            )
+            assert int(rewritten) > 0
+            assert query(client) == (400000, 2800000, 21)
             recovered = str(uuid4())
-            operation("copy_run", "template", recovered)
+            operation("build", "all")
             operation("publish", recovered)
             assert query(client) == (600000, 6600000, 33)
+            operation("generations")
     finally:
         state = subprocess.run(
             [

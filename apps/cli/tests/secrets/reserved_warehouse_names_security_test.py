@@ -21,3 +21,9 @@ def test_every_trait_environment_name_is_reserved() -> None:
         assert set(trait.fixed_environment_names + trait.dbt_secret_names) <= set(
             PROJECT_RESERVED_NAMES
         )
+
+
+def test_the_duckdb_extension_folder_is_the_core_s() -> None:
+    # A project value would point DuckDB at extensions of the project's choosing
+    # (docs/specs/2026-12-09-ducklake-marts.md, D9).
+    assert "MB_DUCKDB_EXTENSION_DIR" in PROJECT_RESERVED_NAMES

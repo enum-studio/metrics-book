@@ -1,5 +1,6 @@
 """The one dbt profile dev builds, the dbt rules and sqlfluff run with."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ def read_target(out_dir: Path) -> dict[str, object]:
     return target
 
 
-def test_a_duckdb_profile_reads_where_the_marts_go_from_the_environment(
+def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
     tmp_path: Path,
 ) -> None:
     write_profile(tmp_path, duckdb_target(tmp_path / "build.duckdb"), DEV_TARGET)
@@ -31,9 +32,24 @@ def test_a_duckdb_profile_reads_where_the_marts_go_from_the_environment(
     assert read_target(tmp_path) == {
         "type": "duckdb",
         "path": str(tmp_path / "build.duckdb"),
-        "external_root": "{{ env_var('MB_RUN_MARTS_DIR') }}",
         "threads": 4,
-        "settings": {"memory_limit": "1536MiB"},
+        "config_options": {
+            "autoinstall_known_extensions": False,
+            "autoload_known_extensions": False,
+            "allow_community_extensions": False,
+            "extension_directory": os.environ["MB_DUCKDB_EXTENSION_DIR"],
+            "memory_limit": "1536MiB",
+            "lock_configuration": True,
+            "allowed_configs": ["enable_profiling", "profiling_output"],
+        },
+        "extensions": ["ducklake"],
+        "attach": [
+            {
+                "path": f"ducklake:{tmp_path / 'lake/lake.ducklake'}",
+                "alias": "lake",
+                "options": {"data_path": f"{tmp_path / 'lake/data'}/"},
+            }
+        ],
     }
 
 

@@ -177,10 +177,7 @@ limit 4
                         "meta": {"pii": False, "sensitivity": "internal"},
                         "config": {
                             "schema": "marts",
-                            "materialized": (
-                                "{{ 'external' if target.type == 'duckdb' "
-                                "else 'table' }}"
-                            ),
+                            "materialized": "table",
                             "contract": {"enforced": True},
                         },
                         "columns": [

@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from metrics_book import reading_time
 from metrics_book.assets import ASSETS
 from metrics_book.brand.check import check_brand
+from metrics_book.brand.look import unsafe_text
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
@@ -52,6 +53,7 @@ from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_docum
 from metrics_book.templates.library import MANIFEST
 
 # The paths the API answers from the book itself (apps/api/src/services/book.ts).
+COLUMN_LABEL_MAX = 60
 BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
@@ -64,6 +66,17 @@ def free_path(leaf: str, taken: Iterable[str]) -> str:
         path = f"guides/{leaf}-{n}"
         n += 1
     return path
+
+
+def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
+    """The datasets whose models include the dimension's model, or which are
+    named by it."""
+    owner = dimension.split(".")[0]
+    return {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and (owner in b.models or b.name == owner)
+    }
 
 
 def shell_icons() -> list[str]:
@@ -82,6 +95,26 @@ def area_names(root: Path, blocks: Sequence[AmlBlock]) -> set[str]:
         for tag in field.tags
         if tag.startswith("domain:")
     }
+
+
+def map_datasets(
+    model: str, metric_names: Iterable[str], blocks: Sequence[AmlBlock]
+) -> set[str]:
+    """The datasets that hold a map's points' model and every one of its
+    metrics; with no metrics, every dataset that holds the model."""
+    holders = {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and (model in b.models or b.name == model)
+    }
+    for name in metric_names:
+        holders &= {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and any(f.kind == "metric" and f.name == name for f in b.fields)
+        }
+    return holders
 
 
 def check_pages(
@@ -176,6 +209,165 @@ def check_pages(
             else {f.name for f in dimensions if model is None or f.owner == model}
         )
         reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    def check_map(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
+    ) -> None:
+        """A map's fields are dimensions of its points' model, and one dataset
+        holds that model and every metric (pages.map_dataset)."""
+        points = str(inputs["points"])
+        model = points.split(".")[0]
+        reference(
+            document,
+            (*where, "points"),
+            points,
+            qualified,
+            codes.PAGES_UNKNOWN_DIMENSION,
+            "A map's points name a dimension, model.field",
+        )
+        own = {f"{f.owner}.{f.name}" for f in dimensions if f.owner == model}
+        for key in ("latitude", "longitude", "label", "category"):
+            if key in inputs:
+                reference(
+                    document,
+                    (*where, key),
+                    inputs[key],
+                    own or qualified,
+                    codes.PAGES_UNKNOWN_DIMENSION,
+                    f"A map's {key} must be a dimension of its points' model",
+                )
+        listed = inputs["metrics"]
+        names = [str(m) for m in listed] if isinstance(listed, list) else []
+        known = [m for m in names if m in metrics]
+        if own and known:
+            holders = map_datasets(model, known, blocks)
+            model_datasets = map_datasets(model, [], blocks)
+            if "dataset" in inputs:
+                chosen = inputs["dataset"]
+                if chosen not in holders:
+                    refuse_at(
+                        document,
+                        (*where, "dataset"),
+                        codes.PAGES_MAP_DATASET,
+                        chosen,
+                        "A map's dataset holds its points' model and every metric",
+                        "Set dataset to " + ", ".join(sorted(holders))
+                        if holders
+                        else f"Use metrics of a dataset that holds {model}: "
+                        + ", ".join(sorted(model_datasets)),
+                    )
+            elif not holders:
+                # The first metric no dataset of the model holds, else the
+                # last, which splits the rest across datasets.
+                stray = next(
+                    (m for m in known if not metric_datasets[m] & model_datasets),
+                    known[-1],
+                )
+                refuse_at(
+                    document,
+                    (*where, "metrics", names.index(stray)),
+                    codes.PAGES_MAP_DATASET,
+                    stray,
+                    "One dataset must hold a map's points' model and every metric",
+                    "Use metrics from "
+                    + (", ".join(sorted(model_datasets)) or f"a dataset with {model}")
+                    + ", or show this metric on its own map",
+                )
+            elif len(holders) > 1:
+                refuse_at(
+                    document,
+                    (*where, "dataset"),
+                    codes.PAGES_MAP_DATASET,
+                    ", ".join(sorted(holders)),
+                    "A map whose points and metrics several datasets hold "
+                    "names its dataset",
+                    "Set dataset to " + ", ".join(sorted(holders)),
+                )
+        if "link" in inputs:
+            link = inputs["link"]
+            reference(document, (*where, "link"), link, pages, codes.PAGES_UNKNOWN_PAGE)
+            parameter = entity_parameter(str(link))
+            if link in pages and parameter and points.split(".")[-1] != parameter:
+                refuse_at(
+                    document,
+                    (*where, "points"),
+                    codes.PAGES_LINK_PARAMETER,
+                    points,
+                    "A linked entity parameter must match the map's points",
+                    f"{model}.{parameter}",
+                )
+
+    def check_pivot(
+        document: Document, where: Sequence[str | int], inputs: dict[str, Any]
+    ) -> None:
+        """A pivot's two dimensions differ, and one dataset holds both and
+        every metric. Unknown names are refused by the shared references, so
+        the dataset rule speaks only once every name is known."""
+        rows, columns = inputs["rows"], inputs["columns"]
+        for key in ("rows", "columns"):
+            dimension(document, (*where, key), inputs[key])
+        if rows == columns:
+            refuse_at(
+                document,
+                (*where, "columns"),
+                codes.PAGES_PIVOT_SAME_DIMENSION,
+                columns,
+                "A pivot's rows and columns name two different dimensions",
+                "Use a table with rows: " + rows + " for one dimension, or "
+                "name another dimension of " + rows.split(".")[0] + " as columns",
+            )
+        listed = inputs["metrics"]
+        if (
+            rows not in qualified
+            or columns not in qualified
+            or any(metric not in metrics for metric in listed)
+        ):
+            return
+
+        both = datasets_holding(blocks, rows) & datasets_holding(blocks, columns)
+        answering = set(both)
+        for metric in listed:
+            answering &= metric_datasets.get(metric, set())
+        chosen = inputs.get("dataset")
+        if chosen is not None and chosen in answering:
+            return
+        if chosen is None and len(answering) == 1:
+            return
+        field: tuple[str | int, ...]
+        if answering:
+            # The pivot names no dataset, or one that cannot answer it.
+            field = (*where, "dataset")
+            value = chosen if chosen is not None else ", ".join(sorted(answering))
+            suggestion = "Set dataset to " + " or ".join(sorted(answering))
+        elif both:
+            # The dimensions share a dataset; a metric lives elsewhere.
+            field = (*where, "metrics")
+            value = ", ".join(listed)
+            suggestion = (
+                "Use only metrics of "
+                + " or ".join(sorted(both))
+                + ", which hold both dimensions, or show the rest in another block"
+            )
+        else:
+            field = (*where, "columns")
+            value = columns
+            suggestion = (
+                "Name columns from a model of "
+                + " or ".join(
+                    sorted(datasets_holding(blocks, rows)) or ["the rows' dataset"]
+                )
+                + ", which hold "
+                + rows
+            )
+        refuse_at(
+            document,
+            field,
+            codes.PAGES_PIVOT_DATASET,
+            value,
+            "One dataset must hold a pivot's rows, columns and every metric, "
+            "and a pivot names it when several do",
+            suggestion,
+        )
 
     def check_subpages(document: Document) -> None:
         """P1: a page's sub pages are the files in the folder named after it,
@@ -736,6 +928,37 @@ def check_pages(
                             "The statement label must be a dimension "
                             "of the page's entity model",
                         )
+                if name == "statement" and "facts" in inputs:
+                    label_model = str(inputs.get("label", "")).split(".")[0]
+                    fact_owners = {label_model}
+                    if parameter is None or "label" not in inputs:
+                        refuse_at(
+                            document,
+                            (*where, "facts"),
+                            codes.PAGES_STATEMENT_FACT,
+                            inputs["facts"],
+                            "Statement facts need an entity page and a label",
+                            "Add label and dataset, or remove facts",
+                        )
+                    else:
+                        for k, fact in enumerate(inputs["facts"]):
+                            reference(
+                                document,
+                                (*where, "facts", k),
+                                fact,
+                                {
+                                    f"{f.owner}.{f.name}"
+                                    for f in dimensions
+                                    if f.owner in fact_owners
+                                },
+                                codes.PAGES_UNKNOWN_DIMENSION,
+                                "A statement fact must be a dimension "
+                                "of the label's model",
+                            )
+                if name == "map":
+                    check_map(document, where, inputs)
+                if name == "pivot":
+                    check_pivot(document, where, inputs)
                 if name != "table":
                     continue
                 rows = inputs["rows"]
@@ -783,6 +1006,32 @@ def check_pages(
                             )
                         else:
                             table_dataset = dataset
+                    if isinstance(column, dict) and "label" in column:
+                        heading = column["label"]
+                        if (
+                            not isinstance(heading, str)
+                            or not heading.strip()
+                            or unsafe_text(heading)
+                        ):
+                            refuse_at(
+                                document,
+                                (*location, "label"),
+                                codes.PAGES_COLUMN_LABEL_EMPTY,
+                                heading,
+                                "A column label needs 1 to 60 characters, "
+                                "with no control or invisible characters",
+                                "Write the heading, or remove label to keep the "
+                                "governed name",
+                            )
+                        elif len(heading) > COLUMN_LABEL_MAX:
+                            refuse_at(
+                                document,
+                                (*location, "label"),
+                                codes.PAGES_COLUMN_LABEL_LONG,
+                                f"{len(heading)} characters",
+                                "A column label needs 1 to 60 characters",
+                                heading[:COLUMN_LABEL_MAX].rstrip(),
+                            )
                     if isinstance(column, str):
                         if column not in metrics:
                             dimension(document, location, column, model)

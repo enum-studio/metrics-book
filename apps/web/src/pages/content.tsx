@@ -1,5 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useMemo, useId, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useId,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { ChevronDown } from "lucide-react";
 import {
   exportSections,
@@ -9,7 +17,7 @@ import {
 } from "./export-formats";
 import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
-import { brandQuery } from "../shell/brand";
+import { brandFile, brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
 import { useSectionInView } from "../guides/scroll-spy";
@@ -21,10 +29,17 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { PageDefinition } from "./definition-context";
 import { PreviewIdentity } from "./preview-context";
+import {
+  PrintMode,
+  printsAsDocument,
+  usePrintMode,
+  usePrintState,
+} from "./print-mode";
 import { BlockIdContext } from "./page-read";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
+import "./print.css";
 
 const SPAN = {
   full: "lg:col-span-6",
@@ -90,6 +105,15 @@ export function sectionAnchors(
   return anchors;
 }
 
+/**
+ * Draws a control on each block of the live page, such as Add to Your space,
+ * from its place and kind; undefined draws none, as on an export or a block
+ * in a space.
+ */
+export const BlockControls = createContext<
+  ((place: string, name: string) => ReactNode) | undefined
+>(undefined);
+
 /** Adjacent native KPI blocks share the grid while retaining their own reads and order. */
 function sectionRows(section: PlacedSection, dashboard: boolean) {
   const rows: { key: string; metrics: number; blocks: SectionBlock[] }[] = [];
@@ -138,9 +162,18 @@ function PageBlock({
   const width = widthOf(inputs);
   const { place } = shared;
   const guide = useContext(PageDefinition)?.kind === "guide";
+  const id =
+    place === undefined
+      ? undefined
+      : `${String(place.section)}.${String(place.block)}`;
+  const controls = useContext(BlockControls);
+  const control =
+    controls === undefined || id === undefined ? null : controls(id, name);
   return (
     <div
       data-block={name}
+      // An export that finds this block still loading names it by this id.
+      data-block-id={id}
       data-width={width}
       tabIndex={-1}
       data-statement-size={
@@ -150,8 +183,9 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""}`}
+      className={`col-span-1 min-w-0 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
+      {control}
       {Block === undefined ? (
         <p
           data-not-drawn
@@ -160,13 +194,7 @@ function PageBlock({
           The {readable(name)} block is not drawn yet.
         </p>
       ) : (
-        <BlockIdContext.Provider
-          value={
-            place === undefined
-              ? undefined
-              : `${String(place.section)}.${String(place.block)}`
-          }
-        >
+        <BlockIdContext.Provider value={id}>
           <Block {...shared} inputs={blockInputs} width={width} />
         </BlockIdContext.Provider>
       )}
@@ -180,11 +208,14 @@ function ReportSection({
   dashboard,
   guide,
   interactive,
+  left,
   children,
 }: {
   title?: string;
   /** The id a guide's "On this page" links to. */
   anchor?: string;
+  /** A printed section whose blocks all read nothing is left out. */
+  left?: boolean;
   dashboard: boolean;
   /** A guide reads as an article: its titles take the kit's heading style. */
   guide: boolean;
@@ -212,7 +243,11 @@ function ReportSection({
       </section>
     );
   return (
-    <section className={dashboard ? "dashboard-section" : undefined}>
+    <section
+      className={dashboard ? "dashboard-section" : undefined}
+      hidden={left}
+      data-print-empty={left ? "" : undefined}
+    >
       {title && (
         <h2
           className={
@@ -251,7 +286,41 @@ function ReportSection({
   );
 }
 
-export function PageContent({
+/** The brand's own logo, or its name, at the head of a printed statement; hidden on screen. */
+function PrintLogo({ theme }: { theme: Theme }) {
+  const { data: brand } = useQuery(brandQuery);
+  if (brand === undefined) return null;
+  // Only a logo the project drew: with just a dark one, the light path names
+  // the core's logo, which a partner's statement must not carry.
+  const own =
+    theme === "dark"
+      ? brand.ownLogoDark || brand.ownLogoLight
+      : brand.ownLogoLight;
+  const logo = own
+    ? brandFile(brand, "logo", theme === "dark" && brand.ownLogoDark)
+    : undefined;
+  return (
+    <div data-print-logo className="print-only">
+      {logo === undefined ? (
+        <span className="print-brand-name">{brand.name}</span>
+      ) : (
+        <img src={logo} alt={brand.name} />
+      )}
+    </div>
+  );
+}
+
+/** The page's header and sections. A page with a statement, exported as a PDF, is drawn as a printed document. */
+export function PageContent(props: ComponentProps<typeof PageBody>) {
+  const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
+  return (
+    <PrintMode value={state}>
+      <PageBody {...props} />
+    </PrintMode>
+  );
+}
+
+function PageBody({
   page,
   filters,
   theme,
@@ -286,6 +355,7 @@ export function PageContent({
   blocks: Readonly<Record<string, Block>>;
 }) {
   const { parameter } = page;
+  const print = usePrintMode();
   const dashboard =
     page.kind === "dashboard" &&
     controls !== undefined &&
@@ -398,6 +468,7 @@ export function PageContent({
     </>
   ) : (
     <>
+      {print !== null && <PrintLogo theme={theme} />}
       <h1 className="page-title">
         {tabs !== undefined && page.family !== null
           ? page.family.title
@@ -419,7 +490,10 @@ export function PageContent({
   );
   return (
     <PageDefinition.Provider value={page}>
-      <div className={guide ? "guide-reading" : "contents"}>
+      <div
+        className={guide ? "guide-reading" : "contents"}
+        data-print={print === null ? undefined : ""}
+      >
         {guide && <OnThisPage entries={contents} folded={false} />}
         <div className={guide ? "guide-main" : "contents"}>
           <span hidden data-export-filters>
@@ -476,6 +550,15 @@ export function PageContent({
                     ])}
                     title={section.title}
                     anchor={anchors.get(section.index)}
+                    left={
+                      print !== null &&
+                      section.blocks.length > 0 &&
+                      section.blocks.every(({ index }) =>
+                        print.empty.has(
+                          `${String(section.index)}.${String(index)}`,
+                        ),
+                      )
+                    }
                     dashboard={dashboard}
                     guide={guide}
                     interactive={
@@ -575,5 +658,53 @@ function OnThisPage({
       <p className="guide-toc-title">On this page</p>
       {list}
     </nav>
+  );
+}
+
+/**
+ * One block of a page on its own, at its place on the page as the reader
+ * sees it, as a block in a person's space draws it
+ * (docs/specs/2026-12-10-your-space.md, Y2). Its data comes from the page
+ * read in PageReadContext, which reads this block alone. A place the page no
+ * longer has draws nothing.
+ */
+export function PinnedBlock({
+  page,
+  place,
+  filters,
+  theme,
+  blocks,
+}: {
+  page: Page;
+  place: string;
+  filters: PageFilters;
+  theme: Theme;
+  blocks: Readonly<Record<string, Block>>;
+}) {
+  const [section = -1, index = -1] = place.split(".").map(Number);
+  const block = page.sections[section]?.blocks[index];
+  const entry =
+    block === undefined ? undefined : Object.entries<unknown>(block)[0];
+  if (entry === undefined) return null;
+  const [name, inputs] = entry;
+  return (
+    <PageDefinition.Provider value={page}>
+      <div className="grid grid-cols-1">
+        <PageBlock
+          blocks={blocks}
+          name={name}
+          inputs={inputs}
+          place={{ section, block: index }}
+          areas={page.areas}
+          recordTypes={page.record_types}
+          hasNaming={false}
+          filters={filters}
+          filtered={page.filters.length > 0}
+          parameter={page.parameter}
+          theme={theme}
+          actions={[]}
+        />
+      </div>
+    </PageDefinition.Provider>
   );
 }

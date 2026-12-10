@@ -31,12 +31,20 @@ import { apiKeyRuntime } from "../auth/api-keys.js";
 import { type AuditLog, createAuditLog } from "../audit/audit-log.js";
 import { deployRecordTypes } from "../db/migrate.js";
 import type { Principal } from "../access/principal.js";
-import { createRecordStore } from "../services/record-store.js";
+import { createRecordStore, recordProblem } from "../services/record-store.js";
 import { createRecordService, metricNotesOf } from "../services/records.js";
 import { createActionService } from "../services/actions.js";
-import type { CatalogAction } from "../access/page-catalog.js";
+import type {
+  CatalogAction,
+  CatalogRecordType,
+} from "../access/page-catalog.js";
+import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import { rowScopeFingerprint } from "../services/row-scope.js";
-import type { DatasetCatalog, QueryService } from "../services/query.js";
+import {
+  type DatasetCatalog,
+  type QueryService,
+  ServiceError,
+} from "../services/query.js";
 
 const real = createAuthorizer(cerbosUrl());
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -1360,4 +1368,639 @@ it("reads a comma-bearing entity key without reading either separate entity", as
     (await get(app, `/records/partner_note?${query.toString()}&keys=A`, cookie))
       .status,
   ).toBe(400);
+});
+
+// Spec 2026-11-28 decision 5: a note's narrow is a dimension value, masked
+// per reader on the list and the history as a query masks the dimension.
+const NARROW_KEY = maskingKey("4b".repeat(32));
+const CUSTOMER = "orders.customer_id";
+const TAG_NODES = ["dimension:orders.country", `dimension:${CUSTOMER}`];
+const piiPolicy = (mask: "sha256" | "deny") =>
+  migrator.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs)
+     values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+       jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+         'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+         'not_examples', '[]'::jsonb, 'owner', null, 'mask', $1::text,
+         'aggregates', case when $1 = 'deny' then 'deny' else 'count_only' end))
+     on conflict (id) do update set attrs = excluded.attrs`,
+    [mask],
+  );
+const hashOf = (value: string) =>
+  String(
+    maskCell(
+      value,
+      tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+      "text",
+      NARROW_KEY,
+    ),
+  );
+
+// The mart column orders.country reads, untagged. A dimension the catalog
+// records no edge for may read any column of its model, so it would take
+// the model's tags (review M1).
+const COUNTRY_COLUMN = "dbt_column:fct_orders.country";
+
+/**
+ * Tags orders.customer_id pii, and records that orders.country reads an
+ * untagged column, as the catalog sync does. Removed when the test ends.
+ */
+async function tagCustomers() {
+  onTestFinished(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[...TAG_NODES, COUNTRY_COLUMN, "policy_tag:pii"]],
+    );
+  });
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
+     ($1, 'dimension', 'semantic', 'country', '{}'::jsonb, array['orders']),
+     ($2, 'dimension', 'semantic', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['orders']),
+     ($3, 'dbt_column', 'mart', 'country', '{}'::jsonb, array['orders'])
+     on conflict (id) do update set attrs = excluded.attrs`,
+    [...TAG_NODES, COUNTRY_COLUMN],
+  );
+  await migrator.query(
+    "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads') on conflict do nothing",
+    [TAG_NODES[0], COUNTRY_COLUMN],
+  );
+  await piiPolicy("sha256");
+}
+
+/** Tags orders.customer_id pii, lets notes narrow by it, and writes one note. */
+async function taggedNote(customer: string, year: string) {
+  const types = RECORD_TYPES.map((type) =>
+    type.name === "annotation" && type.attach
+      ? {
+          ...type,
+          attach: { ...type.attach, narrow_by: ["orders.country", CUSTOMER] },
+        }
+      : type,
+  );
+  await deployRecordTypes(roleUrl("migrator"), types);
+  await tagCustomers();
+  const writer = await addRecordWriter(migrator);
+  const id = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,attach_to,narrow,created_by,created_by_kind)
+     values ($1,'annotation','net_sales',$4::date,$5::date,$2::jsonb,$3,'person')`,
+    [
+      id,
+      JSON.stringify({ "orders.country": "DK", [CUSTOMER]: customer }),
+      writer.id,
+      `${year}-05-10`,
+      `${year}-05-12`,
+    ],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author) values ($1,1,'{"text":"one customer"}'::jsonb,$2)`,
+    [id, writer.id],
+  );
+  // Records are insert only, so each test writes in a year of its own; the
+  // wider type stays, as these tests run last.
+  const window = { from: `${year}-05-01`, to: `${year}-05-31` };
+  return {
+    id,
+    types,
+    writer,
+    window,
+    path: `/records/annotation?metric=net_sales&from=${window.from}&to=${window.to}`,
+  };
+}
+const maskedService = (
+  types: CatalogRecordType[],
+  catalog: DatasetCatalog = open,
+) =>
+  createRecordService({
+    store,
+    authorizer: real,
+    catalog,
+    recordTypes: types,
+    pool,
+    audit,
+    maskingKey: NARROW_KEY,
+  });
+const maskedApp = (
+  built: ReturnType<typeof build>,
+  service: ReturnType<typeof maskedService>,
+) =>
+  createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    recordService: service,
+    apiKeys: apiKeyRuntime(pool),
+  });
+const REAL_CUSTOMER = "customer-4711";
+
+it("masks a tagged narrow on the list and the history for a reader without the tag, audits it, and keeps a denied note", async () => {
+  const { id, types, path: listing } = await taggedNote(REAL_CUSTOMER, "2027");
+  const hashed = hashOf(REAL_CUSTOMER);
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  const built = build([]);
+  const app = maskedApp(built, maskedService(types));
+  const viewer = await signIn(built, ["viewer"]);
+  const reader = await signIn(built, ["viewer", "pii_reader"]);
+  const paths = [
+    `${listing}&include_narrower=true`,
+    `/records/annotation/${id}/history`,
+  ];
+  const read = async (path: string, cookie: string) => {
+    const response = await get(app, path, cookie);
+    expect(response.status).toBe(200);
+    const answer = z
+      .object({
+        records: z.array(
+          z.looseObject({
+            id: z.string(),
+            narrow: z.record(z.string(), z.string()),
+            masked_fields: z.array(z.unknown()).optional(),
+          }),
+        ),
+      })
+      .parse(await response.json());
+    const { rows } = await migrator.query<{ after: unknown }>(
+      "select after from audit_event where request_id=$1 and resource_kind='record_read'",
+      [response.headers.get("x-request-id")],
+    );
+    return {
+      note: answer.records.find((record) => record.id === id),
+      audit: rows,
+    };
+  };
+  const listed = (mask: string) => [
+    { field: `narrow.${CUSTOMER}`, tag: "pii", mask, semantic_field: CUSTOMER },
+  ];
+  for (const path of paths) {
+    // The plain reader gets the keyed hash a query shows for the value.
+    const plain = await read(path, viewer);
+    expect(plain.note?.narrow).toEqual({
+      "orders.country": "DK",
+      [CUSTOMER]: hashed,
+    });
+    expect(plain.note?.masked_fields).toEqual(listed("sha256"));
+    expect(plain.audit).toEqual([{ after: { unmasked: [], masked: ["pii"] } }]);
+    // The pii reader gets the value as written.
+    const clear = await read(path, reader);
+    expect(clear.note?.narrow).toEqual({
+      "orders.country": "DK",
+      [CUSTOMER]: REAL_CUSTOMER,
+    });
+    expect(clear.note?.masked_fields).toBeUndefined();
+    expect(clear.audit).toEqual([{ after: { unmasked: ["pii"], masked: [] } }]);
+  }
+  // A read whose keys carry no tag, in a tagged catalog, records empty lists,
+  // as a query that reads no tagged column does (review L1).
+  const untagged = await get(
+    app,
+    `${listing}&narrow.orders.country=DK`,
+    viewer,
+  );
+  expect(untagged.status).toBe(200);
+  expect(
+    (
+      await migrator.query<{ after: unknown }>(
+        "select after from audit_event where request_id=$1 and resource_kind='record_read'",
+        [untagged.headers.get("x-request-id")],
+      )
+    ).rows,
+  ).toEqual([{ after: { unmasked: [], masked: [] } }]);
+  // deny leaves the value out of narrow, lists it, and keeps the note.
+  await piiPolicy("deny");
+  for (const path of paths) {
+    const plain = await read(path, viewer);
+    expect(plain.note?.narrow).toEqual({ "orders.country": "DK" });
+    expect(plain.note?.masked_fields).toEqual(listed("deny"));
+    expect(plain.audit).toEqual([{ after: { unmasked: [], masked: ["pii"] } }]);
+    const clear = await read(path, reader);
+    expect(clear.note?.narrow).toEqual({
+      "orders.country": "DK",
+      [CUSTOMER]: REAL_CUSTOMER,
+    });
+  }
+});
+
+it("refuses a filter on a masked narrow key alike for a matching, a missing and a hashed value, so narrow matching is no equality oracle", async () => {
+  const { types, path, window } = await taggedNote(REAL_CUSTOMER, "2028");
+  const hashed = hashOf(REAL_CUSTOMER);
+  const built = build([]);
+  const service = maskedService(types);
+  const app = maskedApp(built, service);
+  const viewer = await signIn(built, ["viewer"]);
+  const reader = await signIn(built, ["viewer", "pii_reader"]);
+  const probes = (value: string) =>
+    ["true", "false"].map(
+      (narrower) =>
+        `${path}&include_narrower=${narrower}&narrow.${CUSTOMER}=${encodeURIComponent(value)}`,
+    );
+  const plain: Principal = {
+    kind: "person",
+    id: "narrow-oracle",
+    roles: ["viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+  };
+  for (const [mask, code] of [
+    ["sha256", "masked_field_filter"],
+    ["deny", "masked_field_denied"],
+  ] as const) {
+    await piiPolicy(mask);
+    const answers = new Set<string>();
+    for (const value of [REAL_CUSTOMER, "customer-0000", hashed])
+      for (const path of probes(value)) {
+        const response = await stable(await get(app, path, viewer));
+        expect(response.status).toBe(403);
+        answers.add(response.body);
+      }
+    // One body for every probe: nothing tells a match from a miss.
+    expect([...answers]).toHaveLength(1);
+    expect(JSON.parse([...answers][0] ?? "{}")).toMatchObject({
+      error: code,
+      field: `narrow.${CUSTOMER}`,
+      value: "pii",
+    });
+    // A picked member of the masked breakdown answers no note, match or miss.
+    for (const value of [REAL_CUSTOMER, "customer-0000", hashed])
+      expect(
+        await service.metricNotes(plain, "net_sales", {
+          ...window,
+          member: { breakdown: "customer_id", field: CUSTOMER, value },
+        }),
+      ).toEqual({ annotations: [], annotations_truncated: 0 });
+    // The pii reader filters freely: a match finds the note, a miss does not.
+    const hit = await body(
+      await get(app, probes(REAL_CUSTOMER)[0] ?? "", reader),
+    );
+    expect(hit.records).toHaveLength(1);
+    const miss = await body(
+      await get(app, probes("customer-0000")[0] ?? "", reader),
+    );
+    expect(miss.records).toEqual([]);
+  }
+});
+
+it("refuses a row rule on a narrow key masked for the reader, as a query refuses a row rule on a masked column, and applies it for a pii reader", async () => {
+  const {
+    id,
+    types,
+    writer,
+    window: year,
+  } = await taggedNote(REAL_CUSTOMER, "2029");
+  const digest = "d".repeat(64);
+  onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
+  const ruled = maskedService(types, {
+    ...open,
+    semanticSourceDigest: digest,
+    rowRules: (dataset) =>
+      dataset === "orders" ? [{ field: CUSTOMER, attribute: "customers" }] : [],
+  });
+  const principal = (roles: string[], customers: string[]): Principal => ({
+    kind: "person",
+    id: writer.id,
+    roles,
+    attributes: { customers },
+    via: "browser",
+    client_id: null,
+  });
+  const window = { metric: "net_sales", ...year, narrower: true };
+  const refusal = {
+    status: 403,
+    code: "masked_field_filter",
+    field: `narrow.${CUSTOMER}`,
+    value: "pii",
+  };
+  // What a read answers, to the byte a route would send of it.
+  const answer = (read: Promise<unknown>) =>
+    read.then(
+      () => "answered",
+      (error: unknown) =>
+        error instanceof ServiceError
+          ? JSON.stringify([
+              error.status,
+              error.code,
+              error.message,
+              error.field,
+              error.value,
+              error.rule,
+              error.suggestion,
+            ])
+          : "failed",
+    );
+  // The rule's filter is a filter on a masked value: the list is refused
+  // whether or not the rule would match the note. The history answers like
+  // a missing record (review M2): a refusal only for an id that exists
+  // would tell the reader it does.
+  const missing = randomUUID();
+  for (const customers of [[REAL_CUSTOMER], ["customer-0000"]]) {
+    const plain = principal(["viewer"], customers);
+    await expect(
+      ruled.listByAttachment(plain, "annotation", window),
+    ).rejects.toMatchObject(refusal);
+    await expect(ruled.history(plain, "annotation", id)).rejects.toMatchObject({
+      status: 404,
+      code: "record_type_not_found",
+    });
+    expect(await answer(ruled.history(plain, "annotation", id))).toBe(
+      await answer(ruled.history(plain, "annotation", missing)),
+    );
+    // The deny row keeps the masking decided before the refusal (review L1).
+    const request = randomUUID();
+    await ruled.history(plain, "annotation", id, request).catch(() => null);
+    const { rows } = await migrator.query<{ after: unknown }>(
+      "select after from audit_event where request_id=$1 and resource_kind='record_read'",
+      [request],
+    );
+    expect(rows).toEqual([{ after: { unmasked: [], masked: ["pii"] } }]);
+    // A metric's notes fail closed to none, as its chart is refused.
+    expect(
+      await ruled.metricNotes(plain, "net_sales", {
+        from: window.from,
+        to: window.to,
+      }),
+    ).toEqual({ annotations: [], annotations_truncated: 0 });
+  }
+  // A reader who may unmask pii is limited by the rule as before.
+  const allowed = await ruled.listByAttachment(
+    principal(["viewer", "pii_reader"], [REAL_CUSTOMER]),
+    "annotation",
+    window,
+  );
+  expect(allowed.records.map((record) => record.narrow)).toEqual([
+    { "orders.country": "DK", [CUSTOMER]: REAL_CUSTOMER },
+  ]);
+  const other = await ruled.listByAttachment(
+    principal(["viewer", "pii_reader"], ["customer-0000"]),
+    "annotation",
+    window,
+  );
+  expect(other.records).toEqual([]);
+});
+
+// Review H1: a budget write refused for a period another record holds names
+// that record by id, grain and dates, and its split by dimension, never by
+// value. A split value is a dimension value a policy tag may mask for the
+// writer, so naming it would answer what the reader's list masks.
+it("names a conflicting budget by id, grain and dates, never by any record's split value, for a writer with or without the tag", async () => {
+  const metric = `pii_split_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const budget = budgetType([{ metric, dataset: "orders" }]);
+  budget.split_by = { [metric]: ["customer", "country"] };
+  const types = [...RECORD_TYPES, budget];
+  await deployRecordTypes(roleUrl("migrator"), types);
+  const node = `metric:orders.${metric}`;
+  onTestFinished(async () => {
+    await migrator.query("delete from catalog_node where id = $1", [node]);
+  });
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+      values ($1,'metric','semantic',$2,'orders',array['orders'],$3::jsonb)`,
+    [
+      node,
+      metric,
+      JSON.stringify({
+        tags: ["budget:finance", "rollup:sum"],
+        values: {
+          breakdowns: { customer: CUSTOMER, country: "orders.country" },
+        },
+      }),
+    ],
+  );
+  await tagCustomers();
+  // Two customers hold January; the spellings are what no plain writer may read.
+  const SECRETS = ["Customer-Secret-4711", "Customer-Secret-4712"];
+  const holder = await addRecordWriter(migrator);
+  const held: string[] = [];
+  for (const secret of SECRETS) {
+    const {
+      rows: [row],
+    } = await migrator.query<{ id: string }>(
+      `with inserted as (
+        insert into record(type,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind)
+        values ('budget',$1,'2049-01-01','2049-01-31','month',$2::jsonb,$3,'person')
+        returning id
+      ), versioned as (
+        insert into record_version(record_id,version,fields,author)
+        select id,1,'{"value":10}'::jsonb,$3 from inserted returning record_id
+      ) select record_id as id from versioned`,
+      [metric, JSON.stringify({ customer: secret }), holder.id],
+    );
+    if (row === undefined) throw new Error("Missing budget fixture");
+    held.push(row.id);
+  }
+  const [first = ""] = [...held].sort();
+  const actions: CatalogAction[] = [
+    {
+      name: "set_budget",
+      label: "Set budget",
+      entity: "orders.day",
+      fields: [{ name: "value", type: "number", required: true }],
+      target: { records: "budget" },
+      roles: ["finance_budget_owner"],
+    },
+  ];
+  const recordStore = createRecordStore(pool, real, {
+    actions,
+    record_types: types,
+  });
+  const built = build([]);
+  const app = createApp({
+    pool,
+    auth: built.auth,
+    logger,
+    gitSha: "test",
+    apiKeys: apiKeyRuntime(pool),
+    recordService: maskedService(types),
+    actionService: createActionService({
+      actions,
+      recordTypes: types,
+      authorizer: real,
+      logger,
+      pool,
+      audit,
+      records: recordStore,
+      catalog: open,
+    }),
+  });
+  const plain = await signIn(built, ["viewer", "finance_budget_owner"]);
+  const reader = await signIn(built, [
+    "viewer",
+    "finance_budget_owner",
+    "pii_reader",
+  ]);
+  const write = (
+    cookie: string,
+    period: { grain: string; from: string; to: string },
+    narrow: Record<string, string>,
+  ) =>
+    from(app, "/api/v1/actions/set_budget", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE, cookie },
+      body: JSON.stringify({
+        attach_metric: metric,
+        attach_grain: period.grain,
+        attach_from: period.from,
+        attach_to: period.to,
+        narrow,
+        fields: { value: "10" },
+      }),
+    });
+  const january = { grain: "month", from: "2049-01-01", to: "2049-01-31" };
+  const holds = (id: string, split: string) =>
+    `record ${id} holds the month from 2049-01-01 to 2049-01-31, split by ${split}`;
+  const cases: {
+    code: string;
+    field: string;
+    period: { grain: string; from: string; to: string };
+    narrow: Record<string, string>;
+    rule: string;
+    value: string | undefined;
+    suggestion?: string;
+  }[] = [
+    {
+      code: "records.split_value_case",
+      field: "narrow",
+      period: { grain: "month", from: "2049-02-01", to: "2049-02-28" },
+      narrow: { customer: SECRETS[0]?.toUpperCase() ?? "" },
+      rule: `one NFKC casefold spelling per live split value across all periods: ${holds(held[0] ?? "", "customer")} on a value that differs from yours only in case or width`,
+      value: held[0],
+      suggestion: `Send the customer value exactly as record ${held[0] ?? ""} spells it: read that record, then copy its narrow.customer.`,
+    },
+    {
+      code: "records.split_and_total",
+      field: "narrow",
+      period: january,
+      narrow: {},
+      rule: `one budget level per metric and period: ${holds(first, "customer")}`,
+      value: first,
+    },
+    {
+      code: "records.split_conflict",
+      field: "narrow",
+      period: january,
+      narrow: { country: "DK" },
+      rule: `one split dimension per metric and period: ${holds(first, "customer")}`,
+      value: first,
+    },
+    {
+      code: "records.period_overlaps",
+      field: "attach_from",
+      period: { grain: "quarter", from: "2049-01-01", to: "2049-03-31" },
+      narrow: { customer: "customer-new-0001" },
+      rule: `aligned periods for every split value: ${holds(first, "customer")}`,
+      value: first,
+    },
+  ];
+  // A budget set on a held period and value edits that record, so the route
+  // never answers period_taken for a budget. The trigger still refuses a
+  // second record there, and the refusal it hands the route names the holder
+  // by id.
+  const taken = recordProblem(
+    await migrator
+      .query(
+        `insert into record(type,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind)
+         values ('budget',$1,'2049-01-01','2049-01-31','month',$2::jsonb,$3,'person')`,
+        [metric, JSON.stringify({ customer: SECRETS[1] }), holder.id],
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      ),
+  );
+  expect(taken).toMatchObject({
+    code: "records.period_taken",
+    field: "attach_from",
+    value: held[1],
+    rule: `one record per metric, period and split value: ${holds(held[1] ?? "", "customer")}`,
+  });
+  const bodies: string[] = [JSON.stringify(taken)];
+  // The writer who may unmask pii gets each refusal, by id.
+  for (const each of cases) {
+    const refused = await write(reader, each.period, each.narrow);
+    expect(refused.status).toBe(409);
+    const text = await refused.text();
+    bodies.push(text);
+    expect(JSON.parse(text)).toMatchObject({
+      error: each.code,
+      field: each.field,
+      value: each.value,
+      rule: each.rule,
+      suggestion: expect.stringMatching(/\S/) as unknown,
+      ...(each.suggestion && { suggestion: each.suggestion }),
+    });
+  }
+  // The plain writer gets the two refusals a total or an unmasked split
+  // meets, by id. A write narrowed by customer, masked for them, is refused
+  // before Postgres compares it with any record (review L2): one body for a
+  // value that differs from a held spelling only in case, one no record
+  // holds, and one a record holds, which a set would otherwise edit.
+  for (const each of cases.filter((one) => !("customer" in one.narrow))) {
+    const refused = await write(plain, each.period, each.narrow);
+    expect(refused.status).toBe(409);
+    const text = await refused.text();
+    bodies.push(text);
+    expect(JSON.parse(text)).toMatchObject({
+      error: each.code,
+      field: each.field,
+      value: each.value,
+      rule: each.rule,
+    });
+  }
+  const masked = new Set<string>();
+  for (const each of [
+    ...cases.filter((one) => "customer" in one.narrow),
+    { period: january, narrow: { customer: SECRETS[1] ?? "" } },
+  ]) {
+    const refused = await stable(await write(plain, each.period, each.narrow));
+    expect(refused.status).toBe(403);
+    masked.add(refused.body);
+  }
+  expect([...masked]).toHaveLength(1);
+  expect(JSON.parse([...masked][0] ?? "{}")).toMatchObject({
+    error: "masked_field_filter",
+    field: "narrow.customer",
+    value: "pii",
+  });
+  bodies.push(...masked);
+  const count = await migrator.query<{ count: number }>(
+    "select count(*)::int as count from record where attach_metric=$1",
+    [metric],
+  );
+  expect(count.rows[0]?.count).toBe(2);
+  // No record's spelling, in any case, reaches any body.
+  for (const text of bodies)
+    for (const secret of SECRETS)
+      expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
+  // The plain writer reads the holder's split masked; the pii writer reads
+  // the spelling the refusal points at, and a write in it passes.
+  const listing = `/records/budget?metric=${metric}&from=2049-01-01&to=2049-12-31&include_narrower=true`;
+  const listed = async (cookie: string) => {
+    const response = await get(app, listing, cookie);
+    expect(response.status).toBe(200);
+    return z
+      .object({
+        records: z.array(
+          z.looseObject({
+            id: z.string(),
+            narrow: z.record(z.string(), z.string()),
+          }),
+        ),
+      })
+      .parse(await response.json())
+      .records.find((record) => record.id === held[0])?.narrow;
+  };
+  expect(await listed(plain)).toEqual({
+    customer: hashOf(SECRETS[0] ?? ""),
+  });
+  const spelled = await listed(reader);
+  expect(spelled).toEqual({ customer: SECRETS[0] });
+  expect(
+    (
+      await write(
+        reader,
+        { grain: "month", from: "2049-02-01", to: "2049-02-28" },
+        spelled ?? {},
+      )
+    ).status,
+  ).toBe(200);
 });

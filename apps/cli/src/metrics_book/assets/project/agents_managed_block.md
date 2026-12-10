@@ -103,7 +103,7 @@ One metric and period has either a total or values of one dimension:
 Split values must already be NFC, with no outer whitespace, controls or the
 declared invisible format characters, fillers and variation selectors.
 `records.split_value_case` refuses a different spelling with the same NFKC
-casefold value across all live periods and suggests the existing spelling.
+casefold value across all live periods and names the record holding the existing spelling.
 These checks do not prove dimension membership or identify every visual lookalike.
 Different values must have aligned periods. The metric's budget owner sets
 all values; ownership per value is not supported. Targets are immutable.
@@ -311,6 +311,14 @@ For models:
   `transform/macros/generate_schema_name.sql`. Its materialization is set in
   the layer's yml, as `.metrics_book/standards/sql.md` (Layers) shows: an
   `anchors:` block at the top and `config: *layer` on each model.
+- On `duckdb` a mart is a table of a DuckLake beside the build file:
+  `generate_database_name` puts each `marts/` model in the database `lake`.
+  A mart is `table`, or `incremental` like any model. A large fact sets
+  `sorted_by` its date, and `partitioned_by` its day or month only when it is
+  large. `mb marts layout` reports each mart's files and median file size;
+  `mb check` refuses a mart past `marts.max_files` or with many small files,
+  limits set in `conventions.yml`. Rules:
+  `.metrics_book/standards/performance.md`.
 - Each folder that holds a model, at any depth, describes itself in a
   `README.md` in the folder: a `# <folder>` heading, then one paragraph,
   under 300 characters, on what the folder holds and what reads it. dbt has
@@ -366,6 +374,22 @@ For the semantic layer:
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
+- `unique(<dimension>.<field>)` broken down by a second dimension that several
+  facts share lists the rows of one fact: anfra 0.25 takes the fewest joins,
+  then the first in the dataset's `models:`, not the fact the metric sums.
+  `mb check` warns with `semantic.unique_source_other_fact` and names both.
+  Switch the other fact's joins off in the definition with
+  `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
+  as its suggestion writes, or start from the fact with
+  `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
+  numbers: list them in `expected_changes`. A pin is printed only where, once
+  applied, the metric's own fact is the first fact read. When only some
+  breakdowns get a pin, or the pins together do not clear every breakdown,
+  the warning comes once per breakdown. Where it says no single pin fixes it, it
+  names the models the fact reaches only through models a pin would take out,
+  or says no pin makes it the fact listed. It names no join to add: one can
+  still leave another model's rows listed. Change the definition or the
+  dataset's joins and rerun `mb check` until the warning clears.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
@@ -515,6 +539,24 @@ valid 24 hours, that sets or resets the password and ends the person's
 sessions. The link is a credential: hand it to the person, never paste it into
 a log, a pull request or the room. The development sign-in is never declared:
 it opens in development alone. In full: `mb help sign_in`.
+
+### Your own frontend as the person
+
+A frontend of your own that shows each person their own numbers is declared
+in `access/apps.yml`: a `name`, its exact `redirect_uris`, the browser
+`origins` that call the API (optional) and `scopes` among `metrics:read`,
+`profile` and `offline_access`. Each app is the public OAuth client
+`app:<name>`: sign-in with PKCE (S256) and consent on `/consent`, a token for
+`/api/v1` only, read only, with that person's access, row rules and masking.
+`mb check` refuses a redirect URI or origin that is not https (except
+`http://localhost` and `http://127.0.0.1`), a wildcard, an origin with a path,
+a repeated name and any other scope (`apps.*` codes). Each value must be
+exactly what a browser reads: punycode for an international host, a path in
+every redirect URI. The api also refuses `http://localhost` and
+`http://127.0.0.1` at start when its own address is https. An app removed from the
+file stops working at its next request after deploy. A script or server that
+needs no person uses a service account instead. In full: the docs guide
+"Build your own frontend".
 
 ### Check what people see
 
@@ -926,6 +968,29 @@ so two tables with the same rows never share them. `mb check` refuses a
 `dataset` that lacks a column and a table no one dataset can answer
 (`pages.table_dataset`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+
+A `map` block places one point per value of `points` (a dimension such as
+`stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
+same model, with an optional `label` and `category` from that model too. Its
+`metrics` (1 to 6) are a picker; the chosen one sizes and colours the points
+under the page filters, and `category` adds a choice that colours them by that
+dimension. `views: [points, heatmap, clusters]` adds a view picker,
+`compare: true` draws the comparison period beside the current one, and `link`
+opens an entity page as on a table. Set `dataset` when several datasets hold
+the points; `mb check` refuses a map no one dataset answers
+(`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
+demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
+app, so a map never fetches tiles and has no street-level detail. Markdown and
+`get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
+every point read when the page allows CSV.
+
+A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
+`columns: dim_products_base__products.product_category` (both `model.field`, never the same) and
+`metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must
+hold both dimensions and every metric; set `dataset:` when several do, or
+`mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
+true) colours numbers, `totals: true` adds row, column and grand totals, each
+its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

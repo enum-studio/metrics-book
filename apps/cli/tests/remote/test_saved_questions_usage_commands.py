@@ -20,6 +20,9 @@ SAVED = {
         {
             "kind": "metric",
             "target": "sales.net_sales",
+            "position": 0,
+            "name": None,
+            "block": None,
             "folder_id": BOARD,
             "created_at": "2026-11-30T10:00:00.000Z",
             "label": "Net sales",
@@ -677,3 +680,49 @@ def test_report_text_names_the_day_the_unread_list_starts() -> None:
     assert "Not read since 2026-09-01 (3)" in shown
     empty = _report_text({"not_read_90d": {"since": None, "total": 0}})
     assert "No reads counted yet (0)" in empty
+
+
+def test_saved_space_draws_sections_in_order_with_blocks(api: ApiStub) -> None:
+    block = {
+        "kind": "block",
+        "target": "6a1d3c52-0000-4000-8000-0000000000b1",
+        "position": 0,
+        "name": "Monday sales",
+        "block": {
+            "page": "sales/overview",
+            "place": "0.1",
+            "kind": "trend",
+            "filters": {"country": "DK"},
+        },
+        "folder_id": Q4,
+        "created_at": "2026-12-10T10:00:00.000Z",
+        "label": "Monday sales",
+        "href": "/pages/sales/overview?country=DK",
+        "link_target": {"kind": "page", "key": {"path": "sales/overview"}},
+        "state": "ok",
+    }
+    items = SAVED["items"]
+    assert isinstance(items, list)
+    metric = items[0]
+    loose = {**metric, "target": "sales.orders", "label": "Orders", "folder_id": None}
+    api.answer("GET", f"{ME}/saved", {**SAVED, "items": [metric, loose, block]})
+
+    code, document = run(api, "saved", "space")
+
+    assert code == 0, document
+    data = document["data"]
+    [q4] = data["sections"]
+    assert q4["name"] == "Q4 review"
+    assert [each["label"] for each in q4["items"]] == ["Monday sales"]
+    assert q4["items"][0]["block"]["filters"] == {"country": "DK"}
+    assert [each["name"] for each in q4["sections"]] == ["Board pack"]
+    assert [each["label"] for each in q4["sections"][0]["items"]] == ["Net sales"]
+    assert [each["label"] for each in data["unsorted"]] == ["Orders"]
+
+    text = CliRunner().invoke(app, ["saved", "space", "--url", api.origin]).stdout
+    assert "block  Monday sales  (sales/overview 0.1, country=DK)" in text
+    assert (
+        text.index("Q4 review")
+        < text.index("Board pack")
+        < text.index("Not in a section")
+    )

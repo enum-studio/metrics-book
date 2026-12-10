@@ -3168,6 +3168,14 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["jobs_rw"],
   ],
+  // Folds a render's note masking into its export's decision; adds tags only.
+  [
+    "page_export_note_masking",
+    ["uuid", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
   [
     "page_preview_observe_catalog",
     ["bytea", "text[]", "timestamp with time zone"],

@@ -467,6 +467,41 @@ def test_no_named_volume_is_mounted_by_both_api_and_jobs(
     assert not named_volumes(services["api"]) & named_volumes(services["jobs"])
 
 
+def test_only_jobs_mounts_the_lakes_storage(
+    services: dict[str, dict[str, Any]],
+) -> None:
+    """The lake's marts hold what steps write. LAKE_URI defaults to a folder
+    under the build volume, and only jobs mounts that volume, so no file a step
+    wrote in the lake is reachable from anfra's, the api's or serve_init's mounts
+    (docs/specs/2026-12-09-ducklake-marts.md, D14)."""
+    environment = services["jobs"]["environment"]
+    # The defaults of D14: the lake under the build volume, a 1 GiB catalog bound
+    # and a 2 GiB disk floor, each an operator setting.
+    assert environment["LAKE_URI"] == "file:///data/build/lake"
+    assert environment["LAKE_CATALOG_MAX_BYTES"] == "1073741824"
+    assert environment["BUILD_DISK_FLOOR_BYTES"] == "2147483648"
+    lake = PurePosixPath(environment["LAKE_URI"].removeprefix("file://"))
+    assert lake.is_absolute()
+
+    holding = {
+        PurePosixPath(m["target"]): m
+        for m in services["jobs"]["volumes"]
+        if lake.is_relative_to(PurePosixPath(m["target"]))
+    }
+    # The mount that actually holds the lake is the deepest one containing it.
+    deepest = holding[max(holding, key=lambda target: len(target.parts))]
+    assert (deepest["type"], deepest["source"]) == ("volume", "build")
+    assert lake != PurePosixPath(deepest["target"])
+
+    # A volume is the unit another container could reach. The lake lives in
+    # `build`, and no other service mounts it, whatever its own paths are.
+    for name, service in services.items():
+        if name != "jobs":
+            assert not [
+                m for m in service.get("volumes", []) if m.get("source") == "build"
+            ], f"{name} mounts the build volume, which holds the lake"
+
+
 def test_every_mount_names_its_source(services: dict[str, dict[str, Any]]) -> None:
     # Compose carries an anonymous volume over to the container it recreates,
     # so a new image would go on seeing what the old one left there.

@@ -53,7 +53,7 @@
       "additionalProperties": false,
       "properties": { "previews": { "type": "boolean", "default": true } }
     },
-    "format": { "type": "integer", "const": 3 },
+    "format": { "type": "integer", "const": 4 },
     "name": {
       "description": "The project's name, independent of the folder a checkout sits in. Names the project's images and its secrets keys.",
       "type": "string",
@@ -429,6 +429,10 @@
         },
         "support": {
           "description": "A URL or an email address.",
+          "type": "string"
+        },
+        "statement_footer": {
+          "description": "The line printed at the foot of every page of an exported entity statement, such as a confidentiality notice. Up to 200 characters; the page number is always added. Without it the footer holds only the page number.",
           "type": "string"
         },
         "modes": {

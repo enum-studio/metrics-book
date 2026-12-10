@@ -214,7 +214,9 @@ decoded_png(render_child(payload["api"], payload["token"], payload["path"], "lig
 IMAGE_RENDER = """
 import base64, json, sys
 from pathlib import Path
-from metrics_book_runner.jobs.report_previews import BlockedRequestError, render_child
+from metrics_book_runner.jobs.report_previews import (
+    BlockedRequestError, BlockNotDrawnError, render_child,
+)
 payload = json.loads(sys.stdin.read())
 try:
     png = render_child(payload["api"], payload["token"], payload["path"],
@@ -228,6 +230,8 @@ try:
         timeout_seconds=payload["timeout_seconds"])
 except BlockedRequestError as error:
     print(json.dumps({"blocked": error.url}))
+except BlockNotDrawnError as error:
+    print(json.dumps({"error": str(error), "blocks": list(error.blocks)}))
 except ValueError as error:
     print(json.dumps({"error": str(error)}))
 else:
@@ -323,6 +327,12 @@ def image_render_child(
             answer = json.loads(done.stdout)
             if "blocked" in answer:
                 raise blocked_request(answer["blocked"], served, api, assets)
+            if "blocks" in answer:
+                from metrics_book_runner.jobs.report_previews import (
+                    BlockNotDrawnError,
+                )
+
+                raise BlockNotDrawnError(answer["blocks"])
             if "error" in answer:
                 raise ValueError(answer["error"])
             return base64.b64decode(answer["png"])
@@ -452,6 +462,7 @@ def preview_server(
         if str(directory) not in sys.path:
             sys.path.append(str(directory))
     from jobs.preview_database_support import preview_database
+    from testkit import ducklake
     from testkit.postgres import container_name, docker
 
     folder = (
@@ -465,6 +476,10 @@ def preview_server(
     public.write_text(json.dumps(key.public_jwk))
     ready = folder / "ready.json"
     environment = node_environment()
+    # The stack's catalog job builds on the host, so it reads the pinned DuckLake
+    # extension from a folder as the jobs image does; a session fixture is outside
+    # the per-test environment patch.
+    environment["MB_DUCKDB_EXTENSION_DIR"] = str(ducklake.extension_directory())
     serving = prepare_preview_assets(environment)
     semantic = folder / "semantic"
     if semantic.exists():

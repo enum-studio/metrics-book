@@ -2,11 +2,17 @@ import * as echarts from "echarts";
 import { describe, expect, it, vi } from "vitest";
 import {
   BOTTLE_ROLES as roles,
+  changeRoundsToZero,
   changeText,
+  differenceRoundsToZero,
+  formatDifference,
+  roundsToZero,
   DEFAULT_NUMBER_BRAND,
   formatValue,
   memberLabel,
   relativeChange,
+  formatIsTextOnly,
+  statusChangeText,
   valuesOption,
   type ValuesAnswer,
 } from "./index.js";
@@ -608,5 +614,127 @@ describe("relativeChange and changeText", () => {
     expect(relativeChange(null, 1000)).toBeNull();
     expect(relativeChange(1000, null)).toBeNull();
     expect(relativeChange(1000, 0)).toBeNull();
+  });
+});
+
+describe("statusChangeText", () => {
+  it("words how many levels a status moved, with no arrow or sign", () => {
+    expect(statusChangeText("warning", "better", "last year")).toBe(
+      "1 level worse than last year",
+    );
+    expect(statusChangeText("better", "worse", "the prior period")).toBe(
+      "2 levels better than the prior period",
+    );
+    expect(statusChangeText("warning", "warning", "last year")).toBe(
+      "Same level as last year",
+    );
+  });
+
+  it("has no words when either value has no status", () => {
+    expect(statusChangeText(null, "better", "last year")).toBeNull();
+    expect(statusChangeText("worse", null, "last year")).toBeNull();
+  });
+});
+
+describe("formatIsTextOnly", () => {
+  const format = '[>=2][status:worse]"At risk";[<0][status:warning]0.0%;0.0%';
+
+  it("is true for a section of words and false for one with a figure", () => {
+    expect(formatIsTextOnly(3, format)).toBe(true);
+    expect(formatIsTextOnly(-1, format)).toBe(false);
+    expect(formatIsTextOnly(1, format)).toBe(false);
+  });
+
+  it("is false without a value or a readable format", () => {
+    expect(formatIsTextOnly(null, format)).toBe(false);
+    expect(formatIsTextOnly(1, null)).toBe(false);
+  });
+});
+
+describe("differenceRoundsToZero", () => {
+  const rounds = (difference: number, format: string | null) =>
+    differenceRoundsToZero(difference, format, DEFAULT_NUMBER_BRAND);
+
+  it.each([
+    [0.0049, "[$€]#,##0.00", true],
+    [-0.0049, "[$€]#,##0.00", true],
+    [0.0051, "[$€]#,##0.00", false],
+    [-0.0051, "[$€]#,##0.00", false],
+    [0.49, "#,##0", true],
+    [-0.49, "#,##0", true],
+    [0.51, "#,##0", false],
+    [-0.51, "#,##0", false],
+    [0.04, "0.0", true],
+    [0.06, "0.0", false],
+    [0, "#,##0", true],
+  ])("%s on %s is neutral: %s", (difference, format, neutral) => {
+    expect(rounds(difference, format)).toBe(neutral);
+  });
+
+  it("agrees with the text formatDifference writes", () => {
+    const shown = (difference: number) =>
+      formatDifference(difference, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        signDisplay: "never",
+      });
+    expect(shown(0.0049)).toBe("€0.00");
+    expect(shown(0.0051)).toBe("€0.01");
+  });
+
+  it("reads the precision from the format, not the locale", () => {
+    expect(
+      differenceRoundsToZero(0.0049, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        locale: "ar-EG",
+      }),
+    ).toBe(true);
+    expect(
+      differenceRoundsToZero(0.0051, "[$€]#,##0.00", {
+        ...DEFAULT_NUMBER_BRAND,
+        locale: "ar-EG",
+      }),
+    ).toBe(false);
+  });
+
+  it.each([
+    [0.0049, '#,##0.00 "kg CO2"', true],
+    [-0.0049, '#,##0.00 "kg CO2"', true],
+    [0.0051, '#,##0.00 "kg CO2"', false],
+    [-0.0051, '#,##0.00 "kg CO2"', false],
+    [0.0049, '"Q1 "#,##0.00', true],
+    [0.0051, '"Q1 "#,##0.00', false],
+    [0.04, '#,##0.0 "per 1000"', true],
+    [0.06, '#,##0.0 "per 1000"', false],
+  ])(
+    "%s on %s ignores the digits of a unit: %s",
+    (difference, format, neutral) => {
+      expect(rounds(difference, format)).toBe(neutral);
+    },
+  );
+
+  it("gives a change with no relative one the amount's rule", () => {
+    const brand = DEFAULT_NUMBER_BRAND;
+    expect(changeRoundsToZero(0.0049, null, "#,##0.00", brand)).toBe(true);
+    expect(changeRoundsToZero(0.0051, null, "#,##0.00", brand)).toBe(false);
+    // With a relative change, that one decides: 0.04% is neutral whatever the amount.
+    expect(changeRoundsToZero(500, 0.0004, "#,##0.00", brand)).toBe(true);
+    expect(changeRoundsToZero(0.0049, 0.2, "#,##0.00", brand)).toBe(false);
+  });
+});
+
+describe("roundsToZero", () => {
+  it.each([
+    [0.00049, true],
+    [-0.00049, true],
+    [0.00051, false],
+    [-0.00051, false],
+    [0, true],
+  ])("%s is neutral: %s", (change, neutral) => {
+    expect(roundsToZero(change)).toBe(neutral);
+  });
+
+  it("agrees with the text changeText writes", () => {
+    expect(changeText(0.00049, DEFAULT_NUMBER_BRAND)).toBe("0.0%");
+    expect(changeText(0.00051, DEFAULT_NUMBER_BRAND)).toBe("+0.1%");
   });
 });

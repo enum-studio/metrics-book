@@ -16,6 +16,7 @@ from templates_support import (
     run_templates,
 )
 
+from metrics_book import lake
 from metrics_book.agent_evals.process import run_command
 from metrics_book.dbt_rules.harness import dev_harness
 
@@ -56,7 +57,11 @@ def test_contracts_build_on_project_data(tmp_path: Path, filled: bool) -> None:
         )
         assert built.returncode == 0, built.stdout
         manifest = json.loads((harness.target / "manifest.json").read_text())
-        with duckdb.connect(str(harness.database), read_only=True) as connection:
+        with duckdb.connect(
+            str(harness.database), read_only=True, config=lake.config()
+        ) as connection:
+            # The marts are tables of the lake beside the build file.
+            lake.attach(connection, harness.lake, read_only=True)
             if not filled:
                 facts = [
                     node
@@ -75,12 +80,12 @@ def test_contracts_build_on_project_data(tmp_path: Path, filled: bool) -> None:
                 # Gift cards and cancelled orders are excluded from this total.
                 assert connection.execute(
                     "select sum(net_sales_excl_vat_eur) "
-                    "from marts.fct_orders_base__order_lines "
+                    "from lake.marts.fct_orders_base__order_lines "
                     "where not is_gift_card and not is_cancelled_order"
                 ).fetchone() == (Decimal("228.0000"),)
                 assert connection.execute(
                     "select platform, sum(marketing_spend_excl_vat_eur) "
-                    "from marts.fct_marketing_base__ad_spend "
+                    "from lake.marts.fct_marketing_base__ad_spend "
                     "group by 1 order by 1"
                 ).fetchall() == [
                     ("invented_one", Decimal("12.3400")),
@@ -88,20 +93,20 @@ def test_contracts_build_on_project_data(tmp_path: Path, filled: bool) -> None:
                 ]
                 assert connection.execute(
                     "select shipping_refunds_excl_vat_eur "
-                    "from marts.fct_orders_base__orders "
+                    "from lake.marts.fct_orders_base__orders "
                     "where order_id = 'awkward:ord_1'"
                 ).fetchone() == (Decimal("4.0000"),)
                 assert connection.execute(
-                    "select has_discount_code from marts.fct_orders_base__orders "
+                    "select has_discount_code from lake.marts.fct_orders_base__orders "
                     "where order_id = 'awkward:ord_1'"
                 ).fetchone() == (True,)
                 assert connection.execute(
                     "select sum(attributed_orders), "
                     "sum(attributed_net_sales_excl_vat_eur) "
-                    "from marts.fct_ecommerce_high_level__daily_campaign_results"
+                    "from lake.marts.fct_ecommerce_high_level__daily_campaign_results"
                 ).fetchone() == (1, Decimal("180.0000"))
                 assert connection.execute(
-                    "select order_id, channel from marts.fct_orders_base__orders "
+                    "select order_id, channel from lake.marts.fct_orders_base__orders "
                     "order by order_id"
                 ).fetchall() == [
                     ("awkward:ord_1", "paid_search"),

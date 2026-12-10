@@ -16,6 +16,7 @@ import { metricQuery, type Metric } from "../../catalog/metric/queries";
 import { brandQuery, parseBrand } from "../../shell/brand";
 import { DEFAULT_LOOK } from "../../shell/brand-look.fixture";
 import { pagesSearch } from "../../url-state";
+import { againstWords } from "../../shell/status-chip";
 import { pageFilters } from "../filters";
 import { tileQuery } from "./data";
 import { MetricCardContent } from "./metric-card/metric-card";
@@ -346,6 +347,129 @@ it("names the period under the value and formats it as a tile does", async () =>
   );
 });
 
+it("shows a status value as its tile does, with its change in muted words of its level", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format:
+          '[>=2][status:worse]"At risk";[>=1][status:warning]"Watch";[status:better]"Healthy"',
+        direction: "higher",
+        value: 2,
+        comparison: 2,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value]");
+  const chip = value?.querySelector("strong [data-status]");
+  expect(chip?.getAttribute("data-status")).toBe("worse");
+  expect(chip?.textContent).toBe("At risk");
+  expect(value?.querySelector("strong")?.getAttribute("data-headline")).toBe(
+    "dot",
+  );
+  const change = value?.querySelector("[data-sheet-status-change]");
+  expect(change?.textContent).toBe(
+    `Same level as ${againstWords(FILTERS.compare)}`,
+  );
+  expect(change?.className).toBe("text-meta text-ink-secondary");
+  expect(value?.querySelector("[data-verdict]")).toBeNull();
+});
+
+it("keeps a numeric status's figure in the sheet and adds the words, muted", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format: "[<0][status:worse]0.0%;[status:better]0.0%",
+        direction: "higher",
+        value: -0.01,
+        comparison: 0.04,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value]");
+  expect(value?.querySelector("strong")?.textContent).toBe("-1.0%");
+  expect(
+    value?.querySelector("strong [data-status]")?.hasAttribute("data-figure"),
+  ).toBe(true);
+  const change = value?.querySelector("[data-sheet-status-change]");
+  expect(change?.textContent).toBe(
+    `↓ 5.0% · 2 levels worse than ${againstWords(FILTERS.compare)}`,
+  );
+  // Two parts: the figure stays whole and the words after it wrap.
+  expect(
+    [...(change?.querySelectorAll(":scope > span") ?? [])].map(
+      (part) => part.textContent,
+    ),
+  ).toEqual(["↓ 5.0%", `2 levels worse than ${againstWords(FILTERS.compare)}`]);
+  expect(change?.className).toBe("text-meta text-ink-secondary");
+});
+
+it.each([
+  [0.0049, "€0.00", "flat"],
+  [-0.0049, "€0.00", "flat"],
+  [0.0051, "↑ €0.01 better", "better"],
+  [-0.0051, "↓ €0.01 worse", "worse"],
+])(
+  "shows an amount change of %s with no comparison percent as neutral when it rounds to zero",
+  async (value, text, said) => {
+    await open("/guide?metric=shop.sales", (client) => {
+      client.setQueryData(
+        [
+          ...tileQuery(
+            { dataset: "shop", metric: "sales" },
+            FILTERS,
+            null,
+            false,
+          ).queryKey,
+        ],
+        {
+          label: "sales",
+          format: "[$€]#,##0.00",
+          direction: "higher",
+          value,
+          comparison: 0,
+          spark: [],
+        },
+      );
+    });
+    const change = sheet()?.querySelector("[data-sheet-value] [data-verdict]");
+    expect(change?.textContent).toBe(text);
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+  },
+);
+
+it("gives a sheet value without a status no kit value class", async () => {
+  await open("/guide?metric=shop.sales", (client) => {
+    client.setQueryData(
+      [
+        ...tileQuery({ dataset: "shop", metric: "sales" }, FILTERS, null, false)
+          .queryKey,
+      ],
+      {
+        label: "sales",
+        format: "#,##0",
+        direction: "higher",
+        value: 2,
+        comparison: 1,
+        spark: [],
+      },
+    );
+  });
+  const value = sheet()?.querySelector("[data-sheet-value] strong");
+  expect(value?.classList.contains("mb-kpi-value")).toBe(false);
+});
+
 it.each([403, 404])(
   "says Not visible to you in place of the value, not a fault, when the value answers %i",
   async (status) => {
@@ -548,3 +672,37 @@ it("ignores cancel and close events that come from a dialog inside it", async ()
   });
   expect(sheet()).not.toBeNull();
 });
+
+it.each([
+  [10004.9, false, "flat"],
+  [9995.1, false, "flat"],
+  [10005.1, true, "better"],
+  [9994.9, true, "worse"],
+])(
+  "gives the sheet a value of %s against 10,000 an arrow only when its change does not round to zero",
+  async (value, arrow, said) => {
+    await open("/guide?metric=shop.sales", (client) => {
+      client.setQueryData(
+        [
+          ...tileQuery(
+            { dataset: "shop", metric: "sales" },
+            FILTERS,
+            null,
+            false,
+          ).queryKey,
+        ],
+        {
+          label: "sales",
+          format: "#,##0",
+          direction: "higher",
+          value,
+          comparison: 10000,
+          spark: [],
+        },
+      );
+    });
+    const change = sheet()?.querySelector("[data-sheet-value] [data-verdict]");
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+    expect(/[↑↓]/.test(change?.textContent ?? "")).toBe(arrow);
+  },
+);

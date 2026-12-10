@@ -42,6 +42,7 @@ export function startCerbosPolicy(
     const cerbos = startPolicyCerbos({ policies: directory });
     return {
       url: cerbos.url,
+      reload: () => cerbos.reload(),
       close() {
         cerbos.close();
         rmSync(directory, { recursive: true, force: true });

@@ -100,7 +100,7 @@ function buildAuth(overrides: Partial<AuthDeps> = {}) {
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
     authorizer,
     ...overrides,
   });
@@ -883,7 +883,7 @@ resourcePolicy:
   );
   const policyCerbos = startPolicyCerbos({
     policies: `${directory}/access/policies`,
-    watchForChanges: true,
+    adminReload: true,
     cpus: 0.5,
   });
   try {
@@ -923,7 +923,7 @@ resourcePolicy:
       devSignIn: true,
       trustedProxies: [],
       providers: {},
-      access: { assignments: [], serviceAccounts: new Map() },
+      access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
       authorizer: cerbos,
       adminActions: () => loadAdminActions(directory),
     });
@@ -980,6 +980,9 @@ resourcePolicy:
           expr: request.resource.id == 'audit_event'
 `,
     );
+    // inotify events do not cross Docker Desktop's bind mounts, so a host
+    // write never reaches Cerbos's file watcher: reload explicitly.
+    await policyCerbos.reload();
     await vi.waitFor(
       async () => {
         expect(

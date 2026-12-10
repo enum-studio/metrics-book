@@ -25,6 +25,7 @@ from pathlib import Path
 import duckdb
 from sqlglot import exp
 
+from metrics_book import lake
 from metrics_book.agent_evals.process import run_command
 from metrics_book.checks.registry import CHECK_DEADLINE_SECONDS, check_deadline
 from metrics_book.dbt_packages import (
@@ -33,7 +34,14 @@ from metrics_book.dbt_packages import (
     validate_installed,
     validate_lock,
 )
-from metrics_book.dbt_profile import DEV_TARGET, Target, duckdb_target, write_profile
+from metrics_book.dbt_profile import (
+    DEV_TARGET,
+    DUCKDB_LOCK,
+    Target,
+    duckdb_target,
+    write_profile,
+)
+from metrics_book.dbt_rules import sealed as sealed_plugin
 from metrics_book.dbt_rules.downloads import core_checkout, downloads_environment
 from metrics_book.dbt_rules.projects import dbt_project_of
 from metrics_book.dbt_rules.rules import Document
@@ -124,6 +132,11 @@ class Harness:
     @property
     def database(self) -> Path:
         return self.state / "build.duckdb"
+
+    @property
+    def lake(self) -> Path:
+        """The lake beside the build file, which the marts are built in."""
+        return lake.folder_of(self.database)
 
     @property
     def target(self) -> Path:
@@ -382,8 +395,6 @@ def dev_harness(
                 yield harness
             return
         run_id = str(uuid.uuid4())
-        marts = state / "marts" / run_id
-        marts.mkdir(parents=True)
         harness = Harness(
             project=project.resolve(),
             timeout_seconds=timeout_seconds,
@@ -400,24 +411,39 @@ def dev_harness(
                 "PYTHONHASHSEED": "0",
                 "RUNTIME__DLTHUB_TELEMETRY": "false",
                 "MB_RUN_ID": run_id,
-                "MB_RUN_MARTS_DIR": str(marts),
             },
         )
+        moved = False
         if catalog is not None:
             shutil.copyfile(catalog, harness.database)
+            # A catalog built with its marts comes with the lake beside it.
+            built = lake.folder_of(catalog)
+            if lake.catalog_of(built).is_file():
+                lake.copy(built, harness.lake)
+                moved = True
         if target is None:
-            target = duckdb_target(harness.database)
+            target = duckdb_target(harness.database, moved=moved)
+            lake.prepare(harness.lake, moved=moved)
             if sealed:
-                # Untrusted Jinja stays in this file. Locked DuckDB refuses
-                # `settings`, so they are applied when the connection opens.
-                settings = target["settings"]
-                assert isinstance(settings, Mapping)
-                config = {
-                    **settings,
-                    "enable_external_access": "false",
-                    "lock_configuration": "true",
+                # Untrusted Jinja stays in this file and the lake. The plugin
+                # turns external access off and then locks DuckDB, so the
+                # profile's own lock, and what it leaves open, come out.
+                options = target["config_options"]
+                assert isinstance(options, Mapping)
+                target = {
+                    **target,
+                    "config_options": {
+                        name: value
+                        for name, value in options.items()
+                        if name not in DUCKDB_LOCK
+                    },
+                    "plugins": [
+                        {
+                            "module": sealed_plugin.MODULE,
+                            "config": {"allowed_directories": [f"{harness.lake}/"]},
+                        }
+                    ],
                 }
-                target = {**target, "settings": {}, "config_options": config}
         elif sealed:
             raise refuse(
                 codes.DBT_SEALED_TARGET,

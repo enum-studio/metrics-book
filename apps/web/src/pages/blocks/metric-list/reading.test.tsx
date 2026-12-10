@@ -130,7 +130,9 @@ it("orders area metrics by importance in tier rows, leaves out building blocks a
     "High sales",
     "Medium sales",
   ]);
-  const button = block("metrics")?.querySelector("button");
+  const button = block("metrics")?.querySelector<HTMLButtonElement>(
+    "button:not(.space-add)",
+  );
   expect(button?.textContent).toBe("Show all 4");
   act(() => {
     button?.click();
@@ -383,7 +385,9 @@ it("shares one catalog tree query across 200 glossary terms without term reads",
 it("limits the full metric list and expands then collapses it", async () => {
   await show("metric_list", { show: 2 });
   expect(names()).toHaveLength(2);
-  const button = block("metric_list")?.querySelector("button");
+  const button = block("metric_list")?.querySelector<HTMLButtonElement>(
+    "button:not(.space-add)",
+  );
   expect(button?.textContent).toBe("Show all 5");
   act(() => button?.click());
   expect(names()).toHaveLength(5);
@@ -393,9 +397,11 @@ it("limits the full metric list and expands then collapses it", async () => {
 it("shows three metrics by default", async () => {
   await show("metric_list");
   expect(names()).toHaveLength(3);
-  expect(block("metric_list")?.querySelector("button")?.textContent).toBe(
-    "Show all 5",
-  );
+  expect(
+    block("metric_list")?.querySelector<HTMLButtonElement>(
+      "button:not(.space-add)",
+    )?.textContent,
+  ).toBe("Show all 5");
 });
 it("draws name patterns once when naming and glossary share a page", async () => {
   await openAt("/pages/sales/overview", (client) => {
@@ -438,7 +444,9 @@ it("sorts related metric links and expands the five-link preview", async () => {
         []),
     ].map((node) => node.textContent);
   expect(links()).toEqual(["Alpha", "Bravo", "Charlie", "Delta", "Echo"]);
-  const button = block("glossary")?.querySelector("button");
+  const button = block("glossary")?.querySelector<HTMLButtonElement>(
+    "button:not(.space-add)",
+  );
   expect(button?.textContent).toBe("and 2 more");
   act(() => button?.click());
   expect(links()).toEqual([

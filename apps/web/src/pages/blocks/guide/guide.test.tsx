@@ -1,3 +1,4 @@
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ import { barsOf } from "../bridge";
 import { pointsText } from "../drivers";
 import { bridgeQuery, driversQuery } from "./queries";
 import { guideRanges } from "../../filters";
-import { guideFilters } from "./value";
+import { changePill, guideFilters } from "./value";
 
 useDialogs();
 afterEach(close);
@@ -761,3 +762,17 @@ it("settles an equation whose reads are rate limited instead of refetching them 
   expect(reads).toBeLessThanOrEqual(6);
   expect(eq.textContent).not.toContain("Loading");
 });
+
+it.each([
+  [0.00049, "0.0%", "flat"],
+  [-0.00049, "0.0%", "flat"],
+  [0.00051, "↑ 0.1%", "better"],
+  [-0.00051, "↓ 0.1%", "worse"],
+])(
+  "writes a guide pill of %s as %s, neutral when it rounds to zero",
+  (change, text, said) => {
+    const pill = changePill(change, "higher", DEFAULT_NUMBER_BRAND);
+    expect(pill.text).toBe(text);
+    expect(pill.verdict).toBe(said);
+  },
+);

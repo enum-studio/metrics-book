@@ -700,3 +700,157 @@ def test_a_mart_tag_passing_an_untagged_column_through_is_refused(
     columns = manifest["sources"]["source.test.shop.customers"]["columns"]  # type: ignore[index]
     columns["email"]["meta"] = {"policy_tags": ["pii"]}
     assert codes.POLICY_TAGS_UPSTREAM_UNTAGGED not in by_code(root)
+
+
+NOTES_MART = """\
+models:
+  - name: fct_notes
+    columns:
+      - name: customer_email
+        data_type: string
+        meta: {meta}
+      - name: channel
+        data_type: string
+"""
+NOTES_AML = """\
+Model fct_notes {{
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'marts.fct_notes'
+{own}
+  dimension customer_email {{
+    type: 'text'
+    definition: @sql {{{{ #SOURCE.customer_email }}}};;
+  }}
+  dimension channel {{
+    type: 'text'
+    definition: @sql {{{{ #SOURCE.channel }}}};;
+  }}
+}}
+"""
+
+
+def notes_project(
+    tmp_path: Path, meta: str = "{ policy_tags: [pii] }", own: str = ""
+) -> Path:
+    root = project(tmp_path, PII)
+    # Only the notes mart: nothing else in the project is refused.
+    (root / "transform/models/shop.yml").unlink()
+    (root / "semantic/models/dim_customers.model.aml").unlink()
+    (root / "transform/models/notes.yml").write_text(NOTES_MART.format(meta=meta))
+    (root / "semantic/models/fct_notes.model.aml").write_text(NOTES_AML.format(own=own))
+    (root / "records").mkdir()
+    (root / "records/annotation.yml").write_text(
+        "attach:\n  metrics: any\n  date: range\n"
+        "  narrow_by: [fct_notes.channel, fct_notes.customer_email]\n"
+        "fields:\n  - { name: text, type: text, required: true }\n"
+        "edit: own\n"
+    )
+    return root
+
+
+def test_a_narrow_by_dimension_carrying_a_tag_warns_and_passes(
+    tmp_path: Path,
+) -> None:
+    root = notes_project(tmp_path)
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_NARROW_BY_TAGGED]
+
+    assert warning["severity"] == "warning"
+    assert warning["field"] == "records/annotation.yml:attach.narrow_by[1]"
+    assert warning["value"] == "fct_notes.customer_email"
+    assert warning["line"] == 4
+    assert "pii" in str(warning["what"])
+    assert "untagged dimension" in str(warning["suggestion"])
+    # A warning never fails the check: the run exits 0 and prints it.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "metrics_book.checks.policy_tags",
+            str(root / "records/annotation.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout
+    assert codes.POLICY_TAGS_NARROW_BY_TAGGED in result.stdout
+
+
+def test_a_narrow_by_dimension_with_its_own_policy_tag_warns(tmp_path: Path) -> None:
+    root = notes_project(tmp_path, meta="{}", own="  @tag('policy:pii')")
+    # The own tag sits before the first dimension, customer_email.
+    found = by_code(root).get(codes.POLICY_TAGS_NARROW_BY_TAGGED, [])
+
+    assert [each["value"] for each in found] == ["fct_notes.customer_email"]
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        # Untagged: nothing to mask.
+        "{}",
+        # Declassified with a reason: the column does not carry the tag.
+        '{ declassify: { pii: "Hashed upstream with the project salt" } }',
+    ],
+)
+def test_a_narrow_by_dimension_without_a_tag_is_silent(
+    tmp_path: Path, meta: str
+) -> None:
+    root = notes_project(tmp_path, meta=meta)
+
+    assert codes.POLICY_TAGS_NARROW_BY_TAGGED not in by_code(root)
+
+
+def budget_project(tmp_path: Path, meta: str = "{ policy_tags: [pii] }") -> Path:
+    root = notes_project(tmp_path, meta=meta)
+    (root / "records/annotation.yml").unlink()
+    (root / "records/budget.yml").write_text(
+        "attach:\n  metrics: [orders]\n  date: period\n"
+        "split_by:\n  orders: [channel, buyer]\n"
+        "fields:\n  - { name: value, type: number, required: true }\n"
+        "edit: owner\n"
+    )
+    (root / "metric_values.yml").write_text(
+        "datasets:\n  fct_notes:\n    breakdowns:\n"
+        "      channel: fct_notes.channel\n"
+        "      buyer: fct_notes.customer_email\n"
+    )
+    return root
+
+
+def test_a_budget_split_by_a_tagged_dimension_warns_and_passes(
+    tmp_path: Path,
+) -> None:
+    root = budget_project(tmp_path)
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_SPLIT_BY_TAGGED]
+
+    assert warning["severity"] == "warning"
+    assert warning["field"] == "records/budget.yml:split_by.orders"
+    assert warning["value"] == "buyer"
+    assert warning["line"] == 5
+    assert "pii" in str(warning["what"])
+    assert "_split_value" in str(warning["suggestion"])
+    # The narrow_by code is untouched: a budget has no narrow_by here.
+    assert codes.POLICY_TAGS_NARROW_BY_TAGGED not in by_code(root)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "metrics_book.checks.policy_tags",
+            str(root / "records/budget.yml"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout
+    assert codes.POLICY_TAGS_SPLIT_BY_TAGGED in result.stdout
+
+
+def test_a_budget_split_by_an_untagged_dimension_is_silent(tmp_path: Path) -> None:
+    root = budget_project(tmp_path, meta="{}")
+
+    assert codes.POLICY_TAGS_SPLIT_BY_TAGGED not in by_code(root)

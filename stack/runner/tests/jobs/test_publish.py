@@ -3,6 +3,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import duckdb
 import pytest
 from jobs_support import (
     Runs,
@@ -14,6 +15,8 @@ from jobs_support import (
 )
 from psycopg.types.json import Jsonb
 from testkit.postgres import Database
+from warehouses.lake_support import attach
+from warehouses.warehouses_support import served_path
 
 from metrics_book.project import Project
 from metrics_book_runner.artifacts import ArtifactError
@@ -25,15 +28,24 @@ from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 
-def test_mart_views_do_not_require_parquet_files(
+def test_a_view_in_the_marts_folder_is_not_served_as_a_mart(
     runs: Runs, warehouse: Warehouse
 ) -> None:
     (runs.project.root / "transform/models/marts/helper_view.sql").write_text(
         "{{ config(materialized='view') }} select 1 as id"
     )
-    for _ in range(2):
-        run_id = build_and_publish(runs)
-        assert served_run(warehouse) == run_id
+    if warehouse.type != "duckdb":
+        # On postgres a view is no mart and needs no files.
+        for _ in range(2):
+            run_id = build_and_publish(runs)
+            assert served_run(warehouse) == run_id
+        return
+    # A mart on duckdb is a table of the lake; publish refuses a DuckLake view.
+    with pytest.raises(WarehouseRefusal) as refused:
+        build_and_publish(runs)
+    assert refused.value.code == "publish.lake_refused"
+    assert refused.value.value == "view"
+    assert warehouse.current_run() is None
 
 
 # Postgres publish(empty=True) is proven by
@@ -78,8 +90,14 @@ def without_paid_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
             "models_without_marts",
             "empty_with_marts",
         )
-        if kind == "duckdb"
-        or case in {"missing", "models_without_marts", "empty_with_marts"}
+        # On duckdb a lake table the manifest does not name is ignored (the
+        # accepted deviation, proved by the two tests below), so a project with
+        # no marts over a lake that still holds one has nothing to refuse.
+        if (kind == "duckdb" and case != "empty_with_marts")
+        or (
+            kind == "postgres"
+            and case in {"missing", "models_without_marts", "empty_with_marts"}
+        )
     ],
     indirect=["job_project"],
 )
@@ -135,12 +153,10 @@ def test_publish_requires_manifest_and_matching_marts(runs: Runs, case: str) -> 
         expected = ArtifactError
     else:
         if isinstance(warehouse, DuckdbWarehouse):
-            folder = warehouse.marts / context.run_id
-            if case == "models_without_marts":
-                for path in folder.glob("*.parquet"):
-                    path.unlink()
-            else:
-                (folder / "unexpected.parquet").write_bytes(b"unexpected mart")
+            # The lake is the build's output: a mart the manifest names that the
+            # build left out, and a table of marts the manifest does not name.
+            with attach(warehouse) as lake_connection:
+                lake_connection.execute("drop table lake.marts.fct_orders")
         else:
             assert isinstance(warehouse, PostgresWarehouse)
             with psycopg.connect(warehouse.url) as connection:
@@ -159,6 +175,69 @@ def test_publish_requires_manifest_and_matching_marts(runs: Runs, case: str) -> 
         publish.run(context)
     assert served_run(warehouse) == previous
     assert not any(step.kind == "publish" for step in steps(context.run_id))
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lake_table_the_manifest_does_not_name_is_not_served(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    # NOTE: the spec (D4 3.3) says the lake's mart tables are exactly the manifest's
+    # marts; publish ignores a table the manifest does not name, so a mart removed
+    # from the project does not wedge every later publish.
+    served_run(runs.warehouse)
+    context = runs.start("chain")
+    transform.run(context)
+    with attach(context.warehouse) as lake_connection:  # type: ignore[arg-type]
+        lake_connection.execute("create table lake.marts.unexpected as select 1 as id")
+    publish.run(context)
+    assert served_run(warehouse) == context.run_id
+    assert served_net_sales(warehouse) == [Decimal(1), Decimal(1)]
+    with duckdb.connect(
+        str(served_path(warehouse)),  # type: ignore[arg-type]
+        read_only=True,
+    ) as connection:
+        assert connection.execute(
+            "select view_name from duckdb_views() where schema_name = 'marts'"
+        ).fetchall() == [("fct_orders",)]
+    # No sealed folder either: the table's files are not copied or linked.
+    generation = runs.warehouse.marts / context.run_id  # type: ignore[attr-defined]
+    assert sorted(path.name for path in generation.iterdir() if path.is_dir()) == [
+        "fct_orders"
+    ]
+    assert "unexpected" not in (generation / ".publication.json").read_text()
+
+
+@pytest.mark.usefixtures("built_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_project_without_marts_serves_nothing_whatever_the_lake_holds(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    # The lake still holds the marts of the build it was restored from, and the
+    # project now names none: nothing is served, linked or sealed for them.
+    served_run(runs.warehouse)
+    context = runs.start("chain")
+    for directory in ("models", "tests"):
+        for path in (runs.project.root / "transform" / directory).rglob("*"):
+            if path.is_file():
+                path.unlink()
+    transform.run(context)
+    with attach(context.warehouse) as lake_connection:  # type: ignore[arg-type]
+        assert lake_connection.execute(
+            "select table_name from information_schema.tables "
+            "where table_schema = 'marts'"
+        ).fetchall()
+    publish.run(context)
+    assert served_run(warehouse) == context.run_id
+    generation = runs.warehouse.marts / context.run_id  # type: ignore[attr-defined]
+    assert not [path for path in generation.iterdir() if path.is_dir()]
+    with duckdb.connect(
+        str(served_path(warehouse)),  # type: ignore[arg-type]
+        read_only=True,
+    ) as connection:
+        assert not connection.execute(
+            "select view_name from duckdb_views() where schema_name = 'marts'"
+        ).fetchall()
 
 
 def build_and_publish(runs: Runs) -> str:
@@ -260,7 +339,8 @@ def test_a_run_that_lost_its_locks_keeps_its_folder_while_publish_refuses_it(
         publish.run(stranded)
     assert served_run(warehouse) == newer
     if isinstance(warehouse, DuckdbWarehouse):
-        assert (warehouse.marts / stranded.run_id / "fct_orders.parquet").is_file()
+        # A build writes the lake, so the stranded run never had a folder to keep.
+        assert not (warehouse.marts / stranded.run_id).exists()
         retired = json.loads((warehouse.anfra_config / "retired.json").read_text())
         assert stranded.run_id not in retired
 

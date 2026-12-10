@@ -7,7 +7,12 @@ export type ConsentRequest = {
   client: {
     id: string;
     name: string | null;
-    registeredBy: "metadata" | "self";
+    /**
+     * Who vouches for the client: the project, which declares its own apps
+     * (access/apps.yml); the host serving its metadata document; or nobody,
+     * when it registered itself.
+     */
+    registeredBy: "declared" | "metadata" | "self";
   };
   /** Where the code goes: the redirect URI of the request, as written. */
   redirectUri: string;
@@ -57,6 +62,7 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
   const { person, client, scopes, resources } = request;
   const name = client.name === null ? null : displayName(client.name);
   const called = name === null || name === "" ? null : name;
+  const declared = client.registeredBy === "declared";
   const host =
     client.registeredBy === "metadata"
       ? (URL.parse(client.id)?.host ?? client.id)
@@ -69,10 +75,12 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
         <h1 class="asks">
           <bdi>${called ?? client.id}</bdi>
           ${
-            host === null
-              ? html`<span class="quiet">(name not checked)</span>`
-              : html`<span class="quiet">by</span>
-                  <span class="mono">${host}</span>`
+            declared
+              ? html`<span class="quiet">(an app of ${brand.name})</span>`
+              : host === null
+                ? html`<span class="quiet">(name not checked)</span>`
+                : html`<span class="quiet">by</span>
+                    <span class="mono">${host}</span>`
           }
         </h1>
         <p class="quiet">wants to use ${brand.name} as ${person.email}</p>
@@ -84,18 +92,28 @@ export function consentPage(request: ConsentRequest, brand: Branding) {
           <li>
             <span>
               ${
-                host === null
-                  ? "It registered itself and nobody has checked who runs it."
-                  : html`<span class="mono">${host}</span> is checked: it serves
-                      this app's registration. The name is what the app says
-                      about itself.`
+                declared
+                  ? html`The people who run ${brand.name} added this app. It
+                    acts as you and reads only what you may read.`
+                  : host === null
+                    ? "It registered itself and nobody has checked who runs it."
+                    : html`<span class="mono">${host}</span> is checked: it
+                        serves this app's registration. The name is what the app
+                        says about itself.`
               }
               Its client ID is <span class="mono">${client.id}</span>.
             </span>
           </li>
-          <li>
-            <span>Not owned or operated by ${brand.name} or your company.</span>
-          </li>
+          ${
+            declared
+              ? ""
+              : html`<li>
+                  <span
+                    >Not owned or operated by ${brand.name} or your
+                    company.</span
+                  >
+                </li>`
+          }
           <li>
             <span>
               Access is for:

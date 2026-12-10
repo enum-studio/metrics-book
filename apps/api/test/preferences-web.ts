@@ -48,7 +48,7 @@ export async function startPreferencesWeb(
     devSignIn: true,
     trustedProxies: [],
     logger,
-    access: { assignments, serviceAccounts: new Map() },
+    access: { assignments, serviceAccounts: new Map(), apps: new Map() },
     providers: {},
   });
   const rootPath = fileURLToPath(new URL("../../../", import.meta.url));

@@ -24,7 +24,7 @@ def value(warehouse: DuckdbWarehouse) -> list[tuple[object, ...]]:
 def lose_catalog(warehouse: DuckdbWarehouse) -> tuple[str, str]:
     first, second = str(uuid4()), str(uuid4())
     for run, amount in ((first, 7), (second, 11)):
-        write_duckdb_run(warehouse.marts, run, amount)
+        write_duckdb_run(warehouse, run, amount)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     served_path(warehouse).unlink()
     return first, second
@@ -73,7 +73,7 @@ def test_publish_after_empty_recovery_keeps_the_lost_run_as_a_rollback_target(
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     assert value(warehouse) == []
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 13)
+    write_duckdb_run(warehouse, following, 13)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert value(warehouse) == [(13,)]
     assert warehouse.rollback() == second
@@ -82,18 +82,19 @@ def test_publish_after_empty_recovery_keeps_the_lost_run_as_a_rollback_target(
     assert value(warehouse) == [(11,)]
 
 
-def test_a_start_never_opens_a_missing_catalogs_step_writable_parquet(
+def test_a_start_never_opens_a_missing_catalogs_generation_files(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
     warehouse = duckdb_warehouse
     _, second = lose_catalog(warehouse)
-    (warehouse.marts / second / "fct_orders.parquet").write_bytes(b"not parquet")
+    (warehouse.marts / second / "fct_orders" / "0.parquet").write_bytes(b"not parquet")
     (warehouse.marts / second / ".marts.json").write_text(json.dumps(["planted"]))
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), warehouse.anfra_config
     )
     assert value(warehouse) == []
-    with pytest.raises(WarehouseError, match="rollback_empty_target"):
+    # A planted generation is no rollback target: it is not the sealed one.
+    with pytest.raises(WarehouseError, match="export_unsealed_generation"):
         warehouse.rollback(expected=(str(uuid4()), second))
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), warehouse.anfra_config
@@ -133,7 +134,7 @@ def test_a_new_config_directory_warns_when_the_published_catalog_is_missing(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), tmp_path / "new_config"
@@ -143,15 +144,15 @@ def test_a_new_config_directory_warns_when_the_published_catalog_is_missing(
     assert "serving_catalog_missing" in caplog.text and run in caplog.text
 
 
-def test_rollback_to_garbage_parquet_refuses_and_a_later_start_still_works(
+def test_rollback_to_a_changed_lake_file_refuses_and_a_later_start_still_works(
     duckdb_warehouse: DuckdbWarehouse,
     tmp_path: Path,
 ) -> None:
     warehouse = duckdb_warehouse
     first, _ = lose_catalog(warehouse)
     (warehouse.anfra_config / f"serve-{first}.duckdb").unlink()
-    (warehouse.marts / first / "fct_orders.parquet").write_bytes(b"not parquet")
-    with pytest.raises(WarehouseError, match=r"^rollback_empty_target$"):
+    (warehouse.marts / first / "fct_orders" / "0.parquet").write_bytes(b"not parquet")
+    with pytest.raises(WarehouseError, match="export_unsealed_generation"):
         warehouse.rollback()
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), warehouse.anfra_config
@@ -172,7 +173,7 @@ def test_a_healthy_catalog_at_mode_zero_is_preserved_at_unpublished_start(
         anfra_config=tmp_path / config_name,
     )
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 11)
+    write_duckdb_run(warehouse, run, 11)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     catalog = served_path(warehouse)
     before = catalog.read_bytes()
@@ -191,7 +192,7 @@ def test_a_healthy_catalog_at_mode_zero_is_preserved_at_unpublished_start(
     assert (warehouse.anfra_config / "served.json").read_bytes() == history
     assert warehouse.current_run() == run
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 13)
+    write_duckdb_run(warehouse, following, 13)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert value(warehouse) == [(13,)]
 
@@ -223,7 +224,7 @@ def test_a_busy_healthy_catalog_is_preserved_and_reused_after_access_recovers(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     catalog = served_path(warehouse)
     inode = catalog.stat().st_ino
@@ -254,7 +255,7 @@ def test_unpublished_fallback_catalogs_get_the_runs_reader_grace_and_are_swept(
     warehouse = duckdb_warehouse
     monkeypatch.setattr(duckdb_module.time, "time", lambda: 1000.0)
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     catalog = served_path(warehouse)
     catalog.chmod(0)
@@ -268,14 +269,14 @@ def test_unpublished_fallback_catalogs_get_the_runs_reader_grace_and_are_swept(
     assert fallback != catalog
     for amount in (11, 13, 17, 19):
         following = str(uuid4())
-        write_duckdb_run(warehouse.marts, following, amount)
+        write_duckdb_run(warehouse, following, amount)
         warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert fallback.exists()
     monkeypatch.setattr(
         duckdb_module.time, "time", lambda: 1000.0 + READER_GRACE_SECONDS + 1
     )
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 23)
+    write_duckdb_run(warehouse, following, 23)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not fallback.exists()
     assert value(warehouse) == [(23,)]

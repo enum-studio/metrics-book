@@ -39,7 +39,17 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- To compare one metric across two dimensions, use `pivot`. It puts `rows` down the side and `columns` across the top, both written as `model.field`, and colours each cell by its value. `metrics` lists one to six metrics; the first shows when the page opens and the reader picks the others. One dataset must hold both dimensions and every metric. Name it with `dataset` when several do, and `mb check` names the candidates. `totals: true` adds a total per row, per column and overall, each read as its own query because a rate or a distinct count does not add up. The grid shows 30 columns and 200 rows and scrolls sideways. It sorts both by label when it holds every row. When the answer has more than 200 rows, the browser reads only the first 200 in the warehouse's row order (not a label sort), and the grid says so; with `totals: true` it still counts every column, without it the column count covers only those rows. The CSV has every cell up to the first 50,000, and the grid says when it stops there. A pivot always sorts by its dimensions, so one whose rows or columns carry a masked tag does not render for a reader who sees that tag masked: the browser shows the refusal and the page export leaves the block out.
+
+  ```yaml
+  - pivot:
+      rows: fct_orders_base__orders.shipping_country_code
+      columns: fct_orders_base__orders.channel
+      metrics: [total_net_sales_excl_vat, number_of_orders]
+      totals: true
+  ```
+
 - For a guide, set `kind: guide` and combine `prose`, `areas`, `metrics`, `metric_card`, `metric_list`, `equation`, `naming` or `glossary`. The default kind is `dashboard`.
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
@@ -47,6 +57,21 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/management/overview.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
+
+## Print a statement as a document
+
+A Page with a `statement` block prints as a document when exported to PDF; any other Page keeps its screen layout. Run `mb page export partners/[partner] --pdf --parameter P-1 --out statement.pdf`. The PDF follows these rules:
+
+- The statement block prints a masthead where it sits (put it first): the logo when the brand has its own, the Page title, the statement's label, the period and "Issued" with the date, the time zone (UTC) and the project's date format.
+- Every table prints as a plain table with all its rows in the declared `sort` order, its header repeated on each page, and no search, sort, paging or download controls. Change chips are left out, status chips stay.
+- A section whose tables read no rows is left out, and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
+- The foot of each page holds the brand's `statement_footer` ([Brand your workspace](/docs/guides/appearance/)) and "Page X of N".
+
+A statement lists extra facts about its entity with `facts: [partners.country, partners.manager]`. Each is a text dimension of the label's model, read with the same query and the same access as the label, and printed under it. A fact that is not text, or has no value, is left out. `mb check` refuses a fact on a statement with no label and dataset (`pages.statement_fact`).
+
+A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
+
+A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 
@@ -109,6 +134,29 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+
+## Show places on a map
+
+A `map` block draws one point per place, sized and coloured by a governed metric under the page filters. Name the dimension with one value per place in `points`, and its `latitude` and `longitude`. Both must be dimensions of the same model, and so must the optional `label` and `category`.
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    label: stores.store_name
+    metrics: [number_of_store_visits, store_conversion_rate]
+    category: stores.store_type
+    views: [points, heatmap, clusters]
+    compare: true
+    link: stores/[location_id]
+```
+
+The reader picks a metric, or the category to colour points by it, and a view. Points show each place as a circle whose area follows the metric. Heatmap weighs each place by the metric. Clusters gather nearby places and regroup as the reader zooms. Changing the view keeps the reader's zoom. With `compare: true` the page's comparison period appears as a second map beside the current one; the two zoom and pan together and share one scale. Beside the map, or under it on a phone, the block counts the points in view and lists the top 10 by the metric. It never adds a metric up across places, since a metric need not add up. A text or date metric shows its value as text and leaves every point the same size. The query leaves out places without a latitude or longitude, so the Markdown table lists the same points. A place whose coordinates fall outside the globe is left out of the map, and one sentence says how many. When a map holds more points than it may show, it shows the highest first, says so, and counts the points in view as "At least". The public demo shows at most 2,000 points. The map's CSV holds one point more than a capped map shows. Points on either side of the antimeridian (longitude 180 degrees) do not cluster together, and the count in view never spans it.
+
+Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
+
+The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
 
 ## Let a reader act on a row
 

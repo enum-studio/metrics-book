@@ -1,5 +1,7 @@
 import { DEFAULT_UI } from "../services/ui.js";
-import type { PageCatalog } from "../access/page-catalog.js";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import type { CatalogRecordType, PageCatalog } from "../access/page-catalog.js";
+import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import { createPageService } from "../services/pages.js";
 import { createPageExports } from "../services/page-exports.js";
 import { createPageMarkdown } from "../services/page-markdown.js";
@@ -7,7 +9,7 @@ import { createRecordService } from "../services/records.js";
 import { createRecordStore } from "../services/record-store.js";
 import { createAlertService } from "../services/alerts.js";
 import { createQueryEvidence } from "../services/query-evidence.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMyMetrics } from "../services/my-metrics.js";
 import { createGoalsService } from "../services/goals.js";
 import { createMetricOwnerReader } from "../services/metric-owners.js";
@@ -26,6 +28,7 @@ import {
   beforeEach,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
@@ -37,10 +40,14 @@ import { seedCatalog, type Fixture } from "../../test/catalog-fixture.js";
 import { seedTemplateCatalog } from "../../test/template-catalog.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import {
+  API,
+  approve,
   auth,
   BASE,
   connect,
+  declareApp,
   mcp,
+  redeem,
   register,
   send,
   signIn,
@@ -106,6 +113,16 @@ let fixture: Fixture;
 let anfra: AnfraFixture | undefined;
 let app: ReturnType<typeof createApp>;
 let services: ToolServices;
+// A pivot page over the pii-tagged customer, and the policy that masks it,
+// are added to the app while a test sets this.
+let maskedPivot = false;
+const ORDERS = "fct_orders_base__orders";
+const CUSTOMER = `${ORDERS}.customer_id`;
+const PII = tagPolicy(
+  "pii",
+  "Identifies or contacts a single person, alone or with other columns.",
+  { mask: "sha256", aggregates: "count_only" },
+);
 
 it.each(["viewer", "sales_viewer", "finance_viewer", "admin", "unassigned"])(
   "get_goals omits unreadable metrics for %s before querying",
@@ -329,6 +346,10 @@ function appWith(
       engine: anfra.engine,
       catalog: loadDatasetCatalog(root),
       publicBaseUrl: new URL(BASE),
+      ...(maskedPivot && {
+        maskingKey: maskingKey("2d".repeat(32)),
+        tagPolicies: () => Promise.resolve(new Map([[PII.tag, PII]])),
+      }),
     }),
   };
   const datasets = loadDatasetCatalog(root);
@@ -381,24 +402,66 @@ function appWith(
     connections: [],
     alert_rules: [],
   };
+  if (maskedPivot)
+    pages.pages.push({
+      path: "sales/pivot",
+      title: "Pivot",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Pivot",
+      kind: "dashboard",
+      parameter: null,
+      dimension: null,
+      audience: "everyone",
+      filters: [],
+      exports: ["markdown"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            {
+              pivot: {
+                rows: CUSTOMER,
+                columns: `${ORDERS}.channel`,
+                metrics: [
+                  {
+                    dataset: "ecommerce_sales",
+                    metric: "total_net_sales_excl_vat",
+                  },
+                ],
+                dataset: "ecommerce_sales",
+                totals: true,
+              },
+            },
+          ],
+        },
+      ],
+    });
   const pageService = createPageService({
     ...common,
     authorizer: contentAuthorizer,
     pool: api,
     pages,
-    catalogService: services.catalog,
+    // The pivot's dataset is the project's, not the fixture's.
+    ...(maskedPivot && { catalog: datasets }),
+    catalogService: maskedPivot ? catalog : services.catalog,
   });
   services.pageExports = createPageExports({
     ui: DEFAULT_UI,
     gitSha: fixture.gitSha,
+    // The pivot reads the weeks the sample data holds.
+    ...(maskedPivot && { now: () => new Date("2026-10-20T12:00:00Z") }),
     pageService,
-    datasets: fixture.datasetCatalog,
+    datasets: maskedPivot ? datasets : fixture.datasetCatalog,
     authorizer,
     audit: log,
     pageMarkdown: createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
+      ...(maskedPivot && { now: () => new Date("2026-10-20T12:00:00Z") }),
       queries: services.queries,
-      catalog: services.catalog,
+      catalog: maskedPivot ? catalog : services.catalog,
       records: createRecordService({
         ...common,
         pool: api,
@@ -581,7 +644,7 @@ function identity(role: string) {
   return found;
 }
 
-it("enforces the same assigned rows through its REST session and MCP token after reassignment", async () => {
+it("enforces the same assigned rows through its REST session, MCP token and declared app token after reassignment", async () => {
   const dataset = "ecommerce_sales";
   const field = "fct_orders_base__orders.shipping_country_code";
   const digest = fixtureSemanticDigest();
@@ -619,6 +682,24 @@ it("enforces the same assigned rows through its REST session and MCP token after
     ],
   );
   app = appWith(audit);
+  // The person's token for an app the project declares (access/apps.yml).
+  const portal = await declareApp();
+  const granted = await approve(
+    portal.client,
+    user.cookie,
+    "metrics:read",
+    API,
+  );
+  const exchanged = await redeem(
+    portal.client,
+    granted.code,
+    granted.verifier,
+    API,
+  );
+  expect(exchanged.status).toBe(200);
+  const appToken = z
+    .object({ access_token: z.string() })
+    .parse(await exchanged.json()).access_token;
   try {
     for (const assigned of ["DK", "SE"]) {
       const updated = await migrator.query(
@@ -642,6 +723,23 @@ it("enforces the same assigned rows through its REST session and MCP token after
       );
       expect(rest.status).toBe(200);
       expect(storedPage.parse(await rest.json()).result.records).toEqual([
+        [assigned],
+      ]);
+      const fromApp = await send(
+        "/api/v1/query",
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${appToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(input),
+        },
+        undefined,
+        app,
+      );
+      expect(fromApp.status).toBe(200);
+      expect(storedPage.parse(await fromApp.json()).result.records).toEqual([
         [assigned],
       ]);
       const mcpResult = await call("viewer", "query", input);
@@ -777,6 +875,138 @@ it("get_metric carries the newest notes on the metric, read under the caller's o
   ]);
 });
 
+// Spec 2026-11-28 decision 5: get_metric's notes mask a tagged narrow per
+// caller, as a query masks the dimension, and audit what they masked.
+it("get_metric masks a note's tagged narrow for a caller without the tag, shows it to one who may unmask it, and keeps a denied note", async () => {
+  const metric = fixture.id.netSales.split(".").at(-1) ?? "";
+  const dimension = fixture.id.customerKey.slice("dimension:".length);
+  const narrowKey = maskingKey("6c".repeat(32));
+  const policy = (mask: "sha256" | "deny") =>
+    fixture.db.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+         jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', $1::text,
+           'aggregates', case when $1 = 'deny' then 'deny' else 'count_only' end))
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [mask],
+    );
+  // Seeded in the fixture's session, so it goes when the fixture does.
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || '{"policy_tags":["pii"]}'::jsonb where id = $1`,
+    [fixture.id.customerKey],
+  );
+  await policy("sha256");
+  const notes: CatalogRecordType = {
+    name: "annotation",
+    attach: {
+      metrics: [{ metric, dataset: fixture.sales }],
+      date: "range",
+      narrow_by: [dimension],
+    },
+    fields: [{ name: "text", type: "text", max: 280 }],
+    edit: "role",
+  };
+  // Records are insert only: the note stays, on this fixture's own metric.
+  await migrator.query(
+    "insert into record_type(name,attach,fields,edit,deployed_at) values($1,$2,$3,$4,now()) on conflict(name) do update set attach=excluded.attach",
+    [
+      notes.name,
+      JSON.stringify(notes.attach),
+      JSON.stringify(notes.fields),
+      notes.edit,
+    ],
+  );
+  const real = "customer-4711";
+  const id = randomUUID();
+  await migrator.query(
+    `insert into record(id,type,attach_metric,attach_from,attach_to,narrow,created_by,created_by_kind)
+     values($1,'annotation',$2,'2026-03-10','2026-03-12',$3,'fixture','person')`,
+    [id, metric, JSON.stringify({ [dimension]: real })],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author) values($1,1,'{"text":"One customer"}','fixture')`,
+    [id],
+  );
+  onTestFinished(() => {
+    app = appWith(audit);
+  });
+  app = appWith(
+    audit,
+    authorizer,
+    createRecordService({
+      // The fixture's session holds the metric and the tagged dimension.
+      pool: fixture.db,
+      authorizer,
+      catalog: fixture.datasetCatalog,
+      audit,
+      recordTypes: [notes],
+      store: createRecordStore(api, authorizer, {
+        actions: [],
+        record_types: [notes],
+      }),
+      maskingKey: narrowKey,
+    }),
+  );
+  const hashed = maskCell(
+    real,
+    tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+    "text",
+    narrowKey,
+  );
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  const noteShape = z.object({
+    annotations: z.array(
+      z.looseObject({
+        id: z.string(),
+        narrow: z.record(z.string(), z.string()),
+        masked_fields: z.array(z.unknown()).optional(),
+      }),
+    ),
+  });
+  const read = async (role: string) => {
+    const result = await call(role, "get_metric", {
+      name: fixture.id.netSales,
+    });
+    expect(result.isError).toBeFalsy();
+    const { rows } = await migrator.query<{ after: unknown }>(
+      "select after from audit_event where resource_kind='record_read' and client_id=$1 order by id desc limit 1",
+      [identity(role).client],
+    );
+    return {
+      note: noteShape
+        .parse(result.structuredContent)
+        .annotations.find((each) => each.id === id),
+      audit: rows.map((row) => row.after),
+    };
+  };
+  const listed = (mask: string) => [
+    {
+      field: `narrow.${dimension}`,
+      tag: "pii",
+      mask,
+      semantic_field: dimension,
+    },
+  ];
+  const plain = await read("sales_viewer");
+  expect(plain.note?.narrow).toEqual({ [dimension]: hashed });
+  expect(plain.note?.masked_fields).toEqual(listed("sha256"));
+  expect(plain.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
+  // admin may unmask every tag.
+  const clear = await read("admin");
+  expect(clear.note?.narrow).toEqual({ [dimension]: real });
+  expect(clear.note?.masked_fields).toBeUndefined();
+  expect(clear.audit).toEqual([{ unmasked: ["pii"], masked: [] }]);
+  // deny leaves the value out, lists it, and keeps the note.
+  await policy("deny");
+  const denied = await read("sales_viewer");
+  expect(denied.note?.narrow).toEqual({});
+  expect(denied.note?.masked_fields).toEqual(listed("deny"));
+  expect(denied.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
+  expect((await read("admin")).note?.narrow).toEqual({ [dimension]: real });
+});
+
 it.each(["sales_viewer", "finance_viewer"])(
   "get_metric redacts inaccessible links for %s",
   async (role) => {
@@ -837,6 +1067,7 @@ it.each(["sales_viewer", "admin"])(
     }
     const markdown = await createPageMarkdown({
       ui: DEFAULT_UI,
+      brand: DEFAULT_NUMBER_BRAND,
       queries: services.queries,
       catalog: services.catalog,
       records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -935,6 +1166,7 @@ it.each([
       const hidden = role === "sales_viewer";
       const markdown = await createPageMarkdown({
         ui: DEFAULT_UI,
+        brand: DEFAULT_NUMBER_BRAND,
         queries: services.queries,
         catalog: services.catalog,
         records: { listByKeys: () => Promise.reject(new Error("unused")) },
@@ -2695,4 +2927,65 @@ it("returns an empty check-in and isolates another person's follows through REST
     next_cursor: null,
     alerts_truncated: false,
   });
+});
+
+it("leaves a pivot over a pii customer out of get_page for a masked reader and shows the ids to a pii_reader", async () => {
+  const tagged = `dbt_column:${CUSTOMER}`;
+  const dimension = `dimension:${CUSTOMER}`;
+  const metric = "metric:ecommerce_sales.total_net_sales_excl_vat";
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+     values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+            ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_sales'])
+     on conflict (id) do nothing`,
+    [tagged, dimension, CUSTOMER],
+  );
+  // The pivot reads the metric's detail, so the catalog must hold it.
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+     values($1,'metric','semantic','total_net_sales_excl_vat','ecommerce_sales','{ecommerce_sales}',$2::jsonb)
+     on conflict (id) do nothing`,
+    [
+      metric,
+      JSON.stringify({
+        tags: ["direction:higher_is_better", "rollup:sum"],
+        values: {
+          date: "dim_ecommerce_high_level__dates.calendar_date",
+          periods: ["28d"],
+          period: "28d",
+          grain: "day",
+          compare: "none",
+          breakdowns: {},
+          breakdown: "none",
+          matures_after_days: 0,
+        },
+      }),
+    ],
+  );
+  const signedIn = await signIn(["viewer", "pii_reader"]);
+  identities.set(
+    "pii_reader",
+    await connect(undefined, { signedIn, client: await register() }),
+  );
+  maskedPivot = true;
+  app = appWith(audit);
+  try {
+    // The reader who may unmask is the control: the grid exists and shows ids.
+    const reader = await call("pii_reader", "get_page", {
+      path: "sales/pivot",
+    });
+    const real = JSON.stringify(reader.structuredContent);
+    expect(real).toMatch(/cus_\d+/u);
+    expect(real).toContain("| Total |");
+    const masked = await call("viewer", "get_page", { path: "sales/pivot" });
+    const text = JSON.stringify(masked);
+    expect(text).not.toMatch(/cus_\d+/u);
+    expect(text).not.toContain("| Total |");
+  } finally {
+    maskedPivot = false;
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[tagged, dimension, metric]],
+    );
+  }
 });

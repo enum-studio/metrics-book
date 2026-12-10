@@ -1,8 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANONYMOUS_PIVOT_CELLS,
+  PIVOT_MAX_CELLS,
+  type PivotPart,
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
+  MAP_POINTS,
+  mapDataset,
+  mapMetricPlanned,
+  mapQuery,
+  mapViews,
+  partNames,
+  pivotDataset,
+  pivotHeading,
+  pivotText,
+  pivotAliases,
+  pivotMetricPlanned,
+  pivotOf,
+  pivotParts,
+  pivotQuery,
+  pivotWholeRows,
   readableAliases,
   readPlansTable,
   scalarAql,
@@ -10,6 +28,7 @@ import {
   segmentDimension,
   seriesAql,
   statementLabel,
+  statementFacts,
   statementQuery,
   tableDataset,
   tableDatasetOrder,
@@ -59,6 +78,29 @@ describe("page block queries", () => {
     expect(statementLabel("orders.customer_name")).toBe(true);
     expect(statementLabel("orders.customer_name; drop")).toBe(false);
     expect(statementLabel(3)).toBe(false);
+  });
+
+  it("reads a statement's facts beside its label, as named dimensions", () => {
+    expect(
+      statementQuery("orders.customer_name", [
+        "orders.country",
+        "orders.segment",
+      ]),
+    ).toEqual({
+      aql: "explore { dimensions { entity_name: orders.customer_name, fact_0: orders.country, fact_1: orders.segment } }",
+      limit: 2,
+      page_size: 2,
+    });
+    // Whatever a page's file holds, only dimension names reach the query.
+    expect(statementQuery("orders.customer_name", ["x; drop", 3]).aql).toBe(
+      statementQuery("orders.customer_name").aql,
+    );
+    expect(statementFacts(["orders.country", "x; drop", 3, "a.b"])).toEqual([
+      "orders.country",
+      "a.b",
+    ]);
+    expect(statementFacts(["a.a", "a.b", "a.c", "a.d", "a.e"])).toHaveLength(4);
+    expect(statementFacts("orders.country")).toEqual([]);
   });
 
   it("reads a guide figure over the guide period unless the page has a filter bar", () => {
@@ -118,6 +160,22 @@ describe("table queries", () => {
       "metric",
       "metric",
     ]);
+  });
+
+  it("keeps a column's own heading only when it is 1 to 60 characters", () => {
+    const heads = (label: unknown) =>
+      columnsOf({
+        rows: "dim_products_base__products.product",
+        columns: [
+          { dimension: "product_title", label },
+          { metric: "total_net_sales_excl_vat", label },
+        ],
+      }).map((column) => column.label);
+    expect(heads("Net sales")).toEqual([undefined, "Net sales", "Net sales"]);
+    expect(heads("")).toEqual([undefined, undefined, undefined]);
+    expect(heads("   ")).toEqual([undefined, undefined, undefined]);
+    expect(heads("x".repeat(61))).toEqual([undefined, undefined, undefined]);
+    expect(heads(7)).toEqual([undefined, undefined, undefined]);
   });
 
   it("builds a signed-in reader's table as the web did", () => {
@@ -219,6 +277,110 @@ describe("table queries", () => {
   });
 });
 
+describe("pivot queries", () => {
+  const inputs = {
+    rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+    columns: "dim_products_base__products.product_category",
+    metrics: [
+      { metric: "number_of_orders", dataset: "ecommerce_sales" },
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+    ],
+  };
+
+  it("reads each part of a metric with its own query, cells by both dimensions", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    expect(pivotParts(pivot)).toEqual(["cells", "rows", "columns", "grand"]);
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells"),
+    ).toEqual({
+      aql: "explore { dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code, product_category: dim_products_base__products.product_category } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-01, dim_ecommerce_high_level__dates.calendar_date <= @2026-10-31 } sorts { shipping_country_code asc, product_category asc } }",
+      limit: 50_000,
+      page_size: 1000,
+    });
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "rows").aql,
+    ).toBe(
+      "explore { dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } sorts { shipping_country_code asc } }",
+    );
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "columns").aql,
+    ).toBe(
+      "explore { dimensions { product_category: dim_products_base__products.product_category } measures { total_net_sales_excl_vat: total_net_sales_excl_vat } sorts { product_category asc } }",
+    );
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, "grand"),
+    ).toEqual({
+      aql: "explore { measures { total_net_sales_excl_vat: total_net_sales_excl_vat } }",
+      limit: 1,
+      page_size: 1000,
+    });
+    expect(partNames.pivot(1, "grand")).toBe("pivot:1:grand");
+    // The output names head the CSV, so they read as words, and never collide.
+    expect(pivotAliases(pivot, "total_net_sales_excl_vat")).toEqual({
+      r: "shipping_country_code",
+      c: "product_category",
+      v: "total_net_sales_excl_vat",
+    });
+    expect(pivotAliases({ rows: "a.name", columns: "b.name" }, "name")).toEqual(
+      { r: "name", c: "name_2", v: "name_3" },
+    );
+  });
+
+  it("asks an anonymous reader for the demo's cells and one more, and never past it", () => {
+    const pivot = pivotOf({ ...inputs, totals: true });
+    if (pivot === null) throw new Error("The pivot should parse");
+    const limit = (part: PivotPart, anonymous: boolean) =>
+      pivotQuery(pivot, "total_net_sales_excl_vat", null, RANGE, part, {
+        anonymous,
+      }).limit;
+    for (const part of ["cells", "rows", "columns"] as const) {
+      expect(limit(part, true)).toBe(ANONYMOUS_PIVOT_CELLS + 1);
+      expect(limit(part, false)).toBe(PIVOT_MAX_CELLS);
+    }
+    expect(limit("grand", true)).toBe(1);
+    // The query itself is the same text for every reader.
+    expect(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells", {
+        anonymous: true,
+      }).aql,
+    ).toBe(
+      pivotQuery(pivot, "total_net_sales_excl_vat", DATE, RANGE, "cells").aql,
+    );
+  });
+
+  it("asks for cells alone without totals and plans only the first metric", () => {
+    expect(pivotOf(inputs)?.heat).toBe(true);
+    expect(pivotOf({ ...inputs, heat: false })?.heat).toBe(false);
+    expect(pivotParts({ totals: false })).toEqual(["cells"]);
+    expect([0, 1, 5].map(pivotMetricPlanned)).toEqual([true, false, false]);
+  });
+
+  it("reads one dataset, never the first of several", () => {
+    const mixed = pivotOf({
+      ...inputs,
+      metrics: [
+        { metric: "number_of_orders", dataset: "ecommerce_sales" },
+        { metric: "total_net_sales_excl_vat", dataset: "site" },
+      ],
+    });
+    if (mixed === null) throw new Error("The pivot should parse");
+    expect(pivotDataset(mixed)).toBeNull();
+    expect(pivotDataset({ ...mixed, dataset: "site" })).toBe("site");
+    const one = pivotOf(inputs);
+    expect(one && pivotDataset(one)).toBe("ecommerce_sales");
+  });
+
+  it("refuses names that are not plain model.field dimensions or metrics", () => {
+    expect(pivotOf({ ...inputs, rows: "shipping_country_code" })).toBeNull();
+    expect(pivotOf({ ...inputs, columns: "a.b } measures { x" })).toBeNull();
+    expect(
+      pivotOf({ ...inputs, metrics: [{ metric: "v } x", dataset: "d" }] }),
+    ).toBeNull();
+    expect(pivotOf({ ...inputs, metrics: [] })).toBeNull();
+  });
+});
+
 describe("a table's dataset and label", () => {
   const partners = {
     models: [
@@ -250,6 +412,23 @@ describe("a table's dataset and label", () => {
       }),
     ).toBe("sales");
     expect(tableDataset(table)).toBeUndefined();
+  });
+
+  it("reads hide_when_all_zero from a metric column only", () => {
+    const columns = columnsOf({
+      rows: "shop.day",
+      columns: [
+        { metric: "visits", hide_when_all_zero: true },
+        { metric: "refunds", hide_when_all_zero: "yes" },
+        { dimension: "channel", hide_when_all_zero: true },
+      ],
+    });
+    expect(columns.map((column) => column.hideWhenAllZero)).toEqual([
+      undefined,
+      true,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("holds a table only when the dataset has its rows, label, columns and filtered fields", () => {
@@ -341,5 +520,139 @@ describe("a table's dataset and label", () => {
     expect(tableQuery(plain, partners, options)?.aql).toBe(
       "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
     );
+  });
+});
+
+describe("map queries", () => {
+  const STORES = {
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+  };
+
+  it("reads one row per point with its place and the metric over the range", () => {
+    const built = mapQuery(
+      { ...STORES, label: "stores.store_name", category: "stores.store_type" },
+      "number_of_store_visits",
+      { date: DATE, range: RANGE },
+    );
+    expect(built?.aql).toBe(
+      `explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude, store_name: stores.store_name, store_type: stores.store_type } measures { number_of_store_visits: number_of_store_visits } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31, stores.latitude is not null, stores.longitude is not null } sorts { number_of_store_visits desc nulls last, location_id asc } }`,
+    );
+    expect(built?.fields).toEqual({
+      key: "location_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      label: "store_name",
+      category: "store_type",
+      value: "number_of_store_visits",
+    });
+    // One row past the cap tells a cut map from one that fits.
+    expect(built?.limit).toBe(MAP_POINTS + 1);
+  });
+
+  it("reads without a period filter when the metric has no values date", () => {
+    const built = mapQuery(STORES, "rating", { date: null, range: RANGE });
+    expect(built?.aql).toBe(
+      "explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude } measures { rating: rating } filters { stores.latitude is not null, stores.longitude is not null } sorts { rating desc nulls last, location_id asc } }",
+    );
+    expect(built?.fields).toEqual({
+      key: "location_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      value: "rating",
+    });
+  });
+
+  it("reads an anonymous reader as many points as a table's rows, and one more to show the cut", () => {
+    expect(
+      mapQuery(STORES, "rating", { date: null, range: RANGE })?.limit,
+    ).toBe(5001);
+    expect(
+      mapQuery(STORES, "rating", {
+        date: null,
+        range: RANGE,
+        anonymous: true,
+      })?.limit,
+    ).toBe(ANONYMOUS_TABLE_ROWS + 1);
+  });
+
+  it("names a field that repeats another by a numbered fallback", () => {
+    const built = mapQuery(
+      { ...STORES, label: "stores.location_id" },
+      "number_of_store_visits",
+      { date: null, range: RANGE },
+    );
+    expect(built?.fields.label).toBe("location_id_2");
+  });
+
+  it("builds nothing without points, latitude and longitude", () => {
+    expect(
+      mapQuery({ points: "stores.location_id" }, "number_of_store_visits", {
+        date: null,
+        range: RANGE,
+      }),
+    ).toBeNull();
+  });
+
+  it("opens on its first view, points when it lists none it knows", () => {
+    expect(mapViews({})).toEqual(["points"]);
+    expect(mapViews({ views: ["clusters", "points", "clusters"] })).toEqual([
+      "clusters",
+      "points",
+    ]);
+    expect(mapViews({ views: ["globe"] })).toEqual(["points"]);
+  });
+
+  it("plans the first metric and reads its dataset or the map's", () => {
+    expect([0, 1, 5].map(mapMetricPlanned)).toEqual([true, false, false]);
+    expect(partNames.period(partNames.map(0), "comparison")).toBe(
+      "map:0:comparison",
+    );
+    expect(mapDataset({}, { dataset: "stores" })).toBe("stores");
+    expect(mapDataset({ dataset: "visits" }, { dataset: "stores" })).toBe(
+      "visits",
+    );
+  });
+});
+
+describe("pivotWholeRows", () => {
+  const cell = (r: unknown, n: number) => ({ r, n });
+  it("drops the last row, which a cut may have left partial", () => {
+    const cells = [cell("a", 1), cell("a", 2), cell("b", 3), cell("b", 4)];
+    expect(pivotWholeRows(cells)).toEqual([cell("a", 1), cell("a", 2)]);
+  });
+  it("drops the last row of a page that ends on a row boundary too", () => {
+    expect(pivotWholeRows([cell("a", 1), cell("b", 2)])).toEqual([
+      cell("a", 1),
+    ]);
+  });
+  it("keeps every cell when they all belong to one row", () => {
+    const cells = [cell("a", 1), cell("a", 2)];
+    expect(pivotWholeRows(cells)).toEqual(cells);
+  });
+  it("returns nothing for no cells", () => {
+    expect(pivotWholeRows([])).toEqual([]);
+  });
+});
+
+describe("the pivot's shared wording", () => {
+  const en = { locale: "en", currency: "EUR" };
+  it("writes a number in the metric's format and the project's locale, text as text, nothing as empty", () => {
+    expect(pivotText(1644.9157, "#,##0.00", en)).toBe("1,644.92");
+    expect(
+      pivotText("1644.9157", "#,##0.00", { locale: "da-DK", currency: "DKK" }),
+    ).toBe("1.644,92");
+    expect(pivotText("Gold", null, en)).toBe("Gold");
+    expect(pivotText("2026-01-01", "#,##0", en)).toBe("2026-01-01");
+    expect(pivotText(null, null, en)).toBe("");
+    expect(pivotText(undefined, null, en)).toBe("");
+  });
+
+  it("names a field by its last part, in words", () => {
+    expect(pivotHeading("dim_products_base__products.product_category")).toBe(
+      "Product category",
+    );
+    expect(pivotHeading("shipping_country_code")).toBe("Shipping country code");
   });
 });

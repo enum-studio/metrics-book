@@ -1120,6 +1120,7 @@ def test_grading_cache_matches_prepared_project(
         ).fetchone() == (0,)
     from agent_evals.grader_support import install_packages
 
+    from metrics_book import lake
     from metrics_book.dbt_rules.harness import dev_harness
 
     transform = seed / "transform"
@@ -1128,11 +1129,11 @@ def test_grading_cache_matches_prepared_project(
         harness.dbt("build")
         outputs = []
         for path in (grading_data.catalog, harness.database):
-            with duckdb.connect(str(path), read_only=True) as database:
+            with lake.connect(lake.folder_of(path), read_only=True) as database:
                 outputs.append(
                     Counter(
                         database.execute(
-                            "select * from marts.fct_orders_base__order_lines"
+                            "select * from lake.marts.fct_orders_base__order_lines"
                         ).fetchall()
                     )
                 )

@@ -36,6 +36,7 @@ def worker_command(argv: Sequence[str]) -> list[str]:
 
 def secure_shared_stores() -> None:
     from metrics_book_runner.store_permissions import (
+        LEGACY_MARTS_ROOT_MODE,
         MARTS_ROOT_MODE,
         PATH_FLAGS,
         SHARED_STORE_MODE,
@@ -49,9 +50,11 @@ def secure_shared_stores() -> None:
             before = os.fstat(descriptor)
             if (before.st_uid, before.st_gid) not in ((1000, 1000), (1001, 1000)):
                 raise PermissionError("Marts root owner must be 1000:1000 or 1001:1000")
-            # A store from before the sticky root is upgraded without losing access.
+            # A store from before the sticky root, or before the root lost group
+            # write, is upgraded without losing access.
             trusted = before.st_uid == 1001 and stat.S_IMODE(before.st_mode) in (
                 SHARED_STORE_MODE,
+                LEGACY_MARTS_ROOT_MODE,
                 MARTS_ROOT_MODE,
             )
             os.chown(f"/proc/self/fd/{descriptor}", 1001, 1000)
@@ -76,21 +79,7 @@ def secure_shared_stores() -> None:
         for uid in (1000, 1001):
             owned = [uri for uri in uris if owners[uri] == uid]
             subprocess.run(
-                [
-                    "/usr/bin/setpriv",
-                    "--no-new-privs",
-                    f"--reuid={uid}",
-                    "--regid=1000",
-                    "--clear-groups",
-                    "--inh-caps=-all",
-                    "--ambient-caps=-all",
-                    "--bounding-set=-all",
-                    "--",
-                    sys.executable,
-                    "-I",
-                    "-m",
-                    "metrics_book_runner.store_permissions",
-                ],
+                store_helper(uid),
                 env={
                     "PATH": os.defpath,
                     "RUNNER_SHARED_STORE_URIS": " ".join(owned),
@@ -110,9 +99,44 @@ def secure_shared_stores() -> None:
                 stdin=subprocess.DEVNULL,
                 check=True,
             )
+        if descriptor is not None:
+            # A step's own entries under the old root (mode 3770) go: root holds
+            # no right to them without DAC_OVERRIDE, so the step identity empties
+            # its folders and the root's owner removes what is left, both without
+            # capabilities. The guard then refuses whatever stays (D5).
+            for uid, phase in (
+                (1000, "--empty-step-entries"),
+                (1001, "--settle-marts"),
+            ):
+                subprocess.run(
+                    [*store_helper(uid), phase],
+                    env={"PATH": os.defpath, "RUNNER_MARTS_FD": str(descriptor)},
+                    pass_fds=(descriptor,),
+                    stdin=subprocess.DEVNULL,
+                    check=True,
+                )
     finally:
         if descriptor is not None:
             os.close(descriptor)
+
+
+def store_helper(uid: int) -> list[str]:
+    """A store helper as uid, group 1000, with no capability and no way to gain one."""
+    return [
+        "/usr/bin/setpriv",
+        "--no-new-privs",
+        f"--reuid={uid}",
+        "--regid=1000",
+        "--clear-groups",
+        "--inh-caps=-all",
+        "--ambient-caps=-all",
+        "--bounding-set=-all",
+        "--",
+        sys.executable,
+        "-I",
+        "-m",
+        "metrics_book_runner.store_permissions",
+    ]
 
 
 def current_uid() -> int:

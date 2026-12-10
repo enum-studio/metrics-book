@@ -38,6 +38,8 @@ BLOCKS = {
     "glossary",
     "metric_list",
     "statement",
+    "map",
+    "pivot",
     "custom",
 }
 
@@ -72,26 +74,26 @@ def findings(root: Path) -> list[Problem]:
     return check_pages(root / "semantic", read_repo(root / "semantic"))
 
 
-def test_partner_dashboard_and_catalog_examples_pass(page_project: Path) -> None:
-    (page_project / "blocks").mkdir(exist_ok=True)
-    (page_project / "blocks/step_chart.js").write_text(
+def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> None:
+    (pivot_project / "blocks").mkdir(exist_ok=True)
+    (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Chart';"
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
     write_page(
-        page_project,
+        pivot_project,
         [{name: schema["examples"][0]} for name, schema in catalog.items()],
     )
-    load_project(page_project)
-    assert findings(page_project) == []
-    pages = load_pages(page_project)
+    load_project(pivot_project)
+    assert findings(pivot_project) == []
+    pages = load_pages(pivot_project)
     assert [(page.path, page.title, page.kind, page.parameter) for page in pages] == [
         ("partners/[partner]", "Partner", "dashboard", "partner"),
         ("partners/overview", "Partners overview", "dashboard", None),
     ]
-    shell = load_shell(page_project)
-    assert shell == yaml.safe_load((page_project / "shell.yml").read_text())
+    shell = load_shell(pivot_project)
+    assert shell == yaml.safe_load((pivot_project / "shell.yml").read_text())
 
 
 @pytest.mark.parametrize("component", ["__pycache__", ".git", "foo.key"])
@@ -284,6 +286,71 @@ def test_reference_refusals(
     assert match.line > 0
     if code == "pages.link_parameter":
         assert match.field.endswith(".rows") and match.value == "partners.country"
+
+
+def test_a_column_takes_a_heading_of_one_to_sixty_characters(
+    page_project: Path,
+) -> None:
+    def columns(label: object) -> list[dict[str, object]]:
+        return [
+            {
+                "table": {
+                    "rows": "partners.partner",
+                    "columns": [
+                        {"metric": "number_of_partners", "label": label},
+                        {"dimension": "country", "label": "Country"},
+                    ],
+                }
+            }
+        ]
+
+    write_page(page_project, columns("Partners"))
+    assert not [p for p in findings(page_project) if p.code.startswith("pages.column")]
+    for label, code in (
+        ("", "pages.column_label_empty"),
+        ("   ", "pages.column_label_empty"),
+        ("\ufeff", "pages.column_label_empty"),
+        ("a\u202eb", "pages.column_label_empty"),
+        ("x" * 61, "pages.column_label_long"),
+    ):
+        write_page(page_project, columns(label))
+        (problem,) = [p for p in findings(page_project) if p.code == code]
+        assert problem.field.endswith("columns.0.label") or "label" in problem.field
+        assert problem.rule.startswith("A column label needs 1 to 60 characters")
+        assert problem.suggestion
+
+
+def test_a_statement_prints_facts_of_its_entity_only(page_project: Path) -> None:
+    def statement(**inputs: object) -> list[dict[str, object]]:
+        return [
+            {"statement": {"label": "partners.partner", "dataset": "sales", **inputs}}
+        ]
+
+    entity = page_project / "pages/partners/[partner].yml"
+    document = yaml.safe_load(entity.read_text())
+    document["sections"] = [{"blocks": statement(facts=["partners.country"])}]
+    entity.write_text(yaml.safe_dump(document))
+    assert not [p for p in findings(page_project) if p.code.startswith("pages.")]
+    document["sections"] = [{"blocks": statement(facts=["partners.countri"])}]
+    entity.write_text(yaml.safe_dump(document))
+    (problem,) = [
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    ]
+    assert problem.value == "partners.countri"
+    (page_project / "semantic/models/visits.aml").write_text(
+        "Model visits { dimension visit_date { type: 'date' } }"
+    )
+    document["sections"] = [{"blocks": statement(facts=["visits.visit_date"])}]
+    entity.write_text(yaml.safe_dump(document))
+    (problem,) = [
+        p for p in findings(page_project) if p.code == "pages.unknown_dimension"
+    ]
+    assert problem.value == "visits.visit_date"
+    document["sections"] = [
+        {"blocks": [{"statement": {"facts": ["partners.country"]}}]}
+    ]
+    entity.write_text(yaml.safe_dump(document))
+    assert [p.code for p in findings(page_project)] == ["pages.statement_fact"]
 
 
 @pytest.mark.parametrize(
@@ -820,15 +887,15 @@ def test_table_can_change_only_its_drawing(page_project: Path) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(BLOCKS - {"custom"}))
-def test_every_builtin_can_change_its_drawing(page_project: Path, name: str) -> None:
-    (page_project / "blocks").mkdir(exist_ok=True)
-    (page_project / "blocks/step_chart.js").write_text(
+def test_every_builtin_can_change_its_drawing(pivot_project: Path, name: str) -> None:
+    (pivot_project / "blocks").mkdir(exist_ok=True)
+    (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Drawing';"
     )
     inputs = {**block_catalog()[name]["examples"][0], "draw": "step_chart"}
-    write_page(page_project, [{name: inputs}])
-    load_pages(page_project)
-    assert findings(page_project) == []
+    write_page(pivot_project, [{name: inputs}])
+    load_pages(pivot_project)
+    assert findings(pivot_project) == []
 
 
 def test_statement_label_names_a_dimension_of_its_entity(page_project: Path) -> None:

@@ -1,4 +1,10 @@
 import {
+  formatValue,
+  isDecimal,
+  sentence,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import {
   guideRanges,
   rangeFilter,
   type Range,
@@ -32,17 +38,26 @@ export const scalarsAql = (
 ) =>
   `explore { measures { ${metrics.map((metric, index) => `value_${String(index)}: ${metric}`).join(", ")} } filters { ${rangeFilter(date, range)} } }`;
 
-/** A statement's label: the display dimension of the page's entity, at most two rows. */
-export const statementQuery = (label: string) => ({
-  aql: `explore { dimensions { entity_name: ${label} } }`,
-  limit: 2,
-  page_size: 2,
-});
-
 /** Whether a statement label names a declared entity dimension, `model.field`. */
 export const statementLabel = (label: unknown): label is string =>
   typeof label === "string" &&
   /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(label);
+
+/** The facts a statement names: entity dimensions, `model.field`, at most four. */
+export const statementFacts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter(statementLabel).slice(0, 4) : [];
+
+/**
+ * A statement's label: the display dimension of the page's entity, and the
+ * entity's facts printed under it as `fact_0` onwards, at most two rows.
+ */
+export const statementQuery = (label: string, facts?: unknown) => ({
+  aql: `explore { dimensions { entity_name: ${label}${statementFacts(facts)
+    .map((fact, index) => `, fact_${String(index)}: ${fact}`)
+    .join("")} } }`,
+  limit: 2,
+  page_size: 2,
+});
 
 /**
  * The ranges a guide figure reads: the page's own on a page with a filter bar
@@ -75,6 +90,10 @@ export const partNames = {
   notice: "notice",
   table: "table",
   statement: "statement",
+  /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
+  map: (index: number) => `map:${String(index)}`,
+  /** One part of a pivot's metric, by the metric's place in the pivot's list. */
+  pivot: (index: number, part: PivotPart) => `pivot:${String(index)}:${part}`,
   /**
    * A guide block's own refusal, when the catalog refuses the list its
    * figures come from: every figure of that block fails with it.
@@ -112,7 +131,19 @@ export type TableColumn = {
   dataset?: string;
   type?: string;
   show?: unknown;
+  /** The column's heading when the page names one: display text, 1 to 60 characters. */
+  label?: string;
+  /** A printed table leaves the column out when every row is zero (or has no value). */
+  hideWhenAllZero?: boolean;
 };
+
+/** A column's declared heading; `mb check` refuses an empty or long one, so a page that got past it reads the text as written. */
+const headingOf = (value: unknown): { label?: string } =>
+  typeof value === "string" &&
+  value.trim() !== "" &&
+  Array.from(value).length <= 60
+    ? { label: value }
+    : {};
 
 /** A table block's columns: its rows dimension first, then each declared column. */
 export const columnsOf = (
@@ -133,10 +164,21 @@ export const columnsOf = (
           bar: column.bar === true,
           dataset:
             typeof column.dataset === "string" ? column.dataset : undefined,
+          ...headingOf(column.label),
+          ...(column.hide_when_all_zero === true
+            ? { hideWhenAllZero: true }
+            : {}),
         },
       ];
     if (typeof column.dimension === "string")
-      return [{ name: column.dimension, kind: "dimension", bar: false }];
+      return [
+        {
+          name: column.dimension,
+          kind: "dimension",
+          bar: false,
+          ...headingOf(column.label),
+        },
+      ];
     if (typeof column.record === "string")
       return [
         {
@@ -452,4 +494,311 @@ export function readPlansTable(
     recordKey: undefined,
   });
   return keyed?.aql === plain?.aql;
+}
+
+/** The views a map block can show; the first in its `views` list is where it opens. */
+export const MAP_VIEWS = ["points", "heatmap", "clusters"] as const;
+export type MapView = (typeof MAP_VIEWS)[number];
+
+/** A map block's views, in its own order, `points` alone when it names none. */
+export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
+  const listed: unknown[] = Array.isArray(inputs.views) ? inputs.views : [];
+  const views = [
+    ...new Set(
+      listed.flatMap((view) => MAP_VIEWS.find((each) => each === view) ?? []),
+    ),
+  ];
+  return views.length === 0 ? ["points"] : views;
+}
+
+/**
+ * The most points a map reads for one metric: the points with the highest
+ * values, so a map over more places than it can draw keeps the ones that
+ * matter. One more row tells a cut map from one that fits.
+ */
+export const MAP_POINTS = 5_000;
+
+/** How many points a map reads for one reader: an anonymous one reads as many as a table does. */
+export const mapPointLimit = (anonymous: boolean) =>
+  anonymous ? Math.min(MAP_POINTS, ANONYMOUS_TABLE_ROWS) : MAP_POINTS;
+
+/** The output names of a map's query, one per field it reads. */
+export type MapFields = {
+  key: string;
+  latitude: string;
+  longitude: string;
+  label?: string;
+  category?: string;
+  value: string;
+};
+
+/**
+ * Whether the page read answers a map's metric at `index`. The map opens on
+ * its first metric, and the reader's choice lives only in the browser, so the
+ * read plans that metric alone; another reads on its own once picked, as a
+ * trend's tab does.
+ */
+export const mapMetricPlanned = (index: number) => index === 0;
+
+/** The dataset a map's query reads: its own `dataset`, else its metric's. */
+export const mapDataset = (
+  inputs: Readonly<Record<string, unknown>>,
+  ref: { dataset: string },
+) => (typeof inputs.dataset === "string" ? inputs.dataset : ref.dataset);
+
+/**
+ * A map block's query for one metric: one row per point that has a latitude
+ * and a longitude, with its label and category when set, and the metric over
+ * `range` on the metric's values date (no period filter when the metric has
+ * none), highest first with the points that have no value last. Null when the
+ * block does not name its points, latitude and longitude. `limit` is one more
+ * than the points the reader gets, so a cut map is told from one that fits.
+ */
+export function mapQuery(
+  inputs: Readonly<Record<string, unknown>>,
+  metric: string,
+  options: { date: string | null; range: Range; anonymous?: boolean },
+): { aql: string; fields: MapFields; limit: number; page_size: number } | null {
+  const { points, latitude, longitude, label, category } = inputs;
+  if (
+    typeof points !== "string" ||
+    typeof latitude !== "string" ||
+    typeof longitude !== "string"
+  )
+    return null;
+  const dimensions: (readonly [keyof MapFields, string])[] = [
+    ["key", points],
+    ["latitude", latitude],
+    ["longitude", longitude],
+    ...(typeof label === "string" ? [["label", label] as const] : []),
+    ...(typeof category === "string" ? [["category", category] as const] : []),
+  ];
+  // The output names head the CSV download, so they read as the fields' own.
+  const aliases = readableAliases([
+    ...dimensions.map(([, field]) => field),
+    metric,
+  ]);
+  const alias = (index: number) => {
+    const name = aliases[index];
+    if (name === undefined)
+      throw new Error(`The map has no output name for field ${String(index)}.`);
+    return name;
+  };
+  const fields = Object.fromEntries([
+    ...dimensions.map(([role], index) => [role, alias(index)]),
+    ["value", alias(dimensions.length)],
+  ]) as MapFields;
+  // A point with no place cannot be drawn: the query leaves it out, so the
+  // table in a Markdown export and the map list the same points.
+  const placed = [latitude, longitude].map((field) => `${field} is not null`);
+  const filter = ` filters { ${[...(options.date === null ? [] : [rangeFilter(options.date, options.range)]), ...placed].join(", ")} }`;
+  return {
+    aql: `explore { dimensions { ${dimensions.map(([, field], index) => `${alias(index)}: ${field}`).join(", ")} } measures { ${fields.value}: ${metric} }${filter} sorts { ${fields.value} desc nulls last, ${fields.key} asc } }`,
+    fields,
+    limit: mapPointLimit(options.anonymous === true) + 1,
+    page_size: 1000,
+  };
+}
+
+/**
+ * A pivot's parts for one metric: its cells, and with totals on its row,
+ * column and grand totals. A total is a query of its own, never a sum of
+ * cells, since a metric need not add up.
+ */
+export type PivotPart = "cells" | "rows" | "columns" | "grand";
+
+/** A pivot shows this many column values and row values at most; its CSV keeps every cell. */
+export const PIVOT_MAX_COLUMNS = 30;
+export const PIVOT_MAX_ROWS = 200;
+
+/** The row and column values a pivot's grid shows, cut to its caps. */
+export const pivotShown = <R, C>(
+  rows: readonly R[],
+  columns: readonly C[],
+) => ({
+  rows: rows.slice(0, PIVOT_MAX_ROWS),
+  columns: columns.slice(0, PIVOT_MAX_COLUMNS),
+});
+
+/** A pivot as the page catalog resolves it: two `model.field` dimensions and its metrics. */
+export type Pivot = {
+  rows: string;
+  columns: string;
+  metrics: { metric: string; dataset: string }[];
+  /** The block's own `dataset`, which the page catalog sets when one dataset answers it. */
+  dataset: string | null;
+  totals: boolean;
+  heat: boolean;
+};
+
+const PIVOT_DIMENSION = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
+const PIVOT_NAME = /^[a-z][a-z0-9_]*$/u;
+
+/** A pivot block's inputs, or null when a dimension or metric is not a plain name. */
+export function pivotOf(
+  inputs: Readonly<Record<string, unknown>>,
+): Pivot | null {
+  const { rows, columns, dataset } = inputs;
+  if (
+    typeof rows !== "string" ||
+    typeof columns !== "string" ||
+    !PIVOT_DIMENSION.test(rows) ||
+    !PIVOT_DIMENSION.test(columns)
+  )
+    return null;
+  const listed: unknown[] = Array.isArray(inputs.metrics) ? inputs.metrics : [];
+  const metrics = listed.flatMap((value) => {
+    const ref = inputsOf(value);
+    return typeof ref.metric === "string" &&
+      typeof ref.dataset === "string" &&
+      PIVOT_NAME.test(ref.metric)
+      ? [{ metric: ref.metric, dataset: ref.dataset }]
+      : [];
+  });
+  if (metrics.length === 0 || metrics.length !== listed.length) return null;
+  return {
+    rows,
+    columns,
+    metrics,
+    dataset: typeof dataset === "string" ? dataset : null,
+    totals: inputs.totals === true,
+    heat: inputs.heat !== false,
+  };
+}
+
+/**
+ * The one dataset a pivot reads: its own `dataset`, else the dataset every
+ * metric names. Null when its metrics name several and it names none: the
+ * pivot never guesses, and `mb check` refuses it (`pages.pivot_dataset`).
+ */
+export function pivotDataset(pivot: Pivot): string | null {
+  if (pivot.dataset !== null) return pivot.dataset;
+  const named = new Set(pivot.metrics.map((ref) => ref.dataset));
+  return named.size === 1 ? ([...named][0] ?? null) : null;
+}
+
+/** The parts each of a pivot's metrics reads, cells first. */
+export const pivotParts = (pivot: Pick<Pivot, "totals">): PivotPart[] =>
+  pivot.totals ? ["cells", "rows", "columns", "grand"] : ["cells"];
+
+/**
+ * Whether the page read answers a pivot's metric at `index`. The pivot opens
+ * on its first metric, and the reader's pick lives only in the browser, so
+ * the read plans that one alone; another reads once it is picked, as a
+ * trend's other tabs do.
+ */
+export const pivotMetricPlanned = (index: number) => index === 0;
+
+/**
+ * The output names of a pivot's rows (`r`), columns (`c`) and value (`v`):
+ * each field's own last name part, so the CSV download heads its columns
+ * with words, as a table's does.
+ */
+export function pivotAliases(
+  pivot: Pick<Pivot, "rows" | "columns">,
+  metric: string,
+): { r: string; c: string; v: string } {
+  const [r = "row", c = "column", v = "value"] = readableAliases([
+    pivot.rows,
+    pivot.columns,
+    metric,
+  ]);
+  return { r, c, v };
+}
+
+/** The text a row or column heading reads: its value, or "No value" when it has none. */
+export const pivotLabel = (value: unknown) =>
+  value === null || value === undefined || value === ""
+    ? "No value"
+    : typeof value === "string"
+      ? value
+      : typeof value === "number" || typeof value === "boolean"
+        ? String(value)
+        : JSON.stringify(value);
+
+/**
+ * A pivot value as the screen and the Markdown write it: a number through the
+ * metric's format, anything else, such as text or a date, as its text, and
+ * nothing as empty.
+ */
+export const pivotText = (
+  value: unknown,
+  format: string | null,
+  brand: NumberBrand,
+): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number" && Number.isFinite(value))
+    return formatValue(value, format, brand);
+  if (typeof value === "string" && isDecimal(value))
+    return formatValue(value, format, brand);
+  return pivotLabel(value);
+};
+
+/** A field's last name part in words, the heading a pivot gives its axes. */
+export const pivotHeading = (name: string) =>
+  sentence(name.split(".").at(-1) ?? name);
+
+/**
+ * The cells of a cut answer without its last row, which the cut may have left
+ * partial. The answer is sorted by row; when that row is the only one, all the
+ * cells are kept so the grid is never empty.
+ */
+export function pivotWholeRows<T extends { r?: unknown }>(cells: T[]): T[] {
+  const last = pivotLabel(cells[cells.length - 1]?.r);
+  const whole = cells.filter((cell) => pivotLabel(cell.r) !== last);
+  return whole.length > 0 ? whole : cells;
+}
+
+/** The most cells a pivot reads; its CSV and the grid's source stop here. */
+export const PIVOT_MAX_CELLS = 50_000;
+
+/**
+ * The public demo refuses any answer over 1 MiB, so an anonymous viewer reads
+ * this many cells of a pivot and is told it is cut, as a table's rows are
+ * (`ANONYMOUS_TABLE_ROWS`).
+ */
+export const ANONYMOUS_PIVOT_CELLS = 2_000;
+
+/**
+ * One part of a pivot's metric: the cells by rows and columns, or a total by
+ * one of them or by neither, over the metric's values date when it has one.
+ * Output names come from `pivotAliases`.
+ */
+export function pivotQuery(
+  pivot: Pick<Pivot, "rows" | "columns">,
+  metric: string,
+  date: string | null,
+  range: Range,
+  part: PivotPart,
+  options: { anonymous?: boolean } = {},
+): { aql: string; limit: number; page_size: number } {
+  const alias = pivotAliases(pivot, metric);
+  const dimensions = {
+    cells: [`${alias.r}: ${pivot.rows}`, `${alias.c}: ${pivot.columns}`],
+    rows: [`${alias.r}: ${pivot.rows}`],
+    columns: [`${alias.c}: ${pivot.columns}`],
+    grand: [],
+  }[part];
+  const sorts = dimensions.map((entry) => `${entry.split(":")[0] ?? ""} asc`);
+  const aql = [
+    "explore {",
+    ...(dimensions.length ? [`dimensions { ${dimensions.join(", ")} }`] : []),
+    `measures { ${alias.v}: ${metric} }`,
+    ...(date === null ? [] : [`filters { ${rangeFilter(date, range)} }`]),
+    ...(sorts.length ? [`sorts { ${sorts.join(", ")} }`] : []),
+    "}",
+  ].join(" ");
+  // A grid past its caps still downloads, so the cells read up to the same
+  // bound as a table; the browser pages through only what the grid shows.
+  return {
+    aql,
+    // One cell past the cap tells a cut pivot from one that fits.
+    limit:
+      part === "grand"
+        ? 1
+        : options.anonymous
+          ? ANONYMOUS_PIVOT_CELLS + 1
+          : PIVOT_MAX_CELLS,
+    page_size: 1000,
+  };
 }

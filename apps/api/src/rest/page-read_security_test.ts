@@ -139,6 +139,31 @@ const NAMING_GUIDE: PageCatalog["pages"][number] = {
     },
   ],
 };
+// A pivot of net sales by channel and customer; `customer` is the column the
+// pii tag masks in the tests below.
+const ORDERS = "fct_orders_base__orders";
+const CUSTOMER = `${ORDERS}.customer_id`;
+const pivotPage = (
+  path: string,
+  rows: string,
+  columns = `${ORDERS}.channel`,
+): PageCatalog["pages"][number] => ({
+  ...page(path, "everyone", [SALES]),
+  sections: [
+    {
+      blocks: [
+        {
+          pivot: {
+            rows,
+            columns,
+            metrics: [SALES],
+            totals: true,
+          },
+        },
+      ],
+    },
+  ],
+});
 // An entity page for one market, finance's, with a tab open to everyone:
 // the tab is read for the same market and decided with its parent.
 const MARKET = "markets/[market]";
@@ -152,7 +177,14 @@ const pages: PageCatalog = {
     groups: [
       {
         name: "Sales",
-        pages: ["sales/overview", "sales/gross", "sales/long"],
+        pages: [
+          "sales/overview",
+          "sales/gross",
+          "sales/long",
+          "sales/pivot",
+          "sales/pivot_customers",
+          "sales/pivot_by_customer",
+        ],
       },
       { name: "Finance", pages: ["finance/costs"] },
       { name: "Metrics Book", book: true, pages: [NAMING_GUIDE.path] },
@@ -169,6 +201,18 @@ const pages: PageCatalog = {
     page("sales/gross", "everyone", [GROSS]),
     page("finance/costs", ["finance_viewer"], [COGS]),
     NAMING_GUIDE,
+    pivotPage("sales/pivot", `${ORDERS}.shipping_country_code`),
+    pivotPage(
+      "sales/pivot_customers",
+      CUSTOMER,
+      `${ORDERS}.shipping_country_code`,
+    ),
+    // The masked customer runs across the columns, not down the rows.
+    pivotPage(
+      "sales/pivot_by_customer",
+      `${ORDERS}.shipping_country_code`,
+      CUSTOMER,
+    ),
     {
       ...page(MARKET, ["finance_viewer"], [SALES]),
       ...BY_MARKET,
@@ -820,6 +864,191 @@ describe("each planned query", () => {
   });
 });
 
+describe("a pivot's parts", () => {
+  const PARTS = [
+    "pivot:0:cells",
+    "pivot:0:rows",
+    "pivot:0:columns",
+    "pivot:0:grand",
+  ];
+  const TAGGED = `dbt_column:${CUSTOMER}`;
+  const DIMENSION = `dimension:${CUSTOMER}`;
+  // A dimension the dataset lists with no tag, as the pivot's columns name it.
+  const COUNTRY_FIELD = `${ORDERS}.shipping_country_code`;
+  const COUNTRY_DIMENSION = `dimension:${COUNTRY_FIELD}`;
+  const pii = tagPolicy(
+    "pii",
+    "Identifies or contacts a single person, alone or with other columns.",
+    { mask: "sha256", aggregates: "count_only" },
+  );
+  const byPart = (lines: readonly PageReadLine[]) =>
+    new Map(parts(lines).map((line) => [line.part, line]));
+  const answered = (line: PagePartLine | undefined) => {
+    if (line === undefined || !("answer" in line))
+      throw new Error("Expected an answer");
+    return line.answer;
+  };
+
+  it("decides and audits each of its four queries on its own, linked to the read", async () => {
+    const requestId = randomUUID();
+    const reader = person(["viewer"]);
+    const { plan, lines } = await readLines(reader, "sales/pivot", requestId);
+    // The cells and each total are four queries, none merged into another.
+    expect(plan.queries).toHaveLength(4);
+    expect([...byPart(lines).keys()].sort()).toEqual([...PARTS].sort());
+    for (const line of parts(lines)) expect("answer" in line).toBe(true);
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(4);
+    expect(new Set(linked.rows.map((row) => row.resource_id)).size).toBe(4);
+    for (const { resource_id } of linked.rows) {
+      const own = await migrator.query<{
+        status: string;
+        principal_id: string;
+      }>(
+        "select status, principal_id from audit_event where request_id::text=$1 and action='query' order by at",
+        [resource_id],
+      );
+      expect(own.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+      for (const row of own.rows) expect(row.principal_id).toBe(reader.id);
+    }
+    const decided = await migrator.query(
+      "select 1 from audit_event where request_id=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toHaveLength(1);
+  });
+
+  it("masks a masked dimension in the cells and its axis total for a masked reader, and leaves the other parts open", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_sales']),
+              ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array['ecommerce_sales'])
+       on conflict (id) do nothing`,
+      [TAGGED, DIMENSION, CUSTOMER, COUNTRY_DIMENSION, COUNTRY_FIELD],
+    );
+    try {
+      const valuesOf = (
+        line: PagePartLine | undefined,
+        field: string,
+      ): unknown[] => {
+        const { result } = answered(line);
+        return result.records.map((row) => row[result.fields.indexOf(field)]);
+      };
+      const masked = byPart(
+        (await readLines(person(["viewer"]), "sales/pivot_customers")).lines,
+      );
+      expect([...masked.keys()].sort()).toEqual([...PARTS].sort());
+      // The cells and the row total sort by the masked customer, which would
+      // reveal the order of the real ids, so each is refused as its own query.
+      for (const part of ["pivot:0:cells", "pivot:0:rows"])
+        expect(masked.get(part)).toMatchObject({
+          error: { status: 403, code: "masked_field_use", field: CUSTOMER },
+        });
+      // The column total and the grand total read no masked column.
+      for (const part of ["pivot:0:columns", "pivot:0:grand"])
+        expect(answered(masked.get(part)).masked_fields ?? []).toEqual([]);
+      const open = byPart(
+        (
+          await readLines(
+            person(["viewer", "pii_reader"]),
+            "sales/pivot_customers",
+          )
+        ).lines,
+      );
+      for (const part of PARTS)
+        expect(answered(open.get(part)).masked_fields ?? []).toEqual([]);
+      const real = valuesOf(open.get("pivot:0:cells"), "customer_id");
+      expect(real.length).toBeGreaterThan(0);
+      for (const label of real) expect(String(label)).not.toMatch(/^h_/u);
+    } finally {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [[TAGGED, DIMENSION, COUNTRY_DIMENSION]],
+      );
+    }
+  });
+
+  /** Tags the customer column pii for the duration of `run`. */
+  async function withTaggedCustomer(run: () => Promise<void>) {
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['ecommerce_sales']),
+              ($2, 'dimension', 'semantic', $3, '{}'::jsonb, array['ecommerce_sales']),
+              ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array['ecommerce_sales'])
+       on conflict (id) do nothing`,
+      [TAGGED, DIMENSION, CUSTOMER, COUNTRY_DIMENSION, COUNTRY_FIELD],
+    );
+    try {
+      await run();
+    } finally {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [[TAGGED, DIMENSION, COUNTRY_DIMENSION]],
+      );
+    }
+  }
+
+  it("refuses the cells and the column total as their own queries when the masked dimension is the columns", async () => {
+    policies = new Map([[pii.tag, pii]]);
+    await withTaggedCustomer(async () => {
+      const masked = byPart(
+        (await readLines(person(["viewer"]), "sales/pivot_by_customer")).lines,
+      );
+      expect([...masked.keys()].sort()).toEqual([...PARTS].sort());
+      for (const part of ["pivot:0:cells", "pivot:0:columns"])
+        expect(masked.get(part)).toMatchObject({
+          error: { status: 403, code: "masked_field_use", field: CUSTOMER },
+        });
+      // The row total and the grand total read no masked column.
+      for (const part of ["pivot:0:rows", "pivot:0:grand"])
+        expect(answered(masked.get(part)).masked_fields ?? []).toEqual([]);
+      const open = byPart(
+        (
+          await readLines(
+            person(["viewer", "pii_reader"]),
+            "sales/pivot_by_customer",
+          )
+        ).lines,
+      );
+      for (const part of PARTS)
+        expect(answered(open.get(part)).masked_fields ?? []).toEqual([]);
+    });
+  });
+
+  it("denies the parts that read a field whose tag denies every reader", async () => {
+    policies = new Map([
+      [
+        pii.tag,
+        tagPolicy("pii", "Identifies a single person.", {
+          mask: "deny",
+          aggregates: "deny",
+        }),
+      ],
+    ]);
+    await withTaggedCustomer(async () => {
+      for (const [page, denied] of [
+        ["sales/pivot_customers", ["pivot:0:cells", "pivot:0:rows"]],
+        ["sales/pivot_by_customer", ["pivot:0:cells", "pivot:0:columns"]],
+      ] as const) {
+        const lines = byPart((await readLines(person(["viewer"]), page)).lines);
+        for (const part of denied)
+          expect(lines.get(part)).toMatchObject({
+            error: {
+              status: 403,
+              code: "masked_field_denied",
+              field: CUSTOMER,
+            },
+          });
+      }
+    });
+  });
+});
+
 describe("an anonymous visitor's read", () => {
   // One slot per address, so a free slot for the visitor's address means the
   // read gave its own back.
@@ -1105,5 +1334,96 @@ describe("the stream's send rule", () => {
     expect(stream.signal.aborted).toBe(false);
     stream.close();
     expect((await reader.read()).done).toBe(true);
+  });
+});
+
+// A block in a person's space reads through this same route, with `blocks`
+// naming its place (docs/specs/2026-12-10-your-space.md, Y2): the page is
+// decided first, and only that block's queries run, each decided and audited.
+describe("a block read from a person's space", () => {
+  it("runs only the named block's queries, each decided and audited, linked to the read", async () => {
+    const { app } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const answer = await read(
+      app(),
+      "sales/long",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["4.0"] },
+    );
+    expect(answer.status).toBe(200);
+    const requestId = answer.headers.get("x-request-id");
+    const lines = await ndjson(answer);
+    expect(lines).toEqual([
+      expect.objectContaining({ block: "4.0", part: "tile:0:current" }),
+      expect.objectContaining({ block: "4.0", part: "tile:0:comparison" }),
+      expect.objectContaining({ done: true, queries: 1 }),
+    ]);
+    const decided = await migrator.query(
+      "select 1 from audit_event where request_id::text=$1 and action='view' and resource_kind='page' and decision='allow'",
+      [requestId],
+    );
+    expect(decided.rows).toHaveLength(1);
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id::text=$1 and action='link_query'",
+      [requestId],
+    );
+    expect(linked.rows).toHaveLength(1);
+    const own = await migrator.query<{ status: string }>(
+      "select status from audit_event where request_id::text=$1 and action='query' order by at",
+      [linked.rows[0]?.resource_id],
+    );
+    expect(own.rows.map((row) => row.status)).toEqual(["decided", "ok"]);
+    const plan = await read(
+      app(),
+      "sales/long",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["1.0", "2.0"], plan: true },
+    );
+    const planned = (await plan.json()) as {
+      queries: { parts: { block: string }[] }[];
+    };
+    expect(
+      new Set(
+        planned.queries.flatMap((query) => query.parts.map((p) => p.block)),
+      ),
+    ).toEqual(new Set(["1.0", "2.0"]));
+  });
+
+  it("refuses the block of a page the reader may not open, before any query", async () => {
+    const { app, sql } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const refused = await read(
+      app(),
+      "finance/costs",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["0.0"] },
+    );
+    expect([403, 404]).toContain(refused.status);
+    expect(await refused.text()).not.toContain(COGS.metric);
+    expect(sql).toEqual([]);
+  });
+
+  it("reads nothing for a place that is not on the page, and refuses a malformed one", async () => {
+    const { app, sql } = services();
+    const viewer = await signIn(fixture.built, ["viewer"]);
+    const none = await read(
+      app(),
+      "sales/overview",
+      { cookie: viewer, origin: BASE },
+      { blocks: ["9.9"] },
+    );
+    expect(await ndjson(none)).toEqual([
+      expect.objectContaining({ done: true, queries: 0 }),
+    ]);
+    expect(sql).toEqual([]);
+    for (const blocks of [["0"], ["0.0; drop"], [], Array(21).fill("0.0")]) {
+      const bad = await read(
+        app(),
+        "sales/overview",
+        { cookie: viewer, origin: BASE },
+        { blocks },
+      );
+      expect(bad.status).toBe(400);
+    }
   });
 });

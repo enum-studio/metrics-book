@@ -2,15 +2,28 @@ import {
   changeText,
   formatValue,
   relativeChange,
+  roundsToZero,
   type NumberBrand,
 } from "@metrics-book/charts";
 
 /** Which way a metric gets better: its `direction:` tag, which its catalog entry carries in its tags. */
 export type Direction = "higher" | "lower" | null;
 
-/** Better or worse by the metric's direction. No change is flat; a metric with no direction has no verdict. */
-export function verdict(change: number, direction: Direction) {
-  if (change === 0) return "flat";
+/**
+ * Better or worse by the metric's direction. No change is flat, and so is one
+ * that shows as zero at the shown precision: its relative change (`relative`,
+ * when there is one) rounds to 0.0%, or `flat` says its amount rounds to zero
+ * (`changeRoundsToZero`, for a change with no relative one). A metric with no
+ * direction has no verdict.
+ */
+export function verdict(
+  change: number,
+  direction: Direction,
+  relative: number | null = null,
+  flat = false,
+) {
+  if (change === 0 || flat || (relative !== null && roundsToZero(relative)))
+    return "flat";
   if (direction === null) return null;
   return change > 0 === (direction === "higher") ? "better" : "worse";
 }
@@ -41,7 +54,7 @@ export function pointTooltip({
 }) {
   const change =
     previous === undefined ? null : relativeChange(value, previous);
-  const said = change === null ? null : verdict(change, direction);
+  const said = change === null ? null : verdict(change, direction, change);
   return [
     date,
     `${name}: ${formatValue(value, format, brand)}`,
@@ -55,3 +68,9 @@ export function pointTooltip({
         ]),
   ].join("\n");
 }
+
+/** The arrow before a change: none when it is flat, else up or down by its sign. */
+export const changeArrow = (
+  change: number,
+  result: ReturnType<typeof verdict>,
+) => (result === "flat" ? "" : change > 0 ? "↑ " : change < 0 ? "↓ " : "");

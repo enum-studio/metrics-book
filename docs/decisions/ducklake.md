@@ -1,13 +1,22 @@
 # DuckLake behind the duckdb warehouse
 
-Draft of 9 December 2026, not approved. Martin decides. The evidence is in
-`stack/probe/ducklake/README.md`. Its numbers come from a shared laptop and
-are indicative, not a VM verdict.
+Decided on 9 December 2026: the `duckdb` warehouse builds marts in DuckLake.
+Martin approved the implementation spec,
+`docs/specs/2026-12-09-ducklake-marts.md`, which is what was built. The
+evidence is in `stack/probe/ducklake/README.md`. Its numbers come from a
+shared laptop and are indicative, not a VM verdict.
 
-The implementation spec, `docs/specs/2026-12-09-ducklake-marts.md`, changes
-two things below. The catalog is a DuckDB file on the build volume, not
-Postgres (D2). And publish serves sealed copies of the files, hardlinking the
-ones already sealed (D4).
+This record is the case that led there. The spec changes four things below,
+and where they differ the spec wins:
+- Only marts move. Raw, staging and intermediate stay in `build.duckdb`, and
+  dlt does not change (D1).
+- The catalog is a DuckDB file at `LAKE_URI` on the build volume, not
+  Postgres, so the stack gains no database, role or secret (D2).
+- Every build starts from the served generation's copy of the catalog, so a
+  failed build leaves nothing to increment on (D3).
+- Publish validates the catalog as untrusted input and serves sealed copies
+  of the files, hardlinking the ones an older generation already sealed (D4).
+  That is how B5's seal survives, below.
 
 ## The question
 
@@ -265,6 +274,16 @@ snapshot. It would need a reader role and `postgres_scanner` and `ducklake`
 in the image. And DuckDB names the catalog after its connection string, which
 then shows in `duckdb_databases()`.
 
+## Upgrading is a fresh start
+
+Moving a project to format 4 rewrites its files with `mb upgrade`, and nothing
+else: the core carries no old run into the lake and no rollback reaches one.
+An operator removes the build and marts volumes and runs the load and the build
+again. Martin chose this on 10 December 2026 because his one project is small,
+so code that converts old on-disk state would serve nobody. What #281 removes
+at bootstrap, the step identity's old run folders, is a safety guard, not a
+conversion.
+
 ## Where data lives
 
 DuckLake can put a schema's or a table's files elsewhere, so hot facts on
@@ -282,6 +301,8 @@ which is a boundary change of its own.
 - Footer-only file skipping is too slow at a large project's size. Then serve
   a frozen catalog instead, with the extension in our anfra image layer.
 - anfra takes `ATTACH` options. Then the frozen-catalog route needs no freeze.
+- A second organisation runs the core with more data than a rebuild can
+  load in one sitting. Then an upgrade needs a path that keeps the old runs.
 - The VM numbers differ from the laptop's. The first VM run repeats `bench.py`,
   `scale.py` and `views.py scale`, and a run at a large project's size
   measures the daily refresh and the publish rewrite against the 30-minute

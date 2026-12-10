@@ -12,6 +12,7 @@ import pytest
 import testkit
 from templates_support import install, run_templates, snapshot
 
+from metrics_book import lake
 from metrics_book.checks.changes import all_files
 from metrics_book.dbt_rules.harness import Harness, dev_harness
 
@@ -206,12 +207,24 @@ def test_raw_columns_match_filler_reads_and_models_build_in_layer_schemas(
                     "select schema_name from information_schema.schemata"
                 ).fetchall()
             }
+        # Marts are tables of the lake beside the build file, never of the file.
+        with lake.connect(harness.lake, read_only=True) as connection:
+            marts = {
+                name
+                for (name,) in connection.execute(
+                    "select table_name from information_schema.tables "
+                    "where table_catalog = ? and table_schema = ?",
+                    [lake.ALIAS, lake.SCHEMA],
+                ).fetchall()
+            }
 
     # Without the project's own indirect_selection flag, this build also runs the
     # tests between packages, which need models it left out, and fails.
     assert "fct_orders_base__order_lines" in build.stdout
     assert "ERROR=0" in build.stdout
-    assert {"staging", "intermediate", "marts"} <= schemas
+    assert {"staging", "intermediate"} <= schemas
+    assert "marts" not in schemas
+    assert "fct_orders_base__order_lines" in marts
     assert not {name for name in schemas if name.startswith("tpl_")}
     raw: dict[str, dict[str, str]] = {}
     for table, column, data_type in rows:

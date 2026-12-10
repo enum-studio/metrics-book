@@ -12,24 +12,26 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.ts",
     "check:ui": "node scripts/check-ui.ts",
-    "gen:api": "node scripts/gen-api.ts"
+    "gen:api": "pnpm --filter @metrics-book/client gen:api"
   },
   "dependencies": {
     "@holistics/anfra-sdk": "0.25.0",
     "@dagrejs/dagre": "1.1.5",
     "@enum-studio/tokens": "workspace:*",
     "@metrics-book/charts": "workspace:*",
+    "@metrics-book/client": "workspace:*",
     "@metrics-book/kit": "workspace:*",
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-router": "1.170.46",
     "@xyflow/react": "12.10.2",
     "echarts": "6.1.0",
     "lucide-react": "1.61.0",
-    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
@@ -39,7 +41,6 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "jsdom": "30.1.3",
-    "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.3",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

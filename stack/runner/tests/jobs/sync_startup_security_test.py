@@ -145,7 +145,10 @@ _input_acl(fd,5)
 os.close(fd)
 left = Path('/data/marts/.publish-left')
 left.mkdir(mode=0o700)
-(left/'fct_orders.parquet').write_bytes(b'partial')
+# A generation staged as publish stages one: a sealed mart folder and catalog copy.
+(left/'fct_orders').mkdir(mode=0o2750)
+(left/'fct_orders'/'0.parquet').write_bytes(b'partial')
+(left/'.lake.ducklake').write_bytes(b'partial')
 child = dict(os.environ)
 child['DATABASE_URL'] = 'postgresql://unused@127.0.0.1:1/unused?connect_timeout=1'
 result = subprocess.run(['mbr','worker'], env=child,capture_output=True)
@@ -186,13 +189,18 @@ sys.stdout.buffer.write(result.stderr)
         bootstrap = (
             "import os,sys,subprocess; "
             "from metrics_book_runner.identity import worker_command; "
-            "subprocess.run(['/usr/bin/setpriv','--reuid=1004','--regid=1000',"
+            # The marts root has no group write (2750), so the owner makes the
+            # folder and root, with CHOWN and group 1000 to traverse, hands it
+            # to a foreign uid, as a restored or hand-copied inode would be.
+            "subprocess.run(['/usr/bin/setpriv','--reuid=1001','--regid=1000',"
             "'--clear-groups','--bounding-set=-all','--',sys.executable,'-c',"
             + repr(
                 "from pathlib import Path; "
                 "Path('/data/marts/foreign').mkdir(mode=0o775)"
             )
-            + "],check=True); os.execv('/usr/bin/setpriv',worker_command("
+            + "],check=True); os.setgroups([1000]); "
+            "os.chown('/data/marts/foreign',1004,1000); "
+            "os.execv('/usr/bin/setpriv',worker_command("
             "[sys.executable,'-I','-c',"
             + repr(
                 "from metrics_book.project.sync_adapters import AdapterDescriptor; "

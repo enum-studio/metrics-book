@@ -10,6 +10,7 @@ from warehouses_support import (
     write_duckdb_run,
 )
 
+from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 
@@ -18,12 +19,12 @@ def test_publish_pins_held_readers_and_moves_the_manifest(
 ) -> None:
     warehouse = duckdb_warehouse
     first, second = (str(uuid4()) for _ in range(2))
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     first_path = served_path(warehouse)
     assert first_path.name == f"serve-{first}.duckdb"
     with duckdb.connect(str(first_path), read_only=True) as held:
-        write_duckdb_run(warehouse.marts, second, 11)
+        write_duckdb_run(warehouse, second, 11)
         warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
         assert held.execute("select net_sales from marts.fct_orders").fetchone() == (7,)
         assert served_path(warehouse).name == f"serve-{second}.duckdb"
@@ -45,7 +46,7 @@ def test_retention_removes_serving_files_with_their_marts(
     for index, run in enumerate(runs):
         empty = empty_tail and index > 0
         if not empty:
-            write_duckdb_run(warehouse.marts, run, index)
+            write_duckdb_run(warehouse, run, index)
         warehouse.publish(run, export_models=(), empty=empty, manifest=PUBLISH_MANIFEST)
     kept = [runs[0], *runs[-3:]] if empty_tail else runs[-3:]
     assert sorted(
@@ -57,7 +58,7 @@ def test_retention_removes_serving_files_with_their_marts(
         assert served_path(warehouse).is_file()
 
 
-@pytest.mark.parametrize("failure", ["parquet", "manifest"])
+@pytest.mark.parametrize("failure", ["lake_file", "manifest"])
 def test_failed_publish_leaves_the_old_path_and_history_served(
     duckdb_warehouse: DuckdbWarehouse,
     failure: str,
@@ -65,14 +66,17 @@ def test_failed_publish_leaves_the_old_path_and_history_served(
 ) -> None:
     warehouse = duckdb_warehouse
     first, second = (str(uuid4()) for _ in range(2))
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     old_path = served_path(warehouse)
     history = (warehouse.anfra_config / "served.json").read_bytes()
-    write_duckdb_run(warehouse.marts, second, 11)
-    if failure == "parquet":
-        (warehouse.marts / second / "fct_orders.parquet").write_bytes(b"broken parquet")
-        error = duckdb.Error
+    write_duckdb_run(warehouse, second, 11)
+    if failure == "lake_file":
+        # A step changed a lake file after the build: it is no longer the size the
+        # catalog records, and publish copies nothing it cannot vouch for.
+        for path in warehouse.lake.folder.rglob("*.parquet"):
+            path.write_bytes(path.read_bytes() + b"changed")
+        error = WarehouseError
     else:
         import os
 
@@ -100,7 +104,7 @@ def test_rollback_uses_the_served_path_when_the_compatibility_link_is_stale(
     warehouse = duckdb_warehouse
     first, second = (str(uuid4()) for _ in range(2))
     for run in (first, second):
-        write_duckdb_run(warehouse.marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not (warehouse.anfra_config / "current").is_symlink()
     (warehouse.anfra_config / "current").symlink_to(first)
@@ -116,14 +120,14 @@ def test_prepare_uses_the_active_manifest_before_changing_config_directory(
 ) -> None:
     warehouse = duckdb_warehouse
     first, second = (str(uuid4()) for _ in range(2))
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     destination = tmp_path / "other_config"
     destination.mkdir()
     (destination / "data_sources.yml").write_bytes(
         (warehouse.anfra_config / "data_sources.yml").read_bytes()
     )
-    write_duckdb_run(warehouse.marts, second, 11)
+    write_duckdb_run(warehouse, second, 11)
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(orders_manifest(tmp_path / "manifest.json"), destination)
     assert warehouse.current_run() == second

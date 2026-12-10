@@ -2,8 +2,8 @@
 
 Status: direction approved by Martin on 9 December 2026 ("Make our own SPA a
 client of the published contract", and the controls "should follow our way of
-defining things in yaml files that is easy for agents to use"). D10 waits for
-his answer.
+defining things in yaml files that is easy for agents to use"). Martin decided
+D10 on 10 December 2026: publish the client and the tokens to npm.
 
 ## The goal
 
@@ -35,9 +35,11 @@ gaps.
   the routes, that every `/api/v1` route `createApp` registers is documented,
   that every 4xx and 5xx answer uses `Refusal` or a named auth refusal, and
   that no schema exposes SQL.
-- `apps/web/src/api/schema.d.ts` is generated from it (`apps/web/scripts/gen-api.ts`,
-  with `--check`), and `apps/web/src/api/client.ts` wraps it with
-  `openapi-fetch`. The web app makes 105 distinct typed calls. Its only plain
+- `packages/client/src/schema.d.ts` is generated from it
+  (`packages/client/scripts/gen-api.ts`, run as
+  `pnpm --filter @metrics-book/client gen:api`, with `--check`), and
+  `@metrics-book/client` wraps it with `openapi-fetch`;
+  `apps/web/src/api/client.ts` makes the web app's instance. The web app makes 105 distinct typed calls. Its only plain
   `fetch` reads `/brand/brand.json`.
 - The CLI packages the same document as `remote/openapi.json`.
 - `/api/v1` takes three credentials: the session cookie (our web app, same
@@ -82,8 +84,9 @@ Browser-only routes stay browser-only and out of headless scope: sign-in,
 ### D2. The web app calls nothing outside the contract
 
 A test in `apps/web` refuses any `fetch(`, `XMLHttpRequest` or `EventSource` in
-`apps/web/src` outside `src/api/client.ts`, apart from a named list of public
-files. The list starts as the brand files under `/brand/`. Adding to it needs a
+`apps/web/src`, apart from a named list of public files: the app calls only
+through the typed client, since phase 3 the `@metrics-book/client` package
+(D10), whose own source holds no such call either. The list starts as the brand files under `/brand/`. Adding to it needs a
 reason in the test, like `docs/build/test-cuts.md`.
 
 The brand document gets a JSON schema, published beside the OpenAPI document
@@ -236,45 +239,79 @@ apps:
   - name: portal
     redirect_uris: [https://portal.example.com/auth/callback]
     origins: [https://portal.example.com]   # optional: browser calls from this origin
-    scopes: [data:read]
+    scopes: [metrics:read, offline_access]
 ```
 
-- Authorization code with PKCE (S256) only, as a public client. The person signs
-  in and consents on our `/consent` page, as MCP connectors do today.
+- Each app is the OAuth client `app:<name>`, made, changed and removed by the
+  api at start from the declaration. Authorization code with PKCE (S256) only,
+  as a public client with exact redirect URIs. The person signs in and
+  consents on our `/consent` page, which names the app, as MCP connectors do
+  today. A database constraint (migration 0121) keeps dynamic registration
+  and metadata-document clients from taking an `app:` id.
 - The token's audience is `/api/v1`, with the existing verification in
-  `authenticate.ts`: signature, audience, `azp` naming a declared app, a live
-  session, a live consent and the person's current grant.
-- Read scopes only. No write scope, and never `access:write`, which stays with
-  the CLI device flow. Personal writes such as alerts and saved items are
-  scopes for a later decision.
-- `origins` is the CORS allowlist for that app's browser calls, with
-  `Authorization` only and no credentials mode, so the session cookie is never
-  sent cross-origin. An app without `origins` is server-side only.
-- `mb check` refuses a non-https redirect URI or origin (except `localhost`), a
-  wildcard, and an origin that is the stack's own.
+  `authenticate.ts`: signature, audience, `azp` naming an app the project
+  still declares, a live consent and the person's current grant. Like an MCP
+  connector's token since #224, it does not need a live Metrics Book session:
+  after the person's session ends it keeps working on its live consent and
+  grant, at most 30 days from the sign-in. Changed on 9 December 2026 from "a
+  live session": a portal must not sign people out when their Metrics Book
+  session ends. Ending the connection, sign out everywhere, a rule that no
+  longer names the person, or removing the app from `access/apps.yml` still
+  ends it at the next request.
+- Read scopes only: at most `metrics:read`, `offline_access` and `profile`.
+  No write scope, and never `access:write`, which stays with the CLI device
+  flow, refused at authorize, at the token endpoint and again on every
+  request, where a write route is refused too. Personal writes such as alerts
+  and saved items are scopes for a later decision.
+- `origins` is the CORS allowlist for that app's browser calls, on `/api/v1/*`
+  and the token endpoint only, with `Authorization` and `Content-Type` only
+  and no credentials mode, so the session cookie is never sent cross-origin;
+  a request from a declared origin that carries it anyway gets no CORS
+  headers, and a write with it is refused. On `/api/v1/*` CORS answers only
+  a token of the app that declares the origin. An app without `origins` is
+  server-side only. An app's token reads neither the audit log nor ops.
+- `mb check` refuses a non-https redirect URI or origin (except `localhost`
+  and `127.0.0.1`), a wildcard, an origin with a path, a value that parses
+  to another string, a repeated name and a scope beyond the ceiling. The
+  project files do not name the stack's own origin or whether it is served
+  over https, so the api refuses an origin or redirect URI on it, and
+  plain-http loopback on an https stack, at start.
 
 This moves trust boundary B1 and the CORS line in `origin-check.ts`. It needs a
 security review, an update to `docs/security/threat_model.md`, a new section
 in `docs/decisions/auth.md`, and `*_security_test` files for the token audience,
-the scope ceiling and CORS. Phase 1 ships without it: server-side consumers use
-service accounts until then.
+the scope ceiling and CORS. Phase 1 shipped without it. Phase 2 adds it:
+`apps/api/src/auth/declared-apps_security_test.ts`, the "Declared apps act as
+the person signed in" section of `docs/decisions/auth.md` and threat model B1.
 
 Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on. The declaration in
 `access/apps.yml` then maps onto it.
 
-### D10. Publish the client and the tokens (phase 3, Martin decides)
+### D10. Publish the client and the tokens (phase 3)
 
-Publish `@metrics-book/client` (the generated types, the `openapi-fetch`
-wrapper, `ApiError` and `Refusal`, from `apps/web/src/api`) and
-`@metrics-book/tokens` (`packages/tokens`) to npm from `release.yml` at each
-release, at the release's version, with provenance. `apps/web` then imports the
-published package's source from the workspace, so the web app and outside users
-run the same client.
+Decided by Martin on 10 December 2026. Publish `@metrics-book/client`
+(`packages/client`: the generated types, the `openapi-fetch` wrapper, `ApiError`
+and `Refusal`, moved from `apps/web/src/api`) and `@enum-studio/tokens`
+(`packages/tokens`) to npm from `release.yml` at each release, at the release's
+version, with provenance. The tokens keep their `enum-studio` scope because
+another Enum Studio product shares them. `apps/web` imports the client
+package's source from the workspace, so the web app and outside users run the
+same client.
 
-This is a new public registry and a new release credential. Until Martin
-decides, D2 and D8 already let anyone generate a client from the served
-document.
+`createApi` serves both kinds of caller: without `token` it sends the session
+cookie, as the web app does; with `token`, a function returning the current
+access token of a declared app (D9) or a service account, it sends
+`Authorization: Bearer` with `credentials: "omit"`. Sign-in, PKCE and refresh
+stay the caller's.
+
+npm trusted publishing from the `npm` environment publishes both, with no npm
+token stored anywhere. What is proved before the first release and what is not:
+`docs/decisions/release.md`.
+
+Stops being right: if the client needs a release cadence of its own, such as a
+fix to the client between stack releases. It then gets its own version and a
+compatibility table with the contract.
 
 ### D11. The contract may break until 1.0, and says so
 
@@ -307,8 +344,10 @@ The limits are the same for every frontend, ours included:
 1. Data comes only through the semantic layer (rule 4). There is no raw SQL
    and no warehouse access; a number nobody has modelled gets modelled in dbt
    or anfra first.
-2. Access is decided for whoever asks. Until D9, a third-party app asks as a
-   service account, so every viewer sees what that account may see.
+2. Access is decided for whoever asks. A declared app (D9) asks as the person
+   signed in, so each person sees their own numbers, and reads only; a
+   frontend that calls as a service account shows every viewer what that
+   account may see.
 3. A query returns 1,000 rows by default and at most 50,000 (`ROW_CAP` in
    `apps/api/src/semantic/engine.ts`), paged. Aggregate before drawing, or use
    the CSV download for bulk.
@@ -353,7 +392,9 @@ before merge.
 
 ### Phase 3: packages
 
-D10, after Martin's decision.
+D10, decided on 10 December 2026: `packages/client`, the tokens' manifest, the
+versions `release.py` keeps, the `npm-packages` and `npm` jobs of
+`release.yml`, and the npm step of `release_dry_run.py`.
 
 ## Acceptance
 
@@ -373,7 +414,6 @@ D10, after Martin's decision.
 
 ## Question for Martin
 
-D10: publish `@metrics-book/client` and `@metrics-book/tokens` to npm at each
-release? It needs an npm organisation for the scope and a publish credential
-in the release environment. Recommendation: yes, in phase 3, once phase 1 has
-shipped and the client's shape has settled.
+None open. D10 was the one question: on 10 December 2026 Martin decided to
+publish both packages at each release, the tokens as `@enum-studio/tokens`,
+through npm trusted publishing from the `npm` environment.

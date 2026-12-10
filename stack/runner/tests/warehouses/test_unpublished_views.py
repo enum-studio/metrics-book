@@ -131,7 +131,7 @@ def test_anfra_reads_empty_typed_views(
                 time.sleep(0.2)
         assert response.json()["result"]["records"] == []
         run = str(uuid4())
-        write_duckdb_run(marts, run, 7)
+        write_duckdb_run(warehouse, run, 7)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
         deadline = time.monotonic() + 180
         while True:

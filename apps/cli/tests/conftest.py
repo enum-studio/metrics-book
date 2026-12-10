@@ -90,6 +90,17 @@ def session_git_identity() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def ducklake_extension() -> Iterator[None]:
+    """The pinned DuckLake extension from the testkit's cache, so no test fetches
+    it (docs/specs/2026-12-09-ducklake-marts.md, D9)."""
+    from testkit import ducklake
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MB_DUCKDB_EXTENSION_DIR", str(ducklake.extension_directory()))
+        yield
+
+
 @pytest.fixture
 def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(

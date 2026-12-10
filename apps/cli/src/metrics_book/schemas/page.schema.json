@@ -105,6 +105,9 @@
                 "table": {
                   "$ref": "#/$defs/table"
                 },
+                "map": {
+                  "$ref": "#/$defs/map"
+                },
                 "notice": {
                   "$ref": "#/$defs/notice"
                 },
@@ -146,6 +149,9 @@
                 },
                 "statement": {
                   "$ref": "#/$defs/statement"
+                },
+                "pivot": {
+                  "$ref": "#/$defs/pivot"
                 },
                 "custom": {
                   "$ref": "#/$defs/custom"
@@ -323,6 +329,15 @@
                   },
                   "bar": {
                     "type": "boolean"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
+                    "examples": ["Excess charges"]
+                  },
+                  "hide_when_all_zero": {
+                    "type": "boolean",
+                    "description": "A printed statement leaves this column out when every row is zero or has no value. Default false: a real zero is a value and stays."
                   }
                 },
                 "required": ["metric"]
@@ -334,6 +349,11 @@
                   "dimension": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "The column's heading, 1 to 60 characters. Display text only: the governed name stays in the catalog and in the CSV.",
+                    "examples": ["Day"]
                   }
                 },
                 "required": ["dimension"]
@@ -840,10 +860,218 @@
           "type": "string",
           "minLength": 1,
           "description": "Dataset containing the label dimension; required when the entity model is shared by datasets."
+        },
+        "facts": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+          },
+          "description": "Dimensions of the entity model, printed under the period as \"Currency: BHD\"; each reads the entity's own value. Needs the label and dataset.",
+          "examples": [["partners.currency_code"]]
         }
       },
-      "description": "A printable entity statement.",
+      "description": "A printable entity statement. Exported as a PDF, a page with a statement prints as a document: its tables in order with no controls, empty sections and columns left out, and the brand's statement_footer on every page.",
       "examples": [{}]
+    },
+    "map": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame. The script gets the first metric's points, and the comparison's when the map compares.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "points": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The dimension with one value per point, model.field; the map draws one point per value and a link opens it.",
+          "examples": ["stores.location_id"]
+        },
+        "latitude": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the points' model holding each point's latitude in degrees, -90 to 90.",
+          "examples": ["stores.latitude"]
+        },
+        "longitude": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the points' model holding each point's longitude in degrees, -180 to 180.",
+          "examples": ["stores.longitude"]
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the points' model naming each point in tooltips and the list; the points' own value without it.",
+          "examples": ["stores.store_name"]
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "description": "The metrics a reader picks from; the chosen one sizes and colours the points. The map opens on the first.",
+          "examples": [["number_of_store_visits", "store_conversion_rate"]]
+        },
+        "category": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension of the points' model the reader may also pick, to colour the points by it.",
+          "examples": ["stores.store_type"]
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "enum": ["points", "heatmap", "clusters"]
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["points"],
+          "description": "The views a reader picks from, the first shown first: points, a heatmap weighted by the metric, or clusters that regroup as the reader zooms."
+        },
+        "compare": {
+          "type": "boolean",
+          "default": false,
+          "description": "Draw the page's comparison period as a second map beside the current one."
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dataset holding the points and every metric; required when several datasets hold them."
+        },
+        "link": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The entity page a point opens, as on table: its parameter names the points dimension, such as stores/[location_id].",
+          "examples": ["stores/[location_id]"]
+        },
+        "csv": {
+          "type": "boolean",
+          "default": true
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["points", "latitude", "longitude", "metrics"],
+      "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
+      "examples": [
+        {
+          "points": "partners.partner_id",
+          "latitude": "partners.latitude",
+          "longitude": "partners.longitude",
+          "label": "partners.partner",
+          "metrics": ["number_of_partners"],
+          "category": "partners.country",
+          "views": ["points", "clusters"]
+        },
+        {
+          "points": "stores.location_id",
+          "latitude": "stores.latitude",
+          "longitude": "stores.longitude",
+          "label": "stores.store_name",
+          "metrics": ["number_of_store_visits", "store_conversion_rate"],
+          "category": "stores.store_type",
+          "views": ["points", "heatmap", "clusters"],
+          "compare": true,
+          "dataset": "stores",
+          "link": "stores/[location_id]",
+          "width": "full",
+          "csv": true
+        }
+      ]
+    },
+    "pivot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draw": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Draw the declared data with blocks/<name>.js in the report frame.",
+          "examples": ["step_chart"]
+        },
+        "width": {
+          "enum": ["full", "half", "third"],
+          "default": "full"
+        },
+        "rows": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The dimension down the side, model.field. Rows sort by label; the block shows the first 200.",
+          "examples": [
+            "dim_ecommerce_high_level__countries.shipping_country_code"
+          ]
+        },
+        "columns": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "The dimension across the top, model.field, not the rows dimension. Columns sort by label; the block shows the first 30.",
+          "examples": ["dim_products_base__products.product_category"]
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "description": "The metrics a reader picks between; the first shows when the page opens and one shows at a time."
+        },
+        "dataset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dataset holding both dimensions and every metric; required when more than one does."
+        },
+        "heat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Colour each number by its value, lowest to highest of the cells shown."
+        },
+        "totals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add a total per row, per column and overall, each its own query, never a sum of cells."
+        },
+        "csv": {
+          "type": "boolean",
+          "default": true
+        },
+        "exports": {
+          "$ref": "#/properties/exports"
+        }
+      },
+      "required": ["rows", "columns", "metrics"],
+      "description": "One metric by two dimensions: rows down, columns across, a value in each cell, coloured by size. Rows and columns must differ, and one dataset must hold both and every metric.",
+      "examples": [
+        {
+          "rows": "dim_ecommerce_high_level__countries.shipping_country_code",
+          "columns": "dim_ecommerce_high_level__channels.channel",
+          "metrics": ["number_of_orders"]
+        },
+        {
+          "rows": "dim_ecommerce_high_level__countries.shipping_country_code",
+          "columns": "dim_products_base__products.product_category",
+          "metrics": ["number_of_orders", "total_net_sales_excl_vat"],
+          "dataset": "ecommerce_sales",
+          "totals": true
+        }
+      ]
     },
     "custom": {
       "type": "object",

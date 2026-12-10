@@ -12,6 +12,7 @@ from typing import Any
 import dlt
 import pytest
 import yaml
+from lake_support import prepare
 from testkit.dbt import run_dbt
 
 from metrics_book.assets import ASSETS
@@ -83,12 +84,24 @@ from raw_shop.orders
 
 Warehouse = DuckdbWarehouse | PostgresWarehouse
 
+# The schema and database macros mb init writes, which the transform fixture of
+# the job tests links to: dbt attaches the lake the runner prepared and sends only
+# models of a marts folder to it (docs/specs/2026-12-09-ducklake-marts.md, D8).
+PROJECT_MACROS = ASSETS / "project/generate_schema_name.sql"
+
+
+def start_build(warehouse: DuckdbWarehouse) -> None:
+    """The build file's folder and the prepared lake a real build starts from, in
+    their own folders, with the extension folder the autouse fixture sets."""
+    warehouse.build_path.parent.mkdir(parents=True)
+    prepare(warehouse)
+
 
 @pytest.fixture(params=["duckdb_warehouse", "postgres_warehouse"])
 def warehouse(request: pytest.FixtureRequest) -> Warehouse:
     value: Warehouse = request.getfixturevalue(request.param)
     if isinstance(value, DuckdbWarehouse):
-        value.build_path.parent.mkdir(parents=True)
+        start_build(value)
     return value
 
 
@@ -103,6 +116,7 @@ def write_project(
     (project / "macros/json_values.sql").write_text(
         (ASSETS / "project/json_values.sql").read_text()
     )
+    (project / "macros/generate_schema_name.sql").write_text(PROJECT_MACROS.read_text())
     for name, sql in models.items():
         (project / "models" / f"{name}.sql").write_text(sql)
     (project / "dbt_project.yml").write_text(
@@ -216,7 +230,7 @@ def test_json_macros_unpack_lists_and_objects_dlt_loads_as_json(
 def test_json_value_text_refuses_a_path_it_cannot_read_alike_everywhere(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
-    duckdb_warehouse.build_path.parent.mkdir(parents=True)
+    start_build(duckdb_warehouse)
     project = write_project(
         tmp_path,
         duckdb_warehouse.dbt_target(),

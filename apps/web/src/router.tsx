@@ -191,6 +191,11 @@ const treeScreens = [
   }),
   createRoute({
     getParentRoute: () => treeRoute,
+    path: "catalog/pages",
+    component: lazyRouteComponent(() => import("./catalog/pages-list")),
+  }),
+  createRoute({
+    getParentRoute: () => treeRoute,
     path: "catalog/datasets",
     component: lazyRouteComponent(() => import("./catalog/datasets-list")),
   }),

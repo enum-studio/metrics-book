@@ -207,11 +207,7 @@ it("puts Guides in Resources after Catalog, and the Guides tree in the page whil
     link.getAttribute("href"),
   );
   // One entry, no sub links under it: the column stays the workspace's.
-  expect(links.slice(0, 3)).toEqual([
-    "/catalog",
-    "/guides",
-    "/catalog/datasets",
-  ]);
+  expect(links.slice(0, 3)).toEqual(["/catalog", "/guides", "/catalog/pages"]);
   expect(rail().querySelector("nav[aria-label=Guides]")).toBeNull();
   // The tree in the sheet: Overview, then the Metrics Book's Overview, the
   // start guide, the team's areas and the other guides.
@@ -280,7 +276,7 @@ it("shows only the Guides entry, and no tree, outside Guides", async () => {
   expect(outside.slice(0, 3)).toEqual([
     "/catalog",
     "/guides",
-    "/catalog/datasets",
+    "/catalog/pages",
   ]);
   expect(document.querySelector("nav[aria-label=Guides]")).toBeNull();
   expect(

@@ -1,9 +1,12 @@
 import { KindLink } from "../../shell/ui";
 import {
+  changeRoundsToZero,
   changeText,
+  differenceRoundsToZero,
   formatDifference,
   formatStatus,
   formatValue,
+  relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
@@ -22,13 +25,19 @@ import {
   useHoveredPoint,
   type SeriesScope,
 } from "../../charts/hover-sync";
-import { verdict } from "../../charts/change";
+import { changeArrow, verdict } from "../../charts/change";
 import { LineView } from "../../charts/line";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Loading } from "../../shell/states";
-import { StatusChip } from "../../shell/status-chip";
+import {
+  HEADLINE_STATUS,
+  StatusChip,
+  showsFigure,
+  StatusChangeLine,
+  statusChange,
+} from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import type { PageFilters } from "../filters";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -94,10 +103,16 @@ export function changeHint({
       : "in the previous period";
   const delta = value - comparison;
   const before = formatValue(comparison, format, brand);
-  const lead =
-    delta === 0
-      ? `Level with ${before} ${when}.`
-      : `${delta > 0 ? "Up" : "Down"} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
+  const percent = relativeChange(value, comparison);
+  const direction = delta > 0 ? "Up" : "Down";
+  // "Level with" follows the tile's verdict: the percent decides when there is
+  // one. An amount that rounds to zero beside a percent that does not is said
+  // in the percent.
+  const lead = changeRoundsToZero(delta, percent, format, brand)
+    ? `Level with ${before} ${when}.`
+    : percent !== null && differenceRoundsToZero(delta, format, brand)
+      ? `${direction} ${formatValue(Math.abs(percent), "0.0%", brand)} on ${before} ${when}.`
+      : `${direction} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;
@@ -234,10 +249,26 @@ function TileView({
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
       : null;
-  const result = delta === null ? null : verdict(delta, direction);
+  const result =
+    delta === null
+      ? null
+      : verdict(
+          delta,
+          direction,
+          percent,
+          changeRoundsToZero(delta, percent, format, brand),
+        );
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
+  // A value with a status shows it at the headline, and its change muted
+  // beneath, in words (with the figure first when the section shows one): the
+  // status alone carries the colour.
+  const status = formatStatus(value, format);
+  const quietChange =
+    status === null
+      ? null
+      : statusChange(value, comparison, format, filters.compare, brand);
   const full = value === null ? "No value" : formatValue(value, format, brand);
   const compact = value === null ? null : compactValue(value, format, brand);
   const hint =
@@ -295,9 +326,10 @@ function TileView({
           data-kpi-value
           data-kpi-missing={value === null ? "" : undefined}
           title={compact === null ? undefined : full}
+          data-headline={status === null ? undefined : HEADLINE_STATUS}
           className="mb-kpi-value"
         >
-          <StatusChip status={formatStatus(value, format)}>
+          <StatusChip status={status} figure={showsFigure(value, format)}>
             {compact === null ? (
               full
             ) : (
@@ -310,7 +342,14 @@ function TileView({
             )}
           </StatusChip>
         </p>
-        {delta !== null && brand.components?.kpi_tiles.change === "inline" ? (
+        {status !== null ? (
+          quietChange !== null && (
+            <p data-kpi-change data-kpi-status-change className="mb-change">
+              <StatusChangeLine change={quietChange} />
+            </p>
+          )
+        ) : delta !== null &&
+          brand.components?.kpi_tiles.change === "inline" ? (
           // The brand's inline change: the arrow and the figure in the
           // verdict's colour, then what it is measured against.
           <p
@@ -321,12 +360,13 @@ function TileView({
             className="mb-change"
           >
             <span>
-              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {changeArrow(delta, result)}
               {percent !== null
                 ? changeText(percent, brand)
                 : formatDifference(delta, format, {
                     ...brand,
-                    signDisplay: "exceptZero",
+                    // A flat change has no sign: never "-€0.00".
+                    signDisplay: result === "flat" ? "never" : "exceptZero",
                   })}
             </span>{" "}
             <span data-kpi-against className="text-ink-muted">
@@ -348,7 +388,7 @@ function TileView({
             {/* Two parts, each kept on one line: a narrow tile wraps
                 between them, never inside one. */}
             <span>
-              {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
+              {changeArrow(delta, result)}
               {formatDifference(delta, format, {
                 ...brand,
                 signDisplay: "never",

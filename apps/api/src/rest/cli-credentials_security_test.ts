@@ -367,7 +367,7 @@ it("refuses a removed declaration and tokens for the MCP resource", async () => 
   const identity = await stack.apiKey("admin");
   await syncServiceAccounts(
     pool,
-    { assignments: [], serviceAccounts: new Map() },
+    { assignments: [], serviceAccounts: new Map(), apps: new Map() },
     [`${stack.baseUrl}/api/v1`],
     [clientId(identity)],
   );

@@ -34,12 +34,15 @@ LIGHT_PYTEST = (
     "uv run --frozen pytest -q"
     " apps/cli/tests/agent_first/test_public_repository.py"
     " apps/cli/tests/agent_first/atomic_security_test.py"
+    " apps/cli/tests/agent_first/test_migration_lists_follow_journal.py"
+    " stack/runner/tests/restore_inventory_security_test.py"
+    " apps/cli/tests/agent_first/test_unique_source_shapes.py"
 )
 
 
 def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
     runs = " ".join(step.get("run", "") for step in steps(CI))
-    # The one pytest the light gate runs: two security tests that take seconds.
+    # The one pytest the light gate runs: five file checks that take seconds.
     assert runs.count("pytest") == 1
     assert LIGHT_PYTEST in runs
     for heavy in (
@@ -50,6 +53,16 @@ def test_the_light_gate_leaves_the_heavy_checks_to_the_release():
         "astro sync",
     ):
         assert heavy not in runs
+
+
+def test_the_light_gate_builds_the_page_preview_bundle():
+    # No workflow ran the preview suite or any web test, so a page preview
+    # bundle carrying the app shell merged red on the light gate.
+    runs = [step.get("run", "") for step in CI["jobs"]["preview"]["steps"]]
+    assert (
+        "pnpm --dir apps/web exec vitest run --project unit"
+        " src/pages/preview-bundle.test.ts"
+    ) in runs
 
 
 def test_no_expression_reaches_a_light_run_script():

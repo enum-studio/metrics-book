@@ -93,6 +93,7 @@ async function signIn() {
       access: {
         assignments: [{ email, roles: ["viewer"] }],
         serviceAccounts: new Map(),
+        apps: new Map(),
       },
       providers: {},
       audit: createAuditLog(audit, pool),

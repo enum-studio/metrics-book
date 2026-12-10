@@ -527,7 +527,7 @@ from pathlib import Path
 print(json.dumps([[s.st_mode & 0o7777, s.st_uid, s.st_gid]
                   for s in map(Path.stat, map(Path, ('/data/marts', '/data/build')))]))
 """
-    handed_off = [[0o3770, 1001, 1000], [0o2770, 1000, 1000]]
+    handed_off = [[0o2750, 1001, 1000], [0o2770, 1000, 1000]]
     deadline = time.monotonic() + 30
     while True:
         modes = stack.jobs_python(inspect)
@@ -630,12 +630,15 @@ def prune_template(stack: E2eStack) -> None:
     assert remaining == [["staging", "operator_retained"]]
     assert stack.warehouse_sql("select * from operator.retained") == [[73]]
     assert stack.warehouse_sql("select * from operator.untagged_view") == [[73]]
+    # On duckdb the marts live in the lake, not in the build file the warehouse
+    # session opens: the build file keeps the layers and the operator's schema.
+    kept = {"staging", "intermediate", "operator"}
     assert {
         row[0]
         for row in stack.warehouse_sql(
             "select schema_name from information_schema.schemata"
         )
-    } >= {"staging", "intermediate", "marts", "operator"}
+    } >= (kept | {"marts"} if stack.warehouse == "postgres" else kept)
     rolled = stack.run_job("rollback")
     assert (rolled.status, rolled.error) == ("passed", None)
     (step,) = [s for s in stack.steps(rolled.id) if s["kind"] == "rollback"]
@@ -696,9 +699,36 @@ for path in parquet:
     except PermissionError:
         continue
     raise AssertionError(f"a step can write {path}")
+# The generation and the marts root are the worker's alone: a step can neither
+# create nor link there, and the sealed lake copy is closed to it entirely.
+lake = run / '.lake.ducklake'
+assert (lake.stat().st_uid, lake.stat().st_mode & 0o7777) == (1001, 0o600)
+for folder in (run, run.parent, *{path.parent for path in parquet}):
+    assert (folder.stat().st_uid, folder.stat().st_mode & 0o7777) == (1001, 0o2750)
+    if not step:
+        continue
+    for attempt in (
+        lambda: os.close(os.open(folder / 'step-wrote', os.O_CREAT | os.O_WRONLY)),
+        lambda: os.link(parquet[0], folder / 'step-linked'),
+        lambda: os.mkdir(folder / 'step-made'),
+    ):
+        try:
+            attempt()
+        except PermissionError:
+            continue
+        raise AssertionError(f"a step can create in {folder}")
+if step:
+    try:
+        os.close(os.open(lake, os.O_RDONLY))
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("a step can read the sealed lake copy")
+else:
+    os.close(os.open(lake, os.O_RDWR))
 """
-        # Publish copies the Parquet as the worker's, 0640: a step can no
-        # longer write it.
+        # Publish copies the Parquet as the worker's, 0640, into folders only the
+        # worker writes: a step can no longer write, create or link there.
         for uid in ("1000", "1001"):
             stack.compose(
                 "exec", "-T", "--user", f"{uid}:1000", "jobs", "python", "-c", shared

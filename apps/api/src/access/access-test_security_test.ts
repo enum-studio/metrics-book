@@ -6,6 +6,7 @@ import {
 } from "./project-access.js";
 const access: ProjectAccess = {
   serviceAccounts: new Map(),
+  apps: new Map(),
   assignments: [
     {
       email: "Person@example.com",

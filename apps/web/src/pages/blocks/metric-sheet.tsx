@@ -1,11 +1,16 @@
 import { KindLink } from "../../shell/ui";
-import { formatDifference, formatValue } from "@metrics-book/charts";
+import {
+  changeRoundsToZero,
+  formatDifference,
+  formatStatus,
+  formatValue,
+} from "@metrics-book/charts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { treeQuery } from "../../api/catalog";
-import { verdict } from "../../charts/change";
+import { changeArrow, verdict } from "../../charts/change";
 import { Formula, arithmetic } from "../../catalog/formula/formula";
 import { Markdown } from "../../catalog/markdown/markdown";
 import {
@@ -28,6 +33,13 @@ import { ApiError } from "../../api/client";
 import { brandQuery } from "../../shell/brand";
 import { SideSheet } from "../../shell/side-sheet";
 import { ErrorState, Loading } from "../../shell/states";
+import {
+  HEADLINE_STATUS,
+  StatusChip,
+  showsFigure,
+  StatusChangeLine,
+  statusChange,
+} from "../../shell/status-chip";
 import { sentence } from "../../shell/text";
 import type { PageFilters } from "../filters";
 import { tileQuery } from "./data";
@@ -181,32 +193,65 @@ function SheetValue({
   const { value, comparison, format, direction } = tile.data;
   const delta =
     value !== null && comparison !== null ? value - comparison : null;
-  const result = delta === null ? null : verdict(delta, direction);
+  const percent =
+    delta !== null && comparison !== null && comparison !== 0
+      ? delta / Math.abs(comparison)
+      : null;
+  const result =
+    delta === null
+      ? null
+      : verdict(
+          delta,
+          direction,
+          percent,
+          changeRoundsToZero(delta, percent, format, brand.data),
+        );
+  // As on its tile: a status at the headline, its change muted.
+  const status = formatStatus(value, format);
+  const quietChange =
+    status === null
+      ? null
+      : statusChange(value, comparison, format, filters.compare, brand.data);
   return (
     <div className="grid gap-1">
       <div
         data-sheet-value
         className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-card bg-sunken px-3 py-2"
       >
-        <strong className="text-title look-numbers tabular-nums">
-          {value === null ? "No value" : formatValue(value, format, brand.data)}
+        <strong
+          data-headline={status === null ? undefined : HEADLINE_STATUS}
+          className={`${status === null ? "" : "mb-kpi-value "}text-title look-numbers tabular-nums`}
+        >
+          <StatusChip status={status} figure={showsFigure(value, format)}>
+            {value === null
+              ? "No value"
+              : formatValue(value, format, brand.data)}
+          </StatusChip>
         </strong>
-        {delta !== null && (
-          <span
-            data-verdict={result ?? "none"}
-            className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
-          >
-            {delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}
-            {formatDifference(delta, format, {
-              ...brand.data,
-              signDisplay: "never",
-            })}
-            {comparison !== null &&
-              comparison !== 0 &&
-              ` (${formatValue(Math.abs(delta / comparison), "0.0%", brand.data)})`}
-            {result !== null && result !== "flat" && ` ${result}`}
-          </span>
-        )}
+        {status !== null
+          ? quietChange !== null && (
+              <span
+                data-sheet-status-change
+                className="text-meta text-ink-secondary"
+              >
+                <StatusChangeLine change={quietChange} />
+              </span>
+            )
+          : delta !== null && (
+              <span
+                data-verdict={result ?? "none"}
+                className={`text-meta tabular-nums ${VERDICT_CLASS[result ?? "none"]}`}
+              >
+                {changeArrow(delta, result)}
+                {formatDifference(delta, format, {
+                  ...brand.data,
+                  signDisplay: "never",
+                })}
+                {percent !== null &&
+                  ` (${formatValue(Math.abs(percent), "0.0%", brand.data)})`}
+                {result !== null && result !== "flat" && ` ${result}`}
+              </span>
+            )}
       </div>
       <PeriodCaption range={filters.range} comparison={filters.comparison} />
     </div>

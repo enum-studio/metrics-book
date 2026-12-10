@@ -1,7 +1,8 @@
 # The light gate for every pull request and push to main. It has to finish in
 # under a minute, because the repository owner pays for Actions minutes: zizmor
-# on the workflows, ruff and two fast security tests on Python, and Prettier on
-# the files the change touched. No secrets, no Docker test stacks, read-only.
+# on the workflows, ruff and two fast security tests on Python, Prettier on the
+# files the change touched, and the page preview bundle check. No secrets, no
+# Docker test stacks, read-only.
 #
 # The heavier check set (mypy, the fast suite, ESLint, the type checks and the
 # API unit tests) runs only before a release: `release-checks.yml`, called by
@@ -40,13 +41,18 @@ jobs:
         run: |
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
-      # Two security tests that take seconds: no machine-local paths in
-      # tracked files, and atomic writes.
-      - name: Public repository and atomic writes
+      # Five file checks that take seconds: no machine-local paths in tracked
+      # files, atomic writes, every migration listed in the chain the Postgres
+      # suites pin, every function and view a migration creates known to
+      # restore, and the unique() check against its recorded join shapes.
+      - name: Public repository, atomic writes, migrations, restore and unique()
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
           apps/cli/tests/agent_first/atomic_security_test.py
+          apps/cli/tests/agent_first/test_migration_lists_follow_journal.py
+          stack/runner/tests/restore_inventory_security_test.py
+          apps/cli/tests/agent_first/test_unique_source_shapes.py
 
   format:
     name: Format
@@ -117,3 +123,41 @@ jobs:
           docker run --rm --network none -v "$PWD:/repo:ro" -w /repo
           ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
           --offline --config zizmor.yml --strict-collection --no-ignores -- .github/workflows
+
+  # The isolated page renderer's bundle must carry no app shell route
+  # (report_previews_security_test.py holds the built bundle to the same). The
+  # check builds the bundle with Vite in about a second, so it runs on every
+  # change: before it, a red preview suite could merge on the light gate.
+  preview:
+    name: Page preview bundle
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Node 24 ships corepack, which installs the pnpm that package.json pins.
+      - id: pnpm
+        run: |
+          corepack enable
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      # The pnpm store, keyed by the lockfile. A pull request reads main's
+      # cache and writes only its own, so no change can seed main's.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-preview-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-preview-${{ runner.os }}-
+      # Only what the web build reads: the web app and its workspace
+      # dependencies, the tokens package its styles import among them. A
+      # directory selector takes its dependencies only in braces: a bare
+      # ./apps/web... selects the web app alone.
+      - run: pnpm install --frozen-lockfile --filter '{./apps/web}...'
+      - run: pnpm --dir apps/web exec vitest run --project unit src/pages/preview-bundle.test.ts

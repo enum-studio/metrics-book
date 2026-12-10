@@ -6,6 +6,7 @@ import { nodeId } from "../catalog/lineage/queries";
  */
 export const RESOURCE_SECTIONS = [
   { to: "/catalog", label: "Catalog" },
+  { to: "/catalog/pages", label: "Pages" },
   { to: "/catalog/datasets", label: "Datasets" },
   { to: "/catalog/models", label: "dbt models" },
   { to: "/catalog/data-sources", label: "Data sources" },
@@ -19,7 +20,7 @@ const OTHER_SECTIONS = {
   home: { to: "/", label: "Home" },
   guides: { to: "/guides", label: "Guides" },
   goals: { to: "/goals", label: "Goals" },
-  saved: { to: "/saved", label: "Saved" },
+  saved: { to: "/saved", label: "Your space" },
   questions: { to: "/questions", label: "Questions" },
   search: { to: "/search", label: "Search" },
   alerts: { to: "/inbox", label: "Alerts" },

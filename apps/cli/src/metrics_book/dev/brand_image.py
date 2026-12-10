@@ -133,6 +133,10 @@ def stage_brand(root: Path) -> Path:
         "own_logo": any(
             Path(name).stem in ("logo", "logo-dark") for name in brand.files
         ),
+        # Which of the two the project drew: a printed statement uses only a
+        # logo of its own for its ground, never the core's.
+        "own_logo_light": any(Path(name).stem == "logo" for name in brand.files),
+        "own_logo_dark": any(Path(name).stem == "logo-dark" for name in brand.files),
     }
     files["brand.json"] = (json.dumps(document, indent=2) + "\n").encode()
     target = root / STAGE

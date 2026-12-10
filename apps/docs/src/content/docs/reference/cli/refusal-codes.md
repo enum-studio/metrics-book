@@ -48,6 +48,12 @@ and add a line under Changes. Do not delete the row.
 | `actions.batch_size` | current |
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
+| `apps.name_repeated` | current |
+| `apps.not_https` | current |
+| `apps.origin_not_bare` | current |
+| `apps.redirect_invalid` | current |
+| `apps.scope_not_allowed` | current |
+| `apps.wildcard` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -88,6 +94,9 @@ and add a line under Changes. Do not delete the row.
 | `kit.render.zoom` | current |
 | `kit.role.property` | current |
 | `kit.variant.stale` | current |
+| `pages.column_label_empty` | current |
+| `pages.column_label_long` | current |
+| `pages.statement_fact` | current |
 | `partial_build_mart_unserved` | current |
 | `partial_build_synced_mart_skipped` | current |
 | `partial_build_unsupported` | current |
@@ -105,7 +114,12 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.pseudonymize_key` | current |
 | `pipelines.pseudonymize_value` | current |
 | `load.scratch_ceiling` | current |
-| `load.disk_floor` | current |
+| `build.disk_floor` | current |
+| `publish.lake_refused` | current |
+| `lake.setting_out_of_range` | current |
+| `lake.location_refused` | current |
+| `lake.option_refused` | current |
+| `rollback_before_upgrade` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
 | `records.field_too_long` | current |
@@ -148,6 +162,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.section_missing` | current |
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
+| `semantic.unique_source_other_fact` | current |
 | `actions.entity_mismatch` | current |
 | `actions.field_duplicate` | current |
 | `actions.field_limits` | current |
@@ -160,6 +175,7 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_record_type` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |
+| `load.disk_floor` | renamed to `build.disk_floor` |
 | `alerts.follow_up_attach` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_status` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_policy` | current |
@@ -203,8 +219,10 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.invalid` | current |
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
+| `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.split_by_tagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `records.drop_required` | current |
@@ -390,6 +408,7 @@ and add a line under Changes. Do not delete the row.
 | `marts.build_failed` | current |
 | `marts.date_unordered` | current |
 | `marts.differ` | current |
+| `marts.extension_unpinned` | current |
 | `marts.not_found` | current |
 | `marts.out_not_empty` | current |
 | `marts.path_glob` | current |
@@ -417,7 +436,10 @@ and add a line under Changes. Do not delete the row.
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
 | `pages.link_parameter` | current |
+| `pages.map_dataset` | current |
 | `pages.notice_value` | current |
+| `pages.pivot_dataset` | current |
+| `pages.pivot_same_dimension` | current |
 | `pages.reserved_path` | current |
 | `pages.subpage_entity` | current |
 | `pages.subpage_in_shell` | current |
@@ -583,6 +605,8 @@ and add a line under Changes. Do not delete the row.
 | `staging_contract.sample_mixed` | current |
 | `staging_contract.type_differs` | current |
 | `staging_contract.unfilled` | current |
+| `statement_footer_control_character` | current |
+| `statement_footer_length` | current |
 | `support_invalid` | current |
 | `svg_attribute` | current |
 | `svg_doctype` | current |
@@ -763,6 +787,14 @@ contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
 column> --downstream` for a traced column, `mb tags apply <tag> <column>` for
 one it cannot trace, or a declassify.
 
+`policy_tags.narrow_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:attach.narrow_by[<index>]`, value the dimension. A record
+type narrows notes by a dimension that carries a policy tag, its own
+`policy:` tag or one its column declares. A note's narrow is a data exit: a
+reader the tag is masked for sees the value masked as a query shows it, and a
+`deny` value left out. The suggestion is to narrow by an untagged dimension,
+or to keep it when masked narrows are what you want.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -782,6 +814,14 @@ project that declares a tag: every data exit would refuse it once served. A
 target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
+
+`policy_tags.split_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
+a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
+a policy tag. The split's value is published to the warehouse as
+`_split_value`, which no tag on the dimension masks. The suggestion is to tag
+that column of `raw_records.<type>` with the same tags, or to split by an
+untagged breakdown.
 
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
@@ -931,6 +971,28 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-09: `publish.lake_refused`, `lake.setting_out_of_range`,
+  `lake.location_refused`, `lake.option_refused` and `rollback_before_upgrade`
+  added for marts in a DuckLake on the duckdb warehouse.
+- 2026-12-09: `load.disk_floor` renamed to `build.disk_floor`. The floor
+  now guards every build step, not only a load, as `BUILD_DISK_FLOOR_BYTES`.
+- 2026-12-10: `policy_tags.split_by_tagged` added, a warning. A budget's
+  `split_by` names a breakdown bound to a dimension carrying a policy tag, so
+  the `_split_value` column the budget publishes needs the tag too.
+- 2026-12-10: `policy_tags.narrow_by_tagged` added, a warning. A record
+  type's `attach.narrow_by` names a dimension carrying a policy tag, so the
+  values its notes are narrowed to are masked for readers without the tag.
+  The API also refuses a records read that filters on a masked narrow key,
+  with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
+- 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
+  `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
+  added for `access/apps.yml`, a project's declared frontends.
+- 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
+  one dataset can answer, or whose `dataset` lacks its points' model or one
+  of its metrics, and suggests the dataset that holds them all.
+- 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
+  the `pivot` block: no single dataset holds its rows, columns and metrics, or
+  its rows and columns name the same dimension.
 - 2026-12-09: `pages.table_sort` added: a table's declared `sort` names none of
   its columns. `mb check` also returns `page.too_many_queries` for a page whose
   planned queries pass the page read's bound.
@@ -943,6 +1005,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   refuses only a sub page with an entity parameter of its own, such as
   `pages/partners/[partner]/[country].yml` or `pages/sales/overview/[order].yml`,
   and suggests the path outside the family.
+- 2026-12-09: `semantic.unique_source_other_fact` added, a warning. Broken
+  down by a dimension several facts share, `unique()` lists the rows of the
+  fact anfra reaches first, not the fact the metric reads; the warning names
+  both and the pin or `group` form that fixes it. anfra tracks the rule in
+  [anfra#210](https://github.com/holistics/anfra/issues/210).
 - 2026-12-09: `semantic.format_invalid` added. `mb check` refuses a metric
   `format` no renderer reads: an unclosed quote, more than 4 sections, an
   unknown bracket or status, a condition on the fourth, text section, or a
@@ -1056,6 +1123,7 @@ Metric reading metadata refuses these forms:
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
 | semantic.raw_sql_reads_beyond_arguments | Read it in a dbt model and expose the result as a column the field reads with {{ #SOURCE.<column> }}. |
 | semantic.read_it_by_unknown | Name a dimension in the metric's dataset. The finding suggests the nearest name. |
+| semantic.unique_source_other_fact | A warning, not a refusal: switch off the joins of the facts listed before the metric's own with `with_relationships(relationship(..., false))`, or start the metric with its fact and `group(...)`. |
 | areas.unknown_domain | Name the area file after the first part of an existing metric domain. |
 | areas.unknown_metric | List existing metric keys. The finding suggests the nearest key. |
 | areas.metric_domain | Give each listed metric this area's domain tag. |

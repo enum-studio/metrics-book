@@ -446,7 +446,7 @@ Use these exactly; every part of the core builds against them.
 | project files in images | `/project` (pipelines, transform, semantic, terms, access, stack.yml) |
 | raw sample schema | `raw_sample_ecommerce` |
 | dbt layer schemas | `staging`, `intermediate`, `marts`: the name of a model's layer folder, for the organisation's models and the template's alike |
-| dbt contract | the runner gives dbt `MB_RUN_ID` (the run's uuid; postgres builds marts in `marts__<first 12 hex>`), `MB_RUN_MARTS_DIR` (duckdb: `MARTS_URI` path `/<run_id>`, the profile's `external_root`) and `MB_RUN_PROFILES_DIR` (where the profiling pre-hook writes each table model's DuckDB profile), and names its target `prod` |
+| dbt contract | the runner gives dbt `MB_RUN_ID` (the run's uuid; postgres builds marts in `marts__<first 12 hex>`; duckdb attaches the lake as `lake`, and a mart is a table of its `marts` schema) and `MB_RUN_PROFILES_DIR` (where the profiling pre-hook writes each table model's DuckDB profile), and names its target `prod` |
 | staging contract model | `stg_<package>__<entity>` |
 | filler | `stg_<package>__<source>_<entity>` |
 | fills file | `transform/macros/staging_adapters.sql` |
@@ -510,7 +510,7 @@ def load_project(start: Path | None = None) -> Project:
 `stack.yml`, format 3:
 
 ```yaml
-format: 3
+format: 4
 name: acme
 core: 0.1.0
 warehouse:
@@ -672,7 +672,7 @@ Node 24 on PATH:
 pnpm --filter @metrics-book/api exec vitest run src/rest/cli-harness.test.ts
 pnpm --filter @metrics-book/api exec vitest run src/rest/cli-
 pnpm --filter @metrics-book/api openapi --check
-pnpm --filter @metrics-book/web gen:api --check
+pnpm --filter @metrics-book/client gen:api --check
 ```
 
 The second command includes every remote-command security file. Normal

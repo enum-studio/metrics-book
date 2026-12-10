@@ -57,9 +57,11 @@ def test_comparing_marts_reads_a_hostile_column_as_its_column(
     name: str, tmp_path: Path
 ) -> None:
     rows = [("a", 1.0), ("b", 2.0), ("c", 3.0)]
-    write(tmp_path / "a" / "fct_orders.parquet", name, rows)
-    write(tmp_path / "same" / "fct_orders.parquet", name, rows)
-    write(tmp_path / "moved" / "fct_orders.parquet", name, [*rows[:2], ("c", 4.0)])
+    write(tmp_path / "a" / "fct_orders" / "0.parquet", name, rows)
+    write(tmp_path / "same" / "fct_orders" / "0.parquet", name, rows)
+    write(
+        tmp_path / "moved" / "fct_orders" / "0.parquet", name, [*rows[:2], ("c", 4.0)]
+    )
 
     (same,) = compare_marts(tmp_path / "a", tmp_path / "same")
     assert same.same and same.columns == ()
