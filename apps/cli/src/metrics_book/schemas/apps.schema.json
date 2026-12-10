@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "access/apps.yml, project format 3",
+  "description": "The project's own frontends that act as the person signed in. Each is a public OAuth client app:<name>: authorization code with PKCE (S256), tokens for /api/v1 only and read scopes only. mb check refuses an unsafe redirect URI, origin or scope with a code of its own. An app removed from this file stops working at its next request after deploy.",
+  "type": "object",
+  "required": ["apps"],
+  "additionalProperties": false,
+  "properties": {
+    "apps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "redirect_uris", "scopes"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "patternErrorMessage": "an app is named in snake_case, like portal"
+          },
+          "redirect_uris": {
+            "description": "Where the sign-in sends the code back, each matched exactly. https, or http://localhost and http://127.0.0.1 on any port.",
+            "type": "array",
+            "minItems": 1,
+            "errorMessage": "redirect_uris lists at least one URL, like [https://portal.example.com/auth/callback]",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "origins": {
+            "description": "Optional: the browser origins whose calls to /api/v1 and the token endpoint get CORS. Each is scheme, host and port only, like https://portal.example.com. An app without origins is called from a server.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "scopes": {
+            "description": "Read scopes only: metrics:read, and profile and offline_access if the app wants them. offline_access lets the app refresh its token.",
+            "type": "array",
+            "minItems": 1,
+            "errorMessage": "scopes lists at least metrics:read, like [metrics:read]",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

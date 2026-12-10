@@ -440,7 +440,7 @@ it("accepts a pending invitation through real sign-in and loses access immediate
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({
     pool,
@@ -524,7 +524,7 @@ it("serves access reads and changes through authenticated routes with CSRF and n
     devSignIn: true,
     trustedProxies: ["127.0.0.1"],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({
     pool,
@@ -825,7 +825,7 @@ it("rolls back first-user invitation acceptance when its audit fails", async () 
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({ pool, auth, logger, gitSha: "test" });
   const change = invite();
@@ -876,7 +876,7 @@ it("cannot accept a revoked invitation when sign-in races revocation", async () 
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({ pool, auth, logger, gitSha: "test" });
   const change = invite();
@@ -1010,7 +1010,7 @@ it("accepts recovery beside an ordinary invitation once through the real adapter
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({ pool, auth, logger, gitSha: "test" });
   const change = invite();
@@ -1063,7 +1063,7 @@ function reviewApplication(authPool: pg.Pool = pool) {
     devSignIn: true,
     trustedProxies: [],
     providers: {},
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   });
   const app = createApp({
     pool: authPool,

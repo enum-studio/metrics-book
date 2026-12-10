@@ -48,6 +48,12 @@ and add a line under Changes. Do not delete the row.
 | `actions.batch_size` | current |
 | `actions.field_required` | current |
 | `actions.connection_not_yet` | current |
+| `apps.name_repeated` | current |
+| `apps.not_https` | current |
+| `apps.origin_not_bare` | current |
+| `apps.redirect_invalid` | current |
+| `apps.scope_not_allowed` | current |
+| `apps.wildcard` | current |
 | `brand.font_block_faces` | current |
 | `brand.font_report_fallback` | removed |
 | `chain_argument_unknown` | current |
@@ -954,6 +960,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   values its notes are narrowed to are masked for readers without the tag.
   The API also refuses a records read that filters on a masked narrow key,
   with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
+- 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
+  `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`
+  added for `access/apps.yml`, a project's declared frontends.
 - 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
   one dataset can answer, or whose `dataset` lacks its points' model or one
   of its metrics, and suggests the dataset that holds them all.

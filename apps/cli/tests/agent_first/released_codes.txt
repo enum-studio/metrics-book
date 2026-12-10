@@ -54,6 +54,12 @@ anonymous_not_sample_project
 anonymous_paid_key
 anonymous_role_not_viewer
 anonymous_schema
+apps.name_repeated
+apps.not_https
+apps.origin_not_bare
+apps.redirect_invalid
+apps.scope_not_allowed
+apps.wildcard
 areas.metric_domain
 areas.unknown_domain
 areas.unknown_metric

@@ -330,7 +330,7 @@ has no CSRF defence of its own beyond the Origin check below.
   403 before the token is looked at (MCP transport spec), and the SDK's
   `enableDnsRebindingProtection` allows only the public `Host`, compared
   exactly. The reverse proxy must pass `Host` through unchanged: Caddy does by
-  default, nginx needs `proxy_set_header Host $host;` beside `proxy_pass`. No CORS is served, so no browser page of
+  default, nginx needs `proxy_set_header Host $host;` beside `proxy_pass`. No CORS is served on `/api/mcp`, so no browser page of
   another site can read an answer; a browser-based MCP client cannot work.
 - **No bearer sent is not an invalid token.** Another scheme or an empty
   `Bearer ` gets a plain challenge without `error="invalid_token"` (RFC 6750).
@@ -407,6 +407,66 @@ Key pairs and API keys (threat model B1) share these choices.
   ceiling would let anyone with many addresses lock every key out. IPv6
   counts by /64. Stops being right: if a flood from many networks ever
   loads the limiter's pool enough to matter, which its deadlines contain.
+
+## Declared apps act as the person signed in
+
+A project's own frontend shows each person their own numbers by signing them
+in. It is declared in `access/apps.yml` and becomes the OAuth client
+`app:<name>` (headless contract spec, D9).
+
+- **The project declares the app, in git.** No registration endpoint makes
+  one: the api makes, changes and removes the clients at start, and a check
+  constraint (migration 0121) refuses the `app:` prefix to any client of
+  another shape, so dynamic registration and metadata documents cannot take
+  it. A reviewed pull request is the only way to add an app, a redirect URI
+  or an origin (rule 14).
+- **A public client with PKCE, like a connector.** No secret to leak from a
+  browser. `S256` only, exact redirect URIs, consent on our own page, which
+  names the app.
+- **`/api/v1` only, read only.** The token's audience is the REST API, never
+  `/api/mcp`; its scopes are at most `metrics:read`, `offline_access` and
+  `profile`, refused beyond that at authorize, at the token endpoint and on
+  every request, where a write route is refused too. Personal writes wait
+  for their own decision.
+- **No audit log and no operations.** An app reads what the person may read,
+  minus the admin reads (the audit log, People and the usage report) and the
+  stack's operations, which an app token is refused like a connector's, whatever the person's roles. Those reads stay
+  with a browser session and `mb`: a script on an app's origin, or a
+  compromised app server holding refresh tokens, must not get an admin's
+  view of every principal or an operator's view of the stack.
+- **It outlives the Metrics Book session, as a connector does (#224).** A
+  portal must not sign people out when their Metrics Book session ends. The
+  grant still ends at 30 days from the sign-in, when the person or an admin
+  ends it, when no rule names the person, and when the app is no longer
+  declared, at the next request after the deploy.
+- **CORS for an app's own token from its declared origins, without
+  credentials.** On `/api/v1/*` and the token endpoint only. On `/api/v1`
+  the answer is readable cross-origin only when the bearer is a token of an
+  app that declares the request's origin. The api reads the token's `azp`
+  without trusting it, which is enough: CORS decides only readability, and the
+  route still verifies the token, so a forged `azp` buys a readable refusal.
+  An API key, the CLI's token or another app's token from a declared origin
+  gets no CORS, and the origin check refuses its writes, so a browser-held
+  service-account key does not work there. A preflight carries no
+  credential, so it is answered for every declared origin. A browser never
+  sends or reads with our session cookie cross-origin: a request from a
+  declared origin that carries the cookie gets no CORS headers, and a write
+  with it is refused by the origin check, so an app calls only with its own
+  token. Revocation is not served at all: a browser app drops both tokens on
+  sign-out, and the person or an admin ends the grant under Settings.
+- **Taken exactly as written.** A redirect URI or origin that a browser
+  parses to another string (a backslash, a missing `//`, a Unicode host) is
+  refused by `mb check` and at start, so it goes where a reviewer reads it
+  going.
+- **What only the deployment knows is refused at start.** The project files
+  do not name `PUBLIC_BASE_URL`, so `mb check` cannot refuse an app on the
+  stack's own origin, which would run as our own pages do, nor plain-http
+  loopback (`http://localhost`, `http://127.0.0.1`) on a stack served over
+  https, where any local program could take the code. The api refuses both.
+
+Stops being right: when Better Auth or MCP's authorization profile gives
+registered clients a resource-scoped grant we can rely on, or when an app
+needs to write as the person; either is a new decision, with its own review.
 
 ## Open the sample demo without signing in
 

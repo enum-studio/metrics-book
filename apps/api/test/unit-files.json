@@ -1,5 +1,6 @@
 [
   "scripts/migration-expression.test.ts",
+  "src/access/declared-apps.test.ts",
   "src/access/metric-documentation.test.ts",
   "src/access/page-catalog.test.ts",
   "src/auth/page-export-render.test.ts",

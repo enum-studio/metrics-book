@@ -122,16 +122,20 @@ export function createAdminActions(deps: {
       await record("deny", "forbidden", "service_account");
       throw forbidden();
     }
-    if (permission !== "read_audit") {
-      try {
-        requireOAuthGrant(principal, forbidden, { baseUrl: deps.baseUrl });
-      } catch (error) {
-        await record(
-          "deny",
-          error instanceof ServiceError ? error.code : "forbidden",
-        );
-        throw error;
-      }
+    // Every admin action takes a browser session or mb's own token. Reading
+    // the audit log needs no write grant, but no other client's token reads
+    // it either: not a connector's, not a declared app's.
+    try {
+      requireOAuthGrant(principal, forbidden, {
+        baseUrl: deps.baseUrl,
+        write: permission !== "read_audit",
+      });
+    } catch (error) {
+      await record(
+        "deny",
+        error instanceof ServiceError ? error.code : "forbidden",
+      );
+      throw error;
     }
     let allowed: boolean | undefined;
     try {

@@ -1,6 +1,7 @@
 import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
 import { readDatabaseUrl } from "./database-url.js";
 import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
+import { checkApps } from "./access/declared-apps.js";
 import { isIPv4 } from "node:net";
 import { isAbsolute } from "node:path";
 import { findInvalidTrustedProxies } from "@better-auth/core/utils/ip";
@@ -71,6 +72,9 @@ export function loadConfig(
   const trustedProxies = readTrustedProxies(environment);
   const access = readAccess(required(environment, "PROJECT_ROOT"));
   refuseSourceRangesWithoutProxy(access, trustedProxies);
+  // Only the deployment knows its own origin, which an app may not share,
+  // and whether it is served over https, when an app may not use plain http.
+  checkApps([...access.apps.values()], publicBaseUrl);
   const anonymous = loadAnonymous(
     required(environment, "PROJECT_ROOT"),
     environment.ALLOW_ANONYMOUS_ACCESS,
@@ -96,7 +100,11 @@ export function loadConfig(
     developing: ["development", "test"].includes(environment.NODE_ENV ?? ""),
     trustedProxies,
     projectRoot: required(environment, "PROJECT_ROOT"),
-    access: { assignments: [], serviceAccounts: access.serviceAccounts },
+    access: {
+      assignments: [],
+      serviceAccounts: access.serviceAccounts,
+      apps: access.apps,
+    },
     signInProviders: readSignInProviders(
       environment,
       readSignInDeclaration(required(environment, "PROJECT_ROOT")),

@@ -6,9 +6,9 @@ import type {
   ProjectAccess,
 } from "../src/access/project-access.js";
 
-/** A project's access as loadProjectAccess returns it, with these rules and no service account. */
+/** A project's access as loadProjectAccess returns it, with these rules, no service account and no app. */
 export function accessWith(...assignments: AssignmentRule[]): ProjectAccess {
-  return { assignments, serviceAccounts: new Map() };
+  return { assignments, serviceAccounts: new Map(), apps: new Map() };
 }
 
 /** Project declarations have no people assignments; grantAccess seeds those in Postgres. */

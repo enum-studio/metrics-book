@@ -48,7 +48,7 @@ beforeAll(async () => {
       catalog: { names: () => [], attributes: () => Promise.resolve(null) },
     }),
     pool,
-    access: { assignments: [], serviceAccounts: new Map() },
+    access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
     logger,
     audit,
     act: createAdminActions({

@@ -28,7 +28,7 @@ export const auth = createAuth({
   devSignIn: true,
   trustedProxies: [],
   logger: createLogger("error"),
-  access: { assignments: [], serviceAccounts: new Map() },
+  access: { assignments: [], serviceAccounts: new Map(), apps: new Map() },
   // generic-oauth adds no table, and would fetch its issuer's discovery.
   providers: {},
 });
