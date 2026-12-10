@@ -16,7 +16,11 @@ import {
   type ExplainPeriod,
   guideExplainRanges,
 } from "./metric-explain.js";
-import { renderAreaMarkdown, renderBookMarkdown } from "./page-markdown.js";
+import {
+  renderAreaMarkdown,
+  renderBookMarkdown,
+  renderGuidesMarkdown,
+} from "./page-markdown.js";
 import { served } from "./links.js";
 import type { createPageService } from "./pages.js";
 import type { QueryService } from "./query.js";
@@ -112,7 +116,18 @@ const onCards = (metric: TreeMetric) =>
 
 export function createBookService(deps: {
   pages: PageCatalog;
-  pageService: Pick<ReturnType<typeof createPageService>, "getShell">;
+  /** The book reads the shell's groups; the Guides overview reads its Guides tree. */
+  pageService: {
+    getShell: (
+      principal: Principal,
+      requestId?: string,
+    ) => Promise<
+      Pick<
+        Awaited<ReturnType<ReturnType<typeof createPageService>["getShell"]>>,
+        "groups" | "guides" | "guide_jobs"
+      >
+    >;
+  };
   catalog: Pick<CatalogService, "catalogTree" | "getMetric">;
   /** Every value is one query service read: Cerbos decides it, audit_event records it. */
   queries: Pick<QueryService, "queryDataset">;
@@ -454,9 +469,13 @@ export function createBookService(deps: {
     return at < 0 ? IMPORTANCE.length : at;
   };
 
-  /** A path get_page answers from the book itself: "book", or "book/areas/<area>". */
+  /**
+   * A path get_page answers from the book service: "book", "book/areas/<area>",
+   * or "guides", the Guides overview (spec 2026-12-02, R5).
+   */
   const AREA = /^book\/areas\/([a-z][a-z0-9_]*)$/u;
-  const isBookPath = (path: string) => path === "book" || AREA.test(path);
+  const isBookPath = (path: string) =>
+    path === "book" || path === "guides" || AREA.test(path);
 
   return {
     isBookPath,
@@ -492,17 +511,30 @@ export function createBookService(deps: {
         },
         requestId,
       ),
-    /** get_page's Markdown of the book's overview or one area page. */
+    /**
+     * get_page's Markdown of the book's overview, one area page, or the Guides
+     * overview: the shell's `guides` tree with the same page decisions, so a
+     * guide the caller may not open is not listed.
+     */
     markdown: (principal: Principal, path: string, requestId?: string) => {
       const match = AREA.exec(path);
+      const guides = path === "guides";
       return auditedRead(
         deps.audit,
         "page",
         principal,
-        match ? `book:areas/${match[1] ?? ""}` : "book",
+        match ? `book:areas/${match[1] ?? ""}` : guides ? "guides" : "book",
         async () => {
-          const markdown =
-            match?.[1] !== undefined
+          const shell = guides
+            ? await deps.pageService.getShell(principal, requestId)
+            : undefined;
+          const markdown = shell
+            ? renderGuidesMarkdown(
+                shell.guides,
+                shell.guide_jobs,
+                served(catalogUi(deps.pages), "pages"),
+              )
+            : match?.[1] !== undefined
               ? renderAreaMarkdown(await area(principal, match[1], requestId))
               : renderBookMarkdown(await book(principal, {}, requestId));
           if (principal.kind === "anonymous") {
@@ -514,7 +546,10 @@ export function createBookService(deps: {
             // The book has no link kind: ours while the section is served.
             answer: {
               markdown,
-              link: served(catalogUi(deps.pages), "book") ? `/${path}` : null,
+              // Guides is served under the pages section (spa.ts).
+              link: served(catalogUi(deps.pages), guides ? "pages" : "book")
+                ? `/${path}`
+                : null,
             },
             rows: 1,
           };

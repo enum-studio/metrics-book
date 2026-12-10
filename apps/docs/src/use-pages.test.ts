@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { markdownCopy } from "./lib/llms";
-import { USE_PAGES } from "./sidebar.mjs";
+import { SIDEBAR, USE_PAGES, USE_SECTIONS } from "./sidebar.mjs";
 import { isAppLink, unlinkApp } from "./unlink-app.mjs";
 
 const folder = new URL("./content/docs/use/", import.meta.url);
@@ -60,6 +60,34 @@ describe("the Using Metrics Book pages", () => {
       );
   });
 
+  it("each name one of the five sections, and the sidebar groups them so", () => {
+    expect(USE_SECTIONS.map((section) => section.key)).toEqual([
+      "start",
+      "book",
+      "read",
+      "plan",
+      "follow",
+    ]);
+    for (const page of pages) {
+      const section = USE_SECTIONS.find((one) => one.key === page.head.section);
+      expect(section, `${page.slug} needs a known section:`).toBeDefined();
+      expect(section?.pages, page.slug).toContain(page.slug);
+    }
+    // Within a section, pages follow their order: the app lists them so.
+    for (const section of USE_SECTIONS) {
+      const orders = section.pages.map((slug) =>
+        Number(pages.find((page) => page.slug === slug)?.head.order),
+      );
+      expect(orders, section.key).toEqual([...orders].sort((a, b) => a - b));
+    }
+    const group = SIDEBAR.find((one) => one.label === "Using Metrics Book");
+    expect(
+      group?.items.map((item) =>
+        typeof item === "string" ? item : item.label,
+      ),
+    ).toEqual(USE_SECTIONS.map((section) => section.label));
+  });
+
   it("each say what they are and which screens they explain", () => {
     for (const page of pages) {
       expect(page.head.title, page.slug).toMatch(/\S/);
@@ -69,13 +97,19 @@ describe("the Using Metrics Book pages", () => {
       for (const screen of screens as unknown[])
         expect(screen, page.slug).toMatch(/^\/[a-z0-9/*_-]*$/);
       if (page.head.feature !== undefined)
-        expect(["goals"], page.slug).toContain(page.head.feature);
+        expect(["goals", "book"], page.slug).toContain(page.head.feature);
       expect(
         Object.keys(page.head).filter(
           (key) =>
-            !["title", "description", "screens", "order", "feature"].includes(
-              key,
-            ),
+            ![
+              "title",
+              "description",
+              "screens",
+              "order",
+              "section",
+              "feature",
+              "jobs",
+            ].includes(key),
         ),
         page.slug,
       ).toEqual([]);

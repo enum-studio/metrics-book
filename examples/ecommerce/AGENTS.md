@@ -1078,6 +1078,40 @@ important first. A critical or high importance metric that lacks Why it
 matters, Caveats, Decisions, When it moves or Moves with gets the warning
 `semantic.section_missing`, which does not fail `mb check`.
 
+### Guides
+
+The app has a Guides section for the people who sign in. The core ships its
+guides to every project, listed from the installed core and never copied into
+the project: `help/<slug>` pages in the sections Get started, Metrics Book,
+Read the numbers, Plan ahead and Keep track. Change them with one top-level
+key in `shell.yml`:
+
+```yaml
+guides:
+  hide: [budgets]
+  pages:
+    - guides/asking-for-access
+    - { page: guides/our-goals, replaces: goals, reviewed: <digest> }
+    - { page: guides/month-end, section: plan }
+```
+
+A plain entry is your own guide of `kind: guide`, first in Get started, in the
+order written; `section:` (`start`, `book`, `read`, `plan` or `follow`) places
+it first in another section. `replaces: <slug>` takes a core guide's place and
+its screen's help link. `hide:` drops a core guide. `reviewed:` records the
+digest of the core guide you last read. When the core changes it, `mb check`
+adds the note `shell.guide_replaced_changed` with the current digest; the note
+never fails the check. `mb check` refuses a `guides.pages` entry that is not a
+guide (`shell.guide_not_guide`), a slug the core does not ship
+(`shell.guide_unknown`), two entries replacing one guide
+(`shell.guide_replaced_twice`), a page in both the book group and
+`guides.pages` (`shell.guide_listed_twice`), a `section:` that is not one of
+the five (`shell.guide_section_unknown`), a page under `help/`
+(`pages.reserved_path`) and an app guide over 3 minutes
+(`pages.app_guide_too_long`). The core's guides are written for the people who
+use the setup, so write yours the same way. Agents read the list with
+`get_page("guides")`. `mb upgrade` never rewrites your guides.
+
 ### Quality score
 
 Every metric, dataset, dbt model and source has a score from 0 to 100 over

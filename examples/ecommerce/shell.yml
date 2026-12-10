@@ -41,3 +41,10 @@ home:
       "ecommerce_returns.return_rate_value",
       # template:ecommerce@1 shell home end
     ]
+guides:
+  pages: [
+      # template:ecommerce@1 shell guides begin
+      # prettier-ignore
+      "guides/how-we-work-here",
+      # template:ecommerce@1 shell guides end
+    ]

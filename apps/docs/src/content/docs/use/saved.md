@@ -2,7 +2,9 @@
 title: Your space
 description: Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.
 screens: ["/saved", "/saved/*"]
-order: 9
+order: 10
+section: follow
+jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again later., section: Keep a view of a dashboard }]
 ---
 
 ## Make sections for how you work

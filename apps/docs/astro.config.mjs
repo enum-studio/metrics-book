@@ -91,6 +91,7 @@ export default defineConfig({
         Head: "./src/components/Head.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
         PageTitle: "./src/components/PageTitle.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
         Banner: "./src/components/Banner.astro",
         // The public copy opens light unless the reader picks dark, with
         // metricsbook.io's switch and stored choice; a deployment's copy

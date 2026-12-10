@@ -119,6 +119,7 @@ const SCREENS = [
   "/reports/executive/flash",
   "/book",
   "/book/areas/sales",
+  "/guides",
   "/settings/connections",
   "/admin/people",
   "/admin/ops?range=7d",

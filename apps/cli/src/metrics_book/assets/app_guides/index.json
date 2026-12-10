@@ -1,7 +1,7 @@
 [
   {
     "slug": "find-your-way",
-    "path": "metrics-book/find-your-way",
+    "path": "help/find-your-way",
     "title": "Find your way around",
     "description": "The left column, the Team switcher, search and the bar at the top on a phone.",
     "screens": [
@@ -10,36 +10,72 @@
     ],
     "feature": null,
     "order": 1,
-    "digest": "c9cdc00625593cfe"
+    "section": "start",
+    "digest": "dddb66d1da86b6f7",
+    "jobs": []
   },
   {
     "slug": "your-agent",
-    "path": "metrics-book/your-agent",
-    "title": "Connect Claude, ChatGPT or the CLI",
-    "description": "Connect your AI assistant or the command line once, then ask about the numbers in your own words.",
+    "path": "help/your-agent",
+    "title": "Connect Claude or ChatGPT",
+    "description": "Connect your AI assistant once, then ask about the numbers in your own words.",
     "screens": [
       "/settings/connections",
       "/settings"
     ],
     "feature": null,
     "order": 2,
-    "digest": "7ff477eb85743a42"
+    "section": "start",
+    "digest": "24f58fb799a77fb1",
+    "jobs": [
+      {
+        "title": "Connect Claude or ChatGPT",
+        "line": "Add this setup to your agent in a few clicks.",
+        "anchor": "connect-in-a-few-clicks"
+      }
+    ]
+  },
+  {
+    "slug": "ask-your-agent",
+    "path": "help/ask-your-agent",
+    "title": "Ask your agent about the numbers",
+    "description": "Ask Claude or ChatGPT what you would ask a colleague, get the full table as a download, and set alerts from the chat.",
+    "screens": [],
+    "feature": null,
+    "order": 3,
+    "section": "start",
+    "digest": "35127b58f59bd14f",
+    "jobs": [
+      {
+        "title": "Ask about a number",
+        "line": "Ask your agent what you would ask a colleague.",
+        "anchor": "ask-what-you-would-ask-a-colleague"
+      }
+    ]
   },
   {
     "slug": "dashboards",
-    "path": "metrics-book/dashboards",
+    "path": "help/dashboards",
     "title": "Read a dashboard",
     "description": "Pick a period, compare it, filter it, and export or download what you see.",
     "screens": [
       "/pages/*"
     ],
     "feature": null,
-    "order": 3,
-    "digest": "4a1a3f6aed13c9a5"
+    "order": 4,
+    "section": "read",
+    "digest": "350b830286208398",
+    "jobs": [
+      {
+        "title": "Change a dashboard's period",
+        "line": "Open a dashboard and pick the months you want to read.",
+        "anchor": "pick-the-period-you-want-to-read"
+      }
+    ]
   },
   {
     "slug": "metrics",
-    "path": "metrics-book/metrics",
+    "path": "help/metrics",
     "title": "Look up a metric",
     "description": "The catalog, a metric's page, its values and where it comes from.",
     "screens": [
@@ -47,25 +83,35 @@
       "/catalog/*"
     ],
     "feature": null,
-    "order": 4,
-    "digest": "6750b3116d12f8c3"
+    "order": 5,
+    "section": "read",
+    "digest": "2d88645fbe4f035d",
+    "jobs": [
+      {
+        "title": "Find a metric",
+        "line": "Look it up in the catalog and see what it measures.",
+        "anchor": "every-metric-has-one-entry-in-the-catalog"
+      }
+    ]
   },
   {
     "slug": "metrics-book",
-    "path": "metrics-book/metrics-book",
+    "path": "help/metrics-book",
     "title": "Read the Metrics Book",
     "description": "Guides that explain how the numbers fit together, with each metric one click away.",
     "screens": [
       "/book",
       "/book/*"
     ],
-    "feature": null,
-    "order": 5,
-    "digest": "42f934c356a43a66"
+    "feature": "book",
+    "order": 6,
+    "section": "book",
+    "digest": "42f934c356a43a66",
+    "jobs": []
   },
   {
     "slug": "goals",
-    "path": "metrics-book/goals",
+    "path": "help/goals",
     "title": "Follow your goals",
     "description": "Where each goal stands against its target to date, and what must not break on the way.",
     "screens": [
@@ -73,32 +119,38 @@
       "/goals/*"
     ],
     "feature": "goals",
-    "order": 6,
-    "digest": "362acb61383574fb"
+    "order": 7,
+    "section": "plan",
+    "digest": "362acb61383574fb",
+    "jobs": []
   },
   {
     "slug": "budgets",
-    "path": "metrics-book/budgets",
+    "path": "help/budgets",
     "title": "Set a budget",
     "description": "For a budget owner, setting a metric's budget by month, quarter or year.",
     "screens": [],
     "feature": null,
-    "order": 7,
-    "digest": "dbda042158973107"
+    "order": 8,
+    "section": "plan",
+    "digest": "f1081999a8973f33",
+    "jobs": []
   },
   {
     "slug": "notes",
-    "path": "metrics-book/notes",
+    "path": "help/notes",
     "title": "Read the notes on a chart",
     "description": "A note explains a day on a metric's trend, on every page that shows it.",
     "screens": [],
     "feature": null,
-    "order": 8,
-    "digest": "cac740b2249cb5a2"
+    "order": 9,
+    "section": "read",
+    "digest": "2194f606eaa4e62d",
+    "jobs": []
   },
   {
     "slug": "saved",
-    "path": "metrics-book/saved",
+    "path": "help/saved",
     "title": "Your space",
     "description": "Arrange what you come back to in your own sections, from whole pages to single blocks, pin it to your home, and keep views of a dashboard.",
     "screens": [
@@ -106,12 +158,20 @@
       "/saved/*"
     ],
     "feature": null,
-    "order": 9,
-    "digest": "b55b01f69bb352f9"
+    "order": 10,
+    "section": "follow",
+    "digest": "b55b01f69bb352f9",
+    "jobs": [
+      {
+        "title": "Save a view",
+        "line": "Keep a dashboard's filters to open again later.",
+        "anchor": "keep-a-view-of-a-dashboard"
+      }
+    ]
   },
   {
     "slug": "questions",
-    "path": "metrics-book/questions",
+    "path": "help/questions",
     "title": "Ask a question",
     "description": "Ask the people who own a number, and find answers others already got.",
     "screens": [
@@ -119,29 +179,53 @@
       "/questions/*"
     ],
     "feature": null,
-    "order": 10,
-    "digest": "a69f42dc8a48bad3"
+    "order": 11,
+    "section": "follow",
+    "digest": "a69f42dc8a48bad3",
+    "jobs": [
+      {
+        "title": "Ask the owner",
+        "line": "Ask who owns a number and get a verified answer.",
+        "anchor": "ask-the-owner-of-a-number"
+      }
+    ]
   },
   {
     "slug": "alerts",
-    "path": "metrics-book/alerts",
+    "path": "help/alerts",
     "title": "Get alerts when a number moves",
     "description": "Follow a metric, read your alerts, and choose how and when they reach you.",
     "screens": [
       "/inbox"
     ],
     "feature": null,
-    "order": 11,
-    "digest": "bf4b2450fea5d0f4"
+    "order": 12,
+    "section": "follow",
+    "digest": "bf4b2450fea5d0f4",
+    "jobs": [
+      {
+        "title": "Set an alert",
+        "line": "Follow a metric to hear when it moves.",
+        "anchor": "follow-a-metric-to-hear-when-it-moves"
+      }
+    ]
   },
   {
     "slug": "hidden-values",
-    "path": "metrics-book/hidden-values",
+    "path": "help/hidden-values",
     "title": "Why a number is hidden",
     "description": "What \"Not visible to you\", a masked value and a refused filter mean, and whom to ask.",
     "screens": [],
     "feature": null,
-    "order": 12,
-    "digest": "93314bf85673832b"
+    "order": 13,
+    "section": "read",
+    "digest": "c6eac51f62d8c23d",
+    "jobs": [
+      {
+        "title": "See why a value is hidden",
+        "line": "Read what a hidden or masked number means for you.",
+        "anchor": "not-visible-to-you-means-you-may-not-read-it"
+      }
+    ]
   }
 ]

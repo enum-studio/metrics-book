@@ -45,6 +45,7 @@ import { createRecordService } from "../services/records.js";
 import { seedCatalog } from "../../test/catalog-fixture.js";
 import { createCatalogService, type ReadPool } from "../services/catalog.js";
 import { createPageService } from "../services/pages.js";
+import { createBookService } from "../services/book.js";
 import { visibleLabelled } from "../services/labels.js";
 import type { Principal } from "../access/principal.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
@@ -1822,4 +1823,96 @@ it("decides a page for another person with mayViewPage: exact pages only, a sub 
     [`may\\_view\\_${tag}%`],
   );
   expect(rows).toEqual([]);
+});
+
+/** A project guide for finance only, and the core's guide for everyone, in the Guides tree. */
+const guidesCatalog: PageCatalog = {
+  ...catalog,
+  pages: [
+    ...catalog.pages,
+    {
+      ...page("guides/month-end", "Month end", ["finance_viewer"]),
+      kind: "guide",
+    },
+    {
+      ...page("help/dashboards", "Read a dashboard", "everyone"),
+      kind: "guide",
+      screens: ["/"],
+    },
+  ],
+  shell: {
+    ...catalog.shell,
+    guides: [
+      {
+        key: "start",
+        title: "Get started",
+        pages: [
+          { path: "guides/month-end", core: false, feature: null },
+          { path: "help/dashboards", core: true, feature: null },
+        ],
+      },
+    ],
+  },
+};
+
+it("lists a project guide in the Guides tree and in get_page(guides) only to the audience it names, and refuses its page like a missing one", async () => {
+  const built = build([]);
+  const app = application(built.auth, real, guidesCatalog);
+  const viewer = await signIn(built, ["viewer"]);
+  const finance = await signIn(built, ["finance_viewer"]);
+  const guidesOf = async (cookie: string) =>
+    JSON.stringify((await body(await get(app, "/shell", cookie))).guides);
+  expect(await guidesOf(viewer)).not.toContain("month-end");
+  expect(await guidesOf(viewer)).not.toContain("Month end");
+  expect(await guidesOf(viewer)).toContain("help/dashboards");
+  expect(await guidesOf(finance)).toContain("guides/month-end");
+  // The hidden guide answers exactly like a page that does not exist.
+  const missing = await stable(await get(app, "/pages/no/such", viewer));
+  expect(
+    await stable(await get(app, "/pages/guides/month-end", viewer)),
+  ).toEqual(missing);
+  expect((await get(app, "/pages/guides/month-end", finance)).status).toBe(200);
+  // get_page("guides") reads the same tree through the same decisions, audited.
+  const service = createPageService({
+    pages: guidesCatalog,
+    pool,
+    authorizer: real,
+    catalog: datasets,
+    catalogService: createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      catalog: datasets,
+      pool,
+      authorizer: real,
+      audit,
+    }),
+    audit,
+  });
+  const tag = randomUUID().replaceAll("-", "").slice(0, 8);
+  const as = (roles: string[]): Principal => ({
+    kind: "service_account",
+    id: `guides_${tag}_${roles.join("_")}`,
+    roles,
+    attributes: {},
+    via: "api",
+    client_id: null,
+  });
+  const book = createBookService({
+    pages: guidesCatalog,
+    pageService: service,
+    catalog: {} as never,
+    queries: {} as never,
+    audit,
+  });
+  expect(book.isBookPath("guides")).toBe(true);
+  const forViewer = await book.markdown(as(["viewer"]), "guides");
+  expect(forViewer.markdown).toContain('get_page("help/dashboards")');
+  expect(forViewer.markdown).not.toContain("month-end");
+  expect(forViewer.markdown).not.toContain("Month end");
+  const forFinance = await book.markdown(as(["finance_viewer"]), "guides");
+  expect(forFinance.markdown).toContain('get_page("guides/month-end")');
+  const audited = await migrator.query(
+    "select decision from audit_event where principal_id like $1 and resource_id = 'guides'",
+    [`guides\\_${tag}%`],
+  );
+  expect(audited.rows).toEqual([{ decision: "allow" }, { decision: "allow" }]);
 });

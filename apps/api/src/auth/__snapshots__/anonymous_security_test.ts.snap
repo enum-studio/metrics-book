@@ -112,6 +112,7 @@ exports[`walks every registered route and refuses every non-allowlisted route be
   "GET /favicon.ico",
   "GET /favicon.svg",
   "GET /goals",
+  "GET /guides",
   "GET /health",
   "GET /inbox",
   "GET /kit-preview",

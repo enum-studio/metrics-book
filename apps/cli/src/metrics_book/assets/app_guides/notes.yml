@@ -22,4 +22,4 @@ sections:
   blocks:
   - prose:
       text: |
-        Ask your agent why a number moved, and it reads the same notes with the values. See [Connect Claude, ChatGPT or the CLI](/pages/metrics-book/your-agent).
+        Ask your agent why a number moved, and it reads the same notes with the values. See [Ask your agent about the numbers](/pages/help/ask-your-agent).

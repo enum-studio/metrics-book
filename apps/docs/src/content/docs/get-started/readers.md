@@ -11,11 +11,12 @@ Sign in with your own account. Your home shows the pages your team works from, a
 - [Read a dashboard](/docs/use/dashboards/)
 - [Follow your goals](/docs/use/goals/)
 
-## Connect Claude, ChatGPT or the CLI
+## Ask Claude or ChatGPT about the numbers
 
-Connect your AI assistant or the command line in a few clicks, and ask in your own words. It sees only what you may see.
+Connect your AI assistant in a few clicks, and ask in your own words. It sees only what you may see.
 
-- [Connect Claude, ChatGPT or the CLI](/docs/use/your-agent/)
+- [Connect Claude or ChatGPT](/docs/use/your-agent/)
+- [Ask your agent about the numbers](/docs/use/ask-your-agent/)
 - [Why a number is hidden](/docs/use/hidden-values/)
 
 ## Look up what a metric means

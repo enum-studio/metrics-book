@@ -2,7 +2,9 @@
 title: Get alerts when a number moves
 description: Follow a metric, read your alerts, and choose how and when they reach you.
 screens: ["/inbox"]
-order: 11
+order: 12
+section: follow
+jobs: [{ title: Set an alert, line: Follow a metric to hear when it moves., section: Follow a metric to hear when it moves }]
 ---
 
 ## Follow a metric to hear when it moves

@@ -73,6 +73,21 @@ describe("the docs for agents", () => {
     expect(llmsFull(sidebar, pages, "", "/docs")).toContain(
       "<!-- /docs/quickstart/ -->\n# Title quickstart",
     );
+    const nested = [
+      {
+        label: "Using",
+        items: [
+          { label: "One", items: ["index"] },
+          { label: "Two", items: ["quickstart"] },
+        ],
+      },
+    ];
+    expect(llmsIndex(nested, pages, "", "/docs")).toContain(
+      "## Using\n\n### One\n\n- [Home](/docs/index.md): About index.\n\n### Two\n\n- [Title quickstart](/docs/quickstart.md): About quickstart.\n",
+    );
+    expect(
+      llmsFull(nested, pages, "", "/docs").indexOf("/docs/quickstart/"),
+    ).toBeGreaterThan(llmsFull(nested, pages, "", "/docs").indexOf("/docs/"));
     expect(() =>
       llmsIndex([{ label: "X", items: ["gone"] }], pages, "", "/docs"),
     ).toThrow("gone");

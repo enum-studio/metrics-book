@@ -417,6 +417,29 @@ def test_page_targets_add_what_guide_blocks_read_through_the_tree(
     assert page_targets(catalog, ["viewer"])[0]["datasets"] == ["finance"]
 
 
+def test_page_targets_leave_out_the_cores_own_guides() -> None:
+    from metrics_book_runner.jobs.report_previews import page_targets
+
+    def page(path: str) -> dict[str, object]:
+        return {"path": path, "parameter": None, "audience": "everyone", "sections": []}
+
+    catalog = {
+        "pages": [page("overview"), page("help/connect"), page("guides/our-way")],
+        "shell": {
+            "guides": [
+                {
+                    "pages": [
+                        {"path": "help/connect", "core": True, "feature": None},
+                        {"path": "guides/our-way", "core": False, "feature": None},
+                    ]
+                }
+            ]
+        },
+    }
+    targets = page_targets(catalog, ["viewer"])
+    assert [target["path"] for target in targets] == ["overview", "guides/our-way"]
+
+
 def test_page_targets_keep_all_pages_and_only_the_accounts_roles() -> None:
     from metrics_book_runner.jobs.report_previews import entity_path, page_targets
 

@@ -40,6 +40,33 @@ type ShellEntry = {
   app?: "goals";
 };
 
+const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
+const BOOK_TITLE = "Metrics Book";
+
+/** One section of the Guides tree as a reader sees it. */
+export type GuideSection = {
+  key: "start" | "book" | "read" | "plan" | "follow";
+  title: string;
+  pages: {
+    path: string;
+    title: string;
+    subtitle: string;
+    screens: string[];
+    reading_minutes: number | null;
+    core: boolean;
+  }[];
+};
+
+/** A common job of the Guides overview: one line, opening a guide at a section. */
+export type GuideJob = {
+  title: string;
+  line: string;
+  /** The guide's page path, opened at `/pages/<path>`. */
+  path: string;
+  /** The id of the guide's section that covers the job. */
+  anchor: string;
+};
+
 export type PageDeps = {
   pool: Pick<Pool, "query">;
   pages: PageCatalog;
@@ -274,6 +301,86 @@ export function createPageService({
     return chosen;
   }
 
+  /**
+   * The Guides tree for one reader (spec 2026-12-02, R4): mb build already
+   * applied `hide:`, `replaces:` and the sections, so what is left to do here
+   * is the feature rule and the reader's decisions. A guide of a feature that
+   * is off, or one Cerbos refuses, is absent; a section left with no guide is
+   * left out.
+   */
+  function guidesOf(
+    visible: ReadonlySet<CatalogPage>,
+    readerGroups: readonly { book?: boolean }[],
+  ): GuideSection[] {
+    // The Metrics Book is the shell's one book group, as this reader sees it:
+    // a team's book the reader is outside of is not theirs to have a section for.
+    const hasBook = readerGroups.some((group) => group.book === true);
+    const features = {
+      // The build catalog holds a plan only when one is deployed.
+      goals: (pages.goals ?? []).length > 0,
+      book: hasBook,
+    };
+    const sections = guideSections(visible, features);
+    // One source for the Metrics Book section: it is there whenever the reader
+    // sees a book group, even with no app guide under it, and never otherwise.
+    if (!hasBook || sections.some((section) => section.key === "book"))
+      return sections;
+    const order: readonly string[] = GUIDE_SECTION_KEYS;
+    const book: GuideSection = { key: "book", title: BOOK_TITLE, pages: [] };
+    return [...sections, book].sort(
+      (one, other) => order.indexOf(one.key) - order.indexOf(other.key),
+    );
+  }
+
+  /**
+   * The common jobs of the guides this reader's tree lists, in its order. A
+   * core guide that is hidden, replaced or not the reader's is not in the
+   * tree, so its jobs are not either.
+   */
+  function guideJobsOf(sections: readonly GuideSection[]): GuideJob[] {
+    const jobs = new Map(
+      (pages.shell.guides ?? []).flatMap((section) =>
+        section.pages.map((entry) => [entry.path, entry.jobs ?? []] as const),
+      ),
+    );
+    return sections.flatMap((section) =>
+      section.pages.flatMap((page) =>
+        (jobs.get(page.path) ?? []).map((job) => ({
+          title: job.title,
+          line: job.line,
+          path: page.path,
+          anchor: job.anchor,
+        })),
+      ),
+    );
+  }
+
+  function guideSections(
+    visible: ReadonlySet<CatalogPage>,
+    features: { goals: boolean; book: boolean },
+  ): GuideSection[] {
+    return (pages.shell.guides ?? []).flatMap((section) => {
+      const listed = section.pages.flatMap((entry) => {
+        const page = byPath.get(entry.path);
+        if (page === undefined || !visible.has(page)) return [];
+        if (entry.feature !== null && !features[entry.feature]) return [];
+        return [
+          {
+            path: page.path,
+            title: page.title,
+            subtitle: page.subtitle,
+            screens: page.screens ?? [],
+            reading_minutes: page.reading_minutes ?? null,
+            core: entry.core,
+          },
+        ];
+      });
+      return listed.length === 0
+        ? []
+        : [{ key: section.key, title: section.title, pages: listed }];
+    });
+  }
+
   return {
     resolvePage,
     /** Whether Cerbos allows the action on the page and, for a sub page, its parent. */
@@ -334,7 +441,12 @@ export function createPageService({
         principal,
         "pages",
         async () => {
-          const listed = [...groupOf.keys()].flatMap((path) => {
+          const listed = [
+            ...groupOf.keys(),
+            ...(pages.shell.guides ?? []).flatMap((section) =>
+              section.pages.map((entry) => entry.path),
+            ),
+          ].flatMap((path) => {
             const page = byPath.get(path);
             return page === undefined ? [] : [page, ...subpagesOf(page)];
           });
@@ -411,6 +523,8 @@ export function createPageService({
                       principal.roles.includes(team),
                     ))),
             );
+          const guides = guidesOf(visible, groups);
+          const guide_jobs = guideJobsOf(guides);
           const { filters, exports, csv } = pages.shell;
           const ui = catalogUi(pages);
           // A key number shows only where the catalog tree shows its metric:
@@ -430,13 +544,24 @@ export function createPageService({
                 };
           return {
             // ui says what the stack serves, so it does not vary by principal.
-            answer: { groups, filters, ...home, exports, csv, ui },
+            answer: {
+              groups,
+              guides,
+              guide_jobs,
+              filters,
+              ...home,
+              exports,
+              csv,
+              ui,
+            },
             // The goals entry is navigation, not a page read: leave it out.
-            rows: groups.reduce(
-              (sum, group) =>
-                sum + group.pages.filter((page) => !("app" in page)).length,
-              0,
-            ),
+            rows:
+              groups.reduce(
+                (sum, group) =>
+                  sum + group.pages.filter((page) => !("app" in page)).length,
+                0,
+              ) +
+              guides.reduce((sum, section) => sum + section.pages.length, 0),
           };
         },
         requestId,

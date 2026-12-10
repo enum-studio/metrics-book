@@ -33,6 +33,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/saved",
   "/reports/$",
   "/pages/$",
+  "/guides",
   "/book",
   "/book/areas/$area",
   "/settings",

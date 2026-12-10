@@ -1,0 +1,290 @@
+/* Guides' front page in the docs index's look: a heading per section and
+   its guides as rows of title and one-line description on hairlines. Below
+   1024 each row is a card of its own. */
+.guides-overview {
+  max-width: var(--read-max);
+}
+
+.guides-section + .guides-section {
+  margin-top: calc(2 * var(--space-6));
+}
+
+.guides-heading {
+  margin-bottom: var(--space-3);
+  color: var(--mb-ink);
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.guides-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.guides-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-6);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--mb-border);
+}
+
+.guides-row:last-child {
+  border-bottom: 1px solid var(--mb-border);
+}
+
+.guides-row-mark {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: var(--space-1);
+  color: var(--mb-accent);
+  font-size: var(--type-meta);
+  font-weight: 600;
+}
+
+/* The title's link covers the row, so the whole row opens the guide. */
+.guides-row-link {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.guides-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.guides-row:hover .guides-row-link {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.guides-row-description {
+  color: var(--mb-ink-secondary);
+}
+
+.guides-row-meta {
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .guides-rows {
+    gap: var(--space-2);
+  }
+
+  .guides-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-4);
+    border: 0;
+    border-radius: var(--radius-card);
+    background: var(--mb-surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .guides-row:last-child {
+    border-bottom: 0;
+  }
+
+  .guides-row-link {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Every screen of Guides inside the sheet, as the docs lay out a page: the
+   tree, the page, and a guide's "On this page" (guide.css). The sheet's own
+   width decides, not the window's: the tree from 48rem of sheet, "On this
+   page" from 64rem. Below 48rem the tree folds into "Guide contents". */
+.guides-layout {
+  container: guides / inline-size;
+  max-width: var(--page-max);
+  margin-inline: auto;
+}
+
+.guides-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-8);
+}
+
+.guides-layout-tree {
+  display: none;
+}
+
+.guides-layout-page {
+  min-width: 0;
+}
+
+.guides-layout-contents {
+  margin-bottom: var(--space-5);
+}
+
+.guides-layout-contents-panel {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--mb-sunken);
+}
+
+@container guides (min-width: 48rem) {
+  .guides-layout-grid {
+    grid-template-columns: 15rem minmax(0, 1fr);
+  }
+
+  /* Sticky at the top of the sheet, with its own scroll when taller than
+     the viewport. */
+  .guides-layout-tree {
+    display: block;
+    position: sticky;
+    top: calc(var(--viewing-bar) + var(--top-bar) + var(--space-6));
+    align-self: start;
+    max-height: calc(
+      100dvh - var(--viewing-bar) - var(--top-bar) - 2 * var(--space-6)
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .guides-layout-contents {
+    display: none;
+  }
+}
+
+/* The tree: a folding heading per section, the nav rows under it. */
+.guides-tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.guides-tree-heading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--mb-ink);
+  font-size: var(--type-meta);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.guides-tree-heading:hover {
+  color: var(--mb-ink);
+}
+
+.guides-tree-chevron {
+  flex-shrink: 0;
+  color: var(--mb-ink-muted);
+  transition: transform var(--mb-duration-short) var(--mb-ease);
+}
+
+.guides-tree-heading[aria-expanded="false"] .guides-tree-chevron {
+  transform: rotate(-90deg);
+}
+
+/* Previous and Next: two cards at the foot, as the docs end a page. */
+.guides-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: calc(2 * var(--space-6));
+}
+
+/* On a guide the cards stand under the text, at its measure, not across the
+   sheet: the same centred width as the guide's columns (guide.css), with
+   "On this page"'s column left empty. */
+.guides-layout-page:has(.guide-reading) > .guides-pager {
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+
+@container guides (min-width: 64rem) {
+  .guides-layout-page:has(.guide-reading) > .guides-pager {
+    max-width: calc(
+      var(--measure) + var(--guide-toc-gap) + var(--guide-toc-width)
+    );
+    padding-inline-end: calc(var(--guide-toc-gap) + var(--guide-toc-width));
+  }
+}
+
+.guides-pager-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-card);
+  color: var(--mb-ink);
+}
+
+.guides-pager-card:hover {
+  border-color: var(--mb-accent);
+}
+
+.guides-pager-next {
+  grid-column: 2;
+  align-items: flex-end;
+  text-align: end;
+}
+
+.guides-pager-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--mb-ink-muted);
+  font-size: var(--type-meta);
+}
+
+.guides-pager-title {
+  font-weight: 500;
+}
+
+/* The overview's two first guides, under its title. */
+.guides-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* "Common jobs": two columns, one on a phone. */
+.guides-jobs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3) var(--space-6);
+}
+
+@container guides (min-width: 40rem) {
+  .guides-jobs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.guides-job-link {
+  color: var(--mb-ink);
+  font-weight: 500;
+}
+
+.guides-job-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.guides-job-line {
+  color: var(--mb-ink-secondary);
+}
+
+/* The section of the open page does not fold. */
+.guides-tree-heading[aria-disabled="true"] {
+  cursor: default;
+}
