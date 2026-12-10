@@ -28,8 +28,8 @@ vi.mock("../../../api/client", async (importOriginal) => {
 afterEach(() => vi.unstubAllGlobals());
 
 const pivot = {
-  rows: "markets.market",
-  columns: "partners.partner_category",
+  rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+  columns: "dim_products_base__products.product_category",
   heat: true,
 };
 const cells: PivotCell[] = [
@@ -60,7 +60,7 @@ describe("the pivot grid", () => {
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={[...cells, { r: "Sweden", c: "Brand", v: "Gold" }]}
         partial={false}
         truncated={false}
@@ -75,7 +75,9 @@ describe("the pivot grid", () => {
       '<td data-step="4">25.5</td><td data-empty="" aria-label="No value"><span aria-hidden="true">-</span></td>',
     );
     expect(html).toContain('data-heat="on"');
-    expect(html).toContain("Total visits by market and partner category");
+    expect(html).toContain(
+      "Total net sales excl VAT by shipping country code and product category",
+    );
     expect(html).not.toContain("data-pivot-cut");
     expect(html).not.toContain("not drawn");
   });
@@ -85,7 +87,7 @@ describe("the pivot grid", () => {
       const html = renderToStaticMarkup(
         <PivotGrid
           pivot={{ ...pivot, heat }}
-          metric="total_visits"
+          metric="total_net_sales_excl_vat"
           cells={[
             ...cells,
             { r: "Finland", c: "Retail", v: null },
@@ -113,7 +115,7 @@ describe("the pivot grid", () => {
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={{ ...pivot, heat: false }}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={cells}
         partial={false}
         truncated={false}
@@ -145,7 +147,7 @@ describe("the pivot grid", () => {
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={many}
         partial={false}
         truncated={false}
@@ -192,7 +194,7 @@ describe("the pivot grid", () => {
       renderToStaticMarkup(
         <PivotGrid
           pivot={pivot}
-          metric="total_visits"
+          metric="total_net_sales_excl_vat"
           cells={wide}
           partial
           truncated={false}
@@ -210,7 +212,7 @@ describe("the pivot grid", () => {
     const manyColumns = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={Array.from({ length: 200 }, (_, row) => ({
           r: `Row ${String(row)}`,
           c: `Column ${String(row % 35)}`,
@@ -242,7 +244,7 @@ describe("the pivot grid", () => {
       renderToStaticMarkup(
         <PivotGrid
           pivot={pivot}
-          metric="total_visits"
+          metric="total_net_sales_excl_vat"
           cells={cells}
           partial={false}
           truncated={false}
@@ -263,7 +265,7 @@ describe("the pivot grid", () => {
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={Array.from({ length: 200 }, (_, row) => ({
           r: `Row ${String(row)}`,
           c: "Retail",
@@ -296,7 +298,11 @@ it("reads a picked metric on its own with the builder's query under the page fil
       total_rows: 1,
       columns: [],
       result: {
-        fields: ["market", "partner_category", "total_visits"],
+        fields: [
+          "shipping_country_code",
+          "product_category",
+          "total_net_sales_excl_vat",
+        ],
         records: [["DK", "Retail", "12"]],
       },
     });
@@ -305,17 +311,17 @@ it("reads a picked metric on its own with the builder's query under the page fil
     rows: pivot.rows,
     columns: pivot.columns,
     metrics: [
-      { metric: "number_of_partners", dataset: "partners_agreements" },
-      { metric: "total_visits", dataset: "partners_agreements" },
+      { metric: "number_of_orders", dataset: "ecommerce_sales" },
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
     ],
   };
   const client = new QueryClient();
   try {
     const answer = await client.query(
       pivotPartQuery(inputs, 1, "cells", filters, null, "person:p-1", {
-        "partners_agreements.total_visits": {
+        "ecommerce_sales.total_net_sales_excl_vat": {
           format: "#,##0",
-          values: { date: "visits.visit_date" },
+          values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
         },
       } as never),
     );
@@ -324,14 +330,14 @@ it("reads a picked metric on its own with the builder's query under the page fil
     expect(answer.csv).toBe("/api/v1/query-results/r1.csv");
     const built = pivotQuery(
       pivot,
-      "total_visits",
-      "visits.visit_date",
+      "total_net_sales_excl_vat",
+      "dim_ecommerce_high_level__dates.calendar_date",
       filters.range,
       "cells",
     );
     expect(requests).toEqual([
       {
-        dataset: "partners_agreements",
+        dataset: "ecommerce_sales",
         aql: built.aql,
         limit: built.limit,
         page_size: built.page_size,
@@ -349,7 +355,11 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
     {},
     { today: "2026-11-25", weekStarts: "monday" },
   );
-  const fields = ["market", "partner_category", "total_visits"];
+  const fields = [
+    "shipping_country_code",
+    "product_category",
+    "total_net_sales_excl_vat",
+  ];
   // 150 rows a page of one cell each: the 201st row starts on page 2.
   const page = (from: number, to: number) =>
     Array.from({ length: to - from }, (_, row) => [
@@ -377,13 +387,18 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
   const inputs = {
     rows: pivot.rows,
     columns: pivot.columns,
-    metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+    metrics: [
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+    ],
   };
   const client = new QueryClient();
   try {
     const answer = await client.query(
       pivotPartQuery(inputs, 0, "cells", filters, null, "person:p-1", {
-        "partners_agreements.total_visits": { format: null, values: null },
+        "ecommerce_sales.total_net_sales_excl_vat": {
+          format: null,
+          values: null,
+        },
       } as never),
     );
     // Pages of 150 rows: the 201st row is on the second page, so it stops there.
@@ -402,7 +417,11 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     {},
     { today: "2026-11-25", weekStarts: "monday" },
   );
-  const fields = ["market", "partner_category", "total_visits"];
+  const fields = [
+    "shipping_country_code",
+    "product_category",
+    "total_net_sales_excl_vat",
+  ];
   // Eleven cells a row, 182 rows in all: the cap falls inside row 181, which is dropped whole.
   const records = Array.from({ length: ANONYMOUS_PIVOT_CELLS + 1 }, (_, at) => [
     `Row ${String(Math.floor(at / 11)).padStart(4, "0")}`,
@@ -423,10 +442,12 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
   const inputs = {
     rows: pivot.rows,
     columns: pivot.columns,
-    metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+    metrics: [
+      { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+    ],
   };
   const descriptors = {
-    "partners_agreements.total_visits": { format: null, values: null },
+    "ecommerce_sales.total_net_sales_excl_vat": { format: null, values: null },
   } as never;
   const client = new QueryClient();
   try {
@@ -452,7 +473,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     const html = renderToStaticMarkup(
       <PivotGrid
         pivot={pivot}
-        metric="total_visits"
+        metric="total_net_sales_excl_vat"
         cells={answer.cells}
         partial={answer.partial}
         truncated={answer.truncated}
@@ -474,7 +495,7 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
       renderToStaticMarkup(
         <PivotGrid
           pivot={pivot}
-          metric="total_visits"
+          metric="total_net_sales_excl_vat"
           cells={cells}
           partial={false}
           truncated={false}
@@ -507,7 +528,11 @@ it("drops the row a signed-in read's cell limit cut through", async () => {
     {},
     { today: "2026-11-25", weekStarts: "monday" },
   );
-  const fields = ["market", "partner_category", "total_visits"];
+  const fields = [
+    "shipping_country_code",
+    "product_category",
+    "total_net_sales_excl_vat",
+  ];
   // Three rows of two cells; the limit is the fifth cell, inside row 3.
   const records = [
     ["Row 1", "A", 1],
@@ -534,7 +559,9 @@ it("drops the row a signed-in read's cell limit cut through", async () => {
         {
           rows: pivot.rows,
           columns: pivot.columns,
-          metrics: [{ metric: "total_visits", dataset: "partners_agreements" }],
+          metrics: [
+            { metric: "total_net_sales_excl_vat", dataset: "ecommerce_sales" },
+          ],
         },
         0,
         "cells",
@@ -542,7 +569,10 @@ it("drops the row a signed-in read's cell limit cut through", async () => {
         null,
         "person:p-1",
         {
-          "partners_agreements.total_visits": { format: null, values: null },
+          "ecommerce_sales.total_net_sales_excl_vat": {
+            format: null,
+            values: null,
+          },
         } as never,
       ),
     );

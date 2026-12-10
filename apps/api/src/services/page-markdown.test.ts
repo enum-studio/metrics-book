@@ -1238,7 +1238,7 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
       next_cursor: null,
       columns: [],
       result: {
-        fields: ["market", "partner_category", "net_sales"],
+        fields: ["shipping_country_code", "product_category", "net_sales"],
         records: [
           ["Sweden", "Retail", "4"],
           ["Denmark", "Retail", "0"],
@@ -1260,8 +1260,8 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
             },
           },
@@ -1271,14 +1271,14 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   });
   expect(reads.map((read) => read.input.aql)).toEqual([
     expect.stringContaining(
-      "dimensions { market: markets.market, partner_category: partners.partner_category } measures { net_sales: net_sales }",
+      "dimensions { shipping_country_code: dim_ecommerce_high_level__countries.shipping_country_code, product_category: dim_products_base__products.product_category } measures { net_sales: net_sales }",
     ),
   ]);
   expect(text).toContain(
     [
       "### net_sales",
       "",
-      "| Market | Brand | Retail |",
+      "| Shipping country code | Brand | Retail |",
       "| --- | --- | --- |",
       "| Denmark | 2.50 | 0.00 |",
       "| Sweden |  | 4.00 |",
@@ -1299,7 +1299,7 @@ it("writes a pivot's labels with one escape, and no value as its own label", asy
       next_cursor: null,
       columns: [],
       result: {
-        fields: ["market", "partner_category", "net_sales"],
+        fields: ["shipping_country_code", "product_category", "net_sales"],
         records: [
           ["A|B", "Retail", "4"],
           [null, "Retail", "1"],
@@ -1319,8 +1319,8 @@ it("writes a pivot's labels with one escape, and no value as its own label", asy
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
             },
           },
@@ -1337,16 +1337,24 @@ it("writes a pivot's row, column and grand totals from their own queries", async
   const { markdown, reads, dependencies } = reader();
   dependencies.queries.queryDataset = (as, input) => {
     reads.push({ principal: as, input });
-    const fields = input.aql.includes("partner_category: partners")
-      ? input.aql.includes("market: markets")
-        ? ["market", "partner_category", "net_sales"]
-        : ["partner_category", "net_sales"]
-      : input.aql.includes("market: markets")
-        ? ["market", "net_sales"]
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
+        ? ["shipping_country_code", "product_category", "net_sales"]
+        : ["product_category", "net_sales"]
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
+        ? ["shipping_country_code", "net_sales"]
         : ["net_sales"];
     const records = {
       3: [["Denmark", "Retail", "6"]],
-      2: input.aql.includes("market: markets")
+      2: input.aql.includes(
+        "shipping_country_code: dim_ecommerce_high_level__countries",
+      )
         ? [["Denmark", "7"]]
         : [["Retail", "8"]],
       1: [["9"]],
@@ -1373,8 +1381,8 @@ it("writes a pivot's row, column and grand totals from their own queries", async
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
               totals: true,
             },
@@ -1386,7 +1394,7 @@ it("writes a pivot's row, column and grand totals from their own queries", async
   expect(reads).toHaveLength(4);
   expect(text).toContain(
     [
-      "| Market | Retail | Total |",
+      "| Shipping country code | Retail | Total |",
       "| --- | --- | --- |",
       "| Denmark | 6.00 | 7.00 |",
       "| Total | 8.00 | 9.00 |",
@@ -1399,16 +1407,24 @@ it("writes a pivot's values and totals in the metric's format, under the field's
   dependencies.catalog.getMetric = () =>
     Promise.resolve({ ...detail, format: "€#,##0.00" });
   dependencies.queries.queryDataset = (_as, input) => {
-    const fields = input.aql.includes("partner_category: partners")
-      ? input.aql.includes("shipping_country_code: markets")
-        ? ["shipping_country_code", "partner_category", "net_sales"]
-        : ["partner_category", "net_sales"]
-      : input.aql.includes("shipping_country_code: markets")
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
+        ? ["shipping_country_code", "product_category", "net_sales"]
+        : ["product_category", "net_sales"]
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
         ? ["shipping_country_code", "net_sales"]
         : ["net_sales"];
     const records = {
       3: [["DK", "Retail", "1644.9157"]],
-      2: input.aql.includes("shipping_country_code: markets")
+      2: input.aql.includes(
+        "shipping_country_code: dim_ecommerce_high_level__countries",
+      )
         ? [["DK", "2927.5000"]]
         : [["Retail", "1644.9157"]],
       1: [["2927.5000"]],
@@ -1422,8 +1438,8 @@ it("writes a pivot's values and totals in the metric's format, under the field's
         blocks: [
           {
             pivot: {
-              rows: "markets.shipping_country_code",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
               totals: true,
             },
@@ -1450,8 +1466,10 @@ it("writes a pivot's numbers in the project's locale", async () => {
   dependencies.catalog.getMetric = () =>
     Promise.resolve({ ...detail, format: "#,##0.00" });
   dependencies.queries.queryDataset = (_as, input) => {
-    const fields = input.aql.includes("partner_category: partners")
-      ? ["shipping_country_code", "partner_category", "net_sales"]
+    const fields = input.aql.includes(
+      "product_category: dim_products_base__products",
+    )
+      ? ["shipping_country_code", "product_category", "net_sales"]
       : ["net_sales"];
     return cutAnswer(
       fields,
@@ -1466,8 +1484,8 @@ it("writes a pivot's numbers in the project's locale", async () => {
         blocks: [
           {
             pivot: {
-              rows: "markets.shipping_country_code",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
             },
           },
@@ -1481,19 +1499,27 @@ it("writes a pivot's numbers in the project's locale", async () => {
 it("says a cut pivot's totals cover every row", async () => {
   const { markdown, dependencies } = reader();
   dependencies.queries.queryDataset = (_as, input) =>
-    input.aql.includes("partner_category: partners")
-      ? input.aql.includes("market: markets")
+    input.aql.includes("product_category: dim_products_base__products")
+      ? input.aql.includes(
+          "shipping_country_code: dim_ecommerce_high_level__countries",
+        )
         ? cutAnswer(
-            ["market", "partner_category", "net_sales"],
+            ["shipping_country_code", "product_category", "net_sales"],
             [
               ["Denmark", "Retail", "3"],
               ["Sweden", "Retail", "4"],
             ],
             9,
           )
-        : cutAnswer(["partner_category", "net_sales"], [["Retail", "9"]], 1)
-      : input.aql.includes("market: markets")
-        ? cutAnswer(["market", "net_sales"], [["Denmark", "3"]], 1)
+        : cutAnswer(["product_category", "net_sales"], [["Retail", "9"]], 1)
+      : input.aql.includes(
+            "shipping_country_code: dim_ecommerce_high_level__countries",
+          )
+        ? cutAnswer(
+            ["shipping_country_code", "net_sales"],
+            [["Denmark", "3"]],
+            1,
+          )
         : cutAnswer(["net_sales"], [["9"]], 1);
   const text = await markdown(principal, {
     ...page,
@@ -1502,8 +1528,8 @@ it("says a cut pivot's totals cover every row", async () => {
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
               totals: true,
             },
@@ -1535,7 +1561,7 @@ it("leaves a cut pivot's last row out of the grid", async () => {
   const { markdown, dependencies } = reader();
   dependencies.queries.queryDataset = () =>
     cutAnswer(
-      ["market", "partner_category", "net_sales"],
+      ["shipping_country_code", "product_category", "net_sales"],
       [
         ["Denmark", "Brand", "2"],
         ["Denmark", "Retail", "3"],
@@ -1550,8 +1576,8 @@ it("leaves a cut pivot's last row out of the grid", async () => {
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
             },
           },
@@ -1570,7 +1596,7 @@ it("does not say a row was left out when a cut pivot has only one", async () => 
   const { markdown, dependencies } = reader();
   dependencies.queries.queryDataset = () =>
     cutAnswer(
-      ["market", "partner_category", "net_sales"],
+      ["shipping_country_code", "product_category", "net_sales"],
       [
         ["Denmark", "Brand", "2"],
         ["Denmark", "Retail", "3"],
@@ -1584,8 +1610,8 @@ it("does not say a row was left out when a cut pivot has only one", async () => 
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
             },
           },
@@ -1601,11 +1627,15 @@ it("does not say a row was left out when a cut pivot has only one", async () => 
 it("leaves a cut pivot's last row and its total out", async () => {
   const { markdown, dependencies } = reader();
   dependencies.queries.queryDataset = (_as, input) => {
-    const both = input.aql.includes("partner_category: partners");
-    const byRow = input.aql.includes("market: markets");
+    const both = input.aql.includes(
+      "product_category: dim_products_base__products",
+    );
+    const byRow = input.aql.includes(
+      "shipping_country_code: dim_ecommerce_high_level__countries",
+    );
     if (both && byRow)
       return cutAnswer(
-        ["market", "partner_category", "net_sales"],
+        ["shipping_country_code", "product_category", "net_sales"],
         [
           ["Denmark", "Retail", "3"],
           ["Sweden", "Retail", "4"],
@@ -1614,7 +1644,7 @@ it("leaves a cut pivot's last row and its total out", async () => {
       );
     if (byRow)
       return cutAnswer(
-        ["market", "net_sales"],
+        ["shipping_country_code", "net_sales"],
         [
           ["Denmark", "30"],
           ["Sweden", "40"],
@@ -1623,7 +1653,7 @@ it("leaves a cut pivot's last row and its total out", async () => {
       );
     if (both)
       return cutAnswer(
-        ["partner_category", "net_sales"],
+        ["product_category", "net_sales"],
         [["Retail", "70"]],
         1,
       );
@@ -1636,8 +1666,8 @@ it("leaves a cut pivot's last row and its total out", async () => {
         blocks: [
           {
             pivot: {
-              rows: "markets.market",
-              columns: "partners.partner_category",
+              rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+              columns: "dim_products_base__products.product_category",
               metrics: [ref],
               totals: true,
             },

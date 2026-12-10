@@ -866,13 +866,15 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
           "description": "The dimension down the side, model.field. Rows sort by label; the block shows the first 200.",
-          "examples": ["markets.market"]
+          "examples": [
+            "dim_ecommerce_high_level__countries.shipping_country_code"
+          ]
         },
         "columns": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
           "description": "The dimension across the top, model.field, not the rows dimension. Columns sort by label; the block shows the first 30.",
-          "examples": ["partners.partner_category"]
+          "examples": ["dim_products_base__products.product_category"]
         },
         "metrics": {
           "type": "array",
@@ -912,15 +914,15 @@
       "description": "One metric by two dimensions: rows down, columns across, a value in each cell, coloured by size. Rows and columns must differ, and one dataset must hold both and every metric.",
       "examples": [
         {
-          "rows": "partners.country",
-          "columns": "partners.account_manager",
-          "metrics": ["number_of_partners"]
+          "rows": "dim_ecommerce_high_level__countries.shipping_country_code",
+          "columns": "dim_ecommerce_high_level__channels.channel",
+          "metrics": ["number_of_orders"]
         },
         {
-          "rows": "markets.market",
-          "columns": "partners.partner_category",
-          "metrics": ["number_of_partners", "total_visits"],
-          "dataset": "partners_agreements",
+          "rows": "dim_ecommerce_high_level__countries.shipping_country_code",
+          "columns": "dim_products_base__products.product_category",
+          "metrics": ["number_of_orders", "total_net_sales_excl_vat"],
+          "dataset": "ecommerce_sales",
           "totals": true
         }
       ]

@@ -73,11 +73,26 @@ def findings(root: Path) -> list[Problem]:
     return check_pages(root / "semantic", read_repo(root / "semantic"))
 
 
+PIVOT_MODELS = (
+    "Model dim_ecommerce_high_level__countries { dimension shipping_country_code "
+    "{ type: 'text' primary_key: true } }\n"
+    "Model dim_ecommerce_high_level__channels { dimension channel "
+    "{ type: 'text' primary_key: true } }\n"
+    "Model dim_products_base__products { dimension product_id "
+    "{ type: 'text' primary_key: true } dimension product_category { type: 'text' } }\n"
+    "Dataset ecommerce_sales { models: [dim_ecommerce_high_level__countries, "
+    "dim_ecommerce_high_level__channels, dim_products_base__products] "
+    "metric number_of_orders { type: 'number' } "
+    "metric total_net_sales_excl_vat { type: 'number' } }\n"
+)
+
+
 def test_partner_dashboard_and_catalog_examples_pass(page_project: Path) -> None:
     (page_project / "blocks").mkdir(exist_ok=True)
     (page_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Chart';"
     )
+    (page_project / "semantic/models/ecommerce_sales.aml").write_text(PIVOT_MODELS)
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
     write_page(
@@ -825,6 +840,7 @@ def test_every_builtin_can_change_its_drawing(page_project: Path, name: str) -> 
     (page_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Drawing';"
     )
+    (page_project / "semantic/models/ecommerce_sales.aml").write_text(PIVOT_MODELS)
     inputs = {**block_catalog()[name]["examples"][0], "draw": "step_chart"}
     write_page(page_project, [{name: inputs}])
     load_pages(page_project)

@@ -936,8 +936,8 @@ so two tables with the same rows never share them. `mb check` refuses a
 (`pages.table_dataset`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
 
-A `pivot` block shows one metric by two dimensions: `rows: markets.market`,
-`columns: partners.partner_category` (both `model.field`, never the same) and
+A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
+`columns: dim_products_base__products.product_category` (both `model.field`, never the same) and
 `metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must
 hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default

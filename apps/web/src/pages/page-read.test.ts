@@ -662,9 +662,9 @@ it("fails a part whose read is not in the cache instead of waiting for it", asyn
 const PIVOT_BLOCK = {
   inputs: {
     block: "pivot",
-    rows: "markets.market",
-    columns: "partners.partner_category",
-    metrics: [{ metric: "total_visits", dataset: "shop" }],
+    rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+    columns: "dim_products_base__products.product_category",
+    metrics: [{ metric: "total_net_sales_excl_vat", dataset: "shop" }],
     draw: "pivot.js",
   },
   filters: pageFilters([], {}, { today: "2026-12-02", weekStarts: "monday" }),
@@ -673,14 +673,21 @@ const PIVOT_BLOCK = {
   theme: "light",
 } as const;
 const PIVOT_DESCRIPTORS = {
-  "shop.total_visits": { format: "#,##0", values: { date: "visits.date" } },
+  "shop.total_net_sales_excl_vat": {
+    format: "#,##0",
+    values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
+  },
 } as never;
 const pivotAnswer = {
   ...answer(0),
   result_id: "pivot-cells",
   total_rows: 1,
   result: {
-    fields: ["market", "partner_category", "total_visits"],
+    fields: [
+      "shipping_country_code",
+      "product_category",
+      "total_net_sales_excl_vat",
+    ],
     records: [["DK", "Retail", 12]],
   },
 };
@@ -714,7 +721,7 @@ it("gives a drawn pivot its first metric's parts from the page read, without run
   expect(drawn.getCurrentResult().data).toMatchObject({
     data: [
       {
-        metric: "total_visits",
+        metric: "total_net_sales_excl_vat",
         parts: {
           cells: {
             cells: [{ r: "DK", c: "Retail", v: 12 }],
