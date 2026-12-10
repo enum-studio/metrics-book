@@ -136,7 +136,7 @@
     inline-size: var(--tap);
     block-size: var(--tap);
     opacity: 1;
-    box-shadow: none;
+    box-shadow: var(--shadow-none);
   }
 }
 
