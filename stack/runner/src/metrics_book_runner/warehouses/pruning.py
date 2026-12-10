@@ -155,6 +155,15 @@ class PruningWarehouse(ABC):
     prune_transactional = True
     prune_keep_schemas = False
 
+    if TYPE_CHECKING:
+
+        def dbt_target(self) -> dict[str, object]: ...
+
+    def dbt_catalog_target(self, scratch: Path) -> dict[str, object]:
+        """The target of a compile that builds nothing; scratch is its own
+        folder, for a warehouse that has to attach something empty."""
+        return self.dbt_target()
+
     def read_model_previews(
         self, relations: Mapping[str, ModelPreviewRelation]
     ) -> dict[str, PreviewRows]:

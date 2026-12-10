@@ -506,8 +506,10 @@ the lake and the rest in `build.duckdb`. `partitioned_by` and `sorted_by`
 reach the lake for a `table`, a contracted `table`, a `delete+insert`
 incremental and a microbatch, with row groups in order in every file.
 `dbt docs generate` lists the lake's marts and their columns, so the runner's
-catalog job needs no change. dbt-duckdb also reads `partition_by` as
-`partitioned_by`.
+catalog job reads them as it read Parquet. One case the probe missed: before
+the first build the lake's folder does not exist and DuckLake makes none. With
+nothing served and no lake, the compile attaches an empty one in its own
+scratch folder. dbt-duckdb also reads `partition_by` as `partitioned_by`.
 
 ### D17. Who sets what
 

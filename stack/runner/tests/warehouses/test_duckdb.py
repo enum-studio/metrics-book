@@ -1,6 +1,7 @@
 import errno
 import json
 import os
+import shutil
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
@@ -460,6 +461,42 @@ def test_dbt_makes_no_folder_for_a_run_in_the_marts_store(
     assert sorted(marts.iterdir()) == []
     with pytest.raises(WarehouseError, match="is not a run id"):
         duckdb_warehouse.dbt_environment("current")
+
+
+def attach_as_dbt_would(target: dict[str, object]) -> None:
+    attachments = target["attach"]
+    options = target["config_options"]
+    assert isinstance(attachments, list) and isinstance(options, dict)
+    [attached] = attachments
+    config = {"extension_directory": options["extension_directory"]}
+    with duckdb.connect(config=config) as connection:
+        connection.execute("load ducklake")
+        connection.execute(
+            f"attach '{attached['path']}' as lake "
+            f"(data_path '{attached['options']['data_path']}')"
+        )
+
+
+def test_a_catalog_compile_before_the_first_build_attaches_a_lake_it_can_open(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, ducklake_extension: None
+) -> None:
+    warehouse = duckdb_warehouse
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    # The build's own target cannot attach yet: no build has made the folder.
+    with pytest.raises(duckdb.IOException, match="No such file or directory"):
+        attach_as_dbt_would(warehouse.dbt_target())
+    attach_as_dbt_would(warehouse.dbt_catalog_target(scratch))
+
+    assert not warehouse.lake.folder.exists()
+
+    write_duckdb_run(warehouse, A, net_sales=1)
+    warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
+    assert warehouse.dbt_catalog_target(scratch) == warehouse.dbt_target()
+    # A served lake that went missing is not read as an empty one.
+    shutil.rmtree(warehouse.lake.folder)
+    assert warehouse.dbt_catalog_target(scratch) == warehouse.dbt_target()
 
 
 def test_dbt_catalog_environment_points_at_the_current_marts_and_makes_nothing(

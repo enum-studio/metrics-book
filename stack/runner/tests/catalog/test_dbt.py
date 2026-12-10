@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import psycopg
 import pytest
+import yaml
 from catalog_support import built_artifacts, edges_of, load_packages
 from jobs.jobs_support import Runs
 from runner_support import GIT_SHA
@@ -1325,6 +1326,35 @@ def test_unresolved_columns_are_counted_per_model_in_the_sync_record(
     assert result.counts["unresolved_columns"] == {"stg_orders": 2}
 
 
+@pytest.mark.parametrize(
+    "run_id,target",
+    [(None, "catalog"), ("00000000-0000-0000-0000-000000000001", "build")],
+)
+def test_only_a_compile_without_a_run_may_attach_a_stand_in(
+    tmp_path: Path, run_id: str | None, target: str
+) -> None:
+    no_current_build = SimpleNamespace(fetchone=lambda: None)
+    context = SimpleNamespace(
+        project=SimpleNamespace(root=tmp_path),
+        run_id="00000000-0000-0000-0000-000000000001",
+        git_sha=GIT_SHA,
+        connection=SimpleNamespace(execute=lambda *_: no_current_build),
+        warehouse=SimpleNamespace(
+            dbt_catalog_environment=lambda run_id=None: {},
+            dbt_target=lambda: {"type": "build"},
+            dbt_catalog_target=lambda scratch: {"type": "catalog"},
+            refuse_unsafe_build_file=lambda: None,
+        ),
+        run_step=lambda name, kind, argv, env: None,
+    )
+
+    generate_artifacts(cast(JobContext, context), tmp_path / "out", run_id=run_id)
+
+    profiles = yaml.safe_load((tmp_path / "out/profiles.yml").read_text())
+    [profile] = profiles.values()
+    assert profile["outputs"][profile["target"]]["type"] == target
+
+
 def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) -> None:
     # Compiling an evaluator rule queries the project's exceptions seed, which a
     # generation built without the seed does not hold, so the catalog would stop.
@@ -1338,6 +1368,7 @@ def test_docs_generate_leaves_out_the_evaluator_mb_check_runs(tmp_path: Path) ->
         warehouse=SimpleNamespace(
             dbt_catalog_environment=lambda run_id=None: {},
             dbt_target=lambda: {"type": "fake"},
+            dbt_catalog_target=lambda scratch: {"type": "fake"},
             refuse_unsafe_build_file=lambda: None,
         ),
         run_step=lambda name, kind, argv, env: steps.append(argv),
