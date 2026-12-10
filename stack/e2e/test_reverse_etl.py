@@ -19,7 +19,7 @@ from reverse_etl_support import (
     wait_sync,
 )
 
-from metrics_book.project import load_project
+from metrics_book.project import FORMAT, load_project
 
 TEST_WAREHOUSES = {
     "test_no_sync_project_keeps_build_and_query_available": ("duckdb",),
@@ -70,7 +70,8 @@ def test_no_sync_project_keeps_build_and_query_available(
 ) -> None:
     stack = legacy_stack
     project = load_project(stack.root)
-    assert project.stack.format == 1
+    # A project with no syncs at the current format still builds and answers.
+    assert project.stack.format == FORMAT
     assert project.syncs == ()
     assert not (stack.root / "syncs.yml").exists()
     before = run(
