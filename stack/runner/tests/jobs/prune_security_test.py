@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import duckdb
 import psycopg
+import psycopg.sql
 import pytest
 import yaml
 from jobs.jobs_support import Runs, served_net_sales, served_run, steps
@@ -92,8 +93,11 @@ def mart_rows(warehouse: Warehouse, table: str) -> list[Any]:
     """A served mart's rows: from the lake on duckdb, else from the warehouse."""
     if isinstance(warehouse, DuckdbWarehouse):
         return lake_query(warehouse, f"select * from lake.{table}")
+    query = psycopg.sql.SQL("select * from {}").format(
+        psycopg.sql.Identifier(*table.split("."))
+    )
     with warehouse_connection(warehouse) as connection:
-        return connection.execute(f"select * from {table}").fetchall()  # type: ignore[no-any-return]
+        return connection.execute(query).fetchall()  # type: ignore[no-any-return]
 
 
 def empty_project(project: Project) -> None:
