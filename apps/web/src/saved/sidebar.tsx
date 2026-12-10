@@ -109,7 +109,10 @@ function Place({
  * button. The page shows the open folder alone.
  */
 export function SavedNav() {
-  const folder = useSearch({ from: "/shell/notree/saved" }).folder ?? "all";
+  // Not strict: the sidebar draws for the new path before its route is the
+  // active match, on the way into the space from another page.
+  const search: { folder?: unknown } = useSearch({ strict: false });
+  const folder = typeof search.folder === "string" ? search.folder : "all";
   const saved = useQuery(savedQuery);
   const folders = saved.data?.folders ?? [];
   const current =
