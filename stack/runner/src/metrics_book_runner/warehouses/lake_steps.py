@@ -29,6 +29,7 @@ from typing import Any
 
 from metrics_book_runner import identity
 from metrics_book_runner.artifacts import ArtifactError, directory
+from metrics_book_runner.context import LAKE_STEP_PREFIX
 from metrics_book_runner.disk_floor import (
     FloorWatch,
     build_floor_bytes,
@@ -367,7 +368,7 @@ def run_lake_step(
         try:
             server.start()
             run_step(
-                f"lake_{operation}",
+                f"{LAKE_STEP_PREFIX}{operation}",
                 "dbt_build",
                 [
                     sys.executable,

@@ -32,7 +32,7 @@ from metrics_book.output.codes import (
     SYNC_WAREHOUSE_UNSUPPORTED,
 )
 from metrics_book.output.publish_contract import PUBLISH_MATERIALIZATIONS
-from metrics_book.project import ProjectError, WarehouseConfig, parse_stack
+from metrics_book.project import FORMAT, ProjectError, WarehouseConfig, parse_stack
 from metrics_book.project.warehouse_drops import DropEntry
 from metrics_book_runner.records import Connection
 
@@ -378,7 +378,7 @@ def settings_override(config: WarehouseConfig) -> WarehouseConfig:
         return config
     try:
         document = {
-            "format": 3,
+            "format": FORMAT,
             "name": "benchmark",
             "core": "0.1.0",
             "warehouse": json.loads(override),

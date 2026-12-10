@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from snowflake_support import RUN_ID, SETTINGS, GuardDriver, GuardWarehouse
 from snowflake_support import fakesnow as fakesnow
 
-from metrics_book.project import WarehouseConfig, parse_stack
+from metrics_book.project import FORMAT, WarehouseConfig, parse_stack
 from metrics_book.secrets import load_manifest
 from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal, cloud_sql
 from metrics_book_runner.warehouses.snowflake import (
@@ -329,7 +329,7 @@ def test_secrets_apply_only_to_this_warehouse(tmp_path: Path, kind: str) -> None
     stack = parse_stack(
         yaml.safe_dump(
             {
-                "format": 3,
+                "format": FORMAT,
                 "name": "sample",
                 "core": "0.1.0",
                 "warehouse": {"type": "duckdb", "settings": {}},

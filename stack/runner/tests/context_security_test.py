@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +13,7 @@ from testkit.runner import PYTHON, Runner, runner
 
 from metrics_book.project import Project
 from metrics_book.secrets import load_manifest
-from metrics_book_runner.context import JobContext
+from metrics_book_runner.context import BASE_STEP_ENVIRONMENT, JobContext
 
 
 @pytest.mark.parametrize("invalid", ["shop__private", "SHOP", "shop_", "shop-name"])
@@ -285,19 +286,27 @@ def test_a_lake_step_gets_no_dbt_secret_and_no_credential(
     monkeypatch.setenv("DBT_ENV_SECRET_SHOPIFY", "dbt-test-value")
     monkeypatch.setenv("OPENAI_API_KEY", "openai-test-value")
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:value@host/db")
-    script = (
-        "import json, os; print(json.dumps({name: name in os.environ for name in "
-        "('DBT_ENV_SECRET_SHOPIFY', 'OPENAI_API_KEY', 'DATABASE_URL')}))"
+    script = "import json, os; print(json.dumps(sorted(os.environ)))"
+    # The platform adds a few names to any process it starts (macOS its text
+    # encoding, Python a coerced locale); a child given nothing shows which.
+    added = set(
+        json.loads(
+            subprocess.run(
+                [sys.executable, "-c", script],
+                env={},
+                capture_output=True,
+                check=True,
+                text=True,
+            ).stdout
+        )
     )
     for step in ("lake_prepare", "lake_maintain"):
         result = context.run_step(step, "dbt_build", [sys.executable, "-c", script])
-        assert json.loads(result.output_tail) == {
-            "DBT_ENV_SECRET_SHOPIFY": False,
-            "OPENAI_API_KEY": False,
-            "DATABASE_URL": False,
-        }
+        # An allowlist, not a list of names known to be secret: whatever the
+        # dbt_build kind inherits later, a lake step gets only the base names.
+        assert set(json.loads(result.output_tail)) - added <= set(BASE_STEP_ENVIRONMENT)
     build = context.run_step("dbt build", "dbt_build", [sys.executable, "-c", script])
-    assert json.loads(build.output_tail)["DBT_ENV_SECRET_SHOPIFY"] is True
+    assert "DBT_ENV_SECRET_SHOPIFY" in json.loads(build.output_tail)
 
 
 def test_run_step_refuses_a_kind_without_an_environment_policy(

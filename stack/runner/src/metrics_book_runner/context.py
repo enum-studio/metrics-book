@@ -74,7 +74,8 @@ BASE_STEP_ENVIRONMENT = ("PATH", "HOME", "LANG", "TZ")
 # Secrets a step names for itself, by step kind: a pipeline that pseudonymizes
 # gets the key, and no other child does.
 STEP_SECRET_NAMES = {"dlt_pipeline": frozenset({PSEUDONYMIZE_KEY})}
-# The step names of the lake's prepare and maintain (warehouses/lake_steps.py).
+# A lake step's name starts with this (warehouses/lake_steps.py builds it), and
+# no dbt secret reaches a step so named: the lake steps hold no model (D9).
 LAKE_STEP_PREFIX = "lake_"
 STEP_ENVIRONMENT_NAMES = {
     "sync": frozenset({"DLT_DATA_DIR", "RUNTIME__DLTHUB_TELEMETRY"}),
