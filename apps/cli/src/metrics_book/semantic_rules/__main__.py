@@ -35,6 +35,7 @@ from metrics_book.semantic_rules.raw_sql import check_raw_sql
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnings
 from metrics_book.semantic_rules.terms import check_terms
+from metrics_book.semantic_rules.unique_source import unique_source_warnings
 from metrics_book.semantic_rules.writes import check_writes
 from metrics_book.templates import TemplateError
 
@@ -42,6 +43,7 @@ RULE_SETS = (
     check_aml,
     check_raw_sql,
     section_warnings,
+    unique_source_warnings,
     check_terms,
     check_apps,
     check_golden,
