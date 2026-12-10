@@ -208,11 +208,11 @@ def test_the_sync_entry_is_the_demo_catalog_s() -> None:
     demo = (assets / "demo_sync_examples.yml").read_text()
     page = unescape(re.sub(r"<[^>]+>", "", PAGES["syncs"]))
     for line in (
-        "- name: inventory_snapshots",
-        "principal: sync_inventory_snapshots",
-        "model: model.ecommerce_example.fct_ecommerce_high_level__variant_days",
-        "primary_key: [variant_day_sk]",
-        "secret_names: [DESTINATION__INVENTORY_SNAPSHOTS__TOKEN]",
+        "- name: variant_grades",
+        "principal: sync_variant_grades",
+        "model: model.ecommerce_example.dim_ecommerce_high_level__variant_grades",
+        "primary_key: [variant_id]",
+        "secret_names: [DESTINATION__VARIANT_GRADES__TOKEN]",
     ):
         assert line in demo and line in page, line
     # No third-party tool is named as a sync's destination.

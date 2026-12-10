@@ -322,7 +322,7 @@ it("shows pinned synthetic delivery history without a live sync or operations ac
     { version: 1, roles: ["viewer"] },
     "browser",
   );
-  const names = ["customer_marketing_preferences", "inventory_snapshots"];
+  const names = ["customer_marketing_preferences", "variant_grades"];
   const definitions = loadReverseEtlCatalog(
     ".",
     false,

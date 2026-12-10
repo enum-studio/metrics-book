@@ -11,3 +11,4 @@ The finished profit, stock, campaign and customer tables of `ecommerce_high_leve
 - `dim_ecommerce_high_level__dates`: one row per day spanning orders and target periods.
 - `dim_ecommerce_high_level__channels`: the channels found in actuals or budgets.
 - `dim_ecommerce_high_level__countries`: the shipping countries found in actuals or budgets.
+- `dim_ecommerce_high_level__variant_grades`: each variant's ABC grade today.

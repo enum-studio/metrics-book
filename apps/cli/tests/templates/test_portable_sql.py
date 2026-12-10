@@ -135,6 +135,20 @@ cross join unnest(json_extract(refunds.refund_lines, '$[*]'))
 """
 
 
+# The baseline's variant days also carried two of today's values, which now sit
+# on the variant's dimensions. Joining them back compares every value it held,
+# and drops the one mart the baseline did not have.
+JOIN_MOVED_COLUMNS = """
+create or replace table lake.marts.fct_ecommerce_high_level__variant_days as
+select days.*, variants.is_variant_for_sale, grades.abc_grade
+from lake.marts.fct_ecommerce_high_level__variant_days as days
+left join lake.marts.dim_products_base__variants as variants using (variant_id)
+left join
+    lake.marts.dim_ecommerce_high_level__variant_grades as grades using (variant_id);
+drop table lake.marts.dim_ecommerce_high_level__variant_grades;
+"""
+
+
 def numeric_order(row: tuple[float | None, ...]) -> list[tuple[bool, float]]:
     """Twins in the order of their doubles, None first. Text order would flip
     where a double crosses a leading digit (10.0 against 2.0) and pair the
@@ -159,7 +173,8 @@ def marts_rows(database: Path) -> dict[str, tuple[str, list[str], Doubles]]:
             columns = connection.execute(
                 "select column_name, data_type from information_schema.columns "
                 "where table_catalog = ? and table_schema = ? and table_name = ? "
-                "order by ordinal_position",
+                # By name: a column that moved off and was joined back sits last.
+                "order by column_name",
                 [lake.ALIAS, lake.SCHEMA, table],
             ).fetchall()
             doubles = [name for name, kind in columns if kind in ("DOUBLE", "FLOAT")]
@@ -385,7 +400,12 @@ def test_duckdb_marts_keep_their_rows_and_values(tmp_path: Path) -> None:
             harness.create_empty_sources(
                 json.loads((harness.target / "manifest.json").read_text())
             )
-            harness.dbt("run", "--select", "tag:template:ecommerce")
+            # The second build starts over the first one's marts, whose columns
+            # the incremental mart no longer has: build it from the start.
+            harness.dbt("run", "--full-refresh", "--select", "tag:template:ecommerce")
+            if source == PROJECT:
+                with lake.connect(lake.folder_of(harness.database)) as connection:
+                    connection.execute(JOIN_MOVED_COLUMNS)
             builds.append(marts_rows(harness.database))
     before, after = builds
     assert {table: (rows, doubles) for table, (rows, doubles, _) in before.items()} == {

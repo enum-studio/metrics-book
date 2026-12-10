@@ -280,15 +280,8 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    sets nothing. The sample's marts went from 85.5 MB to 52.9 MB with the same
    values. On the real project the events mart went from 3.8 GB to 2.2 GB, its
    write took about 3 s longer and its scans were no slower.
-8. **Make a model incremental last.** A mart on `duckdb` is a DuckLake table,
-   so it may be `incremental` under the same rule as any model. When one model
-   is the measured cost, make it `incremental` with `delete+insert` on its key
-   and a look-back window on its date, and prove a full refresh gives the same
-   numbers. A large fact mart is `partitioned_by` the month (or day) of its
-   date and `sorted_by` the date; keep its file count under the limits above. `microbatch` buys recoverability, not speed: its authors measured
-   71 s against 28 s for a full refresh
-   ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
-   A closed period still changes only with `expected_changes`.
+8. **Make a model incremental last.** When one model is the measured cost,
+   make it `incremental`, by the section below.
 9. **Build only what changed.** A chain builds the whole project unless its
    arguments name part of it in dbt's own
    [selector syntax](https://docs.getdbt.com/reference/node-selection/syntax):
@@ -300,6 +293,49 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    the served generation has it, so its data is as old as its last build.
    Partial builds work on DuckDB; other warehouses refuse them
    (`partial_build_unsupported`).
+
+## Builds: when a mart should be incremental
+
+A full `table` is the default. It is always right, and a mart small enough to
+rebuild inside the run's budget stays one. Make a mart `incremental` only when
+all of these hold:
+
+- Writing it or publishing it is a measured cost (`mb ops run <id>`).
+- Most of its rows stay the same from one run to the next. A column that holds
+  today's value of something, such as a status, a grade or a name, rewrites
+  history whenever it changes. Keep it on a dimension. The template's
+  `fct_ecommerce_high_level__variant_days` held the ABC grade, which changed on
+  89 of the last 90 days of the sample and would have rewritten every year of
+  the fact; it is now on `dim_ecommerce_high_level__variant_grades`.
+- It has a primary key of one column.
+
+Then pick the strategy by what the model's logic reads:
+
+| The logic reads | Strategy | What it saves |
+|---|---|---|
+| only the days it writes, plus a bounded window | `delete+insert` on the date, with a look-back in a dbt var that has a default and bounds | computing and writing. A row that arrives later than the look-back is missed until the mart is rebuilt |
+| all history: a running window, the last movement, a first order | `changed_rows`: dbt computes the whole model and writes only the rows that differ from the stored table | writing and publishing, not computing. It equals a full rebuild however late a row arrives |
+
+`changed_rows` is a dbt strategy the e-commerce template installs
+(`transform/macros/templates/ecommerce/changed_rows_incremental.sql`). The
+mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
+`on_schema_change: append_new_columns`.
+
+- **Partition it.** Publish copies each file that changed and links the rest,
+  and a deleted row changes its whole file. Partition by the month or year of
+  the date, the finest that stays within the file limits (Storage, above).
+- **Postgres** gains little from a delete and insert that it must then vacuum.
+  The template sets `materialized` to `incremental` on `duckdb` and `table`
+  elsewhere.
+- **A sync** reads only a `table` mart. Build a small one over the fact.
+- **Rebuilding it** on a deployment: the runner has no full refresh. Set
+  `materialized: table` for one run, then set it back. `changed_rows` asks for
+  that when a column was removed or changed type.
+- Prove a full rebuild gives the same table, row for row. A closed period
+  still changes only with `expected_changes`.
+- `microbatch` buys recoverability, not speed: its authors measured 71 s
+  against 28 s for a full refresh
+  ([MotherDuck, microbatch](https://motherduck.com/blog/microbatch-dbt-duckdb/)).
 
 ## Queries: as few as the page needs
 

@@ -2037,7 +2037,7 @@
         dataset: "ecommerce_inventory",
         aql: `
         explore {
-          dimensions { grade: fct_ecommerce_high_level__variant_days.abc_grade }
+          dimensions { grade: dim_ecommerce_high_level__variant_grades.abc_grade }
           measures {
             stock_value: latest_total_stock_value_at_cost_excl_vat,
             sell_through: sell_through_rate,
