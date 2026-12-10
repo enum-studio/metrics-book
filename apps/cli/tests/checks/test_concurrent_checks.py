@@ -930,9 +930,9 @@ def test_a_small_default_budget_starts_no_more_suite_workers_than_slots(
         monkeypatch.delenv(f"MB_TEST_WORKERS_{suite}", raising=False)
     small = budget_for(2, 64 * GIB, None, engine="none")
     monkeypatch.setattr(check, "default_budget", lambda: small)
-    monkeypatch.setattr(
-        test_images, "image_tag", lambda *args: pytest.fail("dry-run hashes images")
-    )
+    # A dry run still names each check's cache key, which includes the image
+    # tags (#200); the tag's value does not matter to the worker counts.
+    monkeypatch.setattr(test_images, "image_tag", lambda *args: "image-tag")
     monkeypatch.chdir(repo_root)
     suite_files = [Path("apps/cli/pyproject.toml"), Path("apps/api/package.json")]
     suites = [
