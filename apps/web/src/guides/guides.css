@@ -200,6 +200,23 @@
   margin-top: calc(2 * var(--space-6));
 }
 
+/* On a guide the cards stand under the text, at its measure, not across the
+   sheet: the same centred width as the guide's columns (guide.css), with
+   "On this page"'s column left empty. */
+.guides-layout-page:has(.guide-reading) > .guides-pager {
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+
+@container guides (min-width: 64rem) {
+  .guides-layout-page:has(.guide-reading) > .guides-pager {
+    max-width: calc(
+      var(--measure) + var(--guide-toc-gap) + var(--guide-toc-width)
+    );
+    padding-inline-end: calc(var(--guide-toc-gap) + var(--guide-toc-width));
+  }
+}
+
 .guides-pager-card {
   display: flex;
   flex-direction: column;

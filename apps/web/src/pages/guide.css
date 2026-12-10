@@ -3,12 +3,17 @@
    from 64rem of the Guides sheet and folded under the lede below. The reading look
    itself is `.prose` (@enum-studio/tokens/prose.css); this file only places
    it and gives its colours the project's palette roles. */
-.guide-reading {
+.guide-reading,
+.guides-layout {
   --guide-toc-width: 13rem;
+  --guide-toc-gap: calc(2 * var(--space-8));
+}
+
+.guide-reading {
   display: grid;
   grid-template-columns: minmax(0, var(--measure));
   justify-content: center;
-  column-gap: calc(2 * var(--space-8));
+  column-gap: var(--guide-toc-gap);
 }
 
 .guide-main {
@@ -29,9 +34,14 @@
 }
 
 /* The docs' page head: the section, the title, the lede, one meta line.
-   Space, not a rule, sets it off from the text. */
+   Space, not a rule, sets it off from the text; the first section's H2
+   keeps none of its own above, so the head's space is the whole gap. */
 .guide-reading > .guide-main > header {
-  margin-bottom: calc(2 * var(--space-6));
+  margin-bottom: var(--space-8);
+}
+
+.guide-reading .prose > section:first-child > h2:first-child {
+  margin-top: 0;
 }
 
 .guide-eyebrow {
