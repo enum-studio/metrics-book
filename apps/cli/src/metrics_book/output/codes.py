@@ -973,6 +973,7 @@ SEMANTIC_MOVES_WITH_TWICE: Final = "semantic.moves_with_twice"
 SEMANTIC_MOVES_WITH_REPEATED: Final = "semantic.moves_with_repeated"
 SEMANTIC_READ_IT_BY_UNKNOWN: Final = "semantic.read_it_by_unknown"
 SEMANTIC_FORMAT_INVALID: Final = "semantic.format_invalid"
+SEMANTIC_UNIQUE_SOURCE_OTHER_FACT: Final = "semantic.unique_source_other_fact"
 SEMANTIC_RAW_SQL_READS_BEYOND_ARGUMENTS: Final = (
     "semantic.raw_sql_reads_beyond_arguments"
 )

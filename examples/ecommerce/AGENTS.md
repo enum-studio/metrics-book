@@ -368,6 +368,15 @@ For the semantic layer:
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
 - `mb check` refuses a `tier:north_star` or `tier:driver` metric that no golden
   query asks for; add one to `semantic/golden_queries/<dataset>.yml`.
+- `unique(<dimension>.<field>)` broken down by a second dimension that several
+  facts share lists the rows of one fact: anfra 0.25 takes the fewest joins,
+  then the first in the dataset's `models:`, not the fact the metric sums.
+  `mb check` warns with `semantic.unique_source_other_fact` and names both.
+  Switch the other fact's joins off in the definition with
+  `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
+  as its suggestion writes, or start from the fact with
+  `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
+  numbers: list them in `expected_changes`.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into
