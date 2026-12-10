@@ -7,6 +7,7 @@ from metrics_book.brand.assets import effective, read_folder
 from metrics_book.brand.check import check_brand
 from metrics_book.output import codes
 from metrics_book.output.result import Check
+from metrics_book.palettes.resolve import CORE, resolve
 
 
 def failed(settings: dict[str, str], files: dict[str, bytes]) -> dict[str, Check]:
@@ -172,3 +173,26 @@ def test_an_svg_without_a_size_is_refused() -> None:
     data = b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'
 
     assert codes.SVG_SIZE_UNKNOWN in failed({}, {"mark.svg": data})
+
+
+@pytest.mark.parametrize("name", sorted(path.stem for path in CORE.glob("*.yml")))
+def test_the_core_mark_and_logo_pass_contrast_on_every_core_palette(
+    name: str,
+) -> None:
+    palette = resolve(name)
+    # What the product shows with no brand folder, drawn in this palette.
+    shown = effective({}, palette)
+    files = {
+        file: shown[file]
+        for file in ("logo.svg", "logo-dark.svg", "mark.svg", "mark-dark.svg")
+    }
+
+    checks = [c for c in check_brand({}, files, palette) if c.code == codes.CONTRAST]
+
+    assert {c.field for c in checks} == {
+        "brand/logo.svg (light)",
+        "brand/logo-dark.svg (dark)",
+        "brand/mark.svg (light)",
+        "brand/mark-dark.svg (dark)",
+    }
+    assert [(c.field, c.value) for c in checks if not c.passed] == []

@@ -90,11 +90,14 @@ A project with no `brand:` and no `brand/` folder looks exactly like Metrics
 Book: the core ships its own name, logo, mark and social image as the
 defaults. The core's mark is the Metrics Book tile from
 `packages/tokens/tile.svg`: a rounded square filled with the palette's `accent`,
-the line mark drawn in its `accent-ink`. The tile brings its own ground, so it
-is the same drawing in light and dark, the light palette's. Where that accent is
-too pale for the light surface (under 3:1), the tile is the light `ink` with
-the lines in the light `surface`. The default palette gives the site's green
-tile in both modes. The logo is that tile beside the name in the mode's `ink`, and
+the line mark drawn in its `accent-ink`. The tile brings its own ground, so
+the light mark is the light palette's. Where that accent is too pale for the
+light surface (under 3:1), the tile is the light `ink` with the lines in the
+light `surface`. The dark mark, `mark-dark.svg`, is one fixed light tile
+(`#f2f4f7`) with near-black lines on every palette, because an accent tile
+can fall under 3:1 on a dark surface (Graphite's near-black accent does).
+The default palette gives the site's green
+tile in light. The logo is that tile beside the name in the mode's `ink`, and
 replacing either changes no project. Each file may also be a PNG (`logo.png`, `mark.png`) where the
 organisation has no vector logo.
 
@@ -335,7 +338,8 @@ beside the other keys, the palette first. `accent: null` is `reset accent`;
 
 A project with no mark or logo of its own shows the core's tile and logo drawn
 in the resolved palette's colours: the tile in the light `accent` with its
-`accent-ink` lines in both modes, the name in the mode's `ink`. An accent too
+`accent-ink` lines in light and a fixed light tile in dark, the name in the
+mode's `ink`. An accent too
 pale for the light surface gives an `ink` tile. That copy is
 made each time the icons or the preview are, and is never written into the
 project.
