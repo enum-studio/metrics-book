@@ -241,8 +241,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  * Who may call an operation, beyond what authenticate.ts decides for every
  * route (a declared app's token only reads, readsOnlyRequest): the check its
  * service makes. The OpenAPI document's security is built from it
- * (openapi-contract.ts), and openapi-callers_security_test.ts calls a sample
- * of each kind through the API with every credential.
+ * (openapi-contract.ts); openapi-contract.test.ts pins a sample of each
+ * kind.
  *
  * - any: a person's session, the CLI, a declared app on a read, a service
  *   account. The default.
