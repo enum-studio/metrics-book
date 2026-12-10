@@ -155,13 +155,15 @@ export default function CustomBlock(props: BlockProps) {
   const block = props.inputs.block;
   const alerts = block === "alerts";
   const records = block === "records";
-  // A pivot reads like the metric blocks: from the page read, as a viewer.
+  // A pivot and a statement read like the metric blocks: from the page
+  // read, as a viewer.
   const metrics =
     block === "kpi_tiles" ||
     block === "trend" ||
     block === "notice" ||
     block === "map" ||
-    block === "pivot";
+    block === "pivot" ||
+    block === "profit_and_loss";
   const viewer = usePageViewer(
     alerts ||
       records ||

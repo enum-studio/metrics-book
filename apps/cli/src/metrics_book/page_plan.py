@@ -9,7 +9,9 @@ page file, so `mb check` refuses the page before it is deployed.
 It counts what it can be sure of, never more: each tile and notice number
 merges with others of its dataset and date field as the planner merges them
 (by first screen or not), each sparkline, trend line, table and statement
-label is its own query, and guide figures are left out. A dataset with row
+label is its own query, a profit and loss statement's line totals merge like
+tile numbers and its columns are one query per dataset and date field, and
+guide figures are left out. A dataset with row
 rules merges only within one period on the server, so a page there can need
 more queries than counted here; `mb pages plan` against a running stack
 gives the exact plan. `apps/api/src/services/page-plan-cases.json` holds the
@@ -22,6 +24,9 @@ from typing import Any
 
 MAX_PAGE_QUERIES = 40
 FIRST_SCREEN_BLOCKS = 4
+# A profit and loss statement shows at most this many lines, nested ones
+# included (packages/charts/src/profit-and-loss.ts, STATEMENT_MAX_LINES).
+STATEMENT_MAX_LINES = 40
 
 
 @dataclass(frozen=True)
@@ -99,6 +104,15 @@ def plan_page(
                     field = None if noticed is None else date(noticed)
                     if noticed is not None and field is not None:
                         scalar(noticed, field, at, block)
+                elif kind == "profit_and_loss":
+                    columns: set[tuple[str, str]] = set()
+                    for metric in statement_refs(inputs.get("lines"), ref):
+                        field = date(metric)
+                        if field is None:
+                            continue
+                        scalar(metric, field, at, block)
+                        columns.add((metric.dataset, field))
+                    own.extend(PlannedQuery(at, (block,)) for _ in columns)
                 elif (kind == "table" and table_planned(inputs)) or (
                     kind == "statement" and entity and "label" in inputs
                 ):
@@ -111,6 +125,20 @@ def plan_page(
         for asks in groups.values()
     ]
     return sorted([*own, *merged], key=lambda query: query.priority)
+
+
+def statement_refs(
+    lines: object, ref: Callable[[object], MetricRef | None]
+) -> list[MetricRef]:
+    """A statement's metrics, nested lines included, top to bottom."""
+    found: list[MetricRef] = []
+    for line in lines if isinstance(lines, list) else []:
+        entry = line if isinstance(line, Mapping) else {"metric": line}
+        metric = ref(entry["metric"]) if "metric" in entry else None
+        if metric is not None:
+            found.append(metric)
+        found.extend(statement_refs(entry.get("lines"), ref))
+    return found
 
 
 def blocks_to_move(planned: Sequence[PlannedQuery]) -> list[str]:
