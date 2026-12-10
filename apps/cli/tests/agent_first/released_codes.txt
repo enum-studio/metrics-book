@@ -54,6 +54,12 @@ anonymous_not_sample_project
 anonymous_paid_key
 anonymous_role_not_viewer
 anonymous_schema
+apps.name_repeated
+apps.not_https
+apps.origin_not_bare
+apps.redirect_invalid
+apps.scope_not_allowed
+apps.wildcard
 areas.metric_domain
 areas.unknown_domain
 areas.unknown_metric
@@ -132,6 +138,7 @@ budgets.split_not_in_plan
 budgets.split_unlisted
 build.core_image_unavailable
 build.core_version_mismatch
+build.disk_floor
 build.target_requires_env
 build.target_requires_postgres
 chain_argument_unknown
@@ -299,6 +306,9 @@ labels.misplaced
 labels.undeclared
 labels.unknown
 labels.unknown_resource
+lake.location_refused
+lake.option_refused
+lake.setting_out_of_range
 lane.arguments_invalid
 load.disk_floor
 load.scratch_ceiling
@@ -308,6 +318,7 @@ mark_not_square
 marts.build_failed
 marts.date_unordered
 marts.differ
+marts.extension_unpinned
 marts.not_found
 marts.out_not_empty
 marts.path_glob
@@ -426,6 +437,7 @@ project.assignments_retired
 project.definition_file
 project.input_type
 project.unusable
+publish.lake_refused
 python_packages.architecture_differs
 python_packages.compile_failed
 python_packages.core_version
@@ -497,6 +509,7 @@ remote.unavailable
 remote.url
 report.preview.attributes
 repository.not_found
+rollback_before_upgrade
 saved.cycle
 saved.depth
 saved.folder_limit

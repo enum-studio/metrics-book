@@ -236,7 +236,8 @@ def load_conventions(root: Path, *, text: str | None = None) -> Loaded | None:
                     field,
                     value,
                     f"An integer from {rule.minimum} to {rule.maximum}.",
-                    f"Use {rule.default}.",
+                    f"Use an integer from {rule.minimum} to {rule.maximum}; "
+                    f"the default is {rule.default}.",
                 )
                 return _INVALID
         elif rule.kind == "enum" or rule.kind == "off_only":

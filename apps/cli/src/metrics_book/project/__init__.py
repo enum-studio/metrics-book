@@ -26,7 +26,7 @@ from metrics_book.output.refusal import Refusal, RefusalError, refuse
 if TYPE_CHECKING:
     from metrics_book.project.syncs import SyncDefinition
 
-FORMAT = 3
+FORMAT = 4
 DEFAULT_PALETTE = "bottle"
 STACK_FILE = "stack.yml"
 TERMS = "terms"
@@ -38,6 +38,7 @@ META_FILE = "_meta.yaml"
 ACCESS_SCHEMA_BY_FILE = {
     "access/anonymous.yml": "anonymous",
     "access/service_accounts.yml": "service_accounts",
+    "access/apps.yml": "apps",
 }
 # The ones the api also reads, so it keeps copies of their schemas.
 API_SCHEMA_BY_FILE = {"syncs.yml": "syncs", **ACCESS_SCHEMA_BY_FILE}

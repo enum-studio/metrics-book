@@ -1,0 +1,944 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { decodeJwt } from "jose";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import {
+  API,
+  APP_REDIRECT,
+  BASE,
+  INVALID,
+  MCP,
+  apps,
+  approve,
+  authenticate,
+  connect,
+  consentPageFor,
+  declareApp,
+  forge,
+  json,
+  mcp,
+  migrator,
+  opsAct,
+  redeem,
+  refusal,
+  register,
+  resources,
+  rest,
+  send,
+  signIn,
+  undeclareApp,
+} from "../../test/mcp-harness.js";
+import { MCP_WRITE_SCOPES } from "./requested-scope.js";
+import { ServiceError } from "../services/service-error.js";
+
+// A declared app (access/apps.yml, docs/decisions/auth.md): a public client
+// app:<name> with PKCE, a token for /api/v1 alone and read scopes only, CORS
+// for its declared origins and for nothing else.
+
+const API_INVALID = [401, 'Bearer error="invalid_token"'];
+const SCOPE = "metrics:read offline_access";
+
+type App = Awaited<ReturnType<typeof declareApp>>;
+
+/** A person signed in, who allows the app: its tokens for /api/v1. */
+async function appTokens(app: App, scope = SCOPE) {
+  const person = await signIn();
+  const { code, verifier, askedForConsent } = await approve(
+    app.client,
+    person.cookie,
+    scope,
+    API,
+  );
+  expect(askedForConsent).toBe(true);
+  const exchanged = await redeem(app.client, code, verifier, API);
+  expect(exchanged.status).toBe(200);
+  const tokens = await json(exchanged);
+  const accessToken = String(tokens.access_token);
+  return {
+    ...person,
+    accessToken,
+    refreshToken: String(tokens.refresh_token),
+    claims: decodeJwt(accessToken),
+    header: JSON.parse(
+      Buffer.from(accessToken.split(".")[0] ?? "", "base64url").toString(),
+    ) as Record<string, unknown>,
+  };
+}
+
+const whoami = (token: string, headers: Record<string, string> = {}) =>
+  send(
+    "/api/v1/whoami",
+    { headers: { authorization: `Bearer ${token}`, ...headers } },
+    undefined,
+    rest,
+  );
+
+/** The authorization request of a declared app, with these fields changed (undefined leaves one out). */
+function authorize(
+  app: App,
+  cookie: string,
+  change: Record<string, string | undefined> = {},
+) {
+  const verifier = randomBytes(32).toString("base64url");
+  const fields: Record<string, string | undefined> = {
+    response_type: "code",
+    client_id: app.client,
+    redirect_uri: APP_REDIRECT,
+    scope: SCOPE,
+    state: "state-1",
+    resource: API,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    ...change,
+  };
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(fields))
+    if (value !== undefined) query.set(name, value);
+  return send(`/api/auth/oauth2/authorize?${query.toString()}`, {
+    headers: { cookie },
+  });
+}
+
+/** Refused with no code, and never sent to a redirect URI the app does not declare. */
+async function refusedAuthorization(response: Response, error: string) {
+  if (response.status === 302) {
+    const back = new URL(response.headers.get("location") ?? "", BASE);
+    expect(back.origin + back.pathname).toBe(APP_REDIRECT);
+    expect(back.searchParams.get("error")).toBe(error);
+    expect(back.searchParams.get("code")).toBeNull();
+  } else {
+    expect(response.status).toBe(400);
+    expect(await json(response)).toMatchObject({ error });
+  }
+}
+
+function tokenRequest(
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+) {
+  return send("/api/auth/oauth2/token", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      ...headers,
+    },
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+
+describe("a declared app's sign-in", () => {
+  it("names the app on the consent page and gets a token for /api/v1 that acts as the person", async () => {
+    const app = await declareApp();
+    const person = await signIn();
+    const { page } = await consentPageFor(
+      app.client,
+      person.cookie,
+      SCOPE,
+      API,
+    );
+    const text = await page?.text();
+    expect(text).toContain(app.name);
+    expect(text).toContain(app.client);
+    expect(text).not.toContain("registered itself");
+    expect(text).not.toContain("Not owned or operated");
+
+    const tokens = await appTokens(app);
+    expect(tokens.claims.aud).toBe(API);
+    expect(tokens.claims.azp).toBe(app.client);
+    const asApp = await whoami(tokens.accessToken);
+    expect(asApp.status).toBe(200);
+    const asSession = await send(
+      "/api/v1/whoami",
+      { headers: { cookie: tokens.cookie } },
+      undefined,
+      rest,
+    );
+    expect(asSession.status).toBe(200);
+    const [fromApp, fromSession] = [await json(asApp), await json(asSession)];
+    // The same person, with the same roles and attributes: whatever a row
+    // rule or a masked column gives the person, it gives the app's token.
+    expect(fromApp.id).toBe(fromSession.id);
+    expect(fromApp.kind).toBe("person");
+    expect(fromApp.roles).toEqual(fromSession.roles);
+    expect(fromApp.attributes).toEqual(fromSession.attributes);
+
+    const refreshed = await tokenRequest({
+      grant_type: "refresh_token",
+      client_id: app.client,
+      refresh_token: tokens.refreshToken,
+      resource: API,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(
+      (await whoami(String((await json(refreshed)).access_token))).status,
+    ).toBe(200);
+  });
+
+  it("keeps working on its live consent after the person's session ends", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    const signedOut = await send("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie: tokens.cookie, origin: BASE },
+    });
+    expect(signedOut.status).toBe(200);
+    const refreshed = await tokenRequest({
+      grant_type: "refresh_token",
+      client_id: app.client,
+      refresh_token: tokens.refreshToken,
+      resource: API,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(
+      (await whoami(String((await json(refreshed)).access_token))).status,
+    ).toBe(200);
+  });
+});
+
+describe("a declared app's audience", () => {
+  it("is /api/v1 alone: its token is refused at /api/mcp, and a connector's at /api/v1", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    expect(await refusal(await mcp(tokens.accessToken))).toEqual(INVALID);
+    // Even signed for the MCP audience, an app's token is refused there.
+    const forged = await forge(tokens, { aud: MCP });
+    expect(await refusal(await mcp(forged))).toEqual(INVALID);
+
+    const connector = await connect();
+    expect(await refusal(await whoami(connector.accessToken))).toEqual(
+      API_INVALID,
+    );
+  });
+
+  it("is refused for the MCP resource at authorize and at the token endpoint", async () => {
+    const app = await declareApp();
+    const { cookie } = await signIn();
+    await refusedAuthorization(
+      await authorize(app, cookie, { resource: MCP }),
+      "invalid_target",
+    );
+    const tokens = await appTokens(app);
+    const refreshed = await tokenRequest({
+      grant_type: "refresh_token",
+      client_id: app.client,
+      refresh_token: tokens.refreshToken,
+      resource: MCP,
+    });
+    expect(refreshed.status).toBe(400);
+    expect(await json(refreshed)).toMatchObject({ error: "invalid_target" });
+  });
+
+  it("checks the live declaration on every request: an app gone from it is refused before any start-up sync, and back in it works again", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    expect((await whoami(tokens.accessToken)).status).toBe(200);
+    // Only the declaration the api holds changes: the client, the consent
+    // and the tokens all stay in the database.
+    const declared = apps.get(app.name);
+    apps.delete(app.name);
+    try {
+      expect(await refusal(await whoami(tokens.accessToken))).toEqual(
+        API_INVALID,
+      );
+    } finally {
+      if (declared !== undefined) apps.set(app.name, declared);
+    }
+    expect((await whoami(tokens.accessToken)).status).toBe(200);
+  });
+
+  it("ends when the project no longer declares the app: its token, its refresh and a token naming an undeclared app", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    expect((await whoami(tokens.accessToken)).status).toBe(200);
+    const ghost = await forge(tokens, { azp: "app:never_declared" });
+    expect(await refusal(await whoami(ghost))).toEqual(API_INVALID);
+
+    await undeclareApp(app.name);
+    expect(await refusal(await whoami(tokens.accessToken))).toEqual(
+      API_INVALID,
+    );
+    const refreshed = await tokenRequest({
+      grant_type: "refresh_token",
+      client_id: app.client,
+      refresh_token: tokens.refreshToken,
+      resource: API,
+    });
+    expect(refreshed.status).toBeGreaterThanOrEqual(400);
+    const { cookie } = await signIn();
+    await refusedAuthorization(await authorize(app, cookie), "invalid_client");
+    // Declared again, the old grant stays gone.
+    await declareApp({ name: app.name });
+    expect(await refusal(await whoami(tokens.accessToken))).toEqual(
+      API_INVALID,
+    );
+  });
+});
+
+describe("a declared app's scopes", () => {
+  it("are refused beyond read at authorize: access:write, ops:write, an MCP write scope and an undeclared scope", async () => {
+    const app = await declareApp({
+      scopes: ["metrics:read", "offline_access"],
+    });
+    const { cookie } = await signIn();
+    expect(MCP_WRITE_SCOPES.length).toBeGreaterThan(0);
+    for (const scope of [
+      "metrics:read access:write",
+      "metrics:read ops:write",
+      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+      "metrics:read profile",
+    ]) {
+      const response = await authorize(app, cookie, { scope });
+      expect(response.status, scope).not.toBe(200);
+      if (response.status === 302) {
+        const back = new URL(response.headers.get("location") ?? "", BASE);
+        expect(back.pathname, scope).not.toBe("/consent");
+        expect(back.searchParams.get("code"), scope).toBeNull();
+      }
+    }
+  });
+
+  it("are refused beyond read at the token endpoint", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    for (const scope of [
+      "metrics:read access:write",
+      "metrics:read ops:write",
+      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+    ]) {
+      const refreshed = await tokenRequest({
+        grant_type: "refresh_token",
+        client_id: app.client,
+        refresh_token: tokens.refreshToken,
+        resource: API,
+        scope,
+      });
+      expect(refreshed.status, scope).toBe(400);
+      expect(await json(refreshed), scope).toMatchObject({
+        error: "invalid_scope",
+      });
+    }
+  });
+
+  it("are re-checked on every request: a token signed with a write scope or one the app does not declare is refused", async () => {
+    const app = await declareApp({
+      scopes: ["metrics:read", "offline_access"],
+    });
+    const tokens = await appTokens(app);
+    for (const scope of [
+      "metrics:read access:write",
+      "metrics:read ops:write",
+      ...MCP_WRITE_SCOPES.map((write) => `metrics:read ${write}`),
+      "metrics:read profile",
+    ]) {
+      const forged = await forge(tokens, { scope });
+      expect(await refusal(await whoami(forged)), scope).toEqual(API_INVALID);
+    }
+  });
+
+  it("write nothing: a token that reaches a write route of /api/v1 is refused there, and the reads pass", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    // Every route checks its own credential: this one stands in for any of them.
+    const routes = new Hono();
+    routes.all("/api/v1/*", async (c) =>
+      c.json(await authenticate(c, resources.api)),
+    );
+    const call = (method: string, path: string) =>
+      send(
+        path,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${tokens.accessToken}`,
+            "content-type": "application/json",
+          },
+          body: method === "GET" ? undefined : "{}",
+        },
+        undefined,
+        routes,
+      );
+    for (const [method, path] of [
+      ["PUT", "/api/v1/me/pins"],
+      ["POST", "/api/v1/me/alerts"],
+      ["DELETE", "/api/v1/me/connections/1"],
+      ["PATCH", "/api/v1/questions/1"],
+      ["POST", "/api/v1/pages/sales/export"],
+      ["POST", "/api/v1/query/extra"],
+      ["POST", "/api/v1/pages/read"],
+    ] as const)
+      expect((await call(method, path)).status, `${method} ${path}`).toBe(403);
+    for (const [method, path] of [
+      ["GET", "/api/v1/catalog"],
+      ["POST", "/api/v1/query"],
+      ["POST", "/api/v1/pages/sales/overview/read"],
+    ] as const)
+      expect((await call(method, path)).status, `${method} ${path}`).toBe(200);
+  });
+});
+
+describe("a declared app's reach", () => {
+  /** A stand-in for an ops read route: the person's credential, then the ops guard of services/ops-action.ts. */
+  const ops = new Hono();
+  ops.get("/api/v1/ops/doctor", async (c) => {
+    const principal = await authenticate(c, resources.api);
+    try {
+      return c.json(
+        await opsAct(
+          { principal, requestId: randomUUID() },
+          "read",
+          "doctor",
+          () => Promise.resolve({ ok: true }),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ServiceError)
+        return c.json({ error: error.code }, error.status);
+      throw error;
+    }
+  });
+
+  it("reads neither the audit log nor the stack's operations, for an admin or an operator", async () => {
+    const app = await declareApp();
+    for (const role of ["admin", "ops_reader"]) {
+      const person = await signIn([role]);
+      const { code, verifier } = await approve(
+        app.client,
+        person.cookie,
+        SCOPE,
+        API,
+      );
+      const exchanged = await redeem(app.client, code, verifier, API);
+      expect(exchanged.status, role).toBe(200);
+      const bearer = {
+        authorization: `Bearer ${String((await json(exchanged)).access_token)}`,
+      };
+      const audit = await send("/api/v1/admin/audit", { headers: bearer });
+      expect(audit.status, role).toBe(403);
+      expect(await json(audit), role).toMatchObject({ error: "forbidden" });
+      const asApp = await send(
+        "/api/v1/ops/doctor",
+        { headers: bearer },
+        undefined,
+        ops,
+      );
+      expect(asApp.status, role).toBe(403);
+      // The same person in the browser reads them: the refusal is the app's.
+      const asSession = await send(
+        "/api/v1/ops/doctor",
+        { headers: { cookie: person.cookie } },
+        undefined,
+        ops,
+      );
+      expect(asSession.status, role).toBe(200);
+      if (role === "admin")
+        expect(
+          (
+            await send("/api/v1/admin/audit", {
+              headers: { cookie: person.cookie },
+            })
+          ).status,
+        ).toBe(200);
+    }
+  });
+});
+
+describe("a declared app's PKCE and redirect URIs", () => {
+  it("are refused without PKCE, with plain, and for a redirect URI not exactly declared", async () => {
+    const app = await declareApp();
+    const { cookie } = await signIn();
+    await refusedAuthorization(
+      await authorize(app, cookie, {
+        code_challenge: undefined,
+        code_challenge_method: undefined,
+      }),
+      "invalid_request",
+    );
+    await refusedAuthorization(
+      await authorize(app, cookie, {
+        code_challenge: "a".repeat(43),
+        code_challenge_method: "plain",
+      }),
+      "invalid_request",
+    );
+    await refusedAuthorization(
+      await authorize(app, cookie, { code_challenge_method: undefined }),
+      "invalid_request",
+    );
+    for (const redirect of [
+      `${APP_REDIRECT}/`,
+      `${APP_REDIRECT}?next=1`,
+      APP_REDIRECT.toUpperCase(),
+      "https://evil.example/callback",
+    ]) {
+      const response = await authorize(app, cookie, { redirect_uri: redirect });
+      expect(response.status, redirect).toBe(400);
+      expect(response.headers.get("location"), redirect).toBeNull();
+    }
+  });
+
+  it("are refused at the token endpoint for a code exchanged without its verifier", async () => {
+    const app = await declareApp();
+    const { cookie } = await signIn();
+    const { code } = await approve(app.client, cookie, SCOPE, API);
+    const exchanged = await tokenRequest({
+      grant_type: "authorization_code",
+      client_id: app.client,
+      redirect_uri: APP_REDIRECT,
+      code,
+      resource: API,
+    });
+    expect(exchanged.status).toBe(400);
+  });
+});
+
+describe("registration", () => {
+  it("never makes an app: client, by dynamic registration or as a metadata document's client", async () => {
+    const registered = await send("/api/auth/oauth2/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        client_id: "app:portal",
+        client_name: "portal",
+        redirect_uris: [APP_REDIRECT],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+      }),
+    });
+    if (registered.status === 201) {
+      const clientId = String((await json(registered)).client_id);
+      await migrator.query("delete from oauth_client where client_id = $1", [
+        clientId,
+      ]);
+      expect(clientId.startsWith("app:")).toBe(false);
+    } else expect(registered.status).toBe(400);
+    // The database refuses every app: client that is not a declared app's
+    // shape: one a metadata document or a registration would store.
+    const base = {
+      token_endpoint_auth_method: "none",
+      grant_types: "{authorization_code,refresh_token}",
+      response_types: "{code}",
+      require_pkce: true,
+      scopes: "{metrics:read}",
+      skip_consent: false,
+      client_discovery_id: null as string | null,
+      client_secret: null as string | null,
+    };
+    for (const shape of [
+      { ...base, client_discovery_id: "cimd" },
+      { ...base, client_secret: "digest" },
+      { ...base, skip_consent: true },
+      { ...base, require_pkce: false },
+      { ...base, scopes: "{metrics:read,ops:write}" },
+      { ...base, grant_types: "{authorization_code,client_credentials}" },
+    ]) {
+      await expect(
+        migrator.query(
+          `insert into oauth_client (id, client_id, redirect_uris,
+             token_endpoint_auth_method, grant_types, response_types,
+             require_pkce, scopes, skip_consent, client_discovery_id,
+             client_secret, created_at, updated_at)
+           values (gen_random_uuid()::text, 'app:refused_shape', $1, $2, $3,
+             $4, $5, $6, $7, $8, $9, now(), now())`,
+          [
+            [APP_REDIRECT],
+            shape.token_endpoint_auth_method,
+            shape.grant_types,
+            shape.response_types,
+            shape.require_pkce,
+            shape.scopes,
+            shape.skip_consent,
+            shape.client_discovery_id,
+            shape.client_secret,
+          ],
+        ),
+        JSON.stringify(shape),
+      ).rejects.toThrow(/oauth_client_(declared_app|service_account)_check/u);
+    }
+    // A registered client's own id is never one an app could take.
+    expect((await register()).startsWith("app:")).toBe(false);
+  });
+});
+
+describe("CORS", () => {
+  const preflight = (path: string, origin: string) =>
+    send(path, {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization, content-type",
+      },
+    });
+
+  it("answers a declared origin with that origin exactly, never credentials", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const tokens = await appTokens(app);
+    const read = await send("/api/v1/openapi.json", {
+      headers: { origin, authorization: `Bearer ${tokens.accessToken}` },
+    });
+    expect(read.status).toBe(200);
+    expect(read.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(read.headers.get("access-control-allow-credentials")).toBeNull();
+    expect(read.headers.get("vary")).toMatch(/\bOrigin\b/u);
+    // A refusal of the app's token carries it too, so the app can read why
+    // and refresh: here its token, expired an hour ago.
+    const expired = await forge(tokens, {
+      exp: Math.floor(Date.now() / 1000) - 3600,
+    });
+    const refused = await send("/api/v1/openapi.json", {
+      headers: { origin, authorization: `Bearer ${expired}` },
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("access-control-allow-origin")).toBe(origin);
+    // A bearer that is no app's token gets none (see "keys CORS to the app's
+    // own token" below).
+    const junk = await send("/api/v1/openapi.json", {
+      headers: { origin, authorization: "Bearer junk" },
+    });
+    expect(junk.status).toBe(401);
+    expect(junk.headers.get("access-control-allow-origin")).toBeNull();
+
+    for (const path of ["/api/v1/query", "/api/auth/oauth2/token"]) {
+      const answered = await preflight(path, origin);
+      expect(answered.status, path).toBe(204);
+      expect(await answered.text(), path).toBe("");
+      expect(answered.headers.get("access-control-allow-origin"), path).toBe(
+        origin,
+      );
+      expect(answered.headers.get("access-control-allow-headers"), path).toBe(
+        "Authorization, Content-Type",
+      );
+      expect(
+        answered.headers.get("access-control-allow-credentials"),
+        path,
+      ).toBeNull();
+    }
+  });
+
+  it("lets a declared app's browser code exchange its code and refresh at the token endpoint", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const person = await signIn();
+    const { code, verifier } = await approve(
+      app.client,
+      person.cookie,
+      SCOPE,
+      API,
+    );
+    const exchanged = await tokenRequest(
+      {
+        grant_type: "authorization_code",
+        client_id: app.client,
+        redirect_uri: APP_REDIRECT,
+        code,
+        code_verifier: verifier,
+        resource: API,
+      },
+      { origin },
+    );
+    expect(exchanged.status).toBe(200);
+    expect(exchanged.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(
+      exchanged.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+    const refreshed = await tokenRequest(
+      {
+        grant_type: "refresh_token",
+        client_id: app.client,
+        refresh_token: String((await json(exchanged)).refresh_token),
+        resource: API,
+      },
+      { origin },
+    );
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.headers.get("access-control-allow-origin")).toBe(origin);
+  });
+
+  it("gives an undeclared origin no CORS headers, a preflight included", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    const origin = "https://undeclared.example.com";
+    const read = await send("/api/v1/openapi.json", {
+      headers: { origin, authorization: `Bearer ${tokens.accessToken}` },
+    });
+    expect(read.headers.get("access-control-allow-origin")).toBeNull();
+    for (const path of ["/api/v1/query", "/api/auth/oauth2/token"]) {
+      const answered = await preflight(path, origin);
+      expect(
+        answered.headers.get("access-control-allow-origin"),
+        path,
+      ).toBeNull();
+      expect(
+        answered.headers.get("access-control-allow-methods"),
+        path,
+      ).toBeNull();
+    }
+    // And a write from it is refused by the origin check.
+    const write = await send("/api/v1/query", {
+      method: "POST",
+      headers: {
+        origin,
+        authorization: `Bearer ${tokens.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(write.status).toBe(403);
+    expect(await json(write)).toMatchObject({ error: "origin_refused" });
+  });
+
+  it("serves no CORS on /api/auth paths but the token endpoint, on /api/mcp or on screens", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    for (const path of [
+      "/api/auth/oauth2/authorize",
+      "/api/auth/oauth2/register",
+      "/api/auth/sign-out",
+      "/api/auth/get-session",
+      "/api/auth/oauth2/token/",
+      "/api/mcp",
+      "/api/v1",
+      "/consent",
+      "/sign-in",
+      "/",
+    ]) {
+      const answered = await preflight(path, origin);
+      expect(
+        answered.headers.get("access-control-allow-origin"),
+        path,
+      ).toBeNull();
+      const read = await send(path, { headers: { origin } });
+      expect(read.headers.get("access-control-allow-origin"), path).toBeNull();
+    }
+    // A post to them from the app's origin is refused by the origin check.
+    for (const path of [
+      "/api/auth/oauth2/register",
+      "/api/auth/sign-out",
+      "/consent",
+    ]) {
+      const posted = await send(path, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(posted.status, path).toBe(403);
+      expect(
+        posted.headers.get("access-control-allow-origin"),
+        path,
+      ).toBeNull();
+    }
+  });
+
+  it("refuses a declared origin that carries our session cookie, and gives it no CORS headers", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const tokens = await appTokens(app);
+    for (const path of ["/api/v1/query", "/api/auth/oauth2/token"]) {
+      const posted = await send(path, {
+        method: "POST",
+        headers: {
+          origin,
+          cookie: tokens.cookie,
+          authorization: `Bearer ${tokens.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      });
+      expect(posted.status, path).toBe(403);
+      expect(await json(posted), path).toMatchObject({
+        error: "origin_refused",
+      });
+      expect(
+        posted.headers.get("access-control-allow-origin"),
+        path,
+      ).toBeNull();
+    }
+    const read = await send("/api/v1/openapi.json", {
+      headers: { origin, cookie: tokens.cookie },
+    });
+    expect(read.headers.get("access-control-allow-origin")).toBeNull();
+    // Without a bearer token, /api/v1 from the app's origin is refused too.
+    const bare = await send("/api/v1/query", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(bare.status).toBe(403);
+    expect(await json(bare)).toMatchObject({ error: "origin_refused" });
+  });
+
+  it("keys CORS and the origin check to the app's own token: an API key, a page export's token, the CLI's token or another app's token gets neither", async () => {
+    const app = await declareApp();
+    const other = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const tokens = await appTokens(app);
+    const others = await appTokens(other);
+    const bearers: [string, string][] = [
+      ["an API key", `mb_sk_${randomBytes(32).toString("base64url")}`],
+      ["a page export's token", `mb_pr_${randomBytes(32).toString("hex")}`],
+      ["the CLI's token", await forge(tokens, { azp: "mb-cli" })],
+      ["another app's token", others.accessToken],
+      [
+        "a token naming no declared app",
+        await forge(tokens, { azp: "app:never_declared" }),
+      ],
+      ["no JWT at all", "junk"],
+    ];
+    for (const [what, bearer] of bearers) {
+      const read = await send("/api/v1/openapi.json", {
+        headers: { origin, authorization: `Bearer ${bearer}` },
+      });
+      expect(read.headers.get("access-control-allow-origin"), what).toBeNull();
+      const posted = await send("/api/v1/query", {
+        method: "POST",
+        headers: {
+          origin,
+          authorization: `Bearer ${bearer}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      });
+      expect(posted.status, what).toBe(403);
+      expect(await json(posted), what).toMatchObject({
+        error: "origin_refused",
+      });
+      expect(
+        posted.headers.get("access-control-allow-origin"),
+        what,
+      ).toBeNull();
+    }
+    // Any credential header at the token endpoint is held to the same test.
+    const basic = await tokenRequest(
+      {
+        grant_type: "refresh_token",
+        client_id: app.client,
+        refresh_token: tokens.refreshToken,
+        resource: API,
+      },
+      {
+        origin,
+        authorization: `Basic ${Buffer.from(`${app.client}:x`).toString("base64")}`,
+      },
+    );
+    expect(basic.status).toBe(403);
+    expect(basic.headers.get("access-control-allow-origin")).toBeNull();
+    // The other app's token works from its own origin.
+    const own = await send("/api/v1/openapi.json", {
+      headers: {
+        origin: other.origins?.[0] ?? "",
+        authorization: `Bearer ${others.accessToken}`,
+      },
+    });
+    expect(own.headers.get("access-control-allow-origin")).toBe(
+      other.origins?.[0],
+    );
+  });
+
+  it("gives an origin that nearly matches a declared one no CORS headers, and the origin check refuses it", async () => {
+    const app = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const host = new URL(origin).host;
+    const tokens = await appTokens(app);
+    for (const near of [
+      `https://${host.toUpperCase()}`,
+      `https://${host}:443`,
+      `https://${host}:8443`,
+      `${origin}/`,
+      `https://www.${host}`,
+      `https://${host}.evil.example`,
+      `http://${host}`,
+      "null",
+    ]) {
+      const read = await send("/api/v1/openapi.json", {
+        headers: {
+          origin: near,
+          authorization: `Bearer ${tokens.accessToken}`,
+        },
+      });
+      expect(read.headers.get("access-control-allow-origin"), near).toBeNull();
+      for (const path of ["/api/v1/query", "/api/auth/oauth2/token"]) {
+        const answered = await preflight(path, near);
+        expect(
+          answered.headers.get("access-control-allow-origin"),
+          `${near} ${path}`,
+        ).toBeNull();
+      }
+      const posted = await send("/api/v1/query", {
+        method: "POST",
+        headers: {
+          origin: near,
+          authorization: `Bearer ${tokens.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      });
+      expect(posted.status, near).toBe(403);
+      expect(await json(posted), near).toMatchObject({
+        error: "origin_refused",
+      });
+      const exchanged = await tokenRequest(
+        {
+          grant_type: "refresh_token",
+          client_id: app.client,
+          refresh_token: tokens.refreshToken,
+          resource: API,
+        },
+        { origin: near },
+      );
+      expect(exchanged.status, near).toBe(403);
+      expect(
+        exchanged.headers.get("access-control-allow-origin"),
+        near,
+      ).toBeNull();
+    }
+  });
+});
+
+describe("a repeated client_id", () => {
+  it("is refused at authorize and at the token endpoint, an empty second value included", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    for (const body of [
+      `client_id=${encodeURIComponent(app.client)}&client_id=`,
+      `client_id=&client_id=${encodeURIComponent(app.client)}`,
+      `client_id=${encodeURIComponent(app.client)}&client_id=mb-cli`,
+    ]) {
+      const refreshed = await send("/api/auth/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `grant_type=refresh_token&${body}&refresh_token=${encodeURIComponent(tokens.refreshToken)}&resource=${encodeURIComponent(API)}`,
+      });
+      expect(refreshed.status, body).toBe(400);
+      expect(await json(refreshed), body).toMatchObject({
+        error: "invalid_request",
+      });
+    }
+    const { cookie } = await signIn();
+    const verifier = randomBytes(32).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: app.client,
+      redirect_uri: APP_REDIRECT,
+      scope: SCOPE,
+      state: "state-1",
+      resource: API,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    for (const second of ["", "mb-cli", app.client]) {
+      const repeated = new URLSearchParams(query);
+      repeated.append("client_id", second);
+      const response = await send(
+        `/api/auth/oauth2/authorize?${repeated.toString()}`,
+        { headers: { cookie } },
+      );
+      expect(response.status, second).toBe(400);
+      expect(response.headers.get("location"), second).toBeNull();
+      expect(await json(response), second).toMatchObject({
+        error: "invalid_request",
+      });
+    }
+  });
+});

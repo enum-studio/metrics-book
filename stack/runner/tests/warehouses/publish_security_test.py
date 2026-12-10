@@ -10,6 +10,7 @@ import duckdb
 import psycopg
 import pytest
 from testkit.postgres import Database
+from warehouses.lake_support import ORDERS, built_lake, generation_files, orders
 from warehouses_support import (
     PUBLISH_MANIFEST,
     served_path,
@@ -18,7 +19,7 @@ from warehouses_support import (
 )
 
 from metrics_book.project import Project
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.postgres import PostgresWarehouse
 
@@ -33,19 +34,22 @@ def test_duckdb_rejects_mart_names_before_moving_serving_evidence(
 
     warehouse = duckdb_warehouse
     first, second = (str(uuid.uuid4()) for _ in range(2))
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     history = (warehouse.anfra_config / "served.json").read_bytes()
-    write_duckdb_run(warehouse.marts, second, 11)
-    (warehouse.marts / second / "fct_orders.parquet").rename(
-        warehouse.marts / second / f"{name}.parquet"
-    )
+    from warehouses.lake_support import attach, prepare
+
+    prepare(warehouse)
+    quoted = '"' + name.replace('"', '""') + '"'
+    with attach(warehouse) as connection:
+        connection.execute(f"alter table lake.marts.fct_orders rename to {quoted}")
     manifest = copy.deepcopy(PUBLISH_MANIFEST)
     manifest["nodes"]["model.acme.fct_orders"]["alias"] = name
     with pytest.raises(WarehouseError):
         warehouse.publish(second, export_models=(), manifest=manifest)
     assert warehouse.current_run() == first
     assert (warehouse.anfra_config / "served.json").read_bytes() == history
+    assert not (warehouse.marts / second).exists()
 
 
 def test_duckdb_legacy_links_are_ignored_before_first_publish(
@@ -56,7 +60,7 @@ def test_duckdb_legacy_links_are_ignored_before_first_publish(
 
     warehouse = duckdb_warehouse
     first, second = (str(uuid.uuid4()) for _ in range(2))
-    write_duckdb_run(warehouse.marts, first, 7)
+    write_duckdb_run(warehouse, first, 7)
     (warehouse.marts / "served.json").write_text(json.dumps([first]))
     os.symlink(first, warehouse.marts / "current")
     manifest = orders_manifest(tmp_path / "manifest.json")
@@ -67,14 +71,14 @@ def test_duckdb_legacy_links_are_ignored_before_first_publish(
     manifest.write_text(json.dumps(document))
     warehouse.prepare_serving(manifest, tmp_path / "anfra")
     assert not (warehouse.marts / first / ".marts.json").exists()
-    assert not (warehouse.marts / first / "absent.parquet").exists()
+    assert not (warehouse.marts / first / "absent").exists()
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as c:
         assert c.execute("select net_sales from marts.fct_orders").fetchall() == []
         assert c.execute("select net_sales from marts.absent").fetchall() == []
     assert warehouse.current_run() is None
     assert os.readlink(warehouse.marts / "current") == first
     assert json.loads((warehouse.marts / "served.json").read_text()) == [first]
-    write_duckdb_run(warehouse.marts, second, 11)
+    write_duckdb_run(warehouse, second, 11)
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(manifest, tmp_path / "anfra")
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as c:
@@ -90,11 +94,23 @@ def test_publish_mismatch_names_the_missing_mart(
     warehouse = request.getfixturevalue(fixture)
     run_id = str(uuid.uuid4())
     if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse.marts, run_id, 7)
+        write_duckdb_run(warehouse, run_id, 7)
     else:
         write_postgres_run(warehouse.url, run_id, 7)
     manifest = copy.deepcopy(PUBLISH_MANIFEST)
     manifest["nodes"]["model.acme.fct_orders"]["alias"] = "missing_mart"
+    if isinstance(warehouse, DuckdbWarehouse):
+        # The lake has no such table: refused while validating the catalog.
+        with pytest.raises(WarehouseRefusal) as caught:
+            warehouse.publish(run_id, export_models=(), manifest=manifest)
+        assert (caught.value.code, caught.value.field, caught.value.value) == (
+            "partial_build_mart_unserved",
+            "args.select",
+            ["missing_mart"],
+        )
+        assert warehouse.current_run() is None
+        assert not (warehouse.marts / run_id).exists()
+        return
     with pytest.raises(WarehouseError, match=r"publish_marts_mismatch.*missing_mart"):
         warehouse.publish(run_id, export_models=(), manifest=manifest)
 
@@ -106,7 +122,7 @@ def test_duckdb_startup_ignores_corrupt_mart_names_after_catalog_loss(
 
     warehouse = duckdb_warehouse
     run_id = str(uuid.uuid4())
-    write_duckdb_run(warehouse.marts, run_id, 7)
+    write_duckdb_run(warehouse, run_id, 7)
     warehouse.publish(run_id, export_models=(), manifest=PUBLISH_MANIFEST)
     (warehouse.marts / run_id / ".marts.json").write_text("invalid json")
     warehouse.prepare_serving(
@@ -166,7 +182,7 @@ def test_duckdb_publish_removes_only_stale_unique_serving_stages(
     unrelated = warehouse.anfra_config / ".serve.duckdb.operator.new"
     unrelated.write_bytes(b"operator file")
     run_id = str(uuid.uuid4())
-    write_duckdb_run(warehouse.marts, run_id, 7)
+    write_duckdb_run(warehouse, run_id, 7)
     warehouse.publish(run_id, export_models=(), manifest=PUBLISH_MANIFEST)
     assert not stale.exists()
     assert unrelated.read_bytes() == b"operator file"
@@ -180,7 +196,7 @@ def test_duckdb_explicit_empty_publish_and_rollback_guard(
 
     warehouse = duckdb_warehouse
     first, empty, last = (str(uuid.uuid4()) for _ in range(3))
-    write_duckdb_run(warehouse.marts, first, net_sales=1)
+    write_duckdb_run(warehouse, first, net_sales=1)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), tmp_path / "anfra"
@@ -202,7 +218,7 @@ def test_duckdb_explicit_empty_publish_and_rollback_guard(
             ).fetchall()
             == []
         )
-    write_duckdb_run(warehouse.marts, last, net_sales=2)
+    write_duckdb_run(warehouse, last, net_sales=2)
     warehouse.publish(last, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.rollback() == first
     assert warehouse.current_run() == first
@@ -253,7 +269,7 @@ def test_duckdb_publishes_only_a_run_id(
 ) -> None:
     marts = duckdb_warehouse.marts
     served = str(uuid.uuid4())
-    write_duckdb_run(marts, served, net_sales=1)
+    write_duckdb_run(duckdb_warehouse, served, net_sales=1)
     duckdb_warehouse.publish(served, export_models=(), manifest=PUBLISH_MANIFEST)
     # Each name is a directory, so only the run id check stands in the way.
     (marts.parent / "x").mkdir()
@@ -270,7 +286,7 @@ def test_duckdb_publishes_only_a_run_id(
 def test_duckdb_rolls_back_only_to_a_run_id(duckdb_warehouse: DuckdbWarehouse) -> None:
     marts = duckdb_warehouse.marts
     served = str(uuid.uuid4())
-    write_duckdb_run(marts, served, net_sales=1)
+    write_duckdb_run(duckdb_warehouse, served, net_sales=1)
     duckdb_warehouse.publish(served, export_models=(), manifest=PUBLISH_MANIFEST)
     (marts.parent / "x").mkdir()
     (duckdb_warehouse.anfra_config / "served.json").write_text(
@@ -310,7 +326,7 @@ def test_empty_runs_remain_missing_and_never_replace_last_nonempty_history(
     warehouse = request.getfixturevalue(fixture)
     first, *empties, last = [str(uuid.uuid4()) for _ in range(5)]
     if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse.marts, first, net_sales=1)
+        write_duckdb_run(warehouse, first, net_sales=1)
     else:
         write_postgres_run(warehouse.url, first, net_sales=1)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
@@ -319,8 +335,8 @@ def test_empty_runs_remain_missing_and_never_replace_last_nonempty_history(
         warehouse.publish(run, export_models=(), empty=True, manifest=PUBLISH_MANIFEST)
         warehouse.prepare_serving(manifest, tmp_path / "anfra")
         if isinstance(warehouse, DuckdbWarehouse):
-            assert (warehouse.marts / first / "fct_orders.parquet").exists()
-            assert not list((warehouse.marts / run).glob("*.parquet"))
+            assert generation_files(warehouse, first, "fct_orders")
+            assert not list((warehouse.marts / run).rglob("*.parquet"))
             with (
                 duckdb.connect(str(served_path(warehouse)), read_only=True) as c,
                 pytest.raises(duckdb.CatalogException),
@@ -338,11 +354,11 @@ def test_empty_runs_remain_missing_and_never_replace_last_nonempty_history(
                     c.execute("select * from marts.fct_orders")
     # A stray file or relation must not override the warehouse's empty marker.
     if isinstance(warehouse, DuckdbWarehouse):
-        shutil_source = warehouse.marts / first / "fct_orders.parquet"
-        (warehouse.marts / empties[-1] / "fct_orders.parquet").write_bytes(
-            shutil_source.read_bytes()
-        )
-        write_duckdb_run(warehouse.marts, last, net_sales=2)
+        (shutil_source,) = generation_files(warehouse, first, "fct_orders")
+        stray = warehouse.marts / empties[-1] / "fct_orders"
+        stray.mkdir(exist_ok=True)
+        (stray / "0.parquet").write_bytes(shutil_source.read_bytes())
+        write_duckdb_run(warehouse, last, net_sales=2)
     else:
         with psycopg.connect(warehouse.url) as c:
             c.execute(
@@ -372,7 +388,7 @@ def test_duckdb_empty_publish_and_rollback_replace_file_with_live_reader(
 
     warehouse = duckdb_warehouse
     first, empty = [str(uuid.uuid4()) for _ in range(2)]
-    write_duckdb_run(warehouse.marts, first, net_sales=7)
+    write_duckdb_run(warehouse, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prepare_serving(
         orders_manifest(tmp_path / "manifest.json"), warehouse.anfra_config
@@ -415,10 +431,39 @@ def test_duckdb_empty_publish_and_rollback_replace_file_with_live_reader(
 def test_unrequested_empty_publish_has_common_refusal_code(
     request: pytest.FixtureRequest, fixture: str
 ) -> None:
+    warehouse = request.getfixturevalue(fixture)
+    if isinstance(warehouse, DuckdbWarehouse):
+        # The duckdb warehouse publishes the lake, not a run's folder: with no
+        # build there is no lake, and publish refuses it before serving anything.
+        with pytest.raises(WarehouseRefusal) as caught:
+            warehouse.publish(
+                str(uuid.uuid4()), export_models=(), manifest=PUBLISH_MANIFEST
+            )
+        assert caught.value.code == "publish.lake_refused"
+        assert warehouse.current_run() is None
+        assert not [p for p in warehouse.marts.iterdir() if p.name != ".staging"]
+        return
     with pytest.raises(WarehouseError, match="publish_no_marts"):
-        request.getfixturevalue(fixture).publish(
+        warehouse.publish(
             str(uuid.uuid4()), export_models=(), manifest=PUBLISH_MANIFEST
         )
+
+
+def test_duckdb_publish_of_an_empty_lake_serves_nothing(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    from warehouses.lake_support import prepare
+
+    prepare(duckdb_warehouse)
+    with pytest.raises(WarehouseRefusal) as caught:
+        duckdb_warehouse.publish(
+            str(uuid.uuid4()), export_models=(), manifest=PUBLISH_MANIFEST
+        )
+    assert (caught.value.code, caught.value.value) == (
+        "partial_build_mart_unserved",
+        ["fct_orders"],
+    )
+    assert duckdb_warehouse.current_run() is None
 
 
 def test_postgres_prune_lock_wait_is_bounded(
@@ -466,14 +511,14 @@ def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
 
     warehouse = duckdb_warehouse
     first, second, empty = [str(uuid.uuid4()) for _ in range(3)]
-    write_duckdb_run(warehouse.marts, first, net_sales=7)
+    write_duckdb_run(warehouse, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     with duckdb.connect(
         str(warehouse.anfra_config / f"serve-{first}.duckdb"), read_only=True
     ) as reader:
         query = "select net_sales from marts.fct_orders"
         assert reader.execute(query).fetchone() == (7,)
-        write_duckdb_run(warehouse.marts, second, net_sales=11)
+        write_duckdb_run(warehouse, second, net_sales=11)
         warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
         assert reader.execute(query).fetchone() == (7,)
         with duckdb.connect(
@@ -509,7 +554,7 @@ def test_rollback_skips_empty_runs_and_explains_when_none_is_available(
         warehouse.rollback()
     first, *empties = [str(uuid.uuid4()) for _ in range(4)]
     if isinstance(warehouse, DuckdbWarehouse):
-        write_duckdb_run(warehouse.marts, first, net_sales=7)
+        write_duckdb_run(warehouse, first, net_sales=7)
     else:
         write_postgres_run(warehouse.url, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
@@ -531,20 +576,27 @@ def test_duckdb_publish_serves_only_manifest_marts(
 
     warehouse = duckdb_warehouse
     first, second = [str(uuid.uuid4()) for _ in range(2)]
-    write_duckdb_run(warehouse.marts, first, net_sales=7)
+    write_duckdb_run(warehouse, first, net_sales=7)
     manifest = json.loads(orders_manifest(tmp_path / "manifest.json").read_text())
     warehouse.publish(first, export_models=(), manifest=manifest)
-    write_duckdb_run(warehouse.marts, second, net_sales=11)
-    (warehouse.marts / second / "operator_private.parquet").write_bytes(
-        (warehouse.marts / second / "fct_orders.parquet").read_bytes()
+    built_lake(
+        warehouse,
+        {
+            **orders(11),
+            "operator_private": ORDERS.format(net_sales=11),
+            "dim_customers": ORDERS.format(net_sales=11),
+        },
     )
     manifest["nodes"]["model.acme.dim_customers"] = mart_node(
         "dim_customers", ORDER_COLUMNS
     )
-    (warehouse.marts / second / "dim_customers.parquet").write_bytes(
-        (warehouse.marts / second / "fct_orders.parquet").read_bytes()
-    )
     warehouse.publish(second, export_models=(), manifest=manifest)
+    # A table outside the manifest gets no folder, no sealed file and no view.
+    assert sorted(
+        path.name for path in (warehouse.marts / second).iterdir() if path.is_dir()
+    ) == ["dim_customers", "fct_orders"]
+    record = json.loads((warehouse.marts / second / ".publication.json").read_text())
+    assert "operator_private" not in json.dumps(record)
     warehouse.prepare_serving(tmp_path / "manifest.json", warehouse.anfra_config)
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
         assert reader.execute("select net_sales from marts.fct_orders").fetchone() == (
@@ -571,9 +623,9 @@ def test_duckdb_serving_writers_share_a_lock_and_unique_staged_files(
 
     warehouse = duckdb_warehouse
     first, second = [str(uuid.uuid4()) for _ in range(2)]
-    write_duckdb_run(warehouse.marts, first, net_sales=7)
+    write_duckdb_run(warehouse, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
-    write_duckdb_run(warehouse.marts, second, net_sales=11)
+    built_lake(warehouse, {**orders(11), "dim_customers": ORDERS.format(net_sales=11)})
     manifest = orders_manifest(tmp_path / "manifest.json")
     from warehouses_support import ORDER_COLUMNS, mart_node
 
@@ -583,9 +635,6 @@ def test_duckdb_serving_writers_share_a_lock_and_unique_staged_files(
         "dim_customers", ORDER_COLUMNS
     )
     new_manifest.write_text(json.dumps(document))
-    (warehouse.marts / second / "dim_customers.parquet").write_bytes(
-        (warehouse.marts / second / "fct_orders.parquet").read_bytes()
-    )
     sentinel = warehouse.anfra_config / ".serve.duckdb.new"
     sentinel.write_text("another writer's staged file")
     script = (
@@ -649,7 +698,7 @@ def test_duckdb_refuses_files_without_manifest_evidence(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
     run_id = str(uuid.uuid4())
-    write_duckdb_run(duckdb_warehouse.marts, run_id, net_sales=7)
+    write_duckdb_run(duckdb_warehouse, run_id, net_sales=7)
     with pytest.raises(WarehouseError, match="publish_manifest_required"):
         duckdb_warehouse.publish(run_id, export_models=())
     assert not (duckdb_warehouse.anfra_config / "data_sources.yml").exists()

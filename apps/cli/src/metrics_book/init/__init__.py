@@ -274,8 +274,8 @@ def stack_yml(name: str, core: str) -> str:
     return f"""\
 # This project's stack: the core version it runs on, its warehouse, where its
 # secrets come from, when its jobs run, how search embeds, and the checks it
-# turns off. Project format 3; mb check validates it.
-format: 3
+# turns off. Project format 4; mb check validates it.
+format: 4
 name: {name}
 core: {core}
 warehouse:

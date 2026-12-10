@@ -14,7 +14,7 @@ PUBLISH_MANIFEST = {
             "package_name": "acme",
             "alias": "fct_orders",
             "fqn": ["acme", "marts", "fct_orders"],
-            "config": {"materialized": "external"},
+            "config": {"materialized": "table"},
         }
     },
 }

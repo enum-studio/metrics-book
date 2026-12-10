@@ -1,4 +1,9 @@
-"""Compare kept Parquet marts with exact schemas and decimal values."""
+"""Compare the marts of two kept builds with exact schemas and decimal values.
+
+Each folder is one `dev_build.sh --keep` kept: build.duckdb and, beside it, the
+lake its marts are tables of (lake/). Both lakes are read only, at their latest
+snapshot.
+"""
 
 import argparse
 import json
@@ -6,12 +11,32 @@ from pathlib import Path
 
 import duckdb
 
+from metrics_book import lake
 
-def marts(root: Path) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
-    for path in sorted(root.glob("marts/*/*.parquet")):
-        found.setdefault(path.stem, []).append(str(path))
-    return found
+
+def marts(db: duckdb.DuckDBPyConnection, root: Path, alias: str) -> set[str]:
+    """The marts of the lake a kept build holds, attached read only as alias."""
+    folder = root / lake.FOLDER
+    if not lake.catalog_of(folder).is_file():
+        return set()
+    lake.attach(db, folder, read_only=True, alias=alias)
+    return {
+        name
+        for (name,) in db.execute(
+            "select table_name from duckdb_tables() "
+            "where database_name = ? and schema_name = ?",
+            [alias, lake.SCHEMA],
+        ).fetchall()
+    }
+
+
+def table(
+    db: duckdb.DuckDBPyConnection, alias: str, name: str
+) -> duckdb.DuckDBPyRelation:
+    quoted = ".".join(
+        '"' + part.replace('"', '""') + '"' for part in (alias, lake.SCHEMA, name)
+    )
+    return db.sql(f"select * from {quoted}")
 
 
 def differences(
@@ -57,15 +82,15 @@ def main() -> int:
         help="Excuse a named column and report its differences. Repeatable.",
     )
     args = parser.parse_args()
-    first, second = marts(args.dir_a), marts(args.dir_b)
     requested = set(args.unstable)
     seen: set[str] = set()
     results: list[dict[str, object]] = []
     failed = False
-    with duckdb.connect() as db:
-        for name in sorted(first.keys() | second.keys()):
-            a = db.read_parquet(first[name]) if name in first else None
-            b = db.read_parquet(second[name]) if name in second else None
+    with duckdb.connect(config=lake.config()) as db:
+        first, second = marts(db, args.dir_a, "a"), marts(db, args.dir_b, "b")
+        for name in sorted(first | second):
+            a = table(db, "a", name) if name in first else None
+            b = table(db, "b", name) if name in second else None
             rows_a, rows_b = (
                 len(a) if a is not None else None,
                 len(b) if b is not None else None,
@@ -139,7 +164,8 @@ def main() -> int:
                 field="marts",
                 value=0,
                 rule="No marts were compared.",
-                suggestion="Pass two kept builds containing marts/*/*.parquet.",
+                suggestion="Pass two folders dev_build.sh --keep kept, each "
+                "with its lake/ of marts.",
             )
         )
     settings = dict(double_decimal_places=12, decimal_comparison="exact")

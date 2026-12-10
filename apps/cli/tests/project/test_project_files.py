@@ -84,6 +84,7 @@ def test_every_schema_is_a_valid_json_schema() -> None:
         "action.schema.json",
         "alert.schema.json",
         "anonymous.schema.json",
+        "apps.schema.json",
         "apps_meta.schema.json",
         "area.schema.json",
         "assignments.schema.json",

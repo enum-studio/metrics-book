@@ -104,7 +104,6 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
     with tempfile.TemporaryDirectory(prefix="mb-model-domains-") as directory:
         state = Path(directory)
         (state / "profiles.yml").write_text(json.dumps(profile))
-        (state / "marts").mkdir()
         environment = {
             **os.environ,
             "HOME": str(state),
@@ -115,7 +114,6 @@ def compiled_manifest(root: Path) -> Mapping[str, Any]:
             **STAND_IN_ENVIRONMENT,
             # The template's macros read a run's id; the nil uuid names no run.
             "MB_RUN_ID": "00000000-0000-0000-0000-000000000000",
-            "MB_RUN_MARTS_DIR": str(state / "marts"),
         }
         harness = Harness(project, state, environment, COMPILE_SECONDS)
         try:

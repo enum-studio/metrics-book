@@ -23,7 +23,12 @@ from warehouses_support import (
 
 from metrics_book_runner import artifacts
 from metrics_book_runner.context import JobContext
-from metrics_book_runner.warehouses import WarehouseError, ddl, replace_file
+from metrics_book_runner.warehouses import (
+    WarehouseError,
+    WarehouseRefusal,
+    ddl,
+    replace_file,
+)
 from metrics_book_runner.warehouses import duckdb as module
 from metrics_book_runner.warehouses.duckdb import (
     READER_GRACE_SECONDS,
@@ -41,6 +46,11 @@ POINTS = (
 )
 FAULT_SUPPORT = str(Path(__file__).with_name("serving_fault_support.py"))
 QUERY = "select net_sales from marts.fct_orders"
+
+
+def mart_file(warehouse: DuckdbWarehouse, run: str) -> Path:
+    """The one file a generation holds for fct_orders."""
+    return warehouse.marts / run / "fct_orders" / "0.parquet"
 
 
 def staged_names(warehouse: DuckdbWarehouse) -> list[str]:
@@ -71,14 +81,21 @@ def run_killed(
 
 
 @pytest.fixture(scope="module")
-def recovery_seed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[str]]:
+def recovery_seed(
+    tmp_path_factory: pytest.TempPathFactory, ducklake_extension_folder: str
+) -> tuple[Path, list[str]]:
+    """Two runs published and a third built in the lake and not published, which a
+    test publishes under the id `killed`. The fourth id is for a test to build."""
     root = tmp_path_factory.mktemp("recovery")
+    (root / "marts").mkdir()
     warehouse = DuckdbWarehouse(build_path=root / "build.duckdb", marts=root / "marts")
     runs = [str(uuid4()) for _ in range(4)]
-    for number, run in enumerate(runs, start=1):
-        write_duckdb_run(warehouse.marts, run, number)
-        if number <= 2:
-            warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MB_DUCKDB_EXTENSION_DIR", ducklake_extension_folder)
+        for number, run in enumerate(runs[:3], start=1):
+            write_duckdb_run(warehouse, run, number)
+            if number <= 2:
+                warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     shutil.copytree(root, root.with_name(root.name + "-saved"))
     return root, runs
 
@@ -96,6 +113,7 @@ def published_recovery_template(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Callable[[int], tuple[DuckdbWarehouse, list[str], float]]:
     root = tmp_path_factory.mktemp("published-recovery")
+    (root / "marts").mkdir()
     runs: list[str] = []
     now = time.time()
 
@@ -119,7 +137,7 @@ def published_recovery_template(
                 patch.setattr(time, "time", lambda: now)
                 while len(runs) < count:
                     run = str(uuid4())
-                    write_duckdb_run(warehouse().marts, run, len(runs) + 1)
+                    write_duckdb_run(warehouse(), run, len(runs) + 1)
                     warehouse().publish(
                         run, export_models=(), manifest=PUBLISH_MANIFEST
                     )
@@ -138,13 +156,7 @@ def published_single(
     ],
 ) -> tuple[DuckdbWarehouse, str]:
     warehouse, (run,), _ = published_recovery_template(1)
-    return (
-        DuckdbWarehouse(
-            build_path=warehouse.marts.parent / "build/build.duckdb",
-            marts=warehouse.marts,
-        ),
-        run,
-    )
+    return warehouse, run
 
 
 @pytest.fixture
@@ -155,7 +167,7 @@ def pending_pair(
 ) -> tuple[DuckdbWarehouse, str, str]:
     warehouse, (first,), _ = published_recovery_template(1)
     second = str(uuid4())
-    write_duckdb_run(warehouse.marts, second, 7)
+    write_duckdb_run(warehouse, second, 7)
     return warehouse, first, second
 
 
@@ -233,6 +245,7 @@ def test_recovered_switch_can_rollback_and_publish_again(
     if operation == "publish":
         assert warehouse.rollback(expected=(killed, second)) == second
     target = second if operation == "publish" else first
+    write_duckdb_run(warehouse, following, 4)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.current_run() == following
     assert warehouse.rollback() == target
@@ -243,12 +256,12 @@ def test_publish_survives_being_killed_at_random_moments(
 ) -> None:
     warehouse = duckdb_warehouse
     seed = str(uuid4())
-    write_duckdb_run(warehouse.marts, seed, 0)
+    write_duckdb_run(warehouse, seed, 0)
     warehouse.publish(seed, export_models=(), manifest=PUBLISH_MANIFEST)
     legitimate = {(0,)}
     for number in range(1, 7):
         run = str(uuid4())
-        write_duckdb_run(warehouse.marts, run, number)
+        write_duckdb_run(warehouse, run, number)
         legitimate.add((number,))
         child = subprocess.Popen(
             [
@@ -271,7 +284,7 @@ def test_publish_survives_being_killed_at_random_moments(
         with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
             assert reader.execute(QUERY).fetchone() in legitimate
         after = str(uuid4())
-        write_duckdb_run(warehouse.marts, after, number)
+        write_duckdb_run(warehouse, after, number)
         warehouse.publish(after, export_models=(), manifest=PUBLISH_MANIFEST)
         assert warehouse.current_run() == after
         assert staged_names(warehouse) == []
@@ -377,7 +390,7 @@ def test_retention_gives_readers_a_grace_period_and_states_its_limit(
     held = None
     try:
         for number, run in enumerate(runs):
-            write_duckdb_run(warehouse.marts, run, number)
+            write_duckdb_run(warehouse, run, number)
             warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
             if number == 0:
                 held = duckdb.connect(str(served_path(warehouse)), read_only=True)
@@ -390,7 +403,7 @@ def test_retention_gives_readers_a_grace_period_and_states_its_limit(
         rolled_away = duckdb.connect(str(served_path(warehouse)), read_only=True)
         assert warehouse.rollback() == runs[-2]
         next_run = str(uuid4())
-        write_duckdb_run(warehouse.marts, next_run, 9)
+        write_duckdb_run(warehouse, next_run, 9)
         warehouse.publish(next_run, export_models=(), manifest=PUBLISH_MANIFEST)
         assert rolled_away.execute(QUERY).fetchone() == (5,)
         rolled_away.close()
@@ -408,7 +421,7 @@ def test_retention_gives_readers_a_grace_period_and_states_its_limit(
         warehouse.bind_run(context.connection, context.run_id)
         assert runs[0] in warehouse.prune_published().removed
         final = str(uuid4())
-        write_duckdb_run(warehouse.marts, final, 10)
+        write_duckdb_run(warehouse, final, 10)
         warehouse.publish(final, export_models=(), manifest=PUBLISH_MANIFEST)
         # Past the grace period: gone, and a reader still holding it gets an error.
         assert not (warehouse.marts / runs[0]).exists()
@@ -443,7 +456,7 @@ def test_retention_counts_grace_from_when_a_run_stopped_being_served(
     assert warehouse.rollback() == first
     # first was served again, so leaving service again restarts its grace period.
     third = str(uuid4())
-    write_duckdb_run(warehouse.marts, third, 8)
+    write_duckdb_run(warehouse, third, 8)
     warehouse.publish(third, export_models=(), manifest=PUBLISH_MANIFEST)
     stamp = json.loads(retired.read_text())[first]
     assert stamp == now
@@ -491,7 +504,7 @@ def test_folders_a_step_plants_cannot_wedge_publish_rollback_or_redeploy(
     planted = plant_run_folders(warehouse)
     run = str(uuid4())
     runs.append(run)
-    write_duckdb_run(warehouse.marts, run, 4)
+    write_duckdb_run(warehouse, run, 4)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.current_run() == run
     retired = warehouse.anfra_config / "retired.json"
@@ -512,7 +525,7 @@ def test_folders_a_step_plants_cannot_wedge_publish_rollback_or_redeploy(
     assert all(folder.is_dir() for folder in planted)
     monkeypatch.setattr(module, "READER_GRACE_SECONDS", 0)
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 9)
+    write_duckdb_run(warehouse, following, 9)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.prune_published()
     assert not any(folder.exists() for folder in planted)
@@ -597,7 +610,7 @@ def test_unreadable_retirement_history_refuses_publish_before_switch(
     assert retired.read_text() == "not json"
 
 
-def test_a_build_in_progress_keeps_its_folder_until_it_goes_quiet(
+def test_a_folder_nobody_published_keeps_its_contents_until_it_goes_quiet(
     duckdb_warehouse: DuckdbWarehouse,
     context: JobContext,
     monkeypatch: pytest.MonkeyPatch,
@@ -605,11 +618,14 @@ def test_a_build_in_progress_keeps_its_folder_until_it_goes_quiet(
     warehouse = duckdb_warehouse
     warehouse.bind_run(context.connection, context.run_id)
     building = str(uuid4())
-    folder = Path(warehouse.dbt_environment(building)["MB_RUN_MARTS_DIR"])
+    # A build writes the lake, not the marts store, so a folder of a run id that
+    # nothing published is not a build's. It is kept through the reader grace.
+    folder = warehouse.marts / building
+    folder.mkdir()
     (folder / "half_written.parquet").write_bytes(b"in progress")
     for number in range(4):
         run = str(uuid4())
-        write_duckdb_run(warehouse.marts, run, number)
+        write_duckdb_run(warehouse, run, number)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert building not in warehouse.prune_published().removed
     assert (folder / "half_written.parquet").read_bytes() == b"in progress"
@@ -617,7 +633,7 @@ def test_a_build_in_progress_keeps_its_folder_until_it_goes_quiet(
     assert building not in retired
     monkeypatch.setattr(module, "READER_GRACE_SECONDS", 0)
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 9)
+    write_duckdb_run(warehouse, following, 9)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert building in warehouse.prune_published().removed
     assert not folder.exists()
@@ -632,7 +648,7 @@ def test_a_folder_a_step_backdates_keeps_its_grace_period(
     # A step owns its folders, so it can set st_mtime to anything, but not st_ctime.
     os.utime(folder, (0, 0))
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 1)
+    write_duckdb_run(warehouse, run, 1)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     warehouse.bind_run(context.connection, context.run_id)
     assert folder.name not in warehouse.prune_published().removed
@@ -740,7 +756,7 @@ def test_a_folder_a_step_removes_under_retention_does_not_fail_publishing(
 ) -> None:
     warehouse = duckdb_warehouse
     run = str(uuid4())
-    write_duckdb_run(warehouse.marts, run, 1)
+    write_duckdb_run(warehouse, run, 1)
     vanished = warehouse.marts / str(uuid4())
     monkeypatch.setattr(warehouse, "_run_directories", lambda: iter([vanished]))
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
@@ -755,24 +771,24 @@ def test_a_step_planted_unpublished_folder_is_ignored_by_retention(
     legacy.mkdir()
     (legacy / "fct_orders.parquet").write_bytes(b"old stub")
     first, second = str(uuid4()), str(uuid4())
-    write_duckdb_run(warehouse.marts, first, 1)
+    write_duckdb_run(warehouse, first, 1)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
     assert legacy.is_dir()
     monkeypatch.setattr(module, "READER_GRACE_SECONDS", 0)
-    write_duckdb_run(warehouse.marts, second, 2)
+    write_duckdb_run(warehouse, second, 2)
     warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
     assert legacy.is_dir()
     assert (legacy / "fct_orders.parquet").read_bytes() == b"old stub"
 
 
 @pytest.mark.parametrize("kind", ["fifo", "link"])
-def test_rollback_refuses_parquet_swapped_before_the_fsync(
+def test_rollback_refuses_a_file_swapped_in_after_the_seal_check(
     published_pair: tuple[DuckdbWarehouse, str, str],
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
     warehouse, first, second = published_pair
-    parquet = warehouse.marts / first / "fct_orders.parquet"
+    parquet = mart_file(warehouse, first)
     moved = warehouse.marts / "moved.parquet"
     check = warehouse._require_sealed_generation
 
@@ -785,6 +801,8 @@ def test_rollback_refuses_parquet_swapped_before_the_fsync(
             parquet.symlink_to(moved)
 
     monkeypatch.setattr(warehouse, "_require_sealed_generation", check_then_swap)
+    # The sync before the swap opens each file without following a link and
+    # without blocking on a FIFO, and refuses what is no longer the sealed file.
     refused = finishes(warehouse.rollback, parquet)
     assert isinstance(refused, WarehouseError)
     assert str(refused) == "rollback_empty_target"
@@ -871,7 +889,7 @@ def test_explain_refuses_a_run_folder_a_step_replaced_with_a_link(
     published_single: tuple[DuckdbWarehouse, str], tmp_path: Path
 ) -> None:
     warehouse, run = published_single
-    write_duckdb_run(tmp_path, "outside", 666)
+    shutil.copytree(warehouse.marts / run, tmp_path / "outside", symlinks=True)
     shutil.rmtree(warehouse.marts / run)
     (warehouse.marts / run).symlink_to(tmp_path / "outside")
     with pytest.raises(WarehouseError, match="holds something other"):
@@ -890,12 +908,12 @@ def test_diagnostics_plan_when_marts_is_configured_through_a_link(
         marts=alias,
         anfra_config=tmp_path / "config",
     )
-    warehouse.build_path.parent.mkdir()
+    warehouse.build_path.parent.mkdir(exist_ok=True)
     with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema staging")
         connection.execute("create table staging.b as select 1 as x")
     run = str(uuid4())
-    write_duckdb_run(alias, run, 7)
+    write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.explain("select net_sales from marts.fct_orders").plan
     assert warehouse.explain_model("select x from staging.b").plan
@@ -924,7 +942,7 @@ def test_serve_init_ignores_saved_marts_that_are_no_regular_file(
     hand_off(warehouse)
     if not saved:
         (warehouse.marts / run / ".marts.json").unlink()
-    parquet = warehouse.marts / run / "fct_orders.parquet"
+    parquet = mart_file(warehouse, run)
     moved = warehouse.marts / "moved.parquet"
     parquet.rename(moved)
     if kind == "fifo":
@@ -948,7 +966,7 @@ def test_serve_init_ignores_garbage_parquet_without_a_traceback(
 ) -> None:
     warehouse, run = published_single
     hand_off(warehouse)
-    (warehouse.marts / run / "fct_orders.parquet").write_bytes(b"not parquet")
+    (mart_file(warehouse, run)).write_bytes(b"not parquet")
     if not saved:
         (warehouse.marts / run / ".marts.json").unlink()
     warehouse.prepare_serving(
@@ -964,7 +982,7 @@ def test_the_recovery_after_a_damaged_handoff_starts_unpublished(
     warehouse, run = published_single
     hand_off(warehouse)
     (warehouse.marts / "current").symlink_to(run)
-    (warehouse.marts / run / "fct_orders.parquet").write_bytes(b"not parquet")
+    (mart_file(warehouse, run)).write_bytes(b"not parquet")
     manifest = orders_manifest(tmp_path / "dbt.json")
     before = (warehouse.anfra_config / "data_sources.yml").read_bytes()
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
@@ -974,7 +992,7 @@ def test_the_recovery_after_a_damaged_handoff_starts_unpublished(
         assert reader.execute(QUERY).fetchall() == []
     assert warehouse.current_run() == run
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 9)
+    write_duckdb_run(warehouse, following, 9)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.current_run() == following
 
@@ -984,14 +1002,14 @@ def test_a_fifo_a_step_plants_cannot_hang_the_worker_while_it_holds_the_lock(
     published_single: tuple[DuckdbWarehouse, str], operation: str
 ) -> None:
     warehouse, run = published_single
-    warehouse.build_path.parent.mkdir(parents=True)
+    warehouse.build_path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema marts")
         ddl.create_view_over_parquet(
             connection,
             "marts",
             "fct_orders",
-            warehouse.marts / run / "fct_orders.parquet",
+            mart_file(warehouse, run),
         )
 
     def prune() -> None:
@@ -1004,7 +1022,7 @@ def test_a_fifo_a_step_plants_cannot_hang_the_worker_while_it_holds_the_lock(
         fifo = warehouse.build_path
         action = prune if operation == "prune" else warehouse.dlt_read_destination
     else:
-        fifo = warehouse.marts / run / "fct_orders.parquet"
+        fifo = mart_file(warehouse, run)
         fifo.unlink()
         os.mkfifo(fifo)
         query = "select net_sales from marts.fct_orders"
@@ -1022,13 +1040,13 @@ def test_a_fifo_in_a_folder_the_worker_cannot_list_cannot_hang_the_worker(
 ) -> None:
     warehouse, run = published_single
     folder = warehouse.marts / run
-    warehouse.build_path.parent.mkdir(parents=True)
+    warehouse.build_path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema marts")
         ddl.create_view_over_parquet(
-            connection, "marts", "fct_orders", folder / "fct_orders.parquet"
+            connection, "marts", "fct_orders", folder / "fct_orders" / "0.parquet"
         )
-    fifo = folder / "fct_orders.parquet"
+    fifo = folder / "fct_orders" / "0.parquet"
     fifo.unlink()
     os.mkfifo(fifo)
     # A step can swap in its own folder. Passing through it takes one mode bit and
@@ -1049,25 +1067,32 @@ def test_a_fifo_in_a_folder_the_worker_cannot_list_cannot_hang_the_worker(
 def published_in_order(warehouse: DuckdbWarehouse, count: int) -> list[str]:
     runs = [str(uuid4()) for _ in range(count)]
     for number, run in enumerate(runs, start=1):
-        write_duckdb_run(warehouse.marts, run, number)
+        write_duckdb_run(warehouse, run, number)
         warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     return runs
 
 
 @pytest.mark.parametrize(
-    "damage", ["parquet_removed", "parquet_fifo", "saved_removed", "saved_garbage"]
+    ("damage", "refusal"),
+    [
+        ("parquet_removed", "export_unsealed_generation"),
+        ("parquet_fifo", "export_unsealed_generation"),
+        ("saved_removed", "rollback_empty_target"),
+        ("saved_garbage", "rollback_empty_target"),
+    ],
 )
 def test_a_damaged_rollback_target_refuses_until_a_new_run_publishes(
     published_recovery_template: Callable[
         [int], tuple[DuckdbWarehouse, list[str], float]
     ],
     damage: str,
+    refusal: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     warehouse, runs, now = published_recovery_template(3)
     monkeypatch.setattr(time, "time", lambda: now)
     older, target, current = runs
-    parquet = warehouse.marts / target / "fct_orders.parquet"
+    parquet = mart_file(warehouse, target)
     saved = warehouse.marts / target / ".marts.json"
     if damage.startswith("parquet"):
         parquet.unlink()
@@ -1079,12 +1104,14 @@ def test_a_damaged_rollback_target_refuses_until_a_new_run_publishes(
         saved.write_text("not json")
     assert warehouse.rollback_target() == (current, target)
     refused = finishes(lambda: warehouse.rollback(expected=(current, target)), parquet)
-    assert str(refused) == "rollback_empty_target"
+    # A damaged file of the generation is refused by the seal check; a damaged
+    # record of its marts by the read of that record.
+    assert refusal in str(refused)
     with pytest.raises(WarehouseError, match="rollback_conflict"):
         warehouse.rollback(expected=(current, older))
     assert warehouse.current_run() == current
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 9)
+    write_duckdb_run(warehouse, following, 9)
     warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
     assert warehouse.rollback() == current
 
@@ -1094,12 +1121,14 @@ def test_garbage_parquet_in_a_rollback_target_lands_and_answers_no_number(
 ) -> None:
     warehouse = duckdb_warehouse
     target, current = published_in_order(warehouse, 2)
-    (warehouse.marts / target / "fct_orders.parquet").write_bytes(b"not parquet")
-    # The saved catalog needs nothing from the Parquet, so nothing reads it first.
+    damaged = mart_file(warehouse, target)
+    # Garbage of the recorded size: the seal check vouches for sizes and modes, and
+    # nothing reads the Parquet first, so rollback lands and the view answers no number.
+    damaged.write_bytes(b"x" * damaged.stat().st_size)
     assert warehouse.rollback(expected=(current, target)) == target
     with (
         duckdb.connect(str(served_path(warehouse)), read_only=True) as reader,
-        pytest.raises(duckdb.InvalidInputException),
+        pytest.raises(duckdb.Error),
     ):
         reader.execute(QUERY)
 
@@ -1119,7 +1148,11 @@ def test_marts_current_is_ignored_and_a_legacy_manifest_is_refused(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, legacy: bool, kind: str
 ) -> None:
     warehouse = duckdb_warehouse
-    warehouse.anfra_config.mkdir()
+    run = str(uuid4())
+    if kind == "valid_run":
+        # Built first: a build refuses to start beside a legacy manifest.
+        write_duckdb_run(warehouse, run, 666)
+    warehouse.anfra_config.mkdir(exist_ok=True)
     if legacy:
         legacy_manifest(warehouse)
     current = warehouse.marts / "current"
@@ -1130,8 +1163,6 @@ def test_marts_current_is_ignored_and_a_legacy_manifest_is_refused(
     elif kind == "file":
         current.write_text("planted")
     elif kind == "valid_run":
-        run = str(uuid4())
-        write_duckdb_run(warehouse.marts, run, 666)
         current.symlink_to(run)
     else:
         os.mkfifo(current)
@@ -1182,7 +1213,11 @@ def test_a_removed_run_folder_after_the_handoff_cannot_stop_a_start(
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
         assert reader.execute(QUERY).fetchall() == []
-    write_duckdb_run(warehouse.marts, run, 7)
+    # The lake still holds the mart the removed generation served, so the next
+    # build refuses rather than start from an empty lake (D15); a start never does.
+    with pytest.raises(WarehouseRefusal) as refusal:
+        write_duckdb_run(warehouse, run, 7)
+    assert refusal.value.code == "publish.lake_refused"
     warehouse.prepare_serving(manifest, warehouse.anfra_config)
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as reader:
         assert reader.execute(QUERY).fetchall() == []
@@ -1193,7 +1228,7 @@ def test_an_old_marts_current_denies_a_model_diagnostic(
 ) -> None:
     warehouse = duckdb_warehouse
     (run,) = published_in_order(warehouse, 1)
-    warehouse.build_path.parent.mkdir()
+    warehouse.build_path.parent.mkdir(exist_ok=True)
     with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema staging")
         connection.execute("create table staging.b as select 1 as x")
@@ -1240,8 +1275,8 @@ def test_chmod_0_of_marts_stops_publish_new_runs_rollback_and_a_model_diagnostic
     warehouse = duckdb_warehouse
     target, current = published_in_order(warehouse, 2)
     following = str(uuid4())
-    write_duckdb_run(warehouse.marts, following, 9)
-    warehouse.build_path.parent.mkdir()
+    write_duckdb_run(warehouse, following, 9)
+    warehouse.build_path.parent.mkdir(exist_ok=True)
     with duckdb.connect(str(warehouse.build_path)) as connection:
         connection.execute("create schema staging")
         connection.execute("create table staging.b as select 1 as x")
@@ -1249,8 +1284,8 @@ def test_chmod_0_of_marts_stops_publish_new_runs_rollback_and_a_model_diagnostic
     try:
         with pytest.raises(PermissionError):
             warehouse.publish(following, export_models=(), manifest=PUBLISH_MANIFEST)
-        with pytest.raises(PermissionError):
-            warehouse.dbt_environment(str(uuid4()))
+        # A build touches no part of the marts store.
+        assert warehouse.dbt_environment(str(uuid4())) == {}
         with pytest.raises(WarehouseError, match="rollback_empty_target"):
             warehouse.rollback(expected=(current, target))
         with pytest.raises(WarehouseError, match="could not be read"):

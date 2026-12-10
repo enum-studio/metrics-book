@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from metrics_book import lake
 from metrics_book.dev.test_resources import owned_arguments
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -23,7 +24,11 @@ PLUGINS = (
 
 
 def clean_environment(home: Path) -> dict[str, str]:
+    # The eval image bakes the pinned ducklake into a root-owned folder and runs
+    # with no network, so a check in a fresh home reads it from there.
+    extensions = os.environ.get(lake.EXTENSION_DIRECTORY_SETTING)
     return {
+        **({lake.EXTENSION_DIRECTORY_SETTING: extensions} if extensions else {}),
         "PATH": os.environ.get("PATH", os.defpath),
         "TMPDIR": str(home),
         "PYTHONSAFEPATH": "1",

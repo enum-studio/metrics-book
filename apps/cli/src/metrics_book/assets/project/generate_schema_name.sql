@@ -27,9 +27,9 @@
 {%- endmacro %}
 
 {#
-    duckdb writes each run's marts as Parquet files in the run's own directory
-    (the profile's external_root, from MB_RUN_MARTS_DIR), so the schema needs no
-    run in its name.
+    duckdb builds every mart as a table of the lake's marts schema (the database
+    marts_database_name gives it below). Publishing serves a snapshot of the
+    lake, so the schema needs no run in its name.
 #}
 {% macro duckdb__marts_schema_name(layer) -%} {{ layer }} {%- endmacro %}
 
@@ -51,3 +51,31 @@
     {%- endif -%}
     {{ layer }}__{{ run_hex[:12] }}
 {%- endmacro %}
+
+{#
+    A project model's database is the target's, except a mart's, which is the
+    warehouse's to decide (marts_database_name), as its schema is. On duckdb a
+    mart is built in the DuckLake the profile attaches as lake; everything else
+    stays in the build file. Elsewhere nothing changes.
+#}
+{% macro generate_database_name(custom_database_name=none, node=none) -%}
+    {%- set layers = ["staging", "intermediate", "marts"] -%}
+    {%- set ns = namespace(layer=none) -%}
+    {%- if node is not none
+        and node.resource_type == "model"
+        and node.package_name == project_name -%}
+        {%- for folder in node.fqn[1:-1] -%}
+            {%- if ns.layer is none and folder in layers -%}
+                {%- set ns.layer = folder -%}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endif -%}
+    {%- if ns.layer == "marts" -%} {{ adapter.dispatch("marts_database_name")() }}
+    {%- elif custom_database_name is none -%} {{ target.database }}
+    {%- else -%} {{ custom_database_name | trim }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro duckdb__marts_database_name() -%} lake {%- endmacro %}
+
+{% macro default__marts_database_name() -%} {{ target.database }} {%- endmacro %}

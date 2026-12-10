@@ -7,7 +7,46 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Project format 4: marts are tables in DuckLake.
+
+### Before you upgrade
+
+This core refuses a format 3 project until `mb upgrade` moves it to format 4.
+The migration rewrites each `materialized:` that was `"{{ 'external' if
+target.type == 'duckdb' else 'table' }}"` to `table`, drops the zstd `options`
+line the lake no longer needs, renames `partition_by` to `partitioned_by`, and
+replaces `transform/macros/generate_schema_name.sql` when it is still the
+shipped format 3 text. It rewrites template copies too, and a copy you had not
+edited still counts as unedited. It lists a mart whose materialization it does
+not recognise, a view or ephemeral mart on duckdb, which `mb check` now
+refuses, and a schema macro you edited, rather than guess. The first run after
+the upgrade rebuilds every mart, and no rollback reaches a run published
+before it.
+
+`LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
+now guards the lake's build steps as well as a load. A value you set under the
+old name is ignored and the 2 GiB default applies, so move it to the new name
+before you upgrade.
+
+Each time `jobs` or `serve_init` starts, and each time a root `mbr` runs in the
+jobs container, it removes anything a build step made directly in the marts
+volume's root under an older version, before any step runs, and logs what it
+removed. No release wrote anything there, so a volume that only Metrics Book used
+loses nothing. A start that finds such an entry it cannot remove still refuses
+unless the host's `fs.protected_hardlinks` is 1, as it did before.
+
+## 0.4.1 (2026-12-10)
+
+The first published release of everything listed under 0.4.0. The v0.4.0 tag
+was pushed, but its release checks stopped before anything was published:
+ESLint ran out of memory linting the whole repository. Nothing of 0.4.0 reached
+PyPI or the image registry, so upgrade from 0.3.x straight to 0.4.1 with
+`mb upgrade 0.4.1`, and read 0.4.0's "Upgrading" section below first.
+
+### For contributors
+
+- The release lint step gets an 8 GB heap. Typed lint of the whole repository
+  had grown past Node's default of about 4 GB.
 
 ## 0.4.0 (2026-12-10)
 

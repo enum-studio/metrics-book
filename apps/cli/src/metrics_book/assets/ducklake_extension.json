@@ -1,0 +1,16 @@
+{
+  "duckdb_version": "1.5.6",
+  "platforms": {
+    "linux_amd64": {
+      "gz_sha256": "38da09c6a8949ff41fdd711d677d5d877f24d93fca5d33e15590f046a86d1214",
+      "sha256": "ea906a0ffba2dabe96935e8ca19b5214b50640490a27db9139e86c5d369edb64"
+    },
+    "linux_arm64": {
+      "gz_sha256": "2adc22ad439044ba11ac96a66529f8ae5091b2601b0a246eeaf29fba3dae4442",
+      "sha256": "f108bf02c7576f8d7aa32a600046edaa006400d63435ad0478fa35c43a27a646"
+    },
+    "osx_arm64": {
+      "sha256": "6c7d84fac73312a47690dff32730e4253cc7ed0d42b39e60c4a0187febc67a7e"
+    }
+  }
+}

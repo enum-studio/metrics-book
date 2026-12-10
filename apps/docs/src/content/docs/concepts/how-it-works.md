@@ -27,9 +27,9 @@ Version 0.1.0 is the first release. The [changelog](/docs/changelog/) lists what
              │ anfra serve --no-apps  │  internal network, no published port
              └───────────┬────────────┘
                          │ reads
-         ANFRA_CONFIG_URI/serve-<run>.duckdb ──► MARTS_URI/<run>/*.parquet
-                                                        ▲ run data
-   jobs (Python 3.13): runner ── dlt ──► build.duckdb ── dbt ──┘
+         ANFRA_CONFIG_URI/serve-<run>.duckdb ──► MARTS_URI/<run>/<mart>/*.parquet
+                                                        ▲ sealed copies (publish)
+   jobs (Python 3.13): runner ── dlt ──► build.duckdb ── dbt ──► DuckLake
                          │
      monitoring: VictoriaMetrics, vmalert, Alertmanager, Gatus,
                  node_exporter and postgres_exporter.
@@ -60,8 +60,8 @@ Only `api` is reachable from outside. On DuckDB and Postgres, anfra, cerbos and 
 ## The data path
 
 1. **Load.** dlt writes raw tables into `build.duckdb`, one schema per source, on the jobs container's own volume.
-2. **Transform.** dbt builds staging and intermediate models as tables in `build.duckdb`. It writes marts as Parquet files under `MARTS_URI/<run_id>/`. dbt tests run in the same build.
-3. **Publish.** Only after `dbt build` passed, the worker creates `serve-<run>.duckdb` in `ANFRA_CONFIG_URI`. Its views name that run's Parquet paths. The worker atomically replaces `data_sources.yml` to select this file. Rollback selects a retained run. The last three runs and the newest non-empty rollback target are retained.
+2. **Transform.** The build first restores the [DuckLake](https://ducklake.select) catalog from the served run, so it builds on what is served. dbt builds staging and intermediate models in `build.duckdb`, and marts as tables in the DuckLake, full or incremental. dbt tests run in the same build. A last step rewrites any file with deleted rows and merges small files.
+3. **Publish.** Only after `dbt build` passed, the worker checks the lake's catalog, copies each new Parquet file into a sealed folder for the run under `MARTS_URI/<run_id>/`, and links the files an earlier run already sealed. It creates `serve-<run>.duckdb` in `ANFRA_CONFIG_URI`, whose views read those sealed files. The worker atomically replaces `data_sources.yml` to select this file. Rollback selects a retained run, and the next build starts from that run's lake. The last three runs and the newest non-empty rollback target are retained.
 4. **Serve.** anfra opens the selected file read-only. Before the first publish, `serve_init` prepares typed empty marts. New requests see newly published marts and schema without restarting anfra.
 
 Open **Data sources** in the workspace and choose a pipeline to see its schedule, code owner, dlt resources and recent load steps. Expand a resource and choose a raw table to see its columns, keys, cached preview and downstream lineage. A project can document its source in `pipelines/<package>/catalog.json` with an `owner`, a `description` and a `grains` object mapping resource or table names to descriptions of one row. The anonymous ecommerce demo uses the documentation shipped with its sample data.
@@ -72,7 +72,7 @@ BigQuery and Snowflake remain in early access until their real-account end-to-en
 
 ## Build and serve are separate
 
-The uid 1001 worker owns the serving directory, including the DuckDB catalogs, manifest, history and lock. It refuses an unsafe owner or mode. anfra mounts that directory read-only. Step children run as uid 1000 and write Parquet under `MARTS_URI`; they can change data, including numbers, but cannot change the SQL in the serving catalogs.
+The uid 1001 worker owns the serving directory, including the DuckDB catalogs, manifest, history and lock. It refuses an unsafe owner or mode. anfra mounts that directory read-only. Step children run as uid 1000 and write the DuckLake, which only the jobs container mounts. They can change a mart until its tests pass, but they cannot write `MARTS_URI`, change a sealed run or change the SQL in the serving catalogs.
 
 A held reader keeps its run's schema. Files survive for at least five minutes after their run stops being served, even if rollback or retention drops it from history. A reader must finish within that grace period; old pooled connections are not kept usable indefinitely. Expired files are removed by a later retention pass.
 

@@ -8,7 +8,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import duckdb
 import psycopg
 import pytest
 import yaml
@@ -39,18 +41,15 @@ def phase(failures: list[str], name: str) -> Iterator[None]:
 
 
 class SnapshotContext(JobContext):
-    def run_step(
+    def run_watched_step(
         self,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
+        **options: Any,
     ) -> StepResult:
-        result = super().run_step(
-            name, kind, argv, env, timeout_seconds=timeout_seconds
-        )
+        result = super().run_watched_step(name, kind, argv, env, **options)
         if argv[0] == str(DBT):
             target = Path(argv[argv.index("--target-path") + 1])
             shutil.copytree(
@@ -311,6 +310,26 @@ def capture_snapshot(
     return Snapshot(root, run_id, saved_runs, steps, template, catalog_rows, published)
 
 
+def rebase_lake_catalogs(source: Path, destination: Path) -> None:
+    """Points the copied lake's catalog, and each generation's sealed copy of it,
+    at the copy's own data folder, as a lake built there records it."""
+    old = f"{(source / 'build' / 'lake').resolve()}/"
+    new = f"{(destination / 'build' / 'lake').resolve()}/"
+    catalogs = [
+        destination / "build" / "lake" / "lake.ducklake",
+        *(destination / "marts").glob("*/.lake.ducklake"),
+    ]
+    for catalog in catalogs:
+        if not catalog.is_file():
+            continue
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute(
+                "update ducklake_metadata set value = replace(value, ?, ?) "
+                "where key = 'data_path'",
+                [old, new],
+            )
+
+
 def copy_snapshot(
     snapshot: Snapshot,
     project: Project,
@@ -322,6 +341,7 @@ def copy_snapshot(
         shutil.copytree(
             snapshot.root / directory, destination / directory, dirs_exist_ok=True
         )
+    rebase_lake_catalogs(snapshot.root, destination)
     history = snapshot.root / "anfra_config/served.json"
     if history.exists():
         destination_history = destination / "anfra_config/served.json"
@@ -343,7 +363,10 @@ def copy_snapshot(
             saved = json.loads(marker.read_text())
             assert saved == {
                 **publication(bundle.stem, original["manifest"]),
-                "files": saved["files"],
+                **{
+                    key: saved[key]
+                    for key in ("snapshot", "exports", "files", "schema")
+                },
             }
             manifest = json.loads(bundle.read_text())["manifest"]
             marker.write_text(
@@ -407,31 +430,28 @@ def copy_snapshot(
 
 
 def use_parse_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = JobContext.run_step
+    original = JobContext.run_watched_step
 
-    def run_step(
+    def run_watched_step(
         context: JobContext,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
+        **options: Any,
     ) -> StepResult:
         cache = context.project.root / "transform/target/partial_parse.msgpack"
         # Production targets are temporary. Tell real dbt where the copy's cache is.
         if argv[0] == str(DBT) and cache.exists():
             argv = [*argv, "--partial-parse-file-path", str(cache)]
-        result = original(
-            context, name, kind, argv, env, timeout_seconds=timeout_seconds
-        )
+        result = original(context, name, kind, argv, env, **options)
         if argv[0] == str(DBT) and "--target-path" in argv:
             target = Path(argv[argv.index("--target-path") + 1])
             if target.resolve() != cache.parent.resolve():
                 shutil.copytree(target, cache.parent, dirs_exist_ok=True)
         return result
 
-    monkeypatch.setattr(JobContext, "run_step", run_step)
+    monkeypatch.setattr(JobContext, "run_watched_step", run_watched_step)
 
 
 def use_cached_docs(snapshot: Snapshot, monkeypatch: pytest.MonkeyPatch) -> None:

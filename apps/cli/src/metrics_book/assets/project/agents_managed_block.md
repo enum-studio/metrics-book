@@ -311,6 +311,14 @@ For models:
   `transform/macros/generate_schema_name.sql`. Its materialization is set in
   the layer's yml, as `.metrics_book/standards/sql.md` (Layers) shows: an
   `anchors:` block at the top and `config: *layer` on each model.
+- On `duckdb` a mart is a table of a DuckLake beside the build file:
+  `generate_database_name` puts each `marts/` model in the database `lake`.
+  A mart is `table`, or `incremental` like any model. A large fact sets
+  `sorted_by` its date, and `partitioned_by` its day or month only when it is
+  large. `mb marts layout` reports each mart's files and median file size;
+  `mb check` refuses a mart past `marts.max_files` or with many small files,
+  limits set in `conventions.yml`. Rules:
+  `.metrics_book/standards/performance.md`.
 - Each folder that holds a model, at any depth, describes itself in a
   `README.md` in the folder: a `# <folder>` heading, then one paragraph,
   under 300 characters, on what the folder holds and what reads it. dbt has
@@ -531,6 +539,24 @@ valid 24 hours, that sets or resets the password and ends the person's
 sessions. The link is a credential: hand it to the person, never paste it into
 a log, a pull request or the room. The development sign-in is never declared:
 it opens in development alone. In full: `mb help sign_in`.
+
+### Your own frontend as the person
+
+A frontend of your own that shows each person their own numbers is declared
+in `access/apps.yml`: a `name`, its exact `redirect_uris`, the browser
+`origins` that call the API (optional) and `scopes` among `metrics:read`,
+`profile` and `offline_access`. Each app is the public OAuth client
+`app:<name>`: sign-in with PKCE (S256) and consent on `/consent`, a token for
+`/api/v1` only, read only, with that person's access, row rules and masking.
+`mb check` refuses a redirect URI or origin that is not https (except
+`http://localhost` and `http://127.0.0.1`), a wildcard, an origin with a path,
+a repeated name and any other scope (`apps.*` codes). Each value must be
+exactly what a browser reads: punycode for an international host, a path in
+every redirect URI. The api also refuses `http://localhost` and
+`http://127.0.0.1` at start when its own address is https. An app removed from the
+file stops working at its next request after deploy. A script or server that
+needs no person uses a service account instead. In full: the docs guide
+"Build your own frontend".
 
 ### Check what people see
 

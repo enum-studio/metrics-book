@@ -1,9 +1,9 @@
 # DuckLake marts on the duckdb warehouse, 9 December 2026
 
-Status: draft. Martin asked for it on 9 December 2026 ("let's start on the
-ducklake spec then"). The choices D1 to D17 are the spec writer's
-recommendations, which he takes unless he overturns one. Evidence:
-`docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
+Status: approved by Martin on 9 December 2026, and built by tasks A, B and C
+of the Plan below. Martin asked for it the same day ("let's start on the
+ducklake spec then"). D1 to D17 are the spec writer's recommendations, which
+he took. Evidence: `docs/decisions/ducklake.md` and `stack/probe/ducklake/`.
 
 ## The goal
 
@@ -118,7 +118,10 @@ abandoned builds become orphans, and `lake_prepare` deletes them
    - `ducklake_rewrite_data_files` with `rewrite_delete_threshold` 0;
    - `ducklake_merge_adjacent_files` on small files only (`max_file_size`), so
      it never rewrites a large file that is already sealed;
-   - a checkpoint, then close.
+   - close. Closing checkpoints the catalog file. No `CHECKPOINT` runs on the
+     lake: with `auto_compact` on it would merge every adjacent file under
+     `target_file_size`, sealed ones included (combined review, 9 December
+     2026).
 
    After it, no mart has a delete file or an inlined row.
 3. `publish`, at uid 1001 under `serving_lock`. The catalog is input a step
@@ -305,6 +308,8 @@ files per mart instead of one. `export_max_bytes` limits the bytes one publish
 copies, not the bytes it serves. `read_published` reads with the sealed
 schema from `.publication.json` (D4 3.5), so renamed columns read correctly,
 and applies the per-file checks below.
+A sync reads only a `table` mart, never an `incremental` one: the copy is whole
+on every publish, so a synced mart is a small table built over the fact.
 
 Today a sealed inode always has `st_nlink` 1. A sync-read mart's files are
 copies, so they keep that check exactly. A linked file is checked instead as a
@@ -403,12 +408,15 @@ volume. So:
   publish refuses with `publish.lake_refused` naming the size and the
   setting.
 - `LAKE_URI` names the lake's folder: the catalog and its data path. It
-  defaults to `file:///data/build/lake`, on the build volume. An operator can
-  give the lake a disk of its own, so a load's scratch never competes with
-  marts (rule 10: every location is a URI from config). The runner refuses a
+  defaults to `file:///data/build/lake`, on the build volume. An operator who
+  wants the lake on a disk of its own, so a load's scratch never competes with
+  marts, mounts that disk at the lake's folder in the jobs container through a
+  compose override, owned `1000:1000` with mode `2770`, and keeps `LAKE_URI`. Changing `LAKE_URI` after a
+  publish is refused: the served catalog records its data path, and publish
+  requires it to match. The runner refuses a
   scheme other than `file`, and a path equal to, inside or containing
-  `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`
-  or the backups folder (`lake.location_refused`). The lake's folder holds
+  `MARTS_URI`, `ANFRA_CONFIG_URI`, `BUILD_ARTIFACTS_URI`, `LOAD_SCRATCH_URI`,
+  `SYNC_STATE_URI` or the backups folder (`lake.location_refused`). The lake's folder holds
   nothing the supervisor writes. A compose test proves only `jobs` mounts the
   lake's volume, so its step-written files never reach anfra's mount.
 - The floor that guards a load today also guards the `dbt build` step,

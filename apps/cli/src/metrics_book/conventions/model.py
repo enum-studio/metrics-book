@@ -22,6 +22,10 @@ class Conventions:
     # Marts with these prefixes store their rows in date order
     # (docs/standards/performance.md, Storage).
     date_ordered_prefixes: tuple[str, ...] = ("fct_",)
+    # A mart's lake files are its read cost (docs/standards/performance.md, Storage).
+    max_files: int = 200
+    min_median_file_bytes: int = 64 * 1024 * 1024
+    small_file_count: int = 16
     date_suffix: str = "_date"
     timestamp_suffix: str = "_timestamp"
     money_endings: tuple[str, ...] = ("_excl_vat", "_incl_vat")
@@ -248,6 +252,7 @@ class FixedRule:
     reason: str
 
 
+MART_FILES = (("performance.md", "Storage: file count is read cost"),)
 SQL_STYLE = (("sql.md", "Writing the SQL"), ("sql.md", "Checks"))
 METRIC_NAMES = (("naming.md", "Metric names"),)
 LABELS = (("naming.md", "Labels and descriptions"),)
@@ -339,6 +344,38 @@ RULES = (
             ("performance.md", "Storage: lay marts out for the date filter"),
             ("sql.md", "CTEs"),
         ),
+    ),
+    Rule(
+        "marts.max_files",
+        DEFAULTS.max_files,
+        "integer",
+        checks=("dbt_rules",),
+        minimum=1,
+        maximum=100000,
+        exception_targets=("<model>",),
+        overrides=MART_FILES,
+    ),
+    Rule(
+        "marts.min_median_file_bytes",
+        DEFAULTS.min_median_file_bytes,
+        "integer",
+        can_be_off=False,
+        checks=("dbt_rules",),
+        minimum=1048576,
+        maximum=10737418240,
+        exception_targets=("<model>",),
+        overrides=MART_FILES,
+    ),
+    Rule(
+        "marts.small_file_count",
+        DEFAULTS.small_file_count,
+        "integer",
+        can_be_off=False,
+        checks=("dbt_rules",),
+        minimum=1,
+        maximum=100000,
+        exception_targets=("<model>",),
+        overrides=MART_FILES,
     ),
     Rule(
         "columns.boolean_prefixes",

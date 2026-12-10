@@ -1,13 +1,13 @@
 """Build the project's marts on this machine, read their layout, compare two builds."""
 
 import json
-import shutil
 import time
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from metrics_book import lake
 from metrics_book.commands import JsonOption, project_unusable
 from metrics_book.conventions.exceptions import Exceptions
 from metrics_book.conventions.groups import default_style_paths
@@ -22,6 +22,7 @@ from metrics_book.marts import (
     MartUnreadableError,
     column_names,
     compare_marts,
+    export,
     glob_free,
     mart_files,
     mart_layouts,
@@ -41,7 +42,9 @@ MANIFEST = "manifest.json"
 
 Folder = Annotated[
     Path,
-    typer.Argument(help="A folder of mart Parquet files, as mb marts build wrote."),
+    typer.Argument(
+        help="A folder of marts as mb marts build wrote it: <mart>/<n>.parquet."
+    ),
 ]
 
 
@@ -61,17 +64,21 @@ def _glob_free(path: Path, field: str) -> None:
 
 def _folder(path: Path, field: str) -> Path:
     _glob_free(path, field)
-    if not path.is_dir() or not mart_files(path):
+    marts = mart_files(path)
+    if not marts:
         raise refuse(
             codes.MARTS_NOT_FOUND,
-            "A marts folder holds the .parquet files of one build",
+            "A marts folder holds one build's marts, each a folder of "
+            "<n>.parquet files",
             field=field,
             value=str(path),
             suggestion=f"mb marts build --out {path} --json",
             exit_code=2,
         )
-    for file in mart_files(path):
-        _glob_free(file, field)
+    for name, files in marts.items():
+        _glob_free(path / name, field)
+        for file in files:
+            _glob_free(file, field)
     return path
 
 
@@ -79,7 +86,7 @@ def _unreadable(unreadable: MartUnreadableError) -> RefusalError:
     # The error's class only: its message can quote a row's value.
     return refuse(
         codes.MARTS_UNREADABLE,
-        "Every mart is a Parquet file DuckDB reads",
+        "Every mart's files are Parquet DuckDB reads",
         field=unreadable.name,
         value=unreadable.kind,
         suggestion="Build the folder again: mb marts build --out <empty folder> --json",
@@ -159,7 +166,11 @@ def build(
     json_output: JsonOption = False,
 ) -> None:
     """Build every model on a throwaway DuckDB with the sample data, as mb check
-    --all does, and keep the marts the build wrote as Parquet in --out.
+    --all does, and keep the marts the build wrote in --out.
+
+    The marts are built in a local DuckLake, as the runner builds them, and
+    merged as the runner merges small files before it publishes. --out gets each
+    mart's files as a published generation holds them: <mart>/<n>.parquet.
 
     The build runs on this machine and reaches no deployment. A project without a
     template's sample data builds on empty sources. Build once before a change and
@@ -195,10 +206,12 @@ def build(
             if has_seeds(manifest):
                 harness.dbt("seed", *leave_out)
             harness.dbt("run", *leave_out)
-            shutil.copytree(
-                Path(harness.env["MB_RUN_MARTS_DIR"]), out, dirs_exist_ok=True
-            )
-            shutil.copyfile(harness.target / "manifest.json", out / MANIFEST)
+            # The maintenance the runner does before publish, so the files are
+            # the ones production would serve.
+            lake.maintain(harness.lake)
+            out.mkdir(parents=True, exist_ok=True)
+            export(harness.lake, out)
+            (out / MANIFEST).write_bytes((harness.target / MANIFEST).read_bytes())
     except HarnessError as error:
         raise refuse(
             codes.MARTS_BUILD_FAILED,
@@ -219,7 +232,12 @@ def build(
                 "out": str(out),
                 "seconds": round(time.monotonic() - started, 1),
                 "marts": [
-                    {"name": each.name, "rows": each.rows, "bytes": each.bytes}
+                    {
+                        "name": each.name,
+                        "rows": each.rows,
+                        "bytes": each.bytes,
+                        "files": each.files,
+                    }
                     for each in layouts
                 ],
             },
@@ -241,8 +259,12 @@ def build(
     ),
 )
 def layout(folder: Folder, json_output: JsonOption = False) -> None:
-    """Read each built mart's rows, row groups, bytes and which date column its row
-    groups are in order of, and refuse a fact mart over one row group with none.
+    """Read each built mart's rows, row groups, bytes, files, median file size and
+    which date column its row groups are in order of, and refuse a fact mart over
+    one row group with none.
+
+    A view reads every file's footer before it can skip the file, so a mart's
+    file count is its read cost (docs/standards/performance.md).
 
     A date filter skips only the row groups whose dates miss it, so a fact read by
     date windows must be stored in date order. Which marts are held comes from the
@@ -289,14 +311,16 @@ def layout(folder: Folder, json_output: JsonOption = False) -> None:
                 for date in by_name[each.subject].dates
             ),
             each.message,
-            f"End {each.subject}'s final select with `order by <date>`, the date "
-            "its dataset joins to the date dimension, then mb marts build again",
+            f"Set `sorted_by: <date>` in {each.subject}'s config, or end its final "
+            "select with `order by <date>`, the date its dataset joins to the date "
+            "dimension, then mb marts build again",
         )
         for each in failures
     )
     lines = [
         f"{each.name}: {each.rows} rows, {each.row_groups} row groups, "
-        f"{each.bytes} bytes, sorted by {each.sorted_by or '-'}"
+        f"{each.bytes} bytes in {each.files} files "
+        f"(median {each.median_file_bytes}), sorted by {each.sorted_by or '-'}"
         for each in layouts
     ]
     emit(

@@ -170,8 +170,10 @@ RUN mkdir -p /data/sync && chown 1003:1003 /data/sync && chmod 0700 /data/sync
         dockerfile += (
             "COPY --chown=1000:1000 marts/ /data/marts/\n"
             # dbt_environment makes each run folder as the supervisor.
-            "RUN find /data/marts -mindepth 1 -type d -exec chown 1001:1000 {} + "
-            "&& find /data/marts -type d -exec chmod 2770 {} + "
+            # The marts root and every folder under it belong to the supervisor and
+            # carry no group write, as publish seals them.
+            "RUN find /data/marts -type d -exec chown 1001:1000 {} + "
+            "&& find /data/marts -type d -exec chmod 2750 {} + "
             "&& find /data/marts -type f -exec chmod 0640 {} + "
             # A published run's files belong to the supervisor, as after the first
             # publish; a republish refuses any other owner. Unpublished stay 1000.

@@ -717,11 +717,49 @@ file and grants no read or write operation.
   sends none. The token endpoint and the device-code endpoint
   (`ORIGIN_EXEMPT_PATHS`, two exact paths, never a prefix) are exempt from
   that second rule only: a missing `Origin` passes there, a sent foreign one
-  is refused. No CORS is served. Every page with a POST form is served under
+  is refused. The one other origin that passes is a declared app's
+  (`access/apps.yml`), and only on a request without the session cookie: to
+  the token endpoint, or to `/api/v1/*` with a bearer token whose (unverified)
+  `azp` is an app that declares that origin; the route then verifies it. An
+  API key, a page export's token, the CLI's token or another app's token from
+  that origin is refused like any other. A declared origin with the cookie is
+  refused like any other. CORS is served to the
+  declared origins alone (below). Every page with a POST form is served under
   a Referrer-Policy that makes the browser send the real `Origin`
   (`same-origin` or the api's default), because `no-referrer` makes it
   `null`, which is refused. A provider that answers by form POST to a
   callback names its own origin and is refused too; none is configured.
+- A declared app (`access/apps.yml`, `apps/api/src/auth/declared-apps.ts`)
+  is the public OAuth client `app:<name>` that the api makes, changes and
+  removes at start from the declaration; removing one deletes its consents,
+  tokens and pending codes in the same transaction. A check constraint
+  (migration 0121) holds its shape and refuses the prefix to every other
+  client, so dynamic registration and a metadata document cannot take one.
+  Authorize and token requests for it must name the `/api/v1` resource alone,
+  PKCE with `S256`, a declared redirect URI exactly, and scopes within its
+  declaration and the ceiling `metrics:read`, `offline_access`, `profile`;
+  a repeated `client_id` is refused at both, so the guards and the provider
+  read the same client, and `enforcePerClientResources` is set explicitly.
+  A redirect URI or origin that parses to anything but the declared string is
+  refused by `mb check` and at start, and so is plain-http loopback while
+  `PUBLIC_BASE_URL` is https. The audit log and the ops routes refuse an
+  app's token as they do a connector's.
+  `authenticate.ts` checks on every request that the app is still declared,
+  that the token is for `/api/v1` and holds no other scope, and that the
+  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read); the
+  person's consent, grant, roles, row rules and masking apply as for a
+  connector's token, and like one it outlives the person's session on its
+  live consent, at most 30 days from the sign-in. `apps/api/src/http/cors.ts`
+  serves CORS only to a declared origin, only on `/api/v1/*` and the token
+  endpoint, only without the session cookie, and on `/api/v1/*` only for a
+  bearer token of an app that declares that origin: the exact origin, never `*`,
+  `Vary: Origin`, `Authorization` and `Content-Type` as request headers, and
+  never `Access-Control-Allow-Credentials`, so no browser reads an answer made
+  with the cookie. A preflight from a declared origin is answered 204 with no
+  credential check; any other origin gets no CORS headers.
+  `declared-apps_security_test.ts` proves the audience, the scope ceiling,
+  PKCE and redirects, CORS, registration and removal; the row rule test in
+  `mcp/tools_security_test.ts` proves an app's token sees the person's rows.
 - The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
   `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
   is cross-site, an empty or unknown value included. `none`, a person's own
@@ -4486,8 +4524,8 @@ DuckDB external access is not a sandbox against a malicious catalog.
   names so one package cannot contain another package's environment namespace.
 - dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR` and
   `DBT_SEND_ANONYMOUS_USAGE_STATS`, plus declared jobs `DBT_ENV_SECRET_*` names.
-  The warehouse supplies `MB_RUN_MARTS_DIR` for DuckDB or
-  `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` for Postgres. dbt never inherits
+  The warehouse supplies `DBT_ENV_SECRET_WAREHOUSE_PASSWORD` for Postgres and
+  nothing for DuckDB, whose profile attaches the lake by its configured path. dbt never inherits
   `WAREHOUSE_DATABASE_URL`. Only load's environment includes the declared dlt
   credentials and, as needed, `MARTS_URI` or `WAREHOUSE_DATABASE_URL`.
   Embedding keys are read in the runner, not passed to those children. The
@@ -4666,6 +4704,49 @@ and B7 for destination credential scope and egress.
 
 Crossing: the marts, from the build to the served engine.
 
+#### The marts are a DuckLake, 9 December 2026
+
+On DuckDB a mart is a table of a DuckLake the build lane writes. Publish serves
+sealed copies of its files. The boundary moved in five places
+(`docs/specs/2026-12-09-ducklake-marts.md`, D3 to D5, D14):
+
+- **The catalog is step input.** `lake.ducklake` sits on the build volume, which
+  only `jobs` mounts, and uid 1000 writes it. No uid 1001 process opens it with
+  DuckDB. The supervisor copies its bytes after checking it is a regular file of
+  uid 1000 with one link and at most `LAKE_CATALOG_MAX_BYTES` (1 GiB by default).
+  A uid 1000 child parses the raw `ducklake_*` rows with the extension unloaded
+  and external access off, and returns them as data. It decides nothing. The
+  supervisor checks every field against an allowlist and refuses the rest with
+  `publish.lake_refused`: table names, versions, paths, file names, column types
+  and defaults, and no delete file or inlined row. The views' schema map is a SQL
+  literal rendered from allowlisted names, the supervisor's own type names and a
+  default that already cast as a bound `CAST(? AS type)`, then proved equal to the
+  bound value by DuckDB before it is used. A step-written type or default that reached the
+  views would be SQL anfra runs with file access, which reads anything anfra can,
+  its credential tmpfs included.
+- **A build never increments on what a step left.** `lake_prepare` replaces the
+  catalog with the served generation's sealed copy, so a catalog a step edited, or
+  a build that was never published, changes nothing served or built on later.
+- **Served bytes stay sealed.** A generation holds supervisor copies, or
+  hardlinks to sealed inodes of older generations, in folders sealed before a file
+  lands. A step that rewrites a lake file after its tests reaches only later
+  builds. A file a sync reads is always a copy.
+- **The marts root has no group write.** It is mode 2750 with a group mask of
+  r-x, so a step creates, renames, unlinks and links nothing there.
+- **The lake's location is configuration.** `LAKE_URI` must be a `file` URI that
+  is not, holds or sits inside the marts, anfra config, build artifacts, load
+  scratch or backups folder (`lake.location_refused`). A compose test proves only
+  `jobs` mounts the volume it lives in. The pinned extension is baked into the
+  jobs image (B8). Rollback to a run published before the lake is refused with
+  `rollback_before_upgrade`.
+
+  The build's own settings are hardened the same way: the supervisor never
+  resolves `LAKE_URI` through a link (it compares the path as written and the
+  walk to the folder refuses every link), and the parser's reply is bounded in bytes
+  (64 MiB), in rows (500,000) and in a row's width, checked as each page arrives,
+  so rows that take ten to twenty times their size in Python stay well under the
+  jobs container's memory.
+
 #### Approved sync reads, not enabled
 
 Reverse ETL adds a second read path outside anfra: the isolated uid-1003
@@ -4725,8 +4806,7 @@ counts what remains. They skip names a step planted in the root.
 
 Before the first rename the supervisor sets the generation folder to mode 2750.
 The ACL group entry stays, but the mask removes write, so uid 1000 cannot rename,
-unlink or create entries there. The root is sticky, so it cannot move the
-folder either. Sync reader, rollback, republish and prune all run as the owner or
+unlink or create entries there, and the root it sits in gives it no write either. Sync reader, rollback, republish and prune all run as the owner or
 through read access and keep working. No step can change a served mart's bytes,
 owner or mode, or any name in the generation folder. Entries a step left there
 that no view reads stay the step's own. The supervisor can change the copies.
@@ -4969,7 +5049,7 @@ The original two-second admission and commit handoff remain authoritative.
 Expiry preserves the last lock refusal instead of replacing it with missing grant. A retry
 cannot renew them, even when the read grant and preflight remain live.
 
-The marts volume root belongs to supervisor uid 1001, group 1000, mode 3770.
+The marts volume root belongs to supervisor uid 1001, group 1000, mode 2750.
 Before secrets or project code, the trusted root bootstrap pins the configured
 real directory with O_PATH, O_NOFOLLOW and O_DIRECTORY. It accepts only legacy
 1000:1000 or current 1001:1000 ownership, changes that inode alone to 1001:1000,
@@ -4980,8 +5060,9 @@ harmlessly in jobs. Every root mbr, with_secrets.sh jobs or observer exec repeat
 this setup. Serve_init starts with CHOWN, SETUID, SETGID and SETPCAP
 and drops every capability before its secrets wrapper or command. Jobs also
 drops CHOWN and SETPCAP, retaining only its reviewed worker identity controls.
-The owner installs fixed root ACLs: owner rwx, group rwx, a named uid 1003
-entry, mask rwx and other none. Default uid 1003 access is always denied.
+The owner installs fixed root ACLs: owner rwx, group r-x, a named uid 1003
+entry, mask r-x and other none. A volume from before the root lost group write
+(mode 3770) is upgraded, and its ACL is rewritten the same way. Default uid 1003 access is always denied.
 Existing read access survives bootstrap only when prior ownership, mode and both
 complete ACLs match exactly.
 Exact ACL writes are skipped, so a root full of user.* xattrs cannot block a
@@ -4989,14 +5070,25 @@ restart. The sticky root refuses user.* xattrs from anyone but its owner.
 An initial legacy upgrade first restores owner write at mode 0700, with the ACL
 mask closed. It may remove root user.* attribute names on metadata exhaustion,
 without reading their values or touching other namespaces.
-Steps can create entries through group write. The sticky bit limits rename and
-removal to entries a step owns, so a supervisor's run folder keeps its name.
-Steps can still fill the volume and plant entries in the root. They can change
-anything in a run folder that publish has not sealed. The current runner seals
-every served generation, with or without syncs. Steps cannot add, rename or remove
-entries there, rewrite or chmod a served mart, or chmod the folder. Unused
-step-owned entries remain mutable. Every served mart is a supervisor-owned copy,
-including marts no sync reads.
+The root has no group write, so a step creates, renames, unlinks and links
+nothing in it, whatever `fs.protected_hardlinks` says.
+Entries a step made under the old root (mode 3770) stay the step's own, and root
+holds no right to them without DAC_OVERRIDE. So bootstrap removes them in two
+capability-free, no-new-privileges helpers on the pinned descriptor. A uid 1000
+helper empties each of its own folders: it pins every level with O_PATH and
+O_NOFOLLOW, checks the inode and owner, opens it to itself alone, unlinks links
+without following them and stops at 32 levels. The uid 1001 owner helper then
+removes uid 1000 entries from the root, a folder only once rmdir finds it empty,
+and logs a count and up to five quoted names. Every bootstrap does this: jobs and
+serve_init starts and every root mbr, with_secrets.sh jobs or observer exec. What
+stays, of any owner but the supervisor, refuses start unless
+`fs.protected_hardlinks` is 1, as before.
+A step can still fill the
+build volume, where the lake lives. Publish builds a generation in private
+staging and seals every folder before a file lands in it. Steps cannot add,
+rename or remove entries in a generation, rewrite or chmod a served mart, or
+chmod the folder. Every served mart is a supervisor-owned copy or a hardlink to
+one, including marts no sync reads.
 They cannot chmod the root, change its access or default ACL, or give the sync
 lane root traversal.
 Anfra retains group read and traverse through its read-only mount.
@@ -5339,14 +5431,12 @@ guard in Phase 7.
   schema-history decoding and writes in one transaction in one child.
   A read-only prune replays a regular WAL without removing it. A write prune
   commits it into the build file and removes it. Both now use the step's uid.
-  A partial build's carry-over (`DuckdbWarehouse.carry_marts`, 8 December 2026)
-  rewrites the build file's `marts.<name>` views through the same
-  `prune_session` child. Before that, the worker copies each mart dbt skipped
-  from the sealed served generation into the run's step-writable directory: the
-  source opens with `O_NOFOLLOW|O_NONBLOCK` and must be a regular file, and the
-  copy opens with `O_CREAT|O_EXCL|O_NOFOLLOW`, so a link, FIFO or file a step
-  planted under that name fails the run (`partial_build_security_test.py`).
-  Publish then copies and seals that directory as it does any run's. A `state:`
+  A partial build needs no carry-over: the lake keeps the marts dbt skipped, and
+  the generation links their sealed files. A mart missing from the lake is
+  refused (`PARTIAL_BUILD_MART_UNSERVED`), and a link, FIFO or foreign file a
+  step plants where a lake file belongs fails the run
+  (`partial_build_security_test.py`). Publish copies and seals what the lake
+  holds as it does any run's. A `state:
   selector's baseline manifest comes from the worker-private, digest-bound
   bundle of the served run, and only when that run published a full or
   `state:modified+` build, that build is the latest the build file has seen
@@ -6156,6 +6246,15 @@ tests are linked in the spec's "Approval and implementation work". These are
 component claims, not production activation or full integration evidence.
 
 ### B8: the supply chain
+
+The DuckLake extension is the one DuckDB extension in the jobs image. It is
+pinned by version and SHA-256 in `stack/runner/ducklake_extension.json`, fetched
+at image build and copied into a root-owned, mode 0444 folder. Autoload and
+autoinstall are off and community extensions are not allowed, in the dbt profile,
+the lake steps and the parser. The lake steps lock the configuration once the
+extension is loaded and the lake attached. Project code runs as uid 1000 in the
+same container and can still load the file it can read (a residual, not a new
+reach: it already runs arbitrary code as that uid).
 
 Secret tools in jobs are built from checksum-pinned Go modules using a
 digest-pinned patched toolchain. Download verification refuses lockfile drift;
@@ -7726,6 +7825,7 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
+| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, and removing the app from `access/apps.yml` ends every grant at the next deploy; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
 | B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |
@@ -8537,7 +8637,7 @@ profile and the kernel configuration. It is not a LinuxKit kernel guarantee.
 Native renderer code can reach jobs' networks and the one role token, which
 works from another host until its 600-second expiry. It cannot read uid 1000
 or uid 1001 environments, memory or file descriptors, or read or write marts,
-build or backups. Build belongs to 1000:1000 at mode 2770 and marts to 1001:1000 at 3770.
+build or backups. Build belongs to 1000:1000 at mode 2770 and marts to 1001:1000 at 2750.
 The root entrypoint upgrades only the pinned marts root ownership before its
 permanent worker drop. Capability-free owner helpers set shared store controls,
 without granting root DAC_OVERRIDE or FOWNER. Anfra and
@@ -10221,8 +10321,10 @@ still counts it.
 
 The worker stops a package's child once its folder passes
 `LOAD_SCRATCH_CEILING_BYTES` or the disk's free space falls below
-`LOAD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
-`load.disk_floor`. Both are host settings with defaults, as restore's are.
+`BUILD_DISK_FLOOR_BYTES`, and records `load.scratch_ceiling` or
+`build.disk_floor`. Both are host settings with defaults, as restore's are.
+The same floor guards the dbt build, `lake_prepare` and `lake_maintain`, on
+the build volume and on `LAKE_URI`'s disk.
 
 What changed for an attacker: raw records now rest on the VM's disk while a
 package loads, as the DuckDB build file already does. They were in memory,

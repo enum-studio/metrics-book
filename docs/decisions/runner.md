@@ -379,9 +379,11 @@ What the operator sets, on the host (deploy/vm.md):
 - `MB_JOBS_MEMORY`: the jobs container's memory, as before.
 - `LOAD_SCRATCH_CEILING_BYTES`, default 8 GiB: the most one package's dlt
   files may take. Past it the worker stops the child (`load.scratch_ceiling`).
-- `LOAD_DISK_FLOOR_BYTES`, default 2 GiB: the free space a load keeps on the
-  build volume's disk, checked before each package and while it runs
-  (`load.disk_floor`). The defaults match restore's floor and ceiling.
+- `BUILD_DISK_FLOOR_BYTES`, default 2 GiB, named `LOAD_DISK_FLOOR_BYTES`
+  before DuckLake marts: the free space a load, the dbt build, `lake_prepare`
+  and `lake_maintain` keep on the build volume's disk and on `LAKE_URI`'s,
+  checked before each step and while it runs (`build.disk_floor`). The
+  defaults match restore's floor and ceiling.
 - `LOAD_SCRATCH_URI`: where the files go; the build volume by default.
 
 Each is a ceiling, never a reservation: an idle jobs container holds none of
@@ -415,9 +417,13 @@ another volume would need that cap. Jobs' CPUs stay fixed in compose; an
 Measure again, on the VM in a quiet window, when dlt or DuckDB is bumped, and
 before changing a default here: the load child's peak RSS in the table above
 never counted the tmpfs, so it undercounted the cgroup's charge for a load.
-This stops being right when jobs moves to its own machine or the build to
-DuckLake (Build volume, spec): then the working folder belongs on that
-machine's disk or in object storage, through `LOAD_SCRATCH_URI`.
+This stops being right when jobs moves to its own machine or raw moves into
+DuckLake: then the working folder belongs on that machine's disk or in object
+storage, through `LOAD_SCRATCH_URI`. Marts moving to DuckLake does not end it,
+because dlt still loads raw into `build.duckdb`
+(`docs/specs/2026-12-09-ducklake-marts.md`, D1). The floor that guards a load
+now guards every build step on the build volume and on `LAKE_URI`'s disk, as
+`BUILD_DISK_FLOOR_BYTES` (same spec, D14).
 
 ## The dbt child's memory
 
@@ -597,8 +603,8 @@ the same path also leaves anfra's pool holding the old connection.
 
 The worker atomically renames a complete `data_sources.yml` over the old one.
 The new connection path gives anfra a new pool key. Existing queries keep
-one run's Parquet paths. Steps can still change the Parquet data; they cannot
-change the SQL catalogs. Rollback selects the saved file. Publish and
+one generation's sealed Parquet paths. Steps write the DuckLake, not the
+sealed generation, and they cannot change the SQL catalogs. Rollback selects the saved file. Publish and
 rollback remove catalogs only; the prune job removes the run's folder and its
 catalog after the five-minute reader grace period and skips a generation a sync
 has leased.

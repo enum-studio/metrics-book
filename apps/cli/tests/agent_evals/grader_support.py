@@ -86,13 +86,6 @@ def grading_data(eval_image: str) -> GradingData:
                 )
             finally:
                 subprocess.run(["docker", "rm", "-f", name], check=True)
-            # External marts retain the image's absolute Parquet paths.
-            with duckdb.connect(str(work / "catalog/build.duckdb")) as database:
-                database.execute("SET schema = 'marts'")
-                for path in sorted((work / "catalog/marts").rglob("*.parquet")):
-                    database.read_parquet(str(path)).create_view(
-                        path.stem, replace=True
-                    )
             (work / "ready").touch()
     return GradingData(
         work / "raw.duckdb", work / "catalog/build.duckdb", work / "transform"

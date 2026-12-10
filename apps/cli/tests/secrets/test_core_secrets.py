@@ -116,7 +116,9 @@ NOT_SECRETS = {
         "a path on the build volume where a failed build's artifacts are kept"
     ),
     "LOAD_SCRATCH_URI": "a path on the build volume where dlt keeps its working files",
-    "LOAD_DISK_FLOOR_BYTES": "minimum free bytes a load keeps on the build volume",
+    "BUILD_DISK_FLOOR_BYTES": "minimum free bytes a build step keeps on its disks",
+    "LAKE_URI": "the folder the lake's catalog and marts live in",
+    "LAKE_CATALOG_MAX_BYTES": "the most bytes of the lake's catalog publish reads",
     "LOAD_SCRATCH_CEILING_BYTES": "maximum bytes one pipeline's working files take",
     "SOURCES__SAMPLE_ECOMMERCE__SCALE": "how much sample data to make",
     "VICTORIAMETRICS_URL": "where metrics go using VICTORIAMETRICS_PASSWORD",

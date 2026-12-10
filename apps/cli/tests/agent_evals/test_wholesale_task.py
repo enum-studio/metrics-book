@@ -19,6 +19,7 @@ from agent_evals.grader_support import CHECK_FAILED, GradingData
 from agent_evals.grader_support import wholesale_capture as wholesale_capture
 from agent_evals.test_tasks import (
     CASES,
+    CORE,
     LINES,
     TASKS,
     format_sql,
@@ -124,9 +125,12 @@ def test_wholesale_decisions(
     if case in {"where_false", "incl_vat", "wholesale_hook"}:
         warehouse = tmp_path / "wrong.duckdb"
         shutil.copyfile(wholesale_capture[1], warehouse)
-        with duckdb.connect(str(warehouse)) as database:
+        # The verdict's marts: the plain file the executor builds beside it.
+        marts = runpy.run_path(str(CORE / "stack/agent_evals/execute.py"))["MARTS_FILE"]
+        shutil.copyfile(wholesale_capture[1].parent / marts, tmp_path / marts)
+        with duckdb.connect(str(tmp_path / marts)) as database:
             database.execute(
-                "update marts.fct_orders_base__order_lines "
+                "update marts.marts.fct_orders_base__order_lines "
                 "set net_sales_excl_vat_eur = net_sales_excl_vat_eur * 1.25 "
                 "where order_line_id in ('wholesale_portal:wholesale_line_1', "
                 "'wholesale_portal:wholesale_line_2')"

@@ -25,6 +25,7 @@ import psycopg
 import yaml
 from dlt.common.destination import Destination, TLoaderFileFormat
 
+from metrics_book.project import FORMAT
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import Connection
 
@@ -201,7 +202,7 @@ def write_project(
     """A project with one secret named in secrets.yml and the given schedules."""
     root.mkdir(parents=True, exist_ok=True)
     stack = {
-        "format": 3,
+        "format": FORMAT,
         "name": "runner_test",
         "core": "0.1.0",
         "warehouse": {"type": "duckdb", "settings": {}},

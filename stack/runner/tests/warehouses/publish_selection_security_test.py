@@ -28,7 +28,7 @@ def test_publication_files_requires_a_selection_before_touching_the_store(
         build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
     )
     with pytest.raises(TypeError, match="export_models"):
-        warehouse._publication_files(tmp_path / "run", (), None)
+        warehouse._exports((), None)  # type: ignore[call-arg]
     assert not list(tmp_path.iterdir())
 
 
@@ -61,3 +61,57 @@ def test_bare_string_selection_refuses_before_store_access(
 def test_eligible_marts_refuses_bare_string_selection(models: str) -> None:
     with pytest.raises(TypeError, match="models"):
         eligible_marts(None, models)
+
+
+def mart_manifest(materialized: str) -> dict[str, object]:
+    model = "model.shop.fct_orders"
+    tests = {
+        kind: {
+            "unique_id": kind,
+            "resource_type": "test",
+            "depends_on": {"nodes": [model]},
+            "test_metadata": {"name": kind, "kwargs": {"column_name": "order_id"}},
+            "config": {"severity": "ERROR"},
+        }
+        for kind in ("unique", "not_null")
+    }
+    return {
+        "metadata": {"project_name": "shop"},
+        "nodes": {
+            model: {
+                "unique_id": model,
+                "resource_type": "model",
+                "package_name": "shop",
+                "alias": "fct_orders",
+                "schema": "marts",
+                "fqn": ["shop", "marts", "fct_orders"],
+                "config": {
+                    "materialized": materialized,
+                    "contract": {"enforced": True},
+                },
+                "columns": {"order_id": {"name": "order_id", "data_type": "text"}},
+            },
+            **tests,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("materialized", "eligible"),
+    [
+        ("table", True),
+        ("external", False),
+        ("view", False),
+        ("incremental", False),
+        ("ephemeral", False),
+    ],
+)
+def test_only_a_table_mart_is_eligible_for_export(
+    materialized: str, eligible: bool
+) -> None:
+    # A duckdb mart is a table of the lake (D3). `external` was the per-run
+    # Parquet path, which no longer exists, so it never makes a mart eligible.
+    from metrics_book_runner.warehouses.export import eligible_marts
+
+    found = eligible_marts(mart_manifest(materialized), ("model.shop.fct_orders",))
+    assert found == (("fct_orders",) if eligible else ())

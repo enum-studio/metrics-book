@@ -27,6 +27,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from uuid import uuid4
 
+import duckdb
 import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
@@ -458,6 +459,13 @@ def run_catalog_job(project_root: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="mb_seed_catalog_") as directory:
         private = Path(directory) / "build"
         shutil.copytree(build, private)
+        # A lake's catalog names its data folder by absolute path, so the copy
+        # is pointed at its own.
+        with duckdb.connect(str(private / "lake" / "lake.ducklake")) as catalog_file:
+            catalog_file.execute(
+                "update ducklake_metadata set value = ? where key = 'data_path'",
+                [str(private / "lake" / "data") + "/"],
+            )
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
             if not take_build_lock(connection, 0):
                 raise SystemExit("check:ui: another run holds the build lock")

@@ -13,7 +13,13 @@ PIPELINES_COLUMN_CONFLICT: Final = "pipelines.column_conflict"
 PIPELINES_PSEUDONYMIZE_KEY: Final = "pipelines.pseudonymize_key"
 PIPELINES_PSEUDONYMIZE_VALUE: Final = "pipelines.pseudonymize_value"
 LOAD_SCRATCH_CEILING: Final = "load.scratch_ceiling"
-LOAD_DISK_FLOOR: Final = "load.disk_floor"
+BUILD_DISK_FLOOR: Final = "build.disk_floor"
+# The DuckLake lake behind the duckdb warehouse's marts
+# (docs/specs/2026-12-09-ducklake-marts.md).
+PUBLISH_LAKE_REFUSED: Final = "publish.lake_refused"
+LAKE_SETTING_OUT_OF_RANGE: Final = "lake.setting_out_of_range"
+LAKE_LOCATION_REFUSED: Final = "lake.location_refused"
+LAKE_OPTION_REFUSED: Final = "lake.option_refused"
 TRANSACTION_ROLLBACK_FAILED: Final = "transaction.rollback_failed"
 
 PERF_RULES_STALE: Final = "perf_rules_stale"
@@ -284,8 +290,10 @@ OPS_REQUEST_FAILED: Final = "ops.request_failed"
 OPS_WRITE_UNCERTAIN: Final = "ops.write_uncertain"
 OPS_EXPECT_REQUIRED: Final = "ops.expected_run_required"
 EXPORT_UNSEALED_GENERATION: Final = "export_unsealed_generation"
+ROLLBACK_BEFORE_UPGRADE: Final = "rollback_before_upgrade"
 ROLLBACK_REFUSALS: Final = (
     EXPORT_UNSEALED_GENERATION,
+    ROLLBACK_BEFORE_UPGRADE,
     "policy_tags.rollback_unrecorded",
 )
 
@@ -759,6 +767,7 @@ MARTS_DIFFER: Final = "marts.differ"
 MARTS_UNREADABLE: Final = "marts.unreadable"
 MARTS_PATH_GLOB: Final = "marts.path_glob"
 MARTS_UNKNOWN_COLUMN: Final = "marts.unknown_column"
+MARTS_EXTENSION_UNPINNED: Final = "marts.extension_unpinned"
 CONVENTIONS_INVALID: Final = "conventions.invalid"
 CONVENTIONS_UNKNOWN: Final = "conventions.unknown"
 CONVENTIONS_FIXED: Final = "conventions.fixed"
@@ -899,6 +908,12 @@ SHELL_SECTIONS_WITHOUT_UI: Final = "shell.sections_without_ui"
 SHELL_LINK_KIND_UNKNOWN: Final = "shell.link_kind_unknown"
 SHELL_LINK_PLACEHOLDER: Final = "shell.link_placeholder"
 SHELL_LINK_NOT_HTTPS: Final = "shell.link_not_https"
+APPS_NAME_REPEATED: Final = "apps.name_repeated"
+APPS_NOT_HTTPS: Final = "apps.not_https"
+APPS_WILDCARD: Final = "apps.wildcard"
+APPS_ORIGIN_NOT_BARE: Final = "apps.origin_not_bare"
+APPS_REDIRECT_INVALID: Final = "apps.redirect_invalid"
+APPS_SCOPE_NOT_ALLOWED: Final = "apps.scope_not_allowed"
 
 ACTION_NOT_FOUND: Final = "action_not_found"
 ACTIONS_BATCH_DUPLICATE: Final = "actions.batch_duplicate"

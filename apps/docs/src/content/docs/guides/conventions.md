@@ -61,6 +61,9 @@ An omitted setting keeps its default.
 | `sql.qualified_references` | On | Off only (RF02) | Yes |
 | `models.prefixes` | Staging `stg_`; intermediate `int_`; marts `fct_`, `dim_` | One or more prefixes per layer | No |
 | `models.date_ordered_prefixes` | `fct_`, or the fact-mart prefix that replaced it in `models.prefixes.marts` | The mart prefixes whose models end ordered by a date | Yes |
+| `marts.max_files` | `200` | Integer from 1 to 100000: the most lake files a mart may have | Yes |
+| `marts.min_median_file_bytes` | `67108864` (64 MiB) | Integer from 1048576 to 10737418240: the smallest median file of a mart with more than `marts.small_file_count` files | No |
+| `marts.small_file_count` | `16` | Integer from 1 to 100000: the file count under which a small median is not refused | No |
 | `columns.boolean_prefixes` | `is_`, `has_` | One or more prefixes | Yes |
 | `columns.date_suffix` | `_date` | One suffix | Yes |
 | `columns.timestamp_suffix` | `_timestamp` | One suffix | Yes |

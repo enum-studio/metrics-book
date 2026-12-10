@@ -355,8 +355,9 @@ def m_failing_unit(tree: Path) -> None:
 def m_catalog_lint(tree: Path) -> None:
     probe(
         tree,
-        pre="{% set seen = adapter.get_relation(database=target.data"
-        "base, schema='marts', identifier='fct_orders_base__orde"
+        # A mart is a table of the lake at format 4.
+        pre="{% set seen = adapter.get_relation(database='lake', "
+        "schema='marts', identifier='fct_orders_base__orde"
         "r_lines') if execute else none %}\n",
         body="select {{ '1 <> 2' if seen else '1 != 2' }} as probe_value\n",
     )

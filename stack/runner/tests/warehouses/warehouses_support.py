@@ -9,7 +9,6 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-import duckdb
 import psycopg
 import pytest
 import yaml
@@ -18,7 +17,6 @@ from psycopg.sql import SQL, Identifier
 from runner_support import REPOSITORY
 from testkit.dbt import run_dbt
 from testkit.postgres import PASSWORDS, Database
-from warehouses.parquet_support import copy_to_parquet
 
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
@@ -64,16 +62,14 @@ def served_path(warehouse: DuckdbWarehouse) -> Path:
     return Path(document["data_sources"]["serve"]["connection"]["path"].split("?")[0])
 
 
-def write_duckdb_run(marts: Path, run_id: str, net_sales: int) -> None:
-    """One run's fct_orders mart as Parquet, as dbt-duckdb writes it."""
-    (marts / run_id).mkdir(parents=True)
-    with duckdb.connect() as connection:
-        copy_to_parquet(
-            connection,
-            "select 'o1' as order_id, cast($net_sales as decimal(18, 4)) as net_sales",
-            marts / run_id / "fct_orders.parquet",
-            {"net_sales": net_sales},
-        )
+def write_duckdb_run(warehouse: DuckdbWarehouse, run_id: str, net_sales: int) -> None:
+    """One build into the lake: fct_orders with one order of this net sales, as a
+    dbt build leaves it after lake_prepare and before lake_maintain's compaction
+    has anything to do. `run_id` names the run the test goes on to publish; the
+    lake holds only the latest state, so publish serves what was written last."""
+    from warehouses.lake_support import built_lake, orders
+
+    built_lake(warehouse, orders(net_sales))
 
 
 def finishes(action: Callable[[], object], fifo: Path) -> BaseException | None:
@@ -105,13 +101,15 @@ def mart_node(
     *,
     package: str = "acme",
     folder: str = "marts",
-    materialized: str = "external",
+    materialized: str = "table",
 ) -> dict[str, object]:
     return {
         "resource_type": "model",
         "package_name": package,
         "name": name,
         "alias": name,
+        "database": "lake",
+        "schema": "marts",
         "fqn": [package, "orders_base", folder, name],
         "config": {"materialized": materialized},
         "columns": {

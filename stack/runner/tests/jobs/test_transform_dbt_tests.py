@@ -6,6 +6,7 @@ import json
 import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -71,22 +72,20 @@ class KeptTarget(JobContext):
 
     kept = Path()
 
-    def run_step(
+    def run_watched_step(
         self,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
+        **options: Any,
     ) -> StepResult:
         try:
-            return super().run_step(
-                name, kind, argv, env, timeout_seconds=timeout_seconds
-            )
+            return super().run_watched_step(name, kind, argv, env, **options)
         finally:
-            target = Path(argv[argv.index("--target-path") + 1])
-            shutil.copytree(target, self.kept, dirs_exist_ok=True)
+            if "--target-path" in argv:
+                target = Path(argv[argv.index("--target-path") + 1])
+                shutil.copytree(target, self.kept, dirs_exist_ok=True)
 
 
 def write_tests(runs: Runs) -> None:

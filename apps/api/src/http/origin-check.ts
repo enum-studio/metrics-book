@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
+import { type DeclaredApps, declaredAppRequest } from "./cors.js";
 
 /** The methods that change nothing. Every other one is checked, a method no route knows included. */
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -8,8 +9,8 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
  * The endpoints machines call without an Origin: the OAuth token endpoint and
  * the device flow's code request. They answer to a client's credential, never
  * to a session, so a missing Origin is allowed there even beside a cookie. An
- * Origin that is sent is still ours or refused: no CORS is served, so no
- * browser client of another site needs one. Exact paths as sent, never a
+ * Origin that is sent is still ours, or a declared app's under the rules of
+ * originCheck, or refused. Exact paths as sent, never a
  * prefix; http_security_test.ts asserts this list, so a path joins it only
  * with its test.
  */
@@ -27,6 +28,12 @@ const EXEMPT = new Set(ORIGIN_EXEMPT_PATHS);
  * - An Origin that is not `publicOrigin` is refused, whatever else the request
  *   carries. It is compared as a parsed origin (scheme, host, port); one with
  *   a path or credentials, or the value "null", is no origin of ours.
+ * - Except a declared app's own request from an origin it names
+ *   (access/apps.yml, declaredAppRequest in http/cors.ts), and only without
+ *   the session cookie: to the token endpoint, or to /api/v1 with a bearer
+ *   token of that app. Such a request answers to the app's own token, which
+ *   the route checks. Any other credential from that origin (an API key, the
+ *   CLI's token, another app's) is refused, and so is the cookie.
  * - No Origin is refused when the request carries the session cookie. A
  *   request with only a bearer token or an API key may have none, since a
  *   machine sends none, and neither may one to the token and device endpoints
@@ -38,21 +45,25 @@ const EXEMPT = new Set(ORIGIN_EXEMPT_PATHS);
 export function originCheck(
   publicOrigin: string,
   sessionCookieName: string,
+  apps: DeclaredApps = () => new Map(),
 ): MiddlewareHandler {
   return async (c, next) => {
     if (SAFE.has(c.req.method)) return next();
     const sent = c.req.header("origin");
+    // The path as sent, which is the one Better Auth routes by (app.ts).
+    const path = new URL(c.req.url).pathname;
+    const cookie = getCookie(c, sessionCookieName);
+    const withCookie = cookie !== undefined && cookie !== "";
     if (sent === undefined) {
-      // The path as sent, which is the one Better Auth routes by (app.ts).
-      if (EXEMPT.has(new URL(c.req.url).pathname)) return next();
-      const cookie = getCookie(c, sessionCookieName);
-      if (cookie === undefined || cookie === "") return next();
+      if (EXEMPT.has(path)) return next();
+      if (!withCookie) return next();
       return refused(
         c,
         "A request with a session cookie must name its origin.",
       );
     }
     if (parsedOrigin(sent) === publicOrigin) return next();
+    if (!withCookie && declaredAppRequest(c, sent, apps())) return next();
     return refused(c, "This request comes from another origin.");
   };
 }

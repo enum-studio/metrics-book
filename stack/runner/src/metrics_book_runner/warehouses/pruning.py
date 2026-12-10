@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import duckdb
 import psycopg
@@ -33,6 +33,9 @@ from metrics_book_runner.warehouses.model_preview import (
     PreviewRows,
 )
 from metrics_book_runner.warehouses.model_profile import ModelProfile
+
+if TYPE_CHECKING:
+    from metrics_book_runner.context import JobContext
 
 Relation = tuple[str, str]
 
@@ -173,6 +176,22 @@ class PruningWarehouse(ABC):
         """Cloud adapters have no local serving catalog to recover."""
         return False
 
+    def refuse_unbuilt_marts(self, manifest: Mapping[str, object]) -> None:
+        return None
+
+    def build_disks(self) -> tuple[Path, ...]:
+        """The local disks a build writes, which the floor watches while dbt runs
+        (docs/specs/2026-12-09-ducklake-marts.md, D14); a database has none."""
+        return ()
+
+    def prepare_lake(self, context: "JobContext") -> None:
+        """Before the build: a warehouse that builds in a lake restores it."""
+        return None
+
+    def maintain_lake(self, context: "JobContext") -> None:
+        """After the build: a warehouse that builds in a lake compacts it."""
+        return None
+
     def refuse_partial_build(self) -> None:
         """A build of part of the project needs the marts dbt skips carried into
         the run's generation; a warehouse that cannot do that refuses one."""
@@ -184,12 +203,6 @@ class PruningWarehouse(ABC):
             "run builds the whole project.",
             suggestion="Run the chain without select or exclude.",
         )
-
-    def carry_marts(
-        self, run_id: str, manifest: Mapping[str, object], built: frozenset[str]
-    ) -> tuple[str, ...]:
-        self.refuse_partial_build()
-        return ()
 
     @abstractmethod
     def dlt_read_destination(self) -> Any: ...
