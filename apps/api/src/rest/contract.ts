@@ -47,14 +47,25 @@ export function contractRoutes(
   routes.get(
     "/openapi.json",
     credential,
-    describe("get_openapi", document),
+    describe(
+      "get_openapi",
+      {
+        summary: "Get this OpenAPI document",
+        description: "The document of the running version.",
+      },
+      document,
+    ),
     validate("query", emptyQuery),
     (c) => answer(c, () => Promise.resolve(c.body(openapi(), 200, headers))),
   );
   routes.get(
     "/brand.schema.json",
     credential,
-    describe("get_brand_schema", document),
+    describe(
+      "get_brand_schema",
+      "Get the JSON schema of the brand document",
+      document,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, () =>

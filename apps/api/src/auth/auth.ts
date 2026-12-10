@@ -48,7 +48,9 @@ import {
   DEVICE_CODE_GRANT_TYPE,
   type MetadataFetch,
   oauthPlugins,
+  oauthResources,
 } from "./oauth.js";
+import { appRevocation } from "./app-revocation.js";
 import { AUTH_BASE_PATH } from "./routes.js";
 
 export type AuthDeps = {
@@ -373,6 +375,14 @@ export function createAuth(deps: AuthDeps) {
         deadlinePool: deps.deadlinePool,
         access: deps.access,
         devicePollInterval: deps.devicePollInterval,
+      }),
+      // A declared app ends its own grant (RFC 7009); no other client does here.
+      appRevocation({
+        pool: deps.deadlinePool,
+        access: deps.access,
+        audit: deps.audit,
+        issuer: `${deps.baseUrl.origin}${AUTH_BASE_PATH}`,
+        apiResource: oauthResources(deps.baseUrl).api,
       }),
     ],
   });

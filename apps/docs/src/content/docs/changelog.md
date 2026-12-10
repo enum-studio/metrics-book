@@ -73,6 +73,20 @@ another path, for example `pages/team/guides.yml`. Pages under
   which it sends as `Authorization: Bearer` and never with the cookie.
   [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client)
   shows it.
+- A declared app's token that holds `profile` reads `GET /api/v1/me`: the
+  signed-in person's own profile, the same answer their session gets. The
+  OpenAPI document lists a bearer token for that route. Every personal write
+  stays with a browser session.
+- A declared app can end its own grant at the token revocation endpoint
+  (RFC 7009), `POST /api/auth/oauth2/revoke`, which the authorization server
+  metadata names as `revocation_endpoint`. Send `client_id` and either token
+  as a form; the whole grant ends, as ending the connection under Settings
+  does, and the answer is an empty 200 whatever the token. Other clients are
+  refused with `unauthorized_client`.
+- At the token endpoint, a declared app's page reads the answer only when the
+  form's `client_id` is that app's own and the app declares the page's
+  origin. A page that sent another app's `client_id`, or none, got CORS
+  headers before.
 
 ### Monitoring
 

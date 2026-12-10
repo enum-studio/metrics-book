@@ -1,3 +1,4 @@
+import type { OperationDoc } from "./validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
@@ -32,6 +33,7 @@ export function metricOwnersRoutes(
     method: "get" | "put" | "delete",
     path: string,
     operation: string,
+    doc: OperationDoc,
     response: z.ZodType,
     work: (
       principal: Awaited<ReturnType<Authenticate>>,
@@ -43,6 +45,7 @@ export function metricOwnersRoutes(
       path,
       describeAdmin(
         operation,
+        doc,
         200,
         async (c) => {
           c.header("cache-control", "no-store");
@@ -91,6 +94,7 @@ export function metricOwnersRoutes(
     "get",
     "/metrics/owners",
     "list_metric_owners",
+    "List metric owners",
     metricOwnersPage,
     (person, c) => service.list(person, c.get("requestId"), c.req.query()),
   );
@@ -98,6 +102,7 @@ export function metricOwnersRoutes(
     "get",
     "/metrics/:name/owners",
     "get_metric_owners",
+    "List the owners of a metric",
     metricOwnerRead,
     (person, c) =>
       service.read(person, c.get("requestId"), c.req.param("name") ?? ""),
@@ -106,6 +111,7 @@ export function metricOwnersRoutes(
     "put",
     "/metrics/:name/owner",
     "set_metric_owner",
+    "Set a metric's owner",
     metricPeopleResult,
     async (person, c) =>
       service.assign(
@@ -120,6 +126,7 @@ export function metricOwnersRoutes(
     "delete",
     "/metrics/:name/owner",
     "unset_metric_owner",
+    "Remove a metric's owner",
     metricPeopleResult,
     (person, c) =>
       service.assign(
@@ -134,6 +141,7 @@ export function metricOwnersRoutes(
     "get",
     "/me/follows",
     "list_metric_follows",
+    "List the metrics you follow",
     metricFollowsAnswer,
     (person, c) => service.follows(person, c.get("requestId")),
   );
@@ -141,6 +149,7 @@ export function metricOwnersRoutes(
     "put",
     "/me/follows/:metric",
     "follow_metric",
+    "Follow a metric",
     metricPeopleResult,
     (person, c) =>
       service.follow(
@@ -154,6 +163,7 @@ export function metricOwnersRoutes(
     "delete",
     "/me/follows/:metric",
     "unfollow_metric",
+    "Unfollow a metric",
     metricPeopleResult,
     (person, c) =>
       service.follow(

@@ -1,19 +1,76 @@
 ---
 title: Build your own frontend
-description: Serve the web app whole, turn off sections, or replace it with a frontend of your own that reads the same governed contract.
+description: Sign a person in to a frontend of your own in five steps, then serve the web app whole, turn off sections, or replace it with your own on the same governed contract.
 ---
 
 Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so every frontend sees exactly what its credential may see. A frontend the project declares as an app signs each person in and shows them their own numbers; one that calls as a service account shows every viewer what that account may see.
+
+## Quickstart
+
+`examples/custom-frontend` in the [core repository](https://github.com/enum-studio/metrics-book/tree/main/examples/custom-frontend) is a small Vite and TypeScript app. It signs a person in, shows who they are and one metric's value, and signs them out. These steps run it against a stack on your machine, from a checkout of the core.
+
+1. **Install.** Node 24, pnpm, uv and Docker are needed.
+
+   ```sh
+   pnpm install
+   uv sync
+   ```
+
+   You should see both finish without errors.
+
+2. **Declare the app.** The example project already declares it in `examples/ecommerce/access/apps.yml`. In a project of your own, add the same entry:
+
+   ```yaml
+   apps:
+     - name: custom_frontend
+       redirect_uris: [http://localhost:5173/callback]
+       origins: [http://localhost:5173]
+       scopes: [metrics:read, profile, offline_access]
+   ```
+
+   Then run `uv run mb check`. You should see it pass. Plain `http` on `localhost` is for a stack on your machine only: a stack served over `https` refuses to start with it.
+
+3. **Start a stack on your machine.**
+
+   ```sh
+   MB_DEV_PORT=8787 uv run mb dev up
+   ```
+
+   In the core's checkout this builds the images and runs `examples/ecommerce`; in a project, `MB_DEV_PORT=8787 mb dev up` runs the core version the project pins. `MB_DEV_PORT` fixes the port, because the example looks for the stack at `http://localhost:8787`. You should see the web app's URL, `http://localhost:8787`, and the sample data starts loading (`mb dev logs jobs` shows it).
+
+4. **Run the example and sign in.**
+
+   ```sh
+   pnpm --dir examples/custom-frontend dev
+   ```
+
+   Open `http://localhost:5173`. You should see "You are signed out." and a button. Press it: the stack's sign-in page opens. Use its development sign-in, then press Allow on the consent page, which names `custom_frontend`. You should land back on the example with "Signed in as" your name and email, and the value of `total_net_sales_excl_vat`.
+
+5. **Sign out.** Press Sign out. The example revokes its refresh token, which ends its grant, and forgets both tokens. You should see "You are signed out." again, and under Settings, My connected apps no longer lists `custom_frontend`. You are still signed in to Metrics Book itself.
+
+The example's code is short and commented, and each file does one thing:
+
+| File             | What it shows                                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `src/auth.ts`    | Discovery, PKCE, the code exchange, tokens in memory, one refresh at a time, and sign-out by revocation, with `oauth4webapi`     |
+| `src/main.ts`    | `@metrics-book/client` with a `token` function, `GET /api/v1/me` and one `POST /api/v1/query`                                    |
+| `src/config.ts`  | Where the stack is (`VITE_METRICS_BOOK_URL`), the app's client id and redirect URI (`VITE_REDIRECT_URI`), and the scopes it asks for |
+
+To start your own from it, copy the folder and replace `workspace:*` with the exact version of `@metrics-book/client` your stack runs ([Use the typed client](#use-the-typed-client)). To point it at a deployed stack, declare `https` addresses for the app and set both variables when you build.
+
+The rest of this guide is the reference.
 
 ## Three layers
 
 Each layer is built only from the one below it. Stop at the layer you need.
 
-| Layer           | What it is                                                  | Who stops here                           |
-| --------------- | ----------------------------------------------------------- | ---------------------------------------- |
-| Contract        | `/api/v1` and its OpenAPI document, plus the MCP connector  | Any stack: raw HTTP, Python, an agent    |
-| Building blocks | The typed client, the brand tokens and the kit's components | Your own screens, with our types or look |
-| Reference app   | The web app                                                 | The finished product, whole or in part   |
+| Layer           | What it is                                                         | Who stops here                           |
+| --------------- | ------------------------------------------------------------------ | ---------------------------------------- |
+| Contract        | `/api/v1` and its OpenAPI document, plus the MCP connector         | Any stack: raw HTTP, Python, an agent    |
+| Building blocks | The typed client and the brand tokens, both published to npm       | Your own screens, with our types or look |
+| Reference app   | The web app                                                        | The finished product, whole or in part   |
+
+The web app's own components (`packages/kit`) are not published. Build your screens on the tokens, or on any kit you choose.
 
 ## Choose what the web app serves
 
@@ -53,13 +110,21 @@ A running stack serves its own contract. Both routes need any credential; a sign
 | `GET /api/v1/openapi.json`      | The OpenAPI document of the version that is running       |
 | `GET /api/v1/brand.schema.json` | The JSON schema of `/brand/brand.json`, the brand as data |
 
-Install the typed client below, or generate your own from the first. Use the second to check what `/brand/brand.json` holds. Before 1.0 the contract can change in any release, and the release notes list every removed or changed operation.
+Use the second to check what `/brand/brand.json` holds. Before 1.0 the contract can change in any release, and the release notes list every removed or changed operation.
+
+To generate types of your own instead of using the typed client, read the OpenAPI document from the client package rather than the served route, which needs a credential. `@metrics-book/client` ships the document of its version as `@metrics-book/client/openapi.json`:
+
+```sh
+npm install --save-exact @metrics-book/client@"$STACK_VERSION"
+npx openapi-typescript "$(node -p 'require.resolve("@metrics-book/client/openapi.json")')" -o src/metrics-book.d.ts
+```
 
 ## Use the typed client
 
-Each release publishes the client our web app uses, `@metrics-book/client`, and the look, `@enum-studio/tokens`, to npm at the release's version, with provenance. Install the version of the stack you call, exactly: the client's types are generated from that version's OpenAPI document, which `GET /api/v1/openapi.json` also returns.
+Each release publishes the client our web app uses, `@metrics-book/client`, and the look, `@enum-studio/tokens`, to npm at the release's version, with provenance. Both publish from 0.5.0. Install the version of the stack you call, exactly: that is the `core` pin in the project's `stack.yml`. The client's types are generated from that version's OpenAPI document.
 
 ```sh
+STACK_VERSION=0.5.0   # the core: line of the project's stack.yml
 npm install --save-exact @metrics-book/client@"$STACK_VERSION" @enum-studio/tokens@"$STACK_VERSION"
 ```
 
@@ -67,10 +132,11 @@ Give `createApi` a `token` function that returns the current access token, of a 
 
 ```ts
 import { ApiError, createApi, read } from "@metrics-book/client";
+import { accessToken } from "./auth.ts"; // the example's: refreshes when it must
 
 const api = createApi({
   baseUrl: "https://metrics.example.com",
-  token: () => tokens.current(), // yours: the sign-in below gives it
+  token: accessToken,
 });
 
 try {
@@ -99,13 +165,36 @@ apps:
     scopes: [metrics:read, offline_access]
 ```
 
-The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only and reads only. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh. `origins` are the browser origins allowed to call `/api/v1` and the token endpoint across origins. Leave it out for an app whose calls come from its own server.
+The app becomes the OAuth client `app:portal`: a public client with no secret, the authorization code grant with PKCE (`S256`) and its refresh. Its token is for `/api/v1` only; [What each credential can do](#what-each-credential-can-do) lists what it opens. `scopes` holds at most `metrics:read`, `offline_access` and `profile`; `offline_access` lets the app refresh, and `profile` lets it read `GET /api/v1/me`. `origins` are the browser origins allowed to call `/api/v1`, the token endpoint and the revocation endpoint across origins. Leave it out for an app whose calls come from its own server.
 
-`mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except `http://localhost` and `http://127.0.0.1` on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. Each redirect URI and origin is taken exactly as written, so one a browser would read as another address is refused: a backslash, a missing `//`, a capital letter or a default port in the host, a missing path, a `.` or `..` segment. Write an international host in its punycode form, such as `xn--bcher-kva.example`.
+`mb check` refuses, each with a code of its own, a redirect URI or origin that is not `https` (except plain `http` on `localhost`, `127.0.0.1` and `[::1]`, on any port), a wildcard, an origin with a path, query or fragment, a repeated name and a scope outside the three. Each redirect URI and origin is taken exactly as written, so one a browser would read as another address is refused: a backslash, a missing `//`, a capital letter or a default port in the host, a missing path, a `.` or `..` segment. Write an international host in its punycode form, such as `xn--bcher-kva.example`.
 
-The API refuses the same at start, and also what only the deployment knows: an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), and `http://localhost` or `http://127.0.0.1` while `PUBLIC_BASE_URL` is `https`. `mb check` cannot know where the stack runs, so it allows those two for development; a stack served over `https` needs an `https` app. Deploy, and the API makes, changes or removes the client to match the file.
+The API refuses the same at start, and also what only the deployment knows: an origin or redirect URI on the stack's own address (`PUBLIC_BASE_URL`), and plain `http` on a loopback host while `PUBLIC_BASE_URL` is `https`. `mb check` cannot know where the stack runs, so it allows loopback for development; a stack served over `https` needs an `https` app. Deploy, and the API makes, changes or removes the client to match the file.
 
-1. **Send the person to sign in.** Make a random `code_verifier` and its SHA-256 `code_challenge`, keep the verifier, and redirect the browser:
+### Develop on your machine
+
+A stack served over `https` refuses an app on `http://localhost`, so develop against a stack on your machine, which is served over `http`. `mb dev up` starts one; `MB_DEV_PORT` fixes its port so your app knows where to find it. Declare the loopback app only in a copy of the project that never deploys over `https`, and an `https` app for the deployed stack. The [quickstart](#quickstart) runs this loop.
+
+### The flow
+
+1. **Discover the endpoints.** The stack's issuer is its auth path, `https://metrics.example.com/api/auth`, and it serves the RFC 8414 metadata at `https://metrics.example.com/.well-known/oauth-authorization-server/api/auth`. The metadata names the `authorization_endpoint`, `token_endpoint` and `revocation_endpoint`, so a standard OAuth library needs only the issuer. With `oauth4webapi`:
+
+   ```ts
+   import * as oauth from "oauth4webapi";
+
+   const issuer = new URL("https://metrics.example.com/api/auth");
+   const as = await oauth.processDiscoveryResponse(
+     issuer,
+     await oauth.discoveryRequest(issuer, { algorithm: "oauth2" }),
+   );
+   ```
+
+2. **Send the person to sign in.** Make a random `code_verifier` and its SHA-256 `code_challenge`, keep the verifier and a random `state` for the callback, and redirect the browser:
+
+   ```ts
+   const verifier = oauth.generateRandomCodeVerifier();
+   const challenge = await oauth.calculatePKCECodeChallenge(verifier);
+   ```
 
    ```text
    https://metrics.example.com/api/auth/oauth2/authorize
@@ -121,7 +210,7 @@ The API refuses the same at start, and also what only the deployment knows: an o
 
    The person signs in to Metrics Book and allows the app on the consent page, which names it. A redirect URI that is not exactly a declared one, a missing or `plain` challenge, another resource or a scope beyond the declaration is refused.
 
-2. **Exchange the code.** The browser comes back to your redirect URI with `code` and `state`. Check `state`, then post the code with the verifier:
+3. **Exchange the code.** The browser comes back to your redirect URI with `code`, `state` and `iss`. Check `state` and `iss` (`oauth.validateAuthResponse` does both), then post the code with the verifier:
 
    ```sh
    curl -X POST https://metrics.example.com/api/auth/oauth2/token \
@@ -133,17 +222,38 @@ The API refuses the same at start, and also what only the deployment knows: an o
 
    The answer holds an `access_token` for an hour and, with `offline_access`, a `refresh_token`.
 
-3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`, or return the token from the [typed client's](#use-the-typed-client) `token` function. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the admin reads (the audit log, People and the usage report) and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
+4. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`, or return the token from the [typed client's](#use-the-typed-client) `token` function. The person's own roles, row rules and masking apply, and each call is audited as theirs. [What each credential can do](#what-each-credential-can-do) lists the routes the token opens.
 
-4. **Refresh.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token; the old one stops working. The grant lasts 30 days from the sign-in. It ends earlier when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
+5. **Refresh, one at a time.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token, and the old one stops working. So two refreshes started at once send the same token twice, the second is refused, and the person is signed out of your app. Keep one refresh in flight and have every caller wait for it, as `accessToken()` in the example does. The grant lasts 30 days from the sign-in. It ends earlier when the app revokes it, when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
 
-From a browser, the token endpoint and `/api/v1` answer a declared origin with `Access-Control-Allow-Origin` set to that origin, never `*`, and never allow credentials. The allowed request headers are `Authorization` and `Content-Type`. On `/api/v1` the answer is readable only when the request carries a token of an app that declares that origin: an API key, the CLI's token or another app's token gets no CORS headers, and a write with one of them from that origin is refused. A request from a declared origin that carries the Metrics Book session cookie gets no CORS headers either, and a write with the cookie is refused, so an app always calls with its own token.
+6. **Sign out.** Post the refresh token to the `revocation_endpoint` (RFC 7009) with `token`, `token_type_hint=refresh_token` and `client_id=app:portal`; `oauth.revocationRequest` does this. Revoking the refresh token ends the app's grant: the refresh token stops at once and the access token at its next request. Then drop both tokens. The person stays signed in to Metrics Book, and their other connections stay as they are. The endpoint answers 200 whether or not the token was live, and it ends only a token of the app that names itself as `client_id`.
 
-Keep the refresh token out of reach of script on the page. Hold it on the app's own server, which then calls the token endpoint itself, or keep it in memory only, never in `localStorage` or `sessionStorage`; a refresh token there is readable by any script the page runs for up to 30 days. When the person signs out of the app, drop both tokens. To end the grant itself, the person or an admin ends the connection under Settings.
+From a browser, the token endpoint, the revocation endpoint and `/api/v1` answer a declared origin with `Access-Control-Allow-Origin` set to that origin, never `*`, and never allow credentials. The allowed request headers are `Authorization` and `Content-Type`. On `/api/v1` the answer is readable only when the request carries a token of an app that declares that origin: an API key, the CLI's token or another app's token gets no CORS headers, and a write with one of them from that origin is refused. A request from a declared origin that carries the Metrics Book session cookie gets no CORS headers either, and a write with the cookie is refused, so an app always calls with its own token.
+
+Keep the refresh token out of reach of script on the page. Hold it on the app's own server, which then calls the token endpoint itself, or keep it in memory only, never in `localStorage` or `sessionStorage`; a refresh token there is readable by any script the page runs for up to 30 days. A token in memory is gone after a reload, so the app sends the person through sign-in again.
 
 ## Sign in as a service account
 
 A frontend that runs on a server of its own and shows every viewer the same numbers authenticates as a [service account](/docs/guides/service-accounts/). Declare it in `access/service_accounts.yml`, create its key, and call `/api/v1` with the token the key earns, for example as the [typed client's](#use-the-typed-client) `token`. The [API reference](/docs/reference/api-and-mcp/#credentials-and-refusals) lists the credential kinds. Keep the key on your server: a browser never holds it.
+
+## What each credential can do
+
+Cerbos decides every data request for whoever asks, and the [API reference](/docs/reference/api-and-mcp/) and the OpenAPI document give each route's detail. In short:
+
+A declared app calls as the person signed in:
+
+- It reads every `/api/v1` read route the person may read: `GET` routes, `POST /api/v1/query` and a page read, with the person's roles, row rules and masking, audited as theirs.
+- It reads `GET /api/v1/me`, who signed in, when it holds `profile`.
+- It ends its own grant at the revocation endpoint.
+- It writes nothing. Pins, saved items, home choices, alerts and follows change only in the person's own browser session, and any other write answers 403.
+- It never reads the admin routes (the audit log, People and the usage report) or the stack's operations, even for an admin or an operator, and its token is refused at `/api/mcp`.
+
+A service account calls as itself, for every viewer:
+
+- It reads what the roles in its declaration may read, with the row rules and masking of its own attributes.
+- It writes records and runs actions only where the project's policies grant its roles that. Budgets and follow-up explanations need a person.
+- It reads the stack's operations only when its roles allow, and never queues a run or rolls one back.
+- It has no person, so it has no `/api/v1/me`, no pins, saved items, alerts or follows, and no admin routes.
 
 ## Worked example: a portal for the catalog
 
@@ -159,12 +269,12 @@ Without the `metric` template, alerts about metrics would go out with no link. A
 
 ## What a custom frontend can and cannot do
 
-It can query any metric by any dimension the asker may see, with `POST /query`. Answers carry raw values with each column's format and semantic type, so a renderer labels currency, percentages and dates correctly. It can read definitions, terms, lineage, quality, goals, freshness, pages with their block data and records, and it can read the brand as data. It can write what the project declares: actions and records, and a person's own alerts, saved items and follows.
+It can query any metric by any dimension the asker may see, with `POST /query`. Answers carry raw values with each column's format and semantic type, so a renderer labels currency, percentages and dates correctly. It can read definitions, terms, lineage, quality, goals, freshness, pages with their block data and records, and it can read the brand as data. What it can write depends on its credential: [a declared app writes nothing](#what-each-credential-can-do), and a service account writes records and runs actions where its roles allow.
 
 The limits are the same for every frontend, ours included:
 
 - Data comes only through the semantic layer. There is no raw SQL and no warehouse access. A number nobody has modelled gets modelled in dbt or anfra first.
-- Access is decided for whoever asks. A declared app asks as the person signed in, so each person sees their own numbers. A service account asks for every viewer, so every viewer sees what that account may see. A declared app reads only; writes go through our screens, the CLI or a service account.
+- Access is decided for whoever asks. A declared app asks as the person signed in, so each person sees their own numbers. A service account asks for every viewer, so every viewer sees what that account may see.
 - A query returns 1,000 rows by default and at most 50,000, paged. Aggregate before drawing, or use the CSV download for bulk.
 - Nothing is pushed. Data changes when the project's jobs run, so poll on that schedule. Metric and page answers carry their freshness.
 - Definitions change in git. No route writes a metric, term, report, policy or pipeline.

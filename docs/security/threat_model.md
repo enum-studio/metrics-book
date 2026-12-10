@@ -719,7 +719,8 @@ file and grants no read or write operation.
   that second rule only: a missing `Origin` passes there, a sent foreign one
   is refused. The one other origin that passes is a declared app's
   (`access/apps.yml`), and only on a request without the session cookie: to
-  the token endpoint, or to `/api/v1/*` with a bearer token whose (unverified)
+  the token or revocation endpoint, which answer only to the code, verifier
+  or token in their form, or to `/api/v1/*` with a bearer token whose (unverified)
   `azp` is an app that declares that origin; the route then verifies it. An
   API key, a page export's token, the CLI's token or another app's token from
   that origin is refused like any other. A declared origin with the cookie is
@@ -746,19 +747,36 @@ file and grants no read or write operation.
   app's token as they do a connector's.
   `authenticate.ts` checks on every request that the app is still declared,
   that the token is for `/api/v1` and holds no other scope, and that the
-  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read); the
+  request reads (`GET`, `HEAD`, `POST /api/v1/query`, a page read). With
+  `profile` it also reads the person's own `GET /api/v1/me`
+  (`viaAppWithProfile` in `services/preferences.ts`); every personal write
+  stays session-only. The app ends its own grant at the RFC 7009 revocation
+  endpoint (`apps/api/src/auth/app-revocation.ts`), which answers every
+  request there itself, so the provider's own handler never runs: a client
+  that is no declared app is refused with `unauthorized_client` before its
+  token is read; for an app, either of its own tokens, the access token
+  verified against the issuer's published keys, ends the whole grant
+  through `endGrant`, audited as `revoke_connection`, and its own, another
+  client's, an expired and an unknown token all get the same empty 200, so
+  the answer says nothing about whether a token exists. The
   person's consent, grant, roles, row rules and masking apply as for a
   connector's token, and like one it outlives the person's session on its
   live consent, at most 30 days from the sign-in. `apps/api/src/http/cors.ts`
-  serves CORS only to a declared origin, only on `/api/v1/*` and the token
-  endpoint, only without the session cookie, and on `/api/v1/*` only for a
-  bearer token of an app that declares that origin: the exact origin, never `*`,
+  serves CORS only to a declared origin, only on `/api/v1/*`, the token and
+  the revocation endpoint, only without the session cookie, on `/api/v1/*`
+  only for a bearer token of an app that declares that origin, and at the
+  token and revocation endpoints only when the form's one `client_id` is an
+  app that declares it (read from a copy of at most 16 KiB of the body), so
+  one app's page cannot read what another app's client was given: the exact origin, never `*`,
   `Vary: Origin`, `Authorization` and `Content-Type` as request headers, and
   never `Access-Control-Allow-Credentials`, so no browser reads an answer made
   with the cookie. A preflight from a declared origin is answered 204 with no
   credential check; any other origin gets no CORS headers.
   `declared-apps_security_test.ts` proves the audience, the scope ceiling,
-  PKCE and redirects, CORS, registration and removal; the row rule test in
+  PKCE and redirects, CORS, registration and removal, `/me`, the published
+  client against the real server, and that ending the connection under
+  Settings or at the revocation endpoint stops both tokens and no other
+  grant; the row rule test in
   `mcp/tools_security_test.ts` proves an app's token sees the person's rows.
 - The cross-site refusal lives in one place, `apps/api/src/http/same-origin.ts`.
   `isCrossSite` is the rule: a sent `Sec-Fetch-Site` other than `same-origin`
@@ -7872,7 +7890,7 @@ every way of naming a hidden object.
 | B3: a decision row with no result row | the decision is written before anfra is called and the result after, so an api that dies in between, or cannot write the result, leaves the first alone | it means anfra may have run, and never that it did not; the answer was not returned, and the pair shares a `request_id` |
 | B3: a Postgres call that stalls | the audit write and the rate-limit count sit in the request's path | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503) |
 | Better Auth is a young OAuth server | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced |
-| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, and removing the app from `access/apps.yml` ends every grant at the next deploy; a reviewed pull request is the only way to declare an app or an origin |
+| B1: a declared app's own site is compromised | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and every personal write stays session-only; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions | removing `password` from `sign_in.providers` hides the form and the link page only | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`) |
 | B1: an office behind one address shares the per-client limit | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited |
 | B1: a set-password link is a bearer secret in a URL | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one |

@@ -37,7 +37,11 @@ export function usageRoutes(
       c.set("principal", principal);
       return next();
     },
-    describe("list_usage", resourceUsageList),
+    describe(
+      "list_usage",
+      "List how often resources are read",
+      resourceUsageList,
+    ),
     validate("query", listQuery),
     (c) =>
       answer(c, async () =>
@@ -61,7 +65,7 @@ export function usageRoutes(
       c.set("principal", principal);
       return next();
     },
-    describe("get_usage", resourceUsage),
+    describe("get_usage", "Get how often one resource is read", resourceUsage),
     validate("query", emptyQuery),
     validate("param", one),
     (c) => {

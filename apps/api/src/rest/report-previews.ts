@@ -21,6 +21,7 @@ export function reportPreviewRoutes(
   route = {
     path: REPORT_PREVIEW_PATH,
     operationId: "get_report_preview",
+    summary: "Get a PNG preview of a report",
     metadata: false,
   },
 ) {
@@ -48,7 +49,7 @@ export function reportPreviewRoutes(
           ),
         ),
     }),
-    describe(route.operationId, z.string()),
+    describe(route.operationId, route.summary, z.string()),
     describeRoute({
       responses: {
         200: {

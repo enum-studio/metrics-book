@@ -20,24 +20,32 @@ export function meRoutes(
   pageReads = 2,
 ) {
   const routes = new Hono<AppEnv>();
-  const credential: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const principal = await authenticate(c, resource);
-    return (
-      crossSite(c) ??
-      answer(c, async () => {
-        if (principal.kind !== "anonymous")
-          await preferences.requireSession(principal, c.get("requestId"));
-        c.set("principal", principal);
-        await next();
-        return c.res;
-      })
-    );
-  };
+  // A browser session for both routes. Reading the profile also takes a
+  // declared app's token that holds `profile`; the write stays session-only.
+  const credential =
+    (read: boolean): MiddlewareHandler<AppEnv> =>
+    async (c, next) => {
+      const principal = await authenticate(c, resource);
+      return (
+        crossSite(c) ??
+        answer(c, async () => {
+          if (principal.kind !== "anonymous")
+            await preferences.requireSession(
+              principal,
+              c.get("requestId"),
+              read,
+            );
+          c.set("principal", principal);
+          await next();
+          return c.res;
+        })
+      );
+    };
   routes.get(
     "/me",
-    credential,
-    describe("get_me", profile),
-    describeRoute({ security: [{ sessionCookie: [] }] }),
+    credential(true),
+    describe("get_me", "Get the signed-in person's profile", profile),
+    describeRoute({ security: [{ bearerAuth: [] }, { sessionCookie: [] }] }),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -58,8 +66,8 @@ export function meRoutes(
   );
   routes.put(
     "/me/preferences",
-    credential,
-    describe("set_preferences", profile),
+    credential(false),
+    describe("set_preferences", "Set your theme", profile),
     validate("query", emptyQuery),
     jsonBody("Use a JSON object with theme.", THEME_SUGGESTION),
     validate(

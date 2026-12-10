@@ -33,7 +33,7 @@ export function savedViewRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("list_saved_views", savedViewsShape),
+    describe("list_saved_views", "List your saved views", savedViewsShape),
     validate("query", savedViewQuery),
     (c) =>
       answer(c, async () =>
@@ -54,7 +54,7 @@ export function savedViewRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("create_saved_view", savedViewShape),
+    describe("create_saved_view", "Create a saved view", savedViewShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with page_path, name and search_params.",
@@ -80,7 +80,7 @@ export function savedViewRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("remove_saved_view", removedSavedViewShape),
+    describe("remove_saved_view", "Remove a saved view", removedSavedViewShape),
     validate("query", emptyQuery),
     validate("param", savedViewId),
     (c) =>

@@ -26,7 +26,11 @@ export function notificationSettingsRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_notification_settings", notificationSettingsShape),
+    describe(
+      "get_notification_settings",
+      "Get your notification settings",
+      notificationSettingsShape,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -39,7 +43,11 @@ export function notificationSettingsRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("set_notification_settings", notificationSettingsShape),
+    describe(
+      "set_notification_settings",
+      "Set your notification settings",
+      notificationSettingsShape,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with notification settings.",

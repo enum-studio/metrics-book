@@ -34,7 +34,11 @@ export function personalAlertRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("list_alert_recipients", recipientPage),
+    describe(
+      "list_alert_recipients",
+      "List who personal alerts can be sent to",
+      recipientPage,
+    ),
     validate("query", recipientQuery),
     (c) =>
       answer(c, async () =>
@@ -57,6 +61,7 @@ export function personalAlertRoutes(
     },
     describe(
       "list_personal_alerts",
+      "List personal alerts",
       personalAlertsShape.extend(teamAlertsShape.shape),
     ),
     validate("query", emptyQuery),
@@ -80,7 +85,11 @@ export function personalAlertRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("create_personal_alert", personalAlertShape),
+    describe(
+      "create_personal_alert",
+      "Create a personal alert",
+      personalAlertShape,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with the alert label, metric, condition and period.",
@@ -107,7 +116,11 @@ export function personalAlertRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("remove_personal_alert", removedPersonalAlertShape),
+    describe(
+      "remove_personal_alert",
+      "Remove a personal alert",
+      removedPersonalAlertShape,
+    ),
     validate("query", emptyQuery),
     validate("param", personalAlertId),
     (c) =>

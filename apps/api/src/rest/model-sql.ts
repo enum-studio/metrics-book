@@ -27,7 +27,7 @@ export function modelSqlRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_model_sql", modelSqlAnswer),
+    describe("get_model_sql", "Get a model's SQL", modelSqlAnswer),
     validate("param", modelInput),
     validate("query", emptyQuery),
     (c) =>

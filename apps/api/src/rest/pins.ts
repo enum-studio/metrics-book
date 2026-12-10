@@ -36,7 +36,7 @@ export function pinRoutes(
   routes.get(
     "/me/pins",
     read,
-    describe("list_pins", pinsShape),
+    describe("list_pins", "List your pins", pinsShape),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -50,7 +50,7 @@ export function pinRoutes(
   routes.post(
     "/me/pins",
     write,
-    describe("add_pin", pinChangeShape),
+    describe("add_pin", "Add a pin", pinChangeShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with kind and target.",
@@ -73,7 +73,7 @@ export function pinRoutes(
   routes.put(
     "/me/pins",
     write,
-    describe("reorder_pins", pinChangeShape),
+    describe("reorder_pins", "Reorder your pins", pinChangeShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with order and revision.",
@@ -96,7 +96,7 @@ export function pinRoutes(
   routes.delete(
     "/me/pins",
     write,
-    describe("remove_pin", pinChangeShape),
+    describe("remove_pin", "Remove a pin", pinChangeShape),
     validate("query", pinTarget),
     (c) =>
       answer(c, async () =>

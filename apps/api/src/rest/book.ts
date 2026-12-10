@@ -269,14 +269,14 @@ export function metricExplainRoutes(
     c.set("principal", await authenticate(c, resource));
     return sameSite(c, next);
   };
-  for (const [kind, schema] of [
-    ["bridge", bridgeAnswer],
-    ["drivers", driversAnswer],
+  for (const [kind, schema, doc] of [
+    ["bridge", bridgeAnswer, "Get the bridge between two periods of a metric"],
+    ["drivers", driversAnswer, "Get what drove a metric's change"],
   ] as const)
     routes.get(
       `/metrics/:dataset/:metric/${kind}`,
       credential,
-      describe(`get_metric_${kind}`, schema),
+      describe(`get_metric_${kind}`, doc, schema, 200, [502]),
       validate("param", refInput),
       validate("query", rangeQuery),
       (c) =>
@@ -332,7 +332,7 @@ export function bookRoutes(
   routes.get(
     "/book",
     credential,
-    describe("get_book", bookAnswer),
+    describe("get_book", "Get the book", bookAnswer),
     validate("query", bookQuery),
     (c) =>
       answer(c, async () => {
@@ -351,7 +351,7 @@ export function bookRoutes(
   routes.get(
     "/book/areas/:area",
     credential,
-    describe("get_book_area", areaAnswer),
+    describe("get_book_area", "Get one area of the book", areaAnswer),
     validate("param", areaParam),
     (c) =>
       answer(c, async () =>

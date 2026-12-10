@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { appOfClient } from "../auth/client-ids.js";
 import { inputEcho } from "./input-echo.js";
 import { guarded } from "./admin-action.js";
 import { notFound, ServiceError, unavailable } from "./query.js";
@@ -27,6 +28,29 @@ export function requireSession(
     throw new ServiceError(403, "forbidden", message);
 }
 
+/**
+ * Whether a person reads through a declared app's token (access/apps.yml,
+ * an app:<name> client) for /api/v1 that holds `profile`. Such a token may
+ * read the person's own profile (GET /api/v1/me) and nothing else of theirs
+ * that a session alone reaches: every personal write stays session-only. A
+ * connector's, the CLI's or a service account's token is no app's, and an
+ * app's token without `profile` is refused like them.
+ */
+export function viaAppWithProfile(principal: Principal): boolean {
+  const connection = principal.connection;
+  return (
+    principal.kind === "person" &&
+    principal.via === "api" &&
+    connection?.kind === "oauth" &&
+    principal.client_id === connection.id &&
+    appOfClient(connection.id) !== null &&
+    principal.scopes?.includes("profile") === true
+  );
+}
+
+const APP_PROFILE_REFUSED =
+  "Use your own signed-in browser session, or a declared app's token that holds the profile scope, to read your profile.";
+
 export const THEME_SUGGESTION =
   'Send Content-Type: application/json with {"theme":"system"}, {"theme":"light"} or {"theme":"dark"}.';
 const ADMIN_ACTIONS = [
@@ -47,10 +71,15 @@ export function createPreferences({
   audit: AuditLog;
   defaultTheme?: "system" | "light" | "dark";
 }) {
-  const session = (principal: Principal, requestId: string) =>
+  /**
+   * A browser session, or for reading the profile (`read`) also a declared
+   * app's token that holds `profile`. Anything else is refused and recorded.
+   */
+  const session = (principal: Principal, requestId: string, read = false) =>
     guarded(async () => {
+      if (read && viaAppWithProfile(principal)) return;
       try {
-        requireSession(principal);
+        requireSession(principal, read ? APP_PROFILE_REFUSED : undefined);
       } catch (error) {
         await audit.record({
           principal,
@@ -70,7 +99,7 @@ export function createPreferences({
     change?: { theme: unknown },
   ) =>
     guarded(async () => {
-      await session(principal, requestId);
+      await session(principal, requestId, change === undefined);
       const record = (
         decision: "allow" | "deny",
         status: string,
@@ -100,7 +129,11 @@ export function createPreferences({
         await record("deny", "unavailable", "authorizer_unavailable");
         throw unavailable(cause);
       }
-      await record("allow", "decided", "own_session");
+      await record(
+        "allow",
+        "decided",
+        principal.via === "browser" ? "own_session" : "app_profile",
+      );
       let person: (Person & { theme_chosen: boolean }) | undefined;
       try {
         ({

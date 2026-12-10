@@ -62,7 +62,13 @@ export function metricValuesRoutes(
   routes.get(
     "/metrics/:name/values",
     credential,
-    describe("get_metric_values", valuesAnswer),
+    describe(
+      "get_metric_values",
+      "Get a metric's values",
+      valuesAnswer,
+      200,
+      [502],
+    ),
     describeRoute({
       responses: {
         200: {

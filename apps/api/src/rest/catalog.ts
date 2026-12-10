@@ -60,7 +60,7 @@ export function catalogRoutes(
   routes.get(
     "/search",
     credential,
-    describe("search", searchAnswer),
+    describe("search", "Search the catalog", searchAnswer),
     validate("query", searchInput),
     (c) =>
       answer(c, async () => {
@@ -73,7 +73,7 @@ export function catalogRoutes(
   routes.get(
     "/catalog/tree",
     credential,
-    describe("list_catalog_tree", catalogTree),
+    describe("list_catalog_tree", "Get the catalog tree", catalogTree),
     validate("query", catalogTreeQuery),
     (c) =>
       answer(c, async () =>
@@ -85,7 +85,11 @@ export function catalogRoutes(
   routes.get(
     "/catalog/models/folders",
     credential,
-    describe("list_model_folder", modelFolderAnswer),
+    describe(
+      "list_model_folder",
+      "List the folders and models of one model folder",
+      modelFolderAnswer,
+    ),
     validate("query", modelFolderQuery),
     (c) =>
       answer(c, async () =>
@@ -97,7 +101,7 @@ export function catalogRoutes(
   routes.get(
     "/catalog/models",
     credential,
-    describe("list_models", modelListAnswer),
+    describe("list_models", "List dbt models", modelListAnswer),
     validate("query", modelListQuery),
     (c) =>
       answer(c, async () =>
@@ -109,7 +113,7 @@ export function catalogRoutes(
   routes.get(
     "/catalog/sources",
     credential,
-    describe("list_catalog_sources", sourceCatalog),
+    describe("list_catalog_sources", "List data sources", sourceCatalog),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -119,7 +123,11 @@ export function catalogRoutes(
   routes.get(
     "/catalog/syncs",
     credential,
-    describe("list_catalog_syncs", reverseEtlCatalog),
+    describe(
+      "list_catalog_syncs",
+      "List syncs in the catalog",
+      reverseEtlCatalog,
+    ),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () => {
@@ -144,7 +152,7 @@ export function catalogRoutes(
   routes.get(
     "/metrics/:name",
     credential,
-    describe("get_metric", metricAnswer),
+    describe("get_metric", "Get a metric", metricAnswer),
     validate("param", nameInput),
     validate("query", emptyQuery),
     (c) =>
@@ -169,7 +177,7 @@ export function catalogRoutes(
   routes.get(
     "/datasets/:name",
     credential,
-    describe("get_dataset", datasetAnswer),
+    describe("get_dataset", "Get a dataset", datasetAnswer),
     validate("param", nameInput),
     validate("query", emptyQuery),
     (c) =>
@@ -182,7 +190,7 @@ export function catalogRoutes(
   routes.get(
     "/terms/:name",
     credential,
-    describe("get_term", termAnswer),
+    describe("get_term", "Get a glossary term", termAnswer),
     validate("param", nameInput),
     validate("query", emptyQuery),
     (c) =>
@@ -193,7 +201,7 @@ export function catalogRoutes(
   routes.get(
     "/labels",
     credential,
-    describe("list_labels", labelsAnswer),
+    describe("list_labels", "List labels", labelsAnswer),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () => {
@@ -209,7 +217,7 @@ export function catalogRoutes(
   routes.get(
     "/labels/:name",
     credential,
-    describe("get_label", labelAnswer),
+    describe("get_label", "Get a label", labelAnswer),
     validate("param", nameInput),
     validate("query", emptyQuery),
     (c) =>
@@ -227,7 +235,7 @@ export function catalogRoutes(
   routes.get(
     "/lineage/:node",
     credential,
-    describe("trace_lineage", lineageAnswer),
+    describe("trace_lineage", "Trace lineage from a node", lineageAnswer),
     validate("param", nodeInput),
     validate("query", lineageQuery),
     (c) =>

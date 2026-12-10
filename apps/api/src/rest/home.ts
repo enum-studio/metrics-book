@@ -41,7 +41,11 @@ export function homeRoutes(
   routes.post(
     "/me/recents",
     write,
-    describe("record_visit", recentRecorded),
+    describe(
+      "record_visit",
+      "Record a visit to a page or report",
+      recentRecorded,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with kind and target.",
@@ -64,7 +68,7 @@ export function homeRoutes(
   routes.put(
     "/me/home/preferences",
     write,
-    describe("set_home_preferences", homePreferences),
+    describe("set_home_preferences", "Set your home choices", homePreferences),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with attention.",

@@ -72,7 +72,7 @@ export function alertRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("evaluate_alerts", alertsAnswer),
+    describe("evaluate_alerts", "Evaluate alert rules", alertsAnswer),
     validate("query", input),
     (c) =>
       withQueryResponse(c.env, c.req.raw.signal, (responseSignal) =>
@@ -103,6 +103,7 @@ export function alertRoutes(
       },
       describe(
         "test_alert",
+        "Test an alert rule",
         z.object({
           failures: z.number().int().nonnegative(),
           notifications: z.array(

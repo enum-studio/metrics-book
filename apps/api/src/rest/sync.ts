@@ -34,14 +34,18 @@ export function syncRoutes(
   routes.get(
     "/",
     credential,
-    describe("list_syncs", z.object({ syncs: z.array(z.string()) })),
+    describe(
+      "list_syncs",
+      "List syncs",
+      z.object({ syncs: z.array(z.string()) }),
+    ),
     validate("query", emptyQuery),
     (c) => answer(c, async () => c.json(await service.list(context(c)))),
   );
   routes.get(
     "/:name",
     credential,
-    describe("sync_status", syncRequest),
+    describe("sync_status", "Get the status of a sync", syncRequest),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -55,7 +59,21 @@ export function syncRoutes(
       credential,
       originCheck(new URL(resource.url).origin, sessionCookie),
       bodyLimit(16384),
-      describe(discard ? "sync_discard" : "sync_run", syncRequest, 202),
+      describe(
+        discard ? "sync_discard" : "sync_run",
+        discard
+          ? {
+              summary: "Discard a sync's pending run",
+              description: "Answers 202; the isolated jobs lane does the work.",
+            }
+          : {
+              summary: "Run a sync",
+              description:
+                "A sync is a data request: it is decided and audited before any row is read. Answers 202; the isolated jobs lane sends.",
+            },
+        syncRequest,
+        202,
+      ),
       describeRoute({
         requestBody: {
           required: true,

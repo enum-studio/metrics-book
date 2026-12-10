@@ -28,7 +28,7 @@ export function goalsRoutes(
       c.header("cache-control", "no-store");
       return next();
     },
-    describe("get_goals", goalsAnswer),
+    describe("get_goals", "Get goals and their progress", goalsAnswer),
     describeRoute({
       responses: {
         200: {

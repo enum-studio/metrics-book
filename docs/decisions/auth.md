@@ -426,8 +426,14 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 - **`/api/v1` only, read only.** The token's audience is the REST API, never
   `/api/mcp`; its scopes are at most `metrics:read`, `offline_access` and
   `profile`, refused beyond that at authorize, at the token endpoint and on
-  every request, where a write route is refused too. Personal writes wait
-  for their own decision.
+  every request, where a write route is refused too. Personal writes (pins,
+  saved items, home choices, alerts, follows, preferences) stay with a
+  browser session.
+- **`profile` reads the person's own profile.** A token that holds it reads
+  `GET /api/v1/me`, the same answer the person's session gets and nothing
+  about anyone else, so an app can show who signed in. A token without it,
+  an API key, a service account's, the CLI's and a connector's are refused
+  there.
 - **No audit log and no operations.** An app reads what the person may read,
   minus the admin reads (the audit log, People and the usage report) and the
   stack's operations, which an app token is refused like a connector's, whatever the person's roles. Those reads stay
@@ -437,12 +443,38 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
 - **It outlives the Metrics Book session, as a connector does (#224).** A
   portal must not sign people out when their Metrics Book session ends. The
   grant still ends at 30 days from the sign-in, when the person or an admin
-  ends it, when no rule names the person, and when the app is no longer
-  declared, at the next request after the deploy.
+  ends it, when the app ends it, when no rule names the person, and when the
+  app is no longer declared, at the next request after the deploy.
+- **The app can end its own grant (RFC 7009).** The authorization server
+  metadata names `revocation_endpoint`, with `none` as its one
+  authentication method, and it is served to declared apps alone, so a
+  browser app's sign-out ends the grant instead of only dropping the tokens.
+  The app sends its `client_id` and either of its tokens in a form; either
+  token ends the whole grant as ending it under Settings does (`endGrant`,
+  in one transaction behind the person's issuance barrier, audited as
+  `revoke_connection` before and after), so the access token fails at its
+  next request and the refresh token is refused. Ending only the access
+  token would need a deny list per token, and RFC 7009 lets a server end the
+  grant behind it. An app's own token, another app's, an expired one and one
+  never issued get the same empty 200, so the answer never says whether a
+  token exists, and only the app's own has an effect. Any other client, the
+  CLI, a connector, a service account or an app no longer declared, is
+  refused with `unauthorized_client` before its token is read: their
+  connections end under Settings or through `mb`. Better Auth's
+  own revocation handler never runs, since it keeps the consent and cannot
+  end a JWT.
 - **CORS for an app's own token from its declared origins, without
-  credentials.** On `/api/v1/*` and the token endpoint only. On `/api/v1`
-  the answer is readable cross-origin only when the bearer is a token of an
-  app that declares the request's origin. The api reads the token's `azp`
+  credentials.** On `/api/v1/*`, the token endpoint and the revocation
+  endpoint only. On `/api/v1` the answer is readable cross-origin only when
+  the bearer is a token of an app that declares the request's origin. At
+  the token and revocation endpoints, which a public client calls with no
+  credential header, it is readable only when the form's one `client_id`
+  names an app that declares the origin: app A's page that sends app B's
+  `client_id` cannot read what B's client was given. The api reads that
+  from a copy of the body, at most 16 KiB, so the route reads it as sent.
+  The origin check lets any declared origin reach those two endpoints,
+  since they answer only to the code, verifier or token in the form, never
+  to a cookie. The api reads the token's `azp`
   without trusting it, which is enough: CORS decides only readability, and the
   route still verifies the token, so a forged `azp` buys a readable refusal.
   An API key, the CLI's token or another app's token from a declared origin
@@ -452,8 +484,7 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   sends or reads with our session cookie cross-origin: a request from a
   declared origin that carries the cookie gets no CORS headers, and a write
   with it is refused by the origin check, so an app calls only with its own
-  token. Revocation is not served at all: a browser app drops both tokens on
-  sign-out, and the person or an admin ends the grant under Settings.
+  token.
 - **Taken exactly as written.** A redirect URI or origin that a browser
   parses to another string (a backslash, a missing `//`, a Unicode host) is
   refused by `mb check` and at start, so it goes where a reviewer reads it

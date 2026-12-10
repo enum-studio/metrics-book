@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../app.js";
@@ -26,15 +27,16 @@ export function curationRoutes(
   const routes = new Hono<AppEnv>();
   const description =
     "Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409).";
-  for (const [path, operation] of [
-    ["/me/home", "get_own_home"],
-    ["/curation/teams", "list_curated_teams"],
-    ["/curation/teams/:role", "get_curated_team"],
+  for (const [path, operation, doc] of [
+    ["/me/home", "get_own_home", "Get your home"],
+    ["/curation/teams", "list_curated_teams", "List curated teams"],
+    ["/curation/teams/:role", "get_curated_team", "Get one curated team"],
   ] as const)
     routes.get(
       path,
       describeAdmin(
         operation,
+        doc,
         200,
         async (c) => {
           const principal = await authenticate(c, resource);
@@ -106,6 +108,7 @@ export function curationRoutes(
     "/curation/changes",
     describeAdmin(
       "change_team_curation",
+      "Change what a team curates",
       200,
       async (c) => {
         const principal = await authenticate(c, resource);
@@ -125,7 +128,12 @@ export function curationRoutes(
           })
         );
       },
-      { response: curationResult, body: curationChange, description },
+      {
+        response: curationResult,
+        body: curationChange,
+        description,
+        scope: ACCESS_WRITE_SCOPE,
+      },
     ),
   );
   return routes;

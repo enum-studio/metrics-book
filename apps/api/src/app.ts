@@ -1021,6 +1021,7 @@ export function createApp(
         {
           path: "/pages/:path{.+}/preview",
           operationId: "get_page_preview",
+          summary: "Get a PNG preview of a page",
           metadata: true,
         },
       ),

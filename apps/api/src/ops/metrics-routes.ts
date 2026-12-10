@@ -6,6 +6,7 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
   authRefusal,
   bodyTooLargeRefusal,
+  derivedErrors,
   emptyQuery,
   refusal,
   uriTooLongRefusal,
@@ -19,6 +20,8 @@ export function metricsRoutes(
   metrics: OpsMetrics,
 ) {
   const routes = new Hono<AppEnv>();
+  // A GET with no body or parameter: the same rules prune its own list.
+  derivedErrors.set("ops_metrics", []);
   routes.get(
     "/metrics",
     async (c, next) => {
@@ -27,6 +30,8 @@ export function metricsRoutes(
     },
     describeRoute({
       operationId: "ops_metrics",
+      summary: "Get the Prometheus metrics",
+      description: "Answers in Prometheus text format to the monitoring key.",
       responses: {
         413: {
           description: "The request body is too large.",

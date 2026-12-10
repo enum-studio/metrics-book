@@ -18,7 +18,7 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("list_notifications", inboxAnswer),
+    describe("list_notifications", "List your notifications", inboxAnswer),
     validate(
       "query",
       z.strictObject({
@@ -46,6 +46,7 @@ export function notificationRoutes(
     },
     describe(
       "count_notifications",
+      "Count your unread notifications",
       z.object({ unread_count: z.number().int().nonnegative() }),
     ),
     (c) =>
@@ -61,7 +62,11 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("read_notifications", z.object({ read: z.boolean() })),
+    describe(
+      "read_notifications",
+      "Mark all your notifications as read",
+      z.object({ read: z.boolean() }),
+    ),
     (c) =>
       answer(c, async () =>
         c.json(
@@ -75,7 +80,11 @@ export function notificationRoutes(
       c.set("principal", await authenticate(c, resource));
       return crossSite(c) ?? next();
     },
-    describe("read_notification", z.object({ read: z.boolean() })),
+    describe(
+      "read_notification",
+      "Mark one notification as read",
+      z.object({ read: z.boolean() }),
+    ),
     validate("param", z.object({ id: z.uuid() })),
     (c) =>
       answer(c, async () =>

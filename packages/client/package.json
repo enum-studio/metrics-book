@@ -27,7 +27,8 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      }
+      },
+      "./openapi.json": "./dist/openapi.json"
     }
   },
   "scripts": {

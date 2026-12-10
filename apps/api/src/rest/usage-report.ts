@@ -22,6 +22,7 @@ export function usageReportRoutes(
     "/usage",
     describeAdmin(
       "get_usage_report",
+      "Get the usage report",
       200,
       async (c: Context<AppEnv, "/usage">) => {
         const principal = await authenticate(c, resource);

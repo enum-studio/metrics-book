@@ -19,6 +19,7 @@ export function alertEditorRoutes(
     "/curation/alert-editors",
     describeAdmin(
       "list_alert_editors",
+      "List who may edit team alerts",
       200,
       async (c) => {
         const principal = await authenticate(c, resource);
@@ -36,6 +37,7 @@ export function alertEditorRoutes(
     "/curation/alert-editors",
     describeAdmin(
       "set_alert_editors",
+      "Set who may edit team alerts",
       200,
       async (c) => {
         const principal = await authenticate(c, resource);

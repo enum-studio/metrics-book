@@ -31,16 +31,19 @@ const KEPT: readonly (readonly [Method, string])[] = [
 
 /**
  * What the OAuth provider serves to a client's own requests: the browser goes
- * to authorize, the client to token and register, the CLI to device/code, and
- * a resource server to the key set. The person's answer is not here: app.ts's
- * POST /consent and POST /device ask for it in process. Not served are the
- * provider's introspection, revocation, userinfo and end-session routes, its
- * client and consent management, the jwt plugin's session-to-JWT /token, and
- * the device plugin's session-token /device/token.
+ * to authorize, the client to token and register, the CLI to device/code, a
+ * declared app to revoke when it ends its own grant, and a resource server to
+ * the key set. Revocation is answered by app-revocation.ts, never by the
+ * provider's own handler. The person's answer is not here: app.ts's POST
+ * /consent and POST /device ask for it in process. Not served are the
+ * provider's introspection, userinfo and end-session routes, its client and
+ * consent management, the jwt plugin's session-to-JWT /token, and the device
+ * plugin's session-token /device/token.
  */
 const OAUTH: readonly (readonly [Method, string])[] = [
   ["GET", "/oauth2/authorize"],
   ["POST", "/oauth2/token"],
+  ["POST", "/oauth2/revoke"],
   ["POST", "/oauth2/register"],
   ["POST", "/device/code"],
   ["GET", "/jwks"],

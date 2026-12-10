@@ -54,7 +54,12 @@ IMAGES = {"api": "apps/api/Dockerfile", "jobs": "stack/runner/Dockerfile"}
 # The npm packages release.yml publishes, with the files each tarball holds
 # beside NPM_COMMON_FILES; None takes the package.json's own `files` list.
 NPM_PACKAGES: dict[str, tuple[str, ...] | None] = {
-    "packages/client": ("dist/index.d.ts", "dist/index.js", "dist/schema.d.ts"),
+    "packages/client": (
+        "dist/index.d.ts",
+        "dist/index.js",
+        "dist/openapi.json",
+        "dist/schema.d.ts",
+    ),
     "packages/tokens": None,
 }
 NPM_COMMON_FILES = ("LICENSE", "README.md", "package.json")

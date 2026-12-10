@@ -99,7 +99,11 @@ export function modelTestsRoutes(
       c.set("principal", await authenticate(c, resource));
       return next();
     },
-    describe("get_model_tests", modelTestsAnswer),
+    describe(
+      "get_model_tests",
+      "Get a model's tests and their results",
+      modelTestsAnswer,
+    ),
     validate("param", modelInput),
     validate("query", modelTestsQuery),
     (c) =>

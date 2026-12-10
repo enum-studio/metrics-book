@@ -22,7 +22,7 @@ export function verifyRoutes(
   const routes = new Hono<AppEnv>();
   routes.get(
     "/review",
-    describe("read_sync_review", reviewReport),
+    describe("read_sync_review", "Read the sync review", reviewReport),
     async (c) => {
       c.header("cache-control", "no-store");
       const principal = await authenticate(c, resource);

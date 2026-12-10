@@ -34,6 +34,7 @@ export function connectionRoutes(
       "/connections",
       describeAdmin(
         "list_connections",
+        "List every person's live connections",
         200,
         async (c: Context<AppEnv, "/connections">) => {
           const principal = await authenticate(c, resource);
@@ -53,6 +54,7 @@ export function connectionRoutes(
       "/connections/:id",
       describeAdmin(
         "revoke_connection",
+        "Revoke a connection",
         200,
         async (c: Context<AppEnv, "/connections/:id">) => {
           const principal = await authenticate(c, resource);
@@ -81,6 +83,7 @@ export function connectionRoutes(
       "/audit",
       describeAdmin(
         "read_audit",
+        "Read the audit log",
         200,
         async (c: Context<AppEnv, "/audit">) => {
           const principal = await authenticate(c, resource);

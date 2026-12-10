@@ -1,3 +1,5 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
+import type { OperationDoc } from "./validation.js";
 import { metricPeopleBody } from "./metric-owners.js";
 import { metricPeopleResult, titleBody } from "../services/metric-owners.js";
 import {
@@ -35,6 +37,7 @@ export function adminPeopleRoutes(
     method: "get" | "post" | "put" | "delete",
     path: string,
     operation: string,
+    doc: OperationDoc,
     response: z.ZodType,
     work: (
       principal: Awaited<ReturnType<Authenticate>>,
@@ -46,6 +49,7 @@ export function adminPeopleRoutes(
       path,
       describeAdmin(
         operation,
+        doc,
         200,
         async (c) => {
           const principal = await authenticate(c, resource);
@@ -96,6 +100,7 @@ export function adminPeopleRoutes(
     "put",
     "/admin/people/:email/title",
     "set_person_title",
+    "Set a person's title",
     metricPeopleResult,
     async (principal, c) =>
       services.title(
@@ -106,13 +111,20 @@ export function adminPeopleRoutes(
       ),
     titleBody,
   );
-  register("get", "/admin/people", "list_people", peoplePage, (principal, c) =>
-    services.people(principal, c.get("requestId"), c.req.query()),
+  register(
+    "get",
+    "/admin/people",
+    "list_people",
+    "List people",
+    peoplePage,
+    (principal, c) =>
+      services.people(principal, c.get("requestId"), c.req.query()),
   );
   register(
     "post",
     "/admin/access-test",
     "access_test",
+    "Test what a person could do under their roles",
     accessTestResult,
     async (principal, c) => {
       let body: unknown;
@@ -129,6 +141,7 @@ export function adminPeopleRoutes(
     "get",
     "/admin/service-accounts",
     "list_service_accounts",
+    "List service accounts",
     serviceAccountsResult,
     (principal, c) => services.serviceAccounts(principal, c.get("requestId")),
   );
@@ -136,6 +149,7 @@ export function adminPeopleRoutes(
     "get",
     "/me/connections",
     "list_own_connections",
+    "List your own connections",
     connectionList,
     (principal, c) =>
       services.own(principal).list(principal, c.get("requestId")),
@@ -144,6 +158,7 @@ export function adminPeopleRoutes(
     "delete",
     "/me/connections/:id",
     "revoke_own_connection",
+    "Revoke one of your connections",
     revokedConnection,
     (principal, c) =>
       services
@@ -154,6 +169,10 @@ export function adminPeopleRoutes(
     "post",
     "/me/sign-out-everywhere",
     "sign_out_everywhere",
+    {
+      summary: "Sign out everywhere",
+      description: "Ends every session and every connection of the person.",
+    },
     z.object({ signed_out: z.boolean() }),
     (principal, c) =>
       services.own(principal).signOut(principal, c.get("requestId")),
@@ -174,6 +193,7 @@ export function accessManagementRoutes(
     "/admin/access/changes",
     describeAdmin(
       "change_access",
+      "Change a person's role assignments",
       200,
       async (c) => {
         c.header("cache-control", "no-store");
@@ -194,13 +214,19 @@ export function accessManagementRoutes(
           })
         );
       },
-      { response: accessResult, body: accessChange, description },
+      {
+        response: accessResult,
+        body: accessChange,
+        description,
+        scope: ACCESS_WRITE_SCOPE,
+      },
     ),
   );
   routes.post(
     "/admin/access/password-links",
     describeAdmin(
       "issue_password_link",
+      "Issue a one-time password link",
       200,
       async (c) => {
         c.header("cache-control", "no-store");
@@ -224,18 +250,20 @@ export function accessManagementRoutes(
       {
         response: passwordLinkResult,
         body: passwordLinkBody,
+        scope: ACCESS_WRITE_SCOPE,
         description: `${description} Issues a one-time set-password link for a person who signs in with a password: it lives 24 hours, works once, revokes the address's earlier links, and when used ends the person's sessions. The link is in this answer alone; the database keeps its digest and the audit names the admin and the address.`,
       },
     ),
   );
-  for (const [path, invitations] of [
-    ["assignments", false],
-    ["invitations", true],
+  for (const [path, invitations, doc] of [
+    ["assignments", false, "List role assignments"],
+    ["invitations", true, "List open access invitations"],
   ] as const)
     routes.get(
       `/admin/access/${path}`,
       describeAdmin(
         `list_access_${path}`,
+        doc,
         200,
         async (c) => {
           c.header("cache-control", "no-store");

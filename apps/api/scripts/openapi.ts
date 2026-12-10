@@ -9,7 +9,15 @@ import { generateSpecs } from "hono-openapi";
 import { createApp, type AppDeps } from "../src/app.js";
 import { createAuth, sessionCookieName } from "../src/auth/auth.js";
 import { impersonationRouteSchemas } from "../src/auth/impersonation-openapi.js";
+import { resourcesFor } from "../src/auth/authenticate.js";
+import { derivedErrors } from "../src/rest/validation.js";
 import { createLogger } from "../src/log.js";
+import {
+  finishOperations,
+  oauth2Scheme,
+  SECURITY_SCHEMES_DESCRIPTIONS,
+  TAGS,
+} from "../src/rest/openapi-contract.js";
 import type { CatalogService } from "../src/services/catalog.js";
 import { ServiceError } from "../src/services/query.js";
 import type { SearchService } from "../src/services/search.js";
@@ -502,16 +510,23 @@ export async function generateOpenApiDocument() {
       info: {
         title: "Metrics Book API",
         version: VERSION,
-        description: "Read and query governed metrics.",
+        description:
+          "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
       },
-      security: [{ bearerAuth: [] }, { sessionCookie: [] }],
+      tags: TAGS.map(({ name, description }) => ({ name, description })),
       components: {
         securitySchemes: {
-          bearerAuth: { type: "http", scheme: "bearer" },
+          bearerAuth: {
+            type: "http",
+            scheme: "bearer",
+            description: SECURITY_SCHEMES_DESCRIPTIONS.bearerAuth,
+          },
+          oauth2: oauth2Scheme(),
           sessionCookie: {
             type: "apiKey",
             in: "cookie",
             name: sessionCookieName(auth),
+            description: SECURITY_SCHEMES_DESCRIPTIONS.sessionCookie,
           },
         },
       },
@@ -540,6 +555,21 @@ export async function generateOpenApiDocument() {
     if (success && !("$ref" in success))
       delete success.content?.["application/json"];
   }
+  // The impersonation routes keep their own error lists; the same rules prune them.
+  for (const id of [
+    "context_impersonation",
+    "start_impersonation",
+    "stop_impersonation",
+  ])
+    derivedErrors.set(id, []);
+  finishOperations(document, resourcesFor(auth.baseUrl).api, {
+    // These three are declared in src/auth/, which no route module of the contract owns.
+    context_impersonation: {
+      summary: "Read the impersonation state of this session",
+    },
+    start_impersonation: { summary: "Start viewing as another person" },
+    stop_impersonation: { summary: "Stop viewing as another person" },
+  });
   return sorted({ ...document, openapi: "3.1.0" }) as typeof document;
 }
 

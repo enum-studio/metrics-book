@@ -58,7 +58,16 @@ export function pageExportRoutes(
   routes.post(
     "/pages/:path{.+}/export",
     credential,
-    describe("export_page", pending, 202),
+    describe(
+      "export_page",
+      {
+        summary: "Export a page as a document",
+        description:
+          "Answers 202 while the export renders; read it with get_page_export.",
+      },
+      pending,
+      202,
+    ),
     describeRoute({
       operationId: "export_page",
       responses: {
@@ -143,7 +152,15 @@ export function pageExportRoutes(
   routes.get(
     "/page-exports/:id",
     credential,
-    describe("get_page_export", pending, 202),
+    describe(
+      "get_page_export",
+      {
+        summary: "Get a page export",
+        description: "Answers 202 while the export renders.",
+      },
+      pending,
+      202,
+    ),
     describeRoute({
       responses: {
         200: {
@@ -200,6 +217,10 @@ export function pageExportRenderRoutes(
     "/page-export-render/exchange",
     describe(
       "exchange_page_export_render",
+      {
+        summary: "Exchange a render ticket for a render token",
+        description: "For the page export renderer only.",
+      },
       z.object({
         access_token: z.string(),
         token_type: z.literal("Bearer"),

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { serve } from "@hono/node-server";
 import { decodeJwt } from "jose";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
@@ -10,15 +11,18 @@ import {
   MCP,
   apps,
   approve,
+  auth,
   authenticate,
   connect,
   consentPageFor,
   declareApp,
   forge,
+  freshAddress,
   json,
   mcp,
   migrator,
   opsAct,
+  pool,
   redeem,
   refusal,
   register,
@@ -28,6 +32,13 @@ import {
   signIn,
   undeclareApp,
 } from "../../test/mcp-harness.js";
+import { cerbosUrl } from "../../test/database.js";
+import { logger } from "../../test/log-sink.js";
+import { signInAudit } from "../../test/sign-in-audit.js";
+import { createApi, read } from "../../../../packages/client/src/index.js";
+import { createAuthorizer } from "../access/authorize.js";
+import { createApp } from "../app.js";
+import { createPreferences } from "../services/preferences.js";
 import { MCP_WRITE_SCOPES } from "./requested-scope.js";
 import { ServiceError } from "../services/service-error.js";
 
@@ -40,9 +51,13 @@ const SCOPE = "metrics:read offline_access";
 
 type App = Awaited<ReturnType<typeof declareApp>>;
 
-/** A person signed in, who allows the app: its tokens for /api/v1. */
-async function appTokens(app: App, scope = SCOPE) {
-  const person = await signIn();
+/** A person signed in (`signedIn`, or someone new), who allows the app: its tokens for /api/v1. */
+async function appTokens(
+  app: App,
+  scope = SCOPE,
+  signedIn?: Awaited<ReturnType<typeof signIn>>,
+) {
+  const person = signedIn ?? (await signIn());
   const { code, verifier, askedForConsent } = await approve(
     app.client,
     person.cookie,
@@ -656,6 +671,87 @@ describe("CORS", () => {
     expect(refreshed.headers.get("access-control-allow-origin")).toBe(origin);
   });
 
+  it("ties the token endpoint's CORS to the app the form names: another app's client_id, none, a repeated one or a client that is no app gets no CORS headers", async () => {
+    const app = await declareApp();
+    const other = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const others = await appTokens(other);
+    const refreshing = (fields: Record<string, string>) =>
+      tokenRequest(
+        {
+          grant_type: "refresh_token",
+          resource: API,
+          refresh_token: others.refreshToken,
+          ...fields,
+        },
+        { origin },
+      );
+    const connector = await register();
+    for (const [what, answered] of [
+      [
+        "another app's client_id",
+        await refreshing({ client_id: other.client }),
+      ],
+      ["no client_id", await refreshing({})],
+      ["the CLI's client_id", await refreshing({ client_id: "mb-cli" })],
+      ["a connector's client_id", await refreshing({ client_id: connector })],
+      [
+        "a service account's client_id",
+        await refreshing({ client_id: "sa:anything" }),
+      ],
+      [
+        "an app nobody declares",
+        await refreshing({ client_id: "app:never_declared" }),
+      ],
+      [
+        "a repeated client_id",
+        await send("/api/auth/oauth2/token", {
+          method: "POST",
+          headers: {
+            origin,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: `grant_type=refresh_token&client_id=${encodeURIComponent(app.client)}&client_id=${encodeURIComponent(app.client)}&refresh_token=x`,
+        }),
+      ],
+      [
+        "a JSON body",
+        await send("/api/auth/oauth2/token", {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ client_id: app.client }),
+        }),
+      ],
+    ] as const) {
+      expect(
+        answered.headers.get("access-control-allow-origin"),
+        what,
+      ).toBeNull();
+      expect(
+        answered.headers.get("access-control-allow-credentials"),
+        what,
+      ).toBeNull();
+    }
+    // The app's own client_id gets them, a refusal included, so its page can
+    // read why.
+    const own = await refreshing({ client_id: app.client });
+    expect(own.status).toBe(400);
+    expect(own.headers.get("access-control-allow-origin")).toBe(origin);
+    // And the other app's from its own origin.
+    const theirs = await tokenRequest(
+      {
+        grant_type: "refresh_token",
+        client_id: other.client,
+        refresh_token: "not-a-live-token",
+        resource: API,
+      },
+      { origin: other.origins?.[0] ?? "" },
+    );
+    expect(theirs.headers.get("access-control-allow-origin")).toBe(
+      other.origins?.[0],
+    );
+  });
+
   it("gives an undeclared origin no CORS headers, a preflight included", async () => {
     const app = await declareApp();
     const tokens = await appTokens(app);
@@ -940,5 +1036,416 @@ describe("a repeated client_id", () => {
         error: "invalid_request",
       });
     }
+  });
+});
+
+/** A token's issue time is in whole seconds, so a revocation is only seen by tokens issued a second before it. */
+const nextSecond = () => new Promise((done) => setTimeout(done, 1100));
+
+const refreshOf = (app: App, refreshToken: string) =>
+  tokenRequest({
+    grant_type: "refresh_token",
+    client_id: app.client,
+    refresh_token: refreshToken,
+    resource: API,
+  });
+
+const consentsOf = async (client: string) =>
+  (
+    await migrator.query("select 1 from oauth_consent where client_id = $1", [
+      client,
+    ])
+  ).rowCount;
+
+describe("ending a declared app's connection under Settings", () => {
+  it("stops its access token at the next request and refuses its refresh token, and leaves the person's other grants alone", async () => {
+    const app = await declareApp();
+    const kept = await declareApp();
+    const tokens = await appTokens(app);
+    const other = await appTokens(kept, SCOPE, tokens);
+    const connector = await connect(SCOPE, {
+      signedIn: tokens,
+      client: await register(),
+    });
+    await nextSecond();
+
+    const listed = await send("/api/v1/me/connections", {
+      headers: { cookie: tokens.cookie, origin: BASE },
+    });
+    expect(listed.status).toBe(200);
+    const connection = (
+      (await json(listed)).connections as {
+        id: string;
+        client: { id: string };
+      }[]
+    ).find((each) => each.client.id === app.client);
+    expect(connection).toBeDefined();
+    const ended = await send(
+      `/api/v1/me/connections/${String(connection?.id)}`,
+      { method: "DELETE", headers: { cookie: tokens.cookie, origin: BASE } },
+    );
+    expect(ended.status).toBe(200);
+
+    const refused = await whoami(tokens.accessToken);
+    expect([refused.status, refused.headers.get("www-authenticate")]).toEqual(
+      API_INVALID,
+    );
+    expect(await json(await refreshOf(app, tokens.refreshToken))).toMatchObject(
+      { error: "invalid_grant" },
+    );
+    expect(await consentsOf(app.client)).toBe(0);
+    // The person's other app and connector are untouched.
+    expect((await whoami(other.accessToken)).status).toBe(200);
+    expect((await refreshOf(kept, other.refreshToken)).status).toBe(200);
+    expect((await mcp(connector.accessToken)).status).toBe(200);
+  });
+});
+
+describe("GET /api/v1/me", () => {
+  const withMe = createApp({
+    pool,
+    auth,
+    gitSha: "declared-apps",
+    logger,
+    preferences: createPreferences({
+      pool,
+      authorizer: createAuthorizer(cerbosUrl()),
+      audit: signInAudit,
+    }),
+  });
+  const me = (headers: Record<string, string>, method = "GET") =>
+    send(
+      "/api/v1/me" + (method === "GET" ? "" : "/preferences"),
+      {
+        method,
+        headers: { ...headers, "content-type": "application/json" },
+        ...(method === "GET" ? {} : { body: '{"theme":"dark"}' }),
+      },
+      undefined,
+      withMe,
+    );
+
+  it("answers a declared app's token that holds profile with the person a session gets, and refuses every other bearer token", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app, `profile ${SCOPE}`);
+    expect(String(tokens.claims.scope).split(" ")).toContain("profile");
+    const session = await me({ cookie: tokens.cookie, origin: BASE });
+    expect(session.status).toBe(200);
+    const fromSession = await json(session);
+    const asApp = await me({ authorization: `Bearer ${tokens.accessToken}` });
+    expect(asApp.status).toBe(200);
+    expect(await json(asApp)).toEqual(fromSession);
+    expect(fromSession).toMatchObject({ kind: "person", email: tokens.email });
+
+    // The same person's token from another app, without profile, and the
+    // other bearer tokens a person can hold: none reads the profile. An API
+    // key and a service account's token are refused at both routes in
+    // services/preferences_security_test.ts.
+    const without = await appTokens(await declareApp(), SCOPE, tokens);
+    const connector = await connect();
+    for (const [what, token, status] of [
+      ["an app token without profile", without.accessToken, 403],
+      [
+        "a connector's token, made out to /api/v1",
+        await forge(connector, { aud: API }),
+        403,
+      ],
+      ["the CLI's token", await forge(tokens, { azp: "mb-cli" }), 403],
+      [
+        "a token naming no declared app",
+        await forge(tokens, { azp: "app:gone" }),
+        401,
+      ],
+      ["no JWT at all", "junk", 401],
+    ] as const) {
+      const refused = await me({ authorization: `Bearer ${token}` });
+      expect(refused.status, what).toBe(status);
+      expect(await refused.text(), what).not.toContain(tokens.email);
+    }
+    // The app's read is on record as the app's, and the refusal without
+    // profile as a refusal.
+    const { rows } = await migrator.query<Record<string, string>>(
+      `select decision, status, reason, client_id from audit_event
+       where action in ('get_me', 'preferences') and principal_id = $1`,
+      [String(tokens.claims.sub)],
+    );
+    expect(rows).toContainEqual({
+      decision: "allow",
+      status: "decided",
+      reason: "app_profile",
+      client_id: app.client,
+    });
+    expect(rows).toContainEqual({
+      decision: "deny",
+      status: "forbidden",
+      reason: "session_required",
+      client_id: without.claims.azp,
+    });
+  });
+
+  it("keeps the personal write session-only: an app's token with profile cannot change preferences", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app, `profile ${SCOPE}`);
+    const write = await me(
+      { authorization: `Bearer ${tokens.accessToken}` },
+      "PUT",
+    );
+    expect(write.status).toBe(403);
+    const after = await json(
+      await me({ authorization: `Bearer ${tokens.accessToken}` }),
+    );
+    expect(after.theme).toBe("system");
+  });
+
+  it("is read by the published client, over a real socket, with an app's token: /me and a read route", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app, `profile ${SCOPE}`);
+    const server = serve({
+      fetch: withMe.fetch,
+      port: 0,
+      hostname: "127.0.0.1",
+    });
+    try {
+      await new Promise((resolve) => server.once("listening", resolve));
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("expected a TCP address");
+      const api = createApi({
+        baseUrl: `http://127.0.0.1:${String(address.port)}`,
+        token: () => tokens.accessToken,
+        // Through the trusted proxy, from an address of its own, so the rate
+        // limits count no other test's requests.
+        fetch: (request) => {
+          request.headers.set("x-forwarded-for", freshAddress());
+          return fetch(request);
+        },
+      });
+      const person = await read(api.GET("/api/v1/me"));
+      expect(person).toMatchObject({ kind: "person", email: tokens.email });
+      const contract = await read(api.GET("/api/v1/openapi.json"));
+      expect(contract).toMatchObject({ openapi: "3.1.0" });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("a declared app's revocation (RFC 7009)", () => {
+  const revoke = (
+    fields: Record<string, string>,
+    headers: Record<string, string> = {},
+  ) =>
+    send("/api/auth/oauth2/revoke", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        ...headers,
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+
+  it("is advertised, and the app's refresh token ends its grant: both tokens stop, the person's other grants stay, and the audit has it", async () => {
+    const metadata = await json(
+      await send("/.well-known/oauth-authorization-server/api/auth"),
+    );
+    expect(metadata.revocation_endpoint).toBe(`${BASE}/api/auth/oauth2/revoke`);
+    expect(metadata.revocation_endpoint_auth_methods_supported).toEqual([
+      "none",
+    ]);
+
+    const app = await declareApp();
+    const kept = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const tokens = await appTokens(app);
+    const other = await appTokens(kept, SCOPE, tokens);
+    const connector = await connect(SCOPE, {
+      signedIn: tokens,
+      client: await register(),
+    });
+    const { rows: consents } = await migrator.query<{ id: string }>(
+      "select id from oauth_consent where client_id = $1",
+      [app.client],
+    );
+    await nextSecond();
+
+    const revoked = await revoke(
+      {
+        client_id: app.client,
+        token: tokens.refreshToken,
+        token_type_hint: "refresh_token",
+      },
+      { origin },
+    );
+    expect(revoked.status).toBe(200);
+    expect(await revoked.text()).toBe("");
+    expect(revoked.headers.get("access-control-allow-origin")).toBe(origin);
+
+    const refused = await whoami(tokens.accessToken);
+    expect([refused.status, refused.headers.get("www-authenticate")]).toEqual(
+      API_INVALID,
+    );
+    expect(await json(await refreshOf(app, tokens.refreshToken))).toMatchObject(
+      { error: "invalid_grant" },
+    );
+    expect(await consentsOf(app.client)).toBe(0);
+    expect((await whoami(other.accessToken)).status).toBe(200);
+    expect((await refreshOf(kept, other.refreshToken)).status).toBe(200);
+    expect((await mcp(connector.accessToken)).status).toBe(200);
+
+    const { rows } = await migrator.query<Record<string, string>>(
+      `select decision, status, reason, request_id, principal_kind, client_id
+       from audit_event
+       where action = 'revoke_connection' and principal_id = $1 and client_id = $2
+       order by id`,
+      [String(tokens.claims.sub), app.client],
+    );
+    expect(rows.map((row) => [row.decision, row.status, row.reason])).toEqual([
+      ["allow", "decided", "app_revocation"],
+      ["allow", "ok", `connection consent_${String(consents[0]?.id)}`],
+    ]);
+    expect(rows[0]?.request_id).toBe(rows[1]?.request_id);
+    expect(rows[0]?.principal_kind).toBe("person");
+  });
+
+  it("ends the grant from the app's access token too", async () => {
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    await nextSecond();
+    const revoked = await revoke({
+      client_id: app.client,
+      token: tokens.accessToken,
+      token_type_hint: "access_token",
+    });
+    expect(revoked.status).toBe(200);
+    expect((await whoami(tokens.accessToken)).status).toBe(401);
+    expect(await json(await refreshOf(app, tokens.refreshToken))).toMatchObject(
+      { error: "invalid_grant" },
+    );
+  });
+
+  it("answers another app's token, an expired one and one never issued alike, and ends nothing", async () => {
+    const app = await declareApp();
+    const other = await declareApp();
+    const mine = await appTokens(app);
+    const theirs = await appTokens(other);
+    const expired = await forge(mine, {
+      iat: Math.floor(Date.now() / 1000) - 7200,
+      exp: Math.floor(Date.now() / 1000) - 3600,
+    });
+    const answers: [number, string][] = [];
+    for (const token of [
+      theirs.accessToken,
+      theirs.refreshToken,
+      expired,
+      randomBytes(32).toString("base64url"),
+      "junk",
+    ]) {
+      const answered = await revoke({ client_id: app.client, token });
+      answers.push([answered.status, await answered.text()]);
+    }
+    expect(new Set(answers.map((each) => JSON.stringify(each)))).toEqual(
+      new Set([JSON.stringify([200, ""])]),
+    );
+    await nextSecond();
+    expect((await whoami(theirs.accessToken)).status).toBe(200);
+    expect((await refreshOf(other, theirs.refreshToken)).status).toBe(200);
+    expect((await whoami(mine.accessToken)).status).toBe(200);
+    expect(await consentsOf(other.client)).toBe(1);
+  });
+
+  it("refuses every other client before it reads the token, the same way whatever the token, and their grants keep working", async () => {
+    const connector = await connect();
+    const app = await declareApp();
+    const tokens = await appTokens(app);
+    for (const client of [
+      "mb-cli",
+      connector.client,
+      "sa:anything",
+      "app:never_declared",
+    ]) {
+      const answers = [];
+      for (const token of [
+        connector.refreshToken,
+        connector.accessToken,
+        tokens.refreshToken,
+        "junk",
+      ]) {
+        const answered = await revoke({ client_id: client, token });
+        answers.push([answered.status, await json(answered)]);
+      }
+      expect(answers[0]?.[0], client).toBe(400);
+      expect(answers[0]?.[1], client).toMatchObject({
+        error: "unauthorized_client",
+      });
+      for (const answer of answers) expect(answer, client).toEqual(answers[0]);
+    }
+    for (const [what, body] of [
+      ["no client_id", `token=${encodeURIComponent(tokens.refreshToken)}`],
+      [
+        "a repeated client_id",
+        `client_id=${encodeURIComponent(app.client)}&client_id=mb-cli&token=${encodeURIComponent(tokens.refreshToken)}`,
+      ],
+    ] as const) {
+      const answered = await send("/api/auth/oauth2/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      expect(answered.status, what).toBe(400);
+      expect(await json(answered), what).toMatchObject({
+        error: "invalid_request",
+      });
+    }
+    expect((await mcp(connector.accessToken)).status).toBe(200);
+    expect((await whoami(tokens.accessToken)).status).toBe(200);
+    expect(
+      (
+        await tokenRequest({
+          grant_type: "refresh_token",
+          client_id: connector.client,
+          refresh_token: connector.refreshToken,
+          resource: MCP,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await refreshOf(app, tokens.refreshToken)).status).toBe(200);
+  });
+
+  it("serves CORS to the app the form names from its own origin alone, and answers a preflight", async () => {
+    const app = await declareApp();
+    const other = await declareApp();
+    const origin = app.origins?.[0] ?? "";
+    const preflight = await send("/api/auth/oauth2/revoke", {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+    const own = await revoke(
+      { client_id: app.client, token: "junk" },
+      { origin },
+    );
+    expect(own.headers.get("access-control-allow-origin")).toBe(origin);
+    for (const client of [other.client, "mb-cli"]) {
+      const answered = await revoke(
+        { client_id: client, token: "junk" },
+        { origin },
+      );
+      expect(
+        answered.headers.get("access-control-allow-origin"),
+        client,
+      ).toBeNull();
+    }
+    const elsewhere = await revoke(
+      { client_id: app.client, token: "junk" },
+      { origin: "https://undeclared.example.com" },
+    );
+    expect(elsewhere.status).toBe(403);
+    expect(elsewhere.headers.get("access-control-allow-origin")).toBeNull();
   });
 });

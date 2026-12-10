@@ -65,7 +65,7 @@ export function qualityRoutes(
   routes.get(
     "/quality",
     credential,
-    describe("get_quality", qualityAnswer),
+    describe("get_quality", "List data quality results", qualityAnswer),
     validate("query", qualityQuery),
     (c) =>
       answer(c, async () =>
@@ -81,7 +81,11 @@ export function qualityRoutes(
   routes.get(
     "/quality/:kind/:key",
     credential,
-    describe("get_resource_quality", qualityResourceAnswer),
+    describe(
+      "get_resource_quality",
+      "Get the data quality of one resource",
+      qualityResourceAnswer,
+    ),
     validate("param", resourceInput),
     validate("query", emptyQuery),
     (c) =>

@@ -71,7 +71,11 @@ export function recordRoutes(
   routes.get(
     "/records/:type/:id/history",
     credential,
-    describe("get_record_history", recordsAnswer),
+    describe(
+      "get_record_history",
+      "Get the history of a record",
+      recordsAnswer,
+    ),
     validate("param", historyInput),
     validate("query", emptyHistoryQuery),
     (c) =>
@@ -90,7 +94,7 @@ export function recordRoutes(
   routes.get(
     "/records/:type",
     credential,
-    describe("list_records", recordsAnswer),
+    describe("list_records", "List records of a type", recordsAnswer),
     validate("param", typeInput),
     validate("query", readQuery),
     (c) =>

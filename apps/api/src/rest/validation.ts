@@ -1,6 +1,7 @@
 import { LABEL_NAME } from "../access/labels.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import { queryTransforms } from "../semantic/query-input.js";
+import { SERVICE_CODES } from "../services/codes.js";
 import { inputEcho } from "../services/input-echo.js";
 import type { Context, MiddlewareHandler } from "hono";
 import { describeRoute, resolver, validator } from "hono-openapi";
@@ -127,9 +128,16 @@ export const queryInput = z.strictObject({
   limit: z.number().int().min(1).max(ROW_CAP.max).optional(),
   input: queryTransforms.optional(),
 });
+/**
+ * Every code a refusal's `error` can carry: the service codes (codes.ts, the
+ * list the docs table and the MCP tools share) and the one the request
+ * validators answer. The OpenAPI schema takes it from here, so the generated
+ * client types carry it.
+ */
+export const REFUSAL_CODES = [...SERVICE_CODES, "invalid_input"] as const;
 export const refusal = z
   .object({
-    error: z.string(),
+    error: z.enum(REFUSAL_CODES),
     message: z.string(),
     field: z.string().nullable(),
     value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
@@ -215,18 +223,62 @@ export function validate<
   });
 }
 
+/**
+ * What a reader of the contract sees on an operation: a one-line summary that
+ * starts with a verb, and a description where the behaviour is not obvious.
+ */
+export type OperationDoc =
+  string | { readonly summary: string; readonly description: string };
+
+export function operationDoc(doc: OperationDoc) {
+  return typeof doc === "string" ? { summary: doc } : doc;
+}
+
+/** An operation only a browser session may call (the code that checks it is `requireSession`). */
+export const SESSION_ONLY = [{ sessionCookie: [] }];
+
+/** The statuses the method, body and parameters cannot predict. */
+export type ExtraStatus = 409 | 502;
+
+/**
+ * The operations whose error list `describe` and `describeAdmin` wrote, with
+ * the extra statuses each keeps. `finishOperations` prunes the rest to what
+ * the operation can return (openapi-contract.ts). An operation with its own
+ * hand-written list is not here and is left as written.
+ */
+export const derivedErrors = new Map<string, readonly ExtraStatus[]>();
+
+/**
+ * The OAuth scopes an operation needs besides the resource's own, by
+ * operation id: the write scope its service checks. The document lists them
+ * on the operation's `oauth2` requirement (openapi-contract.ts).
+ */
+export const operationScopes = new Map<string, readonly string[]>();
+
+/**
+ * Describes an operation. Every operation lists the errors every route can
+ * return; the ones that depend on what the route does (404, 409, 413, 414,
+ * 502) are listed here and pruned per operation when the document is made:
+ * 413 needs a request body, 414 a parameter, 404 a path parameter, a query
+ * parameter or a body, 409 a method that changes state, 502 a call to the
+ * query engine. `also` names a 409 on a read or a 502 the rules cannot see.
+ */
 export function describe(
   operationId: string,
+  doc: OperationDoc,
   schema: z.ZodType,
   success: 200 | 202 = 200,
+  also: readonly ExtraStatus[] = [],
 ) {
   const json = (shape: z.ZodType) => ({
     "application/json": { schema: resolver(shape) },
   });
   const either = (first: z.ZodType, second: z.ZodType) =>
     json(z.union([first, second]));
+  derivedErrors.set(operationId, [...also]);
   return describeRoute({
     operationId,
+    ...operationDoc(doc),
     responses: {
       [success]: {
         description: "The authorized result.",

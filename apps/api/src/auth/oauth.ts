@@ -61,13 +61,16 @@ const OAUTH_SCOPES = ["profile", "offline_access", DATA_SCOPE];
 /**
  * What the authorization server's metadata may say: the endpoints, flows and
  * features this server runs, and nothing Better Auth's provider can do but
- * routes.ts does not serve (introspection, revocation, userinfo, end-session,
- * back-channel logout, client secrets, claims).
+ * routes.ts does not serve (introspection, userinfo, end-session, back-channel
+ * logout, client secrets, claims). Revocation is served to declared apps
+ * alone (app-revocation.ts), which are public clients: its one
+ * authentication method is none.
  */
 const SERVED_METADATA = [
   "issuer",
   "authorization_endpoint",
   "token_endpoint",
+  "revocation_endpoint",
   "registration_endpoint",
   "jwks_uri",
   "scopes_supported",
@@ -621,6 +624,7 @@ function onlyServedMetadata(provider: Provider): Provider {
           {
             ...served,
             token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+            revocation_endpoint_auth_methods_supported: ["none"],
           },
           { headers: handled.response.headers },
         ),

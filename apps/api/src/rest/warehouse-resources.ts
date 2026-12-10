@@ -1,3 +1,4 @@
+import type { OperationDoc } from "./validation.js";
 import { Hono, type Context } from "hono";
 import { answer, credentialRefusal, describeAdmin } from "../admin/routes.js";
 import type { AppEnv } from "../app.js";
@@ -19,6 +20,7 @@ export function warehouseResourceRoutes(
   const register = (
     method: "get" | "put" | "delete",
     operation: string,
+    doc: OperationDoc,
     work: (
       principal: Awaited<ReturnType<Authenticate>>,
       c: Context<AppEnv>,
@@ -28,6 +30,7 @@ export function warehouseResourceRoutes(
       path,
       describeAdmin(
         operation,
+        doc,
         200,
         async (c) => {
           const principal = await authenticate(c, resource);
@@ -65,23 +68,34 @@ export function warehouseResourceRoutes(
       ),
     );
   };
-  register("get", "get_warehouse_resources", (principal, c) =>
-    service.get(principal, c.get("requestId")),
+  register(
+    "get",
+    "get_warehouse_resources",
+    "Get warehouse resource limits",
+    (principal, c) => service.get(principal, c.get("requestId")),
   );
-  register("put", "set_warehouse_resources", async (principal, c) =>
-    service.set(
-      principal,
-      c.get("requestId"),
-      await c.req.json().catch(() => undefined),
-      c.req.query("expected_revision"),
-    ),
+  register(
+    "put",
+    "set_warehouse_resources",
+    "Set warehouse resource limits",
+    async (principal, c) =>
+      service.set(
+        principal,
+        c.get("requestId"),
+        await c.req.json().catch(() => undefined),
+        c.req.query("expected_revision"),
+      ),
   );
-  register("delete", "reset_warehouse_resources", (principal, c) =>
-    service.reset(
-      principal,
-      c.get("requestId"),
-      c.req.query("expected_revision"),
-    ),
+  register(
+    "delete",
+    "reset_warehouse_resources",
+    "Reset warehouse resource limits to their defaults",
+    (principal, c) =>
+      service.reset(
+        principal,
+        c.get("requestId"),
+        c.req.query("expected_revision"),
+      ),
   );
   return routes;
 }

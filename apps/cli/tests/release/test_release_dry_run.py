@@ -73,6 +73,7 @@ def test_npm_packages_pack_both_tarballs_at_the_release_version(
         "README.md",
         "dist/index.d.ts",
         "dist/index.js",
+        "dist/openapi.json",
         "dist/schema.d.ts",
         "package.json",
     ]

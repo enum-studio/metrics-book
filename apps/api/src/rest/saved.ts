@@ -49,7 +49,7 @@ export function savedRoutes(
   routes.get(
     "/me/saved",
     read,
-    describe("list_saved", savedShape),
+    describe("list_saved", "List your saved folders and items", savedShape),
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
@@ -63,7 +63,7 @@ export function savedRoutes(
   routes.get(
     "/me/saved/state",
     read,
-    describe("get_saved_state", savedStateShape),
+    describe("get_saved_state", "Get whether items are saved", savedStateShape),
     validate("query", stateQuery),
     (c) =>
       answer(c, async () =>
@@ -81,7 +81,7 @@ export function savedRoutes(
   routes.post(
     "/me/saved/folders",
     write,
-    describe("create_saved_folder", folderShape),
+    describe("create_saved_folder", "Create a saved folder", folderShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with name and parent_id.",
@@ -104,7 +104,11 @@ export function savedRoutes(
   routes.post(
     "/me/saved/folders/restore",
     write,
-    describe("restore_saved_folder", folderRestoredShape),
+    describe(
+      "restore_saved_folder",
+      "Restore a deleted saved folder",
+      folderRestoredShape,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with the undo that deleting a folder returned.",
@@ -127,7 +131,7 @@ export function savedRoutes(
   routes.patch(
     "/me/saved/folders/:id",
     write,
-    describe("update_saved_folder", folderShape),
+    describe("update_saved_folder", "Update a saved folder", folderShape),
     validate("query", emptyQuery),
     validate("param", folderId),
     jsonBody(
@@ -152,7 +156,11 @@ export function savedRoutes(
   routes.delete(
     "/me/saved/folders/:id",
     write,
-    describe("delete_saved_folder", folderRemovedShape),
+    describe(
+      "delete_saved_folder",
+      "Delete a saved folder",
+      folderRemovedShape,
+    ),
     validate("query", emptyQuery),
     validate("param", folderId),
     (c) =>
@@ -171,7 +179,7 @@ export function savedRoutes(
   routes.put(
     "/me/saved/items",
     write,
-    describe("save_item", savedChangeShape),
+    describe("save_item", "Save an item", savedChangeShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with kind, target and folder_id.",
@@ -194,7 +202,11 @@ export function savedRoutes(
   routes.patch(
     "/me/saved/items",
     write,
-    describe("update_saved_item", itemChangedShape),
+    describe(
+      "update_saved_item",
+      "Move or rename a saved item",
+      itemChangedShape,
+    ),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with kind, target and any of folder_id, index and name.",
@@ -217,7 +229,7 @@ export function savedRoutes(
   routes.post(
     "/me/saved/blocks",
     write,
-    describe("save_block", savedChangeShape),
+    describe("save_block", "Save a page block to your space", savedChangeShape),
     validate("query", emptyQuery),
     jsonBody(
       "Use a JSON object with page, place, filters and folder_id.",
@@ -240,7 +252,7 @@ export function savedRoutes(
   routes.delete(
     "/me/saved/items",
     write,
-    describe("remove_saved_item", savedRemovedShape),
+    describe("remove_saved_item", "Remove a saved item", savedRemovedShape),
     validate("query", savedTarget),
     (c) =>
       answer(c, async () =>

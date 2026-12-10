@@ -38,8 +38,26 @@ export type { paths as anfraPaths } from "@holistics/anfra-sdk/api";
 // ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
 export type { ClientOptions } from "openapi-fetch";
 
-// ok: no-anfra-client-outside-engine
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export { type ClientOptions } from "openapi-fetch";
+
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export { coreClient as c, type paths as p } from "@holistics/anfra-sdk/api";
+
+// ruleid: no-typed-client-in-api
+export { type ClientOptions as Options } from "@metrics-book/client";
+
+// ruleid: no-typed-client-in-api
+export type { Api } from "@metrics-book/client";
+
+// ruleid: no-typed-client-in-api
+import { createApi } from "@metrics-book/client";
+
+// ok: no-anfra-client-outside-engine, no-typed-client-in-api
 export type { Local } from "./local.js";
+
+// ok: no-anfra-client-outside-engine, no-typed-client-in-api
+export { type Local as Other } from "./local.js";
 
 // ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
 import { coreClient as relative } from "../../node_modules/@holistics/anfra-sdk/dist/api.js";

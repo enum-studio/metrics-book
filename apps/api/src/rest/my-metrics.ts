@@ -23,7 +23,11 @@ export function myMetricsRoutes(
       c.header("cache-control", "no-store");
       return next();
     },
-    describe("my_metrics", myMetricsAnswer),
+    describe(
+      "my_metrics",
+      "List the metrics that matter to you",
+      myMetricsAnswer,
+    ),
     validate(
       "query",
       myMetricsInput.extend({

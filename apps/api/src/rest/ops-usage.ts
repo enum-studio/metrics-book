@@ -21,7 +21,7 @@ export function opsUsageRoutes(
       await next();
     },
     opsReadOrigin(resource),
-    describe("ops_usage", usageSchema),
+    describe("ops_usage", "Get usage over a range", usageSchema),
     describeRoute({
       security: [{ bearerAuth: [] }, { sessionCookie: [] }],
       parameters: [

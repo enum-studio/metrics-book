@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { ApiError, createApi, failed, read, READ_ONLY_VIEW } from "./index.js";
+import {
+  ApiError,
+  createApi,
+  failed,
+  NEUTRAL_WORDING,
+  read,
+  type RefusalCode,
+} from "./index.js";
 
 const ORIGIN = "https://metrics.example.com";
 
@@ -166,6 +173,7 @@ it("keeps the api's refusal code, sentence and the suggestion that would pass", 
   expect(refused.kind).toBe("access.last_admin");
   expect(refused.message).toBe("Keep an active direct admin.");
   expect(refused.detail).toEqual({
+    error: "access.last_admin",
     field: "roles",
     value: null,
     rule: "at least one active direct admin",
@@ -183,7 +191,57 @@ it("reads Better Auth's code and message, and the read-only view's bare code", (
   });
   expect([view.kind, view.message]).toEqual([
     "access.impersonation_read_only",
-    READ_ONLY_VIEW,
+    NEUTRAL_WORDING.readOnlyView,
   ]);
   expect(failed(500, "<html>").kind).toBe("unknown");
+});
+
+it("speaks neutrally by default and in the caller's words when given them", async () => {
+  const words = {
+    unreachable: "Offline.",
+    unknown: (status: number) => `Odd ${String(status)}.`,
+    readOnlyView: "Read only.",
+  };
+  // No message names a page, a reload or a log: a server reads them as they are.
+  for (const sentence of [
+    NEUTRAL_WORDING.unreachable,
+    NEUTRAL_WORDING.unknown(502),
+    NEUTRAL_WORDING.readOnlyView,
+  ])
+    expect(sentence).not.toMatch(/page|reload|log|account/iu);
+  expect(failed(502, "<html>").message).toBe(NEUTRAL_WORDING.unknown(502));
+  expect(failed(502, "<html>", undefined, words).message).toBe("Odd 502.");
+  const view = { error: "forbidden", code: "access.impersonation_read_only" };
+  expect(failed(403, view, undefined, words).message).toBe("Read only.");
+  await expect(
+    read(Promise.reject(new TypeError("fetch failed"))),
+  ).rejects.toMatchObject({
+    kind: "unreachable",
+    message: NEUTRAL_WORDING.unreachable,
+  });
+  await expect(
+    read(Promise.reject(new TypeError("fetch failed")), words),
+  ).rejects.toMatchObject({ message: "Offline." });
+});
+
+it("carries the API's own code, typed as the union of its refusal codes", () => {
+  const refused = failed(404, {
+    error: "metric_not_found",
+    message: "No metric by that name is available to you.",
+    field: "name",
+    value: null,
+    rule: null,
+    suggestion: "Search for a metric you can read.",
+  });
+  // A code the document does not list fails the type check.
+  const code: RefusalCode | undefined = refused.detail?.error;
+  expect(code).toBe("metric_not_found");
+  // @ts-expect-error: an auth refusal's code is not one of the refusal codes.
+  const notACode: RefusalCode = "unauthorized";
+  expect(notACode).toBe("unauthorized");
+  // Better Auth's shape is not the API's own refusal.
+  expect(
+    failed(404, { code: "not_found", message: "Person not found." }).detail
+      ?.error,
+  ).toBeUndefined();
 });
