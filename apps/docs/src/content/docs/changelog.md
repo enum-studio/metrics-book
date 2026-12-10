@@ -9,6 +9,19 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.4.1 (2026-12-10)
+
+The first published release of everything listed under 0.4.0. The v0.4.0 tag
+was pushed, but its release checks stopped before anything was published:
+ESLint ran out of memory linting the whole repository. Nothing of 0.4.0 reached
+PyPI or the image registry, so upgrade from 0.3.x straight to 0.4.1 with
+`mb upgrade 0.4.1`, and read 0.4.0's "Upgrading" section below first.
+
+### For contributors
+
+- The release lint step gets an 8 GB heap. Typed lint of the whole repository
+  had grown past Node's default of about 4 GB.
+
 ## 0.4.0 (2026-12-10)
 
 Pages get new blocks: a pivot, a map and entity tabs. Tables sort, label and
