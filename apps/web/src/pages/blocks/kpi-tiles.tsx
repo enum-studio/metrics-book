@@ -1,9 +1,12 @@
 import { KindLink } from "../../shell/ui";
 import {
+  changeRoundsToZero,
   changeText,
+  differenceRoundsToZero,
   formatDifference,
   formatStatus,
   formatValue,
+  relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
@@ -100,10 +103,16 @@ export function changeHint({
       : "in the previous period";
   const delta = value - comparison;
   const before = formatValue(comparison, format, brand);
-  const lead =
-    delta === 0
-      ? `Level with ${before} ${when}.`
-      : `${delta > 0 ? "Up" : "Down"} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
+  const percent = relativeChange(value, comparison);
+  const direction = delta > 0 ? "Up" : "Down";
+  // "Level with" follows the tile's verdict: the percent decides when there is
+  // one. An amount that rounds to zero beside a percent that does not is said
+  // in the percent.
+  const lead = changeRoundsToZero(delta, percent, format, brand)
+    ? `Level with ${before} ${when}.`
+    : percent !== null && differenceRoundsToZero(delta, format, brand)
+      ? `${direction} ${formatValue(Math.abs(percent), "0.0%", brand)} on ${before} ${when}.`
+      : `${direction} ${formatDifference(delta, format, { ...brand, signDisplay: "never" })} on ${before} ${when}.`;
   let gap: { date: string; difference: number } | null = null;
   for (const [index, point] of spark.entries()) {
     const earlier = previousSpark[index]?.value;
@@ -240,7 +249,15 @@ function TileView({
     delta !== null && comparison !== null && comparison !== 0
       ? delta / Math.abs(comparison)
       : null;
-  const result = delta === null ? null : verdict(delta, direction, percent);
+  const result =
+    delta === null
+      ? null
+      : verdict(
+          delta,
+          direction,
+          percent,
+          changeRoundsToZero(delta, percent, format, brand),
+        );
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;
@@ -348,7 +365,8 @@ function TileView({
                 ? changeText(percent, brand)
                 : formatDifference(delta, format, {
                     ...brand,
-                    signDisplay: "exceptZero",
+                    // A flat change has no sign: never "-€0.00".
+                    signDisplay: result === "flat" ? "never" : "exceptZero",
                   })}
             </span>{" "}
             <span data-kpi-against className="text-ink-muted">
