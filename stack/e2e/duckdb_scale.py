@@ -346,8 +346,8 @@ sys.path.insert(0, str(load_project().root / "pipelines"))
 from sample_ecommerce import PRIMARY_KEYS
 warehouse = load_warehouse(load_project().stack.warehouse)
 warehouse.refuse_unsafe_build_file()
-with duckdb.connect(str(warehouse.build_path),
-                    config=warehouse.dbt_target()['settings']) as connection:
+limits = {'memory_limit': warehouse.dbt_memory_limit()}
+with duckdb.connect(str(warehouse.build_path), config=limits) as connection:
     result = multiply(connection, int(sys.argv[1]), PRIMARY_KEYS)
 print(json.dumps(result))
 """

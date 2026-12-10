@@ -557,16 +557,16 @@ def test_the_dbt_target_leaves_the_jobs_container_room_for_dbt_itself(
 ) -> None:
     for limit_mib in (jobs_memory_default(), 6 * 1024, 16 * 1024):
         (jobs_cgroup / "memory.max").write_text(str(limit_mib * 2**20))
-        settings = duckdb_warehouse.dbt_target()["settings"]
-        assert isinstance(settings, dict)
-        budget = int(settings["memory_limit"].removesuffix("MiB"))
+        options = duckdb_warehouse.dbt_target()["config_options"]
+        assert isinstance(options, dict)
+        budget = int(options["memory_limit"].removesuffix("MiB"))
         assert limit_mib - budget >= 1024
 
 
 def memory_limit(warehouse: DuckdbWarehouse) -> object:
-    settings = warehouse.dbt_target()["settings"]
-    assert isinstance(settings, dict)
-    return settings["memory_limit"]
+    options = warehouse.dbt_target()["config_options"]
+    assert isinstance(options, dict)
+    return options["memory_limit"]
 
 
 def test_the_dbt_target_follows_the_containers_memory_limit(
@@ -581,8 +581,8 @@ def test_the_dbt_target_follows_the_containers_memory_limit(
 def test_dbt_keeps_duckdb_buffers_below_the_jobs_memory_limit(
     duckdb_warehouse: DuckdbWarehouse, jobs_cgroup: Path
 ) -> None:
-    target = duckdb_warehouse.dbt_target()
-    with duckdb.connect(config=target["settings"]) as connection:
+    limit = str(memory_limit(duckdb_warehouse))
+    with duckdb.connect(config={"memory_limit": limit}) as connection:
         assert connection.execute(
             "select current_setting('memory_limit')"
         ).fetchone() == ("1.5 GiB",)
@@ -640,14 +640,15 @@ def test_the_dbt_target_matches_the_dev_profile_but_for_its_path(
     assert options.pop("autoload_known_extensions") is False
     assert options.pop("allow_community_extensions") is False
     options.pop("extension_directory", None)
-    assert not options
-    runtime_settings = dict(runtime.pop("settings"))  # type: ignore[call-overload]
+    runtime_limit = options.pop("memory_limit")
+    assert options == dbt_profile.DUCKDB_LOCK
     # The rest is the dev profile's. Its own lake beside the dev build file is the
     # CLI's (task B), so only what both sides share is compared here.
     assert {"type", "threads"} <= runtime.keys() & dev.keys()
     assert runtime["type"] == dev["type"] and runtime["threads"] == dev["threads"]
-    dev_settings = dict(dev["settings"])  # type: ignore[call-overload]
-    assert runtime_settings["memory_limit"] == dev_settings["memory_limit"]
+    dev_options = dict(dev["config_options"])  # type: ignore[call-overload]
+    assert runtime_limit == dev_options["memory_limit"]
+    assert {name: dev_options[name] for name in dbt_profile.DUCKDB_LOCK} == options
 
 
 def test_a_store_without_access_lists_refuses_install_and_grants_nothing(

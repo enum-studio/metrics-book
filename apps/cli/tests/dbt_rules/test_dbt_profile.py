@@ -38,14 +38,16 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
             "extension_directory": os.environ["MB_DUCKDB_EXTENSION_DIR"],
+            "memory_limit": "1536MiB",
+            "lock_configuration": True,
+            "allowed_configs": ["enable_profiling", "profiling_output"],
         },
-        "settings": {"memory_limit": "1536MiB"},
         "extensions": ["ducklake"],
         "attach": [
             {
                 "path": f"ducklake:{tmp_path / 'lake/lake.ducklake'}",
                 "alias": "lake",
-                "options": {"data_path": str(tmp_path / "lake/data")},
+                "options": {"data_path": f"{tmp_path / 'lake/data'}/"},
             }
         ],
     }

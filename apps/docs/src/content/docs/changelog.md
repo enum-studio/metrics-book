@@ -27,6 +27,12 @@ The simplest upgrade is to start the data fresh: run `mb upgrade`, remove the
 build and marts volumes, and run the load and the build again. Nothing carries
 the old Parquet runs into the lake.
 
+On `duckdb`, a dbt build now locks DuckDB's configuration. A model, hook or
+macro that changes a setting with `SET`, `RESET` or `PRAGMA`, such as
+`SET TimeZone` or `SET threads`, fails with `the configuration has been locked`:
+remove the statement. `SET VARIABLE`, `SET schema`, `SET search_path` and the
+profiling pre-hook still work. `mb check` finds this before you deploy.
+
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
