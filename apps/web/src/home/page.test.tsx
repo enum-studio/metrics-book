@@ -31,6 +31,7 @@ import { shellQuery, type Shell } from "../pages/data";
 import { personalCountQuery } from "../questions/data";
 import { type Pin, pinsQuery, type Pins } from "../saved/queries";
 import { brandQuery, parseBrand } from "../shell/brand";
+import { compactValue } from "../pages/blocks/kpi-tiles";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
@@ -851,23 +852,40 @@ describe("a pinned tile's value by width", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows the compact value below 768 px, the full value in its title and name", async () => {
-    width(false);
-    await open(seed);
-    const value = tile("m0")?.querySelector("[data-home-headline]");
-    const full = formatValue("106713.81", "#,##0", BRAND);
-    const compact = value?.querySelector("[aria-hidden]")?.textContent;
-    expect(compact).not.toBe(full);
-    expect(compact?.length).toBeLessThan(full.length);
-    expect(value?.getAttribute("title")).toBe(full);
-    expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
-  });
+  it.each([
+    ["below 768 px", false],
+    ["from 768 px up", true],
+  ])(
+    "shows the compact value %s, the full value in its title and name, on one line",
+    async (_, wide) => {
+      width(wide);
+      await open(seed);
+      const value = tile("m0")?.querySelector("[data-home-headline]");
+      const full = formatValue("106713.81", "#,##0", BRAND);
+      const compact = value?.querySelector("[aria-hidden]")?.textContent;
+      expect(compact).toBe(
+        compactValue(106713.81, "#,##0", BRAND) ?? "no compact form",
+      );
+      expect(compact?.length).toBeLessThan(full.length);
+      expect(value?.getAttribute("title")).toBe(full);
+      expect(value?.querySelector(".sr-only")?.textContent).toBe(full);
+      // A number never breaks across lines.
+      expect(value?.className).toContain("whitespace-nowrap");
+      expect(value?.className).not.toContain("overflow-wrap");
+    },
+  );
 
-  it("shows the full value from 768 px up", async () => {
+  it("shows a value too short to compact as it is, with no title", async () => {
     width(true);
-    await open(seed);
+    await open((cache) => {
+      seed(cache);
+      cache.setQueryData(
+        valuesQuery("shop.m0", resolveView(BLOCK, {})).queryKey,
+        answer("8771", 0.125),
+      );
+    });
     const value = tile("m0")?.querySelector("[data-home-headline]");
-    expect(value?.textContent).toBe(formatValue("106713.81", "#,##0", BRAND));
+    expect(value?.textContent).toBe(formatValue("8771", "#,##0", BRAND));
     expect(value?.getAttribute("title")).toBeNull();
   });
 });
