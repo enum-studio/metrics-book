@@ -35,9 +35,11 @@ gaps.
   the routes, that every `/api/v1` route `createApp` registers is documented,
   that every 4xx and 5xx answer uses `Refusal` or a named auth refusal, and
   that no schema exposes SQL.
-- `apps/web/src/api/schema.d.ts` is generated from it (`apps/web/scripts/gen-api.ts`,
-  with `--check`), and `apps/web/src/api/client.ts` wraps it with
-  `openapi-fetch`. The web app makes 105 distinct typed calls. Its only plain
+- `packages/client/src/schema.d.ts` is generated from it
+  (`packages/client/scripts/gen-api.ts`, run as
+  `pnpm --filter @metrics-book/client gen:api`, with `--check`), and
+  `@metrics-book/client` wraps it with `openapi-fetch`;
+  `apps/web/src/api/client.ts` makes the web app's instance. The web app makes 105 distinct typed calls. Its only plain
   `fetch` reads `/brand/brand.json`.
 - The CLI packages the same document as `remote/openapi.json`.
 - `/api/v1` takes three credentials: the session cookie (our web app, same

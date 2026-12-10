@@ -74,7 +74,7 @@ it("does not share nested metric results across viewer changes", async () => {
     comparison: null,
     spark: [],
     data: {
-      current: { value, columns: [], rows: [[value]] },
+      current: { value, columns: [], rows: [[String(value)]] },
       comparison: null,
       spark: null,
     },
@@ -86,14 +86,14 @@ it("does not share nested metric results across viewer changes", async () => {
     current: [{ date: "2026-11-25", value }],
     previous: [],
     data: {
-      current: { points: [], columns: [], rows: [[value]] },
+      current: { points: [], columns: [], rows: [[String(value)]] },
       previous: null,
     },
   });
   const notice = (value: number) => ({
     format: null,
     value,
-    data: { value, columns: [], rows: [[value]] },
+    data: { value, columns: [], rows: [[String(value)]] },
   });
   client.setQueryData(
     noticeQuery(ref, props.filters, props.parameter).queryKey,

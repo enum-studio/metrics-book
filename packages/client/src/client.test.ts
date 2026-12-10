@@ -62,6 +62,64 @@ it("sends nothing when the token function has no token", async () => {
   expect(sent).toEqual([]);
 });
 
+it("passes on the token function's own failure, a TypeError too", async () => {
+  const { sent, fetch } = recorder();
+  for (const thrown of [
+    new TypeError("session.refresh is not a function"),
+    new Error("the sign-in expired"),
+  ]) {
+    const api = createApi({
+      baseUrl: ORIGIN,
+      fetch,
+      token: () => {
+        throw thrown;
+      },
+    });
+    const answer = read(api.GET("/api/v1/me"));
+    await expect(answer).rejects.toBe(thrown);
+    await expect(answer).rejects.not.toBeInstanceOf(ApiError);
+  }
+  expect(sent).toEqual([]);
+});
+
+it("still reads a fetch that got no answer as unreachable", async () => {
+  const api = createApi({
+    baseUrl: ORIGIN,
+    fetch: () => Promise.reject(new TypeError("fetch failed")),
+    token: () => "service-key",
+  });
+  await expect(read(api.GET("/api/v1/me"))).rejects.toMatchObject({
+    kind: "unreachable",
+    status: 0,
+  });
+});
+
+it("refuses a token for any origin but https or this machine's http", () => {
+  const token = () => "service-key";
+  for (const baseUrl of [
+    "http://metrics.example.com",
+    "http://192.0.2.10:8080",
+    "http://localhost.example.com",
+    "ftp://metrics.example.com",
+    "",
+    "/api",
+  ])
+    expect(() => createApi({ baseUrl, token }), baseUrl).toThrow(
+      /createApi with a token/u,
+    );
+  for (const baseUrl of [
+    ORIGIN,
+    "https://metrics.example.com:8443",
+    "http://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:3000",
+    "http://[::1]:3000",
+  ])
+    expect(() => createApi({ baseUrl, token }), baseUrl).not.toThrow();
+  // The session cookie mode is the stack's own pages, on their own origin.
+  expect(() => createApi({ baseUrl: "" })).not.toThrow();
+});
+
 it("keeps the api's refusal code, sentence and the suggestion that would pass", () => {
   const refused = failed(409, {
     error: "access.last_admin",

@@ -991,7 +991,12 @@ it.each([0, null])("hides a notice whose value is %s", async (value) => {
   await show([{ notice: NOTICE }], (client) => {
     client.setQueryData(noticeQuery(SALES, FILTERS, null).queryKey, {
       format: null,
-      data: { value, columns: [], rows: [[value]] },
+      // The api records every number as a string with every digit.
+      data: {
+        value,
+        columns: [],
+        rows: [[value === null ? null : String(value)]],
+      },
       value,
     });
   });

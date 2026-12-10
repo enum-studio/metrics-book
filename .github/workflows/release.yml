@@ -281,6 +281,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # The sha512 of each tarball, which the publish job checks the artifact by.
+    outputs:
+      client_sha512: ${{ steps.digests.outputs.client_sha512 }}
+      tokens_sha512: ${{ steps.digests.outputs.tokens_sha512 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -305,6 +309,13 @@ jobs:
           test -f "npm/metrics-book-client-$VERSION.tgz"
           test -f "npm/enum-studio-tokens-$VERSION.tgz"
           test "$(find npm -name '*.tgz' | wc -l)" -eq 2
+      - name: Record each tarball's digest for the publish job
+        id: digests
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          echo "client_sha512=$(sha512sum "npm/metrics-book-client-$VERSION.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "tokens_sha512=$(sha512sum "npm/enum-studio-tokens-$VERSION.tgz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Prove the publish without publishing
         run: for tarball in npm/*.tgz; do npm publish "$tarball" --dry-run --access public --ignore-scripts; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -348,9 +359,21 @@ jobs:
       - if: github.event_name == 'push'
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          CLIENT_SHA512: ${{ needs.npm-packages.outputs.client_sha512 }}
+          TOKENS_SHA512: ${{ needs.npm-packages.outputs.tokens_sha512 }}
         run: |
+          # Exactly the two tarballs npm-packages packed and proved, byte for byte.
+          test "$(find npm -type f | wc -l)" -eq 2
+          printf '%s  %s\n' \
+            "$CLIENT_SHA512" "npm/metrics-book-client-$VERSION.tgz" \
+            "$TOKENS_SHA512" "npm/enum-studio-tokens-$VERSION.tgz" |
+            sha512sum --check --strict
           for tarball in npm/*.tgz; do
             name="$(tar -xzOf "$tarball" package/package.json | jq -r .name)"
+            case "$name" in
+              @metrics-book/client | @enum-studio/tokens) ;;
+              *) echo "Refusing to publish $name: not one of this release's packages"; exit 1 ;;
+            esac
             test "$(tar -xzOf "$tarball" package/package.json | jq -r .version)" = "$VERSION"
             local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
             published="$(npm view "$name@$VERSION" dist.integrity 2> /dev/null || true)"

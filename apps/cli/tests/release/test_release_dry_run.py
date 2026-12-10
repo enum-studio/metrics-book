@@ -118,6 +118,16 @@ def test_npm_tarball_lists_its_files(tmp_path: Path, release_dry_run) -> None:
             "1.2.3",
             "manifest",
         ),
+        *(
+            (
+                {**GOOD_MANIFEST, "scripts": {script: "node x.js"}},
+                None,
+                "1.2.3",
+                "install_scripts",
+            )
+            for script in ("preinstall", "install", "postinstall", "prepare")
+        ),
+        ({**GOOD_MANIFEST, "engines": {"node": ">=24 <25"}}, None, "1.2.3", "engines"),
     ],
 )
 def test_npm_tarball_refuses_what_must_not_be_published(

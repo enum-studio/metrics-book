@@ -58,6 +58,8 @@ NPM_PACKAGES: dict[str, tuple[str, ...] | None] = {
     "packages/tokens": None,
 }
 NPM_COMMON_FILES = ("LICENSE", "README.md", "package.json")
+# npm runs these on a consumer's install; a published package carries none.
+NPM_INSTALL_SCRIPTS = ("preinstall", "install", "postinstall", "prepare")
 
 BUILDER_UNREACHABLE = "dry_run.builder_unreachable"
 COMMAND_FAILED = "dry_run.command_failed"
@@ -451,6 +453,19 @@ def check_npm_tarball(
         f"{name}_manifest",
         {key: manifest.get(key) for key in ("private", "publishConfig", "repository")},
         f"{name} is public, with provenance, from {folder}, and names no workspace.",
+    )
+    lifecycle = sorted(set(manifest.get("scripts", {})) & set(NPM_INSTALL_SCRIPTS))
+    expect(
+        not lifecycle,
+        f"{name}_install_scripts",
+        lifecycle,
+        f"{name} runs nothing on install: no {', '.join(NPM_INSTALL_SCRIPTS)} script.",
+    )
+    expect(
+        "engines" not in manifest,
+        f"{name}_engines",
+        manifest.get("engines"),
+        f"{name} names no engines, so engine-strict installs on any Node take it.",
     )
     return dict(name=name, version=version, files=files, bytes=tarball.stat().st_size)
 

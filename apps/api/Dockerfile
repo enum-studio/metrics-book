@@ -43,6 +43,9 @@ COPY packages/client/ packages/client/
 # styles.css imports the design kit's stylesheet by path.
 COPY packages/kit/kit.css packages/kit/
 COPY apps/web/ apps/web/
+# The settings screens import the runner's warehouse resource descriptor as a
+# value, for each warehouse's budgets and defaults.
+COPY stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 # The sections, link kinds and link templates the web app shares with the api:
 # one file with no imports, so the SPA builds links with the api's own code.
 COPY apps/api/src/services/ui-core.ts apps/api/src/services/

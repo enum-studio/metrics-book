@@ -12,7 +12,7 @@ Before 1.0 the contract can change in any release. Each release's notes list eve
 
 ## Call as a declared app or a service account
 
-Pass `token`, a function that returns the current access token. It is called and awaited before every request, so it can return a refreshed token. The request carries `Authorization: Bearer <token>` and never a cookie (`credentials: "omit"`).
+Pass `token`, a function that returns the current access token. It is called and awaited before every request, so it can return a refreshed token. The request carries `Authorization: Bearer <token>` and never a cookie (`credentials: "omit"`). `createApi` throws if `baseUrl` is not `https`, except plain `http` to `localhost`, `127.0.0.1` or `[::1]` for development, so a token never travels in the clear. If your `token` function throws, `read()` throws that same error, not an `ApiError`.
 
 ```ts
 import { createApi, read } from "@metrics-book/client";

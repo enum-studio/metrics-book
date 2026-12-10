@@ -63,7 +63,7 @@ Each release publishes the client our web app uses, `@metrics-book/client`, and 
 npm install --save-exact @metrics-book/client@"$STACK_VERSION" @enum-studio/tokens@"$STACK_VERSION"
 ```
 
-Give `createApi` a `token` function that returns the current access token, of a declared app or a service account. It is awaited before every request, so it can refresh first. Each request carries `Authorization: Bearer <token>` and never a cookie:
+Give `createApi` a `token` function that returns the current access token, of a declared app or a service account. It is awaited before every request, so it can refresh first. Each request carries `Authorization: Bearer <token>` and never a cookie. `baseUrl` must be `https`; only `localhost`, `127.0.0.1` and `[::1]` may use plain `http`, for development:
 
 ```ts
 import { ApiError, createApi, read } from "@metrics-book/client";

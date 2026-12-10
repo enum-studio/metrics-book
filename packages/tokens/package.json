@@ -13,9 +13,6 @@
     "provenance": true
   },
   "type": "module",
-  "engines": {
-    "node": ">=24 <25"
-  },
   "exports": {
     "./tokens.css": "./tokens.css",
     "./theme.css": "./theme.css",

@@ -89,6 +89,9 @@ it("publishes a manifest that points at dist and names no workspace", () => {
     ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
   });
   expect(manifest.private).toBeUndefined();
+  // A browser library: an engines range would refuse installs under
+  // engine-strict or Yarn 1 on any other Node.
+  expect(manifest.engines).toBeUndefined();
   expect(manifest.dependencies).toEqual({ "openapi-fetch": "0.17.0" });
   expect(manifest.publishConfig).toEqual({
     access: "public",
@@ -166,9 +169,9 @@ it("type-checks a consumer against the shipped declarations alone", () => {
         types: [],
         strict: true,
         noEmit: true,
-        // Vite's and most frameworks' templates skip it. The generated JSON
-        // value types are recursive, which a full library check reports.
-        skipLibCheck: true,
+        // Checks the shipped declarations too, as a consumer without
+        // skipLibCheck does.
+        skipLibCheck: false,
       },
       files: ["consumer.ts"],
     }),

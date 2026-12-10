@@ -129,6 +129,21 @@ def test_npm_publishes_by_trusted_publishing_after_pypi():
     assert not re.search(r"NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|registry-url", TEXT)
     downloaded = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
     assert [s["with"]["name"] for s in downloaded] == ["npm-packages"]
+    # The artifact is published only if it is byte for byte what npm-packages
+    # packed, and holds nothing but the two packages.
+    packed = JOBS["npm-packages"].get("outputs", {})
+    assert set(packed) == {"client_sha512", "tokens_sha512"}
+    publishing = next(s for s in job["steps"] if "npm publish" in s.get("run", ""))
+    assert publishing["env"]["CLIENT_SHA512"] == (
+        "${{ needs.npm-packages.outputs.client_sha512 }}"
+    )
+    assert publishing["env"]["TOKENS_SHA512"] == (
+        "${{ needs.npm-packages.outputs.tokens_sha512 }}"
+    )
+    script = publishing["run"]
+    assert script.index("sha512sum --check --strict") < script.index("npm publish")
+    assert "@metrics-book/client | @enum-studio/tokens) ;;" in script
+    assert script.index("@enum-studio/tokens) ;;") < script.index("npm publish")
 
 
 def test_npm_packages_are_built_tested_and_proved_without_a_credential():

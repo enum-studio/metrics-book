@@ -6527,12 +6527,19 @@ core design approval supplies no project recipient approval.
   else, exchanges its OIDC token through npm trusted publishing and publishes
   with provenance. It publishes only tarballs that the credential-free
   `npm-packages` job packed, tested and dry-ran from the tagged commit, and it
-  runs no install or package script. Trust rests on the npm packages' trusted
-  publisher settings naming this repository, `release.yml` and the `npm`
-  environment; anyone who can change those settings, or push a `v*` tag that
-  passes the release checks and the environment's rules, can publish. The
-  trusted publisher, the first publish of each package and npm provenance
-  remain unproved until the first tag run.
+  runs no install or package script, after checking that the artifact is
+  byte for byte what `npm-packages` packed and holds only those two packages.
+  npm's trusted publisher checks the repository, the workflow file name and
+  the environment, not the ref: anyone with write access could push a branch
+  with an edited `release.yml` and dispatch it in the `npm` environment. The
+  protection is therefore the maintainer's settings, which no test here
+  proves: the `npm` environment allows deployments only from tags matching
+  `v*.*.*` and has a required reviewer, as `pypi` does, and each package is
+  set on npm to require two-factor authentication and disallow tokens after
+  its first publish. Anyone who can change those settings, or push a
+  `v*.*.*` tag and pass the release checks and the reviewer, can publish.
+  The trusted publisher, these settings, the first publish of each package
+  and npm provenance remain unproved until the first tag run.
 - `mb upgrade` requires the installed CLI to match its target and uses shipped
   migrations and managed files. Generated agent configs are replaced only when
   their hashes match `.metrics_book/managed.lock.yml`; changed or unlocked ones

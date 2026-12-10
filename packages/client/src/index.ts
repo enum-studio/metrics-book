@@ -53,14 +53,48 @@ export interface ApiOptions {
   token?: () => string | Promise<string>;
 }
 
+/** The plain-http origins a token may go to: this machine's own. */
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Errors the caller's token function threw, which read() passes on as they are. */
+const tokenFailures = new WeakSet<object>();
+
+/**
+ * Refuses a base URL that would send a bearer token in the clear: anything
+ * but https, except http to localhost, 127.0.0.1 or [::1] on any port.
+ */
+function refuseCleartext(baseUrl: string): void {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error(
+      `createApi with a token needs an absolute https baseUrl, such as https://metrics.example.com; got "${baseUrl}".`,
+    );
+  }
+  if (url.protocol === "https:") return;
+  if (url.protocol === "http:" && LOOPBACK.has(url.hostname)) return;
+  throw new Error(
+    `createApi with a token sends it only over https, or plain http to localhost, 127.0.0.1 or [::1]; got "${url.origin}". Use the stack's https origin.`,
+  );
+}
+
 /** A client of /api/v1, typed from apps/api/openapi.json of the same version. */
 export function createApi({ token, ...options }: ApiOptions) {
   if (token === undefined)
     return createClient<paths>({ ...options, credentials: "include" });
+  refuseCleartext(options.baseUrl);
   const client = createClient<paths>({ ...options, credentials: "omit" });
   client.use({
     async onRequest({ request }) {
-      const value = await token();
+      let value: string;
+      try {
+        value = await token();
+      } catch (error) {
+        if (typeof error === "object" && error !== null)
+          tokenFailures.add(error);
+        throw error;
+      }
       if (typeof value !== "string" || value === "")
         throw new Error("The token function returned no access token.");
       request.headers.set("Authorization", `Bearer ${value}`);
@@ -78,8 +112,9 @@ export async function read<T>(request: Promise<Answer<T>>): Promise<T> {
   try {
     answer = await request;
   } catch (error) {
-    // fetch rejects with a TypeError only when no answer arrived.
-    if (!(error instanceof TypeError)) throw error;
+    // fetch rejects with a TypeError only when no answer arrived. The
+    // caller's token function failing is its own error, whatever its type.
+    if (!(error instanceof TypeError) || tokenFailures.has(error)) throw error;
     throw new ApiError(
       0,
       "unreachable",
