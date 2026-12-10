@@ -231,7 +231,9 @@ export function securityRequirements(
   const requirements: Record<string, string[]>[] = [];
   if (who === "any" || who === "no_app") requirements.push({ bearerAuth: [] });
   if (who === "session_or_app_profile")
-    requirements.push({ oauth2: ["profile"] });
+    // authenticate asks every token for the resource's scope, and the
+    // service asks the app's token for profile: it needs both.
+    requirements.push({ oauth2: [resource.scope, "profile"] });
   else if (
     (who === "any" || who === "person") &&
     appReads &&

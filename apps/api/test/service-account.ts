@@ -23,7 +23,7 @@ import type {
   AssignmentRule,
   ServiceAccountDeclaration,
 } from "../src/access/project-access.js";
-import { createApp, type AppEnv } from "../src/app.js";
+import { createApp, type AppDeps, type AppEnv } from "../src/app.js";
 import { createAuditLog } from "../src/audit/audit-log.js";
 import { apiKeyRuntime } from "../src/auth/api-keys.js";
 import { createAuth } from "../src/auth/auth.js";
@@ -108,6 +108,8 @@ export function build(
   declarations: ServiceAccountDeclaration[],
   keyDeps: Partial<Parameters<typeof createServiceAccountKeys>[0]> = {},
   appLogger: Logger = logger,
+  /** Services this test adds to the app. */
+  extra: Partial<AppDeps> = {},
 ) {
   const access = {
     assignments: people,
@@ -168,6 +170,7 @@ export function build(
       logger,
       audit: signInAudit,
     }),
+    ...extra,
   });
   // /api/v1 has no data route yet; this one stands in for it.
   const authenticate = createAuthenticate(auth, apiKeyRuntime(pool));

@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { callers } from "../rest/validation.js";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "../app.js";
@@ -50,7 +51,7 @@ export function connectionRoutes(
             )
           );
         },
-        { response: connectionList },
+        { response: connectionList, scope: ACCESS_WRITE_SCOPE },
       ),
     );
 
@@ -77,7 +78,7 @@ export function connectionRoutes(
             )
           );
         },
-        { response: revokedConnection },
+        { response: revokedConnection, scope: ACCESS_WRITE_SCOPE },
       ),
     );
   }

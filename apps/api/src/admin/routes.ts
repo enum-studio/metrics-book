@@ -1,3 +1,4 @@
+import { ACCESS_WRITE_SCOPE } from "../auth/oauth.js";
 import { callers } from "../rest/validation.js";
 import { type Context, type Input, Hono } from "hono";
 import { describeRoute, resolver, uniqueSymbol } from "hono-openapi";
@@ -204,7 +205,7 @@ export function adminRoutes(
           return c.json(added, 201, { "cache-control": "no-store" });
         });
       },
-      { response: addedKey, body: publicJwk },
+      { response: addedKey, body: publicJwk, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -231,7 +232,7 @@ export function adminRoutes(
           ),
         );
       },
-      { response: revokedKey },
+      { response: revokedKey, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -260,7 +261,7 @@ export function adminRoutes(
           return c.json(created, 201, { "cache-control": "no-store" });
         });
       },
-      { response: createdApiKey, body: apiKeyBody },
+      { response: createdApiKey, body: apiKeyBody, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 
@@ -287,7 +288,7 @@ export function adminRoutes(
           ),
         );
       },
-      { response: revokedApiKey },
+      { response: revokedApiKey, scope: ACCESS_WRITE_SCOPE },
     ),
   );
 

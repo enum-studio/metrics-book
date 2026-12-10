@@ -8540,7 +8540,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -8708,7 +8708,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -9668,7 +9668,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -9844,7 +9844,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -10097,7 +10097,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -10273,7 +10273,7 @@
         },
         "security": [
           {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "access:write"]
           },
           {
             "sessionCookie": []
@@ -22847,7 +22847,7 @@
         },
         "security": [
           {
-            "oauth2": ["profile"]
+            "oauth2": ["metrics:read", "profile"]
           },
           {
             "sessionCookie": []
@@ -47834,9 +47834,6 @@
             "bearerAuth": []
           },
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {
@@ -47996,9 +47993,6 @@
         "security": [
           {
             "bearerAuth": []
-          },
-          {
-            "oauth2": ["metrics:read"]
           },
           {
             "cliToken": ["metrics:read"]
@@ -48190,10 +48184,7 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "ops:write"]
           },
           {
             "sessionCookie": []
@@ -48382,10 +48373,7 @@
         },
         "security": [
           {
-            "bearerAuth": []
-          },
-          {
-            "cliToken": ["metrics:read"]
+            "cliToken": ["metrics:read", "ops:write"]
           },
           {
             "sessionCookie": []

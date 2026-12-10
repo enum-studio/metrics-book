@@ -144,9 +144,26 @@ describe("the OpenAPI document as a published contract", () => {
       "change_access",
       "issue_password_link",
       "change_team_curation",
+      "list_connections",
+      "revoke_connection",
+      "add_service_account_key",
+      "create_service_account_api_key",
     ])
       expect(by(id)?.security, id).toEqual([
         { cliToken: ["metrics:read", ACCESS_WRITE_SCOPE] },
+        { sessionCookie: [] },
+      ]);
+    // The stack's reads take no declared app; a sync request is a person's,
+    // with ops:write through the CLI.
+    for (const id of ["list_syncs", "sync_status"])
+      expect(by(id)?.security, id).toEqual([
+        { bearerAuth: [] },
+        { cliToken: ["metrics:read"] },
+        { sessionCookie: [] },
+      ]);
+    for (const id of ["sync_run", "sync_discard"])
+      expect(by(id)?.security, id).toEqual([
+        { cliToken: ["metrics:read", OPS_WRITE_SCOPE] },
         { sessionCookie: [] },
       ]);
     // The person's own lists take their own sign-in, read or written.
@@ -157,7 +174,7 @@ describe("the OpenAPI document as a published contract", () => {
       ]);
     // The admin routes are a person's, through their session or the CLI, and
     // the stack's operations refuse a declared app (and a connector).
-    for (const id of ["read_audit", "list_people", "add_service_account_key"])
+    for (const id of ["read_audit", "list_people"])
       expect(by(id)?.security, id).toEqual([
         { cliToken: ["metrics:read"] },
         { sessionCookie: [] },
@@ -167,9 +184,10 @@ describe("the OpenAPI document as a published contract", () => {
       { cliToken: ["metrics:read"] },
       { sessionCookie: [] },
     ]);
-    // The profile: the session, or a declared app's token holding profile.
+    // The profile: the session, or a declared app's token holding profile
+    // and the read scope every token on the resource holds.
     expect(by("get_me")?.security).toEqual([
-      { oauth2: ["profile"] },
+      { oauth2: ["metrics:read", "profile"] },
       { sessionCookie: [] },
     ]);
     expect(by("set_preferences")?.security).toEqual([{ sessionCookie: [] }]);

@@ -6,13 +6,30 @@ import type { AppEnv } from "../app.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { bodyLimit } from "../http/body-limit.js";
 import { originCheck } from "../http/origin-check.js";
-import { emptyQuery, describe, validate, jsonBody } from "./validation.js";
+import { OPS_WRITE_SCOPE } from "../auth/oauth.js";
+import {
+  callers,
+  emptyQuery,
+  describe,
+  operationScopes,
+  validate,
+  jsonBody,
+} from "./validation.js";
 import {
   syncDiscardBody,
   syncRequest,
   syncRunBody,
   type SyncRequests,
 } from "../services/sync-requests.js";
+
+// Who may call these (createSyncRequests decides, through createOpsAction): the
+// reads take a person or a service account and never a declared app or a
+// connector; a request is a person's, through the session or a CLI token that
+// holds ops:write.
+callers("no_app", "list_syncs", "sync_status");
+callers("person", "sync_run", "sync_discard");
+for (const id of ["sync_run", "sync_discard"])
+  operationScopes.set(id, [OPS_WRITE_SCOPE]);
 
 export function syncRoutes(
   authenticate: Authenticate,

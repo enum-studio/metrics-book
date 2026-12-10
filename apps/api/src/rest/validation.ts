@@ -255,7 +255,8 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  *   services/pins.ts and its copies).
  * - session: a person's browser session alone (requireSession).
  * - session_or_app_profile: a browser session, or a declared app's token that
- *   holds profile (viaAppWithProfile in services/preferences.ts).
+ *   holds profile and the resource's read scope (viaAppWithProfile in
+ *   services/preferences.ts; authenticate asks every token for the scope).
  */
 export type Callers =
   | "any"
