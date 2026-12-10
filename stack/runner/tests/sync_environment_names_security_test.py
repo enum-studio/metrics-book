@@ -113,6 +113,28 @@ def test_sync_pipe_carries_the_destination_and_access_names() -> None:
     assert sync_credentials({**credentials, "PATH": "/usr/bin"}) == credentials
 
 
+def test_the_image_step_names_reach_the_sync_child_as_public(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The jobs image sets DUCKDB_JE_MALLOC_CONF for every process, the sync
+    # worker included. A step name the pipe counts as a credential refuses
+    # every sync before its child starts (sync_credential_names).
+    from metrics_book_runner.context import BASE_STEP_ENVIRONMENT
+
+    context = sync_context(write_project(tmp_path / "project"))
+    for name in (*BASE_STEP_ENVIRONMENT, DESTINATION, *SYNC_ACCESS_NAMES):
+        monkeypatch.setenv(name, "synthetic-value")
+    environment = context._step_environment("contacts", "sync", None)
+    assert "DUCKDB_JE_MALLOC_CONF" in environment
+    assert sync_credentials(environment) == {
+        name: "synthetic-value" for name in (DESTINATION, *SYNC_ACCESS_NAMES)
+    }
+    # Action and notification children take the same names from the image.
+    base = dict.fromkeys(set(BASE_STEP_ENVIRONMENT) - {"HOME"}, "synthetic-value")
+    assert sync_credentials(base, action=True) == {}
+    assert sync_credentials(base, notification=True) == {}
+
+
 def test_only_the_sync_step_receives_the_masking_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
