@@ -12,7 +12,7 @@ import duckdb
 import testkit
 from templates_support import install
 
-from metrics_book import lake
+from metrics_book import lake, marts
 from metrics_book.dbt_rules.harness import Harness, dev_harness
 
 MART = "fct_ecommerce_high_level__variant_days"
@@ -127,19 +127,12 @@ def written_since(harness: Harness, before: int) -> tuple[int, int]:
     return counts[0], counts[1]
 
 
-def files_of(harness: Harness, *years: int) -> set[str]:
-    names = lake_rows(
-        harness,
-        f"select data_file from ducklake_list_files('{lake.ALIAS}', '{MART}', "
-        f"schema => '{lake.SCHEMA}')",
-    )
-    found = {
-        str(name)
-        for (name,) in names
-        if any(f"year={year}/" in str(name) for year in years)
-    }
-    assert found, names
-    return found
+def date_order(harness: Harness) -> str | None:
+    """The date the mart's published files are in order of, as `mb check` reads
+    it: a filter on that date skips row groups."""
+    files = lake.mart_files(harness.lake)[MART]
+    [layout] = marts.layouts_of({MART: files})
+    return layout.sorted_by
 
 
 def contents(harness: Harness) -> tuple[list[tuple[object, ...]], str]:
@@ -179,7 +172,7 @@ def test_the_incremental_mart_equals_a_full_rebuild(
         hold_back(harness)
         harness.dbt("run", "--select", f"+{MART}")
         lake.maintain(harness.lake)
-        old_years = files_of(harness, 2023, 2024)
+        assert date_order(harness) == "calendar_date"
         _, first = contents(harness)
 
         let_in(harness)
@@ -188,8 +181,9 @@ def test_the_incremental_mart_equals_a_full_rebuild(
         inserted, deleted = written_since(harness, before)
         lake.maintain(harness.lake)
 
-        # What publish links from the last generation instead of copying.
-        assert files_of(harness, 2023, 2024) == old_years
+        # The late rows are older dates than the mart's last, and its files are
+        # still in date order after the run.
+        assert date_order(harness) == "calendar_date"
         columns, incremental = contents(harness)
 
         # A run over the same data writes nothing.

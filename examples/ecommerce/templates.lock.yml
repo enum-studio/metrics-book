@@ -288,7 +288,7 @@ templates:
       : 0c51d44ac157b17fd37423db5342b8f761e4cfdf3cb9903ca4b348c9d56c8c99
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__variant_days.sql
       : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: a9321c4bc5d3dcd3113d64b063533be6ba39e9a5fc037087e483e74989e7b8ce
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: ace2ba6d8cd46e1ac9b74219e9694b769ebdd54e281f5de4961c94fa6957bfe4
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
       transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: e7fc899373b94fd5b8936bdc236e76aed5d7bd8816834b48543a446cc69d9db0
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9
