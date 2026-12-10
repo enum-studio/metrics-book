@@ -1,0 +1,119 @@
+import { createHash } from "node:crypto";
+import type { CatalogPage } from "../access/page-catalog.js";
+
+/**
+ * Finding a block a person put in their space again
+ * (docs/specs/2026-12-10-your-space.md, Y3). A block is named by its place on
+ * the page as the reader sees it, `<section>.<block>`, which moves when the
+ * page is edited and differs between readers. Its key is what the block is:
+ * its kind and the metrics, datasets and columns it reads. Titles, widths and
+ * draw options are left out, so a renamed tile is still the same tile.
+ */
+
+export type PageSections = CatalogPage["sections"];
+type Block = PageSections[number]["blocks"][number];
+
+/** Blocks about the person reading the page: never put in a space. */
+export const MEMBER_BLOCKS = new Set(["alerts", "records"]);
+
+/** A place as the page read names a block. */
+export const PLACE = /^[0-9]{1,4}[.][0-9]{1,4}$/u;
+
+const refOf = (entry: unknown): string | null => {
+  if (typeof entry === "string") return entry;
+  if (typeof entry !== "object" || entry === null) return null;
+  const value = entry as Record<string, unknown>;
+  if (typeof value.metric === "string")
+    return `${typeof value.dataset === "string" ? value.dataset : ""}.${value.metric}`;
+  if (typeof value.dimension === "string")
+    return `dimension:${value.dimension}`;
+  if (typeof value.record === "string") return `record:${value.record}`;
+  return null;
+};
+
+/** JSON with its object keys sorted, so the same definition gives the same text. */
+const canonical = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(canonical).join(",")}]`
+    : typeof value === "object" && value !== null
+      ? `{${Object.keys(value)
+          .sort()
+          .map(
+            (key) =>
+              `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`,
+          )
+          .join(",")}}`
+      : JSON.stringify(value);
+
+const COSMETIC = new Set(["title", "width", "draw", "exports", "subtitle"]);
+
+/** What a block is, as 64 hex characters. */
+export function blockKey(block: Block): string {
+  const [kind = "", inputs = {}] = Object.entries(block)[0] ?? [];
+  const columns = Array.isArray(inputs.columns)
+    ? inputs.columns
+    : inputs.columns === undefined
+      ? []
+      : [inputs.columns];
+  const refs = [
+    ...(inputs.datasets ?? []).map((dataset) => `dataset:${dataset}`),
+    ...[inputs.metric, ...(inputs.metrics ?? []), ...columns].map(refOf),
+  ].filter((ref): ref is string => ref !== null);
+  // A block that names nothing, such as prose, is what its inputs say.
+  const what =
+    refs.length > 0
+      ? [...new Set(refs)].sort()
+      : canonical(
+          Object.fromEntries(
+            Object.entries(inputs).filter(([key]) => !COSMETIC.has(key)),
+          ),
+        );
+  return createHash("sha256")
+    .update(canonical([kind, what]))
+    .digest("hex");
+}
+
+/** The block at a place, if there is one. */
+export function blockAt(sections: PageSections, place: string) {
+  if (!PLACE.test(place)) return undefined;
+  const [section, block] = place.split(".").map(Number);
+  return sections[section ?? -1]?.blocks[block ?? -1];
+}
+
+/** The block's kind, such as kpi_tiles. */
+export const blockKind = (block: Block) => Object.keys(block)[0] ?? "";
+
+/**
+ * Where the block with this key is now: at its old place when it is still
+ * there, else the first place with the key, else null.
+ */
+export function findBlock(
+  sections: PageSections,
+  place: string,
+  key: string,
+): string | null {
+  const there = blockAt(sections, place);
+  if (there !== undefined && blockKey(there) === key) return place;
+  for (const [s, section] of sections.entries())
+    for (const [b, block] of section.blocks.entries())
+      if (blockKey(block) === key) return `${String(s)}.${String(b)}`;
+  return null;
+}
+
+/** Whether any block of the sections has the key. */
+export const hasBlock = (sections: PageSections, key: string) =>
+  sections.some((section) =>
+    section.blocks.some((block) => blockKey(block) === key),
+  );
+
+/** The words a block shows under in a space: its title, else its kind on its page. */
+export function blockLabel(block: Block, pageTitle: string): string {
+  const inputs = Object.values(block)[0] ?? {};
+  const title = typeof inputs.title === "string" ? inputs.title.trim() : "";
+  if (title !== "") return title.slice(0, 120);
+  const kind = blockKind(block).replaceAll("_", " ");
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} on ${pageTitle}`.slice(
+    0,
+    120,
+  );
+}

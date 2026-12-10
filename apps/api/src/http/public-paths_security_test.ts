@@ -193,6 +193,8 @@ const deps = {
     removeFolder: unreachable,
     restoreFolder: unreachable,
     saveItem: unreachable,
+    addBlock: unreachable,
+    updateItem: unreachable,
     removeItem: unreachable,
   },
   teamAlerts: {

@@ -208,6 +208,7 @@ const tags = [
   "0119_policy_tag_lineage_relation",
   "0120_page_export_note_masking",
   "0121_declared_apps",
+  "0122_your_space",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

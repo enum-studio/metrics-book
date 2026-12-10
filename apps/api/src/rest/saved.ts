@@ -2,12 +2,15 @@ import { Hono, type Context } from "hono";
 import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
+  blockInput,
   folderId,
   folderInput,
   folderPatch,
   folderRemovedShape,
   folderRestoredShape,
   folderShape,
+  itemChangedShape,
+  itemPatch,
   restoreInput,
   savedChangeShape,
   savedItemInput,
@@ -179,6 +182,52 @@ export function savedRoutes(
       answer(c, async () =>
         c.json(
           await service.saveItem(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.patch(
+    "/me/saved/items",
+    write,
+    describe("update_saved_item", itemChangedShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with kind, target and any of folder_id, index and name.",
+      'Send {"kind":"page","target":"sales/overview","index":0}.',
+    ),
+    validate("json", itemPatch),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.updateItem(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("json"),
+          ),
+          200,
+          noStore,
+        ),
+      ),
+  );
+  routes.post(
+    "/me/saved/blocks",
+    write,
+    describe("save_block", savedChangeShape),
+    validate("query", emptyQuery),
+    jsonBody(
+      "Use a JSON object with page, place, filters and folder_id.",
+      'Send {"page":"sales/overview","place":"0.1","filters":null,"folder_id":null}.',
+    ),
+    validate("json", blockInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.addBlock(
             c.get("principal"),
             c.get("requestId"),
             c.req.valid("json"),

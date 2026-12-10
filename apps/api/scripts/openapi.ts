@@ -157,6 +157,8 @@ export const openApiApp = createApp({
     removeFolder: notCalled,
     restoreFolder: notCalled,
     saveItem: notCalled,
+    addBlock: notCalled,
+    updateItem: notCalled,
     removeItem: notCalled,
   },
   teamAlerts: {
@@ -358,6 +360,8 @@ export const contractDependencies = {
     removeFolder: invalidInput,
     restoreFolder: invalidInput,
     saveItem: invalidInput,
+    addBlock: invalidInput,
+    updateItem: invalidInput,
     removeItem: invalidInput,
   },
   teamAlerts: {
