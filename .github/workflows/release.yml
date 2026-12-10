@@ -13,10 +13,25 @@
 #
 # `apps/cli/scripts/release_dry_run.py` proves what can be proved without
 # publishing. Unproven until the first real release: keyless OIDC signing, the
-# GHCR push and its package visibility, the PyPI trusted publisher, the npm
-# trusted publisher and the first publish of each npm package, npm provenance
-# on the published versions, `gh release create`, arm64 runner time, and an
-# anonymous public pull.
+# GHCR push and its package visibility, the PyPI trusted publisher, `gh release
+# create`, arm64 runner time, and an anonymous public pull.
+#
+# Unproven until the first tag with NPM_PUBLISH on: the npm trusted publisher,
+# the first CI publish of each npm package and npm provenance. The `npm` job
+# runs only when the repository variable NPM_PUBLISH is `true`; until then the
+# rest of the release, the GitHub release included, goes out without it. The
+# maintainer's setup, in order, for each package (docs/decisions/release.md):
+#   1. Publish the package once by hand; a trusted publisher needs a package.
+#   2. Within 2 days before the tag, add the trusted publisher: owner
+#      enum-studio, repository metrics-book, workflow release.yml, environment
+#      npm (required here, though npm marks it optional) and direct
+#      `npm publish` allowed. It expires unless it publishes within 2 days; if
+#      it lapses, delete it, recreate it and publish within 2 days.
+#   3. Limit the GitHub environment `npm` to v*.*.* tags with a required
+#      reviewer.
+#   4. Set NPM_PUBLISH to `true`.
+#   5. After the first CI publish, set each package to "Require two-factor
+#      authentication and disallow tokens".
 name: release
 
 on:
@@ -329,8 +344,11 @@ jobs:
   # rerunning this job publishes what is missing and skips what is out.
   npm:
     needs: [check, pypi, npm-packages]
-    # Skipped on a manual run, so the `npm` environment's rules never wait.
-    if: github.event_name == 'push'
+    # Skipped on a manual run, so the `npm` environment's rules never wait, and
+    # until a maintainer sets the repository variable NPM_PUBLISH to `true`
+    # after the npm setup in docs/decisions/release.md. While it is skipped,
+    # npm-packages still builds, tests, packs and dry-runs both packages.
+    if: github.event_name == 'push' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
@@ -385,9 +403,17 @@ jobs:
             npm publish "$tarball" --provenance --access public --ignore-scripts
           done
 
+  # Runs when npm published or was skipped (NPM_PUBLISH off), never when it
+  # failed or was cancelled. `!cancelled()` replaces the implicit success(),
+  # so every other need is checked by name.
   github-release:
-    needs: [check, pypi, npm, docs, wheel]
-    if: github.event_name == 'push'
+    needs: [check, pypi, npm-packages, npm, docs, wheel]
+    if: >-
+      github.event_name == 'push' && !cancelled()
+      && needs.check.result == 'success' && needs.pypi.result == 'success'
+      && needs.npm-packages.result == 'success' && needs.docs.result == 'success'
+      && needs.wheel.result == 'success'
+      && (needs.npm.result == 'success' || needs.npm.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -11,6 +11,9 @@ rules:
       - pattern-either:
           - pattern: import "$MODULE"
           - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
           - pattern: import("$MODULE")
           - pattern: require("$MODULE")
       - metavariable-regex:
@@ -39,6 +42,9 @@ rules:
       - pattern-either:
           - pattern: import "$MODULE"
           - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
           - pattern: import("$MODULE")
           - pattern: require("$MODULE")
       - metavariable-regex:
@@ -59,6 +65,9 @@ rules:
       - pattern-either:
           - pattern: import "$MODULE"
           - pattern: export * from "$MODULE"
+          # semgrep reads `export { x } from` as an import already; a type-only
+          # re-export it does not, so a regex names the module.
+          - pattern-regex: \bexport\s+type\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\s*["'](?P<MODULE>[^"']+)["']
           - pattern: import("$MODULE")
           - pattern: require("$MODULE")
       - metavariable-regex:

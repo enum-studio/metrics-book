@@ -175,7 +175,55 @@ def test_the_manual_ref_never_reaches_a_shell():
 
 @pytest.mark.parametrize("job", ["manifests", "pypi", "npm", "github-release"])
 def test_a_job_that_publishes_is_skipped_on_a_manual_run(job):
-    assert JOBS.get(job, {}).get("if") == PUSH_ONLY
+    condition = JOBS.get(job, {}).get("if", "")
+    assert condition == PUSH_ONLY or condition.startswith(f"{PUSH_ONLY} && ")
+    assert "||" not in condition.split("(", 1)[0]
+
+
+NPM_PUBLISH_ON = "github.event_name == 'push' && vars.NPM_PUBLISH == 'true'"
+
+
+def evaluate(condition: str, results: dict[str, str], event: str = "push") -> bool:
+    """Evaluates a job condition built from ==, &&, ||, ! and parentheses."""
+    allowed = (
+        r"(github\.event_name|needs\.[\w-]+\.result|'[\w]*'"
+        r"|!cancelled\(\)|==|&&|\|\||[()\s])+"
+    )
+    assert re.fullmatch(allowed, condition), condition
+    python = re.sub(
+        r"needs\.([\w-]+)\.result", lambda m: repr(results[m.group(1)]), condition
+    )
+    python = python.replace("github.event_name", repr(event))
+    python = python.replace("!cancelled()", repr("cancelled" not in results.values()))
+    python = python.replace("&&", " and ").replace("||", " or ")
+    return bool(eval(python, {"__builtins__": {}}))  # our own workflow, checked above
+
+
+def test_npm_publishes_only_when_the_repository_variable_is_on():
+    assert JOBS["npm"]["if"] == NPM_PUBLISH_ON
+    # The packages stay proven on every release while publishing is off.
+    assert "if" not in JOBS["npm-packages"]
+
+
+@pytest.mark.parametrize(
+    ("npm", "runs"),
+    [("success", True), ("skipped", True), ("failure", False), ("cancelled", False)],
+)
+def test_the_github_release_follows_npm_unless_it_failed(npm, runs):
+    job = JOBS["github-release"]
+    needs = set(job["needs"])
+    assert needs == {"check", "pypi", "npm-packages", "npm", "docs", "wheel"}
+    results = dict.fromkeys(needs, "success") | {"npm": npm}
+    assert evaluate(job["if"], results) is runs
+    assert evaluate(job["if"], results, event="workflow_dispatch") is False
+
+
+@pytest.mark.parametrize("need", ["check", "pypi", "npm-packages", "docs", "wheel"])
+@pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
+def test_the_github_release_waits_for_every_other_need(need, result):
+    job = JOBS["github-release"]
+    results = dict.fromkeys(job["needs"], "success") | {need: result, "npm": "skipped"}
+    assert evaluate(job["if"], results) is False
 
 
 def test_every_publishing_step_runs_on_a_tag_push_only():

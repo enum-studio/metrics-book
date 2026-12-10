@@ -6522,8 +6522,9 @@ core design approval supplies no project recipient approval.
   publishing; `release_dry_run.py` exercises local artifacts without real keys.
 - Since 10 December 2026 the release also publishes `@metrics-book/client` and
   `@enum-studio/tokens` to npm (`docs/decisions/release.md`, Publishing to
-  npm). No npm token exists: the `npm` job, on a tag push only, in the GitHub
-  environment `npm`, with `contents: read` and `id-token: write` and nothing
+  npm). No npm token exists: the `npm` job, on a tag push only and only while
+  the repository variable `NPM_PUBLISH` is `true`, in the GitHub environment
+  `npm`, with `contents: read` and `id-token: write` and nothing
   else, exchanges its OIDC token through npm trusted publishing and publishes
   with provenance. It publishes only tarballs that the credential-free
   `npm-packages` job packed, tested and dry-ran from the tagged commit, and it
@@ -6533,13 +6534,29 @@ core design approval supplies no project recipient approval.
   the environment, not the ref: anyone with write access could push a branch
   with an edited `release.yml` and dispatch it in the `npm` environment. The
   protection is therefore the maintainer's settings, which no test here
-  proves: the `npm` environment allows deployments only from tags matching
-  `v*.*.*` and has a required reviewer, as `pypi` does, and each package is
-  set on npm to require two-factor authentication and disallow tokens after
-  its first publish. Anyone who can change those settings, or push a
-  `v*.*.*` tag and pass the release checks and the reviewer, can publish.
-  The trusted publisher, these settings, the first publish of each package
-  and npm provenance remain unproved until the first tag run.
+  proves, made in this order for each package:
+  1. Publish the package once by hand: a trusted publisher can be added only
+     to a package that exists.
+  2. Within 2 days before the tag that first publishes through it, add the
+     trusted publisher with owner `enum-studio`, repository `metrics-book`,
+     workflow `release.yml`, environment `npm` and direct `npm publish`
+     allowed. npm marks the environment optional, but left blank it lets a
+     run outside the `npm` environment publish, past the tag rule and the
+     reviewer, so it is required. A new trusted publisher expires unless it
+     publishes within 2 days; if it lapses, delete it, recreate it and
+     publish through it within 2 days.
+  3. Limit the GitHub environment `npm` to tags matching `v*.*.*` and give it
+     a required reviewer, as `pypi` has.
+  4. Set `NPM_PUBLISH` to `true`. Until then the `npm` job is skipped and the
+     rest of the release, the GitHub release included, goes out without it.
+  5. After the first publish from CI, set each package to "Require two-factor
+     authentication and disallow tokens", so only the trusted publisher can
+     publish it.
+
+  Anyone who can change those settings, or push a `v*.*.*` tag and pass the
+  release checks and the reviewer, can publish. The trusted publisher, these
+  settings, the first publish of each package from CI and npm provenance
+  remain unproved until the first tag run with `NPM_PUBLISH` on.
 - `mb upgrade` requires the installed CLI to match its target and uses shipped
   migrations and managed files. Generated agent configs are replaced only when
   their hashes match `.metrics_book/managed.lock.yml`; changed or unlocked ones

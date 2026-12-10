@@ -120,6 +120,39 @@ it("refuses a token for any origin but https or this machine's http", () => {
   expect(() => createApi({ baseUrl: "" })).not.toThrow();
 });
 
+it("refuses a per-request baseUrl that would send the token in the clear", async () => {
+  const { sent, fetch } = recorder();
+  let asked = 0;
+  const api = createApi({
+    baseUrl: ORIGIN,
+    fetch,
+    token: () => {
+      asked++;
+      return "service-key";
+    },
+  });
+  for (const baseUrl of [
+    "http://192.0.2.10:8080",
+    "http://metrics.example.com",
+    "http://localhost.example.com",
+  ]) {
+    const answer = read(api.GET("/api/v1/me", { baseUrl }));
+    await expect(answer, baseUrl).rejects.toThrow(
+      /createApi with a token sends it only over https/u,
+    );
+    await expect(answer, baseUrl).rejects.not.toBeInstanceOf(ApiError);
+  }
+  expect(sent).toEqual([]);
+  expect(asked).toBe(0);
+  // The same rule as createApi: https anywhere, plain http to this machine.
+  for (const baseUrl of ["https://other.example.com", "http://127.0.0.1:3000"])
+    await read(api.GET("/api/v1/me", { baseUrl }));
+  expect(sent.map((request) => request.headers.get("Authorization"))).toEqual([
+    "Bearer service-key",
+    "Bearer service-key",
+  ]);
+});
+
 it("keeps the api's refusal code, sentence and the suggestion that would pass", () => {
   const refused = failed(409, {
     error: "access.last_admin",

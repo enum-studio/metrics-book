@@ -60,16 +60,18 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const tokenFailures = new WeakSet<object>();
 
 /**
- * Refuses a base URL that would send a bearer token in the clear: anything
- * but https, except http to localhost, 127.0.0.1 or [::1] on any port.
+ * Refuses a URL that would send a bearer token in the clear: anything but
+ * https, except http to localhost, 127.0.0.1 or [::1] on any port. createApi
+ * checks its baseUrl, and every request checks its own URL, because
+ * openapi-fetch takes a different baseUrl on each call.
  */
-function refuseCleartext(baseUrl: string): void {
+function refuseCleartext(target: string): void {
   let url: URL;
   try {
-    url = new URL(baseUrl);
+    url = new URL(target);
   } catch {
     throw new Error(
-      `createApi with a token needs an absolute https baseUrl, such as https://metrics.example.com; got "${baseUrl}".`,
+      `createApi with a token needs an absolute https baseUrl, such as https://metrics.example.com; got "${target}".`,
     );
   }
   if (url.protocol === "https:") return;
@@ -87,6 +89,8 @@ export function createApi({ token, ...options }: ApiOptions) {
   const client = createClient<paths>({ ...options, credentials: "omit" });
   client.use({
     async onRequest({ request }) {
+      // Before the token is asked for: a per-request baseUrl skips the check above.
+      refuseCleartext(request.url);
       let value: string;
       try {
         value = await token();
