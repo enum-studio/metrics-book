@@ -204,8 +204,10 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.invalid` | current |
 | `policy_tags.lineage_untagged` | current |
 | `policy_tags.mask_type` | current |
+| `policy_tags.narrow_by_tagged` | current |
 | `policy_tags.package_hook` | current |
 | `policy_tags.rollback_unrecorded` | current |
+| `policy_tags.split_by_tagged` | current |
 | `policy_tags.undeclared` | current |
 | `policy_tags.upstream_untagged` | current |
 | `records.drop_required` | current |
@@ -760,6 +762,14 @@ contract is enforced. The suggestion is the fix: `mb tags apply <tag> <origin
 column> --downstream` for a traced column, `mb tags apply <tag> <column>` for
 one it cannot trace, or a declassify.
 
+`policy_tags.narrow_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:attach.narrow_by[<index>]`, value the dimension. A record
+type narrows notes by a dimension that carries a policy tag, its own
+`policy:` tag or one its column declares. A note's narrow is a data exit: a
+reader the tag is masked for sees the value masked as a query shows it, and a
+`deny` value left out. The suggestion is to narrow by an untagged dimension,
+or to keep it when masked narrows are what you want.
+
 `policy_tags.package_hook`: field `transform/package-lock.yml:<package>`, value
 the hook's node and key. A pre-hook, post-hook or on-run hook from a dbt
 package runs SQL that may write any value into any relation, a served mart
@@ -779,6 +789,14 @@ project that declares a tag: every data exit would refuse it once served. A
 target the run ledger no longer holds is refused in every project, because
 the switch cannot record its intent against it.
 Publish a new run with `mb run chain` instead.
+
+`policy_tags.split_by_tagged`, a warning that never fails the check: field
+`records/<type>.yml:split_by.<metric>`, value the split key. A budget splits
+a metric by a breakdown that `metric_values.yml` binds to a dimension carrying
+a policy tag. The split's value is published to the warehouse as
+`_split_value`, which no tag on the dimension masks. The suggestion is to tag
+that column of `raw_records.<type>` with the same tags, or to split by an
+untagged breakdown.
 
 `policy_tags.upstream_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the upstream column. A tag on a model column is on every column it passes
@@ -928,6 +946,14 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-10: `policy_tags.split_by_tagged` added, a warning. A budget's
+  `split_by` names a breakdown bound to a dimension carrying a policy tag, so
+  the `_split_value` column the budget publishes needs the tag too.
+- 2026-12-10: `policy_tags.narrow_by_tagged` added, a warning. A record
+  type's `attach.narrow_by` names a dimension carrying a policy tag, so the
+  values its notes are narrowed to are masked for readers without the tag.
+  The API also refuses a records read that filters on a masked narrow key,
+  with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
 - 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
   one dataset can answer, or whose `dataset` lacks its points' model or one
   of its metrics, and suggests the dataset that holds them all.

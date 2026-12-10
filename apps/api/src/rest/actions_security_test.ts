@@ -13,7 +13,12 @@ import {
   signIn,
 } from "../../test/service-account.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
-import { publishRecordRowPolicy, RECORD_TYPES } from "../../test/records.js";
+import {
+  addRecordWriter,
+  publishRecordRowPolicy,
+  RECORD_TYPES,
+} from "../../test/records.js";
+import type { Principal } from "../access/principal.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import { createLogger } from "../log.js";
@@ -703,3 +708,106 @@ it.each(["missing", "model_without_memberships"])(
     }
   },
 );
+
+it("refuses a narrow on a masked key before the row rule, so a value inside the rule and one outside it get one answer", async () => {
+  const customer = "orders.customer_id";
+  const types = RECORD_TYPES.map((type) =>
+    type.name === "annotation" && type.attach
+      ? {
+          ...type,
+          attach: { ...type.attach, narrow_by: ["orders.country", customer] },
+        }
+      : type,
+  );
+  await deployRecordTypes(roleUrl("migrator"), types);
+  onTestFinished(async () => {
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [[`dimension:${customer}`, "policy_tag:pii", metricId]],
+    );
+  });
+  const metricId = `metric:orders.net_sales_${randomUUID()}`;
+  await migrator.query(
+    "insert into catalog_node (id, kind, layer, name, dataset, datasets) values ($1, 'metric', 'semantic', 'net_sales', 'orders', array['orders'])",
+    [metricId],
+  );
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
+     ($1, 'dimension', 'semantic', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array['orders'])
+     on conflict (id) do update set attrs = excluded.attrs`,
+    [`dimension:${customer}`],
+  );
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs)
+     values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+       jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+         'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+         'not_examples', '[]'::jsonb, 'owner', null, 'mask', 'sha256',
+         'aggregates', 'count_only'))
+     on conflict (id) do update set attrs = excluded.attrs`,
+  );
+  const digest = "e".repeat(64);
+  onTestFinished(await publishRecordRowPolicy(migrator, "orders", digest));
+  const scoped = createActionService({
+    actions,
+    recordTypes: types,
+    authorizer,
+    logger,
+    pool,
+    audit: createAuditLog(auditPool, pool),
+    records: createRecordStore(pool, authorizer, {
+      actions,
+      record_types: types,
+    }),
+    catalog: {
+      names: () => ["orders", "partners", "sales"],
+      attributes: () => Promise.resolve(datasetAttributes(["domain:sales"])),
+      semanticSourceDigest: digest,
+      rowRules: (dataset) =>
+        dataset === "orders"
+          ? [{ field: customer, attribute: "customers" }]
+          : [],
+    },
+  });
+  const person = await addRecordWriter(migrator);
+  const principal: Principal = {
+    kind: "person",
+    id: person.id,
+    roles: ["account_manager", "viewer"],
+    attributes: { customers: ["customer-4711"] },
+    via: "browser",
+    client_id: null,
+  };
+  const attempt = (value: string) =>
+    scoped
+      .run(
+        principal,
+        randomUUID(),
+        "annotation",
+        {
+          attach_metric: "net_sales",
+          attach_from: "2031-05-10",
+          attach_to: "2031-05-12",
+          narrow: { [customer]: value },
+          fields: { text: "x" },
+        },
+        true,
+      )
+      .then(
+        () => "answered",
+        (error: unknown) =>
+          error instanceof Error
+            ? JSON.stringify(error, [
+                "status",
+                "code",
+                "field",
+                "value",
+                "message",
+              ])
+            : "failed",
+      );
+  const inside = await attempt("customer-4711");
+  const outside = await attempt("customer-0000");
+  expect(inside).toContain("masked_field_filter");
+  expect(outside).toBe(inside);
+});

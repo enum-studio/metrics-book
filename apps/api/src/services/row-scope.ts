@@ -117,6 +117,28 @@ export type NarrowRowRule = {
 };
 
 /**
+ * The fields the published catalog binds each breakdown name of a metric to,
+ * across every catalog node of the metric: a period record's split keys.
+ */
+export async function splitBindings(
+  pool: Queryable,
+  metric: string | null | undefined,
+): Promise<Map<string, Set<string>>> {
+  const bound = new Map<string, Set<string>>();
+  if (metric === null || metric === undefined) return bound;
+  const { rows } = await pool.query<{ key: string; field: string }>(
+    `select b.key,b.value as field from catalog_node n
+      cross join lateral jsonb_each_text(case when jsonb_typeof(n.attrs->'values'->'breakdowns')='object'
+        then n.attrs->'values'->'breakdowns' else '{}'::jsonb end) b
+      where n.kind='metric' and n.layer='semantic' and n.name=$1 and n.dataset is not null`,
+    [metric],
+  );
+  for (const { key, field } of rows)
+    bound.set(key, (bound.get(key) ?? new Set()).add(field));
+  return bound;
+}
+
+/**
  * The reader's row rules on these datasets, each with the narrow keys it
  * constrains. An annotation narrows by qualified fields, so a rule constrains
  * the key named like its field. A period record splits by the metric's
@@ -144,17 +166,8 @@ export async function recordNarrowRules(
   if (!rules.length) return [];
   if (split === null)
     return rules.map(({ field, values }) => ({ keys: [field], values }));
-  const bound = new Map<string, Set<string>>();
+  const bound = await splitBindings(pool, split.metric);
   if (split.metric !== null && split.metric !== undefined) {
-    const { rows } = await pool.query<{ key: string; field: string }>(
-      `select b.key,b.value as field from catalog_node n
-        cross join lateral jsonb_each_text(case when jsonb_typeof(n.attrs->'values'->'breakdowns')='object'
-          then n.attrs->'values'->'breakdowns' else '{}'::jsonb end) b
-        where n.kind='metric' and n.layer='semantic' and n.name=$1 and n.dataset is not null`,
-      [split.metric],
-    );
-    for (const { key, field } of rows)
-      bound.set(key, (bound.get(key) ?? new Set()).add(field));
     const conflicted = split.keys.find(
       (key) => (bound.get(key)?.size ?? 0) > 1,
     );
