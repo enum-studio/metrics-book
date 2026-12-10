@@ -100,7 +100,7 @@ templates:
       terms/templates/ecommerce/expected_returns.md: 438e3e4d69dd39490c8303099a8d926e34e97b68f313189d9ce1467c39a9f019
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
-      transform/macros/templates/ecommerce/changed_rows_incremental.sql: ea1cf41e97ce8e12f6d4c1d6ee48f6950ebdd9e6794d54ad08af2337c61503cd
+      transform/macros/templates/ecommerce/changed_rows_incremental.sql: 0040495ec1343c1eeb2b2a24f0b350cca3983f8214d19d6f393ea891ee896ba7
       transform/macros/templates/ecommerce/channel_from_utm_medium.sql: 826b3b28d3debf2c299513ad8327221d21a0ad63c829d6869c724987a731df9c
       transform/macros/templates/ecommerce/currency_conversion/accepted_currencies.sql: b2c2d6816f240644ead56156fe569572fa7b4c4d2a92ebd20dce55bee1363f51
       transform/macros/templates/ecommerce/currency_conversion/convert_currency.sql: d6d440f92c3ef15c6a855ce953436d6ac5702186b88366d1cc210d9fe6478e9a

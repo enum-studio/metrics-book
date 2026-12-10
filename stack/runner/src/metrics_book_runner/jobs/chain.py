@@ -8,8 +8,9 @@ whose load, dbt build or policy tag lineage step failed never reaches
 publish. The lineage step writes the run's flags before publish, so no
 generation is served before every data exit can read them.
 
-A chain's arguments are transform's selection, {"select": ..., "exclude": ...},
-in dbt's selector syntax; the other jobs run with none.
+A chain's arguments are transform's: its selection, {"select": ...,
+"exclude": ...} in dbt's selector syntax, and {"full_refresh": true}, which
+builds incremental models from nothing. The other jobs run with none.
 """
 
 import os
@@ -28,23 +29,25 @@ JOBS = ("load", "transform", "policy_tag_lineage", "publish", "catalog", "prune"
 
 def run(context: JobContext) -> None:
     arguments = context.args
-    if unknown := sorted(set(arguments) - set(transform.SELECTION_ARGUMENTS)):
+    if unknown := sorted(set(arguments) - set(transform.ARGUMENTS)):
         raise RefusalError(
             [
                 Refusal(
                     CHAIN_ARGUMENT_UNKNOWN,
                     f"args.{unknown[0]}",
                     unknown[0],
-                    "A chain takes select and exclude, dbt selectors for its "
+                    "A chain takes select, exclude and full_refresh for its "
                     "transform, and nothing else.",
-                    'Use --args \'{"select": "fct_orders+"}\' or no --args.',
+                    'Use --args \'{"select": "fct_orders+"}\', '
+                    "'{\"full_refresh\": true}' or no --args.",
                 )
             ],
             f"chain_argument_unknown: args.{unknown[0]}",
             exit_code=2,
         )
+    # Both arguments are checked before load spends anything.
+    transform.full_refresh(arguments)
     if transform.selection(arguments):
-        # Before load spends anything.
         context.warehouse.refuse_partial_build()
     catalog_ran = False
     try:

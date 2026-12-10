@@ -331,9 +331,18 @@ mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
   The template sets `materialized` to `incremental` on `duckdb` and `table`
   elsewhere.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
-- **Rebuilding it** on a deployment: the runner has no full refresh. Set
-  `materialized: table` for one run, then set it back. `changed_rows` asks for
-  that when a column was removed or changed type.
+- **Rebuilding it** from scratch on a deployment, in the jobs service:
+  `mbr run chain --args '{"full_refresh": true}'`. It is dbt's
+  [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):
+  every incremental model the run builds is built from nothing, keeping its
+  partitioning and sort order. A model with `full_refresh: false` is not.
+  `changed_rows` asks for it when a column was removed or changed type. On
+  `duckdb`, add `"select": "+<mart>"` to build only that mart and its upstream
+  models (Build only what changed). `--json` prints the run and each step. A
+  person decides to run it (`sql.md`).
+- **A rebuild reads every source row again** and publishes what it gives, so a
+  closed period can change. Run `mb verify-baseline` before it, and `mb verify`
+  against that baseline after (`mb verify --help`).
 - Prove a full rebuild gives the same table, row for row. A closed period
   still changes only with `expected_changes`.
 - `microbatch` buys recoverability, not speed: its authors measured 71 s

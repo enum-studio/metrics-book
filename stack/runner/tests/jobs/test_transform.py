@@ -1,4 +1,5 @@
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
@@ -6,19 +7,27 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import duckdb
 import pytest
 import yaml
 from jobs_support import Runs, Step, served_net_sales, served_run, set_net_sales, steps
 from testkit.postgres import PASSWORDS
 
 from metrics_book.output.refusal import RefusalError
+from metrics_book.project import Project
 from metrics_book.project.syncs import SyncDefinition
 from metrics_book_runner.context import JobContext, StepFailed, StepResult
 from metrics_book_runner.jobs import publish, quality_score, transform
 from metrics_book_runner.warehouses import Warehouse, WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 STG_ORDERS = "model.runner_fixture.stg_orders"
 FCT_ORDERS = "model.runner_fixture.fct_orders"
+# The e-commerce template's strategy, which refuses a removed column.
+CHANGED_ROWS = (
+    Path(__file__).parents[4]
+    / "templates/ecommerce/transform/macros/changed_rows_incremental.sql"
+)
 
 
 def around_dbt(
@@ -403,3 +412,89 @@ def test_state_selection_builds_what_changed_since_the_last_full_publish(
     selection = dbt_build(recorded).detail["selection"]
     assert isinstance(selection, dict)
     assert selection["state_run_id"] == unchanged.run_id
+
+
+def incremental_fct_orders(project: Project, columns: str) -> None:
+    mart = project.root / "transform" / "models" / "marts" / "fct_orders.sql"
+    mart.write_text(
+        '{{ config(materialized="incremental", '
+        'incremental_strategy="changed_rows", unique_key="order_id", '
+        'partitioned_by="order_id", sorted_by="net_sales_excl_vat_eur") }}\n'
+        f'select {columns} from {{{{ ref("stg_orders") }}}}\n'
+    )
+
+
+def served_columns(warehouse: Warehouse) -> list[str]:
+    run = served_run(warehouse)
+    assert isinstance(warehouse, DuckdbWarehouse) and run is not None
+    with duckdb.connect() as connection:
+        files = warehouse.marts / run / "fct_orders" / "**" / "*.parquet"
+        return connection.read_parquet(str(files), hive_partitioning=False).columns
+
+
+def layout(warehouse: Warehouse) -> tuple[list[object], list[object]]:
+    """The partition and sort keys the lake holds for fct_orders."""
+    assert isinstance(warehouse, DuckdbWarehouse)
+    live = (
+        "table_id in (select table_id from ducklake_table "
+        "where table_name = 'fct_orders' and end_snapshot is null) "
+        "and i.end_snapshot is null"
+    )
+    with duckdb.connect(str(warehouse.lake.catalog), read_only=True) as connection:
+        partition = connection.execute(
+            "select c.transform from ducklake_partition_column c join "
+            f"ducklake_partition_info i using (partition_id, table_id) where {live}"
+        ).fetchall()
+        sort = connection.execute(
+            "select e.expression from ducklake_sort_expression e join "
+            f"ducklake_sort_info i using (sort_id, table_id) where {live}"
+        ).fetchall()
+    return partition, sort
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_full_refresh_rebuilds_an_incremental_mart_that_lost_a_column(
+    runs: Runs, warehouse: Warehouse
+) -> None:
+    shutil.copy2(CHANGED_ROWS, runs.project.root / "transform" / "macros")
+    incremental_fct_orders(
+        runs.project, "order_id, net_sales_excl_vat_eur, 1 as dropped_later"
+    )
+    first = runs.start("transform")
+    transform.run(first)
+    publish.run(first)
+    assert "dropped_later" in served_columns(warehouse)
+    partition, sort = layout(warehouse)
+    assert partition and sort
+
+    incremental_fct_orders(runs.project, "order_id, net_sales_excl_vat_eur")
+    refused = runs.start("transform")
+    with pytest.raises(StepFailed, match="dbt build exited with code 1"):
+        transform.run(refused)
+    tail = dbt_build(steps(refused.run_id)).log_tail
+    assert tail is not None and "full_refresh" in tail
+
+    started = runs.start("transform")
+    context = watched(started, {"full_refresh": True})
+    transform.run(context)
+    publish.run(context)
+    assert context.dbt_flags["full_refresh"] is True
+    assert dbt_build(steps(context.run_id)).detail["full_refresh"] is True
+    assert served_run(warehouse) == context.run_id
+    assert served_columns(warehouse) == ["order_id", "net_sales_excl_vat_eur"]
+    assert layout(warehouse) == (partition, sort)
+
+    # The next run is incremental again, and refused nothing.
+    after = watched(runs.start("transform"), {"full_refresh": False})
+    transform.run(after)
+    assert not after.dbt_flags.get("full_refresh")
+    assert "full_refresh" not in dbt_build(steps(after.run_id)).detail
+
+
+@pytest.mark.parametrize("value", ["true", "fct_orders", 1, None])
+def test_full_refresh_is_true_or_false(value: object) -> None:
+    with pytest.raises(RefusalError) as refused:
+        transform.full_refresh({"full_refresh": value})
+    assert refused.value.refusals[0].code == "transform_full_refresh_invalid"
+    assert refused.value.refusals[0].field == "args.full_refresh"
+    assert refused.value.exit_code == 2
