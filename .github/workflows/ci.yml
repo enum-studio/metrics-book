@@ -42,12 +42,14 @@ jobs:
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
       # Two security tests that take seconds: no machine-local paths in
-      # tracked files, and atomic writes.
+      # tracked files, and atomic writes; and the unique() check against the
+      # recorded reading of its join shapes.
       - name: Public repository and atomic writes
         run: >-
           uv run --frozen pytest -q
           apps/cli/tests/agent_first/test_public_repository.py
           apps/cli/tests/agent_first/atomic_security_test.py
+          apps/cli/tests/agent_first/test_unique_source_shapes.py
 
   format:
     name: Format
