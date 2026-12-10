@@ -53,6 +53,16 @@ const stack = await startStack(
             - number_of_orders
           grain: day
 `;
+    // The custom frame is a box of fixed height that cannot split across pages,
+    // the shape the map has: it moves whole, and its heading must go with it.
+    const framed = (title: string) => `  - title: ${title}
+    blocks:
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+          grain: month
+          draw: step_chart
+`;
     const pivot = (title: string) => `  - title: ${title}
     blocks:
       - pivot:
@@ -76,7 +86,7 @@ sections:
           facts:
             - dim_products_base__products.product_category
             - dim_products_base__products.brand
-${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("Pivot one")}${filler("Filler C", 40)}${trend("Trend two")}${pivot("Pivot two")}${filler("Filler D", 25)}${trend("Trend three")}  - title: Orders of this product
+${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("Pivot one")}${filler("Filler C", 40)}${trend("Trend two")}${pivot("Pivot two")}${filler("Filler D", 25)}${trend("Trend three")}${filler("Filler E", 10)}${framed("Frame one")}${filler("Filler F", 17)}${framed("Frame two")}${filler("Filler G", 24)}${framed("Frame three")}${filler("Filler H", 31)}${framed("Frame four")}  - title: Orders of this product
     blocks:
       - table:
           rows: fct_orders_base__orders.order

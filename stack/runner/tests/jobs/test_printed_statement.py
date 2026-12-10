@@ -27,6 +27,14 @@ TITLES = [
     "Pivot two",
     "Filler D",
     "Trend three",
+    "Filler E",
+    "Frame one",
+    "Filler F",
+    "Frame two",
+    "Filler G",
+    "Frame three",
+    "Filler H",
+    "Frame four",
     "Orders of this product",
 ]
 # What a reader presses on a screen: the second metric's tab (the first metric
