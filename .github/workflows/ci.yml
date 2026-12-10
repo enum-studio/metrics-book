@@ -155,7 +155,9 @@ jobs:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-preview-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-preview-${{ runner.os }}-
-      # Only what the web build reads: the web app, its workspace dependencies
-      # and the tokens package its styles import.
-      - run: pnpm install --frozen-lockfile --filter ./apps/web... --filter ./packages/tokens
+      # Only what the web build reads: the web app and its workspace
+      # dependencies, the tokens package its styles import among them. A
+      # directory selector takes its dependencies only in braces: a bare
+      # ./apps/web... selects the web app alone.
+      - run: pnpm install --frozen-lockfile --filter '{./apps/web}...'
       - run: pnpm --dir apps/web exec vitest run --project unit src/pages/preview-bundle.test.ts
