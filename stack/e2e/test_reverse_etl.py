@@ -201,9 +201,12 @@ def test_tracked_dbt_lock_keeps_review_compatible(sync_stack: E2eStack) -> None:
 def sync_stack(request: pytest.FixtureRequest, stack_lifecycle: ExitStack) -> E2eStack:
     group, warehouse = request.param
     stack_lifecycle.close()
-    return stack_lifecycle.enter_context(
+    started = time.monotonic()
+    stack = stack_lifecycle.enter_context(
         enabled_stack(warehouse, group=group, tracked_lock=True)
     )
+    stack.phase_seconds["setup"] = time.monotonic() - started
+    return stack
 
 
 def test_enabled_http_sync_delivers_exact_published_fields(
@@ -629,6 +632,34 @@ def test_discard_preview_and_discard_send_nothing(sync_stack: E2eStack) -> None:
     wait_alert(stack, "resolved", since)
 
 
+def _job_timing(job: dict[str, Any]) -> str:
+    """A job's wall time and its four slowest steps."""
+    steps = sorted(job["steps"], key=lambda step: -(step[2] or 0))[:4]
+    slowest = ", ".join(
+        f"{name} {(wall_ms or 0) / 1000:.0f} s" for name, _, wall_ms in steps
+    )
+    return f"{job['name']} {job['wall_seconds']:.0f} s ({slowest})"
+
+
+def _phase_lap(stack: E2eStack, summary: list[str]) -> Any:
+    """Record each phase's seconds in one summary line, kept current, so a
+    slow or failed run says where its time went."""
+    line = len(summary)
+    summary.extend(["", ""])
+    marked = [time.monotonic()]
+
+    def lap(name: str) -> None:
+        now = time.monotonic()
+        stack.phase_seconds[name] = now - marked[0]
+        marked[0] = now
+        summary[line] = f"{stack.warehouse} crash phases: {stack.phase_summary()}"
+        summary[line + 1] = f"{stack.warehouse} crash jobs: " + "; ".join(
+            _job_timing(job) for job in stack.job_timings
+        )
+
+    return lap
+
+
 def test_crash_preserves_renderer_publish_and_replay(
     sync_stack: E2eStack, summary: list[str]
 ) -> None:
@@ -646,6 +677,7 @@ def test_crash_preserves_renderer_publish_and_replay(
     )
 
     stack = sync_stack
+    lap = _phase_lap(stack, summary)
     # On its own stack no earlier sync test has published the generation it
     # replays, so it publishes one first, as a targeted invocation would.
     if not stack.sql(
@@ -655,6 +687,7 @@ def test_crash_preserves_renderer_publish_and_replay(
     ):
         first = stack.run_job("chain")
         assert (first.status, first.error) == ("passed", None), first
+    lap("first chain")
     since = len(recipient(stack))
     original = stack.served_run()
     restarts = stack.jobs_restarts()
@@ -694,6 +727,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             default=str,
         )
         assert wait_sync(stack, discard.json()["request_id"])["status"] == "passed"
+        lap("refused send and discard")
         count = len(puts(stack))
         deadline = time.monotonic() + 1800
         while time.monotonic() < deadline and not build.done():
@@ -702,6 +736,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             time.sleep(0.1)
         else:
             raise AssertionError("The live renderer was not observed")
+        lap("wait for renderer")
         # Cleanup must overlap the live renderer, so its supervisor is held
         # before the replay starts, however quickly Chromium finishes.
         peer = lane_pids(stack, "hold")["held_renderer"][0]
@@ -732,12 +767,14 @@ def test_crash_preserves_renderer_publish_and_replay(
             failed = wait_sync(stack, request)
             assert failed["status"] == "failed", failed
             assert peer in lane_pids(stack)["1002"]
+            lap("replay crash")
         finally:
             try:
                 mode(stack, "ok")
             finally:
                 resume_renderer(stack, peer)
         published = build.result(timeout=1800)
+    lap("rest of the publish")
     assert published.status == "passed", published
     assert stack.served_run() == published.id != original
     previews = [step for step in stack.steps(published.id) if step["kind"] == "preview"]
@@ -773,11 +810,13 @@ def test_crash_preserves_renderer_publish_and_replay(
     _, rebuilt = _observed_status(stack, "replay")
     for field in ("pending", "possible_ambiguity", "observed"):
         assert rebuilt["data"][field] == observation["data"][field]
+    lap("observe and restart jobs")
     stack.wait_metric(
         'ALERTS{alertname="metrics_book_job_exit_failed",job="sync",alertstate="firing"}',
         1,
     )
     wait_alert(stack, "firing", since)
+    lap("alert fires")
     (window,) = stack.sql(
         "migrator",
         "metrics_book",
@@ -820,6 +859,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             )
             == []
         )
+    lap("quota refusals")
     # Prove the failed sync does not pin a generation retired by real publications.
     removed: set[str] = set()
     for _ in range(2):
@@ -831,6 +871,7 @@ def test_crash_preserves_renderer_publish_and_replay(
             if step["kind"] == "prune"
             for run_id in step["detail"].get("run_ids", [])
         )
+    lap("two later chains")
     from datetime import datetime
     from math import ceil
 
@@ -877,6 +918,7 @@ print(json.dumps(json.loads(retired.read_text())[sys.argv[1]]))
         time.sleep(10)
     else:
         raise AssertionError("Prune did not remove the retired generation")
+    lap("prune after grace")
     summary.append(
         f"{stack.warehouse} crash with publish and alerts "
         f"{time.monotonic() - started:.2f} s"

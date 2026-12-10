@@ -664,9 +664,13 @@ def enabled_stack(
             with_monitoring=True,
         ) as stack:
             try:
+                stack.phase_seconds["stack up"] = stack.up_seconds
+                marked = time.monotonic()
                 assert_private_timing(stack)
                 original_tags = list(stack._stack.images.environment().values())
                 fixture_image(stack, tag)
+                stack.phase_seconds["fixture image"] = time.monotonic() - marked
+                marked = time.monotonic()
                 root = stack.root
                 manifest = root / "transform/target/manifest.json"
                 manifest.parent.mkdir(exist_ok=True)
@@ -775,6 +779,8 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                         stack._stack, SubprocessExecutor()
                     ),
                 )
+                stack.phase_seconds["project images"] = time.monotonic() - marked
+                marked = time.monotonic()
                 stack.jobs_image = images.jobs
                 compose_file = root / "compose.yml"
                 compose = yaml.safe_load(compose_file.read_text())
@@ -848,6 +854,7 @@ print(json.dumps(project_build_commands(locate(Path(root),Path(core)),sha,
                 stack.wait_api()
                 assert_shipped_sender_rules(stack)
                 stack.login("dev@metrics-book.test", "sync", write=True)
+                stack.phase_seconds["sync services"] = time.monotonic() - marked
                 yield stack
             finally:
                 # Invalid synthetic declarations must not prevent teardown.
