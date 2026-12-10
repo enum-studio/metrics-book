@@ -42,7 +42,6 @@ const resolve = createTargetResolver({
     attributes: () => Promise.resolve(datasetAttributes([])),
   },
   reports: new Map(),
-  pagePaths: () => ["sales/overview", "sales/old"],
   linkPages: () =>
     Promise.resolve([{ path: "sales/overview", title: "Sales overview" }]),
 });
@@ -360,6 +359,39 @@ it("answers a hidden target exactly like a missing one and leaves hidden pins ou
       )
     ).rows.map((row: { target: string }) => row.target),
   ).toEqual([metric, gone, secret]);
+});
+
+it("answers a saved page or view on a hidden page exactly like one on a deleted page", async () => {
+  const me = await person();
+  const box = await folder(me, "Pages", null);
+  // sales/old is in the project but no reader may open it; sales/gone was
+  // deleted from it. Each has a saved view, a pin and a saved item.
+  const views = await migrator.query<{ id: string; page_path: string }>(
+    "insert into saved_view(user_id,page_path,name,search_params) values($1,'sales/old','Old Nordics','{}'),($1,'sales/gone','Gone Nordics','{}') returning id, page_path",
+    [me.id],
+  );
+  const viewOf = (path: string) =>
+    views.rows.find((row) => row.page_path === path)?.id ?? "";
+  await migrator.query(
+    `insert into pin(user_id,kind,target,saved_view_id,position) values
+       ($1,'page','sales/old',null,0),($1,'view',$2::text,$2::uuid,1),
+       ($1,'page','sales/gone',null,2),($1,'view',$3::text,$3::uuid,3),
+       ($1,'page','sales/overview',null,4)`,
+    [me.id, viewOf("sales/old"), viewOf("sales/gone")],
+  );
+  await migrator.query(
+    `insert into saved_item(user_id,kind,target,folder_id) values($1,'page','sales/old',$2),($1,'page','sales/gone',$2),($1,'page','sales/overview',$2)`,
+    [me.id, box],
+  );
+  // Both answer like nothing at all, so whether a page one lost still exists
+  // cannot be watched from outside it.
+  const listed = await readPins(me);
+  expect(listed.items.map(({ target }) => target)).toEqual(["sales/overview"]);
+  const all = await readSaved(me);
+  expect(all.items.map(({ target }) => target)).toEqual(["sales/overview"]);
+  expect(all.folders.find(({ id }) => id === box)?.count).toBe(1);
+  for (const word of ["sales/old", "sales/gone", "Nordics"])
+    expect(JSON.stringify([listed, all])).not.toContain(word);
 });
 
 it("pins a saved view of one's own and refuses another person's", async () => {
