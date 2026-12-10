@@ -218,6 +218,10 @@ mb check --all       # every area and security scanner
 Run plain `mb check` on your branch. Before it, `mb check --dry-run --json`
 shows the selected tests, why each was picked, and `area_tests_not_run`: what
 only `--area` runs. The diff is taken from the merge base with `main`.
+The pre-commit hook runs `mb check --staged`, the staged files. Merging
+`main` into your branch checks only the files where the staged tree differs
+from `MERGE_HEAD`: your branch's own work and any conflict resolution. What
+`main` changed was checked on `main`.
 `mb check --only <name> --json` reruns one named check and what it depends
 on. Use `--area` for a change that reaches across its area.
 
