@@ -275,6 +275,18 @@ def check_phases(root: Path) -> bool:
             # the agent's tree on top. mb check strips GIT_DIR and GIT_WORK_TREE
             # from every check, so a check finds its repository from its folder.
             shutil.copytree(root, project)
+            if not agent_code:
+                # The file phase runs no agent code, yet a misclassified check
+                # could run the agent's dbt Jinja, which writes files with
+                # DuckDB. Its result stands only if nothing changed the tree.
+                # git refreshes its index when it can, so .git is read-only, and
+                # the dbt harness installs packages into a project it can write,
+                # but into its own copy of one it cannot, so transform/ is too.
+                read_only(project / ".git")
+                transform = project / "transform"
+                if transform.is_dir():
+                    transform.chmod(transform.stat().st_mode & ~0o222)
+                before = tree_state(project)
             environment = grader_environment(home)
             environment.update(
                 ANFRA_NO_UPDATE_NOTIFIER="1",
@@ -295,16 +307,67 @@ def check_phases(root: Path) -> bool:
             reap()
             if result.returncode in (-9, 137):
                 raise SystemExit(137)
-            if result.returncode:
+            changed: list[str] = []
+            if not agent_code:
+                after = tree_state(project)
+                changed = sorted(
+                    path
+                    for path in before.keys() | after.keys()
+                    if before.get(path) != after.get(path)
+                )
+            if changed:
+                # What the checks read is not the agent's tree, so their result
+                # does not count either way.
+                named = ", ".join(changed[:5])
+                more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
+                REFUSALS.append(
+                    f"a file check changed the graded project: {named}{more}"
+                )
+            elif result.returncode:
                 REFUSALS.append(
                     "mb check failed (format, lint, types, policy or tests)"
                 )
-            passed = passed and result.returncode == 0
+            passed = passed and result.returncode == 0 and not changed
     return (
         captured_sql(Path("/work"))
         if passed and Path("/seed/transform").is_dir()
         else passed
     )
+
+
+def read_only(root: Path) -> None:
+    """Takes every write bit off root and all it holds."""
+    for folder, folders, files in os.walk(root, topdown=False):
+        for name in [*files, *folders]:
+            path = Path(folder, name)
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode & ~0o222)
+    root.chmod(root.stat().st_mode & ~0o222)
+
+
+def tree_state(root: Path) -> dict[str, tuple[int, ...]]:
+    """Each path under root, root included, as "." , with what a change moves.
+
+    The kernel sets a path's ctime on every write, chmod or rename, and no
+    process can set it back, so a file rewritten with its own bytes, or swapped
+    and swapped back, still differs, whoever owns the tree; so does a folder
+    that gained or lost an entry. It assumes the change lands in a later clock
+    tick than this snapshot, as anything a check starts does. A write through a
+    shared memory map of a tmpfs file moves none of these; DuckDB and dbt's
+    Jinja cannot map a file.
+    """
+    state: dict[str, tuple[int, ...]] = {}
+    for folder, folders, files in os.walk(root):
+        for path in [Path(folder), *(Path(folder, name) for name in folders + files)]:
+            status = path.lstat()
+            state[path.relative_to(root).as_posix()] = (
+                status.st_ino,
+                status.st_mode,
+                status.st_size,
+                status.st_mtime_ns,
+                status.st_ctime_ns,
+            )
+    return state
 
 
 def project_refusal(root: Path, seed: Path = Path("/seed")) -> str | None:
