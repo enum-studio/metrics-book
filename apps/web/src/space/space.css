@@ -30,14 +30,11 @@
 .space-section-title {
   min-inline-size: 0;
   overflow-wrap: anywhere;
-  color: var(--mb-ink);
-  font-size: var(--type-section);
-  font-weight: 600;
 }
 
 .space-section[data-depth="1"] .space-section-title,
 .space-section[data-depth="2"] .space-section-title {
-  font-size: var(--type-body);
+  color: var(--mb-ink-secondary);
 }
 
 .space-empty {

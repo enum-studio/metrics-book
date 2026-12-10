@@ -183,11 +183,11 @@ export function SidebarFolders({
       {top}
       {root.isError ? (
         <p role="status" className="px-2 py-1 text-meta text-worse">
-          The folders could not load.
+          The {treeLabel.toLowerCase()} could not load.
         </p>
       ) : root.data === undefined ? (
         <p role="status" className="px-2 py-1 text-meta text-ink-muted">
-          Loading folders…
+          Loading {treeLabel.toLowerCase()}…
         </p>
       ) : (
         <ul

@@ -108,7 +108,9 @@ export function SpaceSection({
     >
       {heading && (
         <div className="space-section-head">
-          <Heading className="space-section-title">{name}</Heading>
+          <Heading className="section-title space-section-title">
+            {name}
+          </Heading>
           {folder !== null && (
             <SectionMenu
               folder={folder}

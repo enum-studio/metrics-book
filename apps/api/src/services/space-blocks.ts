@@ -107,11 +107,19 @@ export const hasBlock = (sections: PageSections, key: string) =>
   );
 
 /** The words a block shows under in a space: its title, else its kind on its page. */
-export function blockLabel(block: Block, pageTitle: string): string {
+export function blockLabel(
+  block: Block,
+  pageTitle: string,
+  sectionTitle?: string,
+): string {
   const inputs = Object.values(block)[0] ?? {};
   const title = typeof inputs.title === "string" ? inputs.title.trim() : "";
   if (title !== "") return title.slice(0, 120);
-  const kind = blockKind(block).replaceAll("_", " ");
+  const section = sectionTitle?.trim() ?? "";
+  if (section !== "") return section.slice(0, 120);
+  const kind = blockKind(block)
+    .replaceAll("_", " ")
+    .replace(/^kpi\b/u, "KPI");
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} on ${pageTitle}`.slice(
     0,
     120,

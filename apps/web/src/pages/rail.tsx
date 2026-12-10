@@ -369,6 +369,9 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
     <>
       {me !== undefined && choices.size > 0 && (
         <TeamSwitcher
+          // A native select keeps the shown text of its chosen option from
+          // when it was drawn; a new first choice draws it afresh.
+          key={space ? "space" : "all"}
           compact={compact}
           teams={choices}
           selected={selected}

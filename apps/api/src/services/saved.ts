@@ -492,7 +492,11 @@ export function createSaved(deps: {
         place === null ? undefined : blockAt(page?.sections ?? [], place);
       if (page !== undefined && place !== null && block !== undefined) {
         found.set(row.target, {
-          label: blockLabel(block, page.title),
+          label: blockLabel(
+            block,
+            page.title,
+            page.sections[Number(place.split(".")[0])]?.title,
+          ),
           ...pageHref(ui, path, row.filters),
           state: "ok",
           block: {
