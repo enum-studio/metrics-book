@@ -160,6 +160,7 @@ REMOTE_ARGV = {
     "follows": "follows",
     "access title": "access title person@example.com Lead",
     "saved": "saved",
+    "saved space": "saved space",
     "saved add": "saved add metric missing.metric",
     "saved move": "saved move metric missing.metric --folder Archive",
     "saved remove": "saved remove metric missing.metric",

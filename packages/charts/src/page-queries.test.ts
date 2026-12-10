@@ -28,6 +28,7 @@ import {
   segmentDimension,
   seriesAql,
   statementLabel,
+  statementFacts,
   statementQuery,
   tableDataset,
   tableDatasetOrder,
@@ -77,6 +78,29 @@ describe("page block queries", () => {
     expect(statementLabel("orders.customer_name")).toBe(true);
     expect(statementLabel("orders.customer_name; drop")).toBe(false);
     expect(statementLabel(3)).toBe(false);
+  });
+
+  it("reads a statement's facts beside its label, as named dimensions", () => {
+    expect(
+      statementQuery("orders.customer_name", [
+        "orders.country",
+        "orders.segment",
+      ]),
+    ).toEqual({
+      aql: "explore { dimensions { entity_name: orders.customer_name, fact_0: orders.country, fact_1: orders.segment } }",
+      limit: 2,
+      page_size: 2,
+    });
+    // Whatever a page's file holds, only dimension names reach the query.
+    expect(statementQuery("orders.customer_name", ["x; drop", 3]).aql).toBe(
+      statementQuery("orders.customer_name").aql,
+    );
+    expect(statementFacts(["orders.country", "x; drop", 3, "a.b"])).toEqual([
+      "orders.country",
+      "a.b",
+    ]);
+    expect(statementFacts(["a.a", "a.b", "a.c", "a.d", "a.e"])).toHaveLength(4);
+    expect(statementFacts("orders.country")).toEqual([]);
   });
 
   it("reads a guide figure over the guide period unless the page has a filter bar", () => {
@@ -136,6 +160,22 @@ describe("table queries", () => {
       "metric",
       "metric",
     ]);
+  });
+
+  it("keeps a column's own heading only when it is 1 to 60 characters", () => {
+    const heads = (label: unknown) =>
+      columnsOf({
+        rows: "dim_products_base__products.product",
+        columns: [
+          { dimension: "product_title", label },
+          { metric: "total_net_sales_excl_vat", label },
+        ],
+      }).map((column) => column.label);
+    expect(heads("Net sales")).toEqual([undefined, "Net sales", "Net sales"]);
+    expect(heads("")).toEqual([undefined, undefined, undefined]);
+    expect(heads("   ")).toEqual([undefined, undefined, undefined]);
+    expect(heads("x".repeat(61))).toEqual([undefined, undefined, undefined]);
+    expect(heads(7)).toEqual([undefined, undefined, undefined]);
   });
 
   it("builds a signed-in reader's table as the web did", () => {
@@ -372,6 +412,23 @@ describe("a table's dataset and label", () => {
       }),
     ).toBe("sales");
     expect(tableDataset(table)).toBeUndefined();
+  });
+
+  it("reads hide_when_all_zero from a metric column only", () => {
+    const columns = columnsOf({
+      rows: "shop.day",
+      columns: [
+        { metric: "visits", hide_when_all_zero: true },
+        { metric: "refunds", hide_when_all_zero: "yes" },
+        { dimension: "channel", hide_when_all_zero: true },
+      ],
+    });
+    expect(columns.map((column) => column.hideWhenAllZero)).toEqual([
+      undefined,
+      true,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("holds a table only when the dataset has its rows, label, columns and filtered fields", () => {

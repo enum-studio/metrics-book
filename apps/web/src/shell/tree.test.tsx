@@ -292,6 +292,7 @@ describe("the catalog tree", () => {
       Array.from(main.querySelectorAll("a"), (link) => link.textContent),
     ).toEqual([
       "Catalog",
+      "Pages",
       "Datasets",
       "dbt models",
       "Data sources",

@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,31 @@ def test_staged_files_are_only_those_in_the_index(repository: Repository) -> Non
     repository.write("unstaged.py")
 
     assert staged_files(repository.root) == [Path("staged.py")]
+
+
+def test_staged_files_of_a_merge_of_main_are_the_branchs_own_and_the_resolution(
+    repository: Repository,
+) -> None:
+    repository.write("shared.py", "base\n")
+    repository.commit("base")
+    repository.git("switch", "--quiet", "--create", "task")
+    repository.write("mine.py")
+    repository.write("shared.py", "task\n")
+    repository.commit("the task's own commit")
+    repository.git("switch", "--quiet", "main")
+    repository.write("someone_elses.py")
+    repository.write("shared.py", "main\n")
+    repository.commit("main moves on")
+    repository.git("switch", "--quiet", "task")
+    with pytest.raises(subprocess.CalledProcessError):
+        repository.git("merge", "--quiet", "--no-edit", "main")
+    repository.write("shared.py", "resolved\n")
+    repository.git("add", "shared.py")
+
+    assert sorted(staged_files(repository.root)) == [
+        Path("mine.py"),
+        Path("shared.py"),
+    ]
 
 
 def test_all_files_keeps_deleted_paths_and_narrows_to_the_paths_given(

@@ -23,6 +23,7 @@ import {
 } from "./queries";
 import { useUndoNotice } from "./undo";
 import "./saved.css";
+import { SPACE_TITLE } from "../space/title";
 
 /**
  * The header's Save button and popover (spec S1), declared through
@@ -136,8 +137,8 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
   const title = pinned
     ? "Pinned to your home. P pins or unpins."
     : saved
-      ? `Saved in ${where === "" ? "a folder" : where}. P pins.`
-      : "Pin it to your home or save it in a folder. P pins.";
+      ? `Saved in ${where === "" ? "a section" : where}. P pins.`
+      : "Pin it to your home or put it in a section of your space. P pins.";
   // Save is the page's own action: beside the heading from 1024 px, an icon in
   // the top bar below it. The popover anchors to whichever button was pressed.
   const pageActions = useMemo(
@@ -190,7 +191,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
             </span>
             {pinned && <Check size={16} className="opt-check" aria-hidden />}
           </button>
-          <p className="sv-head">Folder</p>
+          <p className="sv-head">Section</p>
           {listing.isPending && <Loading what="your folders" />}
           {listing.isError && (
             <p role="alert" className="sv-note">
@@ -220,12 +221,12 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
           )}
           <form className="sv-new" onSubmit={create}>
             <label className="sr-only" htmlFor={newName}>
-              New folder name
+              New section name
             </label>
             <input
               id={newName}
               className="field"
-              placeholder="New folder"
+              placeholder="New section"
               maxLength={60}
               autoComplete="off"
               value={draft}
@@ -266,7 +267,7 @@ function PersonSaveButton({ kind, target, label }: ResourceRef) {
             }
             className="link sv-all"
           >
-            Open Saved
+            Open {SPACE_TITLE}
           </Link>
         </div>
       </Popover>

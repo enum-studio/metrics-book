@@ -5,7 +5,6 @@ does not give a dataset's tags through `show`, so the api reads them from here,
 and the reader is the one `mb check` uses on the same files.
 """
 
-import hashlib
 import json
 import re
 import subprocess
@@ -36,13 +35,6 @@ from metrics_book.semantic_source import read_semantic_source
 
 TEMPLATE_TAG_PREFIX = "template:"
 SYNC_EXAMPLES_FILE = "demo/syncs.example.yml"
-# Previously shipped demo files can still select the current inert catalog.
-PREVIOUS_SYNC_EXAMPLE_DIGESTS = frozenset(
-    {
-        "3d91475daf4c4053abe4c51c4391e9f0b5bff22e94276c1528d5f80479c0cd60",
-        "9385eede9d2de5ebb7f3560646a585fcd27219b251160cd3e7fd74d2aebb07aa",
-    }
-)
 
 
 def dataset_catalog(project_root: Path) -> list[dict[str, object]]:
@@ -156,11 +148,7 @@ def _sync_examples(project_root: Path) -> list[dict[str, object]]:
     if not path.is_file():
         return []
     approved = (ASSETS / "demo_sync_examples.yml").read_bytes()
-    installed = path.read_bytes()
-    if (
-        installed != approved
-        and hashlib.sha256(installed).hexdigest() not in PREVIOUS_SYNC_EXAMPLE_DIGESTS
-    ):
+    if path.read_bytes() != approved:
         raise AmlReadError(
             f"{SYNC_EXAMPLES_FILE}: restore the shipped sample examples byte for byte"
         )

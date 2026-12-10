@@ -4,11 +4,11 @@ with
         select * from {{ ref("int_ecommerce_high_level__create_variant_days") }}
     ),
 
-    -- The grade model carries the variant's product and for-sale flag, so the
-    -- variants mart is read through one path only.
+    -- Only what was true on the day belongs on a row. The ABC grade and whether
+    -- the variant is for sale are today's, and a change would rewrite every day
+    -- of the variant: they are on its own marts.
     variants as (
-        select variant_id, product_id, is_variant_for_sale, abc_grade
-        from {{ ref("int_ecommerce_high_level__calculate_abc_grades") }}
+        select variant_id, product_id from {{ ref("dim_products_base__variants") }}
     ),
 
     variant_days_with_variants as (
@@ -19,7 +19,6 @@ with
             variant_days.warehouse_id,
             variant_days.calendar_date,
             variant_days.stock_counted_date,
-            variants.is_variant_for_sale,
             variant_days.units_on_hand,
             variant_days.unit_cost_excl_vat_eur,
             cast(
@@ -197,12 +196,11 @@ with
         from variant_days_with_stock_out_numbers
     ),
 
-    variant_days_with_dead_stock_lost_sales_and_grades as (
+    variant_days_with_dead_stock_and_lost_sales as (
         select
             variant_days_with_recent_sales.*,
             dead_stock.is_dead_stock,
-            lost_sales.estimated_lost_net_sales_excl_vat_eur,
-            variants.abc_grade
+            lost_sales.estimated_lost_net_sales_excl_vat_eur
         from variant_days_with_recent_sales
         left join
             dead_stock
@@ -213,11 +211,9 @@ with
             on variant_days_with_recent_sales.variant_id = lost_sales.variant_id
             and variant_days_with_recent_sales.warehouse_id = lost_sales.warehouse_id
             and variant_days_with_recent_sales.calendar_date = lost_sales.calendar_date
-        left join
-            variants on variant_days_with_recent_sales.variant_id = variants.variant_id
     ),
 
-    final as (select * from variant_days_with_dead_stock_lost_sales_and_grades)
+    final as (select * from variant_days_with_dead_stock_and_lost_sales)
 
 select *
 from final {{ order_by_date("calendar_date") }}

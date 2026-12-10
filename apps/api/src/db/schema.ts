@@ -2495,7 +2495,13 @@ export const savedFolder = pgTable(
   ],
 );
 
-/** One saved thing of a person, at the top level or in one of their folders. */
+/**
+ * One saved thing of a person, at the top level or in one of their folders,
+ * in the order they put it (docs/specs/2026-12-10-your-space.md, Y1 and Y4).
+ * A block is one block of a page: its target is a UUID the api makes, and it
+ * keeps the page, the place the person saw it at, the key that finds it again
+ * and the page filters it reads with (null: the page's defaults).
+ */
 export const savedItem = pgTable(
   "saved_item",
   {
@@ -2510,6 +2516,12 @@ export const savedItem = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    position: integer("position").notNull().default(0),
+    name: text("name"),
+    pagePath: text("page_path"),
+    blockPlace: text("block_place"),
+    blockKey: text("block_key"),
+    filters: jsonb("filters"),
   },
   (table) => [
     primaryKey({
@@ -2518,11 +2530,25 @@ export const savedItem = pgTable(
     }),
     check(
       "saved_item_kind_check",
-      sql`${table.kind} in ('metric','page','report','dataset','model','term','source')`,
+      sql`${table.kind} in ('metric','page','report','dataset','model','term','source','block')`,
     ),
     check(
       "saved_item_target_check",
-      resourceTargetCheck(table.kind, table.target),
+      sql`(${table.kind} = 'block' and ${table.target} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') or (${resourceTargetCheck(table.kind, table.target)})`,
+    ),
+    check("saved_item_position_check", sql`${table.position} >= 0`),
+    check(
+      "saved_item_name_check",
+      sql`${table.name} is null or (char_length(${table.name}) >= 1 and char_length(${table.name}) <= 60 and btrim(${table.name})=${table.name} and ${table.name} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "saved_item_block_check",
+      sql`(${table.kind} = 'block') = (${table.pagePath} is not null and ${table.blockPlace} is not null and ${table.blockKey} is not null)
+        and (${table.kind} = 'block' or ${table.filters} is null)
+        and (${table.pagePath} is null or (char_length(${table.pagePath}) between 1 and 512 and ${table.pagePath} !~ '[[:cntrl:]\\\\]' and ('/'||${table.pagePath}||'/') !~ '/([.]{1,2})?/'))
+        and (${table.blockPlace} is null or ${table.blockPlace} ~ '^[0-9]{1,4}[.][0-9]{1,4}$')
+        and (${table.blockKey} is null or ${table.blockKey} ~ '^[0-9a-f]{64}$')
+        and (${table.filters} is null or (jsonb_typeof(${table.filters}) = 'object' and octet_length(${table.filters}::text) <= 8192))`,
     ),
     index("saved_item_folder_idx").on(table.folderId),
   ],

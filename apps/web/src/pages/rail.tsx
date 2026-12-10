@@ -44,6 +44,8 @@ import {
 import type { PageFilters } from "./filters";
 import { shellIcons } from "./shell-icons";
 import { usePageFilters } from "./use-filters";
+import { SpaceGroups, useOwnSpace } from "../space/rail";
+import { SPACE_TITLE } from "../space/title";
 
 // Use familiar destination symbols when a project's route describes that subject.
 const routeIcons = new Map([
@@ -350,11 +352,16 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
     viewer,
     saveTeam,
   } = useTeamChoice();
+  const space = useOwnSpace();
   // The Metrics Book sits at the bottom of the sidebar, below Pages.
   const groups = all.filter((group) => group.book !== true);
+  // A person's first choice is their own space: the groups for everyone
+  // follow it, and a team's groups wait for that team. Anyone else, and a
+  // person viewing as another, still sees every group under All teams; the
+  // catalog's Pages lists every page either way.
   const shown = groups.filter(
     (group) =>
-      selected === "" ||
+      (selected === "" && !space) ||
       group.teams === undefined ||
       group.teams.includes(selected),
   );
@@ -362,19 +369,27 @@ export function ShellPages({ compact = false }: { compact?: boolean }) {
     <>
       {me !== undefined && choices.size > 0 && (
         <TeamSwitcher
+          // A native select keeps the shown text of its chosen option from
+          // when it was drawn; a new first choice draws it afresh.
+          key={space ? "space" : "all"}
           compact={compact}
           teams={choices}
           selected={selected}
+          first={space ? SPACE_TITLE : "All teams"}
           onChange={(team) => {
             saveTeam(team);
             const curatedChoice = curated.some(({ role }) => role === team);
-            if (curatedChoice || homeTeam || (!team && curated.length > 0))
+            if (space && !team) void navigate({ to: "/saved" });
+            else if (curatedChoice || homeTeam || (!team && curated.length > 0))
               void navigate({
                 to: "/",
                 search: { team: curatedChoice ? team : undefined },
               });
           }}
         />
+      )}
+      {space && selected === "" && (
+        <SpaceGroups compact={compact} viewer={viewer} />
       )}
       {shown.length > 0 && (
         <nav aria-label="Pages" className={compact ? "space-y-1" : undefined}>
@@ -398,16 +413,19 @@ function TeamSwitcher({
   compact,
   teams,
   selected,
+  first,
   onChange,
 }: {
   compact: boolean;
   teams: Map<string, string>;
   selected: string;
+  /** The choice with no team: Your space for a person, else All teams. */
+  first: string;
   onChange: (team: string) => void;
 }) {
   const options = (
     <>
-      <option value="">All teams</option>
+      <option value="">{first}</option>
       {[...teams].map(([id, label]) => (
         <option key={id} value={id}>
           {label}
@@ -434,7 +452,7 @@ function TeamSwitcher({
       className={`${NAV_ROW} w-full justify-center`}
       triggerIcon={<UsersRound size={16} strokeWidth={1.75} />}
       aria-label="Team"
-      title={teams.get(selected) ?? "All teams"}
+      title={teams.get(selected) ?? first}
       value={selected}
       onChange={change}
     >

@@ -92,10 +92,21 @@ export const brandDocumentSchema = z.looseObject(
         "is not a plain https: or mailto: link",
       )
       .describe("An https: or mailto: link, or an empty string."),
+    statement_footer: text()
+      .optional()
+      .describe("The line printed at the foot of a printed statement."),
     own_logo: z
       .boolean()
       .optional()
       .describe("True when paths.logo is the project's own."),
+    own_logo_light: z
+      .boolean()
+      .optional()
+      .describe("True when the project has a logo file of its own."),
+    own_logo_dark: z
+      .boolean()
+      .optional()
+      .describe("True when the project has a logo-dark file of its own."),
     paths: z
       .record(z.string(), z.string({ error: "names no file the api serves" }), {
         error: "is not an object",

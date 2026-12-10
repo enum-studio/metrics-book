@@ -7,7 +7,7 @@ order: 1
 
 ## The left column holds everything you can open
 
-From the top: Search, Home, the Team switcher, your team's pages in groups, then Resources. Resources holds the Catalog, the [Metrics Book](/docs/use/metrics-book/), Datasets, Terms and the rest of what the numbers are built from.
+From the top: Search, Home, the Team switcher, [Your space](/docs/use/saved/) or your team's pages in groups, then Resources. Resources holds the Catalog, the [Metrics Book](/docs/use/metrics-book/), Pages, Datasets, Terms and the rest of what the numbers are built from.
 
 - Fold a group or Resources by its heading. Your browser remembers it.
 - Drag the column's edge to make it wider. Double-click the edge to reset it.
@@ -17,7 +17,7 @@ Your name sits at the bottom and opens [Settings](app:/settings). The button bes
 
 ## Pick your team to see its pages first
 
-The Team switcher, labelled Team, narrows the pages to one team's groups. It also decides what Home shows under Your team, and which areas the Metrics Book offers you first. Choose All teams to see everything again.
+The Team switcher, labelled Team, narrows the pages to one team's groups. It also decides what Home shows under Your team, and which areas the Metrics Book offers you first. Its first choice is Your space, with the pages meant for everyone. Every page, whatever team it belongs to, is listed under Resources, [Pages](app:/catalog/pages).
 
 ## Search finds metrics, terms and reports
 

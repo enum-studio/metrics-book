@@ -35,6 +35,14 @@ export type Brand = NumberBrand & {
     charts: { line: "regular" | "bold"; tooltip: "raised" | "inverse" };
   };
   name: string;
+  /** The line printed at the foot of an exported statement (brand.json `statement_footer`); empty for none. */
+  statementFooter: string;
+  /** True when the logo is the project's own, not the core's (brand.json `own_logo`). */
+  ownLogo: boolean;
+  /** The project drew a light logo (brand.json `own_logo_light`); a statement prints no logo it did not draw. */
+  ownLogoLight: boolean;
+  /** The project drew a dark logo (brand.json `own_logo_dark`). */
+  ownLogoDark: boolean;
   /** The weekday a week starts on (brand.json `week_starts`). */
   weekStarts: string;
   paths: Readonly<Record<string, string>>;
@@ -112,8 +120,13 @@ export function parseBrand(document: unknown): Brand {
   const weekStarts: unknown = Reflect.get(document, "week_starts");
   if (typeof weekStarts !== "string")
     throw new Error("brand.json needs week_starts");
+  const footer: unknown = Reflect.get(document, "statement_footer");
   return {
     name,
+    statementFooter: typeof footer === "string" ? footer : "",
+    ownLogo: Reflect.get(document, "own_logo") === true,
+    ownLogoLight: Reflect.get(document, "own_logo_light") === true,
+    ownLogoDark: Reflect.get(document, "own_logo_dark") === true,
     locale,
     currency,
     weekStarts,

@@ -12,7 +12,7 @@
 //   (the project's data owner approves each recipient);
 // - the syncs.yml entry, its purpose and its manual trigger:
 //   apps/cli/src/metrics_book/assets/demo_sync_examples.yml
-//   (inventory_snapshots), with its adapter left out because none is
+//   (variant_grades), with its adapter left out because none is
 //   registered.
 // test_ask_pages.py holds the page to ADAPTERS: once it is not empty, the
 // page must stop saying none ships.
@@ -40,33 +40,32 @@ const today = [
 ] as const;
 
 const plain = [
-  ["Why", "share daily available units with inventory planners"],
-  ["What", "units on hand, by product variant, warehouse and day"],
+  ["Why", "share each variant's ABC grade with inventory planners"],
+  ["What", "the grade, a, b or c, by product variant"],
   ["Where", "one tool's address, over HTTPS"],
   ["When", "when a person runs it"],
   ["Who approves", "your project's data owner, in review"],
 ] as const;
 
-const entry = `- name: inventory_snapshots
+const entry = `- name: variant_grades
   owner: "@enum-studio"
-  purpose: Share daily available units by variant and warehouse with inventory planners.
-  principal: sync_inventory_snapshots
-  model: model.ecommerce_example.fct_ecommerce_high_level__variant_days
+  purpose: Share each variant's ABC grade with inventory planners.
+  principal: sync_variant_grades
+  model: model.ecommerce_example.dim_ecommerce_high_level__variant_grades
   columns:
-    variant_day_sk: external_id
-    calendar_date: snapshot_date
-    units_on_hand: available_units
-  primary_key: [variant_day_sk]
+    variant_id: external_id
+    abc_grade: abc_grade
+  primary_key: [variant_id]
   trigger: manual
   destination:
     adapter: <span class="p">…</span>
     origin: https://inventory.invalid
-    secret_names: [DESTINATION__INVENTORY_SNAPSHOTS__TOKEN]`;
+    secret_names: [DESTINATION__VARIANT_GRADES__TOKEN]`;
 
 const commands = `<span class="p">$</span> mb sync list --json
-<span class="p">$</span> mb sync run inventory_snapshots --dry-run --json
+<span class="p">$</span> mb sync run variant_grades --dry-run --json
 <span class="p"># counts rows and bytes; sends nothing</span>
-<span class="p">$</span> mb sync status inventory_snapshots --json`;
+<span class="p">$</span> mb sync status variant_grades --json`;
 
 const preview = [
   ["rows", "the exact rows it would send"],
@@ -122,11 +121,11 @@ const faq = [
       order="hub-first"
       hub={{
         name: "Your trusted tables in Metrics Book",
-        rows: ["Daily stock by product and warehouse", "Built, tested and published by your project"],
+        rows: ["The ABC grade of each product variant", "Built, tested and published by your project"],
       }}
       verb="a sync sends rows"
       cards={today}
-      alt="A sync takes rows from your trusted tables in Metrics Book, such as daily stock by product and warehouse. Today it runs as a dry run that counts what it would send and sends nothing. Delivery into the tool your planners use is coming."
+      alt="A sync takes rows from your trusted tables in Metrics Book, such as the ABC grade of each product variant. Today it runs as a dry run that counts what it would send and sends nothing. Delivery into the tool your planners use is coming."
     />
   </ProductHero>
 

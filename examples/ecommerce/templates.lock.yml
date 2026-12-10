@@ -56,7 +56,7 @@ templates:
       semantic/areas/site.yml: 73f7a0d2a245de094437195723760d9a80cb72a95ec1d7c61543a7777feba270
       semantic/datasets/templates/ecommerce/ecommerce_customers.dataset.aml: f37fb70c51232e47ddd3b549bcb107e6f15a77d42432cea23d01b1b4e15b34f0
       semantic/datasets/templates/ecommerce/ecommerce_exchange_rates.dataset.aml: f2f6e760e098fda1ec1bbdfd79b83265d0b3027c1a8945d5370e63af5804842c
-      semantic/datasets/templates/ecommerce/ecommerce_inventory.dataset.aml: 261860fb9f5dca5ac84a7ee9ed28f95105568dc66f9e778611f3a994fe2db207
+      semantic/datasets/templates/ecommerce/ecommerce_inventory.dataset.aml: 82c9ea9cfef0d0b42e1d89a2c722023cdb566946bcc1a86b222f4c2e17c4563a
       semantic/datasets/templates/ecommerce/ecommerce_marketing.dataset.aml: bf8f0a8fb08815746485a17eebd950c872205a55d8310b6a306e2093cf8f46df
       semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: 648714444d0f46cd60cd53fa289cfdaceaeef944b5045335401fd45d2bdf4d58
       semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: e84b19488931bde6db21d33ec008afdd6499873411e2fb9e31d64ece40887470
@@ -70,12 +70,13 @@ templates:
       semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__channels.model.aml: 8866df64beaf6dc7155be6e411dc2f91893d8f42180c53be9e78dd3ae4244c04
       semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__countries.model.aml: 2a80ebf61320361f1aba0a96755c5eba252c3727c8c22d1b4c4db0c4f2b0935f
       semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__dates.model.aml: a062c4e607ab7e879020c231f32036061660bbcf2cb41d9f423b7243961bd133
+      semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__variant_grades.model.aml: 5bb139c42aa1a5b4aaf854ff3fcf424790c90e8fb735a48112ab06465f4b1f8f
       semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__acquisition_cohorts.model.aml: 2d5065df3bbaec7961bbeb2ff016a7ae5d9a3a5d5c0770e707addd4c3479c047
       semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__cohort_months.model.aml: ec2152c77a5fdca562ade1fa4dc1694fc0e21b76ce2860150e60ef490e69afcd
       semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__customer_lifetimes.model.aml: 88aa054d67e06da29c007d6f7a91b04c158c270d6f2a722a2d0fafc82a03850d
       semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__daily_campaign_results.model.aml: 06a279e7306c274d8575c8db678d14119f9a07000c8c1a1c864efd1227aee496
       semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__order_line_profits.model.aml: 28fcccc6dd7205908379653f8a9000b7ff26a7acd077ba879f226bde69f2ac6b
-      semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__variant_days.model.aml: a66f6fc7cd7b3077dd33245d6c532fc1e3b33c635929172102c1969af9064887
+      semantic/models/templates/ecommerce/ecommerce_high_level/fct_ecommerce_high_level__variant_days.model.aml: 22b172a27c0c807718015836a5f5068e9fd0d868b28da8747154bc412ac524aa
       semantic/models/templates/ecommerce/inventory_base/fct_inventory_base__stock_receipts.model.aml: 0035c6a0b4077389712287d5b069dca01df86aa9e0b9b1362a8d4f10b737f556
       semantic/models/templates/ecommerce/inventory_base/fct_inventory_base__stock_snapshots.model.aml: 37662fc8bf65d4419733c4fbddffa2da57d5d95b923febbd0b1a89d9001aed18
       semantic/models/templates/ecommerce/marketing_base/fct_marketing_base__ad_spend.model.aml: 2eae655ac588ba2da3b74968352a39d3cdb2d2e1732faa07d8c998452f29fc68
@@ -98,6 +99,7 @@ templates:
       terms/templates/ecommerce/expected_returns.md: 438e3e4d69dd39490c8303099a8d926e34e97b68f313189d9ce1467c39a9f019
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
+      transform/macros/templates/ecommerce/changed_rows_incremental.sql: ea1cf41e97ce8e12f6d4c1d6ee48f6950ebdd9e6794d54ad08af2337c61503cd
       transform/macros/templates/ecommerce/channel_from_utm_medium.sql: 826b3b28d3debf2c299513ad8327221d21a0ad63c829d6869c724987a731df9c
       transform/macros/templates/ecommerce/currency_conversion/accepted_currencies.sql: b2c2d6816f240644ead56156fe569572fa7b4c4d2a92ebd20dce55bee1363f51
       transform/macros/templates/ecommerce/currency_conversion/convert_currency.sql: d6d440f92c3ef15c6a855ce953436d6ac5702186b88366d1cc210d9fe6478e9a
@@ -254,7 +256,7 @@ templates:
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/README.md: 506a92a35c4729631450dbc008e7922d36736c9302676446d20aca196734bcd3
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/README.md: a7ef5b710f3d22a09e46ca40e8d9e84c39e27913227641c782abdd75a0b72e94
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_abc_grades.sql
-      : 05b16c9206c2aa2eaf2c9d5d5362e2346d55764e730935d7def13f4ea96896f0
+      : c03c9b30481fd46ca753f2c3a708febc2ebd70ca8ae435bef23da6e44ac568b0
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_daily_movements.sql
       : 8d32cc831e1c964fef2139c8d2b9a1164ce2b8400b65781dbd3f5ea1e8dde17a
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__calculate_order_profits.sql
@@ -265,12 +267,14 @@ templates:
       : 168a4421ca2e4fa15fa5d730dbf6d48fa121ee12acbed90128aa0754ded3d9c2
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/int_ecommerce_high_level__find_line_unit_costs.sql
       : 79debe51368853f03a8595ddee00a17d49a1c606418dd40180b481a4af13f5fa
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/intermediate.yml: 91a4f8d46bf7158846d24dc2a11598e50909c3952b551c44acd3dfd2772172a0
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/README.md: 09e9ca87a087a64ca73eef82c1b687a680c85555e59cc03a15ee20d49e781beb
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/intermediate/intermediate.yml: 335179499489aad5fdddea40ffe0a8d52b7e8545d248ef0af2f47e9d06eaef73
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/README.md: f7420b30c2b1067cd18e1e9cd32e70a92827fa6b503af833d217ce5666697d5f
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/dim_ecommerce_high_level__channels.sql: 6f3426d05bdfb2f540536e4220cb929d6e3a08f223bb0d8cf0b0b0d961cd899d
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/dim_ecommerce_high_level__countries.sql
       : b011ef42640c5a53f7acf2e157e1479212e6875acbb1721471b043db0600a414
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/dim_ecommerce_high_level__dates.sql: c9fad0314c6fc1d62335359fda9fb994ace08050f4f895ed671a55d942372702
+      ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/dim_ecommerce_high_level__variant_grades.sql
+      : fc5b6afbbd08d6ffe2dce2215a38ef4eb480059cee9a0422860ff6037c64dc00
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__acquisition_cohorts.sql
       : afcefa5e1e6ef0945ec95cda2073de776cb4f243b4f42821153204a6e5f73f85
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__cohort_months.sql
@@ -282,8 +286,8 @@ templates:
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__order_line_profits.sql
       : 0c51d44ac157b17fd37423db5342b8f761e4cfdf3cb9903ca4b348c9d56c8c99
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__variant_days.sql
-      : 50b9b5b916ebc5e4de5f11b66c6f81126671abfd27812cb989e954c43267af7d
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: 0f9b679bb35005245334096137c1ea0e0bf2c5037a650336ea8e3ebba1c3488e
+      : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: a9321c4bc5d3dcd3113d64b063533be6ba39e9a5fc037087e483e74989e7b8ce
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
       transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: e7fc899373b94fd5b8936bdc236e76aed5d7bd8816834b48543a446cc69d9db0
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9

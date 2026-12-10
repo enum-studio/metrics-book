@@ -549,6 +549,58 @@ it("carries the Metrics Book group, reading minutes and the bridge and drivers b
     undefined,
   );
 });
+it("loads a table column's printed heading and a statement's facts, and refuses a heading `mb check` would", () => {
+  const withColumns = (columns: unknown[]) =>
+    load({
+      ...empty,
+      shell: {
+        ...empty.shell,
+        groups: [{ name: "Metrics Book", book: true, pages: ["guides/start"] }],
+      },
+      pages: [
+        {
+          ...guide,
+          sections: [
+            {
+              blocks: [
+                {
+                  statement: {
+                    label: "shop.customer",
+                    dataset: "shop",
+                    facts: ["shop.country"],
+                  },
+                },
+                { table: { rows: "shop.customer", columns } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  const loaded = withColumns([
+    { metric: "sales", dataset: "shop", label: "Net sales" },
+    { dimension: "country", label: "Country" },
+  ]);
+  const blocks = loaded.pages[0]?.sections[0]?.blocks;
+  expect(blocks?.[1]?.table?.columns).toEqual([
+    { metric: "sales", dataset: "shop", label: "Net sales" },
+    { dimension: "country", label: "Country" },
+  ]);
+  expect(blocks?.[0]?.statement?.facts).toEqual(["shop.country"]);
+  expect(() =>
+    withColumns([
+      { dimension: "country", label: `${"x".repeat(59)}\u{1F600}` },
+    ]),
+  ).not.toThrow();
+  for (const label of ["", "   ", "\ufeff", "a\u202eb", "x".repeat(61)]) {
+    expect(() =>
+      withColumns([{ metric: "sales", dataset: "shop", label }]),
+    ).toThrow("rebuild the api image");
+    expect(() => withColumns([{ dimension: "country", label }])).toThrow(
+      "rebuild the api image",
+    );
+  }
+});
 it("refuses two Metrics Book groups and negative reading minutes", () => {
   const groups = ["One", "Two"].map((name) => ({
     name,

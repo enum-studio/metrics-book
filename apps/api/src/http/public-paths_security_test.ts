@@ -193,6 +193,8 @@ const deps = {
     removeFolder: unreachable,
     restoreFolder: unreachable,
     saveItem: unreachable,
+    addBlock: unreachable,
+    updateItem: unreachable,
     removeItem: unreachable,
   },
   teamAlerts: {
@@ -824,6 +826,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/preferences",
   "/api/v1/me/recents",
   "/api/v1/me/saved",
+  "/api/v1/me/saved/blocks",
   "/api/v1/me/saved/folders",
   "/api/v1/me/saved/folders/:id",
   "/api/v1/me/saved/folders/restore",
@@ -931,7 +934,9 @@ describe("every REST endpoint", () => {
     }).toEqual({ added: [], missing: [] });
     // 136: /api/v1/cache, the answer cache's version (#221), joined the two
     // contract routes; pages_security_test.ts proves it refuses without a credential.
-    expect(paths.size).toBe(136);
+    // 137: /api/v1/me/saved/blocks, a block put in a person's space;
+    // rest/space_security_test.ts proves it takes only a person's own sign-in.
+    expect(paths.size).toBe(137);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -952,6 +957,7 @@ describe("every REST endpoint", () => {
       "/api/v1/me/saved/folders",
       "/api/v1/me/saved/folders/restore",
       "/api/v1/me/saved/folders/:id",
+      "/api/v1/me/saved/blocks",
       "/api/v1/me/saved/items",
       "/api/v1/questions",
       "/api/v1/questions/docs",

@@ -491,7 +491,6 @@ const targetResolver = createTargetResolver({
   authorizer,
   catalog,
   reports,
-  pagePaths: () => pages.pages.map((page) => page.path),
   linkPages: pageService.linkPages,
   ui,
 });
@@ -705,7 +704,16 @@ const app = createApp({
     catalog: catalogService,
     quality,
   }),
-  saved: createSaved({ pool: limiterPool, audit, resolve: targetResolver }),
+  saved: createSaved({
+    pool: limiterPool,
+    audit,
+    resolve: targetResolver,
+    pages: {
+      linkPages: pageService.linkPages,
+      definition: (path) => pages.pages.find((page) => page.path === path),
+    },
+    ui,
+  }),
   warehouseResources: createWarehouseResources({
     warehouse,
     pool: limiterPool,

@@ -89,6 +89,9 @@ def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> N
             "font_files",
             "kit",
             "own_logo",
+            "statement_footer",
+            "own_logo_light",
+            "own_logo_dark",
         )
     } | {"paths": None} == {
         "name": "Acme Metrics",
@@ -113,18 +116,23 @@ def test_brand_json_says_whether_the_logo_is_the_projects_own(acme: Path) -> Non
     document = json.loads((stage_brand(acme) / "brand.json").read_text())
     # The core's logo is named in paths either way: the flag tells them apart.
     assert document["own_logo"] is False
+    assert document["own_logo_light"] is False
+    assert document["own_logo_dark"] is False
     assert document["paths"]["logo"] == "/brand/logo.svg"
 
     (acme / "brand").mkdir()
     (acme / "brand/logo.svg").write_bytes(MARK)
     document = json.loads((stage_brand(acme) / "brand.json").read_text())
     assert document["own_logo"] is True
+    assert document["own_logo_light"] is True
+    assert document["own_logo_dark"] is False
 
     # The dark logo is the project's own too: the sign-in panel draws it.
     (acme / "brand/logo-dark.svg").write_bytes(MARK)
     document = json.loads((stage_brand(acme) / "brand.json").read_text())
     assert document["own_logo"] is True
     assert document["paths"]["logo_dark"] == "/brand/logo-dark.svg"
+    assert document["own_logo_dark"] is True
 
 
 def test_a_second_build_leaves_nothing_of_the_first(acme: Path) -> None:

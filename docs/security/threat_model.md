@@ -9699,7 +9699,10 @@ the cross-site origin check; every answer is `no-store`.
   `catalog_node` rows filtered by those datasets). A target the person may no
   longer see is left out of every list, count and `pinned_count`, never
   deleted and never named; a target that is gone shows as `moved_or_removed`
-  with its stored name. A write that names a target the person cannot see
+  with its stored name. A page, and a saved view of one, is the exception:
+  a reader cannot see which pages exist, so a deleted page is left out like
+  a hidden one, or the card would tell a person who lost a page when it was
+  deleted. A write that names a target the person cannot see
   answers the same 404 as one that never existed. Cerbos is asked before a
   database connection is taken.
 - **Writes are audited before commit.** Each change runs under a

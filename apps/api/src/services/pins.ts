@@ -28,8 +28,11 @@ export const PIN_KINDS = [
   "source",
   "view",
 ] as const;
-/** What a folder can hold: every pin kind but a saved view. */
-export const SAVED_KINDS = PIN_KINDS.filter((kind) => kind !== "view");
+/** What a folder can hold: every pin kind but a saved view, and a page's block. */
+export const SAVED_KINDS = [
+  ...PIN_KINDS.filter((kind) => kind !== "view"),
+  "block",
+] as const;
 export const PIN_LIMIT = 50;
 
 const targetText = z.string().min(1).max(1024);
@@ -239,7 +242,6 @@ export function createTargetResolver(deps: {
   authorizer: Authorizer;
   catalog: DatasetCatalog;
   reports: ReportCatalog;
-  pagePaths: () => readonly string[];
   linkPages: (
     principal: Principal,
     requestId?: string,
@@ -327,6 +329,9 @@ export function createTargetResolver(deps: {
           state: "ok",
         });
     }
+    // A page, and a view of one, answers only when the person may open it:
+    // a hidden page and a deleted one are both left out, so a person who
+    // lost a page cannot watch whether it still exists.
     for (const target of names("page")) {
       const title = visiblePages.get(target);
       if (title !== undefined)
@@ -335,7 +340,6 @@ export function createTargetResolver(deps: {
           ...hrefOf(linked(ui, "page", { path: target })),
           state: "ok",
         });
-      else if (!deps.pagePaths().includes(target)) gone("page", target);
     }
 
     const catalogItems = names("metric", "model", "term", "source");
@@ -423,15 +427,7 @@ export function createTargetResolver(deps: {
           throw unavailable(cause);
         });
       for (const row of rows) {
-        const known = deps.pagePaths().includes(row.page_path);
-        if (!known) {
-          put("view", row.id, {
-            label: row.name,
-            href: null,
-            link_target: null,
-            state: "moved_or_removed",
-          });
-        } else if (visiblePages.has(row.page_path)) {
+        if (visiblePages.has(row.page_path)) {
           const search = new URLSearchParams();
           for (const [key, value] of Object.entries(row.search_params))
             for (const one of Array.isArray(value) ? value : [value])

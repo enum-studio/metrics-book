@@ -44,6 +44,7 @@ export const LINKS = {
   notes: "/plan/notes/",
   integrations: "/integrations/",
   pricing: "/pricing/",
+  manifesto: "/manifesto/",
   github: GITHUB,
   demo: "https://demo.metricsbook.io/",
   githubRepositoryApi:
@@ -72,6 +73,10 @@ export const LINKS = {
   motherduckAgentQueries:
     "https://motherduck.com/blog/agents-dont-query-like-humans-do/",
   bigQueryPricing: "https://cloud.google.com/bigquery/pricing",
+  powerBiPricing:
+    "https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing",
+  tableauPricing: "https://www.tableau.com/pricing/teams-orgs",
+  lookerPricing: "https://cloud.google.com/looker/pricing",
   snowflakeWarehouses:
     "https://docs.snowflake.com/en/user-guide/warehouses-overview",
   anfraDevelopment:

@@ -82,6 +82,21 @@ Use `mb blocks list --json` for each block's inputs and examples. The ecommerce 
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 
+## Print a statement as a document
+
+A Page with a `statement` block prints as a document when exported to PDF; any other Page keeps its screen layout. Run `mb page export partners/[partner] --pdf --parameter P-1 --out statement.pdf`. The PDF follows these rules:
+
+- The statement block prints a masthead where it sits (put it first): the logo when the brand has its own, the Page title, the statement's label, the period and "Issued" with the date, the time zone (UTC) and the project's date format.
+- Every table prints as a plain table with all its rows in the declared `sort` order, its header repeated on each page, and no search, sort, paging or download controls. Change chips are left out, status chips stay.
+- A section whose tables read no rows is left out, and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
+- The foot of each page holds the brand's `statement_footer` ([Brand your workspace](/docs/guides/appearance/)) and "Page X of N".
+
+A statement lists extra facts about its entity with `facts: [partners.country, partners.manager]`. Each is a text dimension of the label's model, read with the same query and the same access as the label, and printed under it. A fact that is not text, or has no value, is left out. `mb check` refuses a fact on a statement with no label and dataset (`pages.statement_fact`).
+
+A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
+
+A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
+
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 
 ## Add tabs with sub pages

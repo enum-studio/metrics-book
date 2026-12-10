@@ -335,11 +335,11 @@ definitions carry this warning. These warnings never change the numbers.
 
 | When | Do | Example |
 |---|---|---|
-| by default | a full rebuild every run: views for staging, tables for intermediate, marts as the warehouse's macro writes them | every template model at scale 1 |
+| by default | a full rebuild every run: views for staging, tables for intermediate and marts | every template model but variant days on `duckdb` |
 | a model takes more than its share of the transform budget (`perf/budgets.yml`), and its input only grows or has a reliable updated time | `incremental`, `unique_key` the primary key, strategy `delete+insert` (DuckDB and Postgres both have it), with a look-back window for late records | an order lines intermediate model at a large scale |
-| a mart on `duckdb` | the same rule as any model: marts are DuckLake tables and may be `incremental`. A large fact is `delete+insert` on its date with a look-back, `partitioned_by` the month (or day) of the date and `sorted_by` the date. Partition by the coarsest grain whose partition still reaches 512 MiB, so the mart stays under `marts.max_files` files (`performance.md`, Storage). A full mart stays `table` | |
+| a mart on `duckdb` | marts are DuckLake tables and may be `incremental` when writing or publishing one is a measured cost and most of its rows stay the same between runs (`performance.md`, Builds: when a mart should be incremental). `partitioned_by` the month or year of its date and `sorted_by` the date, within the file limits (`performance.md`, Storage). A full mart stays `table` | the template's variant days |
 | a model outside `marts/` | never `partitioned_by`: only marts reach the lake, and partitioning a build-file table does nothing (`dbt_rules.partition_outside_marts`) | |
-| the logic looks across all history | full, always. An incremental run sees only the new rows and gets it wrong | `is_first_order`, customer lifetime value |
+| the logic looks across all history | never filter its inputs to the new rows: an incremental run then gets it wrong. Keep it full, or on a large mart compute all of it and write only what differs (`changed_rows`, `performance.md`) | `is_first_order`, customer lifetime value, dead stock |
 
 Lay out every fact mart for the date filter the semantic layer applies:
 `performance.md` (Storage) says how on each warehouse.
