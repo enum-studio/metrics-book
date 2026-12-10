@@ -18,6 +18,9 @@ from .semantic_rules_support import write_files
 from .unique_source_support import (
     AVERAGE,
     CASES,
+    CHANNEL_DAYS,
+    CHANNEL_DAYS_CHANNEL,
+    CHANNEL_DAYS_DATE,
     CHANNELS,
     CUSTOMERS,
     CUSTOMERS_REGION,
@@ -31,6 +34,7 @@ from .unique_source_support import (
     MARKETS,
     MODELS,
     ORDERS,
+    ORDERS_CHANNEL,
     ORDERS_DATE,
     PERIODS,
     PROMOTIONS,
@@ -38,11 +42,18 @@ from .unique_source_support import (
     PROMOTIONS_DATE,
     PROMOTIONS_DATE_GE,
     REGIONS,
+    RETURNS,
+    RETURNS_DATE,
+    RETURNS_ORDER,
     SEGMENTS,
     SPEND,
     SPEND_CHANNEL,
     SPEND_DATE,
     SPEND_JOINS,
+    SPONSORSHIP_IN_FORCE,
+    SPONSORSHIPS,
+    STATE_FORM,
+    STATED,
     TARGETS,
     TARGETS_DATE,
     X_ORDERS,
@@ -113,9 +124,12 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
     ) == [
         ("by_channel_and_market", ORDERS),
         ("chain_union", ORDERS),
+        ("channel_days_listed_first", CHANNEL_DAYS),
         ("dates_listed_before_targets_one", TARGETS),
         ("diamond", CUSTOMERS),
+        ("flights_in_force_before_targets_one", TARGETS),
         ("flights_own_orders_listed_first", ORDERS),
+        ("flights_own_returns_listed_first", ORDERS),
         ("named_orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
         ("orders_listed_first", ORDERS),
@@ -130,6 +144,7 @@ def test_only_the_shapes_that_list_another_fact_warn(tmp_path: Path) -> None:
         ("targets_with_dates_one", TARGETS),
         ("targets_with_dates_one_dates_first", TARGETS),
         ("two_facts_listed_first", ORDERS),
+        ("two_in_force_sponsorships_joined_first", SPONSORSHIPS),
     ]
 
 
@@ -212,8 +227,13 @@ def test_a_dimension_many_to_one_onto_the_dates_is_named(tmp_path: Path) -> None
         f"metric average_daily_spend: by {CHANNELS}, unique({DATES}.calendar_date) "
         f"lists the rows of {PROMOTIONS}, not {SPEND}"
     )
-    assert found.suggestion.endswith(
-        f"with_relationships(relationship({PROMOTIONS_DATE}, false))"
+    pin, _, stated = found.suggestion.partition(STATE_FORM)
+    assert pin.endswith(f"with_relationships(relationship({PROMOTIONS_DATE}, false))")
+    # A dimension: the metric may mean to list its rows, and can say so.
+    assert stated == (
+        f"{PROMOTIONS} is intended, state it with | with_relationships("
+        f"relationship({PROMOTIONS_CHANNEL}, true), "
+        f"relationship({PROMOTIONS_DATE}, true))"
     )
 
 
@@ -250,7 +270,7 @@ def test_a_dimension_the_fact_bypasses_on_its_way_to_the_breakdown_is_named(
         f"metric average_daily_spend: by {REGIONS}, unique({SEGMENTS}.segment) "
         f"lists the rows of {CUSTOMERS}, not {X_ORDERS}"
     )
-    assert found.suggestion.endswith(
+    assert found.suggestion.partition(STATE_FORM)[0].endswith(
         f"with_relationships(relationship({CUSTOMERS_REGION}, false))"
     )
 
@@ -321,7 +341,15 @@ def test_every_suggestion_applied_is_silent(tmp_path: Path) -> None:
         if (r.dataset.name, r.breakdown) in named
     ]
     assert readings
-    assert all(r.ranked[0] in r.reads for r in readings)
+    for r in readings:
+        if r.field.name.startswith("stated_"):
+            # The stated dimension is listed, as the metric says it means.
+            assert r.lists is None, r.field.name
+            assert r.ranked[0] not in r.reads
+        elif r.ranked[0] not in r.reads:
+            # A fact in force only: anfra reads FROM the unique() model and
+            # walks through it.
+            assert r.ranked[0] in r.wanted and r.reads[0] in r.joined, r
 
 
 def test_a_closer_fact_wins_over_one_listed_first(tmp_path: Path) -> None:
@@ -461,25 +489,114 @@ def test_a_many_to_many_ranks_below_every_other_join(tmp_path: Path) -> None:
         CHANNELS: (SPEND,),
         MARKETS: (SPEND,),
     }
-    # Of the flights cases only the one whose own fact is the flights warns.
-    flights = [value(w)["dataset"] for w in warnings(tmp_path)]
-    assert [name for name in flights if "flights" in str(name)] == [
-        "flights_own_orders_listed_first"
+    # Below a one_to_one too: the targets, one to one with the dates, rank
+    # first, and the flights listed before them not at all.
+    (targets,) = [
+        r
+        for r in unique_readings(blocks(tmp_path))
+        if r.dataset.name == "flights_in_force_before_targets_one"
+        and r.breakdown == CHANNELS
+    ]
+    assert targets.ranked == (TARGETS, DATES, SPEND)
+    # Of the flights cases, those whose own fact is the flights warn, and the
+    # targets ranked before the flights.
+    flights = [str(value(w)["dataset"]) for w in warnings(tmp_path)]
+    assert sorted(name for name in flights if "flights" in name) == [
+        "flights_in_force_before_targets_one",
+        "flights_own_orders_listed_first",
+        "flights_own_returns_listed_first",
     ]
 
 
-def test_a_breakdown_only_a_many_to_many_reaches_stays_silent(
+def test_a_breakdown_only_a_many_to_many_reaches_is_read_from_the_dates(
     tmp_path: Path,
 ) -> None:
     """With no path of many_to_one joins anfra reads FROM the dates joined through
-    the many_to_many, a shape the check does not rank."""
+    the many_to_many. Ad spend reaches no date, so it has no days of its own to
+    lose and nothing warns."""
     only = Case(
         [CHANNELS, DATES, FLIGHTS, SPEND],
         [join(IN_FORCE, one_way=False), join(FLIGHTS_CHANNEL), join(SPEND_CHANNEL)],
         SPEND,
         {"average_daily_spend": AVERAGE},
     )
-    assert list(unique_readings(blocks(tmp_path, {"only": only}))) == []
+    (reading,) = unique_readings(blocks(tmp_path, {"only": only}))
+    assert (reading.ranked, reading.joined) == ((DATES,), (DATES, CHANNELS, FLIGHTS))
+    assert (reading.lists, reading.reads) == (FLIGHTS, ())
+    assert warnings(tmp_path / "w", {"only": only}) == []
+
+
+def test_two_facts_in_force_tie_by_the_relationships_order(tmp_path: Path) -> None:
+    """anfra reads FROM the dates and walks the many_to_many listed first in
+    relationships:, whatever the models: order: the sponsorships' block first
+    lists the sponsorships' days in the flights' average."""
+    readings = {
+        r.dataset.name: r
+        for r in unique_readings(blocks(tmp_path))
+        if r.dataset.name.startswith("two_in_force_")
+    }
+    first = readings["two_in_force_sponsorships_joined_first"]
+    assert (first.ranked, first.lists) == ((DATES,), SPONSORSHIPS)
+    assert first.joined == (DATES, CHANNELS, SPONSORSHIPS)
+    other = readings["two_in_force_flights_joined_first"]
+    assert (other.joined, other.lists) == ((DATES, CHANNELS, FLIGHTS), None)
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "two_in_force_sponsorships_joined_first"
+    ]
+    assert found.what == (
+        f"metric average_daily_spend: by {CHANNELS}, unique({DATES}.calendar_date) "
+        f"lists the rows of {DATES} joined to {SPONSORSHIPS}, not {FLIGHTS}"
+    )
+    assert found.suggestion == (
+        f"Add | with_relationships(relationship('{SPONSORSHIP_IN_FORCE}', false)) "
+        f"to list the rows {FLIGHTS} joins"
+    )
+
+
+def test_a_fact_on_the_way_that_reaches_no_date_pins_the_picks_own_joins(
+    tmp_path: Path,
+) -> None:
+    """The returns are read first; the orders on their way decide the rows but
+    reach no date, so the pin switches off the returns' own joins."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "flights_own_returns_listed_first"
+    ]
+    assert (value(found)["lists"], value(found)["candidates"]) == (ORDERS, [RETURNS])
+    assert found.suggestion == (
+        f"Add | with_relationships(relationship({RETURNS_DATE}, false), "
+        f"relationship({RETURNS_ORDER}, false), "
+        f"relationship({ORDERS_CHANNEL}, false)) to list the rows {FLIGHTS} joins"
+    )
+
+
+def test_a_stated_listed_dimension_stays_silent(tmp_path: Path) -> None:
+    """One row per channel per day, listed first, lists every channel's days. A
+    metric that states the dimension's joins means it; one that does not is
+    warned, with that form among the suggestions."""
+    (found,) = [
+        w
+        for w in warnings(tmp_path)
+        if value(w)["dataset"] == "channel_days_listed_first"
+    ]
+    assert str(found.name).endswith(".average_daily_spend")
+    assert found.suggestion.endswith(
+        f". If listing from {CHANNEL_DAYS} is intended, state it with "
+        f"| with_relationships(relationship({CHANNEL_DAYS_CHANNEL}, true), "
+        f"relationship({CHANNEL_DAYS_DATE}, true))"
+    )
+    # Stating only one of its joins is not stating it.
+    half = CASES["channel_days_listed_first"]._replace(
+        metrics={
+            "half": STATED.split(", relationship(")[0] + ")",
+        }
+    )
+    assert [value(w)["lists"] for w in warnings(tmp_path / "half", {"h": half})] == [
+        CHANNEL_DAYS
+    ]
 
 
 def test_a_fact_in_force_on_the_dates_is_still_its_own(tmp_path: Path) -> None:
@@ -516,16 +633,20 @@ def test_a_relationship_block_is_pinned_by_its_name_as_text(
 def test_every_printed_pin_is_a_form_anfra_parses(tmp_path: Path) -> None:
     """Each entry is a.x > b.y, a.x - b.y or a Relationship block's name as a
     text literal, never a bare name or a single field."""
-    entry = re.compile(r"relationship\((?:\w+\.\w+ [>-] \w+\.\w+|'\w+'), false\)")
-    pins = [
-        pin.split(" to list ")[0]
-        for w in warnings(tmp_path)
-        for pin in [w.suggestion.partition("| with_relationships(")[2]]
-        if pin
-    ]
+    entry = r"relationship\((?:\w+\.\w+ [>-] \w+\.\w+|'\w+'), {}\)"
+    pins, states = [], []
+    for w in warnings(tmp_path):
+        suggestion, _, stated = w.suggestion.partition(STATE_FORM)
+        if pin := suggestion.partition("| with_relationships(")[2]:
+            pins.append(pin.split(" to list ")[0])
+        if stated:
+            states.append(stated.partition("| with_relationships(")[2])
     assert len(pins) > 2
-    for pin in pins:
-        assert re.fullmatch(rf"{entry.pattern}(?:, {entry.pattern})*\)", pin), pin
+    assert len(states) >= 3
+    for found, state in ((pins, "false"), (states, "true")):
+        one = entry.format(state)
+        for pin in found:
+            assert re.fullmatch(rf"{one}(?:, {one})*\)", pin), pin
 
 
 def test_a_dimension_one_fact_reaches_stays_silent(tmp_path: Path) -> None:
