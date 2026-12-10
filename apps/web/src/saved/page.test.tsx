@@ -74,7 +74,7 @@ it("draws every section in order with its items and sub-sections, a removed one 
   expect(text("#section-f1 > ul .sv-text")).toEqual(["Sales overviewPage"]);
   expect(text("#section-f2 .sv-text")).toEqual(["SalesMetric"]);
   expect(text("#section-f3 .sv-text")).toEqual([
-    "No longer availablegone.html",
+    "No longer availablegone.htmlRemove",
   ]);
   expect(
     document.querySelector("#section-f2 a.font-medium")?.getAttribute("href"),
@@ -93,7 +93,7 @@ it("keeps the order the person gave, and lists what sits in no section last", as
     ],
   });
   expect(text("#section-f3 .sv-text")).toEqual([
-    "No longer availablegone.html",
+    "No longer availablegone.htmlRemove",
     "SalesMetric",
   ]);
   expect(sections().at(-1)).toBe("Not in a section");
