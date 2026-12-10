@@ -7,6 +7,7 @@ import {
   trendRanges,
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
+import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
 import {
   tableDataset,
   passOverHidden,
@@ -252,6 +253,8 @@ const refs = (value: unknown): { dataset: string; metric: string }[] => {
 };
 
 const ANONYMOUS_EXPORT_WORK = 256;
+/** How many of a map's points its Markdown lists: the top ones by its first metric. */
+const MAP_MARKDOWN_POINTS = 50;
 
 /** The page's readers all keep the caller's principal, including record and alert reads. */
 export function createPageMarkdown(deps: Deps) {
@@ -397,6 +400,52 @@ export function createPageMarkdown(deps: Deps) {
         return readValue(await query({ dataset: ref.dataset, aql, input }));
       },
     };
+    /**
+     * A map as a table of its top points by its first metric, through the
+     * query the map itself sends: label, latitude, longitude and the metric.
+     * The query sorts by the metric, so its first rows are the top.
+     */
+    async function mapTable(
+      inputs: CatalogBlock[string],
+      ref: { dataset: string; metric: string },
+    ) {
+      const date = (await metric(ref)).values?.date ?? null;
+      const built = mapQuery(inputs, ref.metric, {
+        date,
+        range: applied.range,
+        anonymous,
+      });
+      if (built === null) return "";
+      const answer = await query({
+        dataset: mapDataset(inputs, ref),
+        aql: built.aql,
+        input,
+        // The query the map reads, so `total_rows` counts every point it has
+        // and the table holds only the first page.
+        limit: built.limit,
+        page_size: MAP_MARKDOWN_POINTS,
+      });
+      const { fields } = built;
+      const at = (name: string) => answer.result.fields.indexOf(name);
+      // The columns carry the query's output names, as the map's CSV does.
+      const columns = [
+        fields.label ?? fields.key,
+        fields.latitude,
+        fields.longitude,
+        fields.value,
+      ];
+      const rows = answer.result.records.map((row) =>
+        columns.map((name) => row[at(name)]),
+      );
+      // The query stops one point past its cap, so a total above the cap is
+      // only a lower bound.
+      const cap = built.limit - 1;
+      const points =
+        answer.total_rows > cap
+          ? `more than ${cap.toLocaleString("en-US")}`
+          : String(answer.total_rows);
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -803,6 +852,10 @@ export function createPageMarkdown(deps: Deps) {
             ),
           ])
           .join("\n");
+      } else if (kind === "map") {
+        const first = refs(inputs.metrics)[0];
+        if (first === undefined) return null;
+        text = await mapTable(inputs, first);
       } else if (kind === "statement") {
         let title = parameter ?? entity?.value ?? "Statement";
         if (entity && inputs.label !== undefined) {

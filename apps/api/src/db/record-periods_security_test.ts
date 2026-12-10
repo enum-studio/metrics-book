@@ -24,6 +24,10 @@ const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
 const admin = new pg.Pool({ connectionString: superuserUrl() });
 
 const REFUSED = "MBR01";
+// A split value may be masked for the writer: the refusal names the record
+// holding the spelling, never the spelling itself.
+const spellAs = (id: string) =>
+  `Send the country value exactly as record ${id} spells it: read that record, then copy its narrow.country.`;
 const INSUFFICIENT_PRIVILEGE = "42501";
 const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
 const SALES = `period_sales_${suffix}`;
@@ -820,7 +824,7 @@ it.each([
         code: "records.split_value_case",
         field: "narrow",
         value: first.id,
-        suggestion: existing,
+        suggestion: spellAs(first.id),
       });
     }
     await apply(api, "hide", { id: first.id }, null, inputs(SALES));
@@ -1236,7 +1240,7 @@ it.each(
         code: "records.split_value_case",
         field: "narrow",
         value: written.id,
-        suggestion: existing,
+        suggestion: spellAs(written.id),
       });
     }
     const second = await create(february, api, { country: existing });
@@ -1296,7 +1300,7 @@ it("serializes competing spellings in disjoint periods", async () => {
     expect(JSON.parse(error.detail ?? "{}")).toMatchObject({
       code: "records.split_value_case",
       value: first.id,
-      suggestion: existing,
+      suggestion: spellAs(first.id),
     });
   } finally {
     await one.query("rollback");

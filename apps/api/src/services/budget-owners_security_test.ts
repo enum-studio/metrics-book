@@ -443,7 +443,7 @@ it("finance owns every split value of its metric; marketing owns none, with narr
   }
 });
 
-it("returns the stored spelling as the suggestion for a case alias", async () => {
+it("names the record holding the spelling, never the spelling, for a case alias", async () => {
   // Aliases share a namespace across all live periods, including other tests.
   const spelling = `DK_${randomUUID()}`;
   const target = { ...month(SALES), narrow: { country: spelling } };
@@ -468,7 +468,7 @@ it("returns the stored spelling as the suggestion for a case alias", async () =>
     code: "records.split_value_case",
     field: "narrow",
     value: written.id,
-    suggestion: spelling,
+    suggestion: `Send the country value exactly as record ${written.id} spells it: read that record, then copy its narrow.country.`,
   });
 });
 

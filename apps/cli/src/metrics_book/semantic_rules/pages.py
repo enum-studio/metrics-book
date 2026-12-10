@@ -85,6 +85,26 @@ def area_names(root: Path, blocks: Sequence[AmlBlock]) -> set[str]:
     }
 
 
+def map_datasets(
+    model: str, metric_names: Iterable[str], blocks: Sequence[AmlBlock]
+) -> set[str]:
+    """The datasets that hold a map's points' model and every one of its
+    metrics; with no metrics, every dataset that holds the model."""
+    holders = {
+        b.name
+        for b in blocks
+        if b.kind == "dataset" and (model in b.models or b.name == model)
+    }
+    for name in metric_names:
+        holders &= {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and any(f.kind == "metric" and f.name == name for f in b.fields)
+        }
+    return holders
+
+
 def check_pages(
     root: Path,
     blocks: Sequence[AmlBlock],
@@ -177,6 +197,93 @@ def check_pages(
             else {f.name for f in dimensions if model is None or f.owner == model}
         )
         reference(document, where, value, choices, codes.PAGES_UNKNOWN_DIMENSION)
+
+    def check_map(
+        document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
+    ) -> None:
+        """A map's fields are dimensions of its points' model, and one dataset
+        holds that model and every metric (pages.map_dataset)."""
+        points = str(inputs["points"])
+        model = points.split(".")[0]
+        reference(
+            document,
+            (*where, "points"),
+            points,
+            qualified,
+            codes.PAGES_UNKNOWN_DIMENSION,
+            "A map's points name a dimension, model.field",
+        )
+        own = {f"{f.owner}.{f.name}" for f in dimensions if f.owner == model}
+        for key in ("latitude", "longitude", "label", "category"):
+            if key in inputs:
+                reference(
+                    document,
+                    (*where, key),
+                    inputs[key],
+                    own or qualified,
+                    codes.PAGES_UNKNOWN_DIMENSION,
+                    f"A map's {key} must be a dimension of its points' model",
+                )
+        listed = inputs["metrics"]
+        names = [str(m) for m in listed] if isinstance(listed, list) else []
+        known = [m for m in names if m in metrics]
+        if own and known:
+            holders = map_datasets(model, known, blocks)
+            model_datasets = map_datasets(model, [], blocks)
+            if "dataset" in inputs:
+                chosen = inputs["dataset"]
+                if chosen not in holders:
+                    refuse_at(
+                        document,
+                        (*where, "dataset"),
+                        codes.PAGES_MAP_DATASET,
+                        chosen,
+                        "A map's dataset holds its points' model and every metric",
+                        "Set dataset to " + ", ".join(sorted(holders))
+                        if holders
+                        else f"Use metrics of a dataset that holds {model}: "
+                        + ", ".join(sorted(model_datasets)),
+                    )
+            elif not holders:
+                # The first metric no dataset of the model holds, else the
+                # last, which splits the rest across datasets.
+                stray = next(
+                    (m for m in known if not metric_datasets[m] & model_datasets),
+                    known[-1],
+                )
+                refuse_at(
+                    document,
+                    (*where, "metrics", names.index(stray)),
+                    codes.PAGES_MAP_DATASET,
+                    stray,
+                    "One dataset must hold a map's points' model and every metric",
+                    "Use metrics from "
+                    + (", ".join(sorted(model_datasets)) or f"a dataset with {model}")
+                    + ", or show this metric on its own map",
+                )
+            elif len(holders) > 1:
+                refuse_at(
+                    document,
+                    (*where, "dataset"),
+                    codes.PAGES_MAP_DATASET,
+                    ", ".join(sorted(holders)),
+                    "A map whose points and metrics several datasets hold "
+                    "names its dataset",
+                    "Set dataset to " + ", ".join(sorted(holders)),
+                )
+        if "link" in inputs:
+            link = inputs["link"]
+            reference(document, (*where, "link"), link, pages, codes.PAGES_UNKNOWN_PAGE)
+            parameter = entity_parameter(str(link))
+            if link in pages and parameter and points.split(".")[-1] != parameter:
+                refuse_at(
+                    document,
+                    (*where, "points"),
+                    codes.PAGES_LINK_PARAMETER,
+                    points,
+                    "A linked entity parameter must match the map's points",
+                    f"{model}.{parameter}",
+                )
 
     def check_pivot(
         document: Document, where: Sequence[str | int], inputs: dict[str, Any]
@@ -831,6 +938,8 @@ def check_pages(
                                 "A statement fact must be a dimension "
                                 "of the label's model",
                             )
+                if name == "map":
+                    check_map(document, where, inputs)
                 if name == "pivot":
                     check_pivot(document, where, inputs)
                 if name != "table":

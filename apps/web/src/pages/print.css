@@ -8,6 +8,23 @@
   display: none;
 }
 
+/*
+ * The paper's width, before the page is printed: a chart measures its box when
+ * it draws, on screen rules, so the sheet is already as wide as the printed
+ * page's content (the paper less its 16mm margins) and a chart is not drawn at
+ * a screen's width and cut off at the paper's edge.
+ */
+main.preview-sheet:has([data-print]) {
+  box-sizing: border-box;
+  width: 178mm;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
+  width: calc(215.9mm - 32mm);
+}
+
 @media print {
   .print-only {
     display: block;
@@ -33,6 +50,28 @@
     display: none;
   }
 
+  /*
+   * A reader of paper has nothing to press: every block, not only a table, prints
+   * without its controls (metric tabs, view and size pickers, "Show every point",
+   * "Download CSV"). A label that wraps a picker goes with it.
+   */
+  [data-print]
+    :is(
+      button,
+      select,
+      input,
+      textarea,
+      .mb-button,
+      .mb-segmented,
+      [role="tablist"],
+      a[download],
+      .select-control,
+      label:has(select, input),
+      [data-screen-only]
+    ) {
+    display: none !important;
+  }
+
   /* Sections flow one after another; a table breaks between rows, never inside one. */
   body:has([data-print]) main.preview-sheet > .block-stack > section {
     break-inside: auto;
@@ -40,8 +79,21 @@
   body:has([data-print]) main.preview-sheet > .block-stack > section + section {
     break-before: auto;
   }
+  /*
+   * A heading stays with what it heads. A block that cannot split (a chart, a
+   * map, a grid) moves whole to the next page, and its heading with it; only a
+   * table splits, between rows. The heading is in the section and the blocks sit
+   * in a grid after it, so both ends are told: the heading never ends a page,
+   * and a block with no table in it never starts on one and ends on the next.
+   */
   [data-print] .mb-section-title {
     break-after: avoid;
+  }
+  [data-print] .report-section-blocks {
+    break-before: avoid;
+  }
+  [data-print] .report-section-blocks > :not(:has(.print-table)) {
+    break-inside: avoid;
   }
 
   [data-print-logo] img {

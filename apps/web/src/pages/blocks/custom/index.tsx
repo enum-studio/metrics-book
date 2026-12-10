@@ -157,6 +157,7 @@ export default function CustomBlock(props: BlockProps) {
     block === "kpi_tiles" ||
     block === "trend" ||
     block === "notice" ||
+    block === "map" ||
     block === "pivot";
   const viewer = usePageViewer(
     alerts ||

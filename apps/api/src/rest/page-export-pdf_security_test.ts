@@ -25,7 +25,8 @@ import { publishRecordRowPolicy } from "../../test/records.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { logger } from "../../test/log-sink.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
+import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { createApp } from "../app.js";
 import { createMetricOwners } from "../services/metric-owners.js";
@@ -42,6 +43,7 @@ import { createPageRead } from "../services/page-read.js";
 import type { QueryService } from "../services/query.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
+const MASKING_KEY = maskingKey("5e".repeat(32));
 let closeFixture: (() => Promise<void>) | undefined;
 let cookie: string;
 const pages: PageCatalog = {
@@ -171,6 +173,7 @@ function application(
       queries: runtime.queries,
       recordTypes: pages.record_types,
       store: createRecordStore(pool, authorizer, pages),
+      maskingKey: MASKING_KEY,
     }),
     alertService: runtime.service,
     metricOwners: createMetricOwners({
@@ -1000,6 +1003,7 @@ const notesAnswer = z.object({
       id: z.uuid(),
       fields: z.record(z.string(), z.unknown()),
       narrow: z.record(z.string(), z.string()),
+      masked_fields: z.array(z.unknown()).optional(),
     }),
   ),
 });
@@ -1092,6 +1096,8 @@ async function readNotesBothWays(
     };
   };
   return {
+    export_id,
+    access_token,
     scoped: scopes.map((scope) => scope.metric),
     exported: await read({ authorization: `Bearer ${access_token}` }),
     page: await read({ cookie: session }),
@@ -1194,15 +1200,56 @@ it("answers no note on a restricted domain's metric through the PDF, as the requ
   );
 });
 
-it("answers a note narrowed on a tagged dimension the same through the PDF as on the requester's page", async () => {
-  const nodes = [`dbt_column:${CUSTOMER}`, `dimension:${CUSTOMER}`];
-  // pii is masked for a viewer and unmasked for pii_reader.
+it("masks a note's tagged narrow for a reader without the tag on the page, the REST read and the PDF, and shows it to a pii reader", async () => {
+  const nodes = [
+    `dbt_column:${CUSTOMER}`,
+    `dimension:${CUSTOMER}`,
+    "dimension:orders.channel",
+    "policy_tag:pii",
+    "dbt_column:orders.channel",
+  ];
+  // pii is masked for a viewer and unmasked for pii_reader. orders.channel
+  // reads an untagged column, as the sync records it: with no edge it could
+  // read any column of its model and would take the model's tags.
   await migrator.query(
     `insert into catalog_node (id, kind, layer, name, attrs, datasets) values
-     ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$3]),
-     ($2, 'dimension', 'semantic', $4, '{"policy_tags":["pii"]}'::jsonb, array[$3])`,
-    [...nodes, RULE.metric.dataset, CUSTOMER],
+     ($1, 'dbt_column', 'mart', 'customer_id', '{"policy_tags":["pii"]}'::jsonb, array[$4]),
+     ($2, 'dimension', 'semantic', $5, '{"policy_tags":["pii"]}'::jsonb, array[$4]),
+     ($3, 'dimension', 'semantic', 'channel', '{}'::jsonb, array[$4]),
+     ($6, 'dbt_column', 'mart', 'channel', '{}'::jsonb, array[$4])`,
+    [...nodes.slice(0, 3), RULE.metric.dataset, CUSTOMER, nodes[4]],
   );
+  await migrator.query(
+    "insert into catalog_edge (child_id, parent_id, level, edge_type) values ($1, $2, 'column', 'reads')",
+    [nodes[2], nodes[4]],
+  );
+  const policy = (mask: string) =>
+    migrator.query(
+      `insert into catalog_node (id, kind, layer, name, description, attrs)
+       values ('policy_tag:pii', 'policy_tag', 'semantic', 'pii', 'Identifies a person.',
+         jsonb_build_object('name', 'pii', 'description', 'Identifies a person.',
+           'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+           'not_examples', '[]'::jsonb, 'owner', null, 'mask', $1::text,
+           'aggregates', case when $1 = 'deny' then 'deny' else 'count_only' end))
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [mask],
+    );
+  await policy("sha256");
+  const real = "customer-4711";
+  const hashed = maskCell(
+    real,
+    tagPolicy("pii", null, { mask: "sha256", aggregates: "count_only" }),
+    "text",
+    MASKING_KEY,
+  );
+  expect(hashed).toMatch(/^h_[0-9a-f]{16}$/u);
+  const auditOf = async (exportId: string) =>
+    (
+      await pool.query<{ masking: unknown }>(
+        "select masking from page_export where id=$1",
+        [exportId],
+      )
+    ).rows[0]?.masking;
   try {
     await withBlocks(
       [{ trend: { metrics: [RULE.metric], grain: "month" } }],
@@ -1211,27 +1258,174 @@ it("answers a note narrowed on a tagged dimension the same through the PDF as on
         pages.record_types = [WIDE_NOTES];
         await deployNotes(WIDE_NOTES);
         const app = application(undefined, { now: NOW });
-        const narrow = { "orders.channel": "web", [CUSTOMER]: "customer-4711" };
+        const narrow = { "orders.channel": "web", [CUSTOMER]: real };
         const tagged = await writeNote(
           RULE.metric.metric,
           "2026-03-10",
           narrow,
           "A large order from one customer",
         );
-        for (const roles of [["viewer"], ["viewer", "pii_reader"]]) {
-          const session = await signIn(fixture.built, roles);
-          const { exported, page } = await readNotesBothWays(
+        const noteOf = (read: NotesRead) =>
+          read.records?.find((note) => note.id === tagged);
+        const viewer = await signIn(fixture.built, ["viewer"]);
+        const reader = await signIn(fixture.built, ["viewer", "pii_reader"]);
+        for (const [session, shown, fields] of [
+          [
+            viewer,
+            { "orders.channel": "web", [CUSTOMER]: hashed },
+            [
+              {
+                field: `narrow.${CUSTOMER}`,
+                tag: "pii",
+                mask: "sha256",
+                semantic_field: CUSTOMER,
+              },
+            ],
+          ],
+          [reader, narrow, undefined],
+        ] as const) {
+          const { exported, page, export_id } = await readNotesBothWays(
             app,
             session,
             RULE.metric.metric,
           );
           expect(page.status).toBe(200);
+          // The PDF reads exactly what the requester's page read answers.
           expect(exported).toEqual(page);
-          // Known gap, older than this test: a note's narrow is not yet a
-          // masked exit, so this asserts only that the PDF answers exactly
-          // what the page does, never how the value is shown.
-          expect(page.records?.some((note) => note.id === tagged)).toBe(true);
+          expect(noteOf(page)?.narrow).toEqual(shown);
+          expect(noteOf(page)?.masked_fields).toEqual(fields);
+          // The render folded its notes' decision into the export's, so the
+          // release is rechecked for a pii value the file shows in the clear.
+          expect(await auditOf(export_id)).toMatchObject(
+            session === viewer
+              ? { unmasked: [], masked: ["pii"] }
+              : { unmasked: ["pii"], masked: [] },
+          );
         }
+        // Each read is audited with what it masked and what it unmasked.
+        const listing = `/api/v1/records/annotation?metric=${RULE.metric.metric}&from=2026-01-01&to=2026-12-31&include_narrower=true`;
+        for (const [session, masking] of [
+          [viewer, { unmasked: [], masked: ["pii"] }],
+          [reader, { unmasked: ["pii"], masked: [] }],
+        ] as const) {
+          const response = await from(app, listing, {
+            headers: { cookie: session, origin: BASE },
+          });
+          expect(response.status).toBe(200);
+          const { rows } = await pool.query<{ after: unknown }>(
+            "select after from audit_event where request_id=$1 and resource_kind='record_read'",
+            [response.headers.get("x-request-id")],
+          );
+          expect(rows).toEqual([{ after: masking }]);
+        }
+        // A filter on the masked key is refused: equality would reveal it.
+        const probe = await from(app, `${listing}&narrow.${CUSTOMER}=${real}`, {
+          headers: { cookie: viewer, origin: BASE },
+        });
+        expect(probe.status).toBe(403);
+        expect(await probe.json()).toMatchObject({
+          error: "masked_field_filter",
+          field: `narrow.${CUSTOMER}`,
+          value: "pii",
+        });
+        const allowed = await from(
+          app,
+          `${listing}&narrow.${CUSTOMER}=${real}`,
+          { headers: { cookie: reader, origin: BASE } },
+        );
+        expect(allowed.status).toBe(200);
+        // The release of a finished file is rechecked for the pii its notes
+        // showed in the clear: the pii reader's file is released to them and
+        // refused once they may no longer unmask pii. That the fold alone
+        // refuses it, beside an answer that showed none, is proved in
+        // page-export-masking_security_test.ts.
+        const cerbos = createAuthorizer(cerbosUrl());
+        const strip = (principal: Principal): Principal => ({
+          ...principal,
+          roles: principal.roles.filter((role) => role !== "pii_reader"),
+        });
+        const withoutPii: Authorizer = {
+          hasAdminPermission: (principal, actions) =>
+            cerbos.hasAdminPermission(strip(principal), actions),
+          authorize: (principal, action, resources, options) =>
+            cerbos.authorize(strip(principal), action, resources, options),
+        };
+        const lost = application(withoutPii, { now: NOW });
+        const released = async () => {
+          const { export_id: exportId, access_token: token } =
+            await readNotesBothWays(app, reader, RULE.metric.metric);
+          const pageRead = await from(
+            app,
+            "/api/v1/pages/sales/overview/read",
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ filters: { channel: ["web"] } }),
+            },
+          );
+          expect(pageRead.status).toBe(200);
+          await pageRead.text();
+          const masking = await auditOf(exportId);
+          await migrator.query("select page_export_finish($1,$2)", [
+            exportId,
+            Buffer.from("%PDF-"),
+          ]);
+          const download = async (target: typeof app) => {
+            const response = await from(
+              target,
+              `/api/v1/page-exports/${exportId}`,
+              { headers: { cookie: reader } },
+            );
+            return {
+              status: response.status,
+              body: response.status === 200 ? null : await response.json(),
+            };
+          };
+          return {
+            masking,
+            kept: await download(app),
+            lost: await download(lost),
+          };
+        };
+        const noted = await released();
+        expect(noted.masking).toMatchObject({ unmasked: ["pii"], masked: [] });
+        expect(noted.kept.status).toBe(200);
+        expect(noted.lost).toMatchObject({
+          status: 403,
+          body: { error: "stored_result_masking_changed", value: "pii" },
+        });
+        // A deny tag leaves the value out and keeps the note.
+        await policy("deny");
+        const denied = await readNotesBothWays(app, viewer, RULE.metric.metric);
+        expect(denied.exported).toEqual(denied.page);
+        expect(noteOf(denied.page)?.narrow).toEqual({
+          "orders.channel": "web",
+        });
+        expect(noteOf(denied.page)?.masked_fields).toEqual([
+          {
+            field: `narrow.${CUSTOMER}`,
+            tag: "pii",
+            mask: "deny",
+            semantic_field: CUSTOMER,
+          },
+        ]);
+        const deniedProbe = await from(
+          app,
+          `${listing}&narrow.${CUSTOMER}=${real}`,
+          { headers: { cookie: viewer, origin: BASE } },
+        );
+        expect(deniedProbe.status).toBe(403);
+        expect(await deniedProbe.json()).toMatchObject({
+          error: "masked_field_denied",
+        });
+        expect(
+          noteOf(
+            (await readNotesBothWays(app, reader, RULE.metric.metric)).page,
+          )?.narrow,
+        ).toEqual(narrow);
       },
     );
   } finally {

@@ -103,7 +103,7 @@ One metric and period has either a total or values of one dimension:
 Split values must already be NFC, with no outer whitespace, controls or the
 declared invisible format characters, fillers and variation selectors.
 `records.split_value_case` refuses a different spelling with the same NFKC
-casefold value across all live periods and suggests the existing spelling.
+casefold value across all live periods and names the record holding the existing spelling.
 These checks do not prove dimension membership or identify every visual lookalike.
 Different values must have aligned periods. The metric's budget owner sets
 all values; ownership per value is not supported. Targets are immutable.
@@ -935,6 +935,21 @@ so two tables with the same rows never share them. `mb check` refuses a
 `dataset` that lacks a column and a table no one dataset can answer
 (`pages.table_dataset`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+
+A `map` block places one point per value of `points` (a dimension such as
+`stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
+same model, with an optional `label` and `category` from that model too. Its
+`metrics` (1 to 6) are a picker; the chosen one sizes and colours the points
+under the page filters, and `category` adds a choice that colours them by that
+dimension. `views: [points, heatmap, clusters]` adds a view picker,
+`compare: true` draws the comparison period beside the current one, and `link`
+opens an entity page as on a table. Set `dataset` when several datasets hold
+the points; `mb check` refuses a map no one dataset answers
+(`pages.map_dataset`). The query leaves out points without a latitude or longitude, and the public
+demo shows at most 2,000 points. The basemap is Natural Earth's countries at 1:50m, bundled with the
+app, so a map never fetches tiles and has no street-level detail. Markdown and
+`get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
+every point read when the page allows CSV.
 
 A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
 `columns: dim_products_base__products.product_category` (both `model.field`, never the same) and

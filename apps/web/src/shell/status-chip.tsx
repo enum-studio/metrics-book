@@ -1,8 +1,8 @@
 import {
+  changeRoundsToZero,
   formatDifference,
   formatIsTextOnly,
   formatStatus,
-  roundsToZero,
   statusChangeText,
   type FormatStatus,
   type NumberBrand,
@@ -73,7 +73,12 @@ export const statusChange = (
   if (words === null) return null;
   const delta = value - comparison;
   // As on a tile without a status: a change that rounds to 0.0% has no arrow.
-  const flat = comparison !== 0 && roundsToZero(delta / Math.abs(comparison));
+  const flat = changeRoundsToZero(
+    delta,
+    comparison === 0 ? null : delta / Math.abs(comparison),
+    format,
+    brand,
+  );
   const figure = formatIsTextOnly(value, format)
     ? null
     : `${flat ? "" : delta > 0 ? "\u2191 " : delta < 0 ? "\u2193 " : ""}${formatDifference(

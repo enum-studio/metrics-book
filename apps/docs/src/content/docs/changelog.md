@@ -7,6 +7,43 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+### Access
+
+- A note's narrow is masked like every other data exit. A value a record is
+  narrowed to by a dimension carrying a policy tag is masked for a reader
+  without the tag, on the page, `GET /api/v1/records/<type>`, MCP and the PDF
+  export, as a query shows that dimension: a `sha256` narrow equals the chart's
+  value. A `deny` or `null` value is left out of `narrow` and the note stays.
+  Each record lists what it masks in `masked_fields`, and the read's
+  `audit_event` records the tags unmasked and masked. A filter on a masked
+  narrow key is refused with `masked_field_filter`, or `masked_field_denied`
+  for `deny`. So is a reader's row rule on a masked narrow key, as a query
+  refuses a row rule on a masked column; a record's history refuses it before
+  matching, so a match and a miss answer alike. A PDF export folds its notes'
+  decision into its own, so its release is rechecked like a stored answer.
+- A budget refusal for a period another record holds
+  (`records.split_value_case`, `split_and_total`, `split_conflict`,
+  `period_overlaps`, `period_taken`) names that record by id, grain and dates,
+  and its split by dimension, never by value. `records.split_value_case` now
+  suggests reading the record that holds the spelling instead of quoting it.
+  A write narrowed by a key a policy tag masks for the writer is refused with
+  `masked_field_filter`, or `masked_field_denied` for `deny`. A narrow is
+  masked by the tags the served run declares before the catalog sync, as a
+  query is. A record's history answers a row rule on a masked key like a
+  missing record, and a refused read records its masking decision.
+- A dimension with no `reads` edge now takes every tag of its model, which
+  masks reads and refuses writes more widely than before.
+- A writer can now be refused. A write narrowed by a dimension carrying a
+  policy tag the writer may not unmask is refused with `masked_field_filter`,
+  or `masked_field_denied` for `deny`, before the row rule is checked, so the
+  refusal says nothing of which values the rule allows. A write that passed
+  before can fail now.
+- `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
+  `attach.narrow_by` names a dimension carrying a policy tag, and with
+  `policy_tags.split_by_tagged` when a budget's `split_by` names a breakdown
+  bound to one: the budget publishes its split value as `_split_value`, which
+  the project must tag itself. Both are warnings, and neither fails the check.
+
 ### Design kit
 
 - **The status colours are derived as one family.** Better, warning and worse,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  mapQuery,
   partNames,
   scalarAql,
   seriesAql,
@@ -438,6 +439,101 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  describe("a map", () => {
+    const STORES = {
+      points: "stores.location_id",
+      latitude: "stores.latitude",
+      longitude: "stores.longitude",
+      label: "stores.store_name",
+    };
+
+    it("asks its first metric's points over the period and the comparison when it compares", async () => {
+      const { asks } = await pageAsks(
+        context([
+          { map: { ...STORES, metrics: [SALES, ORDERS], compare: true } },
+        ]),
+        lookups,
+      );
+      const built = (over: typeof range) =>
+        mapQuery(STORES, "net_sales", { date: DATE, range: over });
+      expect(asks).toEqual([
+        {
+          kind: "own",
+          block: "0.0",
+          part: "map:0:current",
+          priority: 0,
+          dataset: "sales",
+          aql: built(range)?.aql,
+          input,
+          limit: built(range)?.limit,
+          page_size: built(range)?.page_size,
+        },
+        expect.objectContaining({
+          part: "map:0:comparison",
+          aql: built(comparison)?.aql,
+        }),
+      ]);
+    });
+
+    it("reads an anonymous reader as many points as a table gives, one more to show the cut", async () => {
+      const inputs = { ...STORES, metrics: [SALES] };
+      const { asks } = await pageAsks(
+        context([{ map: inputs }], { anonymous: true }),
+        lookups,
+      );
+      expect(asks).toMatchObject([
+        {
+          part: "map:0:current",
+          limit: 2001,
+          aql: mapQuery(inputs, "net_sales", {
+            date: DATE,
+            range,
+            anonymous: true,
+          })?.aql,
+        },
+      ]);
+    });
+
+    it("asks no comparison unless the map compares, and reads the map's own dataset", async () => {
+      const { asks } = await pageAsks(
+        context([
+          { map: { ...STORES, metrics: [SALES], dataset: "store_sales" } },
+        ]),
+        lookups,
+      );
+      expect(asks.map((ask) => [ask.part, ask.dataset])).toEqual([
+        ["map:0:current", "store_sales"],
+      ]);
+    });
+
+    it("reads a metric without a date over no period and with no comparison", async () => {
+      const { asks } = await pageAsks(
+        context([{ map: { ...STORES, metrics: [NODATE], compare: true } }]),
+        lookups,
+      );
+      expect(asks).toMatchObject([
+        {
+          part: "map:0:current",
+          aql: mapQuery(STORES, "units", { date: null, range })?.aql,
+        },
+      ]);
+    });
+
+    it("refuses only the map's part when the reader may not see its metric", async () => {
+      const { asks, refused } = await pageAsks(
+        context([
+          { map: { ...STORES, metrics: [HIDDEN] } },
+          { notice: { metric: SALES } },
+        ]),
+        lookups,
+      );
+      expect(refused).toMatchObject([
+        { block: "0.0", part: "map:0:current", error: { code: "forbidden" } },
+      ]);
+      expect(asks.map((ask) => ask.part)).toEqual(["notice:current"]);
+    });
+  });
+
   it("asks a statement's label on an entity page only, scoped to the entity", async () => {
     const statement = {
       statement: { label: "orders.customer", dataset: "sales" },
@@ -688,6 +784,15 @@ describe("the part names the browser asks for", () => {
           { statement: { label: "orders.customer", dataset: "sales" } },
           { equation: { metric: SALES } },
           { metrics: { area: "sales" } },
+          {
+            map: {
+              points: "orders.store",
+              latitude: "orders.latitude",
+              longitude: "orders.longitude",
+              metrics: [SALES, ORDERS],
+              compare: true,
+            },
+          },
         ],
         { parameter },
       ),
@@ -716,6 +821,8 @@ describe("the part names the browser asks for", () => {
         `0.6 ${partNames.period(figure(ref), "current")}`,
         `0.6 ${partNames.period(figure(ref), "comparison")}`,
       ]),
+      `0.7 ${partNames.period(partNames.map(0), "current")}`,
+      `0.7 ${partNames.period(partNames.map(0), "comparison")}`,
     ]);
     // The names themselves are the wire contract with the browser.
     expect(named).toEqual([
@@ -738,6 +845,8 @@ describe("the part names the browser asks for", () => {
       "0.6 figure:sales.net_sales:comparison",
       "0.6 figure:sales.orders:current",
       "0.6 figure:sales.orders:comparison",
+      "0.7 map:0:current",
+      "0.7 map:0:comparison",
     ]);
     expect(refused).toEqual([]);
   });

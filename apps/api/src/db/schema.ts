@@ -3147,7 +3147,7 @@ export const pageExport = pgTable(
     ),
     check(
       "page_export_masking",
-      sql`(${table.masking} is null) = (cardinality(${table.answers}) = 0) and (${table.masking} is null or (jsonb_typeof(${table.masking}) = 'object' and jsonb_typeof(${table.masking}->'unmasked') = 'array' and jsonb_typeof(${table.masking}->'masked') = 'array' and not jsonb_path_exists(${table.masking}, '$."unmasked"[*]?(@.type() != "string")'::jsonpath) and not jsonb_path_exists(${table.masking}, '$."masked"[*]?(@.type() != "string")'::jsonpath) and coalesce(${table.masking}->>'catalog', '') ~ '^([a-f0-9]{64})?$'))`,
+      sql`(cardinality(${table.answers}) = 0 or ${table.masking} is not null) and (${table.masking} is null or (jsonb_typeof(${table.masking}) = 'object' and jsonb_typeof(${table.masking}->'unmasked') = 'array' and jsonb_typeof(${table.masking}->'masked') = 'array' and not jsonb_path_exists(${table.masking}, '$."unmasked"[*]?(@.type() != "string")'::jsonpath) and not jsonb_path_exists(${table.masking}, '$."masked"[*]?(@.type() != "string")'::jsonpath) and coalesce(${table.masking}->>'catalog', '') ~ '^([a-f0-9]{64})?$'))`,
     ),
     check(
       "page_export_digests",

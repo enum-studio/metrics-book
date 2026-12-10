@@ -13,7 +13,9 @@ def page_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "Model partners { dimension partner_id { type: 'text' primary_key: true } "
         "dimension partner { type: 'text' } "
         "dimension country { type: 'text' } "
-        "dimension account_manager { type: 'text' } }\n"
+        "dimension account_manager { type: 'text' } "
+        "dimension latitude { type: 'number' } "
+        "dimension longitude { type: 'number' } }\n"
         "Dataset sales { models: [partners] "
         "@tag('domain:sales.partners') metric number_of_partners { type: 'number' } }"
     )

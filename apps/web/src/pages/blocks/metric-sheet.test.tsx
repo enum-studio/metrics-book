@@ -415,6 +415,40 @@ it("keeps a numeric status's figure in the sheet and adds the words, muted", asy
   expect(change?.className).toBe("text-meta text-ink-secondary");
 });
 
+it.each([
+  [0.0049, "€0.00", "flat"],
+  [-0.0049, "€0.00", "flat"],
+  [0.0051, "↑ €0.01 better", "better"],
+  [-0.0051, "↓ €0.01 worse", "worse"],
+])(
+  "shows an amount change of %s with no comparison percent as neutral when it rounds to zero",
+  async (value, text, said) => {
+    await open("/guide?metric=shop.sales", (client) => {
+      client.setQueryData(
+        [
+          ...tileQuery(
+            { dataset: "shop", metric: "sales" },
+            FILTERS,
+            null,
+            false,
+          ).queryKey,
+        ],
+        {
+          label: "sales",
+          format: "[$€]#,##0.00",
+          direction: "higher",
+          value,
+          comparison: 0,
+          spark: [],
+        },
+      );
+    });
+    const change = sheet()?.querySelector("[data-sheet-value] [data-verdict]");
+    expect(change?.textContent).toBe(text);
+    expect(change?.getAttribute("data-verdict")).toBe(said);
+  },
+);
+
 it("gives a sheet value without a status no kit value class", async () => {
   await open("/guide?metric=shop.sales", (client) => {
     client.setQueryData(

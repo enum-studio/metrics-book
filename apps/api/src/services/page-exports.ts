@@ -240,10 +240,13 @@ export function createPageExports(deps: {
         // or a catalog that places tags differently, makes every tag of the
         // catalog count as shown in the clear. A file that read no data, of
         // text alone for one, has no tag to recheck.
+        // A render that folded a decision in, a note's narrow for one,
+        // read data even when it kept no answer.
         const queried =
           pinned.query_datasets.length > 0 ||
           Object.keys(pinned.alert_sources).length > 0 ||
-          row.answers.length > 0;
+          row.answers.length > 0 ||
+          row.masking !== null;
         if (row.status === "done" && queried) {
           const kept = await deps.pool.query<{ id: string }>(
             "select id from query_result where id = any($1::uuid[]) and page_export_id = $2 and expires_at > now()",
