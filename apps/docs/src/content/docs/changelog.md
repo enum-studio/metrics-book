@@ -45,7 +45,36 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+### Sign-in
+
+- Google and Microsoft sign-in now ask which account to use. Before, Google
+  signed in with the browser's default account, so a person signed in to
+  several Google accounts could not choose the one that has access.
+
+### For custom frontends
+
+- Each release publishes two npm packages at its own version, with
+  provenance: `@metrics-book/client`, the typed `/api/v1` client the web app
+  uses, and `@enum-studio/tokens`, the look. The client calls with a session
+  cookie, or with a `token` function for a declared app or a service account,
+  which it sends as `Authorization: Bearer` and never with the cookie.
+  [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client)
+  shows it.
+
+### Monitoring
+
+- A kit render run (`mb kit preview`) reports under its own job name,
+  `kit_preview`, and the rendered Gatus configuration lists it. It reported as
+  `unknown` before. The CLI's list of job names had missed it since the job
+  shipped in 0.1.3, and the security test that compares that list with the
+  runner's jobs had been failing since then.
+
 ### For contributors
+
+- The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
+  `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
+  `gen:api` runs the same command. The warehouse provider is now a literal
+  union, the same type without the import from the runner.
 
 - The goals security test of a withheld window passes again. It was red
   since 0.1.3: anfra 0.25.0's compiler v2

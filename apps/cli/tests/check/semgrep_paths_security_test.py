@@ -54,11 +54,19 @@ def semgrep_hits(scanner: str) -> dict[str, dict[str, list[int]]]:
         clients, _ = client_sources()
         for name, module in clients.items():
             statement = (
-                f'export * from "{module}";\n'
+                REEXPORTS[name].format(module=module)
+                if name in REEXPORTS
+                else f'export * from "{module}";\n'
                 if name.endswith("export.ts")
                 else f'import createClient from "{module}";\n'
             )
             sources[name] = sources.get(name, "") + statement
+        for name, module in TYPED_CLIENT_IN_API.items():
+            statement = REEXPORTS.get(name, 'import {{ createApi }} from "{module}";\n')
+            sources[name] = statement.format(module=module)
+        sources["apps/web/src/api/schema.ts"] = (
+            'export type { paths } from "@metrics-book/client";\n'
+        )
         hosts, _ = host_sources()
         sources.update(
             {name: "".join(statements) for name, statements in hosts.items()}
@@ -127,9 +135,40 @@ def test_only_chart_tests_are_exempt_in_the_charts_package(
     assert CHARTS_TEST not in semgrep_hits["no-fetch-outside-guarded-fetcher"]
 
 
+# The typed client of /api/v1: the SPA may import it, the api never.
+TYPED_CLIENT = "apps/web/src/api/client.ts"
+TYPED_CLIENT_IN_API = {
+    "apps/api/src/rest/typed.ts": "@metrics-book/client",
+    "apps/api/src/services/typed.ts": "@metrics-book/client/dist/index.js",
+    "apps/api/src/semantic/typed.ts": "../../../../packages/client/src/index.ts",
+    "apps/api/src/semantic/engine-typed.ts": (
+        "../../node_modules/@metrics-book/client/dist/index.js"
+    ),
+    "apps/api/src/rest/reexport.ts": "@metrics-book/client",
+    "apps/api/src/rest/type-reexport.ts": "@metrics-book/client",
+    "apps/api/src/services/type-reexport.ts": "../../../../packages/client/src",
+}
+TYPE_EXPORT = 'export type {{ paths }} from "{module}";\n'
+# Named re-exports, a value and a type-only one, each on line 1. semgrep reads
+# `export { x } from` as an import; `export type { x } from` needs the regex.
+REEXPORTS = {
+    "apps/api/src/rest/reexport.ts": 'export {{ createApi }} from "{module}";\n',
+    "apps/api/src/rest/type-reexport.ts": (
+        'export type {{ paths }} from "{module}";\n'
+    ),
+    "apps/api/src/services/type-reexport.ts": (
+        'export type {{\n  paths,\n  components,\n}} from "{module}";\n'
+    ),
+    "apps/api/src/services/reexport.ts": 'export {{ coreClient }} from "{module}";\n',
+    "apps/api/src/services/type-export.ts": TYPE_EXPORT,
+    "apps/web/src/reports/type-export.ts": TYPE_EXPORT,
+}
+
+
 def client_sources() -> tuple[dict[str, str], tuple[str, ...]]:
-    client = "apps/web/src/api/client.ts"
     guarded = (
+        # The SPA's own client imports @metrics-book/client, not openapi-fetch.
+        TYPED_CLIENT,
         "apps/web/src/api/other.ts",
         "apps/web/src/apps/web/src/api/client.ts",
         "apps/web/src/reports/client.ts",
@@ -137,8 +176,13 @@ def client_sources() -> tuple[dict[str, str], tuple[str, ...]]:
         "apps/web/src/reports/common.ts",
         "apps/web/src/reports/export.ts",
         "apps/web/src/reports/relative.ts",
+        "apps/api/src/services/reexport.ts",
+        "apps/api/src/services/type-export.ts",
+        "apps/web/src/reports/type-export.ts",
     )
-    sources = {name: "openapi-fetch" for name in (client, *guarded)}
+    sources = {name: "openapi-fetch" for name in guarded}
+    sources["apps/api/src/services/reexport.ts"] = "@holistics/anfra-sdk/api"
+    sources["apps/web/src/reports/type-export.ts"] = "@holistics/anfra-sdk/api"
     sources["apps/web/src/reports/api.ts"] = "@holistics/anfra-sdk/api"
     sources["apps/web/src/reports/relative.ts"] = (
         "../../node_modules/@holistics/anfra-sdk/dist/api.js"
@@ -181,7 +225,7 @@ def host_sources() -> tuple[dict[str, tuple[str, ...]], int]:
     return sources, len(approved)
 
 
-def test_only_the_spa_client_may_import_openapi_fetch(
+def test_no_app_file_but_the_engine_may_import_openapi_fetch(
     semgrep_hits: dict[str, dict[str, list[int]]],
 ) -> None:
     _, guarded = client_sources()
@@ -194,6 +238,14 @@ def test_only_the_spa_client_may_import_openapi_fetch(
     ) == sorted(name for name in guarded if "/reports/" not in name)
     report_hits = semgrep_hits["report-host-sdk-only"]
     assert set(guarded) <= hits.keys() | report_hits.keys()
+
+
+def test_the_api_never_imports_the_typed_client(
+    semgrep_hits: dict[str, dict[str, list[int]]],
+) -> None:
+    hits = semgrep_hits["no-typed-client-in-api"]
+    assert hits == {name: [1] for name in TYPED_CLIENT_IN_API}
+    assert "apps/web/src/api/schema.ts" not in hits
 
 
 def test_only_the_report_host_may_import_the_two_error_helpers(

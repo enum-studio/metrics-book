@@ -38,9 +38,33 @@ Stops being right when the release builds and deploys the site itself.
 
 ## Publishing to PyPI
 
-**Publish through `pypa/gh-action-pypi-publish` in the GitHub environment `pypi`, as the last irreversible step.** Images and docs must succeed first, because a PyPI version number cannot be reused.
+**Publish through `pypa/gh-action-pypi-publish` in the GitHub environment `pypi`, after the images and docs.** Images and docs must succeed first, because a PyPI version number cannot be reused. Only npm comes later (Publishing to npm).
 
 Stops being right when the images move to a second registry.
+
+## Publishing to npm
+
+**Publish `@metrics-book/client` and `@enum-studio/tokens` to npm at each release, at the release's version, by npm trusted publishing from the GitHub environment `npm`, after PyPI.** Martin decided it on 10 December 2026 (headless spec, D10). No npm token is stored anywhere: npm exchanges the job's OIDC token for a short publish credential when the token names this repository, `release.yml` and the `npm` environment. npm does not check the ref, so anyone with write access could push a branch with an edited `release.yml` and run it in that environment; the trusted publisher alone does not stop that. The tokens keep the `enum-studio` scope because another Enum Studio product shares them.
+
+Two jobs do it, the way `wheel` and `pypi` split. `npm-packages` holds no credential (`contents: read`): it checks the client's types against `openapi.json`, runs the client's tests, which pack the tarball and import it outside the workspace, packs both packages with `pnpm pack` and proves each tarball with `npm publish --dry-run`. It runs on a manual run too, so the whole path short of the upload runs before any tag. `npm` runs on a tag push only, and only while the repository variable `NPM_PUBLISH` is `true`, with `contents: read` and `id-token: write`, and publishes those same tarballs with `npm publish --provenance --access public`. `pnpm pack` writes the published manifest: it swaps the client's `exports` for `publishConfig.exports`, which point at `dist/`, so the web app imports the client's source from the workspace with no build step and npm gets compiled JavaScript and declarations. The job refuses an npm older than 11.5.1, the first with trusted publishing; Node 24's bundled npm is newer, so nothing is installed.
+
+**After PyPI, not before.** An npm version can never be reused either, so npm waits for the images, their signed manifests and the docs, like PyPI. Between the two, the CLI is the release: `mb upgrade` and every deployment read PyPI and the images, while the npm packages serve custom frontends. A failure in the new, least proven step must not hold back the CLI. If `npm` fails, PyPI and the images are already out; rerunning the job publishes what is missing and skips a package whose published tarball has the same SHA-512, and refuses one that differs. `github-release` waits for `npm` and runs when it published or was skipped, never when it failed or was cancelled, so the release page appears once everything it names is published.
+
+**Off until the maintainer's setup is done.** A trusted publisher can be added only to a package that exists, and a new one lapses unless it publishes within 2 days, so the first releases come before npm is ready. While `NPM_PUBLISH` is not `true` the `npm` job is skipped: the images, PyPI, the docs and the GitHub release go out as before, and `npm-packages` still builds, tests, packs and dry-runs both packages on every release, so they stay proven.
+
+**The protection is the `npm` environment and npm's own package settings, set by a maintainer.** These are settings, not files, so no test here proves them. The maintainer sets npm up in this order, for each of `@metrics-book/client` (npm org `metrics-book`) and `@enum-studio/tokens` (npm org `enum-studio`):
+
+1. Publish the package once by hand from a maintainer's own npm login. A trusted publisher is a setting of an existing package, so it cannot be added before then.
+2. Within 2 days before the tag that first publishes through it, add the trusted publisher: GitHub Actions, owner `enum-studio`, repository `metrics-book`, workflow `release.yml`, environment `npm`, and allow direct `npm publish`. npm marks the environment optional; leave it blank and the `npm` environment's tag rule and reviewer protect nothing, so it is required here. Publishers created after 3 September 2026 allow only `npm stage publish` by default, and the job runs `npm publish`. A new trusted publisher expires unless it completes a successful publish within 2 days. If it lapses, delete it, create it again and publish through it within 2 days.
+3. Limit the GitHub environment `npm` to tags matching `v*.*.*`, as `pypi` is, so a branch run cannot get its OIDC token, and give it a required reviewer, so a tag run waits for a maintainer before it publishes.
+4. Set the repository variable `NPM_PUBLISH` to `true`. The next tag publishes both packages.
+5. After the first publish from CI, set each package's publishing access to "Require two-factor authentication and disallow tokens", so only the trusted publisher can publish it.
+
+The release job also checks that the downloaded tarballs are byte for byte the ones `npm-packages` packed, by the SHA-512 that job recorded, and publishes no package but these two.
+
+Unproven until the first release with `NPM_PUBLISH` on: the maintainer's setup above, the trusted publisher on each package, provenance shown on npm for each version, and `npm publish --dry-run` on the runner. `release_dry_run.py` packs both packages locally and checks each tarball's files, version and manifest, which is what can be proved without npm.
+
+Stops being right when the client needs releases of its own between stack releases, or npm trusted publishing gains an approval of its own that replaces the environment.
 
 ## Native image builds
 
@@ -152,6 +176,6 @@ Stops being right when a project needs restore from inside the stack.
 
 ## Job timeouts and one release at a time
 
-**Every release job has `timeout-minutes`, and the workflow queues runs per ref and never cancels a running release.** A hung job otherwise runs to GitHub's 6 hour default on the repository's bill. Limits: `check` 10, `wheel` 10, `manifests` 10, `pypi` 10, `github-release` 10, `docs` 20 (a pnpm install and the docs build), `images` 60 (the native arm64 build is the slowest step and its runner time is unproven until the first release). The `concurrency` group is the workflow and the ref, with `cancel-in-progress: false`, because cancelling a run after the registry push or the PyPI upload would leave a half-published release that cannot be reused.
+**Every release job has `timeout-minutes`, and the workflow queues runs per ref and never cancels a running release.** A hung job otherwise runs to GitHub's 6 hour default on the repository's bill. Limits: `check` 10, `wheel` 10, `manifests` 10, `pypi` 10, `npm` 10, `npm-packages` 15 (a pnpm install, the client's tests and two packs), `github-release` 10, `docs` 20 (a pnpm install and the docs build), `images` 60 (the native arm64 build is the slowest step and its runner time is unproven until the first release). The `concurrency` group is the workflow and the ref, with `cancel-in-progress: false`, because cancelling a run after the registry push or the PyPI upload would leave a half-published release that cannot be reused.
 
 Stops being right when a first real release shows an image build needing more than 60 minutes, or when two tags must build at once.

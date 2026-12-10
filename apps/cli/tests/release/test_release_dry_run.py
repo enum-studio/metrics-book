@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -54,3 +55,86 @@ def test_installed_project_check_must_succeed(
         assert error.value.result["field"] == "mb_check"
         assert error.value.result["value"]["exit_code"] == exit_code
         assert "private diagnostic" not in json.dumps(error.value.result)
+
+
+def test_npm_packages_pack_both_tarballs_at_the_release_version(
+    tmp_path: Path, release_dry_run
+) -> None:
+    manifest = release_dry_run.ROOT / "packages/client/package.json"
+    version = json.loads(manifest.read_text())["version"]
+    packed = release_dry_run.npm_packages(version, tmp_path)
+    assert {each["name"]: each["version"] for each in packed} == {
+        "@metrics-book/client": version,
+        "@enum-studio/tokens": version,
+    }
+    client = next(each for each in packed if each["name"] == "@metrics-book/client")
+    assert client["files"] == [
+        "LICENSE",
+        "README.md",
+        "dist/index.d.ts",
+        "dist/index.js",
+        "dist/schema.d.ts",
+        "package.json",
+    ]
+
+
+GOOD_MANIFEST = {
+    "name": "@enum-studio/tokens",
+    "version": "1.2.3",
+    "publishConfig": {"access": "public", "provenance": True},
+    "repository": {"directory": "packages/tokens"},
+}
+
+
+def tarball(folder: Path, manifest: dict, extra: str | None = None) -> Path:
+    package = folder / "package"
+    package.mkdir(parents=True)
+    for name in ("LICENSE", "README.md", "a.css", *([extra] if extra else [])):
+        (package / name).write_text("x")
+    (package / "package.json").write_text(json.dumps(manifest))
+    packed = folder / "out.tgz"
+    with tarfile.open(packed, "w:gz") as archive:
+        archive.add(package, arcname="package")
+    return packed
+
+
+def test_npm_tarball_lists_its_files(tmp_path: Path, release_dry_run) -> None:
+    checked = release_dry_run.check_npm_tarball(
+        tarball(tmp_path, GOOD_MANIFEST), "packages/tokens", "1.2.3", ("a.css",)
+    )
+    assert checked["files"] == ["LICENSE", "README.md", "a.css", "package.json"]
+
+
+@pytest.mark.parametrize(
+    "manifest,extra,version,field",
+    [
+        (GOOD_MANIFEST, "secret.env", "1.2.3", "files"),
+        (GOOD_MANIFEST, None, "1.2.4", "version"),
+        ({**GOOD_MANIFEST, "private": True}, None, "1.2.3", "manifest"),
+        ({**GOOD_MANIFEST, "publishConfig": {}}, None, "1.2.3", "manifest"),
+        (
+            {**GOOD_MANIFEST, "dependencies": {"x": "workspace:*"}},
+            None,
+            "1.2.3",
+            "manifest",
+        ),
+        *(
+            (
+                {**GOOD_MANIFEST, "scripts": {script: "node x.js"}},
+                None,
+                "1.2.3",
+                "install_scripts",
+            )
+            for script in ("preinstall", "install", "postinstall", "prepare")
+        ),
+        ({**GOOD_MANIFEST, "engines": {"node": ">=24 <25"}}, None, "1.2.3", "engines"),
+    ],
+)
+def test_npm_tarball_refuses_what_must_not_be_published(
+    tmp_path: Path, release_dry_run, manifest, extra, version, field
+) -> None:
+    with pytest.raises(release_dry_run.DryRunError) as error:
+        release_dry_run.check_npm_tarball(
+            tarball(tmp_path, manifest, extra), "packages/tokens", version, ("a.css",)
+        )
+    assert error.value.result["field"] == f"@enum-studio/tokens_{field}"

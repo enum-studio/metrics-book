@@ -511,6 +511,34 @@ describe("the sign-in page", () => {
     expect(response.status).toBe(303);
   });
 
+  it("asks Google and Microsoft to let a person choose the account", async () => {
+    for (const [provider, host] of [
+      ["google", "accounts.google.com"],
+      ["microsoft", "login.microsoftonline.com"],
+    ] as const) {
+      const response = await apiWith([], all).request(
+        "/sign-in",
+        {
+          method: "POST",
+          headers: {
+            origin: BASE,
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+            "x-forwarded-for": provider === "google" ? "10.9.8.1" : "10.9.8.2",
+          },
+          body: `provider=${provider}`,
+        },
+        { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+      );
+      expect(response.status, provider).toBe(303);
+      const location = new URL(response.headers.get("location") ?? "");
+      expect(location.host, provider).toBe(host);
+      expect(location.searchParams.get("prompt"), provider).toBe(
+        "select_account",
+      );
+    }
+  });
+
   it("offers a button for each configured provider and no other", async () => {
     const offered = async (providers: SignInProviders) => {
       const page = await (

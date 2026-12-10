@@ -27,6 +27,21 @@ import { Hono } from "hono";
 export * from "@holistics/anfra-sdk/api";
 
 // ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export { coreClient } from "@holistics/anfra-sdk/api";
+
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export { default as createClient } from "openapi-fetch";
+
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export type { paths as anfraPaths } from "@holistics/anfra-sdk/api";
+
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
+export type { ClientOptions } from "openapi-fetch";
+
+// ok: no-anfra-client-outside-engine
+export type { Local } from "./local.js";
+
+// ruleid: no-anfra-client-outside-engine, report-host-sdk-only, report-host-sdk-error-helpers-only
 import { coreClient as relative } from "../../node_modules/@holistics/anfra-sdk/dist/api.js";
 
 // ruleid: no-anfra-client-outside-engine, report-host-sdk-only

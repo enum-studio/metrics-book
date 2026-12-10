@@ -15,7 +15,10 @@ const FILTERS = pageFilters(
   {},
   { today: TODAY, weekStarts: "monday" },
 );
-const INPUTS = {
+// A table block's inputs, as the page answer carries them: JSON values.
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Inputs = { [key: string]: Json };
+const INPUTS: Inputs = {
   rows: "shop.name",
   columns: [
     { dimension: "shop.status" },
@@ -380,7 +383,7 @@ it("breaks equal metric values by key and retains missing segment values only in
 
 /** Opens a page of the given table blocks, each answering `answer(inputs)`. */
 const showTables = (
-  tables: readonly Readonly<Record<string, unknown>>[],
+  tables: readonly Inputs[],
   answer: (
     inputs: Readonly<Record<string, unknown>>,
   ) => ReturnType<typeof answerOf>,
@@ -396,7 +399,7 @@ const showTables = (
         answer(table),
       );
   });
-const PLAIN = {
+const PLAIN: Inputs = {
   rows: "shop.name",
   columns: [{ metric: "sales", dataset: "shop" }],
 };
@@ -417,7 +420,7 @@ const cells = (row: number) =>
   ].map((each) => each.textContent);
 
 it("draws text and date metrics as text instead of failing the page", async () => {
-  const inputs = {
+  const inputs: Inputs = {
     rows: "shop.name",
     columns: [
       { metric: "latest_status", dataset: "shop" },

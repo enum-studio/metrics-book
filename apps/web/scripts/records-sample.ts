@@ -1,6 +1,6 @@
 import { isObject } from "../../api/src/semantic/parse.ts";
 import type { APIResponse } from "@playwright/test";
-import type { operations } from "../src/api/schema.d.ts";
+import type { operations } from "../src/api/schema.ts";
 import { segmentDimension } from "../src/pages/blocks/table/aql.ts";
 
 export async function readSampleQuery(

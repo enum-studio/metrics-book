@@ -4,6 +4,14 @@ The look Power BI Metrics Book and Metrics Book share: Enum Studio's brand as CS
 
 A product sets only its name beside the mark and nothing else of its own.
 
+## Install
+
+Each Metrics Book release publishes this package to npm at the release's version, with provenance, from `packages/tokens` in the Metrics Book repository.
+
+```sh
+npm install @enum-studio/tokens
+```
+
 ## Files
 
 | Import                           | What it holds                                                                                                                                                                      |
