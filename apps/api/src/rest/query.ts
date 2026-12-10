@@ -26,7 +26,10 @@ import {
   queryInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call this: any credential the resource takes
+callers("any", "query");
 
 const queryValue: z.ZodType<QueryValue> = z
   .lazy(() =>

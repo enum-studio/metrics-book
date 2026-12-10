@@ -25,7 +25,31 @@ import {
   jsonBody,
   validate,
   type RestEnv,
+  callers,
 } from "./validation.js";
+// Who may call these (requireReader in services/questions.ts): a person or a service account.
+callers(
+  "any",
+  "list_question_docs_gaps",
+  "question_summary",
+  "list_resource_answers",
+  "list_questions",
+  "get_question",
+);
+// Who may call these (requireWriter in services/questions.ts): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "ask_question",
+  "edit_question",
+  "delete_question",
+  "answer_question",
+  "request_question_docs",
+  "close_question_docs",
+  "edit_answer",
+  "delete_answer",
+  "verify_answer",
+  "unverify_answer",
+);
 
 /**
  * Questions on a resource and their answers

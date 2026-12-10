@@ -1,3 +1,4 @@
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { teamAlertRoutes } from "./rest/team-alerts.js";
 import { alertEditorRoutes } from "./rest/alert-editors.js";
 import type { TeamAlerts } from "./services/team-alerts.js";
@@ -1159,9 +1160,13 @@ export function createApp(
           )
         ).rows[0]?.email
       : undefined;
+    const oauthQuery = signedQueryOf(c.req.url);
     return c.html(
       signInPage(signInOptions(context), shown, {
-        oauthQuery: signedQueryOf(c.req.url),
+        oauthQuery,
+        queryVerified:
+          oauthQuery !== "" &&
+          (await verifyOAuthQueryParams(oauthQuery, context.secret)),
         returnTo: authorizeReturn(c.req.query("return"), ui),
         refusal: error === undefined ? "" : refusalSentence(error),
         // The page's own words; the query only chooses whether they show.
@@ -1252,9 +1257,13 @@ export function createApp(
       const headers = new Headers(signInHeaders);
       const retryAfter = answered.headers.get("retry-after");
       if (retryAfter !== null) headers.set("retry-after", retryAfter);
+      const context = await deps.auth.$context;
       return c.html(
-        signInPage(signInOptions(await deps.auth.$context), shown, {
+        signInPage(signInOptions(context), shown, {
           oauthQuery: signedQuery,
+          queryVerified:
+            signedQuery !== undefined &&
+            (await verifyOAuthQueryParams(signedQuery, context.secret)),
           returnTo: authorizeReturn(return_to, ui),
           apps: declaredApps(),
           email,

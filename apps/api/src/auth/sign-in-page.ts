@@ -95,6 +95,8 @@ export type SignInState = {
   notice?: string;
   /** The apps the project declares (access/apps.yml), by name: one is named on the page. */
   apps?: { has(name: string): boolean };
+  /** Whether oauthQuery's signature and expiry verified (verifyOAuthQueryParams); only then is an app named. */
+  queryVerified?: boolean;
 };
 
 /** Who sent the person to sign in: a declared app, by its name, a connector or the CLI. */
@@ -106,11 +108,14 @@ export type SignInClient =
  * here, or null when nothing did. The query is not checked yet, so an app is
  * named only when the project declares it; any other client is a connector,
  * which the provider checks before anything is granted.
+ * An app is named only from a query whose signature verified: an address a
+ * stranger wrote shows the generic line, never a name of their choosing.
  */
 export function signInClient(
   oauthQuery: string,
   returnTo: string,
   apps: { has(name: string): boolean },
+  verified = false,
 ): SignInClient | null {
   if (returnTo === DEVICE_PAGE) return { kind: "cli" };
   const query =
@@ -121,7 +126,7 @@ export function signInClient(
         : null;
   if (query === null) return null;
   const app = appOfClient(new URLSearchParams(query).get("client_id") ?? "");
-  return app !== null && apps.has(app)
+  return verified && oauthQuery !== "" && app !== null && apps.has(app)
     ? { kind: "app", name: app }
     : { kind: "connector" };
 }
@@ -245,9 +250,10 @@ export function signInPage(
     email = "",
     notice = "",
     apps = new Set<string>(),
+    queryVerified = false,
   }: SignInState = {},
 ) {
-  const client = signInClient(oauthQuery, returnTo, apps);
+  const client = signInClient(oauthQuery, returnTo, apps, queryVerified);
   // The CLI's sign-in ends on this site's own device page, so it keeps one mark.
   const forClient = client !== null && client.kind !== "cli";
   const returning =

@@ -13,7 +13,15 @@ import {
   qualityResourceAnswer,
   type QualityService,
 } from "../services/quality.js";
-import { describe, emptyQuery, type RestEnv, validate } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  type RestEnv,
+  validate,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_quality", "get_resource_quality");
 
 const qualityQuery = z.strictObject({
   who: z.enum(QUALITY_WHO).optional(),

@@ -215,6 +215,35 @@ describe("a declared app's sign-in", () => {
   });
 });
 
+describe("the sign-in page names an app only from a query the provider signed", () => {
+  it("shows the generic line for an address a stranger wrote, and for a tampered signed query", async () => {
+    const app = await declareApp();
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: app.client,
+      redirect_uri: APP_REDIRECT,
+      scope: SCOPE,
+      state: "state-1",
+      resource: API,
+    });
+    const forged = await (await send(`/sign-in?${query.toString()}`)).text();
+    expect(forged).not.toContain(`<bdi>${app.name}</bdi>`);
+    const signed = new URLSearchParams({
+      response_type: "code",
+      client_id: app.client,
+      redirect_uri: APP_REDIRECT,
+      scope: SCOPE,
+      state: "state-1",
+      resource: API,
+      exp: String(Math.floor(Date.now() / 1000) + 600),
+      sig: "not-a-signature",
+    });
+    const tampered = await (await send(`/sign-in?${signed.toString()}`)).text();
+    expect(tampered).not.toContain(`<bdi>${app.name}</bdi>`);
+    expect(tampered).toContain("An MCP client asks to connect as you.");
+  });
+});
+
 // The person's first sign-in starts inside the client's request: the sign-in
 // page hands the provider's signed query back, so the provider carries on to
 // the consent page instead of the site's home.

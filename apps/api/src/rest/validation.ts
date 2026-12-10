@@ -245,7 +245,7 @@ export const SESSION_ONLY = [{ sessionCookie: [] }];
  * kind.
  *
  * - any: a person's session, the CLI, a declared app on a read, a service
- *   account. The default.
+ *   account.
  * - no_app: the same without a declared app: a person's session, the CLI or
  *   a service account. The stack's operations refuse a client of someone
  *   else's making (ops-action.ts).
@@ -266,7 +266,7 @@ export type Callers =
   | "session"
   | "session_or_app_profile";
 
-/** The operations whose callers a route module declares (Callers); any other takes "any". */
+/** The operations whose callers a route module declares (Callers); every operation must have one. */
 export const operationCallers = new Map<string, Callers>();
 
 /** Declares who may call these operations, beside the routes that serve them. */

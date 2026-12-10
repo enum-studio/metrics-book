@@ -11,7 +11,9 @@ import {
   type ActionService,
 } from "../services/actions.js";
 import { sendAnswer } from "../services/action-send.js";
-import { invalidInput } from "./validation.js";
+import { invalidInput, callers } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "run_action", "get_action_send");
 
 /**
  * POST /api/v1/actions/:name, the one route that runs a declared action. The

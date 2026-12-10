@@ -9,11 +9,13 @@ import {
   goalsCsv,
   type GoalsService,
 } from "../services/goals.js";
-import { describe, validate, type RestEnv } from "./validation.js";
+import { describe, validate, type RestEnv, callers } from "./validation.js";
 import {
   withQueryResponse,
   bufferedQueryResponse,
 } from "../http/query-response.js";
+// Who may call this (services/goals.ts refuses a service account): a person through any credential.
+callers("person", "get_goals");
 
 export function goalsRoutes(
   authenticate: Authenticate,

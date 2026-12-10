@@ -10,7 +10,10 @@ import {
   invalidInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_record_history", "list_records");
 
 const recordsAnswer = z.object({ records: z.array(recordAnswer) });
 

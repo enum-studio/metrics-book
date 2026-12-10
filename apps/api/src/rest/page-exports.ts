@@ -17,7 +17,10 @@ import {
   validate,
   emptyQuery,
   type RestEnv,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "exchange_page_export_render", "export_page", "get_page_export");
 
 export const pageExportInput = z.strictObject({
   format: z.enum(["present", "markdown", "pdf", "pptx"]),

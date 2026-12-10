@@ -247,7 +247,7 @@ A declared app calls as the person signed in:
 - It reads the shared `/api/v1` read routes the person may read: the catalog, metrics, datasets, pages and reports, `POST /api/v1/query` and a page read, with the person's roles, row rules and masking, audited as theirs.
 - It reads `GET /api/v1/me`, who signed in, when it holds `profile`.
 - It ends its own grant at the revocation endpoint.
-- It reads and writes nothing of the person's own: pins, saved items, recents and home choices, read or changed, and alerts, follows and preferences, take the person's own sign-in, a browser session or the CLI. Those answer 403 to an app's token, and so does every other write.
+- It reads and writes nothing of the person's own: pins, saved items, recents and home choices, read or changed, and alerts and follows, take the person's own sign-in, a browser session or the CLI, and preferences take a browser session alone. Those answer 403 to an app's token, and so does every other write.
 - It never reads the admin routes (the audit log, People and the usage report) or the stack's operations, even for an admin or an operator, and its token is refused at `/api/mcp`.
 
 A service account calls as itself, for every viewer:

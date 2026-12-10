@@ -14,9 +14,17 @@ import {
   renderValues,
 } from "../services/metric-values.js";
 import { ServiceError } from "../services/query.js";
-import { describe, nameInput, type RestEnv, validate } from "./validation.js";
+import {
+  describe,
+  nameInput,
+  type RestEnv,
+  validate,
+  callers,
+} from "./validation.js";
 
 import { valuesAnswer } from "../services/metric-values-shapes.js";
+// Who may call this: any credential the resource takes
+callers("any", "get_metric_values");
 
 // Whether a value is offered is the metric's own block: the service refuses with the list.
 const choice = z.string().min(1).max(512);

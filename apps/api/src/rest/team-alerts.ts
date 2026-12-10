@@ -19,6 +19,14 @@ import {
   jsonBody,
   type RestEnv,
 } from "./validation.js";
+// Who may call these (currentPerson in services/team-alerts.ts decides): a person's own browser session or the CLI.
+callers(
+  "own_sign_in",
+  "create_team_alert",
+  "update_team_alert",
+  "delete_team_alert",
+  "team_alert_history",
+);
 
 // Who may call these (currentPerson in services/team-alerts.ts decides): a person's own browser session or the CLI.
 callers("own_sign_in", "mute_team_alert");

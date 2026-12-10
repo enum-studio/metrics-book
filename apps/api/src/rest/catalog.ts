@@ -35,7 +35,24 @@ import {
   type RestEnv,
   searchInput,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers(
+  "any",
+  "search",
+  "list_catalog_tree",
+  "list_model_folder",
+  "list_models",
+  "list_catalog_sources",
+  "list_catalog_syncs",
+  "get_metric",
+  "get_dataset",
+  "get_term",
+  "list_labels",
+  "get_label",
+  "trace_lineage",
+);
 
 export function catalogRoutes(
   authenticate: Authenticate,

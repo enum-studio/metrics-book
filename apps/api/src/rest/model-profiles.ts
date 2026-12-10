@@ -15,8 +15,13 @@ import {
   invalidInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
 import type { Context } from "hono";
+// Who may call these: any credential the resource takes
+callers("any", "get_model_profile", "get_raw_table_profile");
+// Who may call this (canRequest in services/model-profiles.ts): a person.
+callers("person", "request_model_profile");
 
 const path = "/catalog/models/:name/profile";
 const params = z.strictObject({ name: modelPreviewName });

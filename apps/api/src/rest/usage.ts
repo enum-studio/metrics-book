@@ -8,7 +8,15 @@ import {
   usageKindParam,
   type ResourceUsageService,
 } from "../services/resource-usage.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "list_usage", "get_usage");
 
 const one = z.strictObject({
   kind: usageKindParam,

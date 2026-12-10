@@ -8,7 +8,15 @@ import {
   modelPreviewName,
   rawPreviewName,
 } from "../services/model-previews.js";
-import { describe, emptyQuery, type RestEnv, validate } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  type RestEnv,
+  validate,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_model_preview", "get_raw_table_preview");
 
 export function modelPreviewRoutes(
   authenticate: Authenticate,

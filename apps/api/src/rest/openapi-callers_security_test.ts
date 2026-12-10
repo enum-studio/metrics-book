@@ -25,6 +25,9 @@ import { roleUrl } from "../../test/database.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
+import { createGoalsService } from "../services/goals.js";
+import { createNotifications } from "../services/alert-checks.js";
+import { createTeamAlerts } from "../services/team-alerts.js";
 import { createPins } from "../services/pins.js";
 import { createRateLimiter } from "../services/rate-limit.js";
 import { createSyncRequests } from "../services/sync-requests.js";
@@ -57,7 +60,21 @@ const act = createOpsAction({
   audit,
   limiter: createRateLimiter(pool, { limit: 10000, windowSeconds: 3600 }),
 });
+// The services whose own refusal of a caller is what the document claims; the
+// check comes before any of their other dependencies, so these stand in for
+// the rest.
 const extra = {
+  goals: createGoalsService({
+    audit,
+    authorizer,
+  } as unknown as Parameters<typeof createGoalsService>[0]),
+  notifications: createNotifications(pool, {
+    audit,
+    authorizer,
+  } as unknown as Parameters<typeof createNotifications>[1]),
+  teamAlerts: createTeamAlerts({ pool, audit } as unknown as Parameters<
+    typeof createTeamAlerts
+  >[0]),
   pins: createPins({
     pool,
     audit,
@@ -265,6 +282,125 @@ async function securityOf() {
   return found;
 }
 
+type Parameter = {
+  name: string;
+  in: string;
+  required?: boolean;
+  schema?: { enum?: unknown[]; type?: string; minimum?: number };
+};
+type Operation = {
+  operationId?: string;
+  security?: Requirement[];
+  parameters?: Parameter[];
+};
+
+/** A value that passes a parameter's own validation, so the credential check is what answers. */
+function sample(parameter: Parameter): string {
+  const schema = parameter.schema ?? {};
+  const first = schema.enum?.[0];
+  if (typeof first === "string" || typeof first === "number")
+    return String(first);
+  if (schema.type === "integer" || schema.type === "number")
+    return String(schema.minimum ?? 1);
+  return parameter.name === "id" ? randomUUID() : "x";
+}
+
+/**
+ * GET operations the sweep cannot ask, each with the reason. Every other GET
+ * of /api/v1 is called with the service account's key and a declared app's
+ * token. A route that is public or browser-only lists no bearer credential
+ * for them and is checked the same way.
+ */
+const SWEPT_ELSEWHERE = new Map<string, string>();
+
+/**
+ * GET operations whose route this test's app does not mount, because the
+ * service behind each needs a fixture (the query engine, the catalog, the
+ * ops jobs) that service-account.ts does not build. The sweep says so rather
+ * than skipping them: it fails when this list and the unmounted routes differ.
+ */
+const UNMOUNTED: string[] = [
+  "download_query_link",
+  "download_query_result",
+  "evaluate_alerts",
+  "get_action_send",
+  "get_book",
+  "get_book_area",
+  "get_cache",
+  "get_curated_team",
+  "get_dataset",
+  "get_label",
+  "get_metric",
+  "get_metric_bridge",
+  "get_metric_drivers",
+  "get_metric_owners",
+  "get_metric_values",
+  "get_model_preview",
+  "get_model_profile",
+  "get_model_sql",
+  "get_model_tests",
+  "get_notification_settings",
+  "get_own_home",
+  "get_page",
+  "get_page_export",
+  "get_page_preview",
+  "get_quality",
+  "get_question",
+  "get_raw_table_preview",
+  "get_raw_table_profile",
+  "get_record_history",
+  "get_report",
+  "get_report_definition",
+  "get_report_preview",
+  "get_resource_quality",
+  "get_saved_state",
+  "get_shell",
+  "get_term",
+  "get_usage",
+  "get_usage_report",
+  "get_warehouse_resources",
+  "list_access_assignments",
+  "list_access_invitations",
+  "list_alert_editors",
+  "list_alert_recipients",
+  "list_catalog_sources",
+  "list_catalog_syncs",
+  "list_catalog_tree",
+  "list_curated_teams",
+  "list_labels",
+  "list_metric_follows",
+  "list_metric_owners",
+  "list_model_folder",
+  "list_models",
+  "list_personal_alerts",
+  "list_question_docs_gaps",
+  "list_questions",
+  "list_records",
+  "list_reports",
+  "list_resource_answers",
+  "list_saved",
+  "list_saved_views",
+  "list_usage",
+  "my_metrics",
+  "ops_check",
+  "ops_diff",
+  "ops_disk_report",
+  "ops_doctor",
+  "ops_metrics",
+  "ops_queries",
+  "ops_request",
+  "ops_rollback_current",
+  "ops_run",
+  "ops_top",
+  "ops_usage",
+  "ops_whoami",
+  "question_summary",
+  "read_query_result",
+  "read_sync_review",
+  "search",
+  "trace_lineage",
+];
+
 describe("the credentials an operation lists are the credentials that get through", () => {
   it("lists exactly the kinds that pass, for one route of each declared kind", async () => {
     const security = await securityOf();
@@ -319,5 +455,80 @@ describe("the credentials an operation lists are the credentials that get throug
       }
     }
     expect(mismatches).toEqual([]);
+  }, 900_000);
+  it("lists a service account and a declared app exactly when each gets through, on every GET", async () => {
+    const { paths } = await generateOpenApiDocument();
+    const gets: { id: string; url: string; security: Requirement[] }[] = [];
+    for (const [path, item] of Object.entries(paths)) {
+      const operation = (item as Record<string, Operation | undefined>)["get"];
+      if (operation?.operationId === undefined) continue;
+      if (SWEPT_ELSEWHERE.has(operation.operationId)) continue;
+      const parameters = operation.parameters ?? [];
+      let url = path;
+      for (const parameter of parameters)
+        if (parameter.in === "path")
+          url = url.replace(`{${parameter.name}}`, sample(parameter));
+      const query = new URLSearchParams();
+      for (const parameter of parameters)
+        if (parameter.in === "query" && parameter.required === true)
+          query.set(parameter.name, sample(parameter));
+      gets.push({
+        id: operation.operationId,
+        url: `${url}${query.size > 0 ? `?${query.toString()}` : ""}`,
+        security: operation.security ?? [],
+      });
+    }
+    expect(gets.length).toBeGreaterThan(40);
+    await built.sync();
+    const admin = await signIn(built, ["admin"]);
+    const made = await from(
+      built.app,
+      `/api/v1/admin/service-accounts/${account.name}/api-keys`,
+      {
+        method: "POST",
+        headers: {
+          cookie: admin,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    expect(made.status).toBe(201);
+    const apiKey = z.string().parse((await body(made)).key);
+    const person = (await personSignIn(["admin"])).cookie;
+    const swept = KINDS.filter(
+      (kind) =>
+        kind.name === "service account API key" ||
+        kind.name === "declared app holding metrics:read and profile",
+    );
+    const credentials = new Map<Kind, Record<string, string>>();
+    for (const kind of swept)
+      credentials.set(kind, await kind.headers(person, apiKey));
+    const mismatches: string[] = [];
+    const unmounted = new Set<string>();
+    for (const operation of gets)
+      for (const kind of swept) {
+        const response = await from(built.app, `${BASE}${operation.url}`, {
+          method: "GET",
+          headers: credentials.get(kind) ?? {},
+        });
+        const passed = response.status !== 401 && response.status !== 403;
+        const claimed = lists(operation.security, kind);
+        // Hono's own text answer: no route is mounted here, so nothing was asked.
+        if (
+          response.status === 404 &&
+          (await response.clone().text()) === "404 Not Found"
+        ) {
+          unmounted.add(operation.id);
+          continue;
+        }
+        if (passed !== claimed)
+          mismatches.push(
+            `${operation.id} (${operation.url}) with ${kind.name}: answered ${String(response.status)}, the document ${claimed ? "lists" : "does not list"} it`,
+          );
+      }
+    expect(mismatches).toEqual([]);
+    expect([...unmounted].sort()).toEqual(UNMOUNTED);
   }, 900_000);
 });

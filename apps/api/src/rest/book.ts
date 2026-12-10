@@ -9,7 +9,15 @@ import {
 import { type BookService, DIRECTIONS } from "../services/book.js";
 import type { MetricExplain } from "../services/metric-explain.js";
 import { valuesReadOrigin } from "./metric-values.js";
-import { describe, type RestEnv, validate } from "./validation.js";
+import { describe, type RestEnv, validate, callers } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers(
+  "any",
+  "get_book",
+  "get_book_area",
+  "get_metric_bridge",
+  "get_metric_drivers",
+);
 
 const hidden = z.object({ visible: z.literal(false) });
 const decimal = z.string().nullable();

@@ -6,9 +6,9 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { createNotifications, inboxAnswer } from "../services/alert-checks.js";
 import { callers, describe, validate, type RestEnv } from "./validation.js";
 
-// Who may call these (person in services/alert-checks.ts decides): a person, through any of their credentials.
+// Who may call these (person in services/alert-checks.ts decides): a person's own browser session or the CLI, never a declared app's token.
 callers(
-  "person",
+  "own_sign_in",
   "list_notifications",
   "count_notifications",
   "read_notifications",

@@ -11,7 +11,10 @@ import {
   reportInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "list_reports", "get_report_definition", "get_report");
 
 const reportAnswer = z.object({
   path: z.string(),

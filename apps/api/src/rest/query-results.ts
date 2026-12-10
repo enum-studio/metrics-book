@@ -10,9 +10,17 @@ import {
   withQueryResponse,
 } from "../http/query-response.js";
 import { ServiceError, type QueryService } from "../services/query.js";
-import { describe, emptyQuery, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  emptyQuery,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
 import { prepareQueryAnswer, queryAnswer } from "./query.js";
 import type { QueryResultLinks } from "../services/query-result-links.js";
+// Who may call these: any credential the resource takes
+callers("any", "read_query_result", "download_query_result");
 
 export const pageInput = z.strictObject({
   cursor: z.string().optional(),

@@ -224,7 +224,7 @@ export function securityRequirements(
   resource: Resource,
   method: string,
   path: string,
-  who: Callers = "any",
+  who: Callers,
   extraScopes: readonly string[] = [],
 ): Record<string, string[]>[] {
   const appReads = readsOnlyRequest(method, path);
@@ -322,7 +322,11 @@ export function finishOperations(
         throw new Error(
           `${id} declares its callers and its own security: keep one.`,
         );
-      if (!keepsOwnSecurity(operation["security"]))
+      if (who === undefined && !keepsOwnSecurity(operation["security"]))
+        throw new Error(
+          `${id} (${method.toUpperCase()} ${path}) declares no callers: add callers(...) beside its route.`,
+        );
+      if (who !== undefined && !keepsOwnSecurity(operation["security"]))
         operation["security"] = securityRequirements(
           resource,
           method,

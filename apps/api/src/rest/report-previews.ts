@@ -9,7 +9,15 @@ import { bufferedQueryResponse } from "../http/query-response.js";
 import { ServiceError } from "../services/query.js";
 import type { createReportPreviews } from "../services/report-previews.js";
 import type { Mode } from "../brand/load.js";
-import { describe, reportInput, validate, type RestEnv } from "./validation.js";
+import {
+  describe,
+  reportInput,
+  validate,
+  type RestEnv,
+  callers,
+} from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_report_preview", "get_page_preview");
 
 export const REPORT_PREVIEW_PATH = "/reports/:path{.+\\.html}/preview";
 export function reportPreviewRoutes(

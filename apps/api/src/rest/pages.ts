@@ -27,7 +27,10 @@ import {
   reportInput,
   type RestEnv,
   validate,
+  callers,
 } from "./validation.js";
+// Who may call these: any credential the resource takes
+callers("any", "get_shell", "get_cache", "read_page", "get_page");
 
 const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
