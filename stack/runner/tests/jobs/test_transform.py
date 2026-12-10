@@ -4,7 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -67,14 +67,18 @@ class WatchedContext(JobContext):
     profile = ""
     dbt_flags: Mapping[str, object] = {}
 
-    def run_step(
+    def run_watched_step(
         self,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
+        **options: Any,
     ) -> StepResult:
-        result = super().run_step(name, kind, argv, env)
+        result = super().run_watched_step(name, kind, argv, env, **options)
+        if "--profiles-dir" not in argv:
+            # A lake step: it runs no dbt.
+            return result
         run_dir = Path(argv[argv.index("--profiles-dir") + 1])
         self.profile = (run_dir / "profiles.yml").read_text()
         results = json.loads((run_dir / "target" / "run_results.json").read_text())

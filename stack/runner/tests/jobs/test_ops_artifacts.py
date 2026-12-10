@@ -3,16 +3,25 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
-from jobs_support import Runs, steps
+from jobs_support import Runs, Step
+from jobs_support import steps as recorded_steps
 from testkit.postgres import Database
 
 from metrics_book.project import Project
 from metrics_book_runner import records
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import transform
+
+
+def steps(run_id: str) -> list[Step]:
+    """The run's steps without the lake's, which these tests do not assert on:
+    a duckdb run records lake_prepare and lake_maintain around dbt's own step."""
+    return [
+        step for step in recorded_steps(run_id) if not step.name.startswith("lake_")
+    ]
 
 
 @pytest.fixture(params=["duckdb"])
@@ -671,17 +680,18 @@ def test_failed_build_keeps_step_failure_when_saving_raises(
     from metrics_book_runner.context import StepFailed, StepResult
 
     class SavingFailureContext(JobContext):
-        def run_step(
+        def run_watched_step(
             self,
             name: str,
             kind: str,
             argv: Sequence[str],
             env: Mapping[str, str] | None = None,
+            **options: Any,
         ) -> StepResult:
             try:
-                return super().run_step(name, kind, argv, env)
+                return super().run_watched_step(name, kind, argv, env, **options)
             except StepFailed:
-                if failure == "serialization":
+                if failure == "serialization" and "--target-path" in argv:
                     target = (
                         Path(argv[argv.index("--target-path") + 1]) / "manifest.json"
                     )

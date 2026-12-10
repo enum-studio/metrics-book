@@ -127,6 +127,37 @@ def test_a_file_another_uid_owns_is_not_served(
     assert BODY not in received
 
 
+SECRET = b"outside the generation"
+
+
+@pytest.mark.parametrize("plant", ["link", "fifo", "mart_link"])
+def test_a_served_file_swapped_for_a_link_or_fifo_is_never_followed(
+    generation: Served, tmp_path: Path, plant: str
+) -> None:
+    # A step cannot write the generation, but the supervisor opens by position and
+    # must not follow what it finds there: O_NOFOLLOW on the file and the mart
+    # folder, a regular-file check on the descriptor, a non-blocking open.
+    outside = tmp_path / "outside.parquet"
+    outside.write_bytes(SECRET.ljust(len(BODY), b"\0"))
+    mart = tmp_path / "run" / "fct_orders"
+    served_file = mart / "0.parquet"
+    if plant == "link":
+        served_file.unlink()
+        served_file.symlink_to(outside)
+    elif plant == "fifo":
+        served_file.unlink()
+        os.mkfifo(served_file)
+    else:
+        moved = tmp_path / "moved"
+        mart.rename(moved)
+        mart.symlink_to(moved)
+    received = conversation(generation, tmp_path, files(["fct_orders", 0]))
+    assert SECRET not in received
+    if plant != "mart_link":
+        assert BODY not in received
+    assert received in (b"", REFUSED)
+
+
 def test_a_served_catalog_with_a_second_link_is_not_served(
     generation: Served, tmp_path: Path
 ) -> None:

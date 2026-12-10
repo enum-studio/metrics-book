@@ -1,4 +1,5 @@
 import json
+import shutil
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -530,7 +531,11 @@ def test_rollback_refuses_empty_target(
     _, target, current = three_runs(runs)
     if isinstance(warehouse, DuckdbWarehouse):
         for entry in (warehouse.marts / target).iterdir():
-            entry.unlink()
+            # A generation holds a folder per mart now, files within.
+            if entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
     else:
         assert isinstance(warehouse, PostgresWarehouse)
         with psycopg.connect(warehouse.url) as connection:

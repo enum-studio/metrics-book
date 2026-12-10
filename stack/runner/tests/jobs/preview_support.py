@@ -452,6 +452,7 @@ def preview_server(
         if str(directory) not in sys.path:
             sys.path.append(str(directory))
     from jobs.preview_database_support import preview_database
+    from testkit import ducklake
     from testkit.postgres import container_name, docker
 
     folder = (
@@ -465,6 +466,10 @@ def preview_server(
     public.write_text(json.dumps(key.public_jwk))
     ready = folder / "ready.json"
     environment = node_environment()
+    # The stack's catalog job builds on the host, so it reads the pinned DuckLake
+    # extension from a folder as the jobs image does; a session fixture is outside
+    # the per-test environment patch.
+    environment["MB_DUCKDB_EXTENSION_DIR"] = str(ducklake.extension_directory())
     serving = prepare_preview_assets(environment)
     semantic = folder / "semantic"
     if semantic.exists():

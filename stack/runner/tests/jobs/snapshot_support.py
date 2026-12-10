@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import psycopg
@@ -40,18 +41,15 @@ def phase(failures: list[str], name: str) -> Iterator[None]:
 
 
 class SnapshotContext(JobContext):
-    def run_step(
+    def run_watched_step(
         self,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
+        **options: Any,
     ) -> StepResult:
-        result = super().run_step(
-            name, kind, argv, env, timeout_seconds=timeout_seconds
-        )
+        result = super().run_watched_step(name, kind, argv, env, **options)
         if argv[0] == str(DBT):
             target = Path(argv[argv.index("--target-path") + 1])
             shutil.copytree(
@@ -432,31 +430,28 @@ def copy_snapshot(
 
 
 def use_parse_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = JobContext.run_step
+    original = JobContext.run_watched_step
 
-    def run_step(
+    def run_watched_step(
         context: JobContext,
         name: str,
         kind: str,
         argv: Sequence[str],
         env: Mapping[str, str] | None = None,
-        *,
-        timeout_seconds: float | None = None,
+        **options: Any,
     ) -> StepResult:
         cache = context.project.root / "transform/target/partial_parse.msgpack"
         # Production targets are temporary. Tell real dbt where the copy's cache is.
         if argv[0] == str(DBT) and cache.exists():
             argv = [*argv, "--partial-parse-file-path", str(cache)]
-        result = original(
-            context, name, kind, argv, env, timeout_seconds=timeout_seconds
-        )
+        result = original(context, name, kind, argv, env, **options)
         if argv[0] == str(DBT) and "--target-path" in argv:
             target = Path(argv[argv.index("--target-path") + 1])
             if target.resolve() != cache.parent.resolve():
                 shutil.copytree(target, cache.parent, dirs_exist_ok=True)
         return result
 
-    monkeypatch.setattr(JobContext, "run_step", run_step)
+    monkeypatch.setattr(JobContext, "run_watched_step", run_watched_step)
 
 
 def use_cached_docs(snapshot: Snapshot, monkeypatch: pytest.MonkeyPatch) -> None:

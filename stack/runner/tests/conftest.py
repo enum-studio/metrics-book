@@ -528,9 +528,14 @@ def warehouse(job_project: Project) -> Warehouse:
 
 
 @pytest.fixture
-def runs(job_project: Project, warehouse: Warehouse) -> Iterator[Runs]:
+def runs(
+    job_project: Project, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Runs]:
     """Runs of the project, recorded as the runner records them, on one
     session that holds the build lock."""
+    # A run's tests do not depend on how full the machine is. A test of the floor
+    # itself sets its own, or fakes the free bytes.
+    monkeypatch.setenv("BUILD_DISK_FLOOR_BYTES", "0")
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         assert take_build_lock(connection, 0)
         yield Runs(connection, job_project, warehouse)
