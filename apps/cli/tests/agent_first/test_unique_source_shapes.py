@@ -12,6 +12,7 @@ from semantic_rules.semantic_rules_support import write_files
 from semantic_rules.unique_source_shapes import (
     CHANNELS,
     REFUSED,
+    anfra_refusal,
     load_recording,
     no_pin_errors,
     pinned_cases,
@@ -119,3 +120,20 @@ def test_every_no_pin_text_is_true_of_its_joins(tmp_path: Path) -> None:
         if (errors := no_pin_errors(blocks, p))
     }
     assert not wrong, wrong
+
+
+def test_only_anfras_own_refusal_records_a_shape_as_refused() -> None:
+    refused = (
+        "---\nerror:\n  code: query_invalid\n  scope: user\n  message: 'compile AQL"
+        ' for dataset "x": Relationship not found.\'\n  request_id: ""\n'
+    )
+    assert anfra_refusal(refused)
+    for failure in (
+        "",
+        "Error response from daemon: container is not running\n",
+        "---\nerror:\n  code: internal\n  scope: system\n  message: boom\n",
+        "---\nerror:\n  code: query_invalid\n  scope: system\n",
+        "Traceback (most recent call last):\n  File x\n",
+        "- not\n- a mapping\n",
+    ):
+        assert not anfra_refusal(failure), failure

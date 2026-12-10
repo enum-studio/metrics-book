@@ -19,6 +19,8 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from metrics_book.conventions.model import DEFAULTS
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.rules import Problem
@@ -45,6 +47,21 @@ DATE_JOINS = {
     },
 }
 CHANNEL_JOINS = {FLIGHTS: s.join(s.FLIGHTS_CHANNEL), ORDERS: s.join(s.ORDERS_CHANNEL)}
+
+
+def anfra_refusal(stderr: str) -> bool:
+    """Whether anfra refused the query itself: its YAML error, code query_invalid,
+    scope user. Anything else, a docker or anfra failure under load included, is
+    not a reading of the shape."""
+    try:
+        error = yaml.safe_load(stderr)["error"]
+    except (yaml.YAMLError, KeyError, TypeError):
+        return False
+    return (
+        isinstance(error, dict)
+        and error.get("code") == "query_invalid"
+        and error.get("scope") == "user"
+    )
 
 
 def exhaustive_shapes() -> dict[str, Case]:

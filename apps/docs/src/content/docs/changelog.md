@@ -57,6 +57,11 @@ unless the host's `fs.protected_hardlinks` is 1, as it did before.
   refuses the window however anfra compiles it, and it checks the route too.
   A new test pins that a row-ruled reader's net sales come from their own
   countries' rows alone.
+- The test that recompiles every `unique()` join shape against anfra records
+  a shape as refused only when anfra refuses it (`query_invalid`). Before, any
+  failed `docker exec`, under load too, read as a refusal, and the test failed
+  as if anfra had changed. Another failure is tried again, then fails the test
+  with what docker and anfra printed.
 
 ## 0.4.1 (2026-12-10)
 
