@@ -419,6 +419,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.drivers_needs_product` | current |
 | `pages.exists` | current |
 | `pages.link_parameter` | current |
+| `pages.map_dataset` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
 | `pages.pivot_same_dimension` | current |
@@ -953,6 +954,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   values its notes are narrowed to are masked for readers without the tag.
   The API also refuses a records read that filters on a masked narrow key,
   with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
+- 2026-12-09: `pages.map_dataset` added. `mb check` refuses a `map` block no
+  one dataset can answer, or whose `dataset` lacks its points' model or one
+  of its metrics, and suggests the dataset that holds them all.
 - 2026-12-09: `pages.pivot_dataset` and `pages.pivot_same_dimension` added for
   the `pivot` block: no single dataset holds its rows, columns and metrics, or
   its rows and columns name the same dimension.

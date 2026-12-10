@@ -11,15 +11,18 @@ export type Direction = "higher" | "lower" | null;
 
 /**
  * Better or worse by the metric's direction. No change is flat, and so is one
- * whose relative change (`relative`, when there is one) rounds to zero at the
- * shown precision; a metric with no direction has no verdict.
+ * that shows as zero at the shown precision: its relative change (`relative`,
+ * when there is one) rounds to 0.0%, or `flat` says its amount rounds to zero
+ * (`changeRoundsToZero`, for a change with no relative one). A metric with no
+ * direction has no verdict.
  */
 export function verdict(
   change: number,
   direction: Direction,
   relative: number | null = null,
+  flat = false,
 ) {
-  if (change === 0 || (relative !== null && roundsToZero(relative)))
+  if (change === 0 || flat || (relative !== null && roundsToZero(relative)))
     return "flat";
   if (direction === null) return null;
   return change > 0 === (direction === "higher") ? "better" : "worse";

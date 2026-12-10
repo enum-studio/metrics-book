@@ -1,0 +1,455 @@
+import { formatValue } from "@metrics-book/charts";
+import {
+  mapMetricPlanned,
+  mapViews,
+  partNames,
+  type MapView,
+} from "@metrics-book/charts/page-queries";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import type { MapRoam } from "../../../charts/map";
+import {
+  categoryNames,
+  fitBounds,
+  numeric,
+  pointsInView,
+  topPoints,
+  valueRange,
+  type Bounds,
+  type MapPoint,
+} from "../../../charts/map-layout";
+import { brandQuery } from "../../../shell/brand";
+import { Select } from "../../../shell/page";
+import { Loading } from "../../../shell/states";
+import { readable } from "../../../shell/text";
+import { pagesSearch } from "../../../url-state";
+import { trendComparisonName } from "../../filters";
+import { partSource, useBlockRead } from "../../page-read";
+import {
+  usePageMetricRead,
+  usePageViewer,
+  usePageViewerFailure,
+} from "../../viewer";
+import { usePageDefinition } from "../records/data";
+import { BlockEmpty, BlockFailure } from "../state";
+import { metricRefs, type BlockProps } from "../types";
+import { mapQuery, type MapAnswer } from "./data";
+
+// The chart, its chart types and the basemap load only when a map draws.
+const MapChart = lazy(() => import("../../../charts/map"));
+
+/** How many points the list beside the map names. */
+export const LIST_POINTS = 10;
+
+const VIEW_NAMES: Readonly<Record<MapView, string>> = {
+  points: "Points",
+  heatmap: "Heatmap",
+  clusters: "Clusters",
+};
+
+/** A point's value as text: the metric's format for a number, the text itself otherwise. */
+function valueText(
+  value: MapPoint["value"],
+  format: string | null,
+  brand: Parameters<typeof formatValue>[2],
+) {
+  if (value === null) return "No value";
+  return numeric(value) ? formatValue(value, format, brand) : value;
+}
+
+/** The entity page a point opens, when the map links its points. */
+const pointPage = (link: unknown, point: MapPoint) =>
+  typeof link === "string"
+    ? link.replace(/\[[^\]]+\]/, encodeURIComponent(point.key))
+    : null;
+
+function PointName({ link, point }: { link: unknown; point: MapPoint }) {
+  const page = pointPage(link, point);
+  return page === null ? (
+    <span className="min-w-0 truncate">{point.label}</span>
+  ) : (
+    <Link
+      className="link min-w-0 truncate"
+      to="/pages/$"
+      params={{ _splat: page }}
+      search={(previous) => pagesSearch(previous)}
+    >
+      {point.label}
+    </Link>
+  );
+}
+
+/** The points in view, highest first, each opening its page as the map's point does. */
+function PointList({
+  points,
+  capped,
+  link,
+  metric,
+  text,
+}: {
+  points: readonly MapPoint[];
+  /** The answer was cut at the cap, so there are more points than these. */
+  capped: boolean;
+  link: unknown;
+  metric: string;
+  text: (value: MapPoint["value"]) => string;
+}) {
+  const [all, setAll] = useState(false);
+  const listed = topPoints(points, all ? points.length : LIST_POINTS);
+  const count = `${points.length.toLocaleString()} ${points.length === 1 ? "point" : "points"} in view`;
+  return (
+    <section
+      aria-label="Points in view"
+      data-map-list
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <p className="text-meta text-ink-secondary tabular-nums">
+        {capped ? `At least ${count}` : count}
+      </p>
+      {listed.length > 0 && (
+        <>
+          <h4 className="text-meta font-medium text-ink-secondary">
+            {all ? "Every point in view" : `Top ${String(listed.length)}`} by{" "}
+            {metric}
+          </h4>
+          <ol className="flex min-w-0 flex-col gap-1 text-meta text-ink">
+            {listed.map((point) => (
+              <li
+                key={[
+                  point.key,
+                  point.latitude,
+                  point.longitude,
+                  point.category ?? "",
+                ].join("\u0000")}
+                className="flex min-w-0 items-baseline justify-between gap-3"
+              >
+                <span className="flex min-w-0 flex-col">
+                  <PointName link={link} point={point} />
+                  {point.category !== null && (
+                    <span className="truncate text-ink-secondary">
+                      {point.category}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 tabular-nums">
+                  {text(point.value)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {points.length > LIST_POINTS && (
+        <button
+          type="button"
+          className="mb-button self-start"
+          aria-expanded={all}
+          onClick={() => {
+            setAll(!all);
+          }}
+        >
+          {all
+            ? `Show the top ${String(LIST_POINTS)}`
+            : "Show every point in view"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Points on a map, sized and coloured by a governed metric under the page's
+ * filters, with the points in view listed beside it. The reader picks the
+ * metric, or the category, and the view; a map that compares draws the
+ * comparison period beside the current one.
+ */
+export default function MapBlock(props: BlockProps) {
+  const { inputs, filters, parameter } = props;
+  const metrics = metricRefs(inputs.metrics);
+  const views = mapViews(inputs);
+  const category = typeof inputs.category === "string";
+  const [choice, setChoice] = useState<number | "category">(0);
+  const [view, setView] = useState<MapView>(views[0] ?? "points");
+  const [bounds, setBounds] = useState<Bounds | null>(null);
+  // Where the reader zoomed, for the fit it was zoomed from: a new view or
+  // metric keeps it, and a split map's two halves share it.
+  const [roamed, setRoamed] = useState<{
+    fit: string;
+    roam: MapRoam;
+  } | null>(null);
+  const index =
+    choice === "category" || metrics[choice] === undefined ? 0 : choice;
+  const metric = metrics[index];
+  const scope = usePageViewer(true);
+  const viewerFailure = usePageViewerFailure();
+  const descriptor = usePageMetricRead(
+    scope,
+    metric ?? { dataset: "", metric: "" },
+  );
+  const read = useBlockRead();
+  const page = usePageDefinition();
+  const brand = useQuery(brandQuery);
+  const navigate = useNavigate();
+  // The page read answers the metric the map opens on; another reads on its
+  // own once picked, as a trend's tab does.
+  const planned = mapMetricPlanned(index);
+  const source = planned
+    ? partSource(read ?? undefined, partNames.map(index))
+    : undefined;
+  const anonymous = scope === "anonymous";
+  const compared = inputs.compare === true && filters.comparison !== null;
+  const waiting = descriptor === null || (planned && read === null);
+  const period = (which: "current" | "comparison") => {
+    const query = mapQuery(
+      metric ?? { dataset: "", metric: "" },
+      inputs,
+      filters,
+      parameter,
+      which,
+      descriptor ?? undefined,
+      source,
+      anonymous,
+    );
+    const off =
+      metric === undefined || waiting || (which === "comparison" && !compared);
+    return off ? { ...query, enabled: false } : query;
+  };
+  const current = useQuery(period("current"));
+  const comparison = useQuery(period("comparison"));
+  const answer = current.data;
+  const format = answer?.format ?? null;
+  const text = useCallback(
+    (value: MapPoint["value"]) =>
+      brand.data === undefined
+        ? String(value ?? "")
+        : valueText(value, format, brand.data),
+    [brand.data, format],
+  );
+  const other = compared ? comparison.data : undefined;
+  // Both halves of a split map open on the same view and share one scale,
+  // so a place's size reads the same on either side.
+  // They also share one colour for each category.
+  const { fit, scale, categories } = useMemo(() => {
+    const everyPoint = [answer, other].flatMap(
+      (each: MapAnswer | undefined) => each?.points ?? [],
+    );
+    return {
+      fit: fitBounds(everyPoint),
+      scale: valueRange(everyPoint),
+      categories: categoryNames(everyPoint),
+    };
+  }, [answer, other]);
+  const fitKey = JSON.stringify(fit);
+  const roam = roamed?.fit === fitKey ? roamed.roam : null;
+  const onRoam = useCallback(
+    (next: MapRoam) => {
+      setRoamed({ fit: fitKey, roam: next });
+    },
+    [fitKey],
+  );
+  const select = useCallback(
+    (point: MapPoint) => {
+      const target = pointPage(inputs.link, point);
+      if (target !== null)
+        void navigate({
+          to: "/pages/$",
+          params: { _splat: target },
+          search: (previous) => pagesSearch(previous),
+        });
+    },
+    [inputs.link, navigate],
+  );
+  if (metric === undefined)
+    return <BlockEmpty>This map names no metric.</BlockEmpty>;
+  if (scope === null && viewerFailure !== null)
+    return <BlockFailure error={viewerFailure} />;
+  const error = current.error ?? comparison.error ?? brand.error;
+  if (error !== null) return <BlockFailure error={error} />;
+  if (
+    answer === undefined ||
+    brand.data === undefined ||
+    (compared && comparison.data === undefined && answer.dated)
+  )
+    return <Loading what="the map" />;
+  const csv =
+    typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  const colour = choice === "category" ? "category" : "value";
+  const inView = pointsInView(answer.points, bounds);
+  const choices = [
+    ...metrics.map((each, at) => ({
+      value: String(at),
+      name: readable(each.metric),
+    })),
+    ...(category
+      ? [
+          {
+            value: "category",
+            name: readable(String(inputs.category).split(".").at(-1) ?? ""),
+          },
+        ]
+      : []),
+  ];
+  const chosen = choice === "category" ? "category" : String(index);
+  const pick = (value: string) => {
+    setChoice(value === "category" ? "category" : Number(value));
+  };
+  const comparisonName = trendComparisonName("day", filters.compare);
+  const halves = [
+    { name: "This period", data: answer, onBounds: setBounds },
+    ...(compared && comparison.data !== undefined && answer.dated
+      ? [{ name: comparisonName, data: comparison.data, onBounds: undefined }]
+      : []),
+  ];
+  const missing = answer.missing;
+  const wide = props.width === "full";
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-map>
+      <div className="flex flex-wrap items-center gap-3">
+        {choices.length > 1 && (
+          // A metric's name is long, so on a phone the choice is a select
+          // rather than a row that scrolls out of sight.
+          <label
+            className={`flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary ${choices.length > 3 ? "" : "sm:hidden"}`}
+          >
+            Show
+            <Select
+              className="min-w-0 max-w-full"
+              value={chosen}
+              onChange={(event) => {
+                pick(event.target.value);
+              }}
+            >
+              {choices.map((entry) => (
+                <option key={entry.value} value={entry.value}>
+                  {entry.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
+        {choices.length > 1 && choices.length <= 3 && (
+          <div
+            role="group"
+            aria-label="Show"
+            className="mb-segmented max-w-full flex-wrap max-sm:hidden"
+          >
+            {choices.map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-pressed={chosen === entry.value}
+                onClick={() => {
+                  pick(entry.value);
+                }}
+              >
+                {entry.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {views.length > 1 && (
+          <div
+            role="group"
+            aria-label="View"
+            className="mb-segmented max-w-full flex-wrap"
+          >
+            {views.map((each) => (
+              <button
+                key={each}
+                type="button"
+                aria-pressed={view === each}
+                onClick={() => {
+                  setView(each);
+                }}
+              >
+                {VIEW_NAMES[each]}
+              </button>
+            ))}
+          </div>
+        )}
+        {csv && answer.csv !== null && answer.points.length > 0 && (
+          <a className="mb-button" href={answer.csv} download>
+            Download CSV
+          </a>
+        )}
+      </div>
+      {answer.points.length === 0 ? (
+        <BlockEmpty filtered>No points in this period.</BlockEmpty>
+      ) : (
+        <div
+          className={
+            wide
+              ? "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]"
+              : "flex min-w-0 flex-col gap-4"
+          }
+        >
+          <div
+            className={
+              halves.length > 1
+                ? "grid min-w-0 gap-3 md:grid-cols-2"
+                : "min-w-0"
+            }
+          >
+            {halves.map((half) => (
+              <figure key={half.name} className="flex min-w-0 flex-col gap-1">
+                {halves.length > 1 && (
+                  <figcaption className="text-meta text-ink-secondary">
+                    {half.name}
+                  </figcaption>
+                )}
+                <Suspense fallback={<Loading what="the map" />}>
+                  <MapChart
+                    points={half.data.points}
+                    view={view}
+                    colour={colour}
+                    scale={scale}
+                    fit={fit}
+                    categories={categories}
+                    metric={answer.label}
+                    format={text}
+                    label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
+                    onBounds={half.onBounds}
+                    onSelect={select}
+                    roam={roam}
+                    onRoam={onRoam}
+                  />
+                </Suspense>
+              </figure>
+            ))}
+          </div>
+          <PointList
+            points={inView}
+            capped={answer.capped}
+            link={inputs.link}
+            metric={answer.label}
+            text={text}
+          />
+        </div>
+      )}
+      {(missing > 0 ||
+        answer.capped ||
+        (inputs.compare === true &&
+          filters.comparison !== null &&
+          !answer.dated)) && (
+        <p className="text-meta text-ink-secondary" data-map-note>
+          {[
+            missing > 0
+              ? `${missing.toLocaleString()} ${missing === 1 ? "point has" : "points have"} no usable latitude or longitude and ${missing === 1 ? "is" : "are"} not on the map.`
+              : "",
+            answer.capped
+              ? `${anonymous ? "The public demo shows" : "The map shows"} the ${answer.points.length.toLocaleString()} points with the highest ${answer.label}.${anonymous ? " Narrow the period or a filter to see the rest." : ""}`
+              : "",
+            inputs.compare === true &&
+            filters.comparison !== null &&
+            !answer.dated
+              ? `${answer.label} has no date, so the map shows no comparison.`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </p>
+      )}
+    </div>
+  );
+}

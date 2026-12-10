@@ -15,6 +15,7 @@ import { trendData, trendNotesQuery } from "../trend";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
 import { columnsOf, tableQuery } from "../table/data";
+import { mapQuery } from "../map/data";
 import { historyQuery, recordsQuery, recordText } from "../records/data";
 import { treeQuery } from "../../../api/catalog";
 import { metricQuery } from "../../../catalog/metric/queries";
@@ -370,6 +371,38 @@ export const customDataQuery = (
                   ),
                 };
               }),
+            ),
+          };
+        }
+        case "map": {
+          // A script gets the first metric's points, and the comparison's
+          // when the map compares: what the page read plans for the map.
+          const ref = metricRefs(inputs.metrics)[0];
+          if (ref === undefined) throw new Error("Map metric missing");
+          const periods =
+            inputs.compare === true && props.filters.comparison !== null
+              ? (["current", "comparison"] as const)
+              : (["current"] as const);
+          return {
+            datasets: {},
+            data: await Promise.all(
+              periods.map((period) =>
+                queryPart(
+                  client,
+                  mapQuery(
+                    ref,
+                    inputs,
+                    props.filters,
+                    props.parameter,
+                    period,
+                    metricScope(viewer, ref, descriptors),
+                    partSource(read, partNames.map(0)),
+                    viewer === "anonymous",
+                  ),
+                  read,
+                  signal,
+                ),
+              ),
             ),
           };
         }

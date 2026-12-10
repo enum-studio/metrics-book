@@ -341,6 +341,7 @@ pages.exists
 pages.export_not_yet
 pages.export_off
 pages.link_parameter
+pages.map_dataset
 pages.notice_value
 pages.pivot_dataset
 pages.pivot_same_dimension
