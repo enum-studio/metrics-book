@@ -41,6 +41,9 @@ PUBLIC = frozenset(
         "LOG_LEVEL",
         "PYTHONUNBUFFERED",
         "PYTHONDONTWRITEBYTECODE",
+        # DuckDB's allocator policy, set in the jobs image: no secret, and every
+        # process that opens DuckDB needs it (docs/decisions/runner.md).
+        "DUCKDB_JE_MALLOC_CONF",
     }
 )
 if sys.platform == "darwin":
@@ -66,6 +69,8 @@ BUILD = (
             "BUILD_ARTIFACTS_URI",
             "LOAD_SCRATCH_URI",
             "BUILD_DISK_FLOOR_BYTES",
+            # DuckDB's budget is the container's limit less this (dbt_profile).
+            "DUCKDB_HEADROOM_BYTES",
             "LOAD_SCRATCH_CEILING_BYTES",
             # The lake's folder and the bound on its catalog (D14 of
             # docs/specs/2026-12-09-ducklake-marts.md); the warehouse validates them.

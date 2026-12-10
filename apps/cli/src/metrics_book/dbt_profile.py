@@ -14,12 +14,15 @@ As a command, `python -m metrics_book.dbt_profile`, it is what dev_build.sh call
 """
 
 import argparse
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import yaml
 
 from metrics_book import lake
+from metrics_book.output import codes
+from metrics_book.output.refusal import refuse
 
 # The `profile:` every dbt_project.yml of a Metrics Book project names.
 PROFILE_NAME = "metrics_book"
@@ -35,17 +38,20 @@ DUCKDB_LOCK: Target = {
     "lock_configuration": True,
     "allowed_configs": ["enable_profiling", "profiling_output"],
 }
-# DuckDB's default budget is 80% of its container, 2,048 MiB of the jobs
-# container's 2,560 MiB. That is too little room for dbt's own process and the
-# worker, and the kernel killed dbt (docs/decisions/runner.md). Past its budget
-# DuckDB spills to disk beside the build file. Dev builds and `mb check` use
-# this; the runner's build takes the same share of its own container.
+# DuckDB's budget where no container limit can be read: dev builds on macOS and
+# `mb check`. Past its budget DuckDB spills to disk beside the build file. In a
+# container the runner takes its container's limit less DUCKDB_HEADROOM_BYTES
+# (docs/decisions/runner.md, dbt's memory).
 DUCKDB_MEMORY_LIMIT = "1536MiB"
 # A cgroup limit this large is none: cgroup v1 writes about 8 EiB for none.
 NO_MEMORY_LIMIT_BYTES = 2**50
-# Room kept outside DuckDB for dbt's own process and the worker, in MiB, and the
-# least DuckDB gets.
-OUTSIDE_DUCKDB_MIB = 1024
+# The operator's setting: the part of the container's memory DuckDB's budget
+# leaves for dbt's own process, the worker and the memory DuckDB does not count.
+DUCKDB_HEADROOM_SETTING = "DUCKDB_HEADROOM_BYTES"
+DEFAULT_DUCKDB_HEADROOM_BYTES = 1024 * 2**20
+# Its bounds: at least what dbt and the worker hold beside DuckDB, and never so
+# much that DuckDB gets less than MIN_DUCKDB_MIB.
+MIN_DUCKDB_HEADROOM_BYTES = 512 * 2**20
 MIN_DUCKDB_MIB = 512
 
 
@@ -69,12 +75,9 @@ def duckdb_target(path: Path, *, moved: bool = False) -> Target:
     }
 
 
-def duckdb_memory_limit(cgroup: Path) -> str:
-    """DuckDB's budget for a build in the container whose cgroup is mounted at
-    cgroup: the smaller of 60% of its memory limit and the limit less 1,024 MiB,
-    in whole MiB and at least 512 MiB. That is DUCKDB_MEMORY_LIMIT at the jobs
-    container's default 2,560 MiB. Without a limit it can read, as on macOS or
-    a container with none, it is DUCKDB_MEMORY_LIMIT."""
+def container_memory_limit(cgroup: Path) -> int | None:
+    """The memory limit, in bytes, of the container whose cgroup is mounted at
+    cgroup, or None where it has none or none can be read, as on macOS."""
     for name in ("memory.max", "memory/memory.limit_in_bytes"):  # v2, then v1
         try:
             text = (cgroup / name).read_text().strip()
@@ -83,13 +86,77 @@ def duckdb_memory_limit(cgroup: Path) -> str:
         try:
             limit = int(text)
         except ValueError:
-            break  # cgroup v2 writes "max" for none.
-        if 0 < limit < NO_MEMORY_LIMIT_BYTES:
-            mib = limit // 2**20
-            budget = min(limit * 3 // 5 // 2**20, mib - OUTSIDE_DUCKDB_MIB)
-            return f"{max(budget, MIN_DUCKDB_MIB)}MiB"
-        break
-    return DUCKDB_MEMORY_LIMIT
+            return None  # cgroup v2 writes "max" for none.
+        return limit if 0 < limit < NO_MEMORY_LIMIT_BYTES else None
+    return None
+
+
+def duckdb_headroom_bytes(limit: int) -> int:
+    """DUCKDB_HEADROOM_BYTES from the environment, or its default, checked
+    against a container limit of limit bytes."""
+    text = os.environ.get(DUCKDB_HEADROOM_SETTING, "")
+    if not text:
+        headroom = DEFAULT_DUCKDB_HEADROOM_BYTES
+    else:
+        headroom = int(text) if text.isdigit() else -1
+    most = limit - MIN_DUCKDB_MIB * 2**20
+    if not MIN_DUCKDB_HEADROOM_BYTES <= headroom <= most:
+        suggestion = (
+            f"Set {DUCKDB_HEADROOM_SETTING} to a whole number of bytes from "
+            f"{MIN_DUCKDB_HEADROOM_BYTES} to {most}, or unset it for "
+            f"{DEFAULT_DUCKDB_HEADROOM_BYTES}"
+            if most >= MIN_DUCKDB_HEADROOM_BYTES
+            else "Give jobs more memory with MB_JOBS_MEMORY (deploy/vm.md)"
+        )
+        raise refuse(
+            codes.BUILD_DUCKDB_HEADROOM,
+            f"{DUCKDB_HEADROOM_SETTING} leaves DuckDB at least {MIN_DUCKDB_MIB} MiB "
+            f"of the jobs container's {limit // 2**20} MiB and keeps at least "
+            f"{MIN_DUCKDB_HEADROOM_BYTES // 2**20} MiB outside it",
+            field=DUCKDB_HEADROOM_SETTING,
+            value=text or headroom,
+            suggestion=suggestion,
+        )
+    return headroom
+
+
+def duckdb_budget(limit: int | None) -> dict[str, dict[str, object]]:
+    """DuckDB's budget in a container with a memory limit of limit bytes (None:
+    none), and the headroom it leaves, each with where it came from: what
+    duckdb_memory_limit gives the runner, for a command to report."""
+    if limit is None:
+        mib = int(DUCKDB_MEMORY_LIMIT.removesuffix("MiB"))
+        return {
+            "duckdb_memory_limit_mib": {"value": mib, "source": "default"},
+        }
+    headroom = duckdb_headroom_bytes(limit)
+    return {
+        "duckdb_memory_limit_mib": {
+            "value": (limit - headroom) // 2**20,
+            "source": "cgroup",
+            "rule": f"the container's limit less {DUCKDB_HEADROOM_SETTING}",
+        },
+        "duckdb_headroom_mib": {
+            "value": headroom // 2**20,
+            "source": (
+                f"env:{DUCKDB_HEADROOM_SETTING}"
+                if os.environ.get(DUCKDB_HEADROOM_SETTING)
+                else "default"
+            ),
+            "min": MIN_DUCKDB_HEADROOM_BYTES // 2**20,
+            "max": limit // 2**20 - MIN_DUCKDB_MIB,
+        },
+    }
+
+
+def duckdb_memory_limit(cgroup: Path) -> str:
+    """DuckDB's budget for a build in the container whose cgroup is mounted at
+    cgroup: its memory limit less DUCKDB_HEADROOM_BYTES, in whole MiB. That is
+    DUCKDB_MEMORY_LIMIT at the jobs container's 2,560 MiB and the default
+    headroom. Without a limit it can read, as on macOS or a container with none,
+    it is DUCKDB_MEMORY_LIMIT."""
+    budget = duckdb_budget(container_memory_limit(cgroup))
+    return f"{budget['duckdb_memory_limit_mib']['value']}MiB"
 
 
 def postgres_target(port: int) -> Target:

@@ -264,8 +264,8 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
 5. **Size memory for heavy models side by side.** DuckDB wants 1 to 4 GB a
    thread, 3 to 4 GB for large joins
    ([Environment](https://duckdb.org/docs/1.5/guides/performance/environment)).
-   A run's DuckDB gets 60% of the jobs container's memory, `MB_JOBS_MEMORY`,
-   and uses one thread per CPU the container has; dbt builds up to
+   A run's DuckDB gets the jobs container's memory, `MB_JOBS_MEMORY`, less
+   `DUCKDB_HEADROOM_BYTES` (1 GiB), and uses one thread per CPU the container has; dbt builds up to
    `warehouse.settings.threads` models at once (4 by default), all sharing that
    memory. The peak comes when two heavy models overlap: on the project above,
    the events mart's date sort and a members model spilled together, at

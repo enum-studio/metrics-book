@@ -8,13 +8,16 @@ import yaml
 
 from metrics_book.dbt_profile import (
     DEV_TARGET,
+    DUCKDB_HEADROOM_SETTING,
     PROFILE_NAME,
+    duckdb_budget,
     duckdb_memory_limit,
     duckdb_target,
     main,
     postgres_target,
     write_profile,
 )
+from metrics_book.output.refusal import RefusalError
 
 
 def read_target(out_dir: Path) -> dict[str, object]:
@@ -58,13 +61,13 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
     [
         ({"memory.max": "2684354560\n"}, "1536MiB"),
         ({"memory.max": "6g"}, "1536MiB"),
-        ({"memory.max": str(6 * 2**30)}, "3686MiB"),
-        ({"memory.max": str(3 * 2**30)}, "1843MiB"),
+        ({"memory.max": str(6 * 2**30)}, "5120MiB"),
+        ({"memory.max": str(8 * 2**30)}, "7168MiB"),
+        ({"memory.max": str(512 * 2**30)}, "523264MiB"),
         ({"memory.max": str(2 * 2**30)}, "1024MiB"),
-        ({"memory.max": str(2**30)}, "512MiB"),
         ({"memory.max": "max\n"}, "1536MiB"),
         ({"memory.max": "0"}, "1536MiB"),
-        ({"memory/memory.limit_in_bytes": str(6 * 2**30)}, "3686MiB"),
+        ({"memory/memory.limit_in_bytes": str(6 * 2**30)}, "5120MiB"),
         ({"memory/memory.limit_in_bytes": "9223372036854771712"}, "1536MiB"),
         ({}, "1536MiB"),
     ],
@@ -72,9 +75,9 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
         "v2 at the jobs default",
         "v2 unreadable number",
         "v2 at 6 GiB",
-        "v2 at 3 GiB",
-        "v2 at 2 GiB keeps 1 GiB outside",
-        "v2 at 1 GiB takes the floor",
+        "v2 at 8 GiB",
+        "v2 at 512 GiB, no share left idle",
+        "v2 at 2 GiB",
         "v2 without a limit",
         "v2 at zero",
         "v1 at 6 GiB",
@@ -82,9 +85,13 @@ def test_a_duckdb_profile_attaches_the_lake_beside_the_build_file(
         "no cgroup",
     ],
 )
-def test_duckdb_takes_three_fifths_but_leaves_a_gib_outside(
-    tmp_path: Path, files: dict[str, str], budget: str
+def test_duckdb_takes_the_limit_less_the_headroom(
+    tmp_path: Path,
+    files: dict[str, str],
+    budget: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv(DUCKDB_HEADROOM_SETTING, raising=False)
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(text)
@@ -96,6 +103,52 @@ def test_an_unreadable_cgroup_limit_keeps_the_fixed_budget(tmp_path: Path) -> No
     (tmp_path / "memory.max").mkdir()
 
     assert duckdb_memory_limit(tmp_path) == "1536MiB"
+
+
+def test_an_operator_headroom_moves_the_budget_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(DUCKDB_HEADROOM_SETTING, str(2 * 2**30))
+
+    assert duckdb_budget(8 * 2**30) == {
+        "duckdb_memory_limit_mib": {
+            "value": 6144,
+            "source": "cgroup",
+            "rule": "the container's limit less DUCKDB_HEADROOM_BYTES",
+        },
+        "duckdb_headroom_mib": {
+            "value": 2048,
+            "source": "env:DUCKDB_HEADROOM_BYTES",
+            "min": 512,
+            "max": 7680,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("headroom", "limit", "suggestion"),
+    [
+        ("1g", 8 * 2**30, "from 536870912 to 8053063680"),
+        (str(256 * 2**20), 8 * 2**30, "from 536870912 to 8053063680"),
+        (str(8 * 2**30), 8 * 2**30, "from 536870912 to 8053063680"),
+        ("", 768 * 2**20, "MB_JOBS_MEMORY"),
+    ],
+    ids=["not bytes", "below its floor", "leaves DuckDB nothing", "jobs too small"],
+)
+def test_a_headroom_out_of_bounds_is_refused(
+    monkeypatch: pytest.MonkeyPatch, headroom: str, limit: int, suggestion: str
+) -> None:
+    monkeypatch.setenv(DUCKDB_HEADROOM_SETTING, headroom)
+
+    with pytest.raises(RefusalError) as refused:
+        duckdb_budget(limit)
+
+    (refusal,) = refused.value.refusals
+    assert (refusal.code, refusal.field) == (
+        "build.duckdb_headroom",
+        DUCKDB_HEADROOM_SETTING,
+    )
+    assert refusal.suggestion is not None and suggestion in refusal.suggestion
 
 
 def test_a_postgres_profile_reads_its_password_from_the_environment(

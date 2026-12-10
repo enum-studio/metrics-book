@@ -610,7 +610,7 @@ def test_the_dbt_target_follows_the_containers_memory_limit(
     duckdb_warehouse: DuckdbWarehouse, jobs_cgroup: Path
 ) -> None:
     (jobs_cgroup / "memory.max").write_text(str(6 * 2**30))
-    assert memory_limit(duckdb_warehouse) == "3686MiB"
+    assert memory_limit(duckdb_warehouse) == "5120MiB"
     (jobs_cgroup / "memory.max").write_text("max\n")
     assert memory_limit(duckdb_warehouse) == "1536MiB"
 
@@ -757,7 +757,8 @@ def test_first_publish_refuses_before_switching(duckdb_warehouse, tmp_path, unsa
 def test_the_jobs_image_reads_its_cgroup_limit(
     runner_image: str, docker: Callable[..., str]
 ) -> None:
-    """The real container's cgroup, not a stand-in directory: 60% of 3 GiB."""
+    """The real container's cgroup, not a stand-in directory: 3 GiB less the
+    default headroom of 1 GiB."""
     output = docker(
         "run",
         "--rm",
@@ -767,8 +768,10 @@ def test_the_jobs_image_reads_its_cgroup_limit(
         "--entrypoint=python",
         runner_image,
         "-c",
-        "from pathlib import Path;"
+        "import os; from pathlib import Path;"
         "from metrics_book.dbt_profile import duckdb_memory_limit;"
-        "print(duckdb_memory_limit(Path('/sys/fs/cgroup')))",
+        "print(duckdb_memory_limit(Path('/sys/fs/cgroup')));"
+        "print(os.environ['DUCKDB_JE_MALLOC_CONF'])",
     )
-    assert output.strip() == "1843MiB"
+    # DuckDB's allocator returns freed memory at once in every jobs process.
+    assert output.split() == ["2048MiB", "dirty_decay_ms:0,muzzy_decay_ms:0"]
