@@ -25737,9 +25737,6 @@
         },
         "security": [
           {
-            "oauth2": ["metrics:read"]
-          },
-          {
             "cliToken": ["metrics:read"]
           },
           {

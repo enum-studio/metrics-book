@@ -105,11 +105,10 @@ export type SignInClient =
 
 /**
  * The client a sign-in answers, read from the query that brought the person
- * here, or null when nothing did. The query is not checked yet, so an app is
- * named only when the project declares it; any other client is a connector,
- * which the provider checks before anything is granted.
- * An app is named only from a query whose signature verified: an address a
- * stranger wrote shows the generic line, never a name of their choosing.
+ * here, or null when nothing did. An app is named only from a query whose
+ * signature verified and that the project declares: an address a stranger
+ * wrote shows the generic line, never a name of their choosing. Any other
+ * client is a connector, which the provider checks before anything is granted.
  */
 export function signInClient(
   oauthQuery: string,

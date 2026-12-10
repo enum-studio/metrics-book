@@ -26,6 +26,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { deadlinedPool } from "../services/deadlined-pool.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createGoalsService } from "../services/goals.js";
+import { createMyMetrics } from "../services/my-metrics.js";
 import { createNotifications } from "../services/alert-checks.js";
 import { createTeamAlerts } from "../services/team-alerts.js";
 import { createPins } from "../services/pins.js";
@@ -72,6 +73,11 @@ const extra = {
     audit,
     authorizer,
   } as unknown as Parameters<typeof createNotifications>[1]),
+  myMetrics: createMyMetrics({
+    pool,
+    audit,
+    authorizer,
+  } as unknown as Parameters<typeof createMyMetrics>[0]),
   teamAlerts: createTeamAlerts({ pool, audit } as unknown as Parameters<
     typeof createTeamAlerts
   >[0]),
@@ -306,14 +312,6 @@ function sample(parameter: Parameter): string {
 }
 
 /**
- * GET operations the sweep cannot ask, each with the reason. Every other GET
- * of /api/v1 is called with the service account's key and a declared app's
- * token. A route that is public or browser-only lists no bearer credential
- * for them and is checked the same way.
- */
-const SWEPT_ELSEWHERE = new Map<string, string>();
-
-/**
  * GET operations whose route this test's app does not mount, because the
  * service behind each needs a fixture (the query engine, the catalog, the
  * ops jobs) that service-account.ts does not build. The sweep says so rather
@@ -381,7 +379,6 @@ const UNMOUNTED: string[] = [
   "list_saved",
   "list_saved_views",
   "list_usage",
-  "my_metrics",
   "ops_check",
   "ops_diff",
   "ops_disk_report",
@@ -456,13 +453,12 @@ describe("the credentials an operation lists are the credentials that get throug
     }
     expect(mismatches).toEqual([]);
   }, 900_000);
-  it("lists a service account and a declared app exactly when each gets through, on every GET", async () => {
+  it("lists a service account and a declared app exactly when each gets through, on every GET it mounts, and names the rest", async () => {
     const { paths } = await generateOpenApiDocument();
     const gets: { id: string; url: string; security: Requirement[] }[] = [];
     for (const [path, item] of Object.entries(paths)) {
       const operation = (item as Record<string, Operation | undefined>)["get"];
       if (operation?.operationId === undefined) continue;
-      if (SWEPT_ELSEWHERE.has(operation.operationId)) continue;
       const parameters = operation.parameters ?? [];
       let url = path;
       for (const parameter of parameters)

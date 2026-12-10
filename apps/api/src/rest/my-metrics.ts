@@ -10,8 +10,8 @@ import {
 } from "../services/my-metrics.js";
 import { callers, describe, validate, type RestEnv } from "./validation.js";
 
-// Who may call these (services/my-metrics.ts decides): a person, through any of their credentials.
-callers("person", "my_metrics");
+// Who may call these (services/my-metrics.ts decides): a person's own sign-in, a browser session or the CLI.
+callers("own_sign_in", "my_metrics");
 
 export function myMetricsRoutes(
   authenticate: Authenticate,
