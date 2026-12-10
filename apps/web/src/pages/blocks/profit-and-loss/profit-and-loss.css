@@ -11,12 +11,15 @@
    give way and the total, its share and its change stay. Colour comes only
    from the palette's roles. */
 .mb-pl-block {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-3, 0.75rem);
 }
+/* The fold control sits at the left, over the labels it folds, which keeps
+   the block's top right free for its Add to Your space button. */
 .mb-pl-tools {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 .mb-pl-frame {
   container-type: inline-size;
@@ -329,16 +332,113 @@
     white-space: normal;
   }
 }
-@container (max-width: 24rem) {
-  .mb-pl table {
-    --mb-pl-share: 0rem;
+/* On a phone the statement reads as a list, the way a finance app shows one:
+   each line's label on the left and its amount on the right with the change
+   under it, so no label wraps and nothing scrolls sideways. The share column
+   gives way: the rates under each total already carry it. The column
+   headings stay for screen readers only. A section heading stays in view
+   below the top bar while its lines scroll. */
+@container (max-width: 30rem) {
+  .mb-pl-frame {
+    overflow: clip;
   }
-  .mb-pl [data-share] {
+  .mb-pl {
+    overflow: visible;
+  }
+  .mb-pl table,
+  .mb-pl tbody {
+    display: block;
+    min-width: 0;
+  }
+  .mb-pl thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mb-pl tbody tr[data-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+    row-gap: 0.125rem;
+    align-items: baseline;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--mb-border);
+  }
+  .mb-pl tbody tr[data-row] > * {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+    white-space: normal;
+  }
+  .mb-pl tbody tr[data-row] > th[scope="row"] {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .mb-pl tbody tr[data-row] > [data-total] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .mb-pl tbody tr[data-row] > [data-change] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: var(--type-meta, 0.75rem);
+  }
+  .mb-pl tbody tr[data-row] > :is([data-step], [data-share]) {
     display: none;
   }
-  .mb-pl th,
-  .mb-pl td {
-    padding-inline: 0.5rem;
+  .mb-pl tbody tr[data-row="total"] {
+    margin-top: -1px;
+    border-top: 1px solid var(--mb-ink-muted);
+  }
+  .mb-pl tbody tr[data-row="bottom"] {
+    margin-top: -1px;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--mb-ink-secondary);
+    background-color: color-mix(
+      in oklab,
+      var(--mb-sunken) 70%,
+      var(--mb-surface)
+    );
+  }
+  .mb-pl tbody tr[data-row="section"] {
+    display: block;
+    position: sticky;
+    top: calc(var(--viewing-bar, 0px) + var(--top-bar, 0px));
+    z-index: 2;
+    padding: 1.25rem 0.875rem 0.5rem;
+    background: var(--mb-surface);
+  }
+  /* Every heading is the same height, so a stuck one covers the last. */
+  .mb-pl tbody tr[data-row="section"] > th,
+  .mb-pl tbody tr[data-row="section"]:first-child > th {
+    display: block;
+    padding: 0;
+  }
+  .mb-pl tbody tr[data-row="section"]:first-child {
+    padding-top: 1rem;
+  }
+  .mb-pl tbody tr:last-child {
+    border-bottom: 0;
+  }
+}
+/* On a phone the fold control steps back to a small text button, so it does
+   not take a row's weight above the statement. */
+@container (max-width: 30rem) {
+  .mb-pl-tools .mb-button {
+    min-height: 0;
+    padding: 0.25rem 0.5rem;
+    border-color: transparent;
+    background: none;
+    font-size: var(--type-meta, 0.75rem);
+    color: var(--mb-ink-secondary);
   }
 }
 @media print {
