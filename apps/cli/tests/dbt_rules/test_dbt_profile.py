@@ -132,8 +132,17 @@ def test_an_operator_headroom_moves_the_budget_and_says_so(
         (str(256 * 2**20), 8 * 2**30, "from 536870912 to 8053063680"),
         (str(8 * 2**30), 8 * 2**30, "from 536870912 to 8053063680"),
         ("", 768 * 2**20, "MB_JOBS_MEMORY"),
+        ("\u00b2", 8 * 2**30, "from 536870912 to 8053063680"),
+        ("9" * 5000, 8 * 2**30, "from 536870912 to 8053063680"),
     ],
-    ids=["not bytes", "below its floor", "leaves DuckDB nothing", "jobs too small"],
+    ids=[
+        "not bytes",
+        "below its floor",
+        "leaves DuckDB nothing",
+        "jobs too small",
+        "a digit int() refuses",
+        "too many digits",
+    ],
 )
 def test_a_headroom_out_of_bounds_is_refused(
     monkeypatch: pytest.MonkeyPatch, headroom: str, limit: int, suggestion: str

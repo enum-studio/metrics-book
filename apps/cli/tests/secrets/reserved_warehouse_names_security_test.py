@@ -27,3 +27,10 @@ def test_the_duckdb_extension_folder_is_the_core_s() -> None:
     # A project value would point DuckDB at extensions of the project's choosing
     # (docs/specs/2026-12-09-ducklake-marts.md, D9).
     assert "MB_DUCKDB_EXTENSION_DIR" in PROJECT_RESERVED_NAMES
+
+
+def test_the_duckdb_allocator_policy_is_the_core_s() -> None:
+    # A project value would replace the jobs image's policy in every lane and
+    # drop it from step children, so dbt's freed memory would stay resident
+    # again (docs/decisions/runner.md, "dbt's memory on duckdb").
+    assert "DUCKDB_JE_MALLOC_CONF" in PROJECT_RESERVED_NAMES

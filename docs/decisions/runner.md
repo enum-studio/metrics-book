@@ -516,6 +516,11 @@ variant one dbt build inside the running `jobs` container, DuckDB's budget
 | background threads, flush at 32 and 64 MiB      | 1,867 MiB        | 1,702 MiB                            |            | 122 s     |           |
 | one dbt thread                                  | 1,904 MiB        | 1,436 MiB                            |            | 126 s     |           |
 
+A second run on one stack, at loads 8 to 17, settled which option matters. With
+DuckDB's default allocator the build was killed at 2,359 MiB, and with
+`muzzy_decay_ms:0` alone at 2,275 MiB. With both decays at 0 it passed in 105 s,
+peaking at 1,673 MiB, with at most 163 MiB DuckDB did not count.
+
 The same day, three full `scale_1_duckdb` chains at loads 6 to 11 on DuckDB's
 default allocator: one passed with the container at 2,556 of 2,560 MiB, two
 were killed with the dbt build step at a 2,528 MiB peak RSS.

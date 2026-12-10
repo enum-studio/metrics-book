@@ -210,6 +210,9 @@ PROJECT_RESERVED_NAMES = (
     # The jobs image's folder of the pinned DuckLake extension: a project value
     # would point DuckDB at extensions of its own choosing.
     "MB_DUCKDB_EXTENSION_DIR",
+    # The jobs image's DuckDB allocator policy: a project value would replace
+    # it in every lane and drop it from step children (docs/decisions/runner.md).
+    "DUCKDB_JE_MALLOC_CONF",
     # Warehouses set these for their own dbt step.
     *(
         name

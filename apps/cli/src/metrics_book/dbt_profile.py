@@ -98,7 +98,10 @@ def duckdb_headroom_bytes(limit: int) -> int:
     if not text:
         headroom = DEFAULT_DUCKDB_HEADROOM_BYTES
     else:
-        headroom = int(text) if text.isdigit() else -1
+        # ASCII digits only and at most 20 of them: int() refuses some other
+        # Unicode digits and anything past 4,300 digits.
+        plain = text.isascii() and text.isdigit() and len(text) <= 20
+        headroom = int(text) if plain else -1
     most = limit - MIN_DUCKDB_MIB * 2**20
     if not MIN_DUCKDB_HEADROOM_BYTES <= headroom <= most:
         suggestion = (
@@ -114,7 +117,7 @@ def duckdb_headroom_bytes(limit: int) -> int:
             f"of the jobs container's {limit // 2**20} MiB and keeps at least "
             f"{MIN_DUCKDB_HEADROOM_BYTES // 2**20} MiB outside it",
             field=DUCKDB_HEADROOM_SETTING,
-            value=text or headroom,
+            value=text[:64] or headroom,
             suggestion=suggestion,
         )
     return headroom
