@@ -1,5 +1,6 @@
 # The context is the repository root; the image needs only the workspace
 # manifests, this package, the chart option, the SPA and docs sources, the
+# typed client the SPA imports, the
 # design kit's stylesheet the SPA imports, the site's links file the docs
 # config reads, the site's sources the docs cost page cites (with the stars
 # file they date), and the runner's warehouse resource descriptor.
@@ -21,6 +22,8 @@
 !packages/kit/kit.css
 !packages/kit/package.json
 !packages/charts
+!packages/client/package.json
+!packages/client/src
 !stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json
 apps/api/node_modules
 apps/api/dist
@@ -35,6 +38,7 @@ packages/tokens/node_modules
 packages/charts/node_modules
 packages/charts/dist
 packages/charts/**/*.test.ts
+packages/client/**/*.test.ts
 apps/web/test-results
 **/__pycache__
 **/.DS_Store

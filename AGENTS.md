@@ -64,7 +64,8 @@ apps/api/            Hono: auth, MCP, /api/v1, the anfra proxy, ops
 apps/web/            React SPA
 apps/docs/           Starlight docs, served at /docs
 apps/site/           metricsbook.io's landing page; its build is the whole site
-packages/tokens/     the look shared with Power BI Metrics Book
+packages/tokens/     the look shared with Power BI Metrics Book, on npm as @enum-studio/tokens
+packages/client/     the typed /api/v1 client the SPA uses, on npm as @metrics-book/client
 apps/cli/            mb (Python): commands, project format, init, build, upgrade, verify
 stack/compose.yml    the containers, networks and volumes
 stack/runner/        mbr (Python): jobs, warehouses/, catalog, lineage

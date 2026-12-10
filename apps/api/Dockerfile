@@ -7,8 +7,8 @@
 #
 # Dockerfile.dockerignore beside this file keeps the context to the workspace
 # manifests, this package, the chart option it draws with (packages/charts) and
-# the SPA and docs it serves (apps/web, apps/docs, packages/tokens and the
-# design kit's kit.css the SPA imports), plus
+# the SPA and docs it serves (apps/web, apps/docs, packages/tokens, the typed
+# client packages/client and the design kit's kit.css the SPA imports), plus
 # the site's src/links.ts that the docs read and the runner's warehouse
 # resource descriptor. Without GIT_SHA the image
 # builds, and the server refuses to start, naming it.
@@ -33,14 +33,16 @@ FROM pnpm AS web
 COPY apps/web/package.json apps/web/
 COPY packages/tokens/package.json packages/tokens/
 COPY packages/kit/package.json packages/kit/
+COPY packages/client/package.json packages/client/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   pnpm install --frozen-lockfile --filter @metrics-book/web...
 COPY packages/tokens/ packages/tokens/
 COPY packages/charts/ packages/charts/
+# The typed client of /api/v1, which the SPA imports as source.
+COPY packages/client/ packages/client/
 # styles.css imports the design kit's stylesheet by path.
 COPY packages/kit/kit.css packages/kit/
 COPY apps/web/ apps/web/
-COPY stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json stack/runner/src/metrics_book_runner/warehouses/
 # The sections, link kinds and link templates the web app shares with the api:
 # one file with no imports, so the SPA builds links with the api's own code.
 COPY apps/api/src/services/ui-core.ts apps/api/src/services/

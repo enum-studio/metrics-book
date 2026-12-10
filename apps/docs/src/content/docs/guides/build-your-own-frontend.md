@@ -53,7 +53,39 @@ A running stack serves its own contract. Both routes need any credential; a sign
 | `GET /api/v1/openapi.json`      | The OpenAPI document of the version that is running       |
 | `GET /api/v1/brand.schema.json` | The JSON schema of `/brand/brand.json`, the brand as data |
 
-Generate a typed client from the first. Use the second to check what `/brand/brand.json` holds. Before 1.0 the contract can change in any release, and the release notes list every removed or changed operation.
+Install the typed client below, or generate your own from the first. Use the second to check what `/brand/brand.json` holds. Before 1.0 the contract can change in any release, and the release notes list every removed or changed operation.
+
+## Use the typed client
+
+Each release publishes the client our web app uses, `@metrics-book/client`, and the look, `@enum-studio/tokens`, to npm at the release's version, with provenance. Install the version of the stack you call, exactly: the client's types are generated from that version's OpenAPI document, which `GET /api/v1/openapi.json` also returns.
+
+```sh
+npm install --save-exact @metrics-book/client@"$STACK_VERSION" @enum-studio/tokens@"$STACK_VERSION"
+```
+
+Give `createApi` a `token` function that returns the current access token, of a declared app or a service account. It is awaited before every request, so it can refresh first. Each request carries `Authorization: Bearer <token>` and never a cookie:
+
+```ts
+import { ApiError, createApi, read } from "@metrics-book/client";
+
+const api = createApi({
+  baseUrl: "https://metrics.example.com",
+  token: () => tokens.current(), // yours: the sign-in below gives it
+});
+
+try {
+  const metric = await read(
+    api.GET("/api/v1/metrics/{name}", {
+      params: { path: { name: "net_sales" } },
+    }),
+  );
+} catch (error) {
+  // kind is the API's code, message a sentence, detail what would pass
+  if (error instanceof ApiError) show(error.message);
+}
+```
+
+Every route, parameter and answer is typed. Without `token`, the client sends the session cookie instead, which is how the stack's own pages call it. The client does not sign anyone in: the flows below give you the token. The [package's README](https://github.com/enum-studio/metrics-book/tree/main/packages/client#readme) lists everything it exports.
 
 ## Sign each person in as a declared app
 
@@ -101,7 +133,7 @@ The API refuses the same at start, and also what only the deployment knows: an o
 
    The answer holds an `access_token` for an hour and, with `offline_access`, a `refresh_token`.
 
-3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the admin reads (the audit log, People and the usage report) and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
+3. **Call `/api/v1` as the person.** Send `Authorization: Bearer <access_token>`, or return the token from the [typed client's](#use-the-typed-client) `token` function. The person's own roles, row rules and masking apply, and each call is audited as theirs. The token reads: `GET` routes, `POST /api/v1/query` and a page read. Any other write is refused with 403, and the token is refused at `/api/mcp`. It reads what the person may read, except the admin reads (the audit log, People and the usage report) and the stack's operations: those stay in our screens and the CLI, even for an admin or an operator.
 
 4. **Refresh.** Before the hour is up, post `grant_type=refresh_token`, `client_id=app:portal`, the `refresh_token` and the same `resource`. Each refresh returns a new refresh token; the old one stops working. The grant lasts 30 days from the sign-in. It ends earlier when the person or an admin ends the connection under Settings, when no rule names the person any more, or when `access/apps.yml` no longer declares the app. It does not end when the person signs out of Metrics Book.
 
@@ -111,7 +143,7 @@ Keep the refresh token out of reach of script on the page. Hold it on the app's 
 
 ## Sign in as a service account
 
-A frontend that runs on a server of its own and shows every viewer the same numbers authenticates as a [service account](/docs/guides/service-accounts/). Declare it in `access/service_accounts.yml`, create its key, and call `/api/v1` with the token the key earns. The [API reference](/docs/reference/api-and-mcp/#credentials-and-refusals) lists the credential kinds. Keep the key on your server: a browser never holds it.
+A frontend that runs on a server of its own and shows every viewer the same numbers authenticates as a [service account](/docs/guides/service-accounts/). Declare it in `access/service_accounts.yml`, create its key, and call `/api/v1` with the token the key earns, for example as the [typed client's](#use-the-typed-client) `token`. The [API reference](/docs/reference/api-and-mcp/#credentials-and-refusals) lists the credential kinds. Keep the key on your server: a browser never holds it.
 
 ## Worked example: a portal for the catalog
 

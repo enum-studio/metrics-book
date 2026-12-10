@@ -1,14 +1,16 @@
-"""Prove the release without publishing it: images, signatures, wheel, docs.
+"""Prove the release without publishing it: images, signatures, wheel, npm, docs.
 
 Why the release is built this way: docs/decisions/release.md. The images are
 built with the workflow's Dockerfiles, context and arguments and pushed to a
 registry on 127.0.0.1 only, signed with a throwaway key, and checked for an SBOM
 and every requested platform. The wheel and the sdist are installed in throwaway
-venvs and the docs archive is made. Nothing leaves this machine.
+venvs, both npm packages are packed and their tarballs' files, version and
+manifest checked, and the docs archive is made. Nothing leaves this machine.
 
 Run it with the same cosign version the workflow installs. Keyless signing, the
-GHCR push, the PyPI trusted publisher, `gh release create`, arm64 runner time and
-an anonymous public pull stay unproven until the first real release.
+GHCR push, the PyPI and npm trusted publishers, the first publish of each npm
+package, npm provenance, `gh release create`, arm64 runner time and an
+anonymous public pull stay unproven until the first real release.
 
 Example: uv run python apps/cli/scripts/release_dry_run.py --version 0.1.0 --json
 """
@@ -20,6 +22,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -48,6 +51,13 @@ COSIGN_DIGEST = (
 )
 COSIGN_IMAGE = f"ghcr.io/sigstore/cosign/cosign:{COSIGN_VERSION}@{COSIGN_DIGEST}"
 IMAGES = {"api": "apps/api/Dockerfile", "jobs": "stack/runner/Dockerfile"}
+# The npm packages release.yml publishes, with the files each tarball holds
+# beside NPM_COMMON_FILES; None takes the package.json's own `files` list.
+NPM_PACKAGES: dict[str, tuple[str, ...] | None] = {
+    "packages/client": ("dist/index.d.ts", "dist/index.js", "dist/schema.d.ts"),
+    "packages/tokens": None,
+}
+NPM_COMMON_FILES = ("LICENSE", "README.md", "package.json")
 
 BUILDER_UNREACHABLE = "dry_run.builder_unreachable"
 COMMAND_FAILED = "dry_run.command_failed"
@@ -408,6 +418,60 @@ def build_packages(version: str, work: Path) -> dict[str, Any]:
     )
 
 
+def check_npm_tarball(
+    tarball: Path, folder: str, version: str, shipped: tuple[str, ...]
+) -> dict[str, Any]:
+    """The tarball release.yml publishes: its files, version and manifest."""
+    with tarfile.open(tarball) as archive:
+        files = sorted(
+            name.removeprefix("package/")
+            for name in archive.getnames()
+            if not archive.getmember(name).isdir()
+        )
+        manifest_file = archive.extractfile("package/package.json")
+        manifest = json.load(manifest_file) if manifest_file else {}
+    name = manifest.get("name")
+    expected = sorted({*NPM_COMMON_FILES, *shipped})
+    expect(files == expected, f"{name}_files", files, f"{name} ships {expected}.")
+    expect(
+        manifest.get("version") == version,
+        f"{name}_version",
+        manifest.get("version"),
+        f"{name} is published at {version}.",
+    )
+    published = (
+        "private" not in manifest
+        and manifest.get("publishConfig", {}).get("access") == "public"
+        and manifest.get("publishConfig", {}).get("provenance") is True
+        and manifest.get("repository", {}).get("directory") == folder
+        and "workspace:" not in json.dumps(manifest.get("dependencies", {}))
+    )
+    expect(
+        published,
+        f"{name}_manifest",
+        {key: manifest.get(key) for key in ("private", "publishConfig", "repository")},
+        f"{name} is public, with provenance, from {folder}, and names no workspace.",
+    )
+    return dict(name=name, version=version, files=files, bytes=tarball.stat().st_size)
+
+
+def npm_packages(version: str, work: Path) -> list[dict[str, Any]]:
+    """Pack both npm packages the way release.yml does and check each tarball."""
+    out = work / "npm"
+    packed = []
+    for folder, shipped in NPM_PACKAGES.items():
+        manifest = json.loads((ROOT / folder / "package.json").read_text())
+        before = set(out.glob("*.tgz")) if out.is_dir() else set()
+        run(["pnpm", "--dir", folder, "pack", "--pack-destination", str(out)])
+        (tarball,) = set(out.glob("*.tgz")) - before
+        packed.append(
+            check_npm_tarball(
+                tarball, folder, version, shipped or tuple(manifest["files"])
+            )
+        )
+    return packed
+
+
 def docs_archive(version: str, work: Path) -> dict[str, Any]:
     def runner(
         argv: list[str],
@@ -509,6 +573,8 @@ def dry_run(
             values["images"] = [sign_and_verify(item, keys) for item in built]
         with step(steps, "packages") as values:
             values.update(build_packages(version, work))
+        with step(steps, "npm_packages") as values:
+            values["packages"] = npm_packages(version, work)
         with step(steps, "docs_archive") as values:
             values.update(docs_archive(version, work))
         if keep:
@@ -530,6 +596,9 @@ def dry_run(
             "keyless OIDC signing",
             "the GHCR push and its package visibility",
             "the PyPI trusted publisher",
+            "the npm trusted publisher and npm publish --dry-run",
+            "the first publish of each npm package",
+            "npm provenance on the published versions",
             "gh release create",
             "arm64 runner time",
             "an anonymous public pull",

@@ -2,8 +2,8 @@
 
 Status: direction approved by Martin on 9 December 2026 ("Make our own SPA a
 client of the published contract", and the controls "should follow our way of
-defining things in yaml files that is easy for agents to use"). D10 waits for
-his answer.
+defining things in yaml files that is easy for agents to use"). Martin decided
+D10 on 10 December 2026: publish the client and the tokens to npm.
 
 ## The goal
 
@@ -82,8 +82,9 @@ Browser-only routes stay browser-only and out of headless scope: sign-in,
 ### D2. The web app calls nothing outside the contract
 
 A test in `apps/web` refuses any `fetch(`, `XMLHttpRequest` or `EventSource` in
-`apps/web/src` outside `src/api/client.ts`, apart from a named list of public
-files. The list starts as the brand files under `/brand/`. Adding to it needs a
+`apps/web/src`, apart from a named list of public files: the app calls only
+through the typed client, since phase 3 the `@metrics-book/client` package
+(D10), whose own source holds no such call either. The list starts as the brand files under `/brand/`. Adding to it needs a
 reason in the test, like `docs/build/test-cuts.md`.
 
 The brand document gets a JSON schema, published beside the OpenAPI document
@@ -285,18 +286,30 @@ Stops being right: when Better Auth or MCP's authorization profile gives
 registered clients a resource-scoped grant we can rely on. The declaration in
 `access/apps.yml` then maps onto it.
 
-### D10. Publish the client and the tokens (phase 3, Martin decides)
+### D10. Publish the client and the tokens (phase 3)
 
-Publish `@metrics-book/client` (the generated types, the `openapi-fetch`
-wrapper, `ApiError` and `Refusal`, from `apps/web/src/api`) and
-`@metrics-book/tokens` (`packages/tokens`) to npm from `release.yml` at each
-release, at the release's version, with provenance. `apps/web` then imports the
-published package's source from the workspace, so the web app and outside users
-run the same client.
+Decided by Martin on 10 December 2026. Publish `@metrics-book/client`
+(`packages/client`: the generated types, the `openapi-fetch` wrapper, `ApiError`
+and `Refusal`, moved from `apps/web/src/api`) and `@enum-studio/tokens`
+(`packages/tokens`) to npm from `release.yml` at each release, at the release's
+version, with provenance. The tokens keep their `enum-studio` scope because
+another Enum Studio product shares them. `apps/web` imports the client
+package's source from the workspace, so the web app and outside users run the
+same client.
 
-This is a new public registry and a new release credential. Until Martin
-decides, D2 and D8 already let anyone generate a client from the served
-document.
+`createApi` serves both kinds of caller: without `token` it sends the session
+cookie, as the web app does; with `token`, a function returning the current
+access token of a declared app (D9) or a service account, it sends
+`Authorization: Bearer` with `credentials: "omit"`. Sign-in, PKCE and refresh
+stay the caller's.
+
+npm trusted publishing from the `npm` environment publishes both, with no npm
+token stored anywhere. What is proved before the first release and what is not:
+`docs/decisions/release.md`.
+
+Stops being right: if the client needs a release cadence of its own, such as a
+fix to the client between stack releases. It then gets its own version and a
+compatibility table with the contract.
 
 ### D11. The contract may break until 1.0, and says so
 
@@ -377,7 +390,9 @@ before merge.
 
 ### Phase 3: packages
 
-D10, after Martin's decision.
+D10, decided on 10 December 2026: `packages/client`, the tokens' manifest, the
+versions `release.py` keeps, the `npm-packages` and `npm` jobs of
+`release.yml`, and the npm step of `release_dry_run.py`.
 
 ## Acceptance
 
@@ -397,7 +412,6 @@ D10, after Martin's decision.
 
 ## Question for Martin
 
-D10: publish `@metrics-book/client` and `@metrics-book/tokens` to npm at each
-release? It needs an npm organisation for the scope and a publish credential
-in the release environment. Recommendation: yes, in phase 3, once phase 1 has
-shipped and the client's shape has settled.
+None open. D10 was the one question: on 10 December 2026 Martin decided to
+publish both packages at each release, the tokens as `@enum-studio/tokens`,
+through npm trusted publishing from the `npm` environment.

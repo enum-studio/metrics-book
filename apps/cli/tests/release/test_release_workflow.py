@@ -20,6 +20,8 @@ PERMISSIONS = {
     "wheel": {"contents": "read"},
     "docs": {"contents": "read"},
     "pypi": {"id-token": "write"},
+    "npm-packages": {"contents": "read"},
+    "npm": {"contents": "read", "id-token": "write"},
     "github-release": {"contents": "write"},
 }
 # A step that changes something outside the runner: a registry, PyPI or GitHub.
@@ -30,6 +32,12 @@ PUBLISHING = (
     "docker push",
     "cosign sign",
     "gh release",
+    "npm publish",
+)
+# The one npm publish that may run on a manual run: it writes nothing.
+NPM_DRY_RUN = (
+    'for tarball in npm/*.tgz; do npm publish "$tarball" --dry-run --access public '
+    "--ignore-scripts; done"
 )
 # The only steps of the images job that may run on a manual run: they write nothing.
 IMAGES_UNGATED = (
@@ -104,6 +112,39 @@ def test_pypi_publishes_by_trusted_publishing_after_the_rest():
     assert "password" not in publish[0].get("with", {})
 
 
+def test_npm_publishes_by_trusted_publishing_after_pypi():
+    job = JOBS.get("npm", {})
+    assert job.get("environment") == "npm"
+    assert {"check", "pypi", "npm-packages"} <= set(job.get("needs", []))
+    assert "npm" in JOBS["github-release"]["needs"]
+    runs = [step.get("run", "") for step in job.get("steps", [])]
+    publish = [run for run in runs if "npm publish" in run]
+    assert len(publish) == 1
+    assert (
+        'npm publish "$tarball" --provenance --access public --ignore-scripts'
+        in publish[0]
+    )
+    # Only the tarballs the credential-free job packed and proved are published.
+    assert "pnpm" not in "".join(runs) and "npm install" not in "".join(runs)
+    assert not re.search(r"NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|registry-url", TEXT)
+    downloaded = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
+    assert [s["with"]["name"] for s in downloaded] == ["npm-packages"]
+
+
+def test_npm_packages_are_built_tested_and_proved_without_a_credential():
+    job = JOBS.get("npm-packages", {})
+    assert job.get("needs") == ["check"] and "if" not in job
+    assert "environment" not in job
+    runs = [step.get("run", "") for step in job.get("steps", [])]
+    assert "pnpm --filter @metrics-book/client test" in runs
+    assert NPM_DRY_RUN in runs
+    assert runs.index("pnpm --filter @metrics-book/client test") < runs.index(
+        NPM_DRY_RUN
+    )
+    uploads = [s for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
+    assert [s["with"]["name"] for s in uploads] == ["npm-packages"]
+
+
 def test_the_only_secret_is_the_github_token():
     assert TEXT
     assert re.findall(r"\bsecrets\b", TEXT) == []
@@ -117,7 +158,7 @@ def test_the_manual_ref_never_reaches_a_shell():
     assert "inputs.ref" in TEXT
 
 
-@pytest.mark.parametrize("job", ["manifests", "pypi", "github-release"])
+@pytest.mark.parametrize("job", ["manifests", "pypi", "npm", "github-release"])
 def test_a_job_that_publishes_is_skipped_on_a_manual_run(job):
     assert JOBS.get(job, {}).get("if") == PUSH_ONLY
 
@@ -130,8 +171,9 @@ def test_every_publishing_step_runs_on_a_tag_push_only():
             marker in step.get("uses", "") + step.get("run", "")
             for marker in PUBLISHING
         )
+        and step.get("run") != NPM_DRY_RUN
     ]
-    assert len(published) >= 5
+    assert len(published) >= 6
     assert [s for s in published if s.get("if") != PUSH_ONLY] == []
 
 

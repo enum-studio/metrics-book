@@ -28,6 +28,23 @@ now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
 before you upgrade.
 
+### For custom frontends
+
+- Each release publishes two npm packages at its own version, with
+  provenance: `@metrics-book/client`, the typed `/api/v1` client the web app
+  uses, and `@enum-studio/tokens`, the look. The client calls with a session
+  cookie, or with a `token` function for a declared app or a service account,
+  which it sends as `Authorization: Bearer` and never with the cookie.
+  [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client)
+  shows it.
+
+### For contributors
+
+- The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
+  `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
+  `gen:api` runs the same command. The warehouse provider is now a literal
+  union, the same type without the import from the runner.
+
 ## 0.4.1 (2026-12-10)
 
 The first published release of everything listed under 0.4.0. The v0.4.0 tag

@@ -1,5 +1,6 @@
 # Release: images, a signed manifest per image, the wheel, the docs archive,
-# PyPI and the GitHub release. Why it is built this way: docs/decisions/release.md.
+# PyPI, the npm packages (@metrics-book/client and @enum-studio/tokens) and the
+# GitHub release. Why it is built this way: docs/decisions/release.md.
 #
 # A tag v<version> runs it, and its first job is the release check set
 # (`release-checks.yml`): every job that builds or publishes needs `check`,
@@ -7,12 +8,15 @@
 # publishes nothing: every step that writes outside the runner has
 # `if: github.event_name == 'push'`. PyPI comes after images and docs because a
 # PyPI version can never be reused; if an image build fails, nothing
-# irreversible has happened.
+# irreversible has happened. npm comes after PyPI for the same reason, and a
+# manual run packs both npm tarballs and runs `npm publish --dry-run` on them.
 #
 # `apps/cli/scripts/release_dry_run.py` proves what can be proved without
 # publishing. Unproven until the first real release: keyless OIDC signing, the
-# GHCR push and its package visibility, the PyPI trusted publisher,
-# `gh release create`, arm64 runner time, and an anonymous public pull.
+# GHCR push and its package visibility, the PyPI trusted publisher, the npm
+# trusted publisher and the first publish of each npm package, npm provenance
+# on the published versions, `gh release create`, arm64 runner time, and an
+# anonymous public pull.
 name: release
 
 on:
@@ -268,8 +272,98 @@ jobs:
       - if: github.event_name == 'push'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
+  # Builds and tests the two npm packages from the tagged commit, packs the
+  # tarballs npm will publish and proves them with `npm publish --dry-run`. It
+  # runs on a manual run too, and holds no credential.
+  npm-packages:
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Refuse a client whose types are not the OpenAPI document's
+        run: pnpm --filter @metrics-book/client gen:api --check
+      # The client's tests pack the tarball and import it outside the workspace.
+      - run: pnpm --filter @metrics-book/client test
+      - name: Pack both packages at the release's version
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          mkdir npm
+          pnpm --dir packages/client pack --pack-destination "$PWD/npm"
+          pnpm --dir packages/tokens pack --pack-destination "$PWD/npm"
+          test -f "npm/metrics-book-client-$VERSION.tgz"
+          test -f "npm/enum-studio-tokens-$VERSION.tgz"
+          test "$(find npm -name '*.tgz' | wc -l)" -eq 2
+      - name: Prove the publish without publishing
+        run: for tarball in npm/*.tgz; do npm publish "$tarball" --dry-run --access public --ignore-scripts; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: npm/*.tgz
+          if-no-files-found: error
+
+  # npm trusted publishing: the `npm` environment's OIDC token, no npm token.
+  # After PyPI: the CLI is the release, and a failure here leaves it whole;
+  # rerunning this job publishes what is missing and skips what is out.
+  npm:
+    needs: [check, pypi, npm-packages]
+    # Skipped on a manual run, so the `npm` environment's rules never wait.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: .node-version
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Refuse an npm older than trusted publishing
+        run: |
+          printf '11.5.1\n%s\n' "$(npm --version)" | sort --version-sort --check=quiet
+      - if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: npm
+      - if: github.event_name == 'push'
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          for tarball in npm/*.tgz; do
+            name="$(tar -xzOf "$tarball" package/package.json | jq -r .name)"
+            test "$(tar -xzOf "$tarball" package/package.json | jq -r .version)" = "$VERSION"
+            local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            published="$(npm view "$name@$VERSION" dist.integrity 2> /dev/null || true)"
+            if [ "$published" = "$local_integrity" ]; then
+              echo "$name@$VERSION is already published from this tarball"
+              continue
+            fi
+            test -z "$published"
+            npm publish "$tarball" --provenance --access public --ignore-scripts
+          done
+
   github-release:
-    needs: [check, pypi, docs, wheel]
+    needs: [check, pypi, npm, docs, wheel]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

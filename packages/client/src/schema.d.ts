@@ -3,7 +3,6 @@
  * Do not make direct changes to the file.
  */
 
-import type warehouseProviderMetadata from "../../../../stack/runner/src/metrics_book_runner/warehouses/resource_metadata.json";
 export interface paths {
   "/api/auth/impersonation/context": {
     parameters: {
@@ -3647,7 +3646,7 @@ export interface components {
       soft_percent: number;
     };
     /** @enum {string} */
-    WarehouseResourceProvider: keyof typeof warehouseProviderMetadata.warehouses;
+    WarehouseResourceProvider: "duckdb" | "bigquery" | "snowflake" | "postgres";
     WarehouseResources: {
       configured: boolean;
       policy: components["schemas"]["WarehouseResourcePolicy"];

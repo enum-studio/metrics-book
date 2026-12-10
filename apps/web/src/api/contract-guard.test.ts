@@ -1,11 +1,21 @@
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** @metrics-book/client, the one transport: openapi-fetch's fetch, typed by the contract. */
+const CLIENT = join(SRC, "../../../packages/client/src");
 
-/** Every call the app may make outside src/api/client.ts, with why. */
+/** Every call the app may make outside @metrics-book/client, with why. */
 export const ALLOWED: Readonly<Record<string, string>> = {
   "shell/brand.ts":
     "reads the project's brand files under /brand/, which are static files and no part of the contract",
@@ -26,20 +36,40 @@ function files(dir: string): string[] {
 }
 
 /** Source files that reach the network without the typed client. */
-export function offenders(root: string): string[] {
+export function offenders(
+  root: string,
+  allowed: Readonly<Record<string, string>> = ALLOWED,
+): string[] {
   return files(root)
     .map((file) => relative(root, file))
     .filter(
       (name) =>
-        name !== "api/client.ts" &&
         !EXEMPT.test(name) &&
-        !(name in ALLOWED) &&
+        !(name in allowed) &&
         CALL.test(readFileSync(join(root, name), "utf8")),
     );
 }
 
-it("calls the network only through src/api/client.ts, apart from the named allow list", () => {
+it("calls the network only through @metrics-book/client, apart from the named allow list", () => {
   expect(offenders(SRC)).toEqual([]);
+});
+
+it("keeps the client package to openapi-fetch's own fetch, with no call of its own", () => {
+  expect(files(CLIENT).length).toBeGreaterThan(0);
+  expect(offenders(CLIENT, {})).toEqual([]);
+});
+
+it("refuses a planted call, in src/api/client.ts too", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb-contract-guard-"));
+  try {
+    mkdirSync(join(root, "api"));
+    writeFileSync(join(root, "api/client.ts"), 'await fetch("/api/v1/x");\n');
+    writeFileSync(join(root, "planted.tsx"), "new EventSource('/api/v1/x');\n");
+    writeFileSync(join(root, "planted.test.ts"), 'await fetch("/x");\n');
+    expect(offenders(root).sort()).toEqual(["api/client.ts", "planted.tsx"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("keeps every allow list entry a live file with a reason", () => {

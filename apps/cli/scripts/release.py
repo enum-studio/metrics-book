@@ -45,11 +45,14 @@ VERSION_SOURCES = {
     "apps/cli/src/metrics_book/__init__.py": r'^__version__ = "([^"]+)"',
     "stack/runner/pyproject.toml": r'^version = "([^"]+)"',
     "apps/api/package.json": r'"version":\s*"([^"]+)"',
+    # Published to npm at the release's version (docs/decisions/release.md).
+    "packages/client/package.json": r'"version":\s*"([^"]+)"',
+    "packages/tokens/package.json": r'"version":\s*"([^"]+)"',
     "examples/ecommerce/stack.yml": r"^core: ([^\s]+)",
 }
 PREPARE_COMMANDS = [
     ["pnpm", "--filter", "@metrics-book/api", "openapi"],
-    ["pnpm", "--filter", "@metrics-book/web", "gen:api"],
+    ["pnpm", "--filter", "@metrics-book/client", "gen:api"],
     ["uv", "lock"],
     ["uv", "run", "python", "apps/cli/scripts/sync_assets.py"],
     ["uv", "run", "python", "apps/cli/scripts/sync_pypi_readme.py"],
