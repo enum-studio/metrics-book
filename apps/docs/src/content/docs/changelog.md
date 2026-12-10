@@ -9,6 +9,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Project format 4: marts are tables in DuckLake.
 
+`mbr run chain --args '{"full_refresh": true}'` rebuilds incremental models
+from nothing, and `mbr run` takes `--json`.
+
 ### Before you upgrade
 
 This core refuses a format 3 project until `mb upgrade` moves it to format 4.

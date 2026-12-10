@@ -12,7 +12,7 @@ import tempfile
 import time
 import traceback
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -26,7 +26,8 @@ import typer
 from psycopg.types.json import Jsonb
 
 from metrics_book.ops import CHAIN_PENDING
-from metrics_book.output.refusal import RefusalError
+from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.project import Project, ProjectError, load_project
 from metrics_book.project.schedules import maintenance_refusal
@@ -124,14 +125,23 @@ def stoppable() -> Iterator[None]:
     try:
         yield
     except Stopped as stopped:
-        typer.echo(f"mbr: {stopped}", err=True)
-        raise typer.Exit(code=128 + stopped.signum) from None
+        message = f"mbr: {stopped}"
+        typer.echo(message, err=True)
+        raise Failed(message, 128 + stopped.signum) from None
+
+
+class Failed(typer.Exit):
+    """An exit that keeps what it said, for a command that answers in JSON."""
+
+    def __init__(self, message: str, code: int) -> None:
+        super().__init__(code=code)
+        self.message = message
 
 
 def fail(message: str, *, code: int = 2) -> NoReturn:
     """Reports misuse with 2, or a refused operational request with 1."""
     typer.echo(message, err=True)
-    raise typer.Exit(code=code)
+    raise Failed(message, code)
 
 
 def required(name: str) -> str:
@@ -396,7 +406,9 @@ def run_command(
         typer.Option(
             "--args",
             help="The job's arguments, one JSON object. chain and transform take "
-            'dbt selectors: \'{"select": "state:modified+", "exclude": "fct_x"}\'.',
+            'dbt selectors, \'{"select": "state:modified+", "exclude": "fct_x"}\', '
+            "and '{\"full_refresh\": true}', which builds incremental models "
+            "from nothing.",
         ),
     ] = "{}",
     max_wait_seconds: Annotated[
@@ -405,11 +417,37 @@ def run_command(
             help="Seconds to wait for the build lock: its schedule's, or 600."
         ),
     ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print the run's outcome and each step's measurements as one "
+            "JSON document; the job's own output goes to stderr.",
+        ),
+    ] = False,
 ) -> None:
     """Run a job now, once the build lock is free, and record the run.
 
     Exits 0 when it passed, 1 when it failed and 75 when it was skipped.
+
+    Example, rebuilding incremental marts from scratch:
+    mbr run chain --args '{"full_refresh": true}' --json
     """
+    try:
+        with stdout_to_stderr() if json_output else nullcontext():
+            outcome = run_now(job, trigger, arguments, max_wait_seconds)
+    except Failed as failed:
+        if json_output:
+            emit_run(run_refused(job, failed.message))
+        raise
+    if json_output:
+        emit_run(run_result(outcome))
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def run_now(
+    job: str, trigger: str, arguments: str, max_wait_seconds: float | None
+) -> Outcome:
     if job == "model_profiles":
         fail("Use mb model profile to request authorized model work.", code=1)
     if job != "restore_test":
@@ -421,7 +459,7 @@ def run_command(
         except ProjectError as error:
             fail(str(error))
         try:
-            outcome = execute(
+            return execute(
                 project,
                 job,
                 trigger=triggered,
@@ -431,7 +469,63 @@ def run_command(
         except JobError as error:
             # An import error is the job's own code talking.
             fail(redact(str(error), secret_values(project, os.environ)))
-    raise typer.Exit(code=outcome.exit_code)
+
+
+@contextmanager
+def stdout_to_stderr() -> Iterator[None]:
+    """Everything written to stdout goes to stderr, a child process's too, so
+    the document mbr run --json prints is all that stdout holds."""
+    sys.stdout.flush()
+    kept = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        with redirect_stdout(sys.stderr):
+            yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(kept, 1)
+        os.close(kept)
+
+
+def emit_run(result: Result) -> None:
+    typer.echo(json.dumps(result.document("mbr run"), indent=2))
+
+
+def run_refused(job: str, message: str) -> Result:
+    """What mbr run --json prints when it ends without a finished run."""
+    refusal = Refusal(
+        codes.RUN_FAILED,
+        "job",
+        job,
+        message,
+        "Fix what it says, then run it again; mbr run --help shows the arguments.",
+    )
+    return Result(refusals=(refusal,), details={"job": job, "run_id": None})
+
+
+def run_result(outcome: Outcome) -> Result:
+    """What mbr run --json prints of a finished run; its error is redacted."""
+    refusals: tuple[Refusal, ...] = ()
+    if outcome.status != "passed":
+        refusals = (
+            Refusal(
+                codes.RUN_FAILED,
+                "status",
+                outcome.status,
+                outcome.error or "The run did not pass.",
+                f"Read the run: mb ops run {outcome.run_id} --json",
+            ),
+        )
+    return Result(
+        refusals=refusals,
+        details={
+            "run_id": outcome.run_id,
+            "job": outcome.job,
+            "status": outcome.status,
+            "duration_seconds": outcome.duration_seconds,
+            "steps": [asdict(step) for step in outcome.steps],
+        },
+    )
 
 
 def emit_request(request_id: str | None, json_output: bool) -> NoReturn:

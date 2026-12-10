@@ -321,16 +321,28 @@ Then pick the strategy by what the model's logic reads:
 mart's config is `incremental_strategy: changed_rows`, its `unique_key`, and
 `on_schema_change: append_new_columns`.
 
-- **Partition it.** Publish copies each file that changed and links the rest,
-  and a deleted row changes its whole file. Partition by the month or year of
-  the date, the finest that stays within the file limits (Storage, above).
+- **Sort it, and partition only a large one.** Publish copies each file that
+  changed and links the rest, and a deleted row changes its whole file, so a
+  mart of one file is copied whole by any run that changes it. `sorted_by` the
+  date. Partition by month only once a month reaches the target file size
+  (Storage, above), and run `mb check` after: a partitioned write can leave row
+  groups out of date order, which it refuses.
 - **Postgres** gains little from a delete and insert that it must then vacuum.
   The template sets `materialized` to `incremental` on `duckdb` and `table`
   elsewhere.
 - **A sync** reads only a `table` mart. Build a small one over the fact.
-- **Rebuilding it** on a deployment: the runner has no full refresh. Set
-  `materialized: table` for one run, then set it back. `changed_rows` asks for
-  that when a column was removed or changed type.
+- **Rebuilding it** from scratch on a deployment, in the jobs service:
+  `mbr run chain --args '{"full_refresh": true}'`. It is dbt's
+  [`--full-refresh`](https://docs.getdbt.com/reference/resource-configs/full_refresh):
+  every incremental model the run builds is built from nothing, keeping its
+  partitioning and sort order. A model with `full_refresh: false` is not.
+  `changed_rows` asks for it when a column was removed or changed type. On
+  `duckdb`, add `"select": "+<mart>"` to build only that mart and its upstream
+  models (Build only what changed). `--json` prints the run and each step. A
+  person decides to run it (`sql.md`).
+- **A rebuild reads every source row again** and publishes what it gives, so a
+  closed period can change. Run `mb verify-baseline` before it, and `mb verify`
+  against that baseline after (`mb verify --help`).
 - Prove a full rebuild gives the same table, row for row. A closed period
   still changes only with `expected_changes`.
 - `microbatch` buys recoverability, not speed: its authors measured 71 s

@@ -7,6 +7,10 @@ the profile, target/, logs/ and, on duckdb, a JSON profile per table model
 are already in transform/dbt_packages: the project's jobs image runs dbt deps
 when it is built (stack/project/jobs.Dockerfile).
 
+{"full_refresh": true} is dbt's --full-refresh: every incremental model the
+run builds is built from nothing instead of added to, which is how a mart
+whose column was removed or changed type is rebuilt.
+
 A run builds the whole project unless its arguments name a part of it in
 dbt's own selector syntax: {"select": "fct_orders+", "exclude": "tag:heavy"}.
 A selector that uses state: compares against the manifest of the last
@@ -30,6 +34,7 @@ from typing import Any
 from metrics_book.dbt_profile import write_profile
 from metrics_book.output.codes import (
     PARTIAL_BUILD_SYNCED_MART_SKIPPED,
+    TRANSFORM_FULL_REFRESH_INVALID,
     TRANSFORM_SELECTOR_INVALID,
 )
 from metrics_book.output.refusal import Refusal, RefusalError
@@ -85,6 +90,8 @@ FIXED_MESSAGE = re.compile(
 UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 # The job arguments transform reads; a chain hands them to transform alone.
 SELECTION_ARGUMENTS = ("select", "exclude")
+FULL_REFRESH_ARGUMENT = "full_refresh"
+ARGUMENTS = (*SELECTION_ARGUMENTS, FULL_REFRESH_ARGUMENT)
 # dbt's selector syntax (docs.getdbt.com, Node selection): methods such as
 # tag: and state:, graph operators + and @, intersections with a comma,
 # unions with a space, and wildcards. One argv element, never a shell word.
@@ -141,6 +148,28 @@ def selection(arguments: Mapping[str, object]) -> dict[str, str]:
     return chosen
 
 
+def full_refresh(arguments: Mapping[str, object]) -> bool:
+    """The full_refresh argument, a JSON boolean; absent is false."""
+    value = arguments.get(FULL_REFRESH_ARGUMENT, False)
+    if not isinstance(value, bool):
+        raise RefusalError(
+            [
+                Refusal(
+                    TRANSFORM_FULL_REFRESH_INVALID,
+                    f"args.{FULL_REFRESH_ARGUMENT}",
+                    repr(value)[:256],
+                    "full_refresh is true or false.",
+                    'Use --args \'{"full_refresh": true}\', with "select" to '
+                    "rebuild a part of the project.",
+                )
+            ],
+            f"{TRANSFORM_FULL_REFRESH_INVALID}: args.{FULL_REFRESH_ARGUMENT} "
+            "is not true or false",
+            exit_code=2,
+        )
+    return value
+
+
 def plan_selection(
     context: JobContext, chosen: Mapping[str, str], run_dir: Path
 ) -> tuple[list[str], dict[str, object]]:
@@ -192,6 +221,7 @@ def stored_message(
 
 def run(context: JobContext) -> None:
     chosen = selection(context.args)
+    from_scratch = full_refresh(context.args)
     if chosen:
         # Before dbt spends anything: only a warehouse that can serve the
         # marts a build skipped takes part of the project.
@@ -224,6 +254,7 @@ def run(context: JobContext) -> None:
             # One more element of the same --exclude: dbt unions them.
             *([str(selected["exclude"])] if "exclude" in selected else []),
             *flags,
+            *(["--full-refresh"] if from_scratch else []),
         ]
         environment = dbt_environment(context, run_dir)
         context.warehouse.refuse_unsafe_build_file()
@@ -232,6 +263,8 @@ def run(context: JobContext) -> None:
         built: dict[str, object] = {"project_digest": project_digest(context)}
         if chosen:
             built["selection"] = selected
+        if from_scratch:
+            built[FULL_REFRESH_ARGUMENT] = True
         # A warehouse that builds in a lake restores it from the served generation
         # first, and compacts it once dbt has passed.
         context.warehouse.prepare_lake(context)

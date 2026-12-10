@@ -358,6 +358,8 @@ CHAIN_ARGUMENT_UNKNOWN: Final = "chain_argument_unknown"
 PARTIAL_BUILD_MART_UNSERVED: Final = "partial_build_mart_unserved"
 PARTIAL_BUILD_SYNCED_MART_SKIPPED: Final = "partial_build_synced_mart_skipped"
 PARTIAL_BUILD_UNSUPPORTED: Final = "partial_build_unsupported"
+RUN_FAILED: Final = "run.failed"
+TRANSFORM_FULL_REFRESH_INVALID: Final = "transform_full_refresh_invalid"
 TRANSFORM_SELECTOR_INVALID: Final = "transform_selector_invalid"
 
 # Release automation reports tool and file failures as refusals.

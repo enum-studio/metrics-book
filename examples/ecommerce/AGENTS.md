@@ -1279,6 +1279,10 @@ The command is local to this checkout. A failed run names its step; read more
 with `mb dev logs jobs`. A second pending chain returns `dev.chain_running`;
 wait for the first to finish and retry.
 
+An incremental model whose column was removed or changed type is rebuilt from
+scratch on a deployment, in the jobs service, only when a person asks for it:
+`mbr run chain --args '{"full_refresh": true}' --json`.
+
 `mb dev up --with-monitoring --json` starts the baseline, provisions throwaway
 credentials through the local dev API, then starts the six-service
 `restarts_only` profile. It requires dev admin access and a monitoring service

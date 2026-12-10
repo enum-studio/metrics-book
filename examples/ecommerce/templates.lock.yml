@@ -100,7 +100,7 @@ templates:
       terms/templates/ecommerce/expected_returns.md: 438e3e4d69dd39490c8303099a8d926e34e97b68f313189d9ce1467c39a9f019
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
-      transform/macros/templates/ecommerce/changed_rows_incremental.sql: ea1cf41e97ce8e12f6d4c1d6ee48f6950ebdd9e6794d54ad08af2337c61503cd
+      transform/macros/templates/ecommerce/changed_rows_incremental.sql: 0040495ec1343c1eeb2b2a24f0b350cca3983f8214d19d6f393ea891ee896ba7
       transform/macros/templates/ecommerce/channel_from_utm_medium.sql: 826b3b28d3debf2c299513ad8327221d21a0ad63c829d6869c724987a731df9c
       transform/macros/templates/ecommerce/currency_conversion/accepted_currencies.sql: b2c2d6816f240644ead56156fe569572fa7b4c4d2a92ebd20dce55bee1363f51
       transform/macros/templates/ecommerce/currency_conversion/convert_currency.sql: d6d440f92c3ef15c6a855ce953436d6ac5702186b88366d1cc210d9fe6478e9a
@@ -288,7 +288,7 @@ templates:
       : 0c51d44ac157b17fd37423db5342b8f761e4cfdf3cb9903ca4b348c9d56c8c99
       ? transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/fct_ecommerce_high_level__variant_days.sql
       : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
-      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: a9321c4bc5d3dcd3113d64b063533be6ba39e9a5fc037087e483e74989e7b8ce
+      transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: ace2ba6d8cd46e1ac9b74219e9694b769ebdd54e281f5de4961c94fa6957bfe4
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
       transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: e7fc899373b94fd5b8936bdc236e76aed5d7bd8816834b48543a446cc69d9db0
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9

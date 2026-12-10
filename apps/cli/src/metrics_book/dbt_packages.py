@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Mapping
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
@@ -22,6 +23,27 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal, parse_yaml
 from metrics_book.project.syncs import safe_input
+
+DBT_IMPORT_LOCK = threading.Lock()
+
+
+def import_dbt() -> None:
+    """Import the dbt modules this file uses, one thread at a time.
+
+    dbt's modules import each other in a cycle, so two threads importing them
+    for the first time at once can deadlock, and Python then raises in one of
+    them. The e2e controller builds several projects' images in threads.
+    """
+    with DBT_IMPORT_LOCK:
+        import dbt.config.project
+        import dbt.config.renderer
+        import dbt.contracts.project
+        import dbt.task.deps  # noqa: F401
+        import dbt_common.context
+        import dbt_common.events.event_manager_client
+        import dbt_common.exceptions
+        import dbt_common.semver  # noqa: F401
+
 
 PACKAGE_LOCK = "transform/package-lock.yml"
 PACKAGE_FILES = frozenset({"packages.yml", "dependencies.yml", "package-lock.yml"})
@@ -103,6 +125,7 @@ def _public_repository(value: str) -> bool:
 
 
 def _known(package: object) -> str | None:
+    import_dbt()
     from dbt.contracts.project import GitPackage, RegistryPackage
     from dbt_common.exceptions.base import SemverError
     from dbt_common.semver import reduce_versions
@@ -279,6 +302,7 @@ def _read_lock(text: str) -> dict[str, Any]:
 def _render_declarations(
     declarations: dict[str, object], *, render: bool = True
 ) -> Any:
+    import_dbt()
     from dbt.config.project import package_config_from_data
     from dbt.config.renderer import PackageRenderer
     from dbt_common.context import set_invocation_context
@@ -321,6 +345,7 @@ def _render_declarations(
 def pinned_lock(
     declarations: dict[str, object], previous: str = "", *, render: bool = True
 ) -> str:
+    import_dbt()
     from dbt.contracts.project import GitPackage, RegistryPackage
     from dbt.task.deps import _create_sha1_hash, dbtPackageDumper
     from dbt_common.exceptions import DbtBaseException
@@ -531,6 +556,7 @@ def read_declarations(transform: Path) -> tuple[dict[str, object], str]:
 
 
 def validate_lock(root: Path) -> None:
+    import_dbt()
     from dbt.contracts.project import GitPackage, RegistryPackage
     from dbt.task.deps import _create_sha1_hash
     from dbt_common.exceptions import DbtBaseException
@@ -822,6 +848,7 @@ def package_git_environment(
 
 
 def validate_installed(transform: Path) -> None:
+    import_dbt()
     from dbt_common.exceptions import DbtBaseException
 
     try:
@@ -881,6 +908,7 @@ def _validate_installed(transform: Path) -> None:
                 "Installed package name or HEAD differs from package-lock.yml"
             )
 
+    import_dbt()
     from dbt.contracts.project import GitPackage, RegistryPackage
 
     pending, reached = [transform], set()

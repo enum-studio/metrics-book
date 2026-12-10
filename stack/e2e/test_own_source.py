@@ -224,11 +224,15 @@ def build(
             .replace("type: duckdb", f"type: {warehouse}")
             .replace("settings: {}", "settings: " + json.dumps(settings))
         )
+        # The lake sits beside the build file in harness.state, and the runner
+        # refuses a marts folder that contains it, so the marts get their own.
+        marts = harness.state / "marts"
+        marts.mkdir()
         harness = replace(
             harness,
             env={
                 **harness.env,
-                "MARTS_URI": harness.state.as_uri(),
+                "MARTS_URI": marts.as_uri(),
                 "DLT_DATA_DIR": str(harness.state / "dlt"),
             },
         )
