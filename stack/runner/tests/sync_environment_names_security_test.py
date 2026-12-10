@@ -15,7 +15,7 @@ from metrics_book_runner.context import (
     JobContext,
     SyncEnvironmentPolicy,
 )
-from metrics_book_runner.identity import sync_credentials
+from metrics_book_runner.identity import SYNC_PUBLIC_NAMES, sync_credentials
 
 DESTINATION = "DESTINATION__CONTACTS__API_KEY"
 WAREHOUSE_PASSWORD = "DESTINATION__POSTGRES__CREDENTIALS__PASSWORD"
@@ -129,6 +129,16 @@ def test_the_image_step_names_reach_the_sync_child_as_public(
     assert sync_credentials(environment) == {
         name: "synthetic-value" for name in (DESTINATION, *SYNC_ACCESS_NAMES)
     }
+    # A new public name reaches the uid-1003 child outside the credential pipe
+    # and passes its bootstrap check, so it needs a reviewed edit here.
+    assert {
+        "PATH",
+        "LANG",
+        "TZ",
+        "DLT_DATA_DIR",
+        "RUNTIME__DLTHUB_TELEMETRY",
+        "DUCKDB_JE_MALLOC_CONF",
+    } == SYNC_PUBLIC_NAMES
     # Action and notification children take the same names from the image.
     base = dict.fromkeys(set(BASE_STEP_ENVIRONMENT) - {"HOME"}, "synthetic-value")
     assert sync_credentials(base, action=True) == {}
