@@ -4,8 +4,11 @@ Status: approved and built. `mb check` warns with
 `semantic.unique_source_other_fact`, and
 `apps/cli/tests/semantic_rules/test_unique_source_against_anfra.py` proves the
 prediction on the pinned image. A `many_to_many` join ranks below every
-other: a model that reaches a dimension only through one is not ranked, and a
-breakdown only such a path reaches is not checked.
+other. Where only paths through one reach, anfra reads `FROM` the `unique()`
+model and walks the fewest joins, the `many_to_many` first in
+`relationships:` breaking a tie, and the check follows that walk. A metric
+that states a listed dimension's joins as active means to list its rows, and
+the check is silent.
 
 ## Problem
 
@@ -107,7 +110,12 @@ kind of scan `metricSources` in the API already runs for query warnings.
    one_to_one joins only, or a dimension that reaches U through `>`
    joins only and through which the metric's own fact reaches U and B on its
    shortest paths. It warns when the pick is another fact or another dimension
-   whose rows map many to one onto U's. It gives one finding
+   whose rows map many to one onto U's, unless the metric's
+   `with_relationships` states every join on that dimension's way to U and B
+   as active: listing from it is then intended. Where no path without a
+   `many_to_many` reaches U and B, the pick is U, walked through the fewest
+   joins, the `many_to_many` first in `relationships:` winning a tie, and a
+   fact on that walk the metric does not read is named. It gives one finding
    per metric or measure, dataset, `unique()` fields, listed model and pick,
    listing every such B; its `own` and `candidates` are those of the first
    B.
@@ -172,10 +180,20 @@ that model to the `unique()` model and that the metric's fact does not use;
 only when there are none, its joins to the breakdown. Cut from the dates, a
 fact drops out under every breakdown, so the pin stays one entry per
 competing fact. Applying either passes the check, and the contract test
-applies both to every warning of its cases and compiles them to the
+applies each form every warning of its cases prints and compiles it to the
 metric's fact. When a model the check names shares every join with the
 metric's fact, no pin can move it and the suggestion holds the `group` form
-alone. With several breakdowns the text line names them all, `by a, b,`.
+alone. When the model it names reaches no `unique()` model or breakdown
+outside the fact's joins, such as orders on the returns' way that reach no
+date, the pin switches off the pick's own joins instead. With several
+breakdowns the text line names them all, `by a, b,`.
+
+When the listed model is a dimension, the suggestion ends with a third form
+for a metric that means to list it, such as one row per channel per day:
+`. If listing from dim_ecommerce_high_level__channel_days is intended, state
+it with | with_relationships(relationship(dim_ecommerce_high_level__channel_days.channel > dim_ecommerce_high_level__channels.channel, true), relationship(dim_ecommerce_high_level__channel_days.calendar_date > dim_ecommerce_high_level__dates.calendar_date, true))`.
+It names every join on the dimension's shortest paths to U and B. anfra
+compiles the same first CTE with it, and the check reads it as intended.
 
 ## What the contract test settled
 
@@ -255,10 +273,11 @@ Each was run on the pinned image, and the check follows the result.
   models in its first CTE than the pick's shortest paths. A wrong silence
   fails as surely as a wrong warning.
 - **The suggestion, applied as written, lists the metric's own fact.** The
-  contract test reads each warning's suggestion, builds both the pinned and
-  the grouped metric from it, and compiles them under every breakdown the
-  warning names, the two-breakdown market case included: anfra reads `FROM`
-  the metric's own fact and the check is silent. Inside `with_relationships`
+  contract test reads each warning's suggestion, builds the pinned, the
+  grouped and the stated metric it offers, and compiles them under every
+  breakdown the warning names, the two-breakdown market case included: anfra
+  reads `FROM` the metric's own fact, or the `unique()` model through it for
+  a fact in force, or the stated dimension, and the check is silent. Inside `with_relationships`
   anfra takes only `>` and `-`, so a pin of a join written with any other
   operator is written with `-`, the one_to_one anfra compiles it as; written
   with its own `>=`, `<=` or `!=` the pin fails validation.
@@ -266,19 +285,37 @@ Each was run on the pinned image, and the check follows the result.
   from one day to another meet the dates through a `many_to_many` block and
   the channels by `>`: two joins, as many as ad spend's. Listed first in
   `models:`, they still lose to ad spend, and so they do when ad spend needs
-  three joins (through `dates > months`, for `unique(months)`). This is the
-  tier rule of the with_relationships reference: a path of many_to_one joins
-  ranks before a path through a many_to_many, before length or order. With no
-  other path, anfra reads `FROM` the dates, joined to the flights by the
-  match condition, and lists the dates beside the flights' (channel, day)
-  pairs: a shape the check does not rank, so it stays silent there. A fact
-  the metric reads that reaches the dates only in force still counts as its
-  own: when another fact is listed in its place the check warns. anfra refuses
-  the `group` form for it (a fan-out error), so the suggestion is the pin
-  alone, which switches off every model ranked in its place; anfra then reads
-  `FROM` the dates and joins that fact through the match condition. Read as a
-  step, the `many_to_many` made the check predict the flights and print a pin
-  anfra cannot parse.
+  three joins (through `dates > months`, for `unique(months)`), and to daily
+  targets one_to_one with the dates, listed after them. This is the tier
+  rule of the with_relationships reference: a path through a many_to_many
+  ranks below tier 2 (tier 3 or 4), after paths of many_to_one and one_to_one
+  joins, before length or order. With no other path, anfra reads `FROM` the
+  dates, joined to the flights by the match condition, and lists the dates
+  beside the flights' (channel, day) pairs. A fact the metric reads that
+  reaches the dates only in force still counts as its own: when another fact
+  is listed in its place the check warns. anfra refuses the `group` form for
+  it (a fan-out error, which the contract test asserts), so the suggestion is
+  the pin alone, which switches off every model ranked in its place; anfra
+  then reads `FROM` the dates and joins that fact through the match condition.
+  Read as a step, the `many_to_many` made the check predict the flights and
+  print a pin anfra cannot parse.
+- **Two facts in force tie by `relationships:` order.** Sponsorships and
+  campaign flights each meet the dates through their own `many_to_many` block
+  and the channels by `>`. anfra reads `FROM` the dates and walks the fewest
+  joins; of two equally short walks, the one through the `many_to_many` listed
+  first in the dataset's `relationships:` wins. The `models:` order, the
+  blocks' names, the files they sit in and where the `>` joins stand change
+  nothing: all 24 orders of the four joins followed the first `many_to_many`,
+  and a walk of three joins lost to one of two listed after it. So the
+  flights' average with the sponsorships' block first lists the
+  sponsorships' days, and the check warns. The pin switches the
+  sponsorships' block off, `relationship('sponsorship_in_force_on', false)`,
+  and anfra then walks the flights.
+- **A stated dimension is intended.** A metric that means to average over a
+  dimension's rows, such as one row per channel per day, states its joins to U
+  and B with `relationship(..., true)`. anfra compiles the same first CTE
+  with or without it, and the check reads it as intended and stays silent.
+  Stating only some of the joins is not enough.
 - **A pin names a `Relationship` block as a text literal.** Inside
   `with_relationships` anfra takes `a.x > b.y`, `a.x - b.y` or a name in quotes,
   `relationship('orders_on_date', false)`; a bare name fails validation. The

@@ -4,7 +4,10 @@ anfra 0.25.0 lists the rows of `unique(<model>.<field>)` broken down by a second
 one-side model through the model of the dataset that reaches both: the fewest
 joins, then the first in the dataset's `models:`. A one_to_one join counts both
 ways, whichever side it is written from, and the two models themselves compete.
-The fact the metric aggregates plays no part, so the metric can average over
+A path through a many_to_many ranks below every other: with none
+but such paths, anfra reads FROM the unique() model and walks the fewest joins,
+the first many_to_many in the dataset's `relationships:` breaking a tie. The
+fact the metric aggregates plays no part, so the metric can average over
 another fact's days without a sign. A model that reaches the breakdown through a
 fact lists only the rows that join that fact, so the check tells facts from
 dimensions by the project's fact-mart prefix
@@ -64,6 +67,9 @@ class UniqueReading:
     # order, then those that reach the wanted ones only through a many_to_many,
     # the wanted ones left out
     pin: tuple[str, ...]  # relationship(..., false) entries that make it read its own
+    # relationship(..., true) entries that state a listed dimension as intended:
+    # its joins to every wanted model. Empty unless a dimension is listed.
+    state: tuple[str, ...]
     # The models anfra's first CTE joins: its pick, then those on the pick's
     # shortest paths to the wanted models, in models: order.
     joined: tuple[str, ...]
@@ -116,15 +122,15 @@ def unique_source_warnings(
                 suggestion += f", or add {pins}"
         # A fact that reaches the unique() model only through a many_to_many
         # cannot start a group(): anfra refuses the fan-out. With the others
-        # switched off, anfra lists the unique() model's rows through it.
-        elif pin:
-            suggestion = f"Add {pins} to list the rows {own} joins"
+        # switched off, anfra lists the unique() model's rows through it. _pin
+        # always finds a join to switch off for such a fact.
         else:
-            suggestion = (
-                f"Switch off the joins that bring {source} to "
-                f"{', '.join(first.unique)} with | with_relationships("
-                "relationship(<join>, false)), so anfra lists the rows "
-                f"{own} joins"
+            suggestion = f"Add {pins} to list the rows {own} joins"
+        state = list(dict.fromkeys(entry for r in readings for entry in r.state))
+        if state:
+            suggestion += (
+                f". If listing from {source} is intended, state it with "
+                f"| with_relationships({', '.join(state)})"
             )
         yield Problem(
             field.path,
@@ -215,12 +221,11 @@ def _by_breakdown(
         for index, join in enumerate(dataset.relationships)
         if (join[4] or index in on) and index not in off
     }
-    arrows = _arrows(dataset, active)
-    for breakdown in _one_sides(dataset, arrows):
+    for breakdown in _one_sides(dataset, _arrows(dataset, active)):
         if breakdown in targets:
             continue
         wanted = {*targets, breakdown}
-        ranked = _ranked(dataset, arrows, wanted)
+        arrows, ranked = _ranking(dataset, active, targets, wanted)
         if not ranked:
             continue
         # The metric's own facts: unique() names its own dimensions too. One that
@@ -237,7 +242,9 @@ def _by_breakdown(
             is not None
         )
         pick = ranked[0]
-        on_way = _models(dataset, _paths(arrows, pick, wanted) or set()) - {pick}
+        joins = _paths(arrows, pick, wanted) or set()
+        on_way = _models(dataset, joins) - {pick}
+        lists = _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact, on)
         yield UniqueReading(
             field,
             dataset,
@@ -246,10 +253,32 @@ def _by_breakdown(
             tuple(model for model in dataset.models if model in wanted),
             ranked,
             own,
-            _pin(dataset, active, targets, wanted, reads, is_fact) if own else (),
+            _pin(dataset, active, targets, wanted, reads, own, is_fact) if own else (),
+            tuple(_entry(dataset, index, active=True) for index in sorted(joins))
+            if lists == pick and not is_fact(pick)
+            else (),
             (pick, *(model for model in dataset.models if model in on_way)),
-            _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact),
+            lists,
         )
+
+
+def _ranking(
+    dataset: AmlBlock, active: set[int], targets: set[str], wanted: set[str]
+) -> tuple[dict[str, list[tuple[str, int]]], tuple[str, ...]]:
+    """The steps anfra walks and the models it ranks, its pick first. A path
+    through a many_to_many ranks below every path without one, whatever their
+    length or the models: order. With none but such paths anfra reads FROM the
+    unique() model and walks the fewest joins; between equally short ones the
+    many_to_many first in the dataset's relationships: wins, whatever the
+    models: order, the blocks' names or their files
+    (test_unique_source_against_anfra.py). _steps walks the joins in that
+    order, so it finds the same path."""
+    arrows = _arrows(dataset, active)
+    ranked = _ranked(dataset, arrows, wanted)
+    if ranked:
+        return arrows, ranked
+    arrows = _arrows(dataset, active, many_to_many=True)
+    return arrows, tuple(m for m in _ranked(dataset, arrows, wanted) if m in targets)
 
 
 def _lists(
@@ -261,6 +290,7 @@ def _lists(
     reads: set[str],
     own: tuple[str, ...],
     is_fact: Callable[[str], bool],
+    stated: set[int],
 ) -> str | None:
     """Whose rows unique() lists in place of the metric's own, or None. A fact
     the metric reads lists its own rows. Any other pick lists only the rows that
@@ -272,7 +302,9 @@ def _lists(
     many to one onto the unique() models: the fact reaches both through it, so
     it lists the pairs the fact reaches and more, as the unique() model itself
     does. Another fact, or another dimension whose rows map many to one onto
-    theirs, lists its own rows instead of the metric's."""
+    theirs, lists its own rows instead of the metric's, unless the metric
+    states every join on that dimension's way as active in with_relationships:
+    listing from it is then intended, as from one row per channel per day."""
     if pick in reads - wanted:
         return None
     steps = _steps(arrows, pick, wanted) or {}
@@ -288,6 +320,8 @@ def _lists(
         return None
     if is_fact(pick):
         return pick
+    if (_paths(arrows, pick, wanted) or set()) <= stated:
+        return None
     operators = {
         dataset.relationships[index][6] for index in _paths(arrows, pick, targets) or ()
     }
@@ -333,22 +367,25 @@ def _pin(
     targets: set[str],
     wanted: set[str],
     reads: set[str],
+    facts: tuple[str, ...],
     is_fact: Callable[[str], bool],
 ) -> tuple[str, ...]:
     """The relationship(..., false) entries that leave a pick the check accepts:
     a fact the metric reads, or one _lists finds silent. Each model listed in
     its place loses the joins the metric's own fact does not use on its way to
     the unique() models, which takes it out under every breakdown, else on its
-    way to the breakdown. Empty when such a model shares every join with it.
-    A fact that reaches them only through a many_to_many is never ranked: every
-    model is switched off until none is, and anfra lists through that fact."""
+    way to the breakdown, else the pick loses its own joins: a fact listed on
+    the pick's way may reach no unique() model. Empty when they share every
+    join with the metric's fact. A fact that reaches them only through a
+    many_to_many is never ranked: every other model is switched off until anfra
+    reads FROM the unique() model and walks through that fact."""
     switched: list[int] = []
     while True:
-        arrows = _arrows(dataset, active - set(switched))
-        ranked = _ranked(dataset, arrows, wanted)
-        own = next((model for model in ranked if model in reads - wanted), None)
+        remaining = active - set(switched)
+        arrows, ranked = _ranking(dataset, remaining, targets, wanted)
         if not ranked:
             return tuple(_entry(dataset, index) for index in sorted(switched))
+        own = next((model for model in ranked if model in reads - wanted), None)
         listed = _lists(
             dataset,
             arrows,
@@ -358,47 +395,60 @@ def _pin(
             reads,
             () if own is None else (own,),
             is_fact,
+            set(),
         )
         if listed is None:
             return tuple(_entry(dataset, index) for index in sorted(switched))
-        kept = set() if own is None else _paths(arrows, own, wanted) or set()
-        first = (_paths(arrows, listed, targets) or set()) - kept
-        if not first:
-            first = (_paths(arrows, listed, wanted) or set()) - kept
+        # The joins the metric's own fact walks, in force too when it is not
+        # ranked.
+        in_force = _arrows(dataset, remaining, many_to_many=True)
+        kept = (
+            _paths(arrows, own, wanted)
+            if own is not None
+            else _paths(in_force, facts[0], wanted)
+        ) or set()
+        tries = ((listed, targets), (listed, wanted), (ranked[0], wanted))
+        first = next(
+            (
+                found
+                for start, ends in tries
+                if (found := (_paths(arrows, start, ends) or set()) - kept)
+            ),
+            set(),
+        )
         if not first:
             return ()
         switched.extend(first)
 
 
-def _entry(dataset: AmlBlock, index: int) -> str:
-    """A relationship(..., false) entry for one dataset join, in a form anfra
-    parses: a.x > b.y, a.x - b.y or a Relationship block's name as a text
-    literal; a bare name fails validation. Inside with_relationships anfra takes
-    only > and -, so any other operator is written with -, the one_to_one anfra
-    compiles it as (test_unique_source_against_anfra.py compiles every one)."""
+def _entry(dataset: AmlBlock, index: int, *, active: bool = False) -> str:
+    """A relationship(..., false) entry for one dataset join, or (..., true), in
+    a form anfra parses: a.x > b.y, a.x - b.y or a Relationship block's name as a
+    text literal; a bare name fails validation. Inside with_relationships anfra
+    takes only > and -, so any other operator is written with -, the one_to_one
+    anfra compiles it as (test_unique_source_against_anfra.py compiles every
+    one)."""
     named = {detail.index: detail.name for detail in dataset.join_details}
+    state = str(active).lower()
     if index in named:
-        return f"relationship('{named[index]}', false)"
+        return f"relationship('{named[index]}', {state})"
     source, source_field, target, target_field, *_, operator = dataset.relationships[
         index
     ]
     written = ">" if operator == ">" else "-"
     return (
         f"relationship({source}.{source_field} {written} "
-        f"{target}.{target_field}, false)"
+        f"{target}.{target_field}, {state})"
     )
 
 
 def _arrows(
     dataset: AmlBlock, active: set[int], *, many_to_many: bool = False
 ) -> dict[str, list[tuple[str, int]]]:
-    """Each model's steps to a one side: many_to_one forward, one_to_one both ways.
-    A many_to_many is a step both ways only when asked for. anfra ranks a path
-    through one below every path of many_to_one and one_to_one joins, whatever
-    their length or the models: order. With no such path it reads FROM the
-    unique() model joined through the many_to_many, a shape the check does not
-    rank, so a breakdown only such a path reaches is left silent
-    (test_unique_source_against_anfra.py)."""
+    """Each model's steps to a one side, in the dataset's relationships: order:
+    many_to_one forward, one_to_one both ways. A many_to_many is a step both
+    ways only when asked for: _ranking walks one only where no other path
+    reaches the wanted models."""
     arrows: dict[str, list[tuple[str, int]]] = {}
     for index in sorted(active):
         source, _, target, _, _, _, operator = dataset.relationships[index]
