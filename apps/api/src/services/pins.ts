@@ -246,8 +246,11 @@ type ViewRow = {
 /**
  * Resolves what a pin or saved item points at, through the visibility the
  * catalog uses. A target the person may not see is left out of the answer,
- * exactly like one that never existed; a target that is gone shows as
- * moved_or_removed. Cerbos is asked before a connection is taken.
+ * and one that is gone shows as moved_or_removed under its target, so the
+ * answer tells the two apart: a caller must treat everything that is not
+ * `ok` alike, as one `noLongerAvailable` card or by leaving it out, as the
+ * pins, saved, recents and home readers do. Cerbos is asked before a
+ * connection is taken.
  */
 export function createTargetResolver(deps: {
   pool: pg.Pool;
@@ -678,7 +681,7 @@ export function createPins(deps: {
                   "Send the kind and target of pins GET /api/v1/me/pins listed.",
               },
             );
-          // Pins the caller cannot see keep their relative order after the listed ones.
+          // Pins left out of the order keep their relative order after the listed ones.
           const listed = new Set(wanted);
           const next = [
             ...input.order,

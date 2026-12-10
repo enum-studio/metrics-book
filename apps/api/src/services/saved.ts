@@ -129,7 +129,7 @@ export const folderShape = z.object({
     .number()
     .int()
     .describe(
-      "Saved items the person can see in this folder and every folder below it.",
+      "Saved items in this folder and every folder below it, including ones no longer available.",
     ),
 });
 export const savedBlockShape = z

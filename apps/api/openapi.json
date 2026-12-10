@@ -28995,7 +28995,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "count": {
-                            "description": "Saved items the person can see in this folder and every folder below it.",
+                            "description": "Saved items in this folder and every folder below it, including ones no longer available.",
                             "maximum": 9007199254740991,
                             "minimum": -9007199254740991,
                             "type": "integer"
@@ -29628,7 +29628,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "count": {
-                      "description": "Saved items the person can see in this folder and every folder below it.",
+                      "description": "Saved items in this folder and every folder below it, including ones no longer available.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -29918,7 +29918,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "count": {
-                          "description": "Saved items the person can see in this folder and every folder below it.",
+                          "description": "Saved items in this folder and every folder below it, including ones no longer available.",
                           "maximum": 9007199254740991,
                           "minimum": -9007199254740991,
                           "type": "integer"
@@ -30436,7 +30436,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "count": {
-                      "description": "Saved items the person can see in this folder and every folder below it.",
+                      "description": "Saved items in this folder and every folder below it, including ones no longer available.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"

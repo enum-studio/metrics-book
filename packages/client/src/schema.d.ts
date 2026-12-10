@@ -16623,7 +16623,7 @@ export interface operations {
         content: {
           "application/json": {
             folders: {
-              /** @description Saved items the person can see in this folder and every folder below it. */
+              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -16960,7 +16960,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items the person can see in this folder and every folder below it. */
+            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
             count: number;
             /** Format: uuid */
             id: string;
@@ -17125,7 +17125,7 @@ export interface operations {
         content: {
           "application/json": {
             folder: {
-              /** @description Saved items the person can see in this folder and every folder below it. */
+              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -17433,7 +17433,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items the person can see in this folder and every folder below it. */
+            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
             count: number;
             /** Format: uuid */
             id: string;

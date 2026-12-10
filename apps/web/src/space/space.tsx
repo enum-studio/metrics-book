@@ -280,7 +280,7 @@ function RemoveItem({ item, notice }: { item: SavedItem; notice: Notice }) {
       )}
       <button
         type="button"
-        className="mb-button"
+        className="mb-button mt-1"
         aria-label={`Remove ${item.label}`}
         disabled={unfile.isPending}
         onClick={() => {
@@ -510,8 +510,8 @@ function SpaceItem(props: {
           <span className="sv-text">
             <strong>No longer available</strong>
             <span className="sv-sub-line">{item.label}</span>
+            <RemoveItem item={item} notice={props.notice} />
           </span>
-          <RemoveItem item={item} notice={props.notice} />
           <ItemMenu {...props} />
         </div>
       </li>
