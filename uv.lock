@@ -1584,7 +1584,7 @@ wheels = [
 
 [[package]]
 name = "metrics-book"
-version = "0.3.2"
+version = "0.4.0"
 source = { editable = "apps/cli" }
 dependencies = [
     { name = "ada-url" },
@@ -1656,7 +1656,7 @@ provides-extras = ["bigquery", "snowflake"]
 
 [[package]]
 name = "metrics-book-runner"
-version = "0.3.2"
+version = "0.4.0"
 source = { editable = "stack/runner" }
 dependencies = [
     { name = "certifi" },

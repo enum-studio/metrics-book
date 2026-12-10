@@ -665,6 +665,16 @@ it("tells the block the view after a zoom and opens the point the reader clicks"
   );
   const handler = (name: string) =>
     chart.on.mock.calls.find(([event]) => event === name)?.[1];
+  // The page, and so an export, waits until the first render has finished.
+  const settled = () =>
+    document.querySelector("[role=img]")?.getAttribute("data-custom-settled");
+  const loading = () =>
+    document.querySelector("[role=img]")?.hasAttribute("data-loading");
+  expect(settled()).toBe("pending");
+  expect(loading()).toBe(true);
+  handler("finished")?.({});
+  expect(settled()).toBe("passed");
+  expect(loading()).toBe(false);
   // Clusters gather again on each zoom, from the points' new places on screen.
   const drawn = chart.setOption.mock.calls.length;
   handler("georoam")?.({});

@@ -579,6 +579,15 @@ export type PivotPart = "cells" | "rows" | "columns" | "grand";
 export const PIVOT_MAX_COLUMNS = 30;
 export const PIVOT_MAX_ROWS = 200;
 
+/** The row and column values a pivot's grid shows, cut to its caps. */
+export const pivotShown = <R, C>(
+  rows: readonly R[],
+  columns: readonly C[],
+) => ({
+  rows: rows.slice(0, PIVOT_MAX_ROWS),
+  columns: columns.slice(0, PIVOT_MAX_COLUMNS),
+});
+
 /** A pivot as the page catalog resolves it: two `model.field` dimensions and its metrics. */
 export type Pivot = {
   rows: string;

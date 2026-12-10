@@ -7,51 +7,234 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-### Access
+Nothing yet.
 
-- A note's narrow is masked like every other data exit. A value a record is
-  narrowed to by a dimension carrying a policy tag is masked for a reader
-  without the tag, on the page, `GET /api/v1/records/<type>`, MCP and the PDF
-  export, as a query shows that dimension: a `sha256` narrow equals the chart's
-  value. A `deny` or `null` value is left out of `narrow` and the note stays.
-  Each record lists what it masks in `masked_fields`, and the read's
-  `audit_event` records the tags unmasked and masked. A filter on a masked
-  narrow key is refused with `masked_field_filter`, or `masked_field_denied`
-  for `deny`. So is a reader's row rule on a masked narrow key, as a query
-  refuses a row rule on a masked column; a record's history refuses it before
-  matching, so a match and a miss answer alike. A PDF export folds its notes'
-  decision into its own, so its release is rechecked like a stored answer.
-- A budget refusal for a period another record holds
-  (`records.split_value_case`, `split_and_total`, `split_conflict`,
-  `period_overlaps`, `period_taken`) names that record by id, grain and dates,
-  and its split by dimension, never by value. `records.split_value_case` now
-  suggests reading the record that holds the spelling instead of quoting it.
-  A write narrowed by a key a policy tag masks for the writer is refused with
-  `masked_field_filter`, or `masked_field_denied` for `deny`. A narrow is
-  masked by the tags the served run declares before the catalog sync, as a
-  query is. A record's history answers a row rule on a masked key like a
-  missing record, and a refused read records its masking decision.
-- A dimension with no `reads` edge now takes every tag of its model, which
-  masks reads and refuses writes more widely than before.
-- A writer can now be refused. A write narrowed by a dimension carrying a
-  policy tag the writer may not unmask is refused with `masked_field_filter`,
-  or `masked_field_denied` for `deny`, before the row rule is checked, so the
-  refusal says nothing of which values the rule allows. A write that passed
-  before can fail now.
-- `mb check` warns with `policy_tags.narrow_by_tagged` when a record type's
-  `attach.narrow_by` names a dimension carrying a policy tag, and with
-  `policy_tags.split_by_tagged` when a budget's `split_by` names a breakdown
-  bound to one: the budget publishes its split value as `_split_value`, which
-  the project must tag itself. Both are warnings, and neither fails the check.
+## 0.4.0 (2026-12-10)
+
+Pages get new blocks: a pivot, a map and entity tabs. Tables sort, label and
+choose their dataset. Metric formats follow Excel's section rules and can show
+a status chip. The status colours are now one family. A note's narrow values
+are masked like every other data exit.
+
+Project format 3, unchanged, so the project files need no migration. This is a
+minor version because `mb check` and the API now refuse some pages and formats
+that 0.3.2 accepted: "Before you upgrade" lists each one with its fix.
+`mb upgrade 0.4.0` moves the core line and the Cerbos pin, and `mb fmt` moves
+each report's 0.3.0 kit block to kit 0.5.0. The API applies migration 0120
+when it starts.
+
+### Before you upgrade
+
+Run `mb check` on 0.4.0 before you deploy. A project that passed 0.3.2's check
+can fail it for these reasons, each with its fix:
+
+- **A page in a `[name]` folder needs its entity page.**
+  `pages/products/[product]/orders.yml` without `pages/products/[product].yml`
+  used to be served as a plain page at its literal path, with no entity
+  filter. Now `mb check` and `mb page add` refuse it with
+  `pages.subpage_orphan`, and the API refuses to start with a catalog that
+  holds one. `mb upgrade` cannot fix this. Add the entity page, or move the
+  file out of the `[name]` folder; the refusal's suggestion names the move.
+  ([#245](https://github.com/enum-studio/metrics-book/pull/245))
+- **A page over 40 queries is refused before deploy.** The API already refused
+  to read such a page with `page.too_many_queries`. Now `mb check` says so
+  before deploy, with the same code. Move the blocks its suggestion names to a
+  sub page. ([#243](https://github.com/enum-studio/metrics-book/pull/243))
+- **A table no single dataset can answer is refused** with
+  `pages.table_dataset`. One dataset must hold a table's rows, label and every
+  column. Split the table, or declare the columns in the dataset the
+  suggestion names.
+  ([#243](https://github.com/enum-studio/metrics-book/pull/243))
+- **A metric format no renderer reads is refused** with
+  `semantic.format_invalid`: one that cannot be parsed, has more than four
+  sections, uses an unknown bracket such as `[Red]`, or has a section no value
+  can reach. Before, such a format printed a wrong label without a warning.
+  Use the format the suggestion gives.
+  ([#254](https://github.com/enum-studio/metrics-book/pull/254))
+- **A write can be refused for masking.** See Security below, and read
+  `mb check`'s `policy_tags` warnings after upgrading.
+  ([#266](https://github.com/enum-studio/metrics-book/pull/266))
+- **Run `mb fmt` after upgrading.** It moves each report's 0.3.0 kit block to
+  kit 0.5.0 and refreshes each report's palette block for the new status
+  colours. `palette.report.stale` names the reports that still need it.
+
+The ecommerce template passes `mb check` on 0.4.0 with none of these.
+
+### Security
+
+**Who can now get a 403.** A reader or writer without a policy tag can now be
+refused on a note's narrow. The narrow is the value a note or budget is
+attached to, such as a market. The refusal applies when that narrow is set by
+a dimension carrying a policy tag the person may not unmask.
+- A filter on a masked narrow key is refused with `masked_field_filter`, or
+  `masked_field_denied` when the tag's rule is `deny`.
+- A reader's row rule on a masked narrow key is refused the same way. A
+  record's history answers it like a missing record, so a match and a miss
+  look the same.
+- Before this release, such a reader saw the narrow value as written.
+  ([#266](https://github.com/enum-studio/metrics-book/pull/266))
+
+**Which writes are affected.** Two kinds of write can now be refused for a
+writer without the tag, with the same two codes:
+- a budget split by a tagged dimension;
+- a note narrowed by a tagged dimension.
+
+The refusal comes before the row rule is checked, so it says nothing about
+which values the rule allows. A write that passed on 0.3.2 can fail on 0.4.0.
+A budget refusal for a period another record holds now names that record by
+id, grain and dates, never by value.
+
+**What readers see.** On the page, `GET /api/v1/records/<type>`, MCP and the
+PDF export, a masked narrow value is shown as a query shows that dimension: a
+`sha256` narrow equals the chart's value, and a `deny` or `null` narrow is
+left out while the note stays. Each record lists what it masks in
+`masked_fields`, and the read's `audit_event` records the tags unmasked and
+masked. A dimension with no `reads` edge now takes every tag of its model, so
+masking reaches further than before.
+
+**How a project checks itself.** `mb check` gives two warnings:
+- `policy_tags.narrow_by_tagged`: a record type's `attach.narrow_by` names a
+  dimension carrying a policy tag;
+- `policy_tags.split_by_tagged`: a budget's `split_by` names a breakdown bound
+  to one. The budget publishes its split value as `_split_value`, which the
+  project must tag itself.
+
+Both are warnings and neither fails the check. A project with neither warning
+has no write the masking refusal can reach. The ecommerce template has none.
+
+**Every API route was checked for a credential again.** The test that walks
+every `/api/v1` route and proves it refuses without a credential stopped
+running in 0.3.2. An endpoint count before it was pinned one short, and the
+count failed first. Every route was walked for this release and refuses
+without a credential, as before, except the token download and the render
+exchange, which are public by design. The walk is now its own test, so a count
+can't hide it again.
+([#274](https://github.com/enum-studio/metrics-book/pull/274))
+
+**Pinned images.** Cerbos moves to 0.58.0, which fixes two HIGH findings in
+its Go dependencies. The project anfra image installs the Debian `libzstd1`
+security fix. anfra's own binaries still carry a `golang.org/x/net` finding
+that no anfra release fixes yet. It is bounded by anfra being reachable only
+from the API. ([#253](https://github.com/enum-studio/metrics-book/pull/253))
+
+### Pages
+
+- **Entity pages can have tabs.** A product page at `/pages/products/P-1` can
+  have Orders and Returns tabs, each read for product P-1. A sub page takes
+  its parent's parameter and dimension, and Cerbos decides it together with
+  its parent. The page read's audit names the tab served. Refusing a sub page
+  whose parameter conflicts with its parent, and the agent-facing output for
+  page families, come in 0.5.0.
+  ([#245](https://github.com/enum-studio/metrics-book/pull/245))
+- **A pivot block** shows one metric across two dimensions, each cell shaded
+  by its value, with a metric picker and totals that are queried, never
+  summed. A pivot draws at most 200 rows, 30 columns and 50,000 cells, and
+  says where it was cut.
+  ([#242](https://github.com/enum-studio/metrics-book/pull/242))
+- **A map block** draws places on a world basemap by latitude and longitude.
+  It is sized and coloured by a governed metric, with points, heatmap and
+  cluster views, a comparison period and links to entity pages. It reads up to
+  5,000 points; anonymous readers get 2,000 and are told so.
+  ([#255](https://github.com/enum-studio/metrics-book/pull/255))
+  - **A PDF export waits for each map to draw.** An export with any block
+    still loading fails with `preview_block_not_drawn`, naming up to 8 blocks
+    by place and kind, instead of printing it.
+    ([#273](https://github.com/enum-studio/metrics-book/pull/273))
+- **Tables** sort by a declared column, show a label beside the key, keep
+  their own sort and search per block, name the dataset that answers them, and
+  draw text and date metrics.
+  ([#243](https://github.com/enum-studio/metrics-book/pull/243))
+- **`mb check` counts the page plan.** It refuses a page over the API's limit
+  of 40 queries with `page.too_many_queries` before it is deployed, and names
+  the blocks to move to a sub page. The API's limit is unchanged.
+  ([#243](https://github.com/enum-studio/metrics-book/pull/243))
+- **A PDF export of a page with a trend renders again**, with the same notes
+  the signed-in reader sees on the page.
+  ([#263](https://github.com/enum-studio/metrics-book/pull/263))
+
+### Metrics
+
+- **Metric formats follow Excel's section rules.** A format can have up to
+  four sections, with conditions such as `[>=2]`. A section can name a status:
+  `[status:better|warning|worse]` shows its label as a chip in the kit's
+  status colour. `mb check` refuses a format no renderer reads. Before this
+  release, only the first section was read, so a level format printed the
+  wrong label. ([#254](https://github.com/enum-studio/metrics-book/pull/254))
+- **`mb check` warns when a `unique()` list comes from another fact**
+  (`semantic.unique_source_other_fact`). When a metric such as average daily
+  spend is broken down by a dimension several facts share, anfra can list
+  another fact's dates. The warning names both facts. It prints a
+  `with_relationships` pin only where anfra is shown to clear the warning with
+  it. Where no single pin fixes it, it says why and suggests nothing. The
+  check follows anfra's pick through many-to-many joins and walks. It was
+  compared with anfra's compiled SQL on 322 join shapes and 7,101 random
+  datasets, and every pin it printed cleared in anfra.
+  ([#264](https://github.com/enum-studio/metrics-book/pull/264),
+  [#271](https://github.com/enum-studio/metrics-book/pull/271))
+- `metrics.money_endings` docs and the template copy rename say `_local`
+  wherever they describe a currency code.
+  ([#251](https://github.com/enum-studio/metrics-book/pull/251))
 
 ### Design kit
 
-- **The status colours are derived as one family.** Better, warning and worse,
-  with their soft grounds, change in every core palette and in every palette
-  that extends one. `mb brand theme` no longer writes them: the palette
-  resolver derives them on read and the theme reports their contrast. After
-  upgrading, run `mb fmt` to refresh each report's palette block
-  (`palette.report.stale` names the reports that need it).
+- **The status colours are one family.** Better, warning and worse, with their
+  soft grounds, are derived by one rule in every core palette and in every
+  palette that extends one. `mb brand theme` no longer writes them.
+  ([#260](https://github.com/enum-studio/metrics-book/pull/260))
+- **A change under a status is quiet.** A tile that shows a text status gives
+  its change in muted words, such as "1 level worse than last year", with no
+  arrow or colour.
+  ([#260](https://github.com/enum-studio/metrics-book/pull/260))
+- **A change that rounds to zero is neutral.** A "€0.00" change shows no
+  arrow, no colour and no sign.
+  ([#265](https://github.com/enum-studio/metrics-book/pull/265))
+- **The dark logo keeps its palette's colour** and passes contrast on a dark
+  surface in every core palette. A project with only a dark logo builds; its
+  light logo comes from the core, recoloured.
+  ([#265](https://github.com/enum-studio/metrics-book/pull/265))
+- Bottle's warning chip uses the shared amber.
+  ([#256](https://github.com/enum-studio/metrics-book/pull/256))
+- The kit is version 0.5.0: 0.4.0 added the status chip (#254), and 0.5.0 the
+  derived status colours (#260).
+
+### For contributors
+
+- The light gate checks that every function and view a migration creates is
+  known to restore.
+  ([#269](https://github.com/enum-studio/metrics-book/pull/269))
+- The light gate refuses a migration missing from a pinned chain list. A PR
+  that adds a migration also runs the ops-upgrade and sync-schema security
+  tests in Docker.
+  ([#267](https://github.com/enum-studio/metrics-book/pull/267),
+  [#268](https://github.com/enum-studio/metrics-book/pull/268))
+- The UI contrast check skips disabled controls, as WCAG allows, and the phone
+  check reads only the page declaration.
+  ([#257](https://github.com/enum-studio/metrics-book/pull/257))
+- A CI job builds the page preview bundle on every pull request.
+  ([#263](https://github.com/enum-studio/metrics-book/pull/263))
+- Report and kit previews render the same pixels on every run. Both Chromium
+  launches raster on the CPU, redraw whole tiles and turn off glyph hinting,
+  and a test pins both flag lists.
+  ([#270](https://github.com/enum-studio/metrics-book/pull/270),
+  [#272](https://github.com/enum-studio/metrics-book/pull/272))
+- The light gate runs the `unique()` check against its recorded anfra join
+  shapes, and the fast suite runs its seeded fuzz.
+  ([#271](https://github.com/enum-studio/metrics-book/pull/271))
+- The impersonation security test reloads its own Cerbos explicitly, so it
+  passes where file watches don't cross a Docker bind mount.
+  ([#275](https://github.com/enum-studio/metrics-book/pull/275))
+- A PR that adds or changes an API route, a page block's planner or an import
+  in `apps/api/src/http` runs every `apps/api/src/http` security test before
+  it is sent. ([#274](https://github.com/enum-studio/metrics-book/pull/274))
+- `/api/v1/cache` is recorded in the threat model as a rule-5 exception: it
+  makes no Cerbos decision and writes no audit, because it returns only a
+  digest that reads no data.
+
+### Site
+
+- The product pages are rewritten for readers new to them: each opens with the
+  reader's problem and what they gain, and files, commands and code follow as
+  proof. ([#247](https://github.com/enum-studio/metrics-book/pull/247))
 
 ## 0.3.2 (2026-12-09)
 

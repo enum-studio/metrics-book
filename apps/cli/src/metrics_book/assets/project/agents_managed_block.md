@@ -374,7 +374,14 @@ For the semantic layer:
   `| with_relationships(relationship(<fact>.<key> > <dimension>.<key>, false))`,
   as its suggestion writes, or start from the fact with
   `<fact> | group(<dimension>.<field>) | ...`. Either changes closed periods'
-  numbers: list them in `expected_changes`.
+  numbers: list them in `expected_changes`. A pin is printed only where, once
+  applied, the metric's own fact is the first fact read. When only some
+  breakdowns get a pin, or the pins together do not clear every breakdown,
+  the warning comes once per breakdown. Where it says no single pin fixes it, it
+  names the models the fact reaches only through models a pin would take out,
+  or says no pin makes it the fact listed. It names no join to add: one can
+  still leave another model's rows listed. Change the definition or the
+  dataset's joins and rerun `mb check` until the warning clears.
 - `mb templates guide ecommerce` shows how the e-commerce template defines
   metrics, terms and reports. Read it before writing similar ones.
 - `mb templates copy ecommerce <item>` copies one metric, term or report into

@@ -883,7 +883,7 @@ resourcePolicy:
   );
   const policyCerbos = startPolicyCerbos({
     policies: `${directory}/access/policies`,
-    watchForChanges: true,
+    adminReload: true,
     cpus: 0.5,
   });
   try {
@@ -980,6 +980,9 @@ resourcePolicy:
           expr: request.resource.id == 'audit_event'
 `,
     );
+    // inotify events do not cross Docker Desktop's bind mounts, so a host
+    // write never reaches Cerbos's file watcher: reload explicitly.
+    await policyCerbos.reload();
     await vi.waitFor(
       async () => {
         expect(

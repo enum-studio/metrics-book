@@ -23,9 +23,23 @@ Standards: `docs/standards/typescript.md`. Boundaries B1 to B3 and B6 of
   memory cache, prices and usage records. Document embeddings run in jobs.
 - `src/semantic/`: the only code that talks to anfra (`SemanticEngine`).
 - `src/db/schema.ts` and `drizzle/`: the app database. This package owns
-  every migration of it, the grants included.
+  every migration of it, the grants included. A PR that adds a migration also
+  runs `src/db/ops-upgrade_security_test.ts` and
+  `src/db/sync-schema_security_test.ts` in Docker before it is sent; the fast
+  suite checks only that the four pinned migration lists name the new tag.
+  A function or view a migration creates also goes in restore's `FUNCTIONS`
+  or `VIEWS` (`stack/runner/src/metrics_book_runner/restore.py`), or restore
+  refuses every later backup; `stack/runner/tests/restore_inventory_security_test.py`
+  checks that in the light gate, from the migration files alone.
 - Tests beside the code (`*.test.ts`). Security tests too, named
   `*_security_test.ts` (`public-paths_security_test.ts`).
+- A core PR that adds or changes an API route, a page block's planner
+  (`packages/charts/src/page-queries.ts` and the services that call it), or an
+  import in `src/http` runs every `src/http/*_security_test.ts` before it is
+  sent. Run them one file at a time:
+  `pnpm --dir apps/api exec vitest run src/http/<file>`. The light gate runs
+  only the files it picks, and a count that fails first once hid the
+  credential walk for a release.
 
 ## Rules here
 
