@@ -23,6 +23,10 @@ refuses, and a schema macro you edited, rather than guess. The first run after
 the upgrade rebuilds every mart, and no rollback reaches a run published
 before it.
 
+The simplest upgrade is to start the data fresh: run `mb upgrade`, remove the
+build and marts volumes, and run the load and the build again. Nothing carries
+the old Parquet runs into the lake.
+
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name
@@ -42,6 +46,19 @@ unless the host's `fs.protected_hardlinks` is 1, as it did before.
   `unknown` before. The CLI's list of job names had missed it since the job
   was added in 0.1.x, and the security test that compares that list with the
   runner's jobs had been failing since then.
+
+### For contributors
+
+- The goals security test of a withheld window passes again. It was red
+  since 0.1.3: anfra 0.25.0's compiler v2
+  ([#204](https://github.com/enum-studio/metrics-book/pull/204)) reads net
+  sales in one scan of the reader's own rows, which the row-plan verifier
+  proves, so the refusal the test expected no longer came. Nothing leaked: a
+  row-ruled reader got their own countries' total. The test now reads net
+  sales by the calendar date, a join no row rule reaches, so the verifier
+  refuses the window however anfra compiles it, and it checks the route too.
+  A new test pins that a row-ruled reader's net sales come from their own
+  countries' rows alone.
 
 ## 0.4.1 (2026-12-10)
 
