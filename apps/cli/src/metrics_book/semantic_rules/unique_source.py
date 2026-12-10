@@ -76,6 +76,10 @@ class UniqueReading:
     # Whose rows unique() lists in place of the metric's own: the pick, or a fact
     # the metric does not read that the pick joins on its way. None when silent.
     lists: str | None
+    # The wanted models the metric's own fact cannot reach once the listed fact
+    # is taken out, in models: order. Empty when it reaches them all or lists
+    # nothing.
+    unreached: tuple[str, ...] = ()
 
 
 def unique_source_warnings(
@@ -128,12 +132,16 @@ def unique_source_warnings(
         # Where every join that leads to the listed fact leads the metric's own
         # fact too, no pin frees it: say so rather than print an empty pin.
         else:
-            models = ", ".join(dict.fromkeys(w.split(".")[0] for w in first.unique))
+            cut = [m for r in readings for m in r.unreached]
+            models = ", ".join(
+                dict.fromkeys(cut)
+                or dict.fromkeys(w.split(".")[0] for w in first.unique)
+            )
             suggestion = (
                 f"No single with_relationships pin fixes it: {own} reaches "
                 f"{models} only through {source}, so a join switched off to take "
-                f"{source} out takes {own}' way too. Join {own} to {models} "
-                "directly to give it rows of its own"
+                f"{source} out also takes the only way {own} has to {models}. "
+                f"Join {own} to {models} directly to give it rows of its own"
             )
         state = list(dict.fromkeys(entry for r in readings for entry in r.state))
         if state:
@@ -268,7 +276,32 @@ def _by_breakdown(
             else (),
             (pick, *(model for model in dataset.models if model in on_way)),
             lists,
+            _unreached(dataset, active, own[0], lists, wanted)
+            if own and lists is not None
+            else (),
         )
+
+
+def _unreached(
+    dataset: AmlBlock, active: set[int], own: str, listed: str, wanted: set[str]
+) -> tuple[str, ...]:
+    """The wanted models `own` cannot reach once the listed fact and every join
+    to it are taken out, in models: order."""
+    without = {
+        index
+        for index in active
+        if listed
+        not in (dataset.relationships[index][0], dataset.relationships[index][2])
+    }
+    reached = {own}
+    queue = deque([own])
+    arrows = _arrows(dataset, without, many_to_many=True)
+    while queue:
+        for onward, _ in arrows.get(queue.popleft(), []):
+            if onward not in reached:
+                reached.add(onward)
+                queue.append(onward)
+    return tuple(model for model in dataset.models if model in wanted - reached)
 
 
 def _ranking(
@@ -445,8 +478,8 @@ def _pin(
         )
         if not first:
             # Every join left leads the metric's own fact too: what is switched
-            # so far is all a pin can do.
-            return tuple(_entry(dataset, index) for index in sorted(switched))
+            # so far does not free it, so no pin is printed.
+            return ()
         switched.extend(first)
 
 

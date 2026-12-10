@@ -363,7 +363,10 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
             "two_in_force_sponsorships_joined_first",
         )
     }
-    assert unpinned == {"flights_only_through_orders_window"}
+    assert unpinned == {
+        "flights_on_the_dates_orders_to_channels",
+        "flights_only_through_orders_window",
+    }
     # Every printed suggestion was applied: each warning, each form it offers.
     assert sum(len(case.metrics) for case in fixed.values()) == printed
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
