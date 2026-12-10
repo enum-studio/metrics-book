@@ -151,6 +151,7 @@ install() {
     --volume metrics-book-test-cache:/home/vscode/.cache \
     --volume "$checkouts:$checkouts" \
     "$container" > /dev/null
+  wait_for_entrypoint
   if [ -n "$address" ]; then
     local now
     now=$(bridge_address)
@@ -421,6 +422,18 @@ wait_for_inner() {
     sleep 1
   done
   die "not running again after $waited seconds:$missing; read docker exec $container docker logs <name>"
+}
+
+# The entrypoint gives the cache volume to vscode before it starts the inner
+# daemon, so a daemon that answers means uv sync can write its cache. A fresh
+# volume arrives owned by root, and syncing sooner fails on it.
+wait_for_entrypoint() {
+  local waited
+  for waited in $(seq 90); do
+    docker exec "$container" docker info > /dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "$container's own Docker daemon did not answer after $waited seconds; read docker logs $container"
 }
 
 json_string() {
