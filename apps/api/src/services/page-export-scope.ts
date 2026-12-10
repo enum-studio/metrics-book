@@ -38,8 +38,14 @@ export function permitsAttachment(
       values,
     ]),
   ]);
+  // The trend asks with include_narrower=true, so a note narrowed on a
+  // dimension the page leaves unfiltered shows as it does on screen. It only
+  // widens the narrowing match; row rules still decide every record.
+  const narrower = input.getAll("include_narrower");
+  if (narrower.some((value) => value !== "true") || narrower.length > 1)
+    return false;
   return (
-    [...input.keys()].length === expected.size &&
+    [...input.keys()].length === expected.size + narrower.length &&
     [...expected].every(([field, values]) => {
       const actual = input.getAll(field);
       return (

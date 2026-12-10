@@ -407,7 +407,13 @@ file and grants no read or write operation.
   its `group` is its parent's shell group. A sub page whose parent is hidden
   answers like a missing page on every path that decides a page: the page,
   the shell, the family tabs, the page list, labels, previews, exports and
-  MCP `get_page`. The shell and the family list only the sub pages the
+  MCP `get_page`. A sub page of an entity page takes its parent's parameter
+  and dimension (the api refuses a catalog where they differ), is reached by
+  the same value (`customers/C-1042/notes` resolves to
+  `customers/[customer]/notes`) and every block query carries the same entity
+  filter as its parent's; its family tabs carry the value the page was read
+  for and grant nothing. The entity value is the reader's choice, a scope and
+  not an access bound: Cerbos and row rules decide what each query returns. The shell and the family list only the sub pages the
   person may view, and a family with none of them is `null`. A page in a
   family asks one more batch call, for its family's sub pages. Filter values
   shared between pages stay in the browser's `localStorage` with the id of
@@ -9148,7 +9154,13 @@ comparison. Within one dataset the pin bounds days, not blocks: any query
 the render bearer runs on that dataset may read any pinned day. Trend notes
 get one exact attachment scope per attached metric and distinct trend range,
 from that trend's first day to its last, and none for a trend with
-`annotations: false`; a request for any other `from` is refused. Custom blocks use the same restricted
+`annotations: false`; a request for any other `from` is refused. Besides the
+scope's own keys, a notes read may carry only `include_narrower=true`, which
+the trend sends; any other key or value is refused. The key only widens
+which notes of the same metric and range match, to include notes narrowed on
+a dimension the page leaves unfiltered; the reader's row rules and their
+Cerbos decision on the type and every dataset of the metric still apply, so
+the PDF shows the notes the reader's own page read shows. Custom blocks use the same restricted
 blank frame host. Paged query results carry their originating export id in
 Postgres. The API's column-scoped INSERT grant includes that provenance field;
 it cannot update result metadata or supply the database-owned creation clock.

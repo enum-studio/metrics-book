@@ -347,8 +347,10 @@ pages.subpage_entity
 pages.subpage_in_shell
 pages.subpage_missing
 pages.subpage_nested
+pages.subpage_orphan
 pages.subpage_unlisted
 pages.table_dataset
+pages.table_sort
 pages.unknown_action
 pages.unknown_alert_rule
 pages.unknown_area
@@ -535,6 +537,7 @@ semantic.section_link_unknown
 semantic.section_missing
 semantic.tag_count
 semantic.tag_value
+semantic.unique_source_other_fact
 serving_directory_unsafe
 serving_manifest_unsupported
 serving_retirement_unreadable

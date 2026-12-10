@@ -2,8 +2,17 @@ import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatStatus, formatValue } from "@metrics-book/charts";
-import { partNames, tableRecordKey } from "@metrics-book/charts/page-queries";
+import {
+  formatResultCell,
+  formatStatus,
+  formatValue,
+  isDecimal,
+} from "@metrics-book/charts";
+import {
+  partNames,
+  tableLabel,
+  tableRecordKey,
+} from "@metrics-book/charts/page-queries";
 import { brandQuery } from "../../../shell/brand";
 import { DataRow, DataTable, type Column } from "../../../shell/data-table";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
@@ -37,8 +46,12 @@ import {
 const text = (value: unknown) =>
   value === null || value === undefined ? "" : recordText({ value });
 const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
+/** A metric value the number formats can draw: a number, or decimal text. */
+const numeric = (value: unknown): value is number | `${number}` =>
+  (typeof value === "number" && Number.isFinite(value)) ||
+  (typeof value === "string" && isDecimal(value));
 export default function Table(props: BlockProps) {
-  const { inputs, filters, parameter } = props;
+  const { inputs, filters, parameter, place } = props;
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
@@ -69,21 +82,47 @@ export default function Table(props: BlockProps) {
   );
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
-  const prefix = `table.${String(inputs.rows)}.`;
+  // Each table keeps its search, sort and page under its own place on the
+  // page, so two tables with the same rows never share them.
+  const prefix =
+    place === undefined
+      ? `table.${String(inputs.rows)}.`
+      : `table.${String(place.section)}.${String(place.block)}.`;
   const state = inputsOf(search);
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
+  const shownLabel = tableLabel(inputs);
+  // The first column shows the label when there is one, and sorts by it; a
+  // declared sort on the rows key still orders by the key.
+  const sortName = (column: (typeof declared)[number], index: number) =>
+    index === 0 && shownLabel !== undefined ? shownLabel : column.name;
+  const sortable = declared.map(sortName);
   const requested = text(state[`${prefix}sort`]);
   const requestedSort =
     privateViewer === null && requested.startsWith("record:") ? "" : requested;
+  const declaredSort =
+    typeof inputs.sort === "string" &&
+    (sortable.includes(inputs.sort) || inputs.sort === inputs.rows)
+      ? inputs.sort
+      : "";
   const sort =
     requestedSort ||
+    declaredSort ||
     declared.find((column) => column.kind === "metric")?.name ||
     text(inputs.rows);
+  const sortsMetric = declared.some(
+    (column) => column.kind === "metric" && column.name === sort,
+  );
   const descending =
-    state[`${prefix}direction`] === undefined
-      ? requestedSort === ""
-      : state[`${prefix}direction`] === "desc";
+    state[`${prefix}direction`] !== undefined
+      ? state[`${prefix}direction`] === "desc"
+      : requestedSort !== ""
+        ? false
+        : declaredSort !== ""
+          ? inputs.direction === undefined
+            ? sortsMetric
+            : inputs.direction === "desc"
+          : true;
   const pageNumber = Math.max(0, Number(state[`${prefix}page`] ?? 0));
   const set = (values: Readonly<Record<string, string | undefined>>) => {
     void navigate({
@@ -130,12 +169,15 @@ export default function Table(props: BlockProps) {
       : []),
   ];
   const rows = answer.data?.rows ?? [];
-  const searched = rows.filter((row) =>
-    declared.some(
-      (column) =>
-        column.kind === "dimension" &&
-        text(row[column.name]).toLowerCase().includes(term.toLowerCase()),
-    ),
+  const searched = rows.filter(
+    (row) =>
+      declared.some(
+        (column) =>
+          column.kind === "dimension" &&
+          text(row[column.name]).toLowerCase().includes(term.toLowerCase()),
+      ) ||
+      (shownLabel !== undefined &&
+        text(row[shownLabel]).toLowerCase().includes(term.toLowerCase())),
   );
   const selected = searched.filter(
     (row) =>
@@ -226,19 +268,37 @@ export default function Table(props: BlockProps) {
     return <BlockEmpty filtered>No rows in this period.</BlockEmpty>;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
-  const cell = (row: TableRow, column: (typeof declared)[number]) => {
+  const cell = (
+    row: TableRow,
+    column: (typeof declared)[number],
+    index: number,
+  ) => {
+    if (index === 0 && shownLabel !== undefined) {
+      // The label reads in the first column; a row without one keeps its key.
+      const name = text(row[shownLabel]);
+      return name === "" ? text(row[column.name]) : name;
+    }
     const value =
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
         : row[column.name];
-    const number =
-      typeof value === "string" || typeof value === "number" ? value : null;
+    // A text or date metric, such as a status or a latest order date, reads as
+    // text: only a number takes the metric's number format.
+    const asText =
+      column.kind === "metric" && value !== null && value !== undefined
+        ? !numeric(value)
+        : false;
+    const number = numeric(value) ? value : null;
     const format = answer.data.formats[column.name] ?? null;
     const formatted =
-      column.kind === "metric"
+      column.kind === "metric" && !asText
         ? formatValue(number, format, brand.data)
-        : text(value);
-    if (column.bar) {
+        : text(
+            formatResultCell(value, {
+              semantic_type: answer.data.types[column.name] ?? undefined,
+            }),
+          );
+    if (column.bar && !asText) {
       const maximum = Math.max(
         0,
         ...rows
@@ -282,7 +342,7 @@ export default function Table(props: BlockProps) {
       ) : (
         <span className="badge">{readable(text(value))}</span>
       );
-    return column.kind === "metric" ? (
+    return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
           {formatted}
@@ -346,9 +406,9 @@ export default function Table(props: BlockProps) {
           }}
         >
           <option value="">Default order</option>
-          {declared.map((column) => (
-            <option key={column.name} value={column.name}>
-              {label(column.name)}
+          {declared.map((column, index) => (
+            <option key={column.name} value={sortName(column, index)}>
+              {label(sortName(column, index))}
             </option>
           ))}
         </Select>
@@ -364,33 +424,35 @@ export default function Table(props: BlockProps) {
       <DataTable
         label="Rows"
         head={[
-          ...declared.map((column): Column => ({
-            label: label(column.name),
-            className:
-              column.kind === "metric" || column.show === "count"
-                ? "mb-table-num"
-                : undefined,
-            sort:
-              sort === column.name
-                ? descending
-                  ? "descending"
-                  : "ascending"
-                : undefined,
-            heading: (
-              <button
-                onClick={() => {
-                  set({
-                    sort: column.name,
-                    direction:
-                      sort === column.name && !descending ? "desc" : "asc",
-                    page: undefined,
-                  });
-                }}
-              >
-                {label(column.name)}
-              </button>
-            ),
-          })),
+          ...declared.map((column, index): Column => {
+            const name = sortName(column, index);
+            return {
+              label: label(name),
+              className:
+                column.kind === "metric" || column.show === "count"
+                  ? "mb-table-num"
+                  : undefined,
+              sort:
+                sort === name
+                  ? descending
+                    ? "descending"
+                    : "ascending"
+                  : undefined,
+              heading: (
+                <button
+                  onClick={() => {
+                    set({
+                      sort: name,
+                      direction: sort === name && !descending ? "desc" : "asc",
+                      page: undefined,
+                    });
+                  }}
+                >
+                  {label(name)}
+                </button>
+              ),
+            };
+          }),
           ...(actions.length ? ["Actions"] : []),
         ]}
       >
@@ -411,10 +473,10 @@ export default function Table(props: BlockProps) {
                   }}
                   search={(previous) => pagesSearch(previous)}
                 >
-                  {cell(row, column)}
+                  {cell(row, column, index)}
                 </Link>
               ) : (
-                cell(row, column)
+                cell(row, column, index)
               ),
             )}
             actions={
