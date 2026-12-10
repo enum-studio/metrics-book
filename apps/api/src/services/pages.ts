@@ -112,7 +112,7 @@ export const visibleSections = (
             inputs,
             inputs.metric,
             ...(inputs.metrics ?? []),
-            ...(inputs.columns ?? []),
+            ...(Array.isArray(inputs.columns) ? inputs.columns : []),
           ].every((entry) => {
             const name = datasetOf(entry);
             return (
@@ -137,7 +137,7 @@ function pageMetricNames(sections: CatalogPage["sections"]) {
         for (const entry of [
           inputs.metric,
           ...(inputs.metrics ?? []),
-          ...(inputs.columns ?? []),
+          ...(Array.isArray(inputs.columns) ? inputs.columns : []),
         ]) {
           if (
             typeof entry !== "object" ||

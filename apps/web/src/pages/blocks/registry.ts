@@ -11,6 +11,7 @@ import MetricList from "./metric-list";
 import Metrics from "./metrics";
 import Naming from "./naming";
 import Notice from "./notice";
+import Pivot from "./pivot";
 import Records from "./records";
 import Table from "./table";
 import Trend from "./trend";
@@ -41,4 +42,5 @@ export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   table: Table,
   records: Records,
   statement: Statement,
+  pivot: Pivot,
 });
