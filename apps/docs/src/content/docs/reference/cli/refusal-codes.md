@@ -428,6 +428,7 @@ and add a line under Changes. Do not delete the row.
 | `ops.request_failed` | current |
 | `ops.write_uncertain` | current |
 | `pages.entity_parameter` | current |
+| `pages.app_guide_too_long` | current |
 | `pages.area_too_long` | current |
 | `pages.book_group_repeated` | current |
 | `pages.book_too_long` | current |
@@ -577,6 +578,12 @@ and add a line under Changes. Do not delete the row.
 | `serving_directory_unsafe` | current |
 | `serving_manifest_unsupported` | current |
 | `serving_retirement_unreadable` | current |
+| `shell.guide_listed_twice` | current |
+| `shell.guide_not_guide` | current |
+| `shell.guide_replaced_changed` | current |
+| `shell.guide_replaced_twice` | current |
+| `shell.guide_section_unknown` | current |
+| `shell.guide_unknown` | current |
 | `shell.home_metric_repeated` | current |
 | `shell.home_metric_unknown` | current |
 | `shell.home_metrics_too_many` | current |

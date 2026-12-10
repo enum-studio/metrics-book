@@ -33,6 +33,7 @@ export const SPA_PATHS: readonly string[] = [
   "/reports/*",
   "/pages/*",
   "/book/*",
+  "/guides",
   "/settings/*",
   "/admin/*",
 ];
@@ -49,6 +50,8 @@ export const SPA_SECTION_OF: Readonly<Record<string, Section>> = {
   "/reports/*": "reports",
   "/pages/*": "pages",
   "/book/*": "book",
+  // The Guides overview lists the core guides, which are pages.
+  "/guides": "pages",
   "/settings/*": "settings",
   "/admin/*": "admin",
 };

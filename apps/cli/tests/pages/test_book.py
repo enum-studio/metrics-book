@@ -577,5 +577,5 @@ def test_the_book_paths_are_reserved(
         assert found == []
         return
     assert [(p.field, p.value) for p in found] == [("page", path)]
-    assert "belong to the Metrics Book" in found[0].rule
+    assert "the app's own: the Metrics Book and Guides" in found[0].rule
     assert "guides/" in found[0].suggestion

@@ -18,7 +18,7 @@ export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];
 
 const OTHER_SECTIONS = {
   home: { to: "/", label: "Home" },
-  book: { to: "/book", label: "Metrics Book" },
+  guides: { to: "/guides", label: "Guides" },
   goals: { to: "/goals", label: "Goals" },
   saved: { to: "/saved", label: "Your space" },
   questions: { to: "/questions", label: "Questions" },
@@ -29,6 +29,12 @@ const OTHER_SECTIONS = {
 
 export type Section =
   ResourceSection | (typeof OTHER_SECTIONS)[keyof typeof OTHER_SECTIONS];
+
+/** Every section the top bar can name, each with the route it opens. */
+export const ALL_SECTIONS: readonly Section[] = [
+  ...RESOURCE_SECTIONS,
+  ...Object.values(OTHER_SECTIONS),
+];
 
 /** A lineage node from a source pipeline, which Data sources lists. */
 export function sourceLineageNode(node: string | undefined) {
@@ -58,17 +64,30 @@ export function resourceSection(
 
 /**
  * The section the top bar names for a path, or none for a project page. On a
- * narrow screen the bar says "Metrics Book / Goals" and the page's own large
- * heading steps aside, so the content starts higher.
+ * narrow screen the bar says "Guides" or "Saved" and the page's own large
+ * heading steps aside, so the content starts higher. Guides holds its
+ * overview, the Metrics Book, the core's guides under `/pages/help/` and
+ * every address in `guides`: the pages of the shell's Guides tree and the
+ * book group's guides, which only the shell knows.
  */
-export function sectionOf(path: string, node?: string): Section | undefined {
+export function sectionOf(
+  path: string,
+  node?: string,
+  guides: ReadonlySet<string> = new Set(),
+): Section | undefined {
   const trimmed = path.replace(/(.)\/$/u, "$1");
+  if (
+    trimmed === "/guides" ||
+    /^\/(book|pages\/help)(\/|$)/u.test(trimmed) ||
+    guides.has(trimmed)
+  )
+    return OTHER_SECTIONS.guides;
   if (trimmed === "/") return OTHER_SECTIONS.home;
   if (/^\/(settings|admin)(\/|$)/u.test(trimmed))
     return OTHER_SECTIONS.settings;
   if (trimmed === "/search") return OTHER_SECTIONS.search;
   if (trimmed === "/inbox") return OTHER_SECTIONS.alerts;
-  for (const own of ["goals", "saved", "questions", "book"] as const) {
+  for (const own of ["goals", "saved", "questions"] as const) {
     const section = OTHER_SECTIONS[own];
     if (trimmed === section.to || trimmed.startsWith(section.to + "/"))
       return section;

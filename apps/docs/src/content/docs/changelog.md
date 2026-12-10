@@ -52,6 +52,12 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+A page at `pages/guides.yml` must move. The path `guides` now opens the
+Guides overview, as `book` opens the Metrics Book, so `mb check` and
+`mb build` refuse a page there with `pages.reserved_path`. Move the page to
+another path, for example `pages/team/guides.yml`. Pages under
+`pages/guides/` are not affected.
+
 ### Pages
 
 - A `profit_and_loss` block draws a profit and loss statement from your

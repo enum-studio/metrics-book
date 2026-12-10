@@ -50,7 +50,7 @@ import type { CatalogBlock } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
-import type { PageAnswer } from "./pages.js";
+import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryService } from "./query.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
@@ -162,6 +162,53 @@ export function renderBookMarkdown(book: Unperiodized<BookAnswer>) {
       ...(others.length
         ? ["## Other guides", others.map(guide).join("\n")]
         : []),
+    ]
+      .filter(Boolean)
+      .join("\n\n") + "\n"
+  );
+}
+
+/**
+ * get_page("guides"): the Guides tree as the shell lists it for this reader,
+ * each guide a path to fetch; a job names its in-app address only while the
+ * pages section is served (`inApp`). The Metrics Book section points at
+ * get_page("book") for the business guides and areas.
+ */
+export function renderGuidesMarkdown(
+  sections: readonly GuideSection[],
+  jobs: readonly GuideJob[],
+  inApp: boolean,
+) {
+  return (
+    [
+      "# Guides",
+      "Guides show a person how to use this app, screen by screen. Before you explain to a person how to do something in the app, read the guide for that screen.",
+      ...(sections.length === 0 ? ["No guide is listed for you."] : []),
+      ...sections.flatMap((section) => [
+        `## ${section.title}`,
+        ...(section.key === "book"
+          ? [
+              `The business guides and areas are read with ${fetchPath("book")}${section.pages.length > 0 ? "; these guides explain how to read the Metrics Book" : ""}.`,
+            ]
+          : []),
+        section.pages
+          .map(
+            (entry) =>
+              `- ${entry.title}: ${entry.subtitle}${entry.screens.length ? ` Screens: ${entry.screens.map((screen) => `\`${cell(screen)}\``).join(", ")}.` : ""} Read it with ${fetchPath(entry.path)}${minutes(entry.reading_minutes)}.`,
+          )
+          .join("\n"),
+      ]),
+      ...(jobs.length === 0
+        ? []
+        : [
+            "## Common jobs",
+            jobs
+              .map(
+                (job) =>
+                  `- ${job.title}: ${job.line} Read it with ${fetchPath(job.path)}${inApp ? `; in the app it opens at \`/pages/${job.path}#${job.anchor}\`` : ""}.`,
+              )
+              .join("\n"),
+          ]),
     ]
       .filter(Boolean)
       .join("\n\n") + "\n"

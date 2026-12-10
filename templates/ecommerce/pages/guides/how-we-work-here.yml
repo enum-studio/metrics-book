@@ -1,0 +1,46 @@
+# template: ecommerce@1
+page: How we work here
+subtitle: Who to ask for access, where each team starts, and where the guides are.
+kind: guide
+audience: everyone
+filters: []
+sections:
+  - title: Ask the shop's owner for access
+    blocks:
+      - prose:
+          text: |
+            You see the dashboards, metrics and notes your role allows. If a page or a number
+            is missing for you, ask the person who runs Metrics Book for the shop. Tell them
+            which page you tried to open and what you needed it for, and they can widen your
+            role.
+
+            A number hidden from you says so on the page. It is not a mistake, and nothing is
+            wrong with your sign-in.
+  - title: Each team starts from its own dashboards
+    blocks:
+      - prose:
+          text: |
+            Everyone can open the Management overview first. It shows the shop's key numbers
+            for the year so far, compared with the year before.
+
+            - **Finance** starts at Profit, where each euro of sales is followed to what is
+              left of it.
+            - **Marketing** starts at Acquisition, then reads Customer retention and the Site
+              and store funnel.
+            - **Operations** starts at Orders, then reads Operations and returns.
+            - **Merchandising** starts at Products, then reads Inventory and Merchandising.
+
+            Move between them from the left column. A period and a comparison at the top of
+            each page change every number on it.
+  - title: Find the guides under Guides
+    blocks:
+      - prose:
+          text: |
+            Guides in the left column holds two kinds of help. The Metrics Book section
+            explains how the shop makes money and how to read a metric name, in the shop's own
+            words. The other sections show how to use each screen, from reading a dashboard to
+            setting an alert.
+
+            Open the guide for the screen you are on with the help button at the top of the
+            page. Read "How the shop makes money" first if you are new here: every other
+            number in the shop adds up to it.

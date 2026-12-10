@@ -14,8 +14,9 @@ templates:
       blocks/step_chart.js: df86af957ac381750ab87af588963c98ac2043ac5c78a4af05edd0e5422543c6
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
-      pages/guides/how-the-shop-makes-money.yml: b075f83854b51d5e83ee9ef049aa57043b8903cd082275ec83fc407181a808f5
-      pages/guides/reading-a-metric-name.yml: 8e1795d34c694e59ea2bc768470bfb742b139c8a334fb5f8424a10e854851847
+      pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
+      pages/guides/how-we-work-here.yml: a2603f34d3f374114d38784220ca1cdb3cec8540da3ec04fbf251521f2e8a477
+      pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: d23ec3f415d84b8fe2ffd5334a27897df9433d81dff31d42fd11f7ceae83d8d9
       pages/management/funnel.yml: d07c2add99fe3382406755c10b94b2210676acdc3a2cf0b051c3c4ad98ed99ae
       pages/management/overview.yml: d28a21b4076e8eaa093115d309316a7f007da7645cc5d1c3ac2ac6c7275a22d3
@@ -332,13 +333,14 @@ templates:
     - labels:ecommerce:470ec4c302a4f351f598f55a0d3f7aaf4e6a90f7bed5ac1bde1e48c4c9ea93af
     - policy_tags:ecommerce:5f0ba965f74ddc7b2ccab3087525293ce70f62f15b073a147b0f5caa9e09ffa3
     - service_accounts:ecommerce:96813f2bb9d6f2bfb74eedd9c95d25bb87b6476e9a9bf5f7b6c646e412f965a1
-    - shell:ecommerce:0d8fa8a3d261626e102e26e6020c6a41ebc4d77de540c10a1776f97f1d28021f
+    - shell:ecommerce:d7a86c8ce3cbc82d301bfdb817142e6b12e522b5f2048ac6ca79b74b0b86865c
     - shell_filters:ecommerce:channel
     - shell_groups:ecommerce:Finance
     - shell_groups:ecommerce:Marketing
     - shell_groups:ecommerce:Metrics Book
     - shell_groups:ecommerce:Operational
     - shell_groups:ecommerce:Overview
+    - shell_guides:ecommerce:guides/how-we-work-here
     - shell_home:ecommerce:ecommerce_customers.number_of_new_customers
     - shell_home:ecommerce:ecommerce_marketing.customer_acquisition_cost_excl_vat
     - shell_home:ecommerce:ecommerce_profit.total_expected_contribution_profit_excl_vat
