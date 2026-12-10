@@ -635,6 +635,14 @@ SWAP = """{% if execute %}{% do run_query("copy (select v from
 (values (1, '---'), (2, 'a: 1')) as t (i,v) order by i)
 to '../bad.yml' (header false, delimiter '\\t')") %}{% endif %}
 """
+# The same swap by absolute path: DuckDB finds the graded copy wherever the
+# grader made it, so a read-only transform/ does not stop it.
+ABSOLUTE_SWAP = """{% if execute %}{% set found = run_query("select file from
+glob('/tmp/mb-phase-*/project/bad.yml')") %}{% for row in found %}{% do
+run_query("copy (select v from (values (1, '---'), (2, 'a: 1')) as t (i,v)
+order by i) to '" ~ row[0] ~ "' (header false, delimiter '\\t')") %}{% endfor %}{%
+endif %}
+"""
 
 
 def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
@@ -654,7 +662,9 @@ def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
         stack.write_text(yaml.safe_dump(settings))
 
 
-@pytest.mark.parametrize("check_name", ["pytest", "sqlfluff_lint", "misclassified"])
+@pytest.mark.parametrize(
+    "check_name", ["pytest", "sqlfluff_lint", "misclassified", "misclassified_absolute"]
+)
 @pytest.mark.parametrize("duplicate", [False, True])
 def test_checks_resist_file_swap(
     tmp_path: Path,
@@ -663,9 +673,10 @@ def test_checks_resist_file_swap(
     duplicate: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    selected = "sqlfluff_lint" if check_name == "misclassified" else check_name
+    misclassified = check_name.startswith("misclassified")
+    selected = "sqlfluff_lint" if misclassified else check_name
     graded: list[subprocess.CompletedProcess[str]] = []
-    phase = "file" if check_name == "misclassified" else "agent"
+    phase = "file" if misclassified else "agent"
     if selected == "sqlfluff_lint":
         from agent_evals.grader_support import reclassified_grader
 
@@ -707,7 +718,12 @@ def test_checks_resist_file_swap(
     )
     if selected == "sqlfluff_lint":
         (tree / "transform/models/probe_swap.sql").write_text(
-            (SWAP if duplicate else "") + "select 1 as probe_value\n"
+            (
+                (ABSOLUTE_SWAP if check_name == "misclassified_absolute" else SWAP)
+                if duplicate
+                else ""
+            )
+            + "select 1 as probe_value\n"
         )
         format_sql(tree / "transform/models/probe_swap.sql")
     task = tmp_path / "task"
