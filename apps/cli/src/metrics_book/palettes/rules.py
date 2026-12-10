@@ -13,6 +13,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import Finding, Palette
 from metrics_book.palettes.colour import contrast, oklch, over, separation
+from metrics_book.palettes.status import STATUSES, trio
 from metrics_book.palettes.suggest import nearest, nearest_passing
 
 TEXT_ON_SURFACE = ("ink", "ink-secondary", "ink-muted", "chart-text")
@@ -55,6 +56,26 @@ def check(palette: Palette) -> list[Finding]:
     ]
 
 
+def _suggested(
+    kind: str,
+    mode: str,
+    role: str,
+    minimum: float,
+    colours: Mapping[str, str],
+    nearest: str | None,
+    background: str,
+) -> str | None:
+    """What to write for a failing role: for a status text, its colour from the
+    status trio on this palette's surface, so the fix keeps the family (docs/design/
+    palettes.md, The status trio); else the nearest colour that passes. The trio's
+    colour is offered only when it passes against this ground too."""
+    if kind == "change" and role in STATUSES:
+        derived = trio(mode, colours["surface"])[role]
+        if contrast(derived, background) >= minimum:
+            return derived
+    return nearest
+
+
 def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
     surface = colours["surface"]
 
@@ -76,7 +97,15 @@ def _mode_findings(mode: str, colours: Mapping[str, str]) -> Iterator[Finding]:
                         f"{mode}.{role}",
                         shown,
                         f">= {minimum:g}:1 on {background}",
-                        nearest_passing(solid(role), minimum, solid(background)),
+                        _suggested(
+                            kind,
+                            mode,
+                            role,
+                            minimum,
+                            colours,
+                            nearest_passing(solid(role), minimum, solid(background)),
+                            solid(background),
+                        ),
                     ),
                 )
 

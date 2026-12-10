@@ -51,9 +51,13 @@ light-mode one, at the same hue and as much chroma as sRGB holds there: lighter
 and still clearly the brand, never washed out.
 
 The theme also sets the current, previous and plan series (tones of the
-accent and of the greys) and the sequential ramp. The breakdown and change
-colours stay the base palette's, which are already checked for colour-blind
-separation.
+accent and of the greys) and the sequential ramp. It does not write the
+status colours (better, warning and worse, with their soft grounds): the
+palette resolver derives them on read, on the palette's own surface, by the
+core's one rule (the shared amber's lightness and chroma, a green and a red
+at the same, every text at 4.5:1 on its ground and the surface). The theme
+checks the colours the project will get and reports their contrast. The breakdown colours stay the base palette's, which are already
+checked for colour-blind separation.
 
 ## The proof
 

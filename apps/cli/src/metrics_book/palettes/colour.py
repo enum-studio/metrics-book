@@ -91,6 +91,22 @@ def linear_rgb(lightness: float, chroma: float, hue: float) -> Triple:
     )
 
 
+def in_gamut(lightness: float, chroma: float, hue: float) -> bool:
+    return all(-1e-6 <= v <= 1 + 1e-6 for v in linear_rgb(lightness, chroma, hue))
+
+
+def fit(lightness: float, chroma: float, hue: float) -> float:
+    """The most chroma, up to chroma, at which the point is inside sRGB."""
+    if in_gamut(lightness, chroma, hue):
+        return chroma
+    low, high = 0.0, chroma
+    for _ in range(24):
+        middle = (low + high) / 2
+        inside = in_gamut(lightness, middle, hue)
+        low, high = (middle, high) if inside else (low, middle)
+    return low
+
+
 def luminance(colour: str) -> float:
     """WCAG relative luminance of a solid colour."""
     r, g, b = _linear(colour)

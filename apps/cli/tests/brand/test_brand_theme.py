@@ -10,9 +10,10 @@ import yaml
 from brand_support import make_project, run
 
 from metrics_book.brand.theme import TONES, derive, tone_of
-from metrics_book.palettes.colour import oklch
+from metrics_book.palettes.colour import contrast, oklch
 from metrics_book.palettes.resolve import resolve
 from metrics_book.palettes.rules import check
+from metrics_book.palettes.status import trio
 
 
 @pytest.fixture
@@ -190,3 +191,74 @@ def test_a_theme_under_light_only_with_a_dark_rail_derives_and_checks_dark_too(
     code, _ = document("brand", "theme", "#0b2545")
     assert code == 0
     assert "dark" in yaml.safe_load((project / "palettes/acme.yml").read_text())
+
+
+# Two invented warm brands: a terracotta on a cream neutral, and a rust on sand.
+WARM = (("#c0583a", "#f3e9d8"), ("#a8501e", "#e9dcc3"))
+STATUS = ("better", "warning", "worse")
+
+
+@pytest.mark.parametrize(("primary", "neutral"), WARM)
+def test_a_warm_brand_derives_its_own_status_trio_as_one_family(
+    primary: str, neutral: str
+) -> None:
+    roles, _ = derive(primary, neutral, None)
+
+    for mode, colours in roles.items():
+        surface = colours["surface"]
+        assert {role: colours[role] for role in trio(mode, surface)} == trio(
+            mode, surface
+        )
+        for roles_of in (STATUS, tuple(f"{role}-soft" for role in STATUS)):
+            points = [oklch(colours[role]) for role in roles_of]
+            assert max(p[0] for p in points) - min(p[0] for p in points) <= 0.02
+            assert max(p[1] for p in points) - min(p[1] for p in points) <= 0.02
+        for role in STATUS:
+            assert contrast(colours[role], colours[f"{role}-soft"]) >= 4.5
+            assert contrast(colours[role], surface) >= 4.5
+    base = resolve("bottle")
+    assert check({mode: {**base[mode], **roles[mode]} for mode in roles}) == []
+
+
+def test_a_theme_leaves_the_status_roles_to_the_resolver(project: Path) -> None:
+    code, result = document("brand", "theme", "#c0583a", "--neutral", "#f3e9d8")
+    assert code == 0
+
+    written = yaml.safe_load((project / "palettes/acme.yml").read_text())
+    resolved = resolve("acme", project)
+    for mode in ("light", "dark"):
+        assert not set(written[mode]) & {
+            *STATUS,
+            *(f"{role}-soft" for role in STATUS),
+        }
+        surface = resolved[mode]["surface"]
+        assert {role: resolved[mode][role] for role in trio(mode, surface)} == trio(
+            mode, surface
+        )
+        reported = result["theme"]["contrast"][mode]
+        for role in STATUS:
+            assert reported[f"{role} on surface"] >= 4.5
+
+
+def test_a_theme_reports_the_status_colour_a_base_palette_sets(project: Path) -> None:
+    (project / "palettes").mkdir(exist_ok=True)
+    (project / "palettes/house.yml").write_text(
+        yaml.safe_dump(
+            {
+                "extends": "bottle",
+                "light": {"worse": "#8a1c1c"},
+                "dark": {"worse": "#f08a8a"},
+            }
+        )
+    )
+    stack = project / "stack.yml"
+    stack.write_text(stack.read_text() + "palette: house\n")
+
+    code, result = document("brand", "theme", "#c0583a", "--neutral", "#f3e9d8")
+
+    assert code == 0, result
+    resolved = resolve("acme", project)
+    for mode, worse in (("light", "#8a1c1c"), ("dark", "#f08a8a")):
+        assert resolved[mode]["worse"] == worse
+        reported = result["theme"]["contrast"][mode]["worse on surface"]
+        assert reported == int(contrast(worse, resolved[mode]["surface"]) * 100) / 100

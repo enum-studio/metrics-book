@@ -20,7 +20,6 @@ light:
   current: "#5445bc"
   previous: "#797f96"
   plan: "#424960"
-  worse: "#b63236"
   seq:
     [
       "#e9e6fb",
@@ -53,7 +52,6 @@ dark:
   current: "#b4a9ff"
   previous: "#7983a4"
   plan: "#c5cae0"
-  worse: "#f3958e"
   seq:
     [
       "#30284e",
