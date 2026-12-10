@@ -36,6 +36,9 @@ external-endpoints:
   - name: expire_query_results
     group: jobs
     token: ${GATUS_TOKEN}
+  - name: kit_preview
+    group: jobs
+    token: ${GATUS_TOKEN}
   - name: load
     group: jobs
     token: ${GATUS_TOKEN}

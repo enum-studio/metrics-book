@@ -35,6 +35,14 @@ removed. No release wrote anything there, so a volume that only Metrics Book use
 loses nothing. A start that finds such an entry it cannot remove still refuses
 unless the host's `fs.protected_hardlinks` is 1, as it did before.
 
+### Monitoring
+
+- A kit render run (`mb kit preview`) reports under its own job name,
+  `kit_preview`, and the rendered Gatus configuration lists it. It reported as
+  `unknown` before. The CLI's list of job names had missed it since the job
+  was added in 0.1.x, and the security test that compares that list with the
+  runner's jobs had been failing since then.
+
 ## 0.4.1 (2026-12-10)
 
 The first published release of everything listed under 0.4.0. The v0.4.0 tag
