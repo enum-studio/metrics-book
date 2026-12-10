@@ -1,6 +1,6 @@
 ---
 // The Manifesto: what we believe about BI and why Metrics Book is built the
-// way it is. One reading column: the thesis, a short opening, seven numbered
+// way it is. One reading column: the thesis, a short opening, eight numbered
 // beliefs, what we are building, the thesis again and the sign-off. Every
 // fact a belief rests on traces to the website spec's "Facts the copy relies
 // on" table; the two numbers fold their sources under their section.
@@ -75,6 +75,17 @@ const beliefs: Belief[] = [
     ],
   },
   {
+    id: "open-source",
+    heading: "In the age of agents, BI has to be open source.",
+    standfirst: "An agent can only trust, fix and explain what it can read.",
+    body: [
+      "When a number looks wrong, an agent reads its way to the cause: the metric's definition, the model under it, the pipeline that loaded the rows. With open source it can follow that trail to the last line, in tools it already writes well. With a closed tool, the trail ends at a vendor's API and the agent is left to guess.",
+      "Your definitions are your business. What net sales means, who may see margin and which customers count as active belong in plain files in your own repository, in formats anyone can run. Then your agent can change them, test them and take them elsewhere, and so can whoever comes after you.",
+      "Open code is also the only access model you can check. When an agent reads data on your behalf, you should be able to read exactly what decides what it sees, from the policy down to the code that enforces it.",
+      "Where a part is not open, we say so. anfra's compiler and query runner ship as closed binaries, so Metrics Book reaches anfra through one module, and replacing it changes that one place.",
+    ],
+  },
+  {
     id: "one-server",
     heading: "Open source on one server is the sensible default now.",
     standfirst: "The open stack was always cheap to rent and expensive to run. Agents change that sum.",
@@ -91,7 +102,7 @@ const beliefs: Belief[] = [
     standfirst: "dlt loads the data, dbt transforms it, DuckDB stores it, anfra holds the metrics and Cerbos decides access.",
     body: [
       "Each is the best tool we found for its job in a stack an agent maintains, and each deserves to be named. We build only what they do not: the agent tooling, access and audit, the catalog and the pages people read.",
-      `Where a part is not open, we say so: anfra's compiler and query runner ship as closed binaries. <a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives, including where they win.`,
+      `<a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives, including where they win.`,
     ],
   },
 ];

@@ -1,6 +1,6 @@
 """Check the Manifesto after pnpm --filter @metrics-book/site build.
 
-The page states the thesis, then seven numbered beliefs, each a heading that
+The page states the thesis, then eight numbered beliefs, each a heading that
 makes a claim and a standfirst, then what we are building and the thesis again.
 A belief that cites a number folds its source under it (test_home_sources.py
 checks each fold's words against src/lib/sources.ts).
@@ -32,9 +32,9 @@ def test_the_thesis_opens_and_closes_the_page() -> None:
     assert text(bookend) == THESIS
 
 
-def test_seven_beliefs_in_order_each_with_a_claim_and_a_standfirst() -> None:
+def test_eight_beliefs_in_order_each_with_a_claim_and_a_standfirst() -> None:
     found = beliefs()
-    assert len(found) == 7
+    assert len(found) == 8
     for index, belief in enumerate(found, start=1):
         [number] = re.findall(r'<p class="number[^"]*"[^>]*>(.*?)</p>', belief, re.S)
         assert text(number) == f"{index:02d}"
