@@ -208,12 +208,12 @@ models:
   - name: int_ecommerce_high_level__calculate_abc_grades
     description: |
       ### Description
-      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last day of the data. It also carries the variant's product and for-sale flag, so the variant day mart reads the variants through this model alone. Sits between the order line, variant and dates marts and the variant day mart.
+      One row per variant, with its ABC grade: how much of the shop's net sales it made in the 365 days up to the last day of the data. Sits between the order line, variant and dates marts and the variant grade mart.
 
       ### Transformation purpose
       - **Pipeline layer**: Business rules
       - **Transformation objectives**: Tell the few variants that make most of the sales from the long tail, so buying can keep the first in stock and clear the rest
-      - **Pipeline position**: fct_orders_base__order_lines, dim_products_base__variants and dim_ecommerce_high_level__dates, then this model, then fct_ecommerce_high_level__variant_days
+      - **Pipeline position**: fct_orders_base__order_lines, dim_products_base__variants and dim_ecommerce_high_level__dates, then this model, then dim_ecommerce_high_level__variant_grades
 
       ### Key business logic
       - **Main transformations**: Net sales per variant over the 365 days up to and including the last day of the dates mart, ranked from the highest, each with the share of all net sales made by the variants up to and including it
@@ -221,7 +221,7 @@ models:
       - **Edge cases**: A variant with no sales in the 365 days is c. Variants with equal sales are ranked by variant_id, so the grade does not change between builds
 
       ### Context
-      - **Key stakeholders**: The variant day mart, and through it buying and merchandising
+      - **Key stakeholders**: Buying and merchandising, through the variant grade mart
     config:
       <<: *layer
       meta:
@@ -232,10 +232,6 @@ models:
         description: Unique ID for the variant.
         tags: ["template:ecommerce"]
         data_tests: [unique, not_null]
-      - name: product_id
-        description: Unique ID for the variant's product, as on the variants mart. The variant day mart reads the variant through this model, so it carries what that mart needs.
-      - name: is_variant_for_sale
-        description: True when the variant is active and is not the gift card, as on the variants mart. False for discontinued variants and the gift card.
       - name: net_sales_excl_vat_eur
         description: What customers paid for the variant's sold items in the 365 days up to and including the last day of the data, after discounts and less refunds, excl VAT, in EUR. 0 when none.
       - name: cumulative_share_of_net_sales
@@ -609,12 +605,12 @@ unit_tests:
       - input: ref('dim_products_base__variants')
         format: csv
         rows: |
-          variant_id,product_id,is_variant_for_sale
-          var_1,prd_1,true
-          var_2,prd_1,true
-          var_3,prd_2,true
-          var_4,prd_2,false
-          var_5,prd_3,true
+          variant_id
+          var_1
+          var_2
+          var_3
+          var_4
+          var_5
       - input: ref('dim_ecommerce_high_level__dates')
         format: csv
         rows: |
@@ -626,12 +622,12 @@ unit_tests:
     expect:
       format: csv
       rows: |
-        variant_id,product_id,is_variant_for_sale,net_sales_excl_vat_eur,cumulative_share_of_net_sales,abc_grade
-        var_1,prd_1,true,60.00,0.60,a
-        var_2,prd_1,true,20.00,0.80,a
-        var_3,prd_2,true,15.00,0.95,b
-        var_4,prd_2,false,5.00,1.00,c
-        var_5,prd_3,true,0.00,1.00,c
+        variant_id,net_sales_excl_vat_eur,cumulative_share_of_net_sales,abc_grade
+        var_1,60.00,0.60,a
+        var_2,20.00,0.80,a
+        var_3,15.00,0.95,b
+        var_4,5.00,1.00,c
+        var_5,0.00,1.00,c
 
   - name: an_orders_gross_profit_counts_sold_items_and_uncosted_lines
     description: Two sold lines of an order add up, net of refunds; a line without a unit cost adds its sales and no cost; an unsold line counts nowhere, and an order with only unsold lines has no row.

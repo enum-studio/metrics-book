@@ -179,7 +179,7 @@ live in `transform/sample_models/`. They do not require that raw source shape.
 | `service_base` | `complaints` | `fct_service_base__complaints` |
 | `planning_base` | `budget` | `fct_planning_base__targets`, `fct_planning_base__daily_targets` |
 | `conversion_rates_base` | `rates` | `dim_conversion_rates_base__exchange_rates` |
-| `ecommerce_high_level` | none: reads base marts only | `fct_ecommerce_high_level__order_line_profits`, `fct_ecommerce_high_level__daily_campaign_results`, `fct_ecommerce_high_level__variant_days`, `dim_ecommerce_high_level__dates` |
+| `ecommerce_high_level` | none: reads base marts only | `fct_ecommerce_high_level__order_line_profits`, `fct_ecommerce_high_level__daily_campaign_results`, `fct_ecommerce_high_level__variant_days`, `dim_ecommerce_high_level__variant_grades`, `dim_ecommerce_high_level__dates` |
 
 Every package except `ecommerce_high_level` builds on its own, so the package
 issues can land in any order. `ecommerce_high_level` needs them all. No model or
@@ -802,10 +802,9 @@ sample gives about 1.7 million rows, with a row for the day of each of its
 | Column | Type | Meaning |
 |---|---|---|
 | `variant_day_sk` | varchar | Primary key, from `variant_id`, `warehouse_id`, `calendar_date`. |
-| `variant_id`, `product_id`, `warehouse_id` | varchar | `relationships` from `variant_id` to `dim_products_base__variants`. |
+| `variant_id`, `product_id`, `warehouse_id` | varchar | `relationships` from `variant_id` to `dim_products_base__variants`, which says whether the variant is for sale. |
 | `calendar_date` | date | Relates the grid to `dim_ecommerce_high_level__dates`. |
 | `stock_counted_date` | date | The count the day carries, as in the grid. |
-| `is_variant_for_sale` | bool | Term, from the variant. |
 | `units_on_hand`, `unit_cost_excl_vat_eur` | bigint, money | That count's. |
 | `stock_value_at_cost_excl_vat_eur` | money | `units_on_hand * unit_cost_excl_vat_eur`. |
 | `is_out_of_stock` | bool | Term: the count has no units on hand. False when the warehouse never counted the variant. |
@@ -817,6 +816,15 @@ Unit tests: the 28 days take the day itself and leave out the 29th day back; a
 day carried from a count of 0 units is out of stock; a sale 70 days before keeps
 a product's stock alive; a delivery 35 days before keeps it alive; 91 days with
 neither and recorded stock is dead; day 60 of the data is never dead.
+
+On `duckdb` this mart is incremental, with the template's `changed_rows`
+strategy: the whole grid is computed and only the rows that differ are written,
+partitioned by the year of `calendar_date`. It holds only what was true on the
+day; today's attributes of a variant are on its dimensions.
+
+**`dim_ecommerce_high_level__variant_grades`**: one row per variant, with
+`abc_grade` (`a`, `b` or `c`) by its net sales in the 365 days to the build's
+last day. Datasets relate variant days to it on `variant_id`.
 
 **`dim_ecommerce_high_level__dates`**: one row per day from the first to the
 last order day: `calendar_date` (date, key). Every dataset relates each fact's
@@ -859,6 +867,7 @@ The line's customer needs no test of its own: it is the order's.
 | Dead stock | `is_dead_stock` | `fct_ecommerce_high_level__variant_days` |
 | Out of stock | `is_out_of_stock` | `fct_inventory_base__stock_snapshots`, carried onto each day of `fct_ecommerce_high_level__variant_days` |
 | Variant for sale | `is_variant_for_sale` | `dim_products_base__variants` |
+| ABC grade | `abc_grade` | `dim_ecommerce_high_level__variant_grades` |
 | On time | `is_delivered_on_time` | `fct_orders_base__orders` |
 | Early order | `is_early_order` | `fct_orders_base__orders` |
 | Channel | `channel` | `fct_orders_base__orders`, `fct_marketing_base__ad_spend`, `fct_web_analytics_base__daily_sessions` |
@@ -930,7 +939,7 @@ built from two marts relates both through `dim_ecommerce_high_level__dates` or
 | `sell_through_rate` | variant_days: (sum `units_sold` - sum `units_returned`) / (opening units on hand + sum `units_received`) |
 | `latest_weeks_of_stock_cover` | latest units on hand / average units sold per week |
 | `latest_total_dead_stock_value_at_cost_excl_vat` | variant_days: sum `stock_value_at_cost_excl_vat_eur` where `is_dead_stock`, latest day |
-| `latest_share_of_variants_out_of_stock` | variant_days: count where `is_variant_for_sale` and `is_out_of_stock` / count where `is_variant_for_sale`, latest day |
+| `latest_share_of_variants_out_of_stock` | variant_days: count where the variant is for sale and `is_out_of_stock` / count where the variant is for sale, latest day |
 | `gross_margin_return_on_inventory` | total gross profit / variant_days: average over days of sum `stock_value_at_cost_excl_vat_eur` |
 | `inventory_turnover_ratio` | total cost of goods sold / the same average stock value |
 | `median_time_to_ship_in_hours` | orders: median `time_to_ship_in_hours`, went ahead |

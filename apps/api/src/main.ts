@@ -491,7 +491,6 @@ const targetResolver = createTargetResolver({
   authorizer,
   catalog,
   reports,
-  pagePaths: () => pages.pages.map((page) => page.path),
   linkPages: pageService.linkPages,
   ui,
 });

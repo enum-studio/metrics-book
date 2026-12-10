@@ -7,10 +7,7 @@ with
         where is_sold_item
     ),
 
-    variants as (
-        select variant_id, product_id, is_variant_for_sale
-        from {{ ref("dim_products_base__variants") }}
-    ),
+    variants as (select variant_id from {{ ref("dim_products_base__variants") }}),
 
     dates as (
         select calendar_date
@@ -39,8 +36,6 @@ with
     variants_with_net_sales as (
         select
             variants.variant_id,
-            variants.product_id,
-            variants.is_variant_for_sale,
             cast(
                 coalesce(
                     variant_net_sales_in_last_365_days.net_sales_excl_vat_eur, 0
@@ -57,8 +52,6 @@ with
     variants_with_cumulative_shares as (
         select
             variant_id,
-            product_id,
-            is_variant_for_sale,
             net_sales_excl_vat_eur,
             cast(
                 sum(net_sales_excl_vat_eur) over (
@@ -75,8 +68,6 @@ with
     abc_grades as (
         select
             variant_id,
-            product_id,
-            is_variant_for_sale,
             net_sales_excl_vat_eur,
             cumulative_share_of_net_sales,
             case

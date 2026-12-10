@@ -40,7 +40,6 @@ function resolver(ui: Ui) {
         { path: "finance/pnl.html", label: "P&L", audience: [], datasets: [] },
       ],
     ]) as unknown as ReportCatalog,
-    pagePaths: () => ["sales/overview"],
     linkPages: () =>
       Promise.resolve([{ path: "sales/overview", title: "Overview" }]),
     ui,

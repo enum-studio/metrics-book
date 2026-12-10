@@ -46,12 +46,6 @@ Model fct_ecommerce_high_level__variant_days {
     description: '''The day of the stock count this day carries. Null only if the warehouse never counted the variant.'''
     definition: @sql {{ #SOURCE.stock_counted_date }};;
   }
-  dimension is_variant_for_sale {
-    label: 'Is variant for sale'
-    type: 'truefalse'
-    description: '''True if the variant is active and not a gift card. False for a discontinued variant and for gift cards. Defined as a term on dim_products_base__variants.'''
-    definition: @sql {{ #SOURCE.is_variant_for_sale }};;
-  }
   dimension units_on_hand {
     label: 'Units on hand'
     type: 'number'
@@ -124,20 +118,6 @@ Model fct_ecommerce_high_level__variant_days {
     type: 'number'
     description: '''On a day out of stock, the net sales the variant would have made in the warehouse, excl VAT, in EUR, after refunds as the template's net sales are. Its average daily units over the days it was in stock in the 28 days before the stock-out began, times its average net price after refunds over them. 0 on a day with stock, and when those days were none or sold nothing.'''
     definition: @sql {{ #SOURCE.estimated_lost_net_sales_excl_vat_eur }};;
-  }
-  @tag('term')
-  @tag('template:ecommerce@1')
-  dimension abc_grade {
-    label: 'ABC grade'
-    type: 'text'
-    description: '''
-      The variant's grade by its net sales in the 365 days up to the last order day of the data, the same on every day.
-
-      **Aliases:** ABC analysis, ABC class, Pareto class
-      **Not the same as:** Dead stock, which is stock that stopped moving. A c variant may still sell every week.
-      **Values:** a (the variants making the top 80% of net sales), b (the next 15%), c (the rest, and variants with no sales).
-    '''
-    definition: @sql {{ #SOURCE.abc_grade }};;
   }
   measure number_of_units_received {
     hidden: true
@@ -221,27 +201,27 @@ Model fct_ecommerce_high_level__variant_days {
     label: 'Latest number of variants for sale'
     type: 'number'
     description: 'Counts the variants for sale in each warehouse on the last day of the period: one per variant and warehouse.'
-    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(dim_products_base__variants.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
   }
   measure number_of_variant_days_out_of_stock {
     hidden: true
     label: 'Number of variant days out of stock'
     type: 'number'
     description: 'Counts the days a variant for sale had no units in a warehouse: one per variant, warehouse and day.'
-    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) ;;
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(dim_products_base__variants.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) ;;
   }
   measure total_estimated_lost_net_sales_excl_vat {
     hidden: true
     label: 'Total estimated lost net sales excl VAT'
     type: 'number'
     description: 'Adds up the net sales excl VAT in EUR that variants for sale are estimated to have lost on their days out of stock.'
-    definition: @aql sum(fct_ecommerce_high_level__variant_days.estimated_lost_net_sales_excl_vat_eur) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) ;;
+    definition: @aql sum(fct_ecommerce_high_level__variant_days.estimated_lost_net_sales_excl_vat_eur) | where(dim_products_base__variants.is_variant_for_sale == true) ;;
   }
   measure latest_number_of_variants_out_of_stock {
     hidden: true
     label: 'Latest number of variants out of stock'
     type: 'number'
     description: 'Counts the variants for sale with no units in a warehouse on the last day of the period: one per variant and warehouse.'
-    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(fct_ecommerce_high_level__variant_days.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
+    definition: @aql count(fct_ecommerce_high_level__variant_days.variant_day_sk) | where(dim_products_base__variants.is_variant_for_sale == true) | where(fct_ecommerce_high_level__variant_days.is_out_of_stock == true) | where(fct_ecommerce_high_level__variant_days.calendar_date == max(fct_ecommerce_high_level__variant_days.calendar_date)) ;;
   }
 }

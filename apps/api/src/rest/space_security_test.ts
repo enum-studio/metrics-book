@@ -100,7 +100,6 @@ const resolve = createTargetResolver({
     attributes: () => Promise.resolve(datasetAttributes([])),
   },
   reports: new Map(),
-  pagePaths: () => [...definitions.keys()],
   linkPages,
 });
 const saved = createSaved({

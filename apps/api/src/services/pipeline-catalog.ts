@@ -205,12 +205,12 @@ const DEMO_DELIVERIES = new Map<string, readonly SampleDelivery[]>([
     ],
   ],
   [
-    "inventory_snapshots",
+    "variant_grades",
     [
       [5, "2026-11-26T11:23:00.000Z", "failed", 0, "run"],
-      [6, "2026-11-25T13:20:00.000Z", "passed", 2641, "run"],
-      [7, "2026-11-24T10:14:00.000Z", "passed", 2798, "run"],
-      [8, "2026-11-23T15:45:00.000Z", "passed", 2512, "run"],
+      [6, "2026-11-25T13:20:00.000Z", "passed", 2339, "run"],
+      [7, "2026-11-24T10:14:00.000Z", "passed", 2339, "run"],
+      [8, "2026-11-23T15:45:00.000Z", "passed", 2339, "run"],
     ],
   ],
 ]);

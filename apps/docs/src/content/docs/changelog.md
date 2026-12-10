@@ -33,6 +33,13 @@ macro that changes a setting with `SET`, `RESET` or `PRAGMA`, such as
 remove the statement. `SET VARIABLE`, `SET schema`, `SET search_path` and the
 profiling pre-hook still work. `mb check` finds this before you deploy.
 
+In the e-commerce template, `fct_ecommerce_high_level__variant_days` is now
+incremental on duckdb and writes only the rows that changed. It no longer
+holds `is_variant_for_sale` or `abc_grade`: read the first on
+`dim_products_base__variants` and the second on the new
+`dim_ecommerce_high_level__variant_grades`. A project that installed the
+template keeps its own copy and does not change.
+
 `LOAD_DISK_FLOOR_BYTES` is renamed `BUILD_DISK_FLOOR_BYTES`, since the floor
 now guards the lake's build steps as well as a load. A value you set under the
 old name is ignored and the 2 GiB default applies, so move it to the new name

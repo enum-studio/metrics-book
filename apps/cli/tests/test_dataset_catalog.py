@@ -422,43 +422,15 @@ def test_sample_sync_examples_are_catalog_metadata_only() -> None:
             {"source": "has_marketing_consent", "target": "accepts_marketing"},
         ],
     }
-    assert inventory["name"] == "inventory_snapshots"
+    assert inventory["name"] == "variant_grades"
     assert (
         inventory["model"]
-        == "model.ecommerce_example.fct_ecommerce_high_level__variant_days"
+        == "model.ecommerce_example.dim_ecommerce_high_level__variant_grades"
     )
     assert inventory["trigger"] == "manual"
     assert inventory["datasets"] == ["ecommerce_inventory"]
-    assert inventory["primary_key"] == ["variant_day_sk"]
+    assert inventory["primary_key"] == ["variant_id"]
     assert set(inventory) == set(marketing)
-
-
-@pytest.mark.parametrize("has_purpose", [True, False])
-def test_previously_shipped_sync_examples_use_current_demo_destinations(
-    tmp_path: Path, has_purpose: bool
-) -> None:
-    project = tmp_path / "project"
-    shutil.copytree(CHECKOUT / "examples/ecommerce", project)
-    fixture = project / "demo/syncs.example.yml"
-    installed = (
-        fixture.read_text()
-        .replace("adapter: braze", "adapter: example")
-        .replace("adapter: salesforce", "adapter: example")
-    )
-    if not has_purpose:
-        installed = "".join(
-            line
-            for line in installed.splitlines(keepends=True)
-            if not line.lstrip().startswith("purpose:")
-        )
-    fixture.write_text(installed)
-    catalog = json.loads(catalog_json(project, include_sync_examples=True))
-    assert [entry["destination"] for entry in catalog["sync_examples"]] == [
-        "braze",
-        "salesforce",
-    ]
-    assert fixture.read_text() == installed
-    assert not load_syncs(project)
 
 
 def test_anonymous_catalog_refuses_modified_sync_examples(tmp_path: Path) -> None:

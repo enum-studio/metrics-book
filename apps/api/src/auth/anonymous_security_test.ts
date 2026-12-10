@@ -156,7 +156,6 @@ const targets = createTargetResolver({
   authorizer: createAuthorizer(cerbosUrl()),
   catalog: { names: () => [], attributes: () => Promise.resolve(null) },
   reports: new Map(),
-  pagePaths: () => [],
   linkPages: () => Promise.resolve([]),
 });
 const GOAL_SALES = "ecommerce_sales.total_net_sales_excl_vat";
