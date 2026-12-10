@@ -1,5 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+/**
+ * Whether the page has drawn. A block that draws after its data has arrived
+ * marks itself with `data-custom-settled` until it has: a custom block's
+ * frame, and a chart whose code loads lazily, from its loading state until
+ * its chart's first render has finished.
+ */
 export function pageSettled(
   client: QueryClient,
 ): "pending" | "passed" | "failed" {
