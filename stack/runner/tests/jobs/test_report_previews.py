@@ -1242,6 +1242,7 @@ def test_a_block_still_loading_crosses_the_pipe_named_by_place_and_kind_only(
                 "customer@example.com map",
                 "1.0 Map",
                 "1.0 map extra",
+                "\u0663.\u0663 map",
                 1,
                 *(f"{index}.0 map" for index in range(10)),
             ],
@@ -1256,7 +1257,7 @@ def test_a_block_still_loading_crosses_the_pipe_named_by_place_and_kind_only(
     for blocks in ("1.0 map", None, {"1.0": "map"}):
         dropped = framed({"code": "preview_block_not_drawn", "blocks": blocks})
         assert isinstance(dropped, BlockNotDrawnError)
-        assert dropped.blocks == ()
+        assert dropped.blocks == ("unnamed_block",)
 
 
 class LoadingPage:

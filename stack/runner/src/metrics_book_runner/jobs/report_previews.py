@@ -330,9 +330,9 @@ BLOCK_KINDS = frozenset(
         "trend",
     }
 )
-BLOCK_PLACE = re.compile(r"\d{1,3}\.\d{1,3}")
+BLOCK_PLACE = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")
 BLOCK_NAME = re.compile(
-    r"(?:\d{1,3}\.\d{1,3} )?(?:unnamed_block|"
+    r"(?:[0-9]{1,3}\.[0-9]{1,3} )?(?:unnamed_block|"
     + "|".join(sorted(BLOCK_KINDS))
     + r")|page"
 )
@@ -400,7 +400,8 @@ class BlockNotDrawnError(ValueError):
 
     def __init__(self, blocks: object) -> None:
         super().__init__("preview_block_not_drawn")
-        self.blocks = checked_blocks(blocks)
+        # A block is still loading even when no name of it survives the check.
+        self.blocks = checked_blocks(blocks) or ("unnamed_block",)
 
 
 def block_not_drawn(error: BlockNotDrawnError) -> dict[str, object]:
