@@ -1,0 +1,243 @@
+---
+// The Manifesto: what we believe about BI and why Metrics Book is built the
+// way it is. One reading column: the thesis, a short opening, seven numbered
+// beliefs, what we are building, the thesis again and the sign-off. Every
+// fact a belief rests on traces to the website spec's "Facts the copy relies
+// on" table; the two numbers fold their sources under their section.
+// test_manifesto.py holds the page to its structure and its links.
+import Closing from "../components/Closing.astro";
+import Page from "../components/Page.astro";
+import SourceFold from "../components/SourceFold.astro";
+import { LINKS } from "../links";
+import type { SourceKey } from "../lib/sources";
+
+const title = "Manifesto | Metrics Book";
+const description =
+  "What we believe about BI now that agents build it and read it, and why Metrics Book is built the way it is.";
+
+interface Belief {
+  id: string;
+  heading: string;
+  standfirst: string;
+  /** Paragraphs as HTML, so a paragraph may carry a link or code. */
+  body: string[];
+  cites?: SourceKey[];
+}
+
+const beliefs: Belief[] = [
+  {
+    id: "agents-do-the-work",
+    heading: "Agents do the work. People decide what matters.",
+    standfirst: "Agents build the stack, keep it running and answer the questions. People set the direction.",
+    body: [
+      "Two things changed. Coding agents can now work in a repository for hours, run commands and open pull requests. And the models behind them got good at data: writing SQL and dbt, reading a metric's definition, checking one number against another.",
+      "So most analysis becomes a conversation. You ask, and the agent queries, explains what it found and suggests what to change. A few dashboards stay, because you still want to see where the business stands at a glance. The deep questions move to the agent.",
+      "That makes the agent the main reader of your BI, and its main maintainer too. A stack should be built for whoever does most of the work.",
+    ],
+  },
+  {
+    id: "right-or-no-answer",
+    heading: "A number is right, or it is not an answer.",
+    standfirst: "A wrong number looks exactly like a right one. That is why trust is the whole product.",
+    body: [
+      "An agent that is right 9 times in 10 can draft a report, and you still check every number. An agent that is right every time can reorder stock, price a product or close the month. BI earns its keep in the gap between the two.",
+      "A smarter model does not close that gap. One agreed definition for each metric does. When dbt Labs asked the same 11 questions 20 times, raw tables gave 78 wrong answers out of 220. A semantic layer gave none: where it could not answer, it said so, 60 times.",
+      "We believe an agent should refuse before it guesses. The same question gets the same number, or the agent says it cannot answer.",
+    ],
+    cites: ["dbt"],
+  },
+  {
+    id: "definitions-in-git",
+    heading: "Definitions change in git, never in a screen.",
+    standfirst: "If anyone can change what net sales means without a record, nobody can trust net sales.",
+    body: [
+      "Every metric, policy, pipeline and page is a plain file in your own repository. A change is a pull request: the checks run, a person reviews it, and nothing goes live until they merge it.",
+      "No screen, tool or API writes a metric. A closed month's number moves only when the pull request says it will. That takes a minute longer than editing a formula in a browser, and it is why the number still holds next quarter.",
+    ],
+  },
+  {
+    id: "people-set-the-taste",
+    heading: "People set the taste. Agents write the code.",
+    standfirst: "We accept from the ground up that agents write the code. People decide what good looks like.",
+    body: [
+      "Metrics Book is built this way itself. Agents write its code. People design the system, make the calls on taste and approve what only a person may: deploys, secrets and access.",
+      "So every part is built for an agent first. Files are the interface. Every command takes <code>--json</code>, never prompts, and refuses with the rule it broke and a value that would pass. A person who opens the project later can follow all of it too.",
+      "Standards are written down for the same reason. Left alone, an agent decides names, layers and tests again in every session. Written standards, templates and checks make every change land the same way.",
+    ],
+  },
+  {
+    id: "asks-as-you",
+    heading: "An agent asks as you, and every request is on record.",
+    standfirst: "Agents work fast, so the guard rails have to be there from the start.",
+    body: [
+      "An agent asks as the person using it and sees only what that person may see. Every request is decided by policy before it reaches the data, and written to the audit log before an answer goes out. No audit row, no answer.",
+      "Personal columns come back hashed unless a policy lets the reader see them. No agent holds a production credential that can write. Speed is safe only when the limits are this plain.",
+    ],
+  },
+  {
+    id: "one-server",
+    heading: "Open source on one server is the sensible default now.",
+    standfirst: "The open stack was always cheap to rent and expensive to run. Agents change that sum.",
+    body: [
+      "Most companies pay twice for BI: a cloud warehouse with a margin for the service around it, and a BI tool priced per seat for people. Agents make the first bill worse. On MotherDuck, agents ran 29 times more queries than humans, and a cloud warehouse bills every one. A server costs the same however many questions it answers, and an agent stuck in a loop makes it slow, not expensive.",
+      "An open-source stack on your own server has been possible for years. It needed a skilled person to set it up and keep it running, and that person cost more than the margin saved. An agent now does that work, held to checks on every change.",
+      `It is not for everyone. With petabytes of data or hundreds of thousands of users, one server is the wrong shape. Below tens of terabytes, it is enough. <a href="${LINKS.cost}">What it costs</a> shows the numbers.`,
+    ],
+    cites: ["motherduck"],
+  },
+  {
+    id: "credit-open-source",
+    heading: "The hard parts belong to open source, and they get the credit.",
+    standfirst: "dlt loads the data, dbt transforms it, DuckDB stores it, anfra holds the metrics and Cerbos decides access.",
+    body: [
+      "Each is the best tool we found for its job in a stack an agent maintains, and each deserves to be named. We build only what they do not: the agent tooling, access and audit, the catalog and the pages people read.",
+      `Where a part is not open, we say so: anfra's compiler and query runner ship as closed binaries. <a href="${LINKS.whyTheseTools}">Why these tools</a> compares each with its alternatives, including where they win.`,
+    ],
+  },
+];
+
+const number = (index: number) => String(index + 1).padStart(2, "0");
+---
+
+<Page title={title} description={description} path="/manifesto/">
+  <article class="manifesto" aria-labelledby="manifesto-h">
+    <header class="thesis">
+      <h1 id="manifesto-h">Agents now run BI.<br />So every number has to be right.</h1>
+      <div class="opening">
+        <p>
+          For as long as BI has existed, people built it for other people. Analysts loaded the data, modelled it and
+          drew the dashboards, and everyone else clicked through them. The tools were priced per seat and made for a
+          mouse, because a person did every step.
+        </p>
+        <p>
+          That era is ending. Agents now write the pipelines, the models and the metrics, and they ask most of the
+          questions too. This is what we believe follows, and why we built Metrics Book the way we did.
+        </p>
+      </div>
+    </header>
+
+    <ol class="beliefs">
+      {
+        beliefs.map((belief, index) => (
+          <li class="belief" id={belief.id} aria-labelledby={`${belief.id}-h`}>
+            <p class="number" aria-hidden="true">
+              {number(index)}
+            </p>
+            <h2 id={`${belief.id}-h`}>{belief.heading}</h2>
+            <p class="standfirst">{belief.standfirst}</p>
+            {belief.body.map((paragraph) => (
+              <p set:html={paragraph} />
+            ))}
+            {belief.cites && <SourceFold cites={belief.cites} />}
+          </li>
+        ))
+      }
+    </ol>
+
+    <section class="building" aria-labelledby="building-h">
+      <h2 id="building-h">What we are building</h2>
+      <p>
+        Metrics Book is an open-source BI platform your agent sets up and runs, on a server you own. Every number comes
+        from one agreed definition, every change goes through a pull request, and every request is on record.
+      </p>
+      <p>
+        It is free under Apache 2.0, with no paid tier and no hosted copy of your data. It is for the teams who want
+        their agents to answer with numbers they can act on.
+      </p>
+      <p class="bookend">Agents now run BI. So every number has to be right.</p>
+      <p class="signature">
+        <b>Martin Brummerstedt</b>
+        <span>Enum Studio, December 2026</span>
+      </p>
+    </section>
+  </article>
+
+  <Closing />
+</Page>
+
+<style>
+  .manifesto {
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: clamp(3.5rem, 8vw, 7rem) var(--space-6) 0;
+  }
+  /* The thesis keeps each sentence on one line, so it runs past the reading
+     column into the space on its right, never past the page's margin. */
+  h1 {
+    width: min(56rem, calc((100vw + 100%) / 2 - var(--space-6)));
+    margin: 0;
+    font-size: var(--type-display);
+    line-height: 1.08;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+  .opening {
+    margin-top: var(--space-7);
+  }
+  p {
+    margin: 0;
+    font-size: var(--type-lede);
+    line-height: 1.6;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  p + p {
+    margin-top: var(--space-5);
+  }
+  .beliefs {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .belief,
+  .building {
+    margin-top: clamp(3.5rem, 7vw, 5.5rem);
+    padding-top: clamp(2.5rem, 5vw, 3.5rem);
+    border-top: 1px solid var(--line);
+  }
+  .number {
+    margin: 0 0 var(--space-3);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--type-section-small);
+    line-height: 1.12;
+    letter-spacing: -0.018em;
+    text-wrap: balance;
+  }
+  .standfirst {
+    margin: var(--space-5) 0 var(--space-6);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .building h2 + p {
+    margin-top: var(--space-6);
+  }
+  .bookend {
+    margin-top: var(--space-7);
+    font-size: var(--type-heading);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ink);
+  }
+  .signature {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-6);
+    font-size: var(--type-body);
+  }
+  .signature b {
+    color: var(--ink);
+  }
+  .signature span {
+    color: var(--ink-3);
+  }
+  code {
+    font-size: 0.9em;
+  }
+</style>

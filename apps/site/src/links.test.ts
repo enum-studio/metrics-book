@@ -58,6 +58,7 @@ describe("links", () => {
       "/plan/notes/",
       "/integrations/",
       "/pricing/",
+      "/manifesto/",
     ]);
     // A page is x.astro or x/index.astro.
     for (const link of site) {

@@ -44,6 +44,7 @@ export const LINKS = {
   notes: "/plan/notes/",
   integrations: "/integrations/",
   pricing: "/pricing/",
+  manifesto: "/manifesto/",
   github: GITHUB,
   demo: "https://demo.metricsbook.io/",
   githubRepositoryApi:

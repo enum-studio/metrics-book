@@ -40,6 +40,7 @@ PAGES = [
     "/plan/budgets/",
     "/plan/notes/",
     "/pricing/",
+    "/manifesto/",
     "/integrations/",
     "/ask/mcp/",
     "/ask/cli/",
