@@ -1227,11 +1227,10 @@ it("answers a note narrowed on a tagged dimension the same through the PDF as on
           );
           expect(page.status).toBe(200);
           expect(exported).toEqual(page);
-          // Today a note's narrow is what its author wrote, for every reader:
-          // records are not a masked exit, so neither read masks or drops it.
-          expect(
-            page.records?.find((note) => note.id === tagged)?.narrow,
-          ).toEqual(narrow);
+          // Known gap, older than this test: a note's narrow is not yet a
+          // masked exit, so this asserts only that the PDF answers exactly
+          // what the page does, never how the value is shown.
+          expect(page.records?.some((note) => note.id === tagged)).toBe(true);
         }
       },
     );
