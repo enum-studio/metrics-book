@@ -143,6 +143,11 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
                 unreached.add(key)
                 continue
             others = set(joined[key]) - {*reading.reads, *reading.wanted}
+            if key[0] == "flights_own_orders_on_the_way":
+                # The orders lie on the flights' own walk to the channels:
+                # anfra reads FROM the dates through the flights.
+                assert others <= {ORDERS} and compiled[key] == DATES, key
+                continue
             assert not [model for model in others if is_fact(model)], key
     assert unreached == {
         ("flights_own_returns_listed_first", "average_daily_spend", ORDERS)
@@ -162,6 +167,11 @@ def test_anfra_lists_the_rows_of_the_model_the_check_predicts(
         key = (name, "average_daily_spend", CHANNELS)
         assert joined[key] == [DATES, fact, CHANNELS], (name, joined[key])
     assert ("two_in_force_sponsorships_joined_first", *key[1:]) in warned
+    assert key not in warned
+    # The orders on the flights' only way to the channels: anfra reads FROM the
+    # dates through the flights, and the check stays silent.
+    key = ("flights_own_orders_on_the_way", "average_daily_spend", CHANNELS)
+    assert joined[key] == [DATES, FLIGHTS, ORDERS, CHANNELS]
     assert key not in warned
     # Stating the channel days' joins leaves anfra's first CTE as it was, and
     # the check silent.
@@ -289,7 +299,7 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     expected: dict[tuple[str, str, str], str] = {}
     # A fact that reaches the dates only through a many_to_many is never ranked:
     # pinned, anfra reads FROM the unique() model and joins that fact.
-    through: dict[tuple[str, str, str], tuple[str, str]] = {}
+    through: dict[tuple[str, str, str], tuple[str, str, str]] = {}
     printed = 0
     for problem in found:
         printed += 2 if " or add | " in problem.suggestion else 1
@@ -309,7 +319,11 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
                     elif own in value["candidates"]:
                         expected[key] = own
                     else:
-                        through[key] = (value["unique"][0].split(".")[0], own)
+                        through[key] = (
+                            value["unique"][0].split(".")[0],
+                            own,
+                            str(value["lists"]),
+                        )
     # The pin of the two-breakdown market case, a >= join pinned with -, a
     # Relationship block pinned by its name, each listed dimension stated, and
     # the pins of a fact that reaches the dates only through a many_to_many:
@@ -334,9 +348,11 @@ def test_every_suggestion_applied_lists_the_metrics_own_fact(
     # Every printed suggestion was applied: each warning, each form it offers.
     assert sum(len(case.metrics) for case in fixed.values()) == printed
     assert {key: first_cte(repo, anfra_tool, *key)[0] for key in expected} == expected
-    for key, (model, own) in through.items():
+    for key, (model, own, named) in through.items():
         models = first_cte(repo, anfra_tool, *key)
         assert (models[0], own in models) == (model, True), (key, models)
+        # The model the warning named no longer decides the rows.
+        assert named not in models, (key, named, models)
 
 
 def test_anfra_refuses_the_group_form_of_a_fact_in_force(
