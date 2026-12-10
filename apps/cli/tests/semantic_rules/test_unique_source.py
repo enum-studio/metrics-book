@@ -688,3 +688,16 @@ def test_a_model_measure_is_checked_in_every_dataset_listing_its_model(
 
 def test_mb_check_runs_it_beside_the_other_warnings() -> None:
     assert unique_source_warnings in RULE_SETS
+
+
+def test_a_fact_on_the_metrics_own_walk_stays_silent_and_no_pin_is_empty(
+    tmp_path: Path,
+) -> None:
+    """The orders lie on the flights' only way to the channels: anfra reads FROM
+    the dates through the flights, so nothing is named and no empty
+    with_relationships() is ever printed."""
+    found = warnings(tmp_path)
+    assert not [
+        w for w in found if value(w)["dataset"] == "flights_own_orders_on_the_way"
+    ]
+    assert not [w for w in found if "with_relationships()" in w.suggestion]

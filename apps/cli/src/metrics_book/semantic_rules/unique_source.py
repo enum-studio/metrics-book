@@ -122,8 +122,11 @@ def unique_source_warnings(
                 suggestion += f", or add {pins}"
         # A fact that reaches the unique() model only through a many_to_many
         # cannot start a group(): anfra refuses the fan-out. With the others
-        # switched off, anfra lists the unique() model's rows through it. _pin
-        # always finds a join to switch off for such a fact.
+        # switched off, anfra lists the unique() model's rows through it. When
+        # there is no join to switch off the pin is empty and says nothing, so
+        # no warning is given.
+        elif not pin:
+            continue
         else:
             suggestion = f"Add {pins} to list the rows {own} joins"
         state = list(dict.fromkeys(entry for r in readings for entry in r.state))
@@ -244,7 +247,15 @@ def _by_breakdown(
         pick = ranked[0]
         joins = _paths(arrows, pick, wanted) or set()
         on_way = _models(dataset, joins) - {pick}
-        lists = _lists(dataset, arrows, pick, targets, wanted, reads, own, is_fact, on)
+        in_force = _arrows(dataset, active, many_to_many=True)
+        walk = (
+            _models(dataset, _paths(in_force, own[0], wanted) or set())
+            if own
+            else set()
+        )
+        lists = _lists(
+            dataset, arrows, pick, targets, wanted, reads, own, is_fact, on, walk
+        )
         yield UniqueReading(
             field,
             dataset,
@@ -291,13 +302,17 @@ def _lists(
     own: tuple[str, ...],
     is_fact: Callable[[str], bool],
     stated: set[int],
+    walk: set[str],
 ) -> str | None:
     """Whose rows unique() lists in place of the metric's own, or None. A fact
     the metric reads lists its own rows. Any other pick lists only the rows that
     join each model on its shortest paths to the wanted models, so the first fact
-    on that way the metric does not read is named. Without one, a wanted model
-    lists its own rows, and so does a dimension joined to the unique() models by
-    one_to_one joins: each of its rows is one of theirs. So does a dimension on
+    on that way the metric does not read is named, unless it lies on the metric's
+    own fact's walk to the wanted models (`walk`): anfra reads from the unique()
+    model through that fact, so its rows are the metric's own. Without one, a
+    wanted model lists its own rows, and so does a dimension joined to the
+    unique() models by one_to_one joins: each of its rows is one of theirs. So
+    does a dimension on
     the metric's own fact's way to the unique() models and to the breakdown,
     many to one onto the unique() models: the fact reaches both through it, so
     it lists the pairs the fact reaches and more, as the unique() model itself
@@ -312,7 +327,10 @@ def _lists(
     other = [
         model
         for model in dataset.models
-        if model in on_way - wanted - {pick} and model not in reads and is_fact(model)
+        if model in on_way - wanted - {pick}
+        and model not in reads
+        and model not in walk
+        and is_fact(model)
     ]
     if other:
         return other[0]
@@ -386,6 +404,14 @@ def _pin(
         if not ranked:
             return tuple(_entry(dataset, index) for index in sorted(switched))
         own = next((model for model in ranked if model in reads - wanted), None)
+        # The joins the metric's own fact walks, in force too when it is not
+        # ranked.
+        in_force = _arrows(dataset, remaining, many_to_many=True)
+        kept = (
+            _paths(arrows, own, wanted)
+            if own is not None
+            else _paths(in_force, facts[0], wanted)
+        ) or set()
         listed = _lists(
             dataset,
             arrows,
@@ -396,17 +422,10 @@ def _pin(
             () if own is None else (own,),
             is_fact,
             set(),
+            _models(dataset, _paths(in_force, own or facts[0], wanted) or set()),
         )
         if listed is None:
             return tuple(_entry(dataset, index) for index in sorted(switched))
-        # The joins the metric's own fact walks, in force too when it is not
-        # ranked.
-        in_force = _arrows(dataset, remaining, many_to_many=True)
-        kept = (
-            _paths(arrows, own, wanted)
-            if own is not None
-            else _paths(in_force, facts[0], wanted)
-        ) or set()
         tries = ((listed, targets), (listed, wanted), (ranked[0], wanted))
         first = next(
             (

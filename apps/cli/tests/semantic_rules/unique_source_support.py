@@ -63,6 +63,7 @@ PROMOTIONS_DATE = f"{PROMOTIONS}.start_date > {DATES}.calendar_date"
 PROMOTIONS_DATE_GE = f"{PROMOTIONS}.start_date >= {DATES}.calendar_date"
 CUSTOMERS_REGION = f"{CUSTOMERS}.region > {REGIONS}.region"
 FLIGHTS_CHANNEL = f"{FLIGHTS}.channel > {CHANNELS}.channel"
+FLIGHTS_ORDER = f"{FLIGHTS}.order_id > {ORDERS}.order_id"
 FLIGHTS_MARKET = f"{FLIGHTS}.market > {MARKETS}.market"
 SPONSORSHIPS_CHANNEL = f"{SPONSORSHIPS}.channel > {CHANNELS}.channel"
 RETURNS_DATE = f"{RETURNS}.return_date > {DATES}.calendar_date"
@@ -237,6 +238,7 @@ COLUMNS = {
         ("channel", "text"),
         ("market", "text"),
         ("budget_eur", "number"),
+        ("order_id", "text"),
     ),
     REGIONS: (("region", "text"),),
     SEGMENTS: (("segment", "text"),),
@@ -545,6 +547,19 @@ CASES = {
         [CHANNELS, DATES, ORDERS, FLIGHTS],
         [join(IN_FORCE, one_way=False), join(FLIGHTS_CHANNEL), *ORDER_JOINS],
         ORDERS,
+        {"average_daily_spend": FLIGHT_AVERAGE},
+    ),
+    # The orders lie on the flights' only way to the channels, so anfra reads
+    # FROM the dates through the flights: the metric's own rows. Silent, and
+    # there is no join to pin.
+    "flights_own_orders_on_the_way": Case(
+        [CHANNELS, DATES, ORDERS, FLIGHTS],
+        [
+            join(IN_FORCE, one_way=False),
+            join(FLIGHTS_ORDER),
+            join(ORDERS_CHANNEL),
+        ],
+        DATES,
         {"average_daily_spend": FLIGHT_AVERAGE},
     ),
     # The returns reach the dates and, through their orders, the channels. The
