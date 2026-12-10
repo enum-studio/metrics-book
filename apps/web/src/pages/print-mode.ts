@@ -83,6 +83,25 @@ export function issuedOn(now: Date, locale: string) {
   };
 }
 
+/**
+ * A period in the project's locale, written as a reader says it: "1 – 30
+ * November 2026", "1 October – 30 November 2026". Days are read as UTC dates, as
+ * the page's filters write them; a single day is one date.
+ */
+export function periodText(start: string, end: string, locale: string) {
+  const format = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const from = new Date(`${start}T00:00:00Z`);
+  const to = new Date(`${end}T00:00:00Z`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()))
+    return `${start} to ${end}`;
+  return start === end ? format.format(from) : format.formatRange(from, to);
+}
+
 /** A CSS string for a footer's text: quotes, backslashes and line ends escaped. */
 export const cssString = (text: string) =>
   `"${text

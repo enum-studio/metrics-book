@@ -3,7 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { cssString, issuedOn, usePrintMode } from "../../print-mode";
+import {
+  cssString,
+  issuedOn,
+  periodText,
+  usePrintMode,
+} from "../../print-mode";
 import { partSource, useBlockRead } from "../../page-read";
 import { BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -43,6 +48,17 @@ function Issued() {
   );
 }
 
+/** A printed statement's period, written as a reader says it. */
+function PrintPeriod({ start, end }: { start: string; end: string }) {
+  const { data: brand } = useQuery(brandQuery);
+  if (brand === undefined) return null;
+  return (
+    <p data-statement-period className="text-ink-secondary">
+      {periodText(start, end, brand.locale)}
+    </p>
+  );
+}
+
 /**
  * The brand's line at the foot of every printed page. The page's content
  * security policy refuses an inline style element, so the text goes in a custom
@@ -76,11 +92,15 @@ function StatementHeader({
       className="statement border-b border-border pb-4"
     >
       <h2 className="text-title">{title}</h2>
-      <p className="text-ink-secondary">
-        <time dateTime={range.start}>{range.start}</time>
-        {" to "}
-        <time dateTime={range.end}>{range.end}</time>
-      </p>
+      {print === null ? (
+        <p className="text-ink-secondary">
+          <time dateTime={range.start}>{range.start}</time>
+          {" to "}
+          <time dateTime={range.end}>{range.end}</time>
+        </p>
+      ) : (
+        <PrintPeriod start={range.start} end={range.end} />
+      )}
       {facts.length > 0 && (
         <p data-statement-facts className="text-ink-secondary">
           {facts.map((fact) => `${fact.label}: ${fact.value}`).join(" · ")}

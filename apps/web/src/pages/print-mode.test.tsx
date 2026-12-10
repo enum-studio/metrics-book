@@ -5,7 +5,12 @@ import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { pageQuery, type Page } from "./data";
 import { pageFilters } from "./filters";
-import { cssString, issuedOn, printsAsDocument } from "./print-mode";
+import {
+  cssString,
+  issuedOn,
+  periodText,
+  printsAsDocument,
+} from "./print-mode";
 import { tableQuery } from "./blocks/table/data";
 import { record } from "./blocks/records/fixtures";
 import { recordsQuery } from "./blocks/records/data";
@@ -276,4 +281,18 @@ it("prints the name, never the core's logo, when the project drew only a dark lo
   expect(
     document.querySelector("[data-print-logo] .print-brand-name")?.textContent,
   ).toBe("Acme");
+});
+
+it("writes a period the way a reader says it, in the project's locale", () => {
+  expect(periodText("2026-11-01", "2026-11-30", "en-GB")).toBe(
+    "1\u2009–\u200930 November 2026",
+  );
+  expect(periodText("2026-10-01", "2026-11-30", "en-GB")).toBe(
+    "1 October\u2009–\u200930 November 2026",
+  );
+  expect(periodText("2026-11-05", "2026-11-05", "en-GB")).toBe(
+    "5 November 2026",
+  );
+  // Not a date: shown as it came, never as "Invalid Date".
+  expect(periodText("soon", "later", "en-GB")).toBe("soon to later");
 });
