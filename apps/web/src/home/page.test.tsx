@@ -592,7 +592,7 @@ it("shows each section in order, each thing once", async () => {
   expect(pins?.textContent).toContain("Sales · Orders");
   expect(pins?.textContent).toContain("What the shop sold.");
   expect(pins?.querySelector("[data-pin-gone]")?.textContent).toContain(
-    "Moved or removed",
+    "No longer available",
   );
   expect(pins?.querySelector("[data-also-pinned]")?.textContent).toContain(
     "Also pinnedProfit",
@@ -1114,6 +1114,40 @@ describe("the pin menu", () => {
     expect(document.querySelector(".pop-note[role=alert]")?.textContent).toBe(
       "Your pins changed since this page read them. Reload the page and move it again.",
     );
+  });
+
+  it("removes a pin the person may no longer open from its card, with no Undo", async () => {
+    const gone = {
+      kind: "metric" as const,
+      target: "shop.gone",
+      position: 3,
+      label: "shop.gone",
+      href: null,
+      link_target: null,
+      state: "moved_or_removed" as const,
+    };
+    await open(asPerson({ pins: [...pins, gone] }));
+    const card = document.querySelector("[data-pin-gone]");
+    expect(card?.textContent).toContain("No longer availableshop.gone");
+    await act(async () => {
+      card
+        ?.querySelector<HTMLButtonElement>(
+          "button[aria-label='Remove shop.gone']",
+        )
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(calls[0]).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/me/pins",
+      query: "?kind=metric&target=shop.gone",
+    });
+    expect(document.body.textContent).toContain("Removed shop.gone");
+    expect(
+      [...document.querySelectorAll("button")].some(
+        (each) => each.textContent === "Undo",
+      ),
+    ).toBe(false);
   });
 
   it("unpins, and Undo pins it again", async () => {

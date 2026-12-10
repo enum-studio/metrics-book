@@ -539,14 +539,14 @@ function KeyNumbers() {
 }
 
 /**
- * Pinned (H1a): metric tiles in a grid, a pin whose target moved or was
- * removed as a tile with Unpin, then every other pin as one line of named
+ * Pinned (H1a): metric tiles in a grid, a pin the person may no longer
+ * open as a "No longer available" tile with Remove, then every other pin as one line of named
  * links. Each has its pin menu.
  */
 function Pinned({
   onUnpinned,
 }: {
-  onUnpinned: (message: string, undo: () => Promise<unknown>) => void;
+  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
 }) {
   const answer = useQuery(pinsQuery);
   const tree = useQuery(treeQuery);
@@ -603,7 +603,7 @@ function Pinned({
                   menu
                 />
               ) : (
-                <GoneTile pin={pin} />
+                <GoneTile pin={pin} onUnpinned={onUnpinned} />
               )}
               {menu(pin)}
             </li>
@@ -691,7 +691,19 @@ function MetricTile({
   );
 }
 
-function GoneTile({ pin }: { pin: Pin }) {
+/**
+ * A pin the person may no longer open, hidden from them or deleted alike:
+ * the name they pinned it under, and Remove. It cannot be pinned back, so
+ * there is no Undo.
+ */
+function GoneTile({
+  pin,
+  onUnpinned,
+}: {
+  pin: Pin;
+  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
+}) {
+  const { unpin } = useSavedActions();
   return (
     <div
       className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-dashed border-border bg-sunken px-3.5 py-3.5 pr-11"
@@ -700,10 +712,30 @@ function GoneTile({ pin }: { pin: Pin }) {
       <span className="grid size-8 place-items-center rounded-nav-item bg-worse-soft text-worse">
         <TriangleAlert size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className="font-medium">Moved or removed</span>
+      <span className="font-medium">No longer available</span>
       <span className="text-meta [overflow-wrap:anywhere] text-ink-muted">
-        {pin.label} is no longer in the catalog.
+        {pin.label}
       </span>
+      {unpin.isError && (
+        <span role="alert" className="text-meta text-worse">
+          {refusalText(unpin.error, "The pin could not be removed.")}
+        </span>
+      )}
+      <button
+        type="button"
+        className="mb-button mt-1"
+        aria-label={`Remove ${pin.label}`}
+        disabled={unpin.isPending}
+        onClick={() => {
+          unpin.mutate(pin, {
+            onSuccess: () => {
+              onUnpinned(`Removed ${pin.label}`);
+            },
+          });
+        }}
+      >
+        Remove
+      </button>
     </div>
   );
 }
@@ -718,7 +750,7 @@ function PinMenu({
   pin: Pin;
   pins: Pin[];
   revision: string;
-  onUnpinned: (message: string, undo: () => Promise<unknown>) => void;
+  onUnpinned: (message: string, undo?: () => Promise<unknown>) => void;
 }) {
   const anchor = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -747,7 +779,10 @@ function PinMenu({
     unpin.mutate(pin, {
       onSuccess: () => {
         setOpen(false);
-        onUnpinned(`Unpinned ${pin.label}`, () => repin.mutateAsync(pin));
+        // A pin the person may no longer open cannot be pinned back.
+        if (pin.state === "ok")
+          onUnpinned(`Unpinned ${pin.label}`, () => repin.mutateAsync(pin));
+        else onUnpinned(`Removed ${pin.label}`);
       },
       onError: (error) => {
         setFailure(refusalText(error, "The pin could not be removed."));

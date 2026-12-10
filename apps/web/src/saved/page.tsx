@@ -6,7 +6,13 @@ import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 import { foldersIn, itemsIn } from "../space/order";
 import { SpaceSection } from "../space/space";
 import { SPACE_TITLE } from "../space/title";
-import { pinsQuery, savedQuery } from "./queries";
+import {
+  pinsQuery,
+  refusalText,
+  savedQuery,
+  useSavedActions,
+  type Pin,
+} from "./queries";
 import { NewFolder } from "./new-folder";
 import { useUndoNotice } from "./undo";
 import "./saved.css";
@@ -77,14 +83,18 @@ export default function SavedPage() {
                       </Link>
                     )}
                     <span className="sv-sub-line">
-                      {pin.state === "ok" ? pin.kind : "Moved or removed"}
+                      {pin.state === "ok" ? pin.kind : "No longer available"}
                     </span>
                   </span>
+                  {pin.state !== "ok" && (
+                    <RemovePin pin={pin} notice={notice.show} />
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
+        {notice.element}
       </>
     );
   }
@@ -173,6 +183,44 @@ export default function SavedPage() {
         )}
       </div>
       {notice.element}
+    </>
+  );
+}
+
+/**
+ * Remove, on a pin the person may no longer open: one press, and no Undo,
+ * since it could not be pinned back.
+ */
+function RemovePin({
+  pin,
+  notice,
+}: {
+  pin: Pin;
+  notice: (message: string) => void;
+}) {
+  const { unpin } = useSavedActions();
+  return (
+    <>
+      {unpin.isError && (
+        <span role="alert" className="sv-sub-line">
+          {refusalText(unpin.error, "The pin could not be removed.")}
+        </span>
+      )}
+      <button
+        type="button"
+        className="mb-button"
+        aria-label={`Remove ${pin.label}`}
+        disabled={unpin.isPending}
+        onClick={() => {
+          unpin.mutate(pin, {
+            onSuccess: () => {
+              notice(`Removed ${pin.label}`);
+            },
+          });
+        }}
+      >
+        Remove
+      </button>
     </>
   );
 }

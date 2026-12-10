@@ -15,7 +15,11 @@ jobs: [{ title: Save a view, line: Keep a dashboard's filters to open again late
 
 Press Save in a page's, a report's or a metric's header to pin it to your home, in your order, or to put it in a section. `P` pins or unpins it at once.
 
-On a dashboard, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page. A block you can no longer read leaves your space.
+On a dashboard, each block has an "Add to Your space" button in its corner. Pick a section, or name a new one, and whether the block keeps the filters you see now or follows the page's own. The block shows its numbers live in your space, read exactly as on its page.
+
+## When you can no longer open something
+
+Something you saved or pinned that you can no longer open shows as "No longer available", under the name you saved it with, in its place on your home and in your space. It looks the same whether it was deleted or your access changed. Press Remove to clear it. It cannot be added back, so there is no Undo.
 
 ## Order, rename and remove
 

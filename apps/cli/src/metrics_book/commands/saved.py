@@ -215,7 +215,7 @@ def _item_line(item: JsonObject) -> str:
             else ", ".join(f"{k}={v}" for k, v in filters.items()) or "no filters"
         )
         where = f"  ({block.get('page')} {block.get('place')}, {kept})"
-    state = "" if item.get("state") == "ok" else "  [moved or removed]"
+    state = "" if item.get("state") == "ok" else "  [no longer available]"
     return f"{item.get('kind')}  {item.get('label')}{where}{state}"
 
 

@@ -9696,13 +9696,16 @@ the cross-site origin check; every answer is `no-store`.
 - **Targets are resolved through catalog visibility.** A pin or saved item
   stores a kind and a bare name. Reads resolve it through the same decisions
   the catalog uses (`visibleDatasets`, report view decisions, the page list,
-  `catalog_node` rows filtered by those datasets). A target the person may no
-  longer see is left out of every list, count and `pinned_count`, never
-  deleted and never named; a target that is gone shows as `moved_or_removed`
-  with its stored name. A page, and a saved view of one, is the exception:
-  a reader cannot see which pages exist, so a deleted page is left out like
-  a hidden one, or the card would tell a person who lost a page when it was
-  deleted. A write that names a target the person cannot see
+  `catalog_node` rows filtered by those datasets). A pin or saved item the
+  person may no longer open, hidden from them or deleted from the project,
+  answers one and the same card: `state: "moved_or_removed"`, no link, and
+  a label built only from what the person stored (their own name for it,
+  else its stored target, a view's own name, or "A saved block"), at its
+  place and in every count and `pinned_count`. The personal readers never
+  pass on the resolver's answer for such an item, so the two cases are byte
+  for byte the same and a person cannot watch whether something they lost
+  still exists (`saved-unavailable_security_test.ts`, per kind). The row is
+  never deleted for them. A write that names a target the person cannot see
   answers the same 404 as one that never existed. Cerbos is asked before a
   database connection is taken.
 - **Writes are audited before commit.** Each change runs under a
