@@ -32,7 +32,7 @@ import { KINDS, foldersIn, itemsIn } from "./order";
 import { SPACE_TITLE } from "./title";
 import "./space.css";
 
-type Notice = (message: string, undo: () => Promise<unknown>) => void;
+type Notice = (message: string, undo?: () => Promise<unknown>) => void;
 
 /**
  * One section of the space: its heading and menu, its items in order (a block
@@ -265,6 +265,41 @@ function SectionMenu({
   );
 }
 
+/**
+ * Remove, on the card of an item the person may no longer open: one press,
+ * and no Undo, since it could not be added back.
+ */
+function RemoveItem({ item, notice }: { item: SavedItem; notice: Notice }) {
+  const { unfile } = useSavedActions();
+  return (
+    <>
+      {unfile.isError && (
+        <span role="alert" className="sv-sub-line">
+          {refusalText(unfile.error, "It could not be removed.")}
+        </span>
+      )}
+      <button
+        type="button"
+        className="mb-button"
+        aria-label={`Remove ${item.label}`}
+        disabled={unfile.isPending}
+        onClick={() => {
+          unfile.mutate(
+            { kind: item.kind, target: item.target },
+            {
+              onSuccess: () => {
+                notice(`Removed ${item.label}`);
+              },
+            },
+          );
+        }}
+      >
+        Remove
+      </button>
+    </>
+  );
+}
+
 /** Move up or down, rename, move to another section, or remove one item. */
 function ItemMenu({
   item,
@@ -320,6 +355,11 @@ function ItemMenu({
     unfile.mutate(ref, {
       onSuccess: () => {
         close();
+        // What the person may no longer open cannot be added back.
+        if (item.state !== "ok") {
+          notice(`Removed ${item.label}`);
+          return;
+        }
         notice(
           `Removed ${item.label} from ${placed?.name ?? SPACE_TITLE}`,
           // A block's id goes with it: Undo adds it again, as it was.
@@ -460,21 +500,18 @@ function SpaceItem(props: {
 }) {
   const { item } = props;
   const [kindLabel, Icon] = KINDS[item.kind];
-  if (item.state === "moved_or_removed")
+  if (item.state !== "ok")
     return (
-      <li className="space-item" data-kind={item.kind}>
+      <li className="space-item" data-kind={item.kind} data-unavailable>
         <div className="space-card-head">
           <span className="sv-ico">
             <AlertTriangle size={16} aria-hidden="true" />
           </span>
           <span className="sv-text">
-            <strong>Moved or removed</strong>
-            <span className="sv-sub-line">
-              {item.kind === "block"
-                ? "This block is no longer on its page."
-                : `${item.target} is no longer in the catalog.`}
-            </span>
+            <strong>No longer available</strong>
+            <span className="sv-sub-line">{item.label}</span>
           </span>
+          <RemoveItem item={item} notice={props.notice} />
           <ItemMenu {...props} />
         </div>
       </li>
