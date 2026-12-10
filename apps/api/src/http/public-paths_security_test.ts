@@ -742,112 +742,280 @@ describe("isPublic", () => {
   });
 });
 
-it("walks every REST endpoint and opens only the token download and render exchange", () => {
-  const paths = new Set(
-    app.routes
-      .filter((route) => route.path.startsWith("/api/v1/"))
-      .map((route) => route.path),
-  );
-  const schema = z
-    .object({ paths: z.record(z.string(), z.unknown()) })
-    .parse(
-      JSON.parse(
-        readFileSync(new URL("../../openapi.json", import.meta.url), "utf8"),
-      ),
-    );
-  expect(
-    [...paths]
-      .map((path) =>
-        path
-          .replace(/:([a-z_]+)(?:\{[^}]+\})?/gi, "{$1}")
-          .replace("{download_token}", "{token}.csv")
-          .replace("{csv_id}", "{id}.csv"),
-      )
-      .sort(),
-  ).toEqual(
-    Object.keys(schema.paths)
-      .filter((path) => path.startsWith("/api/v1/"))
-      .sort(),
-  );
-  expect(paths.size).toBe(135);
-  for (const path of [
-    "/api/v1/alerts",
-    "/api/v1/alerts/:rule/test",
-    "/api/v1/goals",
-    "/api/v1/me/metrics",
-    "/api/v1/me/alert-recipients",
-    "/api/v1/me/alerts",
-    "/api/v1/me/alerts/:id",
-    "/api/v1/me/views",
-    "/api/v1/me/views/:id",
-    "/api/v1/usage",
-    "/api/v1/usage/:kind/:key{.+}",
-    "/api/v1/admin/usage",
-    "/api/v1/me/pins",
-    "/api/v1/me/saved",
-    "/api/v1/me/saved/state",
-    "/api/v1/me/saved/folders",
-    "/api/v1/me/saved/folders/restore",
-    "/api/v1/me/saved/folders/:id",
-    "/api/v1/me/saved/items",
-    "/api/v1/questions",
-    "/api/v1/questions/docs",
-    "/api/v1/questions/summary",
-    "/api/v1/questions/answers",
-    "/api/v1/questions/:id",
-    "/api/v1/questions/:id/answers",
-    "/api/v1/questions/:id/docs",
-    "/api/v1/questions/:id/docs/close",
-    "/api/v1/answers/:id",
-    "/api/v1/answers/:id/verify",
-    "/api/v1/me/notifications",
-    "/api/v1/me/notifications/count",
-    "/api/v1/me/notifications/:id/read",
-    "/api/v1/me/notifications/read",
-    "/api/v1/records/:type",
-    "/api/v1/records/:type/:id/history",
-    "/api/v1/sync",
-    "/api/v1/sync/:name",
-    "/api/v1/sync/:name/run",
-    "/api/v1/sync/:name/discard",
-    "/api/v1/verify/review",
-    "/api/v1/pages/:path{.+}/read",
-  ])
-    expect(paths.has(path)).toBe(true);
-  expect(paths.has("/api/v1/me")).toBe(true);
-  expect(paths.has("/api/v1/me/preferences")).toBe(true);
-  expect(paths.has("/api/v1/catalog/tree")).toBe(true);
-  expect(paths.has("/api/v1/metrics/:name/values")).toBe(true);
-  expect(paths.has("/api/v1/metrics/:dataset/:metric/bridge")).toBe(true);
-  expect(paths.has("/api/v1/metrics/:dataset/:metric/drivers")).toBe(true);
-  expect(paths.has("/api/v1/book")).toBe(true);
-  expect(paths.has("/api/v1/book/areas/:area")).toBe(true);
-  expect(paths.has("/api/v1/quality")).toBe(true);
-  expect(paths.has("/api/v1/quality/:kind/:key")).toBe(true);
+/**
+ * Every /api/v1 route in the app's table. Each test below reads it on its own,
+ * so a changed count or list fails its own test and never stops the walk.
+ */
+const restPaths = new Set(
+  app.routes
+    .filter((route) => route.path.startsWith("/api/v1/"))
+    .map((route) => route.path),
+);
 
-  for (const path of [
-    "top",
-    "runs/:id",
-    "queries",
-    "diff/:sha",
-    "doctor",
-    "whoami",
-    "check",
-    "disk/:request_id",
-    "jobs/:job",
-    "requests/:id",
-    "rollback/current",
-  ])
-    expect(paths.has(`/api/v1/ops/${path}`)).toBe(true);
-  expect(paths.has("/api/v1/ops/metrics")).toBe(true);
-  expect(paths.has("/api/v1/query-results/:id")).toBe(true);
-  expect(paths.has("/api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}")).toBe(
-    true,
-  );
-  expect([...paths].filter((path) => isPublic(path))).toEqual([
-    "/api/v1/downloads/:download_token{[^\\x2f]+\\.csv}",
-    "/api/v1/page-export-render/exchange",
-  ]);
+/**
+ * Every /api/v1 route, pinned. A route added or removed changes this list in
+ * the same pull request, and a failure names the path that moved.
+ */
+const PINNED_REST_PATHS: readonly string[] = [
+  "/api/v1/actions/:name",
+  "/api/v1/actions/sends/:id",
+  "/api/v1/admin/access-test",
+  "/api/v1/admin/access/assignments",
+  "/api/v1/admin/access/changes",
+  "/api/v1/admin/access/invitations",
+  "/api/v1/admin/access/password-links",
+  "/api/v1/admin/audit",
+  "/api/v1/admin/connections",
+  "/api/v1/admin/connections/:id",
+  "/api/v1/admin/people",
+  "/api/v1/admin/people/:email/title",
+  "/api/v1/admin/service-accounts",
+  "/api/v1/admin/service-accounts/:name/api-keys",
+  "/api/v1/admin/service-accounts/:name/api-keys/:id",
+  "/api/v1/admin/service-accounts/:name/keys",
+  "/api/v1/admin/service-accounts/:name/keys/:kid",
+  "/api/v1/admin/usage",
+  "/api/v1/alerts",
+  "/api/v1/alerts/:rule/test",
+  "/api/v1/answers/:id",
+  "/api/v1/answers/:id/verify",
+  "/api/v1/book",
+  "/api/v1/book/areas/:area",
+  "/api/v1/brand.schema.json",
+  "/api/v1/cache",
+  "/api/v1/catalog/models",
+  "/api/v1/catalog/models/:name/preview",
+  "/api/v1/catalog/models/:name/profile",
+  "/api/v1/catalog/models/:name/sql",
+  "/api/v1/catalog/models/:name/tests",
+  "/api/v1/catalog/models/folders",
+  "/api/v1/catalog/raw-tables/:name/preview",
+  "/api/v1/catalog/raw-tables/:name/profile",
+  "/api/v1/catalog/sources",
+  "/api/v1/catalog/syncs",
+  "/api/v1/catalog/tree",
+  "/api/v1/curation/alert-editors",
+  "/api/v1/curation/changes",
+  "/api/v1/curation/teams",
+  "/api/v1/curation/teams/:role",
+  "/api/v1/datasets/:name",
+  "/api/v1/downloads/:download_token{[^\\x2f]+\\.csv}",
+  "/api/v1/goals",
+  "/api/v1/labels",
+  "/api/v1/labels/:name",
+  "/api/v1/lineage/:node",
+  "/api/v1/me",
+  "/api/v1/me/alert-recipients",
+  "/api/v1/me/alerts",
+  "/api/v1/me/alerts/:id",
+  "/api/v1/me/connections",
+  "/api/v1/me/connections/:id",
+  "/api/v1/me/follows",
+  "/api/v1/me/follows/:metric",
+  "/api/v1/me/home",
+  "/api/v1/me/home/preferences",
+  "/api/v1/me/metrics",
+  "/api/v1/me/notification-settings",
+  "/api/v1/me/notifications",
+  "/api/v1/me/notifications/:id/read",
+  "/api/v1/me/notifications/count",
+  "/api/v1/me/notifications/read",
+  "/api/v1/me/pins",
+  "/api/v1/me/preferences",
+  "/api/v1/me/recents",
+  "/api/v1/me/saved",
+  "/api/v1/me/saved/folders",
+  "/api/v1/me/saved/folders/:id",
+  "/api/v1/me/saved/folders/restore",
+  "/api/v1/me/saved/items",
+  "/api/v1/me/saved/state",
+  "/api/v1/me/sign-out-everywhere",
+  "/api/v1/me/team-alerts/:id/mute",
+  "/api/v1/me/views",
+  "/api/v1/me/views/:id",
+  "/api/v1/metrics/:dataset/:metric/bridge",
+  "/api/v1/metrics/:dataset/:metric/drivers",
+  "/api/v1/metrics/:name",
+  "/api/v1/metrics/:name/owner",
+  "/api/v1/metrics/:name/owners",
+  "/api/v1/metrics/:name/values",
+  "/api/v1/metrics/owners",
+  "/api/v1/openapi.json",
+  "/api/v1/ops/check",
+  "/api/v1/ops/diff/:sha",
+  "/api/v1/ops/disk/:request_id",
+  "/api/v1/ops/doctor",
+  "/api/v1/ops/jobs/:job",
+  "/api/v1/ops/metrics",
+  "/api/v1/ops/queries",
+  "/api/v1/ops/requests/:id",
+  "/api/v1/ops/rollback/current",
+  "/api/v1/ops/runs/:id",
+  "/api/v1/ops/top",
+  "/api/v1/ops/usage",
+  "/api/v1/ops/whoami",
+  "/api/v1/page-export-render/exchange",
+  "/api/v1/page-exports/:id",
+  "/api/v1/pages/:path{.+?}",
+  "/api/v1/pages/:path{.+}/export",
+  "/api/v1/pages/:path{.+}/preview",
+  "/api/v1/pages/:path{.+}/read",
+  "/api/v1/quality",
+  "/api/v1/quality/:kind/:key",
+  "/api/v1/query",
+  "/api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}",
+  "/api/v1/query-results/:id",
+  "/api/v1/questions",
+  "/api/v1/questions/:id",
+  "/api/v1/questions/:id/answers",
+  "/api/v1/questions/:id/docs",
+  "/api/v1/questions/:id/docs/close",
+  "/api/v1/questions/answers",
+  "/api/v1/questions/docs",
+  "/api/v1/questions/summary",
+  "/api/v1/records/:type",
+  "/api/v1/records/:type/:id/history",
+  "/api/v1/reports",
+  "/api/v1/reports/:path{.+\\.html}",
+  "/api/v1/reports/:path{.+\\.html}/definition",
+  "/api/v1/reports/:path{.+\\.html}/preview",
+  "/api/v1/search",
+  "/api/v1/settings/warehouse-resources",
+  "/api/v1/shell",
+  "/api/v1/sync",
+  "/api/v1/sync/:name",
+  "/api/v1/sync/:name/discard",
+  "/api/v1/sync/:name/run",
+  "/api/v1/teams/:role/alerts",
+  "/api/v1/teams/:role/alerts/:id",
+  "/api/v1/teams/:role/alerts/:id/history",
+  "/api/v1/terms/:name",
+  "/api/v1/usage",
+  "/api/v1/usage/:kind/:key{.+}",
+  "/api/v1/verify/review",
+];
+
+describe("every REST endpoint", () => {
+  const paths = restPaths;
+
+  it("lists the same REST endpoints as openapi.json", () => {
+    const schema = z
+      .object({ paths: z.record(z.string(), z.unknown()) })
+      .parse(
+        JSON.parse(
+          readFileSync(new URL("../../openapi.json", import.meta.url), "utf8"),
+        ),
+      );
+    expect(
+      [...paths]
+        .map((path) =>
+          path
+            .replace(/:([a-z_]+)(?:\{[^}]+\})?/gi, "{$1}")
+            .replace("{download_token}", "{token}.csv")
+            .replace("{csv_id}", "{id}.csv"),
+        )
+        .sort(),
+    ).toEqual(
+      Object.keys(schema.paths)
+        .filter((path) => path.startsWith("/api/v1/"))
+        .sort(),
+    );
+  });
+
+  it("pins every REST endpoint by path, and names any added or missing", () => {
+    const pinned = new Set(PINNED_REST_PATHS);
+    expect(pinned.size, "a path pinned twice").toBe(PINNED_REST_PATHS.length);
+    expect({
+      added: [...paths].filter((path) => !pinned.has(path)).sort(),
+      missing: [...pinned].filter((path) => !paths.has(path)).sort(),
+    }).toEqual({ added: [], missing: [] });
+    // 136: /api/v1/cache, the answer cache's version (#221), joined the two
+    // contract routes; pages_security_test.ts proves it refuses without a credential.
+    expect(paths.size).toBe(136);
+    for (const path of [
+      "/api/v1/cache",
+      "/api/v1/alerts",
+      "/api/v1/alerts/:rule/test",
+      "/api/v1/goals",
+      "/api/v1/me/metrics",
+      "/api/v1/me/alert-recipients",
+      "/api/v1/me/alerts",
+      "/api/v1/me/alerts/:id",
+      "/api/v1/me/views",
+      "/api/v1/me/views/:id",
+      "/api/v1/usage",
+      "/api/v1/usage/:kind/:key{.+}",
+      "/api/v1/admin/usage",
+      "/api/v1/me/pins",
+      "/api/v1/me/saved",
+      "/api/v1/me/saved/state",
+      "/api/v1/me/saved/folders",
+      "/api/v1/me/saved/folders/restore",
+      "/api/v1/me/saved/folders/:id",
+      "/api/v1/me/saved/items",
+      "/api/v1/questions",
+      "/api/v1/questions/docs",
+      "/api/v1/questions/summary",
+      "/api/v1/questions/answers",
+      "/api/v1/questions/:id",
+      "/api/v1/questions/:id/answers",
+      "/api/v1/questions/:id/docs",
+      "/api/v1/questions/:id/docs/close",
+      "/api/v1/answers/:id",
+      "/api/v1/answers/:id/verify",
+      "/api/v1/me/notifications",
+      "/api/v1/me/notifications/count",
+      "/api/v1/me/notifications/:id/read",
+      "/api/v1/me/notifications/read",
+      "/api/v1/records/:type",
+      "/api/v1/records/:type/:id/history",
+      "/api/v1/sync",
+      "/api/v1/sync/:name",
+      "/api/v1/sync/:name/run",
+      "/api/v1/sync/:name/discard",
+      "/api/v1/verify/review",
+      "/api/v1/pages/:path{.+}/read",
+    ])
+      expect(paths.has(path), path).toBe(true);
+    expect(paths.has("/api/v1/me")).toBe(true);
+    expect(paths.has("/api/v1/me/preferences")).toBe(true);
+    expect(paths.has("/api/v1/catalog/tree")).toBe(true);
+    expect(paths.has("/api/v1/metrics/:name/values")).toBe(true);
+    expect(paths.has("/api/v1/metrics/:dataset/:metric/bridge")).toBe(true);
+    expect(paths.has("/api/v1/metrics/:dataset/:metric/drivers")).toBe(true);
+    expect(paths.has("/api/v1/book")).toBe(true);
+    expect(paths.has("/api/v1/book/areas/:area")).toBe(true);
+    expect(paths.has("/api/v1/quality")).toBe(true);
+    expect(paths.has("/api/v1/quality/:kind/:key")).toBe(true);
+
+    for (const path of [
+      "top",
+      "runs/:id",
+      "queries",
+      "diff/:sha",
+      "doctor",
+      "whoami",
+      "check",
+      "disk/:request_id",
+      "jobs/:job",
+      "requests/:id",
+      "rollback/current",
+    ])
+      expect(paths.has(`/api/v1/ops/${path}`), path).toBe(true);
+    expect(paths.has("/api/v1/ops/metrics")).toBe(true);
+    expect(paths.has("/api/v1/query-results/:id")).toBe(true);
+    expect(paths.has("/api/v1/query-results/:csv_id{[^\\x2f]+\\.csv}")).toBe(
+      true,
+    );
+  });
+
+  it("walks every REST endpoint and opens only the token download and render exchange", () => {
+    expect(paths.size).toBeGreaterThan(0);
+    expect([...paths].filter((path) => isPublic(path))).toEqual([
+      "/api/v1/downloads/:download_token{[^\\x2f]+\\.csv}",
+      "/api/v1/page-export-render/exchange",
+    ]);
+  });
 });
 
 it("walks every route group mounted by app.ts", () => {
