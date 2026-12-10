@@ -6,6 +6,11 @@ import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
   figureRanges,
+  MAP_POINTS,
+  mapDataset,
+  mapMetricPlanned,
+  mapQuery,
+  mapViews,
   partNames,
   pivotDataset,
   pivotHeading,
@@ -457,6 +462,99 @@ describe("a table's dataset and label", () => {
     const { label: _label, ...plain } = table;
     expect(tableQuery(plain, partners, options)?.aql).toBe(
       "explore { dimensions { partner: partners.partner, manager: partners.manager } measures { total_cost: total_cost }  }",
+    );
+  });
+});
+
+describe("map queries", () => {
+  const STORES = {
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+  };
+
+  it("reads one row per point with its place and the metric over the range", () => {
+    const built = mapQuery(
+      { ...STORES, label: "stores.store_name", category: "stores.store_type" },
+      "number_of_store_visits",
+      { date: DATE, range: RANGE },
+    );
+    expect(built?.aql).toBe(
+      `explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude, store_name: stores.store_name, store_type: stores.store_type } measures { number_of_store_visits: number_of_store_visits } filters { ${DATE} >= @2026-10-01, ${DATE} <= @2026-10-31, stores.latitude is not null, stores.longitude is not null } sorts { number_of_store_visits desc nulls last, location_id asc } }`,
+    );
+    expect(built?.fields).toEqual({
+      key: "location_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      label: "store_name",
+      category: "store_type",
+      value: "number_of_store_visits",
+    });
+    // One row past the cap tells a cut map from one that fits.
+    expect(built?.limit).toBe(MAP_POINTS + 1);
+  });
+
+  it("reads without a period filter when the metric has no values date", () => {
+    const built = mapQuery(STORES, "rating", { date: null, range: RANGE });
+    expect(built?.aql).toBe(
+      "explore { dimensions { location_id: stores.location_id, latitude: stores.latitude, longitude: stores.longitude } measures { rating: rating } filters { stores.latitude is not null, stores.longitude is not null } sorts { rating desc nulls last, location_id asc } }",
+    );
+    expect(built?.fields).toEqual({
+      key: "location_id",
+      latitude: "latitude",
+      longitude: "longitude",
+      value: "rating",
+    });
+  });
+
+  it("reads an anonymous reader as many points as a table's rows, and one more to show the cut", () => {
+    expect(
+      mapQuery(STORES, "rating", { date: null, range: RANGE })?.limit,
+    ).toBe(5001);
+    expect(
+      mapQuery(STORES, "rating", {
+        date: null,
+        range: RANGE,
+        anonymous: true,
+      })?.limit,
+    ).toBe(ANONYMOUS_TABLE_ROWS + 1);
+  });
+
+  it("names a field that repeats another by a numbered fallback", () => {
+    const built = mapQuery(
+      { ...STORES, label: "stores.location_id" },
+      "number_of_store_visits",
+      { date: null, range: RANGE },
+    );
+    expect(built?.fields.label).toBe("location_id_2");
+  });
+
+  it("builds nothing without points, latitude and longitude", () => {
+    expect(
+      mapQuery({ points: "stores.location_id" }, "number_of_store_visits", {
+        date: null,
+        range: RANGE,
+      }),
+    ).toBeNull();
+  });
+
+  it("opens on its first view, points when it lists none it knows", () => {
+    expect(mapViews({})).toEqual(["points"]);
+    expect(mapViews({ views: ["clusters", "points", "clusters"] })).toEqual([
+      "clusters",
+      "points",
+    ]);
+    expect(mapViews({ views: ["globe"] })).toEqual(["points"]);
+  });
+
+  it("plans the first metric and reads its dataset or the map's", () => {
+    expect([0, 1, 5].map(mapMetricPlanned)).toEqual([true, false, false]);
+    expect(partNames.period(partNames.map(0), "comparison")).toBe(
+      "map:0:comparison",
+    );
+    expect(mapDataset({}, { dataset: "stores" })).toBe("stores");
+    expect(mapDataset({ dataset: "visits" }, { dataset: "stores" })).toBe(
+      "visits",
     );
   });
 });

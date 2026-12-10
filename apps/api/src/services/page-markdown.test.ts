@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { mapQuery } from "@metrics-book/charts/page-queries";
 import {
   changeText,
   markdownTable,
@@ -467,6 +468,149 @@ it("lists a repeated metric only once across blocks", async () => {
   });
   expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
   expect(text.match(/## Metrics on this page/g)).toHaveLength(1);
+});
+
+it("writes a map as its top points by its first metric through the map's own query", async () => {
+  const { markdown, reads, dependencies } = reader();
+  const queryDataset = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => {
+    const answer = await queryDataset(as, input);
+    return {
+      ...answer,
+      total_rows: 3200,
+      result: {
+        fields: [
+          "location_id",
+          "latitude",
+          "longitude",
+          "store_name",
+          "net_sales",
+        ],
+        records: [
+          ["v-1", "55.68", "12.57", "High Street | Flagship", "900.5000"],
+          ["v-2", "55.7", "12.6", "Station", "10"],
+        ],
+      },
+    };
+  };
+  const inputs = {
+    points: "stores.location_id",
+    latitude: "stores.latitude",
+    longitude: "stores.longitude",
+    label: "stores.store_name",
+    metrics: [ref, { dataset: "sales", metric: "orders" }],
+    compare: true,
+  };
+  const text = await markdown(principal, {
+    ...page,
+    sections: [{ blocks: [{ map: inputs }] }],
+  });
+  expect(reads).toHaveLength(1);
+  expect(reads[0]?.input).toMatchObject({
+    dataset: "sales",
+    aql: mapQuery(inputs, "net_sales", {
+      date: "orders.date",
+      range: { start: "2026-10-01", end: "2026-10-31" },
+    })?.aql,
+    // The map's own limit, so the total counts every point; one page of 50.
+    limit: 5001,
+    page_size: 50,
+  });
+  // Points without a place are left out by the query, as on the map.
+  expect(reads[0]?.input.aql).toContain("stores.latitude is not null");
+  expect(reads[0]?.input.aql).toContain("stores.longitude is not null");
+  expect(reads[0]?.input.aql).toContain("desc nulls last");
+  expect(text).toContain(
+    [
+      "| store_name | latitude | longitude | net_sales |",
+      "| --- | --- | --- | --- |",
+      "| High Street \\| Flagship | 55.68 | 12.57 | 900.5000 |",
+      "| Station | 55.7 | 12.6 | 10 |",
+      "",
+      "Top 2 of 3200 points by net_sales.",
+    ].join("\n"),
+  );
+  // The map's metrics join the page's definitions as any block's do.
+  expect(text).toMatch(/- orders \(`sales.orders`\)/);
+});
+
+it.each([
+  ["links the map's CSV", {}, {}, true, {}],
+  [
+    "leaves the link out when the page has no CSV",
+    { csv: false },
+    {},
+    false,
+    {},
+  ],
+  [
+    "leaves the link out when the block turns CSV off",
+    {},
+    { csv: false },
+    false,
+    {},
+  ],
+  [
+    "leaves the link out for an anonymous reader",
+    {},
+    {},
+    false,
+    { kind: "anonymous", id: "anonymous" },
+  ],
+] as const)("%s", async (_name, pageChange, blockChange, linked, as) => {
+  const { markdown } = reader();
+  const text = await markdown(
+    { ...principal, ...as },
+    {
+      ...page,
+      ...pageChange,
+      sections: [
+        {
+          blocks: [
+            {
+              map: {
+                points: "stores.location_id",
+                latitude: "stores.latitude",
+                longitude: "stores.longitude",
+                metrics: [{ dataset: "sales", metric: "net_sales" }],
+                ...blockChange,
+              },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  expect(text).toContain("points by net_sales.");
+  if (linked) expect(text).toContain(" CSV: /api/v1/query-results/result.csv");
+  else expect(text).not.toContain("CSV:");
+});
+
+it("tells a capped map's total as a lower bound", async () => {
+  const { markdown, dependencies } = reader();
+  const queryDataset = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => ({
+    ...(await queryDataset(as, input)),
+    total_rows: 5001,
+  });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            map: {
+              points: "stores.location_id",
+              latitude: "stores.latitude",
+              longitude: "stores.longitude",
+              metrics: [{ dataset: "sales", metric: "net_sales" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("of more than 5,000 points by net_sales.");
 });
 
 it("does not read or describe blocks that omit Markdown", async () => {

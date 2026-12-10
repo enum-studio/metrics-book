@@ -39,7 +39,7 @@ The page path is `sales/overview`. A signed-in reader can open it at `/pages/sal
 
 Sections and blocks appear in file order. A section has a `blocks` list and can have a `title`. Blocks can specify `width: full`, `half` or `third`. Full is the default. Below 1024 px the layout stacks into one column.
 
-- For a dashboard, use `kpi_tiles`, `trend`, `table`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
+- For a dashboard, use `kpi_tiles`, `trend`, `table`, `map`, `alerts` or `notice`. Trend blocks can show day, week or month grain. A trend with `grain` and `window: 13` draws the 13 steps that end where the page's period ends, so a monthly trend has a line under month to date. A month trend compares with the same months last year. Table rows can link to an entity Page, expose actions and include the latest record or a record count. A table can show a display `label` such as a customer's name in its first column while the stable key still links the row, open sorted with `sort` and `direction`, and read from a named `dataset` when several hold its rows. Text and date metrics show as text, and each table keeps its own search, sort and page.
 - To compare one metric across two dimensions, use `pivot`. It puts `rows` down the side and `columns` across the top, both written as `model.field`, and colours each cell by its value. `metrics` lists one to six metrics; the first shows when the page opens and the reader picks the others. One dataset must hold both dimensions and every metric. Name it with `dataset` when several do, and `mb check` names the candidates. `totals: true` adds a total per row, per column and overall, each read as its own query because a rate or a distinct count does not add up. The grid shows 30 columns and 200 rows and scrolls sideways. It sorts both by label when it holds every row. When the answer has more than 200 rows, the browser reads only the first 200 in the warehouse's row order (not a label sort), and the grid says so; with `totals: true` it still counts every column, without it the column count covers only those rows. The CSV has every cell up to the first 50,000, and the grid says when it stops there. A pivot always sorts by its dimensions, so one whose rows or columns carry a masked tag does not render for a reader who sees that tag masked: the browser shows the refusal and the page export leaves the block out.
 
   ```yaml
@@ -119,6 +119,29 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Team homes** in **Settings** or from **People**, select the team role and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
 A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **View as** in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+
+## Show places on a map
+
+A `map` block draws one point per place, sized and coloured by a governed metric under the page filters. Name the dimension with one value per place in `points`, and its `latitude` and `longitude`. Both must be dimensions of the same model, and so must the optional `label` and `category`.
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    label: stores.store_name
+    metrics: [number_of_store_visits, store_conversion_rate]
+    category: stores.store_type
+    views: [points, heatmap, clusters]
+    compare: true
+    link: stores/[location_id]
+```
+
+The reader picks a metric, or the category to colour points by it, and a view. Points show each place as a circle whose area follows the metric. Heatmap weighs each place by the metric. Clusters gather nearby places and regroup as the reader zooms. Changing the view keeps the reader's zoom. With `compare: true` the page's comparison period appears as a second map beside the current one; the two zoom and pan together and share one scale. Beside the map, or under it on a phone, the block counts the points in view and lists the top 10 by the metric. It never adds a metric up across places, since a metric need not add up. A text or date metric shows its value as text and leaves every point the same size. The query leaves out places without a latitude or longitude, so the Markdown table lists the same points. A place whose coordinates fall outside the globe is left out of the map, and one sentence says how many. When a map holds more points than it may show, it shows the highest first, says so, and counts the points in view as "At least". The public demo shows at most 2,000 points. The map's CSV holds one point more than a capped map shows. Points on either side of the antimeridian (longitude 180 degrees) do not cluster together, and the count in view never spans it.
+
+Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
+
+The basemap is Natural Earth's world countries at 1:50m, bundled with the web app. The app's content policy allows no outside tile server, so a map never fetches anything from another site. The basemap has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner. Street-level detail would need a self-hosted vector tile file, which Metrics Book does not ship today.
 
 ## Let a reader act on a row
 
