@@ -89,8 +89,15 @@ export async function finishSignIn(callback: URL): Promise<void> {
     throw new Error("No sign-in was started in this tab. Sign in again.");
   const as = await authorizationServer();
   // Checks state and the issuer the stack adds (RFC 9207), and throws the
-  // error the stack sent back, such as access_denied.
-  const parameters = oauth.validateAuthResponse(as, client, callback, state);
+  // error the stack sent back, such as access_denied, in a sentence.
+  let parameters: URLSearchParams;
+  try {
+    parameters = oauth.validateAuthResponse(as, client, callback, state);
+  } catch (error) {
+    if (error instanceof oauth.AuthorizationResponseError)
+      throw new Error(refusalSentence(error), { cause: error });
+    throw error;
+  }
   const response = await oauth.authorizationCodeGrantRequest(
     as,
     client,
@@ -101,6 +108,19 @@ export async function finishSignIn(callback: URL): Promise<void> {
     { additionalParameters: { resource }, ...http },
   );
   keep(await oauth.processAuthorizationCodeResponse(as, client, response));
+}
+
+/** What a person reads when the stack sent the sign-in back with an error. */
+function refusalSentence(refused: oauth.AuthorizationResponseError): string {
+  // Deny on the consent page.
+  if (refused.error === "access_denied")
+    return "You chose not to connect this app to Metrics Book. Sign in again to connect it.";
+  return `Sign-in did not finish: ${ended(refused.error_description ?? refused.error)}`;
+}
+
+/** The text with a full stop, unless it already ends a sentence. */
+function ended(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /**
@@ -172,12 +192,32 @@ export async function signOut(): Promise<void> {
     ending.refresh === undefined
       ? [ending.access, "access_token"]
       : [ending.refresh, "refresh_token"];
-  const response = await oauth.revocationRequest(
-    as,
-    client,
-    clientAuth,
-    token,
-    { additionalParameters: { token_type_hint: hint }, ...http },
-  );
-  await oauth.processRevocationResponse(response);
+  try {
+    const response = await oauth.revocationRequest(
+      as,
+      client,
+      clientAuth,
+      token,
+      { additionalParameters: { token_type_hint: hint }, ...http },
+    );
+    await oauth.processRevocationResponse(response);
+    // oauth4webapi reads no body from a 200. Read it to its end, so the
+    // request finishes here: a body left unread is dropped later, and the
+    // browser then shows the revocation as aborted.
+    await response.arrayBuffer();
+  } catch (error) {
+    // The tokens are gone from this page either way. Say whether the stack
+    // ended the grant, so the person can end it there if it did not.
+    throw new Error(
+      `Signed out of this app, but Metrics Book did not end its access: ${ended(revocationProblem(error))}`,
+      { cause: error },
+    );
+  }
+}
+
+/** Why a revocation failed: the stack's own words, else its error code. */
+function revocationProblem(error: unknown): string {
+  if (error instanceof oauth.ResponseBodyError)
+    return error.error_description ?? error.error;
+  return error instanceof Error ? error.message : String(error);
 }
