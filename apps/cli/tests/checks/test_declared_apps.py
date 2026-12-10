@@ -12,7 +12,7 @@ import yaml
 from metrics_book.checks.apps import apps_findings, main
 from metrics_book.checks.registry import checks_for
 from metrics_book.output import codes
-from metrics_book.project import ProjectError, load_project
+from metrics_book.project import FORMAT, ProjectError, load_project
 
 SAFE = {
     "name": "portal",
@@ -29,7 +29,7 @@ SAFE = {
 def declare(home: Path, *apps: dict[str, object]) -> Path:
     (home / "access").mkdir(parents=True, exist_ok=True)
     if not (home / "stack.yml").exists():
-        (home / "stack.yml").write_text("format: 3\n")
+        (home / "stack.yml").write_text(f"format: {FORMAT}\n")
     (home / "access/apps.yml").write_text(yaml.safe_dump({"apps": list(apps)}))
     return home
 
