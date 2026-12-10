@@ -1002,8 +1002,12 @@ on one line, such as net sales, adds a share column. It shows a column per month
 weeks), the period's total and, unless `compare: false`, each line's change on the comparison period,
 coloured by whether it helps the bottom line. Where `metric_tree.yml` defines a total or a group as a
 sum, `mb check` proves the lines add up to it and refuses with `pages.statement_does_not_add_up`,
-naming the tree's terms. Totals merge with the page's other numbers of their dataset; the columns
-are one query per dataset. `get_page` gives the statement as one table.
+naming the tree's terms. Totals show as bands in the brand's accent. `{metric, label, ratio: true}`
+at the top level shows a governed rate, such as `gross_margin_rate`, in its own format with its
+change in points; it adds to nothing and is never a total or the base. `{section: Marketing}` at the
+top level draws a grey band that starts a part (`section: ""` for a plain gap). Totals merge with
+the page's other numbers of their dataset; the columns are one query per dataset. `get_page` gives
+the statement as one table.
 The MCP tool `get_page` reads the same Markdown and page link. Call it without a path to list the pages your credential may view.
 Run `mb check` to validate shell filters, pages and every block reference.
 Name a page's sidebar icon with `icon` on its `shell.yml` entry, beside `badge`:

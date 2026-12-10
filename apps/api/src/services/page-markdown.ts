@@ -11,6 +11,7 @@ import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
 import { scalarsAql } from "@metrics-book/charts/page-queries";
 import {
   bottomLine,
+  ratioChange,
   statementChange,
   statementColumnsAql,
   statementCompares,
@@ -569,30 +570,70 @@ export function createPageMarkdown(deps: Deps) {
         value === null ? "" : pivotText(value, "0.0%", deps.brand);
       const nameOf = (line: (typeof lines)[number]) =>
         line.label ?? details[line.index]?.label ?? line.ref?.metric ?? "";
-      const rows = lines.map((line) => {
+      // A rate's change is in points of the rate: 0.012 reads +1.2 pt.
+      const points = (value: number | null) =>
+        value === null
+          ? ""
+          : `${value > 0 ? "+" : ""}${pivotText(value * 100, "0.0", deps.brand)} pt`;
+      const width =
+        1 +
+        columns.length +
+        1 +
+        (base === undefined ? 0 : 1) +
+        (comparison === null ? 0 : 1);
+      const rows = lines.flatMap((line) => {
+        // A band is its name alone, bold; a band with no name is no row.
+        if (line.kind === "section")
+          return line.label === null || line.label === ""
+            ? []
+            : [[`**${line.label}**`, ...Array<string>(width - 1).fill("")]];
         const write = (value: number | null) =>
           pivotText(value, formatOf(line.index), deps.brand);
         const name = `${"· ".repeat(line.depth)}${nameOf(line)}`;
+        if (line.kind === "ratio")
+          return [
+            [
+              `*${name}*`,
+              ...columns.map((column) => write(column[line.index] ?? null)),
+              write(shown[line.index] ?? null),
+              ...(base === undefined ? [] : [""]),
+              ...(comparison === null
+                ? []
+                : [
+                    points(
+                      ratioChange(
+                        shown[line.index] ?? null,
+                        before[line.index] ?? null,
+                        details[line.index]?.tags.includes(
+                          "direction:lower_is_better",
+                        ) ?? false,
+                      ).change,
+                    ),
+                  ]),
+            ],
+          ];
         const { change } = statementChange(
           shown[line.index] ?? null,
           before[line.index] ?? null,
           line.effective,
         );
         return [
-          line.total || line.index === bottom ? `**${name}**` : name,
-          ...columns.map((column) => write(column[line.index] ?? null)),
-          write(shown[line.index] ?? null),
-          ...(base === undefined
-            ? []
-            : [
-                percent(
-                  statementShare(
-                    shown[line.index] ?? null,
-                    shown[base.index] ?? null,
+          [
+            line.total || line.index === bottom ? `**${name}**` : name,
+            ...columns.map((column) => write(column[line.index] ?? null)),
+            write(shown[line.index] ?? null),
+            ...(base === undefined
+              ? []
+              : [
+                  percent(
+                    statementShare(
+                      shown[line.index] ?? null,
+                      shown[base.index] ?? null,
+                    ),
                   ),
-                ),
-              ]),
-          ...(comparison === null ? [] : [percent(change)]),
+                ]),
+            ...(comparison === null ? [] : [percent(change)]),
+          ],
         ];
       });
       const baseName = base === undefined ? "" : nameOf(base);
@@ -611,7 +652,7 @@ export function createPageMarkdown(deps: Deps) {
               ]),
         ],
         rows,
-      )}\n\nAmounts taken off show as negative, so each column adds down to the bottom line. A change is on the line's own amount.${[
+      )}\n\nAmounts taken off show as negative, so each column adds down to the bottom line. A change is on the line's own amount; a rate's, in points.${[
         ...masked,
       ]
         .sort(([a], [b]) => a - b)

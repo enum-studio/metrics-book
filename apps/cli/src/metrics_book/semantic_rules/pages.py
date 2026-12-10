@@ -409,7 +409,7 @@ def check_pages(
         """A profit and loss statement names known metrics, each once, at most
         one base line and 40 lines; and where metric_tree.yml defines a total
         or a group as a sum, the lines that make it up add up to the same
-        metrics with the same signs."""
+        metrics with the same signs. Rates and section bands add to nothing."""
         shown: set[str] = set()
         bases: list[tuple[str | int, ...]] = []
         count = 0
@@ -418,9 +418,12 @@ def check_pages(
             nonlocal count
             running: list[tuple[Any, int]] = []
             for k, line in enumerate(lines):
-                count += 1
                 place = (*at, k)
                 entry = line if isinstance(line, dict) else {"metric": line}
+                if "section" in entry:
+                    # A band holds no number: it neither counts nor adds.
+                    continue
+                count += 1
                 metric = entry.get("metric")
                 location = place if isinstance(line, str) else (*place, "metric")
                 if isinstance(metric, str):
@@ -468,6 +471,9 @@ def check_pages(
                                 f"{tree_sum(metric)}: list those lines, with "
                                 "-1 on the ones it takes off",
                             )
+                if entry.get("ratio") is True:
+                    # A rate is shown beside the amounts and added to nothing.
+                    continue
                 if entry.get("total") is True and isinstance(metric, str):
                     if metric.rsplit(".", 1)[-1] in sum_edges:
                         above: Counter[str] = Counter()

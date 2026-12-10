@@ -1098,7 +1098,7 @@
                   "total": {
                     "type": "boolean",
                     "default": false,
-                    "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                    "description": "A subtotal of the lines above it, drawn as a band in the brand's accent; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                   },
                   "base": {
                     "type": "boolean",
@@ -1137,7 +1137,7 @@
                             "total": {
                               "type": "boolean",
                               "default": false,
-                              "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                              "description": "A subtotal of the lines above it, drawn as a band in the brand's accent; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                             },
                             "base": {
                               "type": "boolean",
@@ -1176,7 +1176,7 @@
                                       "total": {
                                         "type": "boolean",
                                         "default": false,
-                                        "description": "A subtotal of the lines above it, drawn in full ink above a rule; the last total at the top level is the bottom line, above a double rule. mb check proves it against metric_tree.yml where a sum edge defines it."
+                                        "description": "A subtotal of the lines above it, drawn as a band in the brand's accent; the last total at the top level is the bottom line. mb check proves it against metric_tree.yml where a sum edge defines it."
                                       },
                                       "base": {
                                         "type": "boolean",
@@ -1213,6 +1213,16 @@
                       ]
                     },
                     "description": "Lines that make up this one, folded under it. A group with a metric must add up to it where metric_tree.yml defines it; a group with only a label shows its lines' sum."
+                  },
+                  "ratio": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The line is a governed rate, such as gross margin rate: shown in the metric's own format beside the amounts, its change in points, added to nothing and never a total or the base. Only at the top level."
+                  },
+                  "section": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "A band that starts a part of the statement, such as Selling costs; an empty string draws a plain band. It holds no number and takes no other key. Only at the top level."
                   }
                 },
                 "anyOf": [
@@ -1221,11 +1231,53 @@
                   },
                   {
                     "required": ["label", "lines"]
+                  },
+                  {
+                    "required": ["section"]
                   }
                 ],
                 "not": {
                   "required": ["total", "lines"]
-                }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "required": ["section"]
+                    },
+                    "then": {
+                      "maxProperties": 1
+                    }
+                  },
+                  {
+                    "if": {
+                      "required": ["ratio"],
+                      "properties": {
+                        "ratio": {
+                          "const": true
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": ["metric"],
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": ["sign"]
+                          },
+                          {
+                            "required": ["total"]
+                          },
+                          {
+                            "required": ["base"]
+                          },
+                          {
+                            "required": ["lines"]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -1256,6 +1308,9 @@
         {
           "lines": [
             {
+              "section": "Sales"
+            },
+            {
               "metric": "total_net_sales_on_order_lines_excl_vat",
               "label": "Net sales",
               "base": true
@@ -1269,6 +1324,10 @@
               "metric": "total_gross_profit_excl_vat",
               "label": "Gross profit",
               "total": true
+            },
+            {
+              "metric": "gross_margin_rate",
+              "ratio": true
             },
             {
               "label": "Fulfilment and returns",

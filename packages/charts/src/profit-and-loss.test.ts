@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bottomLine,
+  ratioChange,
   statementChange,
   statementColumnsAql,
   statementGroups,
@@ -164,5 +165,52 @@ describe("a statement's columns", () => {
     const range = { start: "2026-12-02", end: "2026-12-13" };
     expect(statementSteps(range, "week")).toEqual(["2026-11-30", "2026-12-07"]);
     expect(stepToDate("2026-12-07", range, "week")).toBe(false);
+  });
+});
+
+describe("rates and section bands", () => {
+  const lines = statementLines({
+    lines: [
+      { section: "Sales" },
+      { metric: ref("net_sales"), base: true },
+      { metric: ref("profit"), total: true },
+      { metric: ref("margin"), ratio: true },
+      { section: "" },
+    ],
+  });
+
+  it("reads a band as a section with no metric and a rate as a line that adds to nothing", () => {
+    expect(
+      lines.map((line) => [line.kind, line.label, line.effective]),
+    ).toEqual([
+      ["section", "Sales", 1],
+      ["line", null, 1],
+      ["line", null, 1],
+      ["ratio", null, 1],
+      ["section", "", 1],
+    ]);
+    // The rate and the band after the total leave it the bottom line.
+    expect(bottomLine(lines)).toBe(2);
+  });
+
+  it("reads nothing when a rate or a band is nested or a rate has no metric", () => {
+    const nested = (line: Record<string, unknown>) =>
+      statementLines({ lines: [{ label: "Costs", lines: [line] }] });
+    expect(nested({ metric: ref("margin"), ratio: true })).toEqual([]);
+    expect(nested({ section: "Inner" })).toEqual([]);
+    expect(
+      statementLines({ lines: [{ label: "x", ratio: true, lines: [] }] }),
+    ).toEqual([]);
+  });
+
+  it("gives a rate's change in points, judged by its direction", () => {
+    expect(ratioChange(0.32, 0.3, false).better).toBe(true);
+    expect(ratioChange(0.32, 0.3, false).change).toBeCloseTo(0.02);
+    expect(ratioChange(0.32, 0.3, true).better).toBe(false);
+    expect(ratioChange(0.3, 0.3, false)).toEqual({ change: 0, better: null });
+    expect(ratioChange(null, 0.3, false)).toEqual({
+      change: null,
+      better: null,
+    });
   });
 });

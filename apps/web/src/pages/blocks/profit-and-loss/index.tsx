@@ -1,6 +1,7 @@
 import { formatValue, type NumberBrand } from "@metrics-book/charts";
 import {
   bottomLine,
+  ratioChange,
   statementChange,
   statementLines,
   statementShare,
@@ -218,13 +219,21 @@ export function Statement({
                   line={line}
                   lines={lines}
                   kind={
-                    line.index === bottom
-                      ? "bottom"
-                      : line.total
-                        ? "total"
-                        : line.children.length > 0
-                          ? "group"
-                          : "line"
+                    line.kind !== "line"
+                      ? line.kind
+                      : line.index === bottom
+                        ? "bottom"
+                        : line.total
+                          ? "total"
+                          : line.children.length > 0
+                            ? "group"
+                            : "line"
+                  }
+                  width={
+                    2 +
+                    data.steps.length +
+                    (base === undefined ? 0 : 1) +
+                    (shown.comparison === null ? 0 : 1)
                   }
                   open={!folded.has(line.index)}
                   toggle={() => {
@@ -261,6 +270,7 @@ function Row({
   line,
   lines,
   kind,
+  width,
   open,
   toggle,
   steps,
@@ -274,7 +284,9 @@ function Row({
   id: string;
   line: LineView;
   lines: readonly LineView[];
-  kind: "line" | "group" | "total" | "bottom";
+  kind: "line" | "group" | "total" | "bottom" | "ratio" | "section";
+  /** How many columns the table has, for a band across all of them. */
+  width: number;
   open: boolean;
   toggle: () => void;
   steps: (number | null)[];
@@ -285,6 +297,14 @@ function Row({
   compareName: string;
   brand: NumberBrand;
 }) {
+  if (kind === "section")
+    return (
+      <tr id={`${id}-line-${String(line.index)}`} data-row="section">
+        <th scope="rowgroup" colSpan={width}>
+          <span className="mb-pl-section">{line.name}</span>
+        </th>
+      </tr>
+    );
   // A group without a metric shows its lines' sum in their format.
   const format =
     line.format ??
@@ -292,11 +312,17 @@ function Row({
       .map((child) => lines[child]?.format ?? null)
       .find((each) => each !== null) ??
     null;
-  const { change, better } = statementChange(
-    current,
-    comparison,
-    line.effective,
-  );
+  const ratio = kind === "ratio";
+  const answer = ratio
+    ? ratioChange(current, comparison, line.lowerIsBetter)
+    : statementChange(current, comparison, line.effective);
+  // A change that rounds to nothing at one decimal reads as flat, with no
+  // arrow and no colour: "0.0" in red would claim a move it cannot show.
+  const change =
+    answer.change !== null && Math.abs(answer.change) < 0.0005
+      ? 0
+      : answer.change;
+  const better = change === 0 ? null : answer.better;
   const name =
     line.ref === null ? (
       <span>{line.name}</span>
@@ -358,7 +384,7 @@ function Row({
       </td>
       {share !== undefined && (
         <td data-share>
-          {share === null ? (
+          {ratio ? null : share === null ? (
             <span className="mb-pl-none" aria-label="No value">
               <span aria-hidden="true">-</span>
             </span>
@@ -382,16 +408,19 @@ function Row({
               <span aria-hidden="true">-</span>
             </span>
           ) : (
-            <>
+            <span className="mb-pl-chip">
               <span aria-hidden>
                 {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}
               </span>
-              {percent(Math.abs(change), brand)}
+              {ratio
+                ? `${formatValue(Math.abs(change) * 100, "0.0", brand)} pt`
+                : percent(Math.abs(change), brand)}
               <span className="mb-pl-sr">
                 {change > 0 ? " up" : change < 0 ? " down" : ""}
+                {ratio ? " points" : ""}
                 {better === null ? "" : better ? ", better" : ", worse"}
               </span>
-            </>
+            </span>
           )}
         </td>
       )}

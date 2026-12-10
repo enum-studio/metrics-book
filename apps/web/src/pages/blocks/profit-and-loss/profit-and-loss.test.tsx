@@ -22,6 +22,7 @@ afterEach(() => {
 const ref = (metric: string) => ({ metric, dataset: "shop" });
 const lines = statementLines({
   lines: [
+    { section: "Sales" },
     { metric: ref("net_sales"), base: true },
     { metric: ref("cost_of_goods"), sign: -1 },
     {
@@ -30,34 +31,41 @@ const lines = statementLines({
       lines: [{ metric: ref("order_costs") }, { metric: ref("return_costs") }],
     },
     { metric: ref("profit"), total: true },
+    { metric: ref("margin"), ratio: true },
   ],
 });
 const names = [
+  "Sales",
   "Net sales",
   "Cost of goods",
   "Fulfilment",
   "Order costs",
   "Return costs",
   "Profit",
+  "Margin",
 ];
 /** Raw amounts as the api answers them; the block shows costs negative. */
 const data: StatementData = {
   lines: lines.map((line, index) => ({
     ...line,
     name: names[index] ?? "",
-    format: line.ref === null ? null : "[$€]#,##0",
+    format:
+      line.kind === "ratio" ? "0.0%" : line.ref === null ? null : "[$€]#,##0",
+    lowerIsBetter: false,
   })),
   grain: "month",
   steps: ["2026-11-01", "2026-12-01"],
-  current: [1000, 600, null, 50, 30, 320],
-  comparison: [800, 500, null, 50, 20, 230],
+  current: [null, 1000, 600, null, 50, 30, 320, 0.32],
+  comparison: [null, 800, 500, null, 50, 20, 230, 0.2875],
   cells: [
+    [null, null],
     [600, 400],
     [360, 240],
     [null, null],
     [30, 20],
     [20, null],
     [190, 130],
+    [0.3167, 0.325],
   ],
 };
 
@@ -107,6 +115,7 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
     "vs last year",
   ]);
   expect(rows()).toEqual([
+    ["Sales"],
     [
       "Net sales",
       "€600",
@@ -155,6 +164,15 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
       "32.0%",
       expect.stringContaining("39.1%"),
     ],
+    // A rate adds to nothing: no share, and its change is in points.
+    [
+      "Margin",
+      "31.7%",
+      "32.5%",
+      "32.0%",
+      "",
+      expect.stringContaining("3.3 pt"),
+    ],
   ]);
   const verdicts = [...document.querySelectorAll("td[data-change]")].map(
     (cell) => cell.getAttribute("data-verdict"),
@@ -167,12 +185,22 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
     "flat",
     "worse",
     "better",
+    "better",
   ]);
   expect(
     [...document.querySelectorAll("tbody tr")].map((row) =>
       row.getAttribute("data-row"),
     ),
-  ).toEqual(["line", "line", "group", "line", "line", "bottom"]);
+  ).toEqual([
+    "section",
+    "line",
+    "line",
+    "group",
+    "line",
+    "line",
+    "bottom",
+    "ratio",
+  ]);
   expect(
     document.querySelector('a[href="/catalog/metrics/shop/net_sales"]')
       ?.textContent,
@@ -182,10 +210,12 @@ it("adds down: costs show negative, a group sums its lines and the bottom line c
 it("folds a group's lines away and opens them again", async () => {
   await show(false);
   expect(rows().map((row) => row[0])).toEqual([
+    "Sales",
     "Net sales",
     "Cost of goods",
     "Fulfilment",
     "Profit",
+    "Margin",
   ]);
   const fold = document.querySelector<HTMLButtonElement>(
     "button[aria-expanded]",

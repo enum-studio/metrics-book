@@ -18,6 +18,7 @@ sections:
     blocks:
       - profit_and_loss:
           lines:
+            - section: Sales and goods
             - metric: total_net_sales_on_order_lines_excl_vat
               label: Net sales on order lines
               base: true
@@ -27,6 +28,10 @@ sections:
             - metric: total_gross_profit_excl_vat
               label: Gross profit
               total: true
+            - metric: gross_margin_rate
+              label: Gross margin
+              ratio: true
+            - section: Delivery and returns
             - metric: total_shipping_revenue_excl_vat
               label: Shipping revenue
             - label: Fulfilment and returns
@@ -41,12 +46,16 @@ sections:
             - metric: total_expected_contribution_before_marketing_excl_vat
               label: Contribution before marketing
               total: true
+            - section: Marketing
             - metric: total_marketing_spend_excl_vat
               label: Marketing spend
               sign: -1
             - metric: total_expected_contribution_profit_excl_vat
               label: Contribution profit
               total: true
+            - metric: expected_contribution_margin_rate
+              label: Contribution margin
+              ratio: true
   - title: Contribution over time
     blocks:
       - trend:

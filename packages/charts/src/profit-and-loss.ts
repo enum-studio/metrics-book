@@ -10,10 +10,18 @@ export type LineRef = { metric: string; dataset: string };
 
 export type StatementGrain = "month" | "week";
 
+/**
+ * What a line is: an amount that adds up (`line`), a governed rate shown
+ * beside the amounts and added to nothing (`ratio`), or a band that starts a
+ * part of the statement and holds no number (`section`).
+ */
+export type StatementKind = "line" | "ratio" | "section";
+
 /** One line of a statement, in the order it reads, top to bottom. */
 export type StatementLine = {
   /** The line's place in the whole statement, nested lines included. */
   index: number;
+  kind: StatementKind;
   /** The metric the line shows; null for a group that only names its lines. */
   ref: LineRef | null;
   /** The declared label; the metric's own label otherwise. */
@@ -62,27 +70,50 @@ export function statementLines(
     if (!Array.isArray(value) || value.length === 0) return false;
     for (const entry of value) {
       if (!isRecord(entry) || lines.length >= STATEMENT_MAX_LINES) return false;
+      if (typeof entry.section === "string") {
+        // A band between parts of the statement, only at its top level.
+        if (parent !== null) return false;
+        lines.push({
+          index: lines.length,
+          kind: "section",
+          ref: null,
+          label: entry.section,
+          sign: 1,
+          effective: 1,
+          total: false,
+          base: false,
+          depth,
+          parent: null,
+          children: [],
+        });
+        continue;
+      }
       const ref = refOf(entry.metric);
+      const ratio = entry.ratio === true;
       const label =
         typeof entry.label === "string" && entry.label !== ""
           ? entry.label
           : null;
       const nested = entry.lines !== undefined;
       if (ref === null && (label === null || !nested)) return false;
+      // A rate adds to nothing, so it stands alone at the top level.
+      if (ratio && (ref === null || nested || parent !== null)) return false;
       const sign = entry.sign === -1 ? -1 : 1;
       const line: StatementLine = {
         index: lines.length,
+        kind: ratio ? "ratio" : "line",
         ref,
         label,
-        sign,
-        effective:
-          parent === null
+        sign: ratio ? 1 : sign,
+        effective: ratio
+          ? 1
+          : parent === null
             ? sign
             : sign === 1
               ? parent.effective
               : (-parent.effective as 1 | -1),
-        total: entry.total === true,
-        base: entry.base === true,
+        total: !ratio && entry.total === true,
+        base: !ratio && entry.base === true,
         depth,
         parent: parent?.index ?? null,
         children: [],
@@ -216,6 +247,33 @@ export function statementChange(
   comparison: number | null,
   effective: 1 | -1,
 ): { change: number | null; better: boolean | null } {
+  return amountChange(current, comparison, effective);
+}
+
+/**
+ * A rate's change on the comparison, in points of the rate (0.012 is 1.2
+ * points), and whether that is good: by the metric's declared direction,
+ * and higher when it declares none.
+ */
+export function ratioChange(
+  current: number | null,
+  comparison: number | null,
+  lowerIsBetter: boolean,
+): { change: number | null; better: boolean | null } {
+  if (current === null || comparison === null)
+    return { change: null, better: null };
+  const delta = current - comparison;
+  return {
+    change: delta,
+    better: delta === 0 ? null : lowerIsBetter ? delta < 0 : delta > 0,
+  };
+}
+
+function amountChange(
+  current: number | null,
+  comparison: number | null,
+  effective: 1 | -1,
+): { change: number | null; better: boolean | null } {
   if (current === null || comparison === null)
     return { change: null, better: null };
   const delta = current - comparison;
@@ -226,11 +284,16 @@ export function statementChange(
   };
 }
 
-/** The bottom line: the last total at the top level, else none. */
+/**
+ * The bottom line: the last amount at the top level, when it is a total;
+ * the rates and bands after it do not move it.
+ */
 export function bottomLine(lines: readonly StatementLine[]): number | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    if (line?.depth === 0) return line.total ? line.index : null;
+    if (line === undefined || line.depth !== 0 || line.kind !== "line")
+      continue;
+    return line.total ? line.index : null;
   }
   return null;
 }

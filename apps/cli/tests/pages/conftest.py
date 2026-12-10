@@ -119,6 +119,7 @@ def pivot_project(page_project: Path) -> Path:
                 "total_gross_profit_excl_vat",
                 "total_order_costs_excl_vat",
                 "total_return_costs_excl_vat",
+                "gross_margin_rate",
             )
         )
         + " }\n"

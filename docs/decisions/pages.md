@@ -541,6 +541,12 @@ dataset; the columns are one query per dataset and date field. A 40-line
 statement over two datasets is therefore a handful of queries, and
 `page_plan.py` counts them against the page's query limit like the rest.
 
+A rate on a statement (`ratio: true`) is a governed rate metric, such as
+`gross_margin_rate`, never a division the page works out: the semantic layer
+already says how the rate rolls up, so each month's rate is the warehouse's,
+not an average of shown cells. A rate and a section band add to nothing, so
+the footing proof skips them and they stand only at the top level.
+
 This stops being right when a statement needs lines that are not metrics,
 such as a manual adjustment or a budget line; those belong in the semantic
 layer as metrics first, not in the page file.

@@ -47,6 +47,7 @@ def statement_project(page_project: Path) -> Path:
             "order_costs",
             "return_costs",
             "contribution",
+            "margin",
         )
     )
     (page_project / "semantic/models/profit.aml").write_text(
@@ -128,6 +129,54 @@ def test_a_total_proves_through_the_tree_however_the_lines_above_are_grouped(
         },
     )
     assert findings(statement_project) == []
+
+
+def test_rates_and_section_bands_add_to_nothing(statement_project: Path) -> None:
+    """A rate after a total and a band before a part leave the proof as it was."""
+    write_statement(
+        statement_project,
+        {
+            "lines": [
+                {"section": "Sales"},
+                *GOOD[:3],
+                {"metric": "margin", "ratio": True},
+                {"section": ""},
+                *GOOD[3:],
+            ]
+        },
+    )
+    assert findings(statement_project) == []
+    catalog = json.loads(page_catalog_json(statement_project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    lines = page["sections"][0]["blocks"][0]["profit_and_loss"]["lines"]
+    assert lines[0] == {"section": "Sales"}
+    assert lines[4] == {
+        "metric": {"metric": "margin", "dataset": "profit"},
+        "ratio": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # A rate is never a total, the base, signed or a group.
+        {"metric": "margin", "ratio": True, "total": True},
+        {"metric": "margin", "ratio": True, "sign": -1},
+        # A band takes no other key.
+        {"section": "Costs", "label": "Costs"},
+        # Rates and bands stand only at the top level.
+        {"label": "Costs", "lines": [{"metric": "margin", "ratio": True}]},
+        {"label": "Costs", "lines": [{"section": "Inner"}]},
+    ],
+)
+def test_the_schema_keeps_rates_and_bands_plain(
+    statement_project: Path, line: dict[str, Any]
+) -> None:
+    write_statement(statement_project, {"lines": [*GOOD, line]})
+    assert any(
+        p.field.startswith("sections.0.blocks.0.profit_and_loss.lines.6")
+        for p in findings(statement_project)
+    )
 
 
 @pytest.mark.parametrize(

@@ -36,6 +36,8 @@ import { scopedInput, type Parameter } from "../types";
 export type LineView = StatementLine & {
   name: string;
   format: string | null;
+  /** A rate whose metric declares that lower is better, such as a cost rate. */
+  lowerIsBetter: boolean;
 };
 
 /** A statement's raw answers: each line's total, comparison and value in each grain step. */
@@ -165,6 +167,7 @@ export const statementQuery = (
           ...line,
           name: line.label ?? display?.label ?? line.ref?.metric ?? "",
           format: display?.format ?? null,
+          lowerIsBetter: display?.direction === "lower",
         };
       });
       const dates = definitions.map((each) => each?.values?.date ?? null);

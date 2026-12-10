@@ -1,6 +1,7 @@
-/* The profit and loss statement. Lines read quietly; a subtotal reads in full
-   ink above a rule, and the bottom line above a double rule, as a printed
-   statement draws them. The label column holds still on the left and the
+/* The profit and loss statement. Lines read quietly; a subtotal and the
+   bottom line are bands in the brand's accent, so the statement's steps read
+   at a glance; a rate reads in italic accent beside the amounts; a section
+   band in the sunken grey starts each part. The label column holds still on the left and the
    total, its share and its change hold still on the right while the months
    scroll sideways between them, so a long period never widens the page and
    never hides the numbers a reader came for. The
@@ -202,31 +203,77 @@
   color: var(--mb-ink);
   font-weight: 500;
 }
-/* A subtotal: full ink, and a rule above it the width of the statement. */
+/* A subtotal and the bottom line: a band in the accent, its ink on it, across
+   every column, the held ones included. */
 .mb-pl tr[data-row="total"] > *,
 .mb-pl tr[data-row="bottom"] > * {
   font-weight: 600;
-  color: var(--mb-ink);
-}
-.mb-pl tr[data-row="total"] > td[data-verdict="better"],
-.mb-pl tr[data-row="bottom"] > td[data-verdict="better"] {
-  color: var(--mb-better);
-}
-.mb-pl tr[data-row="total"] > td[data-verdict="worse"],
-.mb-pl tr[data-row="bottom"] > td[data-verdict="worse"] {
-  color: var(--mb-worse);
-}
-.mb-pl tr[data-row="total"] > * {
-  border-top: 1px solid var(--mb-ink-muted);
+  color: var(--mb-accent-ink);
+  background-color: var(--mb-accent);
+  border-bottom-color: var(--mb-surface);
 }
 .mb-pl tr[data-row="bottom"] > * {
-  border-top: 3px double var(--mb-ink-secondary);
-  border-bottom-width: 0;
-  background-color: color-mix(
-    in oklab,
-    var(--mb-sunken) 60%,
-    var(--mb-surface)
-  );
+  padding-block: 0.625rem;
+  font-weight: 700;
+}
+.mb-pl tr[data-row="total"] .mb-pl-fold,
+.mb-pl tr[data-row="bottom"] .mb-pl-fold {
+  color: inherit;
+}
+/* On a band the change keeps its verdict as a chip in the verdict's soft
+   fill, so better and worse stay readable on the accent. */
+.mb-pl-chip {
+  display: inline-block;
+  border-radius: var(--radius-control, 0.25rem);
+}
+.mb-pl tr[data-row="total"] .mb-pl-chip,
+.mb-pl tr[data-row="bottom"] .mb-pl-chip {
+  padding-inline: 0.375rem;
+  color: var(--mb-ink-secondary);
+  background: var(--mb-surface);
+}
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="better"]
+  .mb-pl-chip {
+  color: var(--mb-better);
+  background: var(--mb-better-soft);
+}
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="worse"]
+  .mb-pl-chip {
+  color: var(--mb-worse);
+  background: var(--mb-worse-soft);
+}
+/* A rate: italic in the accent, a step in under the total it explains,
+   added to nothing. */
+.mb-pl tr[data-row="ratio"] {
+  --mb-pl-depth: 1;
+}
+.mb-pl tr[data-row="ratio"] > th,
+.mb-pl tr[data-row="ratio"] > td:not([data-change]) {
+  font-style: italic;
+  color: var(--mb-accent);
+}
+/* A section band: the sunken grey across the statement, its name held at
+   the left as the months scroll. A band with no name is a plain gap. */
+.mb-pl tr[data-row="section"] > th {
+  padding-block: 0.375rem;
+  text-align: left;
+  font-size: var(--type-meta, 0.75rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--mb-ink-secondary);
+  background-color: var(--mb-sunken);
+}
+.mb-pl-section {
+  position: sticky;
+  left: 0.75rem;
+}
+.mb-pl-section:empty {
+  display: block;
+  height: 0.25rem;
 }
 .mb-pl tbody tr:last-child > * {
   border-bottom-width: 0;
