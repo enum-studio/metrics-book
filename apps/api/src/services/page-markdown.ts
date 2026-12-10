@@ -21,8 +21,6 @@ import {
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
 import {
-  PIVOT_MAX_COLUMNS,
-  PIVOT_MAX_ROWS,
   pivotAliases,
   pivotDataset,
   pivotHeading,
@@ -31,6 +29,7 @@ import {
   pivotWholeRows,
   pivotOf,
   pivotQuery,
+  pivotShown,
   type PivotPart,
 } from "@metrics-book/charts/page-queries";
 import type { CatalogBlock } from "../access/page-catalog.js";
@@ -549,7 +548,10 @@ export function createPageMarkdown(deps: Deps) {
           // An unnamed table passes over only a dataset the reader may not see.
           const schema =
             declared === undefined
-              ? await schemaOf(dataset).catch(passOverHidden)
+              ? await schemaOf(dataset).catch((error: unknown) => {
+                  passOverHidden(error);
+                  return undefined;
+                })
               : await schemaOf(dataset);
           if (schema === undefined) continue;
           const model = schema.models.find((entry) =>
@@ -781,8 +783,10 @@ export function createPageMarkdown(deps: Deps) {
           const values = new Map(
             cells.map((entry) => [`${entry.r}\u0000${entry.c}`, entry.v]),
           );
-          const shownColumns = columns.slice(0, PIVOT_MAX_COLUMNS);
-          const shownRows = rows.slice(0, PIVOT_MAX_ROWS);
+          const { rows: shownRows, columns: shownColumns } = pivotShown(
+            rows,
+            columns,
+          );
           // Each total is its own query: a rate or a distinct count does not add up.
           const totals = pivot.totals
             ? {

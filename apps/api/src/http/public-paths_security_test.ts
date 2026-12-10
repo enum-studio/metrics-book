@@ -769,8 +769,11 @@ it("walks every REST endpoint and opens only the token download and render excha
       .filter((path) => path.startsWith("/api/v1/"))
       .sort(),
   );
-  expect(paths.size).toBe(135);
+  // 136: /api/v1/cache, the answer cache's version (#221), joined the two
+  // contract routes; pages_security_test.ts proves it refuses without a credential.
+  expect(paths.size).toBe(136);
   for (const path of [
+    "/api/v1/cache",
     "/api/v1/alerts",
     "/api/v1/alerts/:rule/test",
     "/api/v1/goals",
