@@ -466,6 +466,8 @@ export default function MapChart(props: MapChartProps) {
     let chart: Chart | null = null;
     // The px a degree of longitude takes at zoom 1, read once laid out.
     let perDegree = 0;
+    // Counts georoam events, to tell whether the clamp's own roam reached the handler.
+    let roams = 0;
     const toPixel = (longitude: number, latitude: number) =>
       pair(chart?.convertToPixel({ geoIndex: 0 }, [longitude, latitude]));
     const pixel = (point: MapPoint) => toPixel(point.longitude, point.latitude);
@@ -555,25 +557,27 @@ export default function MapChart(props: MapChartProps) {
      * setOption: inside a georoam handler ECharts writes its own centre back
      * after, so a set centre would be lost on the next roam. The action's
      * georoam finds the view settled, so this does not loop. Returns where
-     * the map is after.
+     * the map is after, and whether it dispatched: that nested georoam has
+     * already told the reader and regrouped, so the caller must not again.
      */
-    const settle = (): MapRoam | null => {
+    const settle = (): { roam: MapRoam | null; dispatched: boolean } => {
       const now = here();
-      if (chart === null || now === null) return now;
+      if (chart === null || now === null)
+        return { roam: now, dispatched: false };
       const across = degreeWidth();
       const down = across * latitudeRatio();
       const center = clampCenter(now.center, {
         longitude: chart.getWidth() / across,
-        latitude: down > 0 ? chart.getHeight() / down : Infinity,
+        latitude: down > 0 ? chart.getHeight() / down : Number.NaN,
       });
       if (
         Math.abs(center[0] - now.center[0]) < 1e-9 &&
         Math.abs(center[1] - now.center[1]) < 1e-9
       )
-        return now;
+        return { roam: now, dispatched: false };
       // Pan by the px that bring the clamped centre to the box's middle.
       const target = toPixel(center[0], center[1]);
-      if (target === null) return now;
+      if (target === null) return { roam: now, dispatched: false };
       chart.dispatchAction({
         type: "geoRoam",
         componentType: "geo",
@@ -581,7 +585,7 @@ export default function MapChart(props: MapChartProps) {
         dx: chart.getWidth() / 2 - target[0],
         dy: chart.getHeight() / 2 - target[1],
       });
-      return here();
+      return { roam: here(), dispatched: true };
     };
     const moved = () => {
       regroup();
@@ -598,7 +602,12 @@ export default function MapChart(props: MapChartProps) {
       // Clusters and heat gather in screen space, so they need the map laid out first.
       moved();
       drawn.on("georoam", () => {
-        const now = settle();
+        roams += 1;
+        const seen = roams;
+        const { roam: now, dispatched } = settle();
+        // The clamp's own georoam, run inside the dispatch, has already
+        // reported and regrouped.
+        if (dispatched && roams !== seen) return;
         if (now !== null) callbacks.current.onRoam?.(now);
         moved();
       });

@@ -396,11 +396,12 @@ it("stops a pan with the view's edge at the world's edge, and the other half sto
 });
 
 it.each([
-  [341, 318],
-  [310, 382],
+  [341, 318, false],
+  [310, 382, false],
+  [1200, 300, true],
 ])(
   "at the zoom floor in a %ix%i box the view is the whole world, however it was panned",
-  (width, height) => {
+  (width, height, wide) => {
     observe();
     sizeBox({ width, height });
     const container = document.body.appendChild(document.createElement("div"));
@@ -416,18 +417,80 @@ it.each([
     roamBy(chart, { zoom: 0.0001, originX: width - 5, originY: 7 });
     for (const each of [chart, other]) {
       const view = edges(each);
-      expect(view.west).toBeCloseTo(-180, 4);
-      expect(view.east).toBeCloseTo(180, 4);
-      expect((view.north + view.south) / 2).toBeCloseTo(0, 4);
+      if (wide) {
+        // Latitude fills the height, so the view is wider than the world and
+        // sits on its middle across, with no pole past the box. Up and down
+        // it shows 170 degrees, so it has 10 degrees of play and may rest on
+        // either pole.
+        expect(view.west).toBeLessThan(-180);
+        expect(view.east).toBeGreaterThan(180);
+        expect(view.north).toBeLessThanOrEqual(90 + 1e-6);
+        expect(view.south).toBeGreaterThanOrEqual(-90 - 1e-6);
+      } else {
+        expect(view.west).toBeCloseTo(-180, 4);
+        expect(view.east).toBeCloseTo(180, 4);
+      }
       expect(geoOf(each)?.center?.[0]).toBeCloseTo(0, 4);
-      expect(geoOf(each)?.center?.[1]).toBeCloseTo(0, 4);
+      if (!wide) {
+        expect((view.north + view.south) / 2).toBeCloseTo(0, 4);
+        expect(geoOf(each)?.center?.[1]).toBeCloseTo(0, 4);
+      }
     }
     // Dragging at the floor moves nothing.
     roamBy(chart, { dx: 90, dy: -90 });
-    expect(edges(chart).west).toBeCloseTo(-180, 4);
-    expect(geoOf(chart)?.center?.[1]).toBeCloseTo(0, 4);
+    expect(geoOf(chart)?.center?.[0]).toBeCloseTo(0, 4);
+    if (!wide) expect(geoOf(chart)?.center?.[1]).toBeCloseTo(0, 4);
   },
 );
+
+it("keeps the east edge inside the world when the box widens", () => {
+  const resized = observe();
+  const size = { width: 400, height: 400 };
+  sizeBox(size);
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(<Held view="points" />);
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  zoomIn(chart);
+  roamBy(chart, { dx: -1e6, dy: 0 });
+  expect(edges(chart).east).toBeCloseTo(180, 5);
+  size.width = 1400;
+  resized();
+  expect(edges(chart).east).toBeLessThanOrEqual(180 + 1e-6);
+  expect(edges(chart).west).toBeGreaterThanOrEqual(-180 - 1e-6);
+});
+
+it("regroups and reports once per roam that the edge clamp moves", () => {
+  observe();
+  sizeBox({ width: 600, height: 400 });
+  const onBounds = vi.fn();
+  const onRoam = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      <MapChart
+        {...props}
+        view="points"
+        roam={null}
+        onRoam={onRoam}
+        onBounds={onBounds}
+      />,
+    );
+  });
+  const [chart] = charts();
+  if (chart === undefined) throw new Error("the map drew no chart");
+  roamBy(chart, { dx: -1e6, dy: 0 });
+  onBounds.mockClear();
+  onRoam.mockClear();
+  // Already at the east edge, so this roam is moved back by the clamp.
+  roamBy(chart, { dx: -500, dy: 0 });
+  expect(onBounds).toHaveBeenCalledTimes(1);
+  expect(onRoam).toHaveBeenCalledTimes(1);
+});
 
 it("fits a point at 88.5 north inside a view whose top stops at the pole", () => {
   observe();

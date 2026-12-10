@@ -385,7 +385,7 @@ export function zoomLimit(
 }
 
 /** The world's edges in degrees, which no view of the map may reach past. */
-export const WORLD = { west: -180, east: 180, south: -90, north: 90 } as const;
+const WORLD = { west: -180, east: 180, south: -90, north: 90 } as const;
 
 /**
  * The centre that keeps a view inside the world. `span` is the degrees the
@@ -393,6 +393,7 @@ export const WORLD = { west: -180, east: 180, south: -90, north: 90 } as const;
  * reader never sees blank space beyond a pole or the date line. An axis the
  * view covers whole centres on the world's middle. ECharts' geo is linear in
  * degrees on both axes, so the span is the box's px over the px a degree takes.
+ * A span of NaN (or 0, or Infinity) means unknown: that axis is left alone.
  */
 export function clampCenter(
   center: readonly [number, number],
