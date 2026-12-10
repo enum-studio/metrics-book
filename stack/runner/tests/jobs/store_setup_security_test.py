@@ -73,6 +73,8 @@ def test_existing_named_volume_upgrades_without_step_root_authority(
         docker(
             "run",
             "--rm",
+            "--init",
+            "--pids-limit=256",
             "--name=" + name + "_old",
             *WORKER_OPTIONS,
             "--cap-add=CHOWN",
@@ -175,6 +177,8 @@ print('upgraded and attacks denied')
         docker(
             "run",
             "--rm",
+            "--init",
+            "--pids-limit=256",
             "--name=" + name + "_serve_init",
             *[option for option in WORKER_OPTIONS if option != "--cap-add=KILL"],
             mount,
@@ -210,6 +214,8 @@ print('upgraded and attacks denied')
             assert "upgraded and attacks denied" in docker(
                 "run",
                 "--rm",
+                "--init",
+                "--pids-limit=256",
                 "--name=" + name + "_" + suffix,
                 *WORKER_OPTIONS,
                 "--cap-add=CHOWN",
