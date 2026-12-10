@@ -991,7 +991,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   The API also refuses a records read that filters on a masked narrow key,
   with `masked_field_filter`, or `masked_field_denied` for a `deny` tag.
 - 2026-12-10: `run.failed` and `transform_full_refresh_invalid` added.
-  `mbr run --json` refuses with the first when the run failed or was skipped;
+  `mbr run --json` refuses with the first when the run failed, was skipped or
+  never started;
   the second is a `full_refresh` job argument that is not true or false.
 - 2026-12-09: `apps.name_repeated`, `apps.not_https`, `apps.wildcard`,
   `apps.origin_not_bare`, `apps.redirect_invalid` and `apps.scope_not_allowed`

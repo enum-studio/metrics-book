@@ -125,14 +125,23 @@ def stoppable() -> Iterator[None]:
     try:
         yield
     except Stopped as stopped:
-        typer.echo(f"mbr: {stopped}", err=True)
-        raise typer.Exit(code=128 + stopped.signum) from None
+        message = f"mbr: {stopped}"
+        typer.echo(message, err=True)
+        raise Failed(message, 128 + stopped.signum) from None
+
+
+class Failed(typer.Exit):
+    """An exit that keeps what it said, for a command that answers in JSON."""
+
+    def __init__(self, message: str, code: int) -> None:
+        super().__init__(code=code)
+        self.message = message
 
 
 def fail(message: str, *, code: int = 2) -> NoReturn:
     """Reports misuse with 2, or a refused operational request with 1."""
     typer.echo(message, err=True)
-    raise typer.Exit(code=code)
+    raise Failed(message, code)
 
 
 def required(name: str) -> str:
@@ -424,6 +433,21 @@ def run_command(
     Example, rebuilding incremental marts from scratch:
     mbr run chain --args '{"full_refresh": true}' --json
     """
+    try:
+        with stdout_to_stderr() if json_output else nullcontext():
+            outcome = run_now(job, trigger, arguments, max_wait_seconds)
+    except Failed as failed:
+        if json_output:
+            emit_run(run_refused(job, failed.message))
+        raise
+    if json_output:
+        emit_run(run_result(outcome))
+    raise typer.Exit(code=outcome.exit_code)
+
+
+def run_now(
+    job: str, trigger: str, arguments: str, max_wait_seconds: float | None
+) -> Outcome:
     if job == "model_profiles":
         fail("Use mb model profile to request authorized model work.", code=1)
     if job != "restore_test":
@@ -435,20 +459,48 @@ def run_command(
         except ProjectError as error:
             fail(str(error))
         try:
-            with redirect_stdout(sys.stderr) if json_output else nullcontext():
-                outcome = execute(
-                    project,
-                    job,
-                    trigger=triggered,
-                    arguments=job_arguments(arguments),
-                    max_wait_seconds=max_wait_seconds,
-                )
+            return execute(
+                project,
+                job,
+                trigger=triggered,
+                arguments=job_arguments(arguments),
+                max_wait_seconds=max_wait_seconds,
+            )
         except JobError as error:
             # An import error is the job's own code talking.
             fail(redact(str(error), secret_values(project, os.environ)))
-    if json_output:
-        typer.echo(json.dumps(run_result(outcome).document("mbr run"), indent=2))
-    raise typer.Exit(code=outcome.exit_code)
+
+
+@contextmanager
+def stdout_to_stderr() -> Iterator[None]:
+    """Everything written to stdout goes to stderr, a child process's too, so
+    the document mbr run --json prints is all that stdout holds."""
+    sys.stdout.flush()
+    kept = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        with redirect_stdout(sys.stderr):
+            yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(kept, 1)
+        os.close(kept)
+
+
+def emit_run(result: Result) -> None:
+    typer.echo(json.dumps(result.document("mbr run"), indent=2))
+
+
+def run_refused(job: str, message: str) -> Result:
+    """What mbr run --json prints when it ends without a finished run."""
+    refusal = Refusal(
+        codes.RUN_FAILED,
+        "job",
+        job,
+        message,
+        "Fix what it says, then run it again; mbr run --help shows the arguments.",
+    )
+    return Result(refusals=(refusal,), details={"job": job, "run_id": None})
 
 
 def run_result(outcome: Outcome) -> Result:

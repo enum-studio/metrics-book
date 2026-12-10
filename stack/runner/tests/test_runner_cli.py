@@ -456,6 +456,43 @@ def test_run_with_json_prints_one_document_apart_from_the_job_s_output(
     assert "from the job" in result.stderr
 
 
+def test_run_with_json_keeps_a_child_s_output_off_stdout(
+    database: Database, project: Project, capfd: pytest.CaptureFixture[str]
+) -> None:
+    write_job(project.root, "shell", 'os.system("echo from a child")\n')
+    capfd.readouterr()
+    with embedded_lane_entry():
+        result = CliRunner().invoke(app, ["run", "shell", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["status"] == "passed"
+    written = capfd.readouterr()
+    assert "from a child" in written.err
+    assert "from a child" not in written.out
+
+
+@pytest.mark.parametrize(
+    ("arguments", "said"),
+    [
+        (["nope"], "there is no job 'nope'"),
+        (["noop", "--args", "not json"], "--args is not JSON"),
+        (["noop", "--trigger", "cron"], "--trigger is one of"),
+    ],
+)
+def test_run_with_json_answers_an_exit_before_the_run_in_json_too(
+    project: Project, arguments: list[str], said: str
+) -> None:
+    with embedded_lane_entry():
+        result = CliRunner().invoke(app, ["run", *arguments, "--json"])
+
+    assert result.exit_code == 2, result.output
+    document = json.loads(result.stdout)
+    assert (document["ok"], document["run_id"]) == (False, None)
+    (refusal,) = document["refusals"]
+    assert refusal["code"] == "run.failed"
+    assert said in refusal["rule"]
+
+
 def test_an_unknown_job_is_refused_naming_the_known_ones(project: Project) -> None:
     write_job(project.root, "load_shop", "pass")
 
