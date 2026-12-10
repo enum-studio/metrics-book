@@ -1,6 +1,7 @@
-/* The profit and loss statement. Lines read quietly; a subtotal and the
-   bottom line are bands in the brand's soft accent, so the statement's steps read
-   at a glance; a rate reads in italic accent beside the amounts; a section
+/* The profit and loss statement. Lines read quietly; a subtotal is a light
+   neutral band below a rule and the bottom line a firmer one above a double
+   rule, so the statement's steps read at a glance and colour means only
+   better or worse; a rate reads in quiet italics under its total; a section
    band in the sunken grey starts each part. The label column holds still on the left and the
    total, its share and its change hold still on the right while the months
    scroll sideways between them, so a long period never widens the page and
@@ -203,40 +204,58 @@
   color: var(--mb-ink);
   font-weight: 500;
 }
-/* A subtotal and the bottom line: a band in the soft accent across every
-   column, the held ones included, in full ink. The bottom line adds a rule
-   in the accent above it, so it reads as the end of the statement. */
+/* A subtotal and the bottom line: neutral bands, as a finance statement draws
+   them, so colour keeps its one meaning on the page, better or worse. A
+   subtotal is a light band below a rule; the bottom line a firmer band with
+   the accountant's double rule under it. Both run across every column, the
+   held ones included. */
 .mb-pl tr[data-row="total"] > *,
 .mb-pl tr[data-row="bottom"] > * {
   font-weight: 600;
   color: var(--mb-ink);
-  background-color: var(--mb-accent-soft);
-  border-bottom-color: var(--mb-surface);
+}
+.mb-pl tr[data-row="total"] > * {
+  border-top: 1px solid var(--mb-ink-muted);
+  background-color: color-mix(
+    in oklab,
+    var(--mb-sunken) 60%,
+    var(--mb-surface)
+  );
 }
 .mb-pl tr[data-row="bottom"] > * {
   padding-block: 0.625rem;
   font-weight: 700;
-  border-top: 2px solid var(--mb-accent);
+  border-top: 1px solid var(--mb-ink-secondary);
+  border-bottom: 3px double var(--mb-ink-secondary);
+  background-color: color-mix(in oklab, var(--mb-ink) 7%, var(--mb-surface));
 }
-/* The verdict colours lean toward the ink on a band, so better and worse
-   keep their contrast on the tint in light and dark alike. */
-.mb-pl tr[data-row="total"] > td[data-verdict="better"],
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="better"] {
+  color: var(--mb-better);
+}
+.mb-pl
+  tr:is([data-row="total"], [data-row="bottom"])
+  > td[data-verdict="worse"] {
+  color: var(--mb-worse);
+}
+/* The bottom line's firmer band leans its verdict toward the ink, so better
+   and worse keep their contrast on it in light and dark alike. */
 .mb-pl tr[data-row="bottom"] > td[data-verdict="better"] {
-  color: color-mix(in oklab, var(--mb-better) 75%, var(--mb-ink));
+  color: color-mix(in oklab, var(--mb-better) 80%, var(--mb-ink));
 }
-.mb-pl tr[data-row="total"] > td[data-verdict="worse"],
 .mb-pl tr[data-row="bottom"] > td[data-verdict="worse"] {
-  color: color-mix(in oklab, var(--mb-worse) 75%, var(--mb-ink));
+  color: color-mix(in oklab, var(--mb-worse) 80%, var(--mb-ink));
 }
-/* A rate: italic in the accent, a step in under the total it explains,
-   added to nothing. */
+/* A rate: italic and quiet, a step in under the total it explains, added
+   to nothing. Its change keeps its verdict colour. */
 .mb-pl tr[data-row="ratio"] {
   --mb-pl-depth: 1;
 }
 .mb-pl tr[data-row="ratio"] > th,
 .mb-pl tr[data-row="ratio"] > td:not([data-change]) {
   font-style: italic;
-  color: var(--mb-accent);
+  color: var(--mb-ink-secondary);
 }
 /* A section band: the sunken grey across the statement, its name held at
    the left as the months scroll. A band with no name is a plain gap. */
@@ -259,6 +278,9 @@
 }
 .mb-pl tbody tr:last-child > * {
   border-bottom-width: 0;
+}
+.mb-pl tbody tr[data-row="bottom"]:last-child > * {
+  border-bottom-width: 3px;
 }
 /* The hover tint lies over each cell's own fill, so a held column stays
    opaque and the months never show through it. */
