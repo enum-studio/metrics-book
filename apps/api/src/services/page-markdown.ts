@@ -8,6 +8,20 @@ import {
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
+import { scalarsAql } from "@metrics-book/charts/page-queries";
+import {
+  bottomLine,
+  ratioChange,
+  statementChange,
+  statementColumnsAql,
+  statementCompares,
+  statementGrain,
+  statementGroups,
+  statementLines,
+  statementShare,
+  statementSteps,
+  statementValues,
+} from "@metrics-book/charts/profit-and-loss";
 import {
   tableDataset,
   passOverHidden,
@@ -492,6 +506,211 @@ export function createPageMarkdown(deps: Deps) {
           : String(answer.total_rows);
       return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
     }
+    /**
+     * A profit and loss statement as one table: each line as a reader sees
+     * it, costs negative, a column per grain step, the period's total, the
+     * share of the base line and the change on the comparison, read through
+     * the queries the page read plans: one per dataset and period.
+     */
+    async function statementTable(
+      inputs: CatalogBlock[string],
+      checkPending: (part: string) => void,
+    ) {
+      const lines = statementLines(inputs);
+      if (lines.length === 0) return "";
+      const details = await mapReads(lines, async (line) =>
+        line.ref === null ? null : metric(line.ref),
+      );
+      const groups = statementGroups(
+        lines,
+        (index) => details[index]?.values?.date ?? null,
+      );
+      const grain = statementGrain(inputs);
+      const comparison =
+        statementCompares(inputs) && applied.comparison !== null
+          ? applied.comparison
+          : null;
+      const number = (value: unknown) =>
+        typeof value === "number" || typeof value === "string"
+          ? Number(value)
+          : null;
+      const current = lines.map((): number | null => null);
+      const previous = lines.map((): number | null => null);
+      const byStep = lines.map(() => new Map<string, number | null>());
+      const buckets = new Set<string>();
+      // A line masked for the requester reads null: the note says so.
+      const masked = new Map<number, string>();
+      const noteMasked = (
+        group: (typeof groups)[number],
+        entries: readonly { field: string; tag: string }[] | undefined,
+      ) => {
+        for (const entry of entries ?? []) {
+          const at = /^value_(\d+)$/.exec(entry.field)?.[1];
+          const index = at === undefined ? undefined : group.lines[Number(at)];
+          if (index !== undefined) masked.set(index, entry.tag);
+        }
+      };
+      for (const group of groups) {
+        const metrics = group.lines.map(
+          (index) => lines[index]?.ref?.metric ?? "",
+        );
+        const totals = async (
+          into: (number | null)[],
+          range: typeof applied.range,
+        ) => {
+          const answer = await query({
+            dataset: group.dataset,
+            aql: scalarsAql(metrics, group.date, range),
+            input,
+          });
+          noteMasked(group, answer.masked_fields);
+          const row = answer.result.records[0] ?? [];
+          for (const [at, index] of group.lines.entries())
+            into[index] = number(
+              row[answer.result.fields.indexOf(`value_${String(at)}`)],
+            );
+        };
+        await totals(current, applied.range);
+        if (comparison !== null) await totals(previous, comparison);
+        const answer = await query({
+          dataset: group.dataset,
+          aql: statementColumnsAql(metrics, group.date, applied.range, grain),
+          input,
+          limit: 1000,
+          page_size: 1000,
+        });
+        noteMasked(group, answer.masked_fields);
+        const { fields, records } = answer.result;
+        for (const row of records) {
+          const at = row[fields.indexOf("bucket")];
+          if (typeof at !== "string") continue;
+          const step = at.slice(0, 10);
+          buckets.add(step);
+          for (const [column, index] of group.lines.entries())
+            byStep[index]?.set(
+              step,
+              number(row[fields.indexOf(`value_${String(column)}`)]),
+            );
+        }
+      }
+      const steps =
+        grain === "month"
+          ? statementSteps(applied.range, grain)
+          : [...buckets].sort();
+      const shown = statementValues(lines, (index) => current[index] ?? null);
+      const before = statementValues(lines, (index) => previous[index] ?? null);
+      const columns = steps.map((step) =>
+        statementValues(lines, (index) => byStep[index]?.get(step) ?? null),
+      );
+      const base = lines.find((line) => line.base);
+      const bottom = bottomLine(lines);
+      const formatOf = (index: number): string | null => {
+        const line = lines[index];
+        if (line === undefined) return null;
+        return (
+          details[index]?.format ??
+          line.children.map(formatOf).find((each) => each !== null) ??
+          null
+        );
+      };
+      const percent = (value: number | null) =>
+        value === null ? "" : pivotText(value, "0.0%", deps.brand);
+      const nameOf = (line: (typeof lines)[number]) =>
+        line.label ?? details[line.index]?.label ?? line.ref?.metric ?? "";
+      // A rate's change is in points of the rate: 0.012 reads +1.2 pt.
+      const points = (value: number | null) =>
+        value === null
+          ? ""
+          : `${value > 0 ? "+" : ""}${pivotText(value * 100, "0.0", deps.brand)} pt`;
+      const width =
+        1 +
+        columns.length +
+        1 +
+        (base === undefined ? 0 : 1) +
+        (comparison === null ? 0 : 1);
+      const rows = lines.flatMap((line) => {
+        // A band is its name alone, bold; a band with no name is no row.
+        if (line.kind === "section")
+          return line.label === null || line.label === ""
+            ? []
+            : [[`**${line.label}**`, ...Array<string>(width - 1).fill("")]];
+        const write = (value: number | null) =>
+          pivotText(value, formatOf(line.index), deps.brand);
+        const name = `${"· ".repeat(line.depth)}${nameOf(line)}`;
+        if (line.kind === "ratio")
+          return [
+            [
+              `*${name}*`,
+              ...columns.map((column) => write(column[line.index] ?? null)),
+              write(shown[line.index] ?? null),
+              ...(base === undefined ? [] : [""]),
+              ...(comparison === null
+                ? []
+                : [
+                    points(
+                      ratioChange(
+                        shown[line.index] ?? null,
+                        before[line.index] ?? null,
+                        details[line.index]?.tags.includes(
+                          "direction:lower_is_better",
+                        ) ?? false,
+                      ).change,
+                    ),
+                  ]),
+            ],
+          ];
+        const { change } = statementChange(
+          shown[line.index] ?? null,
+          before[line.index] ?? null,
+          line.effective,
+        );
+        return [
+          [
+            line.total || line.index === bottom ? `**${name}**` : name,
+            ...columns.map((column) => write(column[line.index] ?? null)),
+            write(shown[line.index] ?? null),
+            ...(base === undefined
+              ? []
+              : [
+                  percent(
+                    statementShare(
+                      shown[line.index] ?? null,
+                      shown[base.index] ?? null,
+                    ),
+                  ),
+                ]),
+            ...(comparison === null ? [] : [percent(change)]),
+          ],
+        ];
+      });
+      const baseName = base === undefined ? "" : nameOf(base);
+      const table = `${markdownTable(
+        [
+          "Line",
+          ...steps,
+          "Total",
+          ...(base === undefined ? [] : [`% of ${baseName}`]),
+          ...(comparison === null
+            ? []
+            : [
+                applied.compare === "prior_year"
+                  ? "Change vs last year"
+                  : "Change vs previous period",
+              ]),
+        ],
+        rows,
+      )}\n\nAmounts taken off show as negative, so each column adds down to the bottom line. A change is on the line's own amount; a rate's, in points.${[
+        ...masked,
+      ]
+        .sort(([a], [b]) => a - b)
+        .map(
+          ([index, tag]) =>
+            `\n- ${cell(lines[index] === undefined ? "" : nameOf(lines[index]))} is masked for you by the policy tag ${cell(tag)}`,
+        )
+        .join("")}`;
+      checkPending(table);
+      return table;
+    }
     async function renderBlock(
       kind: string,
       inputs: CatalogBlock[string],
@@ -776,6 +995,8 @@ export function createPageMarkdown(deps: Deps) {
           text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           break;
         }
+      } else if (kind === "profit_and_loss") {
+        text = await statementTable(inputs, checkPending);
       } else if (kind === "pivot") {
         // Each metric as its own grid, rows down and columns across, through
         // the builder the page read and the browser send.

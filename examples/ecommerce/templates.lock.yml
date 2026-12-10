@@ -20,7 +20,7 @@ templates:
       pages/management/acquisition.yml: d23ec3f415d84b8fe2ffd5334a27897df9433d81dff31d42fd11f7ceae83d8d9
       pages/management/funnel.yml: d07c2add99fe3382406755c10b94b2210676acdc3a2cf0b051c3c4ad98ed99ae
       pages/management/overview.yml: d28a21b4076e8eaa093115d309316a7f007da7645cc5d1c3ac2ac6c7275a22d3
-      pages/management/profit.yml: 50c66f73338dfe2fdd71ddde6a46b5a3af3310a9fa3802110a0715a57b17ecd2
+      pages/management/profit.yml: a130f023702875c3c0e1e9d0b558d56e18b0dcf6900afe1b4a78f7167b022203
       pages/management/profit/by-market.yml: b1ecb4472a1c6277afbae3893f0c8bb6d951c002e8a8576355fab0eb17c45066
       pages/management/retention.yml: 4e97c5b1e8537cbad15f41d9d0ec6cb362ff0b868fec6ff4885dfe99a9f1e9c0
       pages/operations/[order].yml: 4db1ac7ca12c54062a7de580732a986a13ddbe54cea293bb04f0354c8f79cac4

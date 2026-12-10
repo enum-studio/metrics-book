@@ -13,6 +13,7 @@ import Metrics from "./metrics";
 import Naming from "./naming";
 import Notice from "./notice";
 import Pivot from "./pivot";
+import ProfitAndLoss from "./profit-and-loss";
 import Records from "./records";
 import Table from "./table";
 import Trend from "./trend";
@@ -45,4 +46,5 @@ export const pageBlocks = (prose: Block): Readonly<Record<string, Block>> => ({
   records: Records,
   statement: Statement,
   pivot: Pivot,
+  profit_and_loss: ProfitAndLoss,
 });

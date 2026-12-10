@@ -1836,3 +1836,84 @@ it("leaves a cut pivot's last row and its total out", async () => {
   expect(text).toContain("| Total | 70.00 | 70.00 |");
   expect(text).toContain("which may be cut partway, is left out.");
 });
+
+it("writes a statement's section band, its bold bottom line and a rate in points", async () => {
+  const { markdown, reads, dependencies } = reader();
+  dependencies.catalog.getMetric = (_as, { name }) =>
+    Promise.resolve({
+      ...detail,
+      name: name.split(".").at(-1) ?? name,
+      format: name.endsWith("margin") ? "0.0%" : "0.00",
+    });
+  // Totals for the period, then for the comparison, then the month columns.
+  const totals = [
+    ["100", "60", "40", "0.4"],
+    ["80", "50", "30", "0.375"],
+  ];
+  dependencies.queries.queryDataset = (as, input) => {
+    reads.push({ principal: as, input });
+    const columns = input.aql.includes("bucket");
+    return Promise.resolve({
+      result_id: "result",
+      request_id: "request",
+      total_rows: columns ? 0 : 1,
+      next_cursor: null,
+      columns: [],
+      result: {
+        fields: [
+          ...(columns ? ["bucket"] : []),
+          "value_0",
+          "value_1",
+          "value_2",
+          "value_3",
+        ],
+        records: columns ? [] : [totals.shift() ?? []],
+      },
+      has_more: false,
+      timings: { steps: [], end_ms: 0 },
+      sql_hash: "hash",
+      link: null,
+      link_target: { kind: "dataset", key: { name: "sales" } },
+      warnings: [],
+    });
+  };
+  const line = (metric: string) => ({ dataset: "sales", metric });
+  const text = await markdown(principal, {
+    ...page,
+    sections: [
+      {
+        blocks: [
+          {
+            profit_and_loss: {
+              lines: [
+                { section: "Sales" },
+                { metric: line("net_sales"), label: "Net sales", base: true },
+                { metric: line("cogs"), label: "Cost of goods", sign: -1 },
+                { metric: line("profit"), label: "Profit", total: true },
+                { metric: line("margin"), label: "Margin", ratio: true },
+                { section: "" },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const rows = text.split("\n").filter((row) => row.startsWith("| "));
+  expect(rows.slice(2).map((row) => row.split(" | ")[0])).toEqual([
+    "| **Sales**",
+    "| Net sales",
+    "| Cost of goods",
+    "| **Profit**",
+    "| *Margin*",
+  ]);
+  // A rate has no share and its change is in points: 37.5% to 40.0%.
+  expect(rows.at(-1)).toMatch(
+    /\| \*Margin\* \|.*\| 40\.0% \| {2}\| \+2\.5 pt \|$/,
+  );
+  expect(rows.find((row) => row.startsWith("| **Profit**"))).toMatch(
+    /\| 40\.00 \| 40\.0% \| 33\.3% \|$/,
+  );
+  // One dataset: its totals twice and its columns once.
+  expect(reads).toHaveLength(3);
+});
