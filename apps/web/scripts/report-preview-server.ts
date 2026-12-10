@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,78 @@ const stack = await startStack(
     writeFileSync(
       join(folder, "catalog/reports.json"),
       JSON.stringify({ reports }),
+    );
+    // A statement that prints every kind of block, for the printed-statement
+    // test: it reads the PDF's text for controls and for a heading left alone
+    // at the foot of a page. The fillers set where each page breaks.
+    const filler = (title: string, repeat: number) =>
+      `  - title: ${title}
+    blocks:
+      - prose:
+          text: "${"Spacer paragraph. ".repeat(repeat)}"
+`;
+    const trend = (title: string) => `  - title: ${title}
+    blocks:
+      - trend:
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+          grain: day
+`;
+    const pivot = (title: string) => `  - title: ${title}
+    blocks:
+      - pivot:
+          rows: fct_orders_base__orders.shipping_country_code
+          columns: fct_orders_base__orders.channel
+          metrics: [total_net_sales_excl_vat, number_of_orders]
+          totals: true
+`;
+    mkdirSync(join(folder, "pages/print_probe"), { recursive: true });
+    writeFileSync(
+      join(folder, "pages/print_probe/[product].yml"),
+      `page: Print probe
+filters:
+  - period
+sections:
+  - blocks:
+      - statement:
+          label: dim_products_base__products.product_title
+          dataset: ecommerce_sales
+          size: a4
+          facts:
+            - dim_products_base__products.product_category
+            - dim_products_base__products.brand
+${filler("Filler A", 30)}${trend("Trend one")}${filler("Filler B", 12)}${pivot("Pivot one")}${filler("Filler C", 40)}${trend("Trend two")}${pivot("Pivot two")}${filler("Filler D", 25)}${trend("Trend three")}  - title: Orders of this product
+    blocks:
+      - table:
+          rows: fct_orders_base__orders.order
+          label: fct_orders_base__orders.order_number
+          sort: fct_orders_base__orders.order_created_date
+          direction: asc
+          columns:
+            - dimension: order_created_date
+              label: Date
+            - dimension: sales_channel
+              label: Channel
+            - metric: total_net_sales_excl_vat
+              label: Net sales
+`,
+    );
+    // The page catalog was written when the project was staged, before this page.
+    execFileSync(
+      "uv",
+      [
+        "run",
+        "--frozen",
+        "python",
+        "-c",
+        "import sys; from pathlib import Path; " +
+          "from metrics_book.page_catalog import page_catalog_json; " +
+          "root = Path(sys.argv[1]); " +
+          "(root / 'catalog/pages.json').write_text(page_catalog_json(root))",
+        folder,
+      ],
+      { cwd: root, stdio: ["ignore", "inherit", "inherit"] },
     );
     const accounts = join(folder, "access/service_accounts.yml");
     writeFileSync(
@@ -75,12 +148,10 @@ writeFileSync(
     server_pid: process.pid,
     database_port: new URL(roleUrl("jobs_rw")).port,
     database_name: new URL(roleUrl("jobs_rw")).pathname.slice(1),
-    git_sha: (await import("node:child_process"))
-      .execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: root,
-        encoding: "utf8",
-      })
-      .trim(),
+    git_sha: execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim(),
     audit_after: before.rows[0]?.id,
   }),
 );
