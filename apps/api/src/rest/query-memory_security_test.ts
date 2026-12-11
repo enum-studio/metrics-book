@@ -544,6 +544,7 @@ async function measureShippedApi(): Promise<void> {
     AUTH_SECRET: SECRET,
     PROJECT_ROOT: "/project",
     PUBLIC_BASE_URL: BASE,
+    TRUSTED_PROXIES: "127.0.0.1",
     PORT: "3000",
     ...(slots ? { ANFRA_QUERIES_IN_FLIGHT: slots } : {}),
   };
