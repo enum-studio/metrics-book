@@ -1819,7 +1819,8 @@ Ops reports, request inspection and job writes each use their own two-connection
 pool with statement and client deadlines. Separate credential and query-evidence
 pools keep reads from occupying authentication, revocation, rollback or evidence
 connections. API-key checks keep ten credential connections. One API process
-can open at most 66 connections; the shared Postgres budget is recorded in
+can open at most 68 connections, 72 with syncs, and keeps an idle one five
+minutes; the shared Postgres budget is recorded in
 `docs/decisions/postgres_connections.md`. An exhausted credential pool answers
 503 without database details. The existing
 per-principal ops action limiter bounds reads before database work.
@@ -7867,6 +7868,11 @@ responses must bypass the cache. Persistent Docker-aware firewall rules must
 admit only Cloudflare's IPv4 and IPv6 ranges. Traefik must trust only those
 forwarders; api must trust only its actual Traefik peer. These controls prevent
 direct-origin bypass and preserve distinct client addresses for allowances.
+The api keeps an idle database connection five minutes, so one anonymous burst
+holds the connections it opened, at most each pool's maximum, for five minutes
+after it ends rather than ten seconds; a burst every five minutes keeps them
+open without a continuous flood. The connection budget in
+`docs/decisions/postgres_connections.md` already covers every pool full.
 These are unproved until Martin completes "Put the demo behind Dokploy and
 Cloudflare": reboot and direct-origin refusal checks, plus two independent
 networks proving one address's 429 leaves the other working. The runbook's
