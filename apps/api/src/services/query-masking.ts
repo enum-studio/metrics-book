@@ -367,8 +367,9 @@ async function tagCatalog(
  * A stamp of every reader-independent row read by tagCatalog. A row is
  * length-delimited by Postgres's composite binary format. Its fixed-length
  * digest is sorted with the other row digests. Check source lengths before
- * serializing anything. A compressed JSONB datum gives its compressed size,
- * so leave those catalogs on ordinary snapshot reads.
+ * serializing anything. Budget compressed JSONB by a conservative maximum
+ * expansion. PGLZ back-references emit at most 273 bytes from at least
+ * three bytes. LZ4 extends a match by at most 255 bytes per length byte.
  */
 async function placementStamp(
   db: Queryable,
@@ -396,8 +397,8 @@ async function placementStamp(
      ), sized as (
        select *, count(*) over () as n,
               sum(64::bigint + coalesce(octet_length(first_key),0) + coalesce(octet_length(second_key),0) + coalesce(octet_length(qualifier),0)
-                   + case when pg_column_compression(metadata) is null then coalesce(pg_column_size(metadata),0) else 1048577 end
-                   + case when pg_column_compression(detail) is null then coalesce(pg_column_size(detail),0) else 1048577 end) over () as bytes
+                   + coalesce(pg_column_size(metadata),0)::bigint * case coalesce(pg_column_compression(metadata),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end
+                   + coalesce(pg_column_size(detail),0)::bigint * case coalesce(pg_column_compression(detail),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end) over () as bytes
          from input
      ), parts as materialized (
        select case when n<=8192 and bytes<=1048576 then

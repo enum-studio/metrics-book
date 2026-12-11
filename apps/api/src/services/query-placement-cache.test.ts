@@ -224,6 +224,20 @@ it("reads directly within the statement budget when unused tag definitions conta
       "pii",
     ]);
     expect(await placements("orders", runs)).not.toBe(result);
+    // Small toasted values fit even under the codec's worst-case expansion.
+    await db.query(
+      `delete from catalog_node where starts_with(id,'policy_tag:placement_wide_') and name<>'placement_wide_1'`,
+    );
+    await db.query(
+      `update catalog_node set attrs=jsonb_set(attrs,'{unused}',to_jsonb(repeat('x',8192)))
+       where name='placement_wide_1'`,
+    );
+    const compact = await db.query<{ codec: string }>(
+      "select pg_column_compression(attrs) as codec from catalog_node where name='placement_wide_1'",
+    );
+    expect(compact.rows[0]?.codec).toMatch(/^(pglz|lz4)$/);
+    const small = await placements("small", runs);
+    expect(await placements("small", runs)).toBe(small);
   } finally {
     await db.query(
       "delete from catalog_node where starts_with(id,'policy_tag:placement_wide_')",
