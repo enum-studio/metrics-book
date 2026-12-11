@@ -1634,8 +1634,11 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
       },
       body: JSON.stringify({
         dataset: "ecommerce_sales",
-        // 16,000 bytes a row: a 1000-row page would be about 16 MB.
-        aql: payloadRows(pieces("x", 16000), firstOrderLines(2000)),
+        // Each row's cells are 16,009 bytes of JSON text, so a 1000-row page
+        // would be about 16 MB. The cut keeps 130 rows, 15,982 bytes under
+        // 2 MiB, which leaves room for the wire framing and the column
+        // metadata the probe also counts.
+        aql: payloadRows(pieces("x", 15977), firstOrderLines(2000)),
         limit: 1000,
         page_size: 1000,
         sort,
@@ -1670,9 +1673,11 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
 
 it("refuses an MCP page over two MiB and removes the stored result", async () => {
   const who = await connect();
-  // One row of 150 joined 4000-byte payloads: about 600,000 quote marks, which
-  // escape to 1.2 MB in the stored row and over 3.6 MB in an MCP page.
-  const aql = `dimension fct_orders_base__order_lines.payload = '${'"'.repeat(4000)}';
+  // One row of 150 joined payloads of 4000 quote marks: about 600,000, which
+  // escape to 1.2 MB in the stored row and over 3.6 MB in an MCP page. The
+  // order line id keeps the payload from being a constant, which anfra's
+  // ordered string_agg refuses to sort by.
+  const aql = `dimension fct_orders_base__order_lines.payload = concat('${'"'.repeat(4000)}', fct_orders_base__order_lines.order_line_id);
 explore { measures { joined: string_agg(fct_orders_base__order_lines.payload) } ${firstOrderLines(150)} }`;
   const response = await batchPost(rpc(1, aql, 1), who);
   expect(response.status).toBe(200);
