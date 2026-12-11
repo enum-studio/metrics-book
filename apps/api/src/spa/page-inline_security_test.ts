@@ -153,9 +153,10 @@ const html = (
     headers: { accept: "text/html", ...headers },
   });
 
-async function pageRows(app: ReturnType<typeof createApp>, cookie: string) {
+/** The person's page rows in the audit; /me is asked of the full test app. */
+async function pageRows(account: ReturnType<typeof build>, cookie: string) {
   const me = (await body(
-    await from(app, "/api/v1/me", { headers: { cookie } }),
+    await from(account.app, "/api/v1/me", { headers: { cookie } }),
   )) as { id: string };
   const { rows } = await migrator.query<{
     resource_id: string;
@@ -172,7 +173,7 @@ describe("a person's page HTML", () => {
     const built = build([]);
     const app = application(built.auth);
     const cookie = await signIn(built, ["viewer"]);
-    const before = await pageRows(app, cookie);
+    const before = await pageRows(built, cookie);
     const response = await html(app, "/pages/overview", { cookie });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -200,7 +201,7 @@ describe("a person's page HTML", () => {
     });
     // One decision and one row for the HTML's definition, as for the app's
     // own request (the GET above made the second).
-    const after = await pageRows(app, cookie);
+    const after = await pageRows(built, cookie);
     expect(after.slice(before.length)).toEqual([
       { resource_id: "page:overview", decision: "allow" },
       { resource_id: "page:overview", decision: "allow" },
@@ -211,7 +212,7 @@ describe("a person's page HTML", () => {
     const built = build([]);
     const app = application(built.auth);
     const cookie = await signIn(built, ["viewer"]);
-    const before = await pageRows(app, cookie);
+    const before = await pageRows(built, cookie);
     const text = await (
       await html(app, "/pages/finance/margins", { cookie })
     ).text();
@@ -225,7 +226,7 @@ describe("a person's page HTML", () => {
       answer: await body(fetched),
     });
     expect(text).not.toContain("Secret margins");
-    const after = await pageRows(app, cookie);
+    const after = await pageRows(built, cookie);
     expect(after.slice(before.length)).toEqual([
       { resource_id: "page:finance/margins", decision: "deny" },
       { resource_id: "page:finance/margins", decision: "deny" },
@@ -264,13 +265,13 @@ describe("a person's page HTML", () => {
     const built = build([]);
     const app = application(built.auth);
     const cookie = await signIn(built, ["viewer"]);
-    const before = await pageRows(app, cookie);
+    const before = await pageRows(built, cookie);
     const head = await html(app, "/pages/overview", { cookie }, "HEAD");
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
     const home = await (await html(app, "/", { cookie })).text();
     expect(carried(home)).toBeNull();
-    expect(await pageRows(app, cookie)).toEqual(before);
+    expect(await pageRows(built, cookie)).toEqual(before);
   });
 });
 
@@ -301,7 +302,7 @@ describe("a page's HTML without a person's session", () => {
     const built = build([]);
     const app = application(built.auth);
     const cookie = await signIn(built, ["viewer"]);
-    const before = await pageRows(app, cookie);
+    const before = await pageRows(built, cookie);
     for (const authorization of ["Bearer not-a-token", ""]) {
       const response = await html(app, "/pages/overview", {
         cookie,
@@ -309,6 +310,6 @@ describe("a page's HTML without a person's session", () => {
       });
       expect(carried(await response.text()), authorization).toBeNull();
     }
-    expect(await pageRows(app, cookie)).toEqual(before);
+    expect(await pageRows(built, cookie)).toEqual(before);
   });
 });
