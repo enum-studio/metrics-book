@@ -195,7 +195,8 @@ type Deps = {
     getPage(
       principal: Principal,
       path: string,
-      requestId?: string,
+      requestId: string,
+      mode: "plan",
     ): Promise<
       Pick<
         PageAnswer,
@@ -224,7 +225,7 @@ export function createPageRead(deps: Deps) {
     requestId: string,
   ) {
     const input = pageReadInput.parse(raw);
-    const page = await deps.pages.getPage(principal, path, requestId);
+    const page = await deps.pages.getPage(principal, path, requestId, "plan");
     // An export reads its page as of the day it was asked for, as its
     // renderer draws it (docs/specs/2026-12-02-page-query-planner.md, D5).
     const today =

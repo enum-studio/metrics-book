@@ -1,4 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
+import {
+  QueryObserver,
+  queryOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api, read } from "../../../api/client";
 import { treeQuery } from "../../../api/catalog";
 import {
@@ -30,6 +34,67 @@ import {
 export { columnsOf };
 export type TableRow = Readonly<Record<string, unknown>>;
 export { ANONYMOUS_TABLE_ROWS };
+
+const datasetDetail = (dataset: string, signal: AbortSignal) =>
+  read(
+    api.GET("/api/v1/datasets/{name}", {
+      params: { path: { name: dataset } },
+      signal,
+    }),
+  );
+
+async function tableSchema(
+  dataset: string,
+  signal: AbortSignal,
+): Promise<TableSchema> {
+  const detail = await datasetDetail(dataset, signal);
+  return {
+    models: detail.models.map(({ name, fields }) => ({
+      name,
+      fields: fields.map(({ name, primary_key }) => ({ name, primary_key })),
+    })),
+    dimensions: detail.dimensions.map(({ name }) => ({ name })),
+    metrics: detail.metrics.map(({ name }) => ({ name })),
+    truncated: detail.truncated,
+  };
+}
+
+async function sharedTableSchema(
+  client: QueryClient,
+  source: PartSource,
+  viewer: PageViewer | undefined,
+  dataset: string,
+  signal: AbortSignal,
+): Promise<TableSchema> {
+  const options = queryOptions({
+    queryKey: [
+      "pages",
+      "table-schema",
+      source.read.key,
+      source.read.generation,
+      viewer,
+      dataset,
+    ],
+    queryFn: ({ signal }) => tableSchema(dataset, signal),
+    staleTime: Infinity,
+    retry: false,
+    meta: { keep: () => false },
+  });
+  // Keep the lookup observed while this table needs it. The last observer
+  // leaving cancels the shared fetch.
+  const observer = new QueryObserver(client, { ...options, enabled: false });
+  const stop = observer.subscribe(() => undefined);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const schema = await client.query(options);
+    signal.throwIfAborted();
+    return schema;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
+}
+
 export const tableQuery = (
   inputs: Readonly<Record<string, unknown>>,
   filters: PageFilters,
@@ -70,12 +135,11 @@ export const tableQuery = (
       const detailOf = (dataset: string) => {
         let detail = details.get(dataset);
         if (detail === undefined) {
-          detail = read(
-            api.GET("/api/v1/datasets/{name}", {
-              params: { path: { name: dataset } },
-              signal,
-            }),
-          );
+          signal.throwIfAborted();
+          detail =
+            source === undefined
+              ? datasetDetail(dataset, signal)
+              : sharedTableSchema(client, source, viewer, dataset, signal);
           details.set(dataset, detail);
         }
         return detail;

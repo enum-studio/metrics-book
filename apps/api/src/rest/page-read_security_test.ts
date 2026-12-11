@@ -512,29 +512,55 @@ describe("who may read a page's data", () => {
   it("answers a person's plan without running it", async () => {
     const { app, sql } = services();
     const viewer = await signIn(fixture.built, ["viewer"]);
-    const answer = await read(
-      app(),
-      "sales/overview",
-      { cookie: viewer, origin: BASE },
-      { plan: true },
-    );
-    expect(answer.status).toBe(200);
-    const plan: unknown = await answer.json();
-    expect(plan).toMatchObject({
-      queries: [
-        {
-          dataset: "ecommerce_sales",
-          priority: 0,
-          parts: [
-            { block: "0.0", part: "tile:0:current" },
-            { block: "0.0", part: "tile:0:comparison" },
-          ],
+    const descriptors = vi.spyOn(fixture.catalog, "pageMetricDescriptors");
+    const freshness = vi.spyOn(fixture.catalog, "pageDataFreshness");
+    try {
+      const target = app();
+      const headers = { cookie: viewer, origin: BASE };
+      const definition = await from(target, "/api/v1/pages/sales/overview", {
+        headers,
+      });
+      expect(definition.status).toBe(200);
+      expect(await definition.json()).toMatchObject({
+        metric_descriptors: {
+          items: {
+            [`${SALES.dataset}.${SALES.metric}`]: {
+              values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
+            },
+          },
         },
-      ],
-      refused: [],
-    });
-    expect(JSON.stringify(plan)).toContain("| where(");
-    expect(sql).toEqual([]);
+      });
+      expect(descriptors).toHaveBeenCalledTimes(1);
+      expect(freshness).toHaveBeenCalledTimes(1);
+      descriptors.mockClear();
+      freshness.mockClear();
+
+      const answer = await read(target, "sales/overview", headers, {
+        plan: true,
+      });
+      expect(answer.status).toBe(200);
+      const plan: unknown = await answer.json();
+      expect(plan).toMatchObject({
+        queries: [
+          {
+            dataset: "ecommerce_sales",
+            priority: 0,
+            parts: [
+              { block: "0.0", part: "tile:0:current" },
+              { block: "0.0", part: "tile:0:comparison" },
+            ],
+          },
+        ],
+        refused: [],
+      });
+      expect(JSON.stringify(plan)).toContain("| where(");
+      expect(sql).toEqual([]);
+      expect(descriptors).toHaveBeenCalledTimes(1);
+      expect(freshness).not.toHaveBeenCalled();
+    } finally {
+      descriptors.mockRestore();
+      freshness.mockRestore();
+    }
   });
 
   it("answers a viewer's plan of a guide with a naming block, which plans nothing", async () => {

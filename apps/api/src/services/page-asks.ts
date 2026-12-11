@@ -157,6 +157,16 @@ export async function pageAsks(
     }
     return date;
   };
+  // All tables in this plan share the same reader and their schema lookups.
+  const schemas = new Map<string, Promise<TableSchema>>();
+  const schemaOf = (dataset: string) => {
+    let schema = schemas.get(dataset);
+    if (schema === undefined) {
+      schema = lookups.schema(dataset);
+      schemas.set(dataset, schema);
+    }
+    return schema;
+  };
   let listed: Promise<ListedMetric[]> | undefined;
   const listedMetrics = () => (listed ??= lookups.metrics());
 
@@ -514,15 +524,6 @@ export async function pageAsks(
     const named = tableDataset(inputs);
     const all = named === undefined ? await lookups.datasets() : [named];
     const filterFields = input.filters.map((filter) => filter.field);
-    const schemas = new Map<string, Promise<TableSchema>>();
-    const schemaOf = (dataset: string) => {
-      let schema = schemas.get(dataset);
-      if (schema === undefined) {
-        schema = lookups.schema(dataset);
-        schemas.set(dataset, schema);
-      }
-      return schema;
-    };
     const names =
       named === undefined
         ? await tableDatasetOrder(inputs, all, schemaOf, filterFields)
