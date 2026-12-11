@@ -418,7 +418,8 @@ cookie or bearer token, and a request makes one read instead.
 - **One cookie, one key.** A session is held only when the request names the
   session cookie once and Better Auth's cookie parser reads the same value
   as Hono's, so the key is always the cookie Better Auth resolved, and only
-  when the cookie's signature verifies under `AUTH_SECRET`, computed as
+  when the cookie's signature verifies under the secret Better Auth signs
+  cookies with (`AUTH_SECRET`, or the first of a rotation list), computed as
   Better Auth computes it (`signedCookie` in `auth/authenticate.ts`). A
   forged or garbage cookie is refused before any database statement, as it
   was before the hold (`http/anonymous-limits_security_test.ts`).
