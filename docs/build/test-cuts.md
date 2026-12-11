@@ -493,6 +493,7 @@ Kept on a container of their own, and why:
 | src/services/query.test.ts, the case that pauses anfra | pausing a shared container would stall every other file in the worker |
 | src/http/health.test.ts, the engine failure case | it stops anfra to prove health reports the failure |
 | src/semantic/anfra-fixture.test.ts | it proves the fixture itself, including other data sources |
+| src/semantic/engine-oversized.test.ts | a burst of oversized answers can wedge anfra, so it never touches the shared warm one |
 | test/warning-decisions.ts | the D8 sweep (High) reads definitions from, and to re-record compiles every pair on, a fresh anfra on a repository volume |
 | apps/web/scripts/check-ui-stack.ts | it renames the container into the preview namespace |
 | apps/cli/tests/anfra_answers_support.py (the cassette fixture) | with `MB_RECORD_ANFRA=1`, and for cases absent from the cassette, `mb`'s own `serving` starts anfra: the cassette records replies of the pinned image as `mb check` starts it (read-only, no network, its own mounts), which a shared exec container does not reproduce |
@@ -709,6 +710,7 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `apps/api/src/http/anonymous-limits_security_test.ts` | setup.service | Runs a throwaway --network none container whose two 16k tmpfs mounts are the filesystems it measures; Postgres, Cerbos and anfra come from the shared layer |
 | `apps/api/src/http/health.test.ts` | setup.service | One warm anfra per API test worker (phase 3, shared setup piece 5): it stops anfra to prove health reports the failure |
 | `apps/api/src/rest/query-memory_security_test.ts` | setup.service | Only with QUERY_MEMORY_SHAPE set, a manual measurement: runs the API under --memory=512m and reads its cgroup memory.peak and memory.events; the limit is what it proves. Linux hosts only: the probe container mounts the checkout's node_modules, and a Mac install has no Linux build of @resvg/resvg-js |
+| `apps/api/src/semantic/engine-oversized.test.ts` | setup.service | It sends a burst of oversized answers to an anfra of its own, which a failing fix would leave unable to answer; the warm anfra every file in the worker reads must not be wedged |
 | `apps/api/src/semantic/anfra-fixture.test.ts` | setup.service | One warm anfra per API test worker (phase 3, shared setup piece 5): it proves the fixture itself, including other data sources |
 | `apps/api/src/services/query.test.ts` | setup.service | One warm anfra per API test worker (phase 3, shared setup piece 5): pausing a shared container would stall every other file in the worker |
 | `apps/cli/tests/agent_first/test_atomic_rollback.py` | setup.project | Callers moved onto testkit.project: Creates three arbitrary files and specific modes to test atomic rollback, not a Metrics Book project. |
