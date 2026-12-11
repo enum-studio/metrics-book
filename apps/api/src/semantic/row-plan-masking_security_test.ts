@@ -40,6 +40,9 @@ const aql = {
   order: `explore { dimensions { c: ${orders}.customer_id } sorts { c desc } }`,
   join: `explore { dimensions { k: ${orders}.shipping_country_code } measures { q: sum(${lines}.quantity) } }`,
   ctes: `explore { dimensions { k: ${orders}.shipping_country_code } measures { n: count_distinct(${orders}.customer_id), q: sum(${lines}.quantity) } }`,
+  // anfra compiles max_by and min_by to DuckDB's MAX_BY(value, key).
+  pick_value_aql: `explore { measures { c: max_by(${orders}.customer_id, ${orders}.order_created_date) } }`,
+  pick_key_aql: `explore { dimensions { k: ${orders}.shipping_country_code } measures { c: ${orders}.order_id | min_by(${orders}.order_total_incl_vat_eur) } }`,
 } as const;
 // Shapes AQL does not write, as the row-plan tests write them.
 const written = {
@@ -62,6 +65,9 @@ const written = {
   pick_key_arg_min: `select arg_min(${order}, ${total}) as c ${from}`,
   pick_by_count: `select max_by(k, n) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
   pick_of_count: `select max_by(n, k) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
+  // A tie on a constant key is broken by the call's own ORDER BY.
+  pick_ordered_by_count: `select max_by(k, 1 order by n) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
+  pick_filtered_by_count: `select max_by(k, k) filter (where n > 5) as c from (select "${orders}"."shipping_country_code" as k, count(${customer}) as n ${from} group by 1) s`,
 } as const;
 type Case = keyof typeof aql | keyof typeof written;
 const sql = new Map<Case, string>();
@@ -129,11 +135,13 @@ function expected(name: Case, policy: TagPolicy): Outcome {
     // An `allowed` aggregate may be filtered on: it runs on real values.
     case "measure_filter":
     case "having":
+    case "pick_filtered_by_count":
       return all ? "pass" : count ? "masked_field_filter" : "masked_field_use";
     // A sort orders the rows by the real count, which count_only hides.
     // Picking a row by that count is a sort.
     case "measure_sort":
     case "pick_by_count":
+    case "pick_ordered_by_count":
       return all ? "pass" : "masked_field_use";
     // One group's count, picked by an unmasked key.
     case "pick_of_count":
@@ -180,7 +188,31 @@ describe.each(policies)(
 );
 
 describe("max_by and min_by over unmasked fields", () => {
-  // The metric shape of a real project: the value at the period's end.
+  // The metric shape of a real project: the value at the period's end, as
+  // anfra compiles it, then as DuckDB names the same calls.
+  const compiled = [
+    `explore { measures { v: max_by(${orders}.order_id, ${orders}.order_created_date) } }`,
+    `explore { dimensions { c: ${orders}.channel } measures { v: ${orders} | group(${orders}.order_created_date) | select(${orders}.order_created_date, n: count(${orders}.order_id)) | max_by(n, order_created_date) } }`,
+  ];
+  const plans: string[] = [];
+  beforeAll(async () => {
+    const { engine } = await warmAnfraFixture();
+    for (const text of compiled)
+      plans.push(
+        (await engine.compile({ dataset: "ecommerce_sales", aql: text })).sql,
+      );
+  }, 180_000);
+  it.each(policies)(
+    "pass as anfra compiles them while $mask with aggregates $aggregates is masked on other columns",
+    async (policy) => {
+      expect(plans).toHaveLength(compiled.length);
+      for (const plan of plans) {
+        expect(plan).toMatch(/MAX_BY\(/);
+        const outputs = await verifyMaskedPlan(plan, tagged(policy));
+        expect(outputs.every((each) => each.masked.length === 0)).toBe(true);
+      }
+    },
+  );
   const picks = [
     `select max_by(${order}, ${date}) as c ${from}`,
     `select "${orders}"."shipping_country_code" as k, min_by(${order}, ${date}) as c ${from} group by 1`,
@@ -198,6 +230,63 @@ describe("max_by and min_by over unmasked fields", () => {
         ]);
     },
   );
+});
+
+describe("a name over 63 bytes", () => {
+  // libpg-query cuts it to 63 bytes and DuckDB reads it whole. A metric of a
+  // real project was named with 69 bytes: its plan labels the answer with it.
+  const long =
+    "average_partner_base_cost_per_contracted_place_as_stated_incl_vat_aed";
+  const cut = long.slice(0, 63);
+  const sha = tagPolicy("pii", "Identifies a person.", {
+    mask: "sha256",
+    aggregates: "count_only",
+  });
+  it("is read as a lone label of the outermost select, cut as libpg-query cuts it", async () => {
+    for (const text of [
+      `with t as (select count(${customer}) as n ${from}) select (t.n / 12) as "${long}" from t`,
+      `select count(${customer}) as ${long}, count(${order}) as n ${from}`,
+    ]) {
+      const names = await planNames(text);
+      expect(names.unbindable).toBeUndefined();
+      expect(names.tree).toBeDefined();
+      const outputs = await verifyMaskedPlan(text, tagged(sha));
+      expect(outputs[0]).toMatchObject({ name: cut, masked: [] });
+    }
+    // The label holds the masked value itself: it is masked, under the cut name.
+    await expect(
+      verifyMaskedPlan(`select ${customer} as "${long}" ${from}`, tagged(sha)),
+    ).resolves.toEqual([
+      expect.objectContaining({ name: cut, masked: ["pii"] }),
+    ]);
+  });
+  it("refuses it anywhere else, and a label another name shares", async () => {
+    for (const text of [
+      // A sort names the label again: DuckDB may bind it elsewhere.
+      `select count(${customer}) as "${long}" ${from} order by "${long}"`,
+      // A column of the cut name would be read in its place.
+      `select "${orders}"."${cut}" as "${long}" ${from}`,
+      `select 1 as "${long}", 2 as "${cut}zz" ${from}`,
+      `select count(${customer}) as "${long}" ${from} where 'x' <> '${cut}'`,
+      // Not a label of the outermost select.
+      `select "${orders}"."${long}" as v ${from}`,
+      `with c as (select ${customer} as "${long}" ${from}) select c."${long}" as v from c`,
+      `select v from (select ${customer} as "${long}" ${from}) s(v)`,
+      `select sum("${long}"."order_total_incl_vat_eur") as v from marts.${orders} "${long}"`,
+      `select 1 as "${long}" ${from} union all select 2 ${from}`,
+    ]) {
+      const names = await planNames(text);
+      expect(names.unbindable, text).toBe("a name over 63 bytes");
+      expect(names.tree, text).toBeUndefined();
+      await expect(
+        verifyMaskedPlan(text, tagged(sha)),
+        text,
+      ).rejects.toMatchObject({
+        code: "masked_field_use",
+        details: { suggestion: "Use names of at most 63 bytes." },
+      });
+    }
+  });
 });
 
 describe("the checker", () => {

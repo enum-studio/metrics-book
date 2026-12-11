@@ -590,6 +590,20 @@ function nested(
   walk(raw, depth);
   return merge(found);
 }
+/** An aggregate's FILTER is a filter: what it reads is checked as a WHERE is. */
+function aggregateFilter(c: Checker, call: Obj, scope: Scope, depth: number) {
+  if (!call.agg_filter) return;
+  const filter = evaluate(c, call.agg_filter, scope, "where", depth + 1);
+  if (filter.raw.size) refuseRaw(c, filter, "where");
+  if (filter.agg.size)
+    refuseAggregate(
+      c,
+      filter,
+      "masked_field_filter",
+      "Remove the aggregate's filter.",
+    );
+  refuseSemantic(c, filter, "where");
+}
 function aggregate(
   c: Checker,
 
@@ -599,18 +613,7 @@ function aggregate(
   context: Context,
   depth: number,
 ): Value {
-  if (call.agg_filter) {
-    const filter = evaluate(c, call.agg_filter, scope, "where", depth + 1);
-    if (filter.raw.size) refuseRaw(c, filter, "where");
-    if (filter.agg.size)
-      refuseAggregate(
-        c,
-        filter,
-        "masked_field_filter",
-        "Remove the aggregate's filter.",
-      );
-    refuseSemantic(c, filter, "where");
-  }
+  aggregateFilter(c, call, scope, depth);
   if (call.agg_order) {
     const order = nested(c, call.agg_order, scope, "order", depth);
     if (order.raw.size) refuseRaw(c, order, "order");
@@ -807,17 +810,26 @@ function evaluate(
     // Which row an ordered pick returns reveals the order of its key, as a
     // sort would. The value and the key may carry no masked value: the
     // call below refuses either, as it does inside any function.
+    // An ORDER BY inside the call ranks rows too: it decides which row a
+    // pick returns on a tied key, and the order a list or string_agg keeps.
     const key = list(call.args ?? [])[1];
-    if (builtin && ORDERED_PICKS.has(fn) && key !== undefined) {
-      const ranked = evaluate(c, key, scope, "order", depth + 1);
+    const ranks = [
+      ...(builtin && ORDERED_PICKS.has(fn) && key !== undefined ? [key] : []),
+      ...list(call.agg_order ?? []).map(
+        (raw) => object(object(raw).SortBy).node ?? raw,
+      ),
+    ];
+    for (const raw of ranks) {
+      const ranked = evaluate(c, raw, scope, "order", depth + 1);
       refuseAggregate(
         c,
         ranked,
         "masked_field_use",
-        `Pick the row by another field than ${fn}'s key.`,
+        `Rank the rows of ${fn} by another field.`,
       );
       refuseSemantic(c, ranked, "order");
     }
+    aggregateFilter(c, call, scope, depth);
     const inside = nested(c, call, scope, context, depth);
     if (inside.raw.size) refuseRaw(c, inside, context);
     // A window or another aggregate may be an unplaced masked measure too.

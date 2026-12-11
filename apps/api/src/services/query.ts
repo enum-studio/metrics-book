@@ -1666,6 +1666,17 @@ export function createQueryService(deps: QueryDeps): QueryService {
       result = { value: await call() };
     } catch (error) {
       const answer = engineFailure(error, principal);
+      // A refusal the caller cannot fix by changing its request, logged
+      // with its code and field so an operator finds it by request id.
+      if (answer.status >= 500)
+        logger.warn("query failed after it was allowed", {
+          request_id: requestId,
+          dataset: event.dataset,
+          status: answer.status,
+          code: answer.code,
+          field: answer.field,
+          error: auditError(error),
+        });
       await audit.record({
         ...event,
         principal,
