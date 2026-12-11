@@ -394,27 +394,83 @@ it("refuses without a credential before reading anything", async () => {
 
 it.each(
   ["cross-site", "same-site"].flatMap((site) =>
-    ["json", "csv", "svg", "png"].flatMap((format) =>
-      ["cookie", "api_key"].map((kind) => ({ site, format, kind })),
-    ),
+    ["json", "csv", "svg", "png"].map((format) => ({ site, format })),
   ),
 )(
-  "refuses $site values GETs as $format with $kind before querying",
-  async ({ site, format, kind }) => {
+  "refuses $site values GETs as $format with the session cookie before querying",
+  async ({ site, format }) => {
     const asked: string[] = [];
     const app = restApp(asked);
-    const credential = headers[kind === "cookie" ? "viewer" : "service"];
     const response = await from(
       app,
       `/api/v1/metrics/${SUM}/values?format=${format}`,
       {
-        headers: { ...credential, "sec-fetch-site": site },
+        headers: { ...headers.viewer, "sec-fetch-site": site },
       },
     );
     expect(response.status, format).toBe(403);
     expect(await response.json()).toEqual({
       error: "Values can only be read from this site's own page.",
     });
+    expect(asked).toEqual([]);
+  },
+);
+
+// The cross-site rule guards the session cookie, not a bearer token
+// (docs/decisions/auth.md, "The cross-site rule guards the cookie"): another
+// site's page cannot make a browser send a key it does not hold, and a
+// declared app's page sends its own token with Sec-Fetch-Site cross-site or
+// same-site. The key is decided by itself, as from a client sending neither.
+it.each(
+  ["cross-site", "same-site"].flatMap((site) =>
+    ["json", "csv", "svg", "png"].map((format) => ({ site, format })),
+  ),
+)(
+  "answers $site values GETs as $format with an API key, by the key alone",
+  async ({ site, format }) => {
+    const asked: string[] = [];
+    const app = restApp(asked);
+    const response = await from(
+      app,
+      `/api/v1/metrics/${SUM}/values?format=${format}`,
+      {
+        headers: {
+          ...headers.service,
+          // The viewer's cookie beside the key is never read.
+          cookie: headers.viewer?.cookie ?? "",
+          "sec-fetch-site": site,
+          origin: "https://app.example.com",
+        },
+      },
+    );
+    expect(response.status, format).toBe(200);
+    await response.arrayBuffer();
+    expect(asked.length, format).toBeGreaterThan(0);
+  },
+);
+
+it.each(
+  ["cross-site", "same-site"].flatMap((site) =>
+    ["Basic dmlld2VyOng=", "Bearer mb_sk_not_a_key", "Bearer"].map(
+      (authorization) => ({ site, authorization }),
+    ),
+  ),
+)(
+  "refuses $site values GETs with the cookie beside Authorization '$authorization' as 401, before querying",
+  async ({ site, authorization }) => {
+    // Naming any Authorization skips the cookie rule, so the cookie beside
+    // it must never be read: a bad or non-bearer one is refused outright.
+    const asked: string[] = [];
+    const app = restApp(asked);
+    const response = await from(app, `/api/v1/metrics/${SUM}/values`, {
+      headers: {
+        ...headers.viewer,
+        authorization,
+        "sec-fetch-site": site,
+      },
+    });
+    expect(response.status).toBe(401);
+    await response.text();
     expect(asked).toEqual([]);
   },
 );
