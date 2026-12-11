@@ -5920,7 +5920,7 @@
         },
         "query_result_retention_check": {
           "name": "query_result_retention_check",
-          "value": "(\"query_result\".\"publication_xid\" is null and \"query_result\".\"expires_at\" = \"query_result\".\"created_at\" + case when \"query_result\".\"principal_kind\" = 'anonymous' then interval '1 hour' else interval '24 hours' end) or (\"query_result\".\"publication_xid\" is not null and \"query_result\".\"principal_kind\" <> 'anonymous' and \"query_result\".\"expires_at\" = '-infinity'::timestamptz)"
+          "value": "(\"query_result\".\"publication_xid\" is null and \"query_result\".\"expires_at\" = \"query_result\".\"created_at\" + case when \"query_result\".\"principal_kind\" = 'anonymous' then interval '1 hour' else interval '24 hours' end) or (\"query_result\".\"publication_xid\" is not null and \"query_result\".\"principal_kind\" <> 'anonymous' and \"query_result\".\"expires_at\" = '-infinity'::timestamp with time zone)"
         }
       },
       "isRLSEnabled": false

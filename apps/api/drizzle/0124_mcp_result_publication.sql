@@ -1,7 +1,7 @@
 ALTER TABLE "query_result" DROP CONSTRAINT "query_result_retention_check";--> statement-breakpoint
 ALTER TABLE "query_result" ADD COLUMN "publication_xid" "xid8";--> statement-breakpoint
 CREATE INDEX "query_result_pending_idx" ON "query_result" USING btree ("created_at") WHERE "query_result"."publication_xid" is not null;--> statement-breakpoint
-ALTER TABLE "query_result" ADD CONSTRAINT "query_result_retention_check" CHECK (("query_result"."publication_xid" is null and "query_result"."expires_at" = "query_result"."created_at" + case when "query_result"."principal_kind" = 'anonymous' then interval '1 hour' else interval '24 hours' end) or ("query_result"."publication_xid" is not null and "query_result"."principal_kind" <> 'anonymous' and "query_result"."expires_at" = '-infinity'::timestamptz));--> statement-breakpoint
+ALTER TABLE "query_result" ADD CONSTRAINT "query_result_retention_check" CHECK (("query_result"."publication_xid" is null and "query_result"."expires_at" = "query_result"."created_at" + case when "query_result"."principal_kind" = 'anonymous' then interval '1 hour' else interval '24 hours' end) or ("query_result"."publication_xid" is not null and "query_result"."principal_kind" <> 'anonymous' and "query_result"."expires_at" = '-infinity'::timestamp with time zone));--> statement-breakpoint
 GRANT INSERT (publication_xid) ON public.query_result TO api_rw;
 --> statement-breakpoint
 -- Only the transaction that owns these uncommitted rows may publish them.

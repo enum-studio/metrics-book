@@ -2168,12 +2168,20 @@ const breakdown = (payload = "'small'") =>
   `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_00000201' } }`;
 const resultSort = "fct_orders_base__order_lines->order_line_id:desc";
 
-it.each(["ready", "terminated", "overdue", "revoked", "expired"] as const)(
+it.each([
+  "ready",
+  "terminated",
+  "overdue",
+  "revoked",
+  "expired",
+  "withdrawn",
+] as const)(
   "returns MCP rows before a blocked insert and serves a %s download from another replica",
   async (outcome) => {
     const gate = await migrator.connect();
     const connectionLost = vi.fn();
-    if (outcome === "terminated") api.on("error", connectionLost);
+    const killed = outcome === "terminated" || outcome === "withdrawn";
+    if (killed) api.on("error", connectionLost);
     try {
       await gate.query("begin");
       await gate.query("lock table query_result_row in share mode");
@@ -2198,7 +2206,17 @@ it.each(["ready", "terminated", "overdue", "revoked", "expired"] as const)(
       });
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(finished).toBe(false);
-      if (outcome === "terminated") {
+      if (outcome === "withdrawn") {
+        await migrator.query(
+          "update oauth_client set disabled=true where client_id=$1",
+          [identity("viewer").client],
+        );
+        await migrator.query(
+          "update query_result_link set expires_at=now() where result_id=$1",
+          [first.result_id],
+        );
+      }
+      if (killed) {
         const session = await api.query<{ pid: number }>(
           "select l.pid from query_result r join pg_locks l on l.transactionid::text=r.publication_xid::text where r.id=$1 and l.mode='ExclusiveLock' and l.granted",
           [first.result_id],
@@ -2230,7 +2248,19 @@ it.each(["ready", "terminated", "overdue", "revoked", "expired"] as const)(
       await gate.query("rollback");
       const received = await download;
       const next = await page;
-      if (outcome === "terminated" || outcome === "overdue") {
+      if (outcome === "withdrawn") {
+        expect(received.status).toBe(404);
+        const unknown = await send(
+          "/api/v1/downloads/mb_dl_" + "x".repeat(43) + ".csv",
+          {},
+          undefined,
+          replica,
+        );
+        expect(await received.text()).toBe(await unknown.text());
+        expect(next.isError).toBe(true);
+        expect(next.structuredContent).not.toHaveProperty("total_rows");
+        expect(JSON.stringify(next)).not.toContain("result_publication_failed");
+      } else if (outcome === "terminated" || outcome === "overdue") {
         expect(received.status).toBe(409);
         expect(await received.json()).toMatchObject({
           error: "result_publication_failed",
@@ -2254,6 +2284,11 @@ it.each(["ready", "terminated", "overdue", "revoked", "expired"] as const)(
       await gate.query("rollback");
       gate.release();
       api.off("error", connectionLost);
+      if (outcome === "withdrawn")
+        await migrator.query(
+          "update oauth_client set disabled=false where client_id=$1",
+          [identity("viewer").client],
+        );
     }
   },
 );

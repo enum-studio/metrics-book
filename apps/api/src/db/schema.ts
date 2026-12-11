@@ -1571,7 +1571,7 @@ export const queryResult = pgTable(
     ),
     check(
       "query_result_retention_check",
-      sql`(${table.publicationXid} is null and ${table.expiresAt} = ${table.createdAt} + case when ${table.principalKind} = 'anonymous' then interval '1 hour' else interval '24 hours' end) or (${table.publicationXid} is not null and ${table.principalKind} <> 'anonymous' and ${table.expiresAt} = '-infinity'::timestamptz)`,
+      sql`(${table.publicationXid} is null and ${table.expiresAt} = ${table.createdAt} + case when ${table.principalKind} = 'anonymous' then interval '1 hour' else interval '24 hours' end) or (${table.publicationXid} is not null and ${table.principalKind} <> 'anonymous' and ${table.expiresAt} = '-infinity'::timestamp with time zone)`,
     ),
     index("query_result_owner_idx").on(
       table.principalKind,

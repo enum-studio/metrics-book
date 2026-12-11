@@ -1684,23 +1684,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
     return completed.value;
   }
 
-  async function owned(
+  async function authorizedResult(
     principal: Principal,
     requestId: string,
     id: string,
     action: DatasetAction,
-    options?: {
-      signal?: AbortSignal;
-      refreshPrincipal?: () => Promise<Principal | undefined>;
-    },
-  ): Promise<{
-    dataset: string;
-    columns: StoredColumn[];
-    row_scope: string | null;
-    masking: Awaited<ReturnType<typeof recheckStoredMasking>>;
-  }> {
+    chargeRate = true,
+  ) {
     const resourceId = z.uuid().safeParse(id).success ? id : invalidName(id);
-    if (principal.via !== "download_link")
+    if (chargeRate && principal.via !== "download_link")
       await takeRate(principal, async (reason, error) => {
         await audit.record({
           principal,
@@ -1807,39 +1799,79 @@ export function createQueryService(deps: QueryDeps): QueryService {
       });
       throw refused;
     }
-    if (metadata.publication_xid) {
-      try {
-        await waitForPublication(pool, id, principal, options?.signal);
-        if (options?.refreshPrincipal) {
-          const fresh = await options.refreshPrincipal();
-          if (!fresh || JSON.stringify(fresh) !== JSON.stringify(principal))
-            throw notFound("not_found");
-        }
-      } catch (error) {
-        if (options?.signal?.aborted) throw error;
-        const refused =
-          error instanceof ServiceError
-            ? error
-            : error instanceof HTTPException &&
-                (error.status === 401 || error.status === 403)
-              ? notFound("not_found")
-              : unavailable(error);
-        await audit.record({
-          principal,
-          requestId,
-          action,
-          resource: { kind: "query_result", id },
-          dataset: metadata.dataset,
-          decision: "deny",
-          rows: 0,
-          bytes: 0,
-          status: refused.code,
-        });
-        throw refused;
-      }
-      return owned(principal, requestId, id, action, options);
-    }
     return { ...metadata, masking };
+  }
+
+  async function owned(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    action: DatasetAction,
+    options?: {
+      signal?: AbortSignal;
+      refreshPrincipal?: () => Promise<Principal | undefined>;
+    },
+  ) {
+    const metadata = await authorizedResult(principal, requestId, id, action);
+    if (!metadata.publication_xid) return metadata;
+    let failure: unknown;
+    try {
+      await waitForPublication(pool, id, principal, options?.signal);
+    } catch (error) {
+      failure = error;
+    }
+    options?.signal?.throwIfAborted();
+    try {
+      if (options?.refreshPrincipal) {
+        const fresh = await options.refreshPrincipal();
+        if (!fresh || JSON.stringify(fresh) !== JSON.stringify(principal))
+          throw notFound("not_found");
+      }
+    } catch (error) {
+      const refused =
+        error instanceof ServiceError
+          ? error
+          : error instanceof HTTPException &&
+              (error.status === 401 || error.status === 403)
+            ? notFound("not_found")
+            : unavailable(error);
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: { kind: "query_result", id },
+        decision: "deny",
+        rows: 0,
+        bytes: 0,
+        status: refused.code,
+      });
+      throw refused;
+    }
+    // A withdrawn grant must also hide terminal, pending and missing-job statuses.
+    const current = await authorizedResult(
+      principal,
+      requestId,
+      id,
+      action,
+      false,
+    );
+    if (current.publication_xid) {
+      const refused =
+        failure instanceof ServiceError ? failure : unavailable(failure);
+      await audit.record({
+        principal,
+        requestId,
+        action,
+        resource: { kind: "query_result", id },
+        dataset: current.dataset,
+        decision: "deny",
+        rows: 0,
+        bytes: 0,
+        status: refused.code,
+      });
+      throw refused;
+    }
+    return current;
   }
   async function page(
     principal: Principal,
