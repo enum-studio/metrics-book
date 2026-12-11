@@ -1,5 +1,10 @@
 import { PlanKind } from "@cerbos/core";
 import { HTTP } from "@cerbos/http";
+import {
+  type DecisionMemo,
+  decisionMemo,
+  MAX_AGE_MS,
+} from "./decision-scope.js";
 import { accessAttributes } from "./labels.js";
 import type { Principal } from "./principal.js";
 
@@ -85,6 +90,18 @@ const MAX_IN_FLIGHT = 8;
 const MAX_QUEUED = 512;
 const MAX_WAIT_MS = 10_000;
 
+/** The principal as every check sends it to Cerbos. */
+function cerbosPrincipal(principal: Principal) {
+  return {
+    id: principal.id,
+    roles: principal.roles,
+    attr: {
+      ...principal.attributes,
+      principal_kind: principal.kind,
+    },
+  };
+}
+
 export function createAuthorizer(cerbosUrl: URL): Authorizer {
   const cerbos = new HTTP(cerbosUrl.origin);
   let active = 0;
@@ -147,14 +164,7 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
         cerbos
           .checkResources(
             {
-              principal: {
-                id: principal.id,
-                roles: principal.roles,
-                attr: {
-                  ...principal.attributes,
-                  principal_kind: principal.kind,
-                },
-              },
+              principal: cerbosPrincipal(principal),
               // Labels organize and never decide access: no label: tag
               // reaches Cerbos, whichever service built the resource.
               resources: asked.map(({ resource, actions }) => ({
@@ -186,6 +196,79 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
         throw new AuthorizerUnavailable();
       return result;
     });
+  }
+  /**
+   * authorize inside a request's decision scope (decision-scope.ts): each
+   * question this request already asked takes its answer, the rest go to
+   * Cerbos in one check, and each answer is kept while it is fresh. Answers
+   * are the same booleans the check gives: any allowed action allows.
+   */
+  async function remembered(
+    memo: DecisionMemo,
+    principal: Principal,
+    resources: AccessResource[],
+    actionsFor: (resource: AccessResource) => readonly string[],
+  ): Promise<boolean[]> {
+    const now = performance.now();
+    const asked = cerbosPrincipal(principal);
+    const keyOf = (resource: AccessResource, action: string) =>
+      JSON.stringify([
+        asked,
+        resource.kind,
+        resource.id,
+        accessAttributes(resource.attr),
+        action,
+      ]);
+    const answers = resources.map((resource) =>
+      actionsFor(resource).map((action) => {
+        const key = keyOf(resource, action);
+        const kept = memo.get(key);
+        return {
+          action,
+          key,
+          kept:
+            kept !== undefined && now - kept.at < MAX_AGE_MS
+              ? kept.allowed
+              : undefined,
+        };
+      }),
+    );
+    const missing = resources.flatMap((resource, index) => {
+      const actions = (answers[index] ?? [])
+        .filter((each) => each.kept === undefined)
+        .map((each) => each.action);
+      return actions.length ? [{ resource, actions, index }] : [];
+    });
+    if (missing.length) {
+      const results = check(principal, missing);
+      missing.forEach(({ actions, index }, position) => {
+        for (const each of answers[index] ?? []) {
+          if (!actions.includes(each.action)) continue;
+          const allowed = results.then((answered) => {
+            const decision = answered[position]?.isAllowed(each.action);
+            if (decision === undefined) throw new AuthorizerUnavailable();
+            return decision;
+          });
+          const entry = { at: now, allowed };
+          memo.set(each.key, entry);
+          // A failed check is not an answer: the next question asks again.
+          allowed.catch(() => {
+            if (memo.get(each.key) === entry) memo.delete(each.key);
+          });
+          each.kept = allowed;
+        }
+      });
+    }
+    const decided = await Promise.all(
+      answers.map((each) =>
+        Promise.all(
+          each.map(
+            ({ kept }) => kept ?? Promise.reject(new AuthorizerUnavailable()),
+          ),
+        ),
+      ),
+    );
+    return decided.map((decisions) => decisions.some((each) => each));
   }
   return {
     async hasAdminPermission(principal, actions) {
@@ -259,6 +342,10 @@ export function createAuthorizer(cerbosUrl: URL): Authorizer {
       // Cerbos refuses a principal with no role. No policy can allow one: every
       // rule names a role, and the derived roles need one too.
       if (principal.roles.length === 0) return resources.map(() => false);
+      // The sync lane keeps its one reserved slot and deadline: no memo.
+      const memo = syncSignal ? undefined : decisionMemo();
+      if (memo !== undefined)
+        return remembered(memo, principal, resources, actionsFor);
       const results = await check(
         principal,
         resources.map((resource) => ({

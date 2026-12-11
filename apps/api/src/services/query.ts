@@ -82,6 +82,7 @@ import {
   type AuditEvent,
   type AuditLog,
   AuditUnavailable,
+  withLeading,
 } from "../audit/audit-log.js";
 import type { EngineDetail } from "../semantic/engine-errors.js";
 import {
@@ -1516,9 +1517,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     reason: string,
     answer: ServiceError,
+    log: AuditLog = audit,
   ): Promise<never> {
     const { id, dataset } = named(name);
-    await audit.record({
+    await log.record({
       principal,
       requestId,
       action,
@@ -1572,9 +1574,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
     name: string,
     auditAction: DatasetAction = action,
     counted = false,
+    /** Where the decision row goes; queryDataset's carries its link row. */
+    log: AuditLog = audit,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
-      refuse(principal, requestId, auditAction, name, reason, answer);
+      refuse(principal, requestId, auditAction, name, reason, answer, log);
     if (!counted) await takeRate(principal, deny);
 
     let reason: string;
@@ -1597,7 +1601,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
           (await publishedRowPolicies(pool, catalog, [name])).get(name)
             ?.matches === true)
       ) {
-        await audit.record({
+        await log.record({
           principal,
           requestId,
           action: auditAction,
@@ -2289,16 +2293,22 @@ export function createQueryService(deps: QueryDeps): QueryService {
         if (!unpinned) input = exportScopedInput(principal, dataset, input);
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads
-        // without collapsing their queries onto that unique key.
-        if (parentRequestId !== undefined)
-          await audit.record({
-            principal,
-            requestId: parentRequestId,
-            action: "link_query",
-            resource: { kind: "query_request", id: requestId },
-            decision: "allow",
-            status: "linked",
-          });
+        // without collapsing their queries onto that unique key. The link row
+        // is written with the query's decision row, in one statement, before
+        // anfra is called; a query refused before its decision writes it alone.
+        const log = withLeading(
+          audit,
+          parentRequestId === undefined
+            ? undefined
+            : {
+                principal,
+                requestId: parentRequestId,
+                action: "link_query",
+                resource: { kind: "query_request", id: requestId },
+                decision: "allow",
+                status: "linked",
+              },
+        );
         const deadline = AbortSignal.any([
           AbortSignal.timeout(
             principal.kind === "anonymous"
@@ -2307,7 +2317,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
           ),
           ...(responseSignal ? [responseSignal] : []),
         ]);
-        const leave = enterAnonymousQuery();
+        let leave: () => void;
+        try {
+          leave = enterAnonymousQuery();
+        } catch (error) {
+          await log.flush();
+          throw error;
+        }
         let release: (() => void) | undefined;
         let writer: ResultWriter | undefined;
         let staged: ReturnType<typeof stageInlinePage>;
@@ -2332,6 +2348,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             "query",
             prepaid !== undefined &&
               prepaidReads.get(prepaid)?.principal === principal,
+            log,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);
