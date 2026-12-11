@@ -361,9 +361,11 @@ export const TIMED_ROUTES: ReadonlySet<string> = new Set([
 
 /**
  * Gives every request a recorder, and a signed-in caller's answer on a timed
- * route a Server-Timing header (`route` names the pattern that answered), unless the answer is a refusal. A streamed
- * answer's header covers the time before its first byte; its last line
- * carries the rest (rest/pages.ts).
+ * route a Server-Timing header, unless the answer is a refusal. `route` gives
+ * the last pattern that matched, so a middleware that answers a named path
+ * below 400 gets the header too; every one that answers early today refuses.
+ * A streamed answer's header covers the time before its first byte; its last
+ * line carries the rest (rest/pages.ts).
  */
 export function requestTiming(
   route: (c: Context) => string,

@@ -94,8 +94,11 @@ caller:
   organisation's colleagues, and the total time already shows a warm cache.
   An anonymous visitor of a public demo is a stranger, so the demo shows
   nothing.
-- Cerbos and audit counts show how many decisions a read took, which follows
-  from the page definition the caller can already read.
+- Cerbos and audit counts show how many decisions a read took. They follow
+  from the blocks the caller may see, since hidden blocks are dropped before
+  any work for them, and from project-wide numbers (datasets, actions, record
+  types, sub-pages) asked in batches of 50, which a hidden block does not
+  change.
 
 The timing is never stored or logged; it lives as long as its request.
 
