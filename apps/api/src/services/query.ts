@@ -59,6 +59,7 @@ import {
 } from "./query-evidence.js";
 import {
   stageInlinePage,
+  resultCursor,
   type QueryResultStore,
   type ResultColumn,
   type ResultWriter,
@@ -2500,7 +2501,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
-                  ...(!sort && { completePageSize: page_size ?? 100 }),
+                  ...(!sort && { firstPageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
                   // touches is decided.
@@ -2850,22 +2851,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
-              let first: QueryPage<string | null>;
-              if (stored.completePage !== undefined) {
-                first = formatPage(
+              const firstPage = (size = page_size ?? 100) => {
+                const held =
+                  stored.id === null ? stored.completePage : stored.firstPage;
+                if (held === undefined) {
+                  if (stored.id === null)
+                    throw new Error("Missing inline rows");
+                  return page(principal, stored.id, { page_size: size, sort });
+                }
+                const rows = held.length <= size ? held : held.slice(0, size);
+                return formatPage(
                   principal,
                   stored.id,
                   stored.totalRows,
-                  null,
+                  stored.id !== null && rows.length < stored.totalRows
+                    ? resultCursor(stored.id, "", rows.length - 1)
+                    : null,
                   columns,
                   columns.map((column) => column.name),
-                  stored.completePage,
+                  rows,
                 );
-              } else {
-                if (stored.id === null)
-                  throw new Error("An inline result requires a complete page");
-                first = await page(principal, stored.id, { page_size, sort });
-              }
+              };
+              let first = await firstPage();
               const warnings = repeatedTotals({
                 columns: warningColumns,
                 result: {
@@ -2930,13 +2937,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 pageBytes() > answerMaxBytes &&
                 first.result.records.length > 1
               ) {
-                first = await page(principal, stored.id, {
-                  page_size: Math.max(
-                    1,
-                    Math.floor(first.result.records.length / 2),
-                  ),
-                  sort,
-                });
+                first = await firstPage(
+                  Math.max(1, Math.floor(first.result.records.length / 2)),
+                );
                 answer = build();
               }
               if (

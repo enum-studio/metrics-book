@@ -32,7 +32,7 @@ async function fixture() {
     id: session.user.id,
     roles: ["viewer"],
     attributes: {},
-    via: "browser",
+    via: "mcp",
     client_id: null,
   };
   const writer = await createQueryResultStore(pool).create(principal, {
