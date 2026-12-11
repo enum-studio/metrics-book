@@ -65,6 +65,8 @@ export const pageReadInput = z.strictObject({
   defer_kpi_comparison_series: z.boolean().optional(),
   /** Interactive renders can consume a complete result without a stored query ID. */
   inline_complete: z.boolean().optional(),
+  /** Built-in website trends can read the calendar dimension declared by their author. */
+  calendar_buckets: z.boolean().optional(),
   /** Answer the plan, run nothing. */
   plan: z.boolean().default(false),
   /**
@@ -278,6 +280,12 @@ export function createPageRead(deps: Deps) {
                 dimension: entity.dimension,
                 value: input.parameter ?? entity.value,
               },
+        calendarBuckets:
+          input.calendar_buckets === true &&
+          !input.plan &&
+          principal.page_export === undefined &&
+          (principal.kind === "anonymous" ||
+            (principal.kind === "person" && principal.via === "browser")),
         anonymous: principal.kind === "anonymous",
         areas: page.areas,
         recordTypes: page.record_types,

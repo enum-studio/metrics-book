@@ -251,6 +251,7 @@ export async function metricRows(
   input: PageFilters["input"],
   grain?: "day" | "week" | "month",
   reviewedDate?: string | null,
+  bucketField?: string,
 ) {
   const date =
     reviewedDate === undefined ? await metricDate(client, ref) : reviewedDate;
@@ -258,7 +259,7 @@ export async function metricRows(
   const aql =
     grain === undefined
       ? scalarAql(ref.metric, date, range)
-      : seriesAql(ref.metric, date, range, grain);
+      : seriesAql(ref.metric, date, range, grain, bucketField);
   return runQuery(client, signal, ref.dataset, aql, input);
 }
 

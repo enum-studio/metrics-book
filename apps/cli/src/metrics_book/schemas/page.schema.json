@@ -242,6 +242,12 @@
           "enum": ["day", "week", "month"],
           "default": "day"
         },
+        "bucket_field": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "Calendar date dimension on the metric date model holding the first day of the explicit grain. Built-in website trends can group by this column. The original date still filters the period.",
+          "examples": ["dim_dates.month_start_date"]
+        },
         "window": {
           "type": "integer",
           "minimum": 2,
@@ -262,7 +268,8 @@
         }
       },
       "required": ["metrics"],
-      "dependentRequired": { "window": ["grain"] },
+      "dependentRequired": { "window": ["grain"], "bucket_field": ["grain"] },
+      "not": { "required": ["bucket_field", "draw"] },
       "description": "Metric lines over time and their comparison. A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
       "examples": [
         {

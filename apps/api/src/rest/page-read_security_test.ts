@@ -180,6 +180,7 @@ const pages: PageCatalog = {
         pages: [
           "sales/overview",
           "sales/weekly",
+          "sales/calendar",
           "sales/gross",
           "sales/long",
           "sales/drawn-pivots",
@@ -205,6 +206,23 @@ const pages: PageCatalog = {
       filters: [],
       sections: [
         { blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }] },
+      ],
+    },
+    {
+      ...page("sales/calendar", "everyone", [SALES]),
+      sections: [
+        {
+          blocks: [
+            {
+              trend: {
+                metrics: [SALES],
+                grain: "day",
+                window: 60,
+                bucket_field: "dim_ecommerce_high_level__dates.calendar_date",
+              },
+            },
+          ],
+        },
       ],
     },
     page("sales/gross", "everyone", [GROSS]),
@@ -581,6 +599,60 @@ describe("who may read a page's data", () => {
     });
     expect(writes).toHaveBeenCalledTimes(1);
     expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
+  });
+
+  it("executes a declared calendar series only on the interactive browser stream", async () => {
+    const { app, sql } = services();
+    const target = app();
+    const headers = {
+      cookie: await signIn(fixture.built, ["viewer"]),
+      origin: BASE,
+    };
+    const run = async (calendar_buckets: boolean) => {
+      const response = await read(target, "sales/calendar", headers, {
+        inline_complete: true,
+        calendar_buckets,
+        filters: { compare: "prior_period" },
+      });
+      expect(response.status).toBe(200);
+      const lines = parts((await ndjson(response)) as PageReadLine[]);
+      expect(lines.map((line) => line.part).sort()).toEqual([
+        "trend:0:comparison",
+        "trend:0:current",
+      ]);
+      return Object.fromEntries(
+        lines.map((line) => {
+          if (!("answer" in line)) throw new Error(line.error.message);
+          return [line.part, line.answer];
+        }),
+      );
+    };
+    const original = await run(false);
+    const originalSql = sql.splice(0);
+    const visual = await run(true);
+    expect(originalSql).toHaveLength(2);
+    expect(sql).toHaveLength(2);
+    for (const statement of originalSql)
+      expect(statement).toMatch(/DATE_TRUNC/i);
+    for (const statement of sql) expect(statement).not.toMatch(/DATE_TRUNC/i);
+    const datesAndValues = (answer: (typeof visual)[string]) =>
+      answer.result.records.map(([bucket, value]) => {
+        if (typeof bucket !== "string")
+          throw new Error("Missing calendar date");
+        return [bucket.slice(0, 10), value];
+      });
+    for (const [part, before] of Object.entries(original)) {
+      const after = visual[part];
+      if (!after) throw new Error("Missing calendar series");
+      expect(before.result.records.length).toBeGreaterThan(0);
+      expect(datesAndValues(after)).toEqual(datesAndValues(before));
+      expect(after.columns[0]?.fieldName).toBe("calendar_date");
+    }
+    const canonical = await run(false);
+    for (const part of Object.keys(original)) {
+      expect(canonical[part]?.columns).toEqual(original[part]?.columns);
+      expect(canonical[part]?.result).toEqual(original[part]?.result);
+    }
   });
 
   it("keeps a drawn pivot's CSV addressable beside an inline built-in pivot", async () => {

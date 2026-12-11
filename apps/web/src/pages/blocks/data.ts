@@ -73,9 +73,19 @@ async function metricSeriesData(
   grain: Grain,
   input: PageFilters["input"],
   reviewedDate?: string | null,
+  bucketField?: string,
 ) {
   return seriesData(
-    await metricRows(client, signal, ref, range, input, grain, reviewedDate),
+    await metricRows(
+      client,
+      signal,
+      ref,
+      range,
+      input,
+      grain,
+      reviewedDate,
+      bucketField,
+    ),
   );
 }
 
@@ -405,6 +415,7 @@ export const trendQuery = (
   descriptor?: PageMetricRead,
   /** The page read's `trend:<index>` parts, when the block reads them. */
   source?: PartSource,
+  bucketField?: string,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -415,6 +426,7 @@ export const trendQuery = (
         scope(filters, parameter).key,
         grain,
         compare,
+        ...(bucketField === undefined ? [] : [bucketField]),
         ...(descriptor === undefined ? [] : [descriptor]),
       ],
       source,
@@ -443,7 +455,16 @@ export const trendQuery = (
         );
       const series = (range: Range, part: PartPeriod) =>
         source === undefined
-          ? metricSeriesData(client, signal, ref, range, grain, input, date)
+          ? metricSeriesData(
+              client,
+              signal,
+              ref,
+              range,
+              grain,
+              input,
+              date,
+              bucketField,
+            )
           : fromPart(client, signal, source, part, date).then(seriesData);
       const [current, previous] = await Promise.all([
         series(filters.range, "current"),

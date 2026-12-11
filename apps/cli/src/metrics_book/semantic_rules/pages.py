@@ -1120,6 +1120,32 @@ def check_pages(
                                 "A statement fact must be a dimension "
                                 "of the label's model",
                             )
+                if name == "trend" and "bucket_field" in inputs:
+                    calendar_fields = {
+                        f"{f.owner}.{f.name}" for f in dimensions if f.type == "date"
+                    }
+                    for item in inputs["metrics"]:
+                        ref = planner_facts().ref(item)
+                        if ref is None:
+                            continue  # The metric reference has its own refusal.
+                        date = planner_facts().date(ref) or ""
+                        model = date.partition(".")[0]
+                        choices = {
+                            field
+                            for field in calendar_fields
+                            if field.startswith(f"{model}.")
+                        }
+                        if ref.dataset not in map_datasets(model, [ref.metric], blocks):
+                            choices = set()
+                        reference(
+                            document,
+                            (*where, "bucket_field"),
+                            inputs["bucket_field"],
+                            choices,
+                            codes.PAGES_UNKNOWN_DIMENSION,
+                            "The trend bucket must be a date dimension on the date "
+                            f"model of {ref.dataset}.{ref.metric}",
+                        )
                 if name == "map":
                     check_map(document, where, inputs)
                 if name == "pivot":

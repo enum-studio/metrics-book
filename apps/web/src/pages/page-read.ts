@@ -355,6 +355,7 @@ export const pageReadQuery = (
             ...(caller === "interactive" &&
               (viewer === "anonymous" || viewer?.startsWith("person:")) && {
                 inline_complete: true,
+                calendar_buckets: true,
               }),
             ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),

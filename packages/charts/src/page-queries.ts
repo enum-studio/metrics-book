@@ -27,8 +27,27 @@ export const seriesAql = (
   date: string,
   range: Range,
   grain: Grain,
-) =>
-  `explore { dimensions { bucket: ${date} | ${grain}() } measures { value: ${metric} } filters { ${rangeFilter(date, range)} } sorts { bucket asc } }`;
+  bucketField?: string,
+) => {
+  const bucket =
+    statementLabel(bucketField) &&
+    statementLabel(date) &&
+    bucketField.split(".")[0] === date.split(".")[0]
+      ? bucketField
+      : `${date} | ${grain}()`;
+  return `explore { dimensions { bucket: ${bucket} } measures { value: ${metric} } filters { ${rangeFilter(date, range)} } sorts { bucket asc } }`;
+};
+
+/** Only a built-in trend with an explicitly declared grain may use its calendar column. */
+export function trendBucketField(inputs: Readonly<Record<string, unknown>>) {
+  return !drawnByScript(inputs) &&
+    (inputs.grain === "day" ||
+      inputs.grain === "week" ||
+      inputs.grain === "month") &&
+    statementLabel(inputs.bucket_field)
+    ? inputs.bucket_field
+    : undefined;
+}
 
 /** Several metrics of one dataset over one range, `value_0` onwards in request order: a tile group. */
 export const scalarsAql = (

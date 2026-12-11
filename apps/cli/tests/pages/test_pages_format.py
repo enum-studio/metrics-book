@@ -478,6 +478,54 @@ def test_trend_window_is_refused(page_project: Path, trend: dict[str, object]) -
         load_project(page_project)
 
 
+def test_trend_calendar_bucket_checks_grain_and_every_metrics_date_model(
+    page_project: Path,
+) -> None:
+    model = page_project / "semantic/models/partners.aml"
+    model.write_text(
+        model.read_text().replace(
+            "dimension latitude",
+            "dimension event_date { type: 'date' } "
+            "dimension month_start { type: 'date' } dimension latitude",
+        )
+    )
+    (page_project / "semantic/metric_values.yml").write_text(
+        "datasets: {sales: {date: partners.event_date}}"
+    )
+    trend = {
+        "metrics": ["number_of_partners"],
+        "bucket_field": "partners.month_start",
+        "grain": "month",
+    }
+    write_page(page_project, [{"trend": trend}])
+    load_project(page_project)
+    assert not findings(page_project)
+    model.write_text(
+        model.read_text() + "\nModel other { dimension event_date { type: 'date' } }"
+        "\nDataset other_sales { models: [other] "
+        "metric other_count { type: 'number' } }"
+    )
+    (page_project / "semantic/metric_values.yml").write_text(
+        "datasets: {sales: {date: partners.event_date}, "
+        "other_sales: {date: other.event_date}}"
+    )
+    write_page(
+        page_project,
+        [{"trend": {**trend, "metrics": ["number_of_partners", "other_count"]}}],
+    )
+    assert "pages.unknown_dimension" in {p.code for p in findings(page_project)}
+    for field in ("partners.country", "partners.missing", "other.month_start"):
+        write_page(page_project, [{"trend": {**trend, "bucket_field": field}}])
+        assert "pages.unknown_dimension" in {p.code for p in findings(page_project)}
+    for invalid in (
+        {k: v for k, v in trend.items() if k != "grain"},
+        {**trend, "draw": "step_chart"},
+    ):
+        write_page(page_project, [{"trend": invalid}])
+        with pytest.raises(ProjectError, match=r"pages/partners/overview\.yml"):
+            load_project(page_project)
+
+
 @pytest.mark.parametrize("audience", ["everyone", ["viewer", "finance_viewer"]])
 def test_page_audience_is_everyone_or_role_names(
     page_project: Path, audience: str | list[str]

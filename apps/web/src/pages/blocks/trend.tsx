@@ -4,7 +4,11 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { partNames, trendTabPlanned } from "@metrics-book/charts/page-queries";
+import {
+  partNames,
+  trendBucketField,
+  trendTabPlanned,
+} from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
@@ -62,6 +66,7 @@ export const trendData = (
   trend = trendRanges(props.inputs, props.filters),
   descriptor?: PageMetricRead,
   source?: PartSource,
+  bucketField?: string,
 ) =>
   trendQuery(
     metric,
@@ -71,6 +76,7 @@ export const trendData = (
     props.inputs.compare !== false,
     descriptor,
     source,
+    bucketField,
   );
 
 /** The notes on a trend's range: the page's period, or the trend's window. */
@@ -245,6 +251,9 @@ function TrendLine({
     ranges,
     descriptor ?? undefined,
     planned ? partSource(read ?? undefined, partNames.trend(index)) : undefined,
+    scope === "anonymous" || scope?.startsWith("person:")
+      ? trendBucketField(props.inputs)
+      : undefined,
   );
   const trend = useQuery(
     descriptor === null || (planned && read === null)

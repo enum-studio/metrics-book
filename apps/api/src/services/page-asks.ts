@@ -24,6 +24,7 @@ import {
   tableDatasetOrder,
   tableQuery,
   tableRecordKey,
+  trendBucketField,
   trendTabPlanned,
   type PartPeriod,
   type TableSchema,
@@ -84,6 +85,7 @@ export type PageReadContext = {
   /** The ranges guide figures read (`figureRanges`). */
   figures: { range: Range; comparison: Range | null };
   parameter: { dimension: string; value: string } | null;
+  calendarBuckets?: boolean;
   anonymous: boolean;
   /** The project's areas, for a metrics block's reading order. */
   areas?: readonly { name: string }[];
@@ -248,10 +250,11 @@ export async function pageAsks(
       date: string,
       over: Range,
       grain: "day" | "week" | "month",
+      bucketField?: string,
     ) =>
       own(part, {
         dataset: ref.dataset,
-        aql: seriesAql(ref.metric, date, over, grain),
+        aql: seriesAql(ref.metric, date, over, grain, bucketField),
         limit: 1000,
         page_size: 1000,
       });
@@ -346,6 +349,9 @@ export async function pageAsks(
       }
     } else if (kind === "trend") {
       const trend = trendRanges(inputs, context.filters);
+      const bucketField = context.calendarBuckets
+        ? trendBucketField(inputs)
+        : undefined;
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
         if (!trendTabPlanned(inputs, index)) continue;
         const name = partNames.trend(index);
@@ -383,6 +389,7 @@ export async function pageAsks(
             date,
             trend.range,
             trend.grain,
+            bucketField,
           ),
         );
         if (inputs.compare !== false && trend.comparison !== null)
@@ -393,6 +400,7 @@ export async function pageAsks(
               date,
               trend.comparison,
               trend.grain,
+              bucketField,
             ),
           );
       }

@@ -78,6 +78,14 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
 - For entity details, use `statement` to show a display label and `records` to show attached notes and their history.
 - For a custom chart, add `draw: step_chart` to a supported built-in block and create `blocks/step_chart.js`. The script draws the data supplied by that block. For SDK queries, use a `custom` block with `script` and an explicit `datasets` list. The frame receives `Anfra.block` and `Anfra.theme`. The host checks reads and only bridges actions declared on that Page.
 
+A built-in website trend can group by an existing calendar column. For example, set
+`grain: month` and `bucket_field: dim_dates.month_start_date` when that dimension
+holds exactly the first day of each calendar month. The bucket must be a date on
+the same model as every metric’s configured date. Check that the values equal the
+ordinary grain for all dates, including partial periods. The metric date still
+filters both periods. Downloads, custom drawings and the default API read use the
+ordinary grain expression.
+
 Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/management/overview.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.

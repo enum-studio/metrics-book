@@ -153,6 +153,35 @@ it("asks the query service for the metric over the current range and filters", a
   ]);
 });
 
+it("keeps both fallback periods on the metric date and isolates the visual calendar result", async () => {
+  const bodies = answer("orders.created_on");
+  const client = new QueryClient();
+  const fallback = (bucket?: string) =>
+    trendQuery(
+      BADGE,
+      FILTERS,
+      null,
+      "month",
+      true,
+      undefined,
+      undefined,
+      bucket,
+    );
+  const original = await client.query(fallback());
+  const visual = await client.query(fallback("orders.month_start"));
+  expect(visual.current).toEqual(original.current);
+  expect(visual.previous).toEqual(original.previous);
+  expect(bodies).toHaveLength(4);
+  const queries = bodies.map((body) => (body as { aql: string }).aql);
+  expect(queries.slice(2)).toEqual(
+    queries
+      .slice(0, 2)
+      .map((aql) =>
+        aql.replace("orders.created_on | month()", "orders.month_start"),
+      ),
+  );
+});
+
 const ENTITY = {
   name: "partner",
   dimension: "partners.partner",

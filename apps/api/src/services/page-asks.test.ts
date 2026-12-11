@@ -1134,3 +1134,39 @@ describe("a pivot", () => {
     ]);
   });
 });
+
+it("uses the reviewed calendar bucket only for built-in website trends", async () => {
+  const ordinary = {
+    metrics: [SALES],
+    grain: "month",
+    window: 13,
+    bucket_field: "dates.month_start_date",
+  };
+  const make = async (
+    trend: Record<string, unknown>,
+    calendarBuckets: boolean,
+  ) => {
+    const { asks } = await pageAsks(
+      context([{ trend }], { calendarBuckets }),
+      lookups,
+    );
+    return asks.map((ask) => (ask.kind === "own" ? ask.aql : ""));
+  };
+  const canonical = await make(ordinary, false);
+  const visual = await make(ordinary, true);
+  expect(visual).toHaveLength(2);
+  expect(visual).toEqual(
+    canonical.map((aql) =>
+      aql.replace("dates.calendar_date | month()", "dates.month_start_date"),
+    ),
+  );
+  for (const aql of visual)
+    expect(aql).toContain("filters { dates.calendar_date");
+  expect(await make({ ...ordinary, draw: "plot" }, true)).toEqual(canonical);
+  expect(
+    await make({ ...ordinary, bucket_field: "other.month_start_date" }, true),
+  ).toEqual(canonical);
+  expect(await make({ ...ordinary, grain: undefined }, true)).toEqual(
+    await make({ ...ordinary, grain: undefined }, false),
+  );
+});

@@ -479,11 +479,13 @@ it("aborts the old read and starts a new one when the filters change, and the ol
     {
       filters: { period: "last_7_days" },
       inline_complete: true,
+      calendar_buckets: true,
       defer_kpi_comparison_series: true,
     },
     {
       filters: { period: "last_30_days" },
       inline_complete: true,
+      calendar_buckets: true,
       defer_kpi_comparison_series: true,
     },
   ]);
