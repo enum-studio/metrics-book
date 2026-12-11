@@ -2,7 +2,7 @@ import type { Queryable } from "./freshness.js";
 
 /**
  * A domain whose tables record every writing transaction in change_record
- * (migration 0125): 'catalog' covers catalog_node, catalog_edge and the
+ * (migration 0126): 'catalog' covers catalog_node, catalog_edge and the
  * policy tag lineage tables.
  */
 export type ChangeDomain = "catalog";

@@ -1,5 +1,5 @@
 {
-  "id": "935745b9-2f52-42ba-9e6d-721196655a22",
+  "id": "0084a576-bbad-4697-9dd0-833fec282930",
   "prevId": "27984275-e31b-459a-b882-6cc989ca551f",
   "version": "7",
   "dialect": "postgresql",
@@ -2751,70 +2751,6 @@
           "value": "\"catalog_sync\".\"status\" in ('running', 'passed', 'failed', 'skipped')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.change_horizon": {
-      "name": "change_horizon",
-      "schema": "",
-      "columns": {
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "horizon": {
-          "name": "horizon",
-          "type": "xid8",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'::xid8"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "change_horizon_domain_check": {
-          "name": "change_horizon_domain_check",
-          "value": "\"change_horizon\".\"domain\" ~ '^[a-z][a-z_]{0,31}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.change_record": {
-      "name": "change_record",
-      "schema": "",
-      "columns": {
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "xid": {
-          "name": "xid",
-          "type": "xid8",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "change_record_pkey": {
-          "name": "change_record_pkey",
-          "columns": [
-            "domain",
-            "xid"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.dbt_test_result": {
@@ -7473,7 +7409,7 @@
         },
         "saved_item_block_check": {
           "name": "saved_item_block_check",
-          "value": "(\"saved_item\".\"kind\" = 'block') = (\"saved_item\".\"page_path\" is not null and \"saved_item\".\"block_place\" is not null and \"saved_item\".\"block_key\" is not null)\n        and (\"saved_item\".\"kind\" = 'block' or \"saved_item\".\"filters\" is null)\n        and (\"saved_item\".\"page_path\" is null or (char_length(\"saved_item\".\"page_path\") between 1 and 512 and \"saved_item\".\"page_path\" !~ '[[:cntrl:]\\\\]' and ('/'||\"saved_item\".\"page_path\"||'/') !~ '/([.]{1,2})?/'))\n        and (\"saved_item\".\"block_place\" is null or \"saved_item\".\"block_place\" ~ '^[0-9]{1,4}[.][0-9]{1,4}$')\n        and (\"saved_item\".\"block_key\" is null or \"saved_item\".\"block_key\" ~ '^[0-9a-f]{64}$')\n        and (\"saved_item\".\"filters\" is null or (jsonb_typeof(\"saved_item\".\"filters\") = 'object' and octet_length(\"saved_item\".\"filters\"::text) <= 8192))"
+          "value": "(\"saved_item\".\"kind\" = 'block') = (\"saved_item\".\"page_path\" is not null and \"saved_item\".\"block_place\" is not null and \"saved_item\".\"block_key\" is not null)\n        and (\"saved_item\".\"kind\" = 'block' or \"saved_item\".\"filters\" is null)\n        and (\"saved_item\".\"page_path\" is null or (char_length(\"saved_item\".\"page_path\") >= 1 and char_length(\"saved_item\".\"page_path\") <= 512 and \"saved_item\".\"page_path\" !~ '[[:cntrl:]\\\\]' and ('/'||\"saved_item\".\"page_path\"||'/') !~ '/([.]{1,2})?/'))\n        and (\"saved_item\".\"block_place\" is null or \"saved_item\".\"block_place\" ~ '^[0-9]{1,4}[.][0-9]{1,4}$')\n        and (\"saved_item\".\"block_key\" is null or \"saved_item\".\"block_key\" ~ '^[0-9a-f]{64}$')\n        and (\"saved_item\".\"filters\" is null or (jsonb_typeof(\"saved_item\".\"filters\") = 'object' and octet_length(\"saved_item\".\"filters\"::text) <= 8192))"
         }
       },
       "isRLSEnabled": false

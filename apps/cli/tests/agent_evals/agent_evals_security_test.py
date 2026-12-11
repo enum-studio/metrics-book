@@ -329,10 +329,7 @@ def test_commands_disable_screen_and_external_tools(agent: str) -> None:
 def test_environment_is_an_allowlist(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENT_EVAL_SENTINEL", "synthetic")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic")
-    result = clean_environment(tmp_path)
-    assert set(result) == {
+    allowed = {
         "PATH",
         "TMPDIR",
         "PYTHONSAFEPATH",
@@ -344,8 +341,20 @@ def test_environment_is_an_allowlist(
         "GIT_CONFIG_NOSYSTEM",
         "GIT_CONFIG_GLOBAL",
     }
+    monkeypatch.setenv("AGENT_EVAL_SENTINEL", "synthetic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic")
+    # The session sets the pinned DuckLake folder for every CLI test, so each
+    # case states it: absent, nothing else joins; present, only it joins.
+    monkeypatch.delenv("MB_DUCKDB_EXTENSION_DIR", raising=False)
+    result = clean_environment(tmp_path)
+    assert set(result) == allowed
     assert result["HOME"] == str(tmp_path)
     assert result["GIT_CONFIG_GLOBAL"] == os.devnull
+
+    monkeypatch.setenv("MB_DUCKDB_EXTENSION_DIR", str(tmp_path / "extensions"))
+    result = clean_environment(tmp_path)
+    assert set(result) == allowed | {"MB_DUCKDB_EXTENSION_DIR"}
+    assert result["MB_DUCKDB_EXTENSION_DIR"] == str(tmp_path / "extensions")
 
 
 @pytest.mark.parametrize(
