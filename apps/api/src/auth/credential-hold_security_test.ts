@@ -6,6 +6,7 @@ import {
   auth,
   BASE,
   connect,
+  forge,
   migrator,
   resources,
   send,
@@ -118,7 +119,7 @@ describe("a held session ends on the very next request", () => {
     await migrator.query(`update "user" set banned = true where id = $1`, [
       connection.claims.sub,
     ]);
-    expect((await session(connection.cookie)).status).not.toBe(200);
+    expect((await session(connection.cookie)).status).toBe(403);
   });
 
   it("when the person's row goes, through the cascade to the session", async () => {
@@ -181,6 +182,35 @@ describe("a held connector token ends on the very next request", () => {
   });
 });
 
+describe("a held CLI token", () => {
+  it("ends with its session's natural end, which writes nothing", async () => {
+    const held = heldAuthenticator();
+    const connection = await connect();
+    await migrator.query(
+      `update session set expires_at = clock_timestamp() + interval '2 seconds' where id = $1`,
+      [connection.claims.sid],
+    );
+    const cli = await forge(connection, { azp: "mb-cli" });
+    expect((await held.token(cli)).status).toBe(200);
+    expect((await held.token(cli)).status).toBe(200);
+    expect(held.hits()).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect((await held.token(cli)).status).toBe(401);
+  });
+});
+
+describe("the session cookie named twice", () => {
+  it("is resolved every time and never held", async () => {
+    const held = heldAuthenticator();
+    const connection = await connect();
+    const twice = `${connection.cookie}; ${connection.cookie}`;
+    await held.session(twice);
+    await held.session(twice);
+    expect(held.hits()).toBe(0);
+    expect(held.hold.size).toBe(0);
+  });
+});
+
 describe("the auth change record", () => {
   it("is written by a cascade alone, in the writer's transaction", async () => {
     const connection = await connect();
@@ -231,6 +261,27 @@ describe("the auth change record", () => {
           and e is not null
         group by c.relname
         order by c.relname`,
+    );
+    // The columns of "user" whose update is recorded are exactly the ones a
+    // person's credential is resolved from (credentialPrincipal).
+    const facts = await migrator.query<{ columns: string[] }>(
+      `select array_agg(a.attname::text order by a.attname) as columns
+         from pg_trigger t
+         join pg_attribute a on a.attrelid = t.tgrelid
+          and a.attnum = any(t.tgattr::int2[])
+        where t.tgname = 'change_record_write_facts'
+          and t.tgrelid = 'public."user"'::regclass`,
+    );
+    expect(facts.rows[0]?.columns).toEqual(
+      [
+        "banned",
+        "domain_verified",
+        "email",
+        "email_verified_at_sign_in",
+        "groups",
+        "id",
+        "provider",
+      ].sort(),
     );
     const every = ["delete", "insert", "truncate", "update"];
     expect(rows).toEqual(

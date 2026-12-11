@@ -411,8 +411,14 @@ cookie or bearer token, and a request makes one read instead.
   change since the mark, so the next request resolves again. A missing or
   compacted record answers changed, never unchanged.
 - **Two more bounds.** A held principal is used only before the credential's
-  own end (the session's `expires_at`, the token's `exp` plus the 5 s
-  tolerance) and for at most 60 s after it was resolved.
+  own end and for at most 60 s after it was resolved. A session ends at its
+  `expires_at`; a token at its `exp` plus the 5 s tolerance, or at its
+  session's `expires_at` when it lasts only as long as that session (the CLI
+  and declared apps), since a session reaching its end writes nothing.
+- **One cookie, one key.** A session is held only when the request names the
+  session cookie once, so the key is always the cookie Better Auth resolved.
+  A cookie with a bad signature now costs the one change read before Better
+  Auth refuses it; the sign-in rate limits and the deadlined pool bound that.
 - **What is held.** A person's session or token that resolved to a principal.
   Never a refusal, an API key (its rate limit and last-use stamp run per
   request), a key pair, an export render token, an impersonation or an

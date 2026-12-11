@@ -445,6 +445,9 @@ export function createAuthenticate(
               typeof payload[KEY_CLAIM] === "string" ? payload[KEY_CLAIM] : "",
             expiresAt: exp * 1000,
           };
+    // A token that lasts only as long as its session is held no longer than
+    // that session: its natural end writes nothing the change record sees.
+    const ends: { sessionAt?: number } = {};
     const principal =
       checked?.principal ??
       (await credentialPrincipal(
@@ -458,6 +461,7 @@ export function createAuthenticate(
         clientAddress(c, (await auth.$context).options),
         new Date(),
         CLOCK_TOLERANCE_SECONDS * 1000,
+        ends,
       ));
     if (principal === null) throw invalid();
     if (key !== undefined && checked !== undefined && !checked.principal)
@@ -466,7 +470,10 @@ export function createAuthenticate(
         checked.mark,
         checked.at,
         principal,
-        (exp + CLOCK_TOLERANCE_SECONDS) * 1000,
+        Math.min(
+          (exp + CLOCK_TOLERANCE_SECONDS) * 1000,
+          ends.sessionAt ?? Number.POSITIVE_INFINITY,
+        ),
       );
     const role = payload[ROLE_CLAIM];
     if (account !== null && role !== undefined) {
@@ -502,9 +509,15 @@ export function createAuthenticate(
     if (effective) return effective;
     // A session is held under the digest of the exact cookie that names it,
     // checked before it is resolved (credential-hold.ts).
-    const cookie = getCookie(c, sessionCookieName(auth));
+    // Only when the header names that cookie once: parsers differ on which
+    // of two they take, and the key must name the cookie Better Auth reads.
+    const name = sessionCookieName(auth);
+    const cookie = getCookie(c, name);
+    const named = (c.req.header("cookie") ?? "")
+      .split(";")
+      .filter((part) => part.trim().startsWith(`${name}=`)).length;
     const key =
-      hold === undefined || cookie === undefined
+      hold === undefined || cookie === undefined || named !== 1
         ? undefined
         : credentialKey("session", cookie);
     const checked =
@@ -636,6 +649,8 @@ export async function credentialPrincipal(
   at = new Date(),
   // Verified JWTs retain their clock leeway; links expire at the recorded instant.
   tokenToleranceMs = 0,
+  /** Set to the end of the live session the principal lasts only as long as, when there is one. */
+  ends?: { sessionAt?: number },
 ): Promise<Principal | null> {
   const pool = auth.deadlinePool;
   const principal: Principal = {
@@ -667,11 +682,13 @@ export async function credentialPrincipal(
           if (named.rowCount !== 1) return null;
         }
       } else {
-        const session = await pool.query(
-          "select 1 from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
+        const session = await pool.query<{ expires_at: Date }>(
+          "select expires_at from session where id=$1 and user_id=$2 and expires_at > $3 and impersonated_by is null",
           [sessionId, owner.id, at],
         );
-        if (session.rowCount !== 1) return null;
+        const sessionEnd = session.rows[0]?.expires_at;
+        if (session.rowCount !== 1 || sessionEnd === undefined) return null;
+        if (ends !== undefined) ends.sessionAt = new Date(sessionEnd).getTime();
       }
       if (connection.kind === "oauth") {
         const client = await pool.query(
