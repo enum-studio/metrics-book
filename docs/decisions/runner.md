@@ -451,12 +451,16 @@ The rule, in `metrics_book/sizing.py`:
 | budget memory | `MB_STACK_MEMORY`, `24g` or `50%` | server: the host less a sixteenth (at least 1,024 MiB) less what other containers on the daemon hold; `mb dev up`: half the Docker host | 6,144 MiB (an 8 GiB host's) to the host less its reserve |
 | budget CPUs | `MB_STACK_CPUS`, `6` or `50%` | server: the host's cores less other containers' CPU limits; `mb dev up`: half | 2 to the host's cores |
 | CPU mode | `MB_STACK_CPU_MODE`, `share` or `cap` | `cap` when other containers were found, else `share` | |
-| fixed services | none | their compose limits, 3,488 MiB with the gateway overlay | |
-| anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services leave of the budget | at least 2,048 MiB |
+| fixed services | none | their compose memory limits, 2,976 MiB with the gateway overlay | |
+| API memory | `MB_API_MEMORY` pins it | a sixteenth of the budget, at most 2,048 MiB, within what pins on jobs and anfra leave | at least 512 MiB |
+| API anfra query slots | follows the API's memory, as `MB_HOST_API_QUERY_SLOTS` | what half the API's memory holds, 60 MiB a query beside 139 MiB | 2 to 6; the API refuses to start with more than its heap holds |
+| Postgres CPUs | `MB_POSTGRES_CPUS` pins it | a quarter of the budget's cores | 1 to 4 |
+| Cerbos CPUs | `MB_CERBOS_CPUS` pins it | a quarter of the budget's cores | 0.5 to 2 |
+| anfra memory | `MB_ANFRA_MEMORY` pins it | a quarter of what the fixed services and the API leave of the budget | at least 2,048 MiB |
 | jobs memory | `MB_JOBS_MEMORY` pins it | the rest | at least 2,560 MiB |
-| API CPUs | `MB_API_CPUS` pins it | 2 at a stack budget of 8 CPUs or more, otherwise 1 | a pin may use up to the stack budget |
+| API CPUs | `MB_API_CPUS` pins it | a quarter of the budget's cores | 1 to 4; a pin may use up to the stack budget |
 | CPUs, share mode | `MB_JOBS_CPUS`, `MB_ANFRA_CPUS` | every budget core each; jobs leaves one at 4 cores or fewer | at most the budget |
-| CPUs, cap mode | the same | jobs the budget less 2, anfra a quarter | at least 2, at most the budget |
+| CPUs, cap mode | the same | jobs the budget less 2, anfra half | at least 2, at most the budget |
 
 A pin must fit: the pinned memory and every other service's limit or floor
 together stay within the budget (`sizing.pins_exceed_budget`, which names the
@@ -464,11 +468,13 @@ largest pin that fits). A budget above the host less its reserve refuses with
 `sizing.stack_budget_exceeds_host`, one below an 8 GiB host's with
 `sizing.budget_below_minimum`, both naming a value that passes.
 
-| host | jobs | anfra |
-|---|---|---|
-| 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 |
-| 32 GB test VM, about 32,100 MiB, 8 CPUs | 19,955 MiB, 8 | 6,651 MiB, 8 |
-| 800 GiB, 96 CPUs | 573,384 MiB, 96 | 191,128 MiB, 96 |
+| host | jobs | anfra | API | Postgres, Cerbos CPUs |
+|---|---|---|---|---|
+| 8 GiB VM, about 7,900 MiB, 2 CPUs | 2,560 MiB, 1 | 2,048 MiB, 2 | 512 MiB, 1 CPU, 2 slots | 1, 0.5 |
+| 32 GB test VM, about 32,100 MiB, 8 CPUs | 18,929 MiB, 8 | 6,309 MiB, 8 | 1,880 MiB, 2 CPUs, 6 slots | 2, 2 |
+| 64 GiB, 16 CPUs | 42,312 MiB, 16 | 14,104 MiB, 16 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
+| 64 GB, 16 CPUs, beside an app | 14 CPUs | 8 CPUs | 4 CPUs, 6 slots | 4, 2 |
+| 800 GiB, 96 CPUs | 572,232 MiB, 96 | 190,744 MiB, 96 | 2,048 MiB, 4 CPUs, 6 slots | 4, 2 |
 
 Beside the limits, compose gives serving the right of way:
 
@@ -521,7 +527,8 @@ Why this shape:
   for an operator who wants more or less.
 - **Pins win in compose itself.** The limit is
   `${MB_JOBS_MEMORY:-${MB_HOST_JOBS_MEMORY:-2560m}}`, and the same for
-  `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS` and `MB_API_CPUS`. Settings live in the
+  `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`,
+  `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS`. Settings live in the
   stack env file; `mb sizing set` changes one line there and leaves every other
   line, and its diff shows sizing lines alone. `mb sizing apply` writes only the
   `MB_HOST_*` names, to a file of its own that holds no secret, and refuses a
@@ -542,7 +549,8 @@ Why this shape:
 
 Not covered: under Infisical, anfra starts through `mb secrets start`, which
 hands Compose an allowlisted environment and no env file, so anfra keeps its
-floor there while jobs, started with `dc`, is sized. Widening that allowlist is
+floor there while jobs, started with `dc`, is sized; the api, Postgres and
+Cerbos keep their floors and the api its 2 anfra query slots. Widening that allowlist is
 a change to the host launcher's security test, left for its own review.
 Postgres settings, anfra's own, disk and spill, query classes and concurrency,
 `mb check` and `mb verify` reporting, and a serving latency proof under a build
@@ -562,6 +570,79 @@ when the platform sets container limits itself (Kubernetes requests and
 limits, Railway's plans), when a measurement shows builds and queries need a
 different split or reserve, or when anfra gains a memory or thread setting of
 its own, which should then be set from the same limit.
+
+### Serving grows with the host too
+
+**The api's memory, its anfra query slots and the CPUs of Postgres and Cerbos
+follow the budget like jobs and anfra do; an 8 GiB host keeps exactly its old
+limits.** Decided 11 December 2026, from a page-load study on a dev stack and
+the two live hosts. Before this, a 64 GiB, 16-core host served pages with an
+api of 512 MiB and 2 anfra queries at a time, Postgres on 1 core and Cerbos on
+half of one, whatever the sizing gave jobs and anfra.
+
+What the live hosts showed, from each container's cgroup `cpu.stat` since it
+started:
+
+| container | limit | periods throttled |
+|---|---|---|
+| Cerbos | 0.5 CPU | half of the periods it ran in, 1,599 s waiting |
+| api | 1 CPU | 10,789 periods, 458 s |
+| Postgres | 1 CPU | 22,547 periods, 283 s |
+| anfra | 2 CPUs | 573 periods, 43 s |
+
+IO pressure was near zero: the marts are served from the page cache. One read
+of a large page spent longer throttled in the api than running there.
+
+Why each rule:
+
+- **The api's memory grows because a small heap costs CPU.** The api is one
+  Node process, and Node gives V8 about half of the container's memory (259
+  MiB at 512 MiB, 1,120 MiB at 2 GiB). On a cold read, paired and alternated
+  on one dev stack, a 2 GiB api spent 30 to 40 percent less CPU per page than
+  a 512 MiB one (Profit, 13 queries: 854 ms to 541 to 605 ms), with
+  byte-identical answers. It stops at 2 GiB: one event loop uses one core
+  however much memory it has.
+- **The api's slots follow its heap, and stop at 6.** `ANFRA_QUERIES_IN_FLIGHT`
+  caps the anfra queries the api builds at once, because each holds about 60
+  MiB of V8 heap while its result is parsed and checked; 2 was what the 259
+  MiB heap held beside its 139 MiB base. The slots are computed from half the
+  api's memory, and the api refuses at start a count its heap cannot hold,
+  naming the count that fits. At 2 GiB with 14 slots, 28 concurrent builds of
+  about 7 MiB each peaked at 377 MiB with no OOM event. The cap of 6 comes
+  from anfra, not memory: anfra 0.25 compiles one query at a time, and one
+  cold page with 15 queries in flight ran slower than with 3 (a 13-table page
+  65 to 110 ms slower, anfra CPU 960 to 1,420 ms). So one page read keeps at
+  most 3 in flight (`PAGE_READ_LANES`), and 6 lets two readers do that at
+  once. Several readers at 14 slots could not be told apart from 2 on a
+  loaded machine; the number rises when a quiet run shows it helps.
+- **More slots fill the answer budget sooner.** The 16 MiB of answers held in
+  flight does not grow with the heap, so one person who starts many large
+  queries at once gets some 503 answers with a retry suggestion where 2 slots
+  made them wait. The refusal is the existing one; the budget's own sizing is
+  separate work.
+- **Postgres and Cerbos get a quarter of the cores, up to 4 and 2.** Every
+  query passes through both: Cerbos decides it, Postgres holds the rate
+  limit, the audit row and the evidence. On a quiet dev stack their extra
+  cores changed nothing measurable, because one page's work there fits the
+  old quota; on the live host they waited on their quota under real load,
+  which is the case the rule is for. The caps stop where a page of a few
+  dozen queries cannot use more.
+- **The API gets a quarter of the cores, up to 4.** Its event loop is one
+  thread (280 to 370 ms of a warm 13-query read is main-thread work no core
+  shortens), but V8's collector, libuv's pool and compression run beside it.
+  On a 16-core host one page read spent 7.3 s throttled at 1 CPU and none at
+  4. Moving SQL checks and masking off the main thread is its own change.
+- **In cap mode anfra takes half the cores.** Cap mode is for a host shared
+  with other containers; it gave anfra a quarter, 3 cores of a 16-core host,
+  while jobs took 14. DuckDB in anfra runs as many threads as anfra's CPU
+  quota allows, one query's time stopped falling at 4 to 8 threads, and a
+  page runs several queries at once, so serving gets half. Builds and reads
+  rarely overlap, and the CPU weights decide when they do.
+
+This rule stops being right when the api runs more than one process or worker
+thread (then cores and memory scale together), when anfra compiles queries in
+parallel (its compile runs on one thread in 0.25), or when a measurement shows
+Postgres or Cerbos need more than their caps.
 
 ## The dbt child's memory
 

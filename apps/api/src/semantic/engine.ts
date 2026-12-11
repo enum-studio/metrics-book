@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getHeapStatistics } from "node:v8";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
@@ -89,8 +90,51 @@ export interface SemanticEngine {
 export const ROW_CAP = { default: 1000, max: 50000 } as const;
 // anfra 0.24.0 accepts at most 10,000 rows in a JSON page.
 const ANFRA_JSON_MAX = 10_000;
-// Two 8 MiB builds expanding about 7.5x fit the measured 259 MiB V8 heap.
-export const ANFRA_QUERIES_IN_FLIGHT = 2;
+const MIB = 1024 * 1024;
+// One query in flight may build an 8 MiB answer that expands about 7.5x on the
+// V8 heap, beside the 139 MiB the api holds without one: two fit the 259 MiB
+// heap measured at the api's 512 MiB floor.
+export const ANFRA_SLOT_HEAP_BYTES = 60 * MIB;
+export const ANFRA_BASE_HEAP_BYTES = 139 * MIB;
+const ANFRA_QUERIES_DEFAULT = 2;
+const ANFRA_QUERIES_MAX = 64;
+
+/**
+ * How many anfra queries this process runs at once: ANFRA_QUERIES_IN_FLIGHT,
+ * which mb sizing derives from the api's memory on a larger host, else two.
+ * A value the heap cannot hold stops start-up, naming the most that fits.
+ */
+export function anfraQuerySlots(
+  environment: Readonly<Record<string, string | undefined>>,
+  heapLimitBytes: number,
+): number {
+  const raw = environment.ANFRA_QUERIES_IN_FLIGHT;
+  if (raw === undefined || raw === "") return ANFRA_QUERIES_DEFAULT;
+  if (!/^[1-9][0-9]*$/u.test(raw) || Number(raw) > ANFRA_QUERIES_MAX)
+    throw new Error(
+      `ANFRA_QUERIES_IN_FLIGHT must be an integer from 1 to ${String(ANFRA_QUERIES_MAX)}`,
+    );
+  const slots = Number(raw);
+  if (!Number.isFinite(heapLimitBytes))
+    throw new Error("the V8 heap limit is not a number");
+  const fit = Math.max(
+    1,
+    Math.floor(
+      (heapLimitBytes - ANFRA_BASE_HEAP_BYTES) / ANFRA_SLOT_HEAP_BYTES,
+    ),
+  );
+  if (slots > fit)
+    throw new Error(
+      `ANFRA_QUERIES_IN_FLIGHT=${raw} needs ${String(Math.ceil((ANFRA_BASE_HEAP_BYTES + slots * ANFRA_SLOT_HEAP_BYTES) / MIB))} MiB of V8 heap; this process has ${String(Math.floor(heapLimitBytes / MIB))} MiB, which holds ${String(fit)}. Give the api more memory or set ANFRA_QUERIES_IN_FLIGHT=${String(fit)}`,
+    );
+  return slots;
+}
+
+/** anfra queries in flight across the process; the page read sizes its lanes from it. */
+export const ANFRA_QUERIES_IN_FLIGHT = anfraQuerySlots(
+  process.env,
+  getHeapStatistics().heap_size_limit,
+);
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.

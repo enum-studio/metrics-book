@@ -105,6 +105,7 @@ NOT_SECRETS = {
     "ANFRA_URL": "anfra's address on the internal query network",
     "ANFRA_HIDE_ERROR_CAUSES": "whether anfra hides query error causes",
     "ANFRA_QUERY_CACHE_ENABLED": "the core-owned result cache switch",
+    "ANFRA_QUERIES_IN_FLIGHT": "the anfra queries the api runs at once, from mb sizing",
     "CERBOS_URL": "cerbos's address on the internal app network",
     "LOG_LEVEL": "how much to log",
     "GIT_SHA": "the commit the image was built from",
