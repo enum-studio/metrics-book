@@ -511,6 +511,75 @@ it("lists a repeated metric only once across blocks", async () => {
   expect(text.match(/## Metrics on this page/g)).toHaveLength(1);
 });
 
+it.each([
+  ["a signed-in reader, side by side", principal, 3],
+  [
+    "an anonymous reader, one at a time",
+    { ...principal, kind: "anonymous" as const, id: "anonymous" },
+    1,
+  ],
+])("reads %s and writes the blocks in page order", async (_name, as, lanes) => {
+  const { dependencies } = reader();
+  let running = 0;
+  let most = 0;
+  const answer = dependencies.queries.queryDataset;
+  // The first block's queries answer last, so a reader that kept blocks
+  // in the order they finished would put it last.
+  const slow = (input: QueryInput) => (input.aql.includes("gross") ? 30 : 1);
+  const queryDataset: typeof answer = async (who, input, options) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, slow(input)));
+    running -= 1;
+    return answer(who, input, options);
+  };
+  const described: string[] = [];
+  const getMetric: typeof dependencies.catalog.getMetric = async (
+    who,
+    input,
+  ) => {
+    described.push(input.name);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return dependencies.catalog.getMetric(who, input);
+  };
+  const gross = { dataset: "sales", metric: "gross_sales" };
+  const returns = { dataset: "sales", metric: "returns" };
+  const text = await createPageMarkdown({
+    ...dependencies,
+    queries: { ...dependencies.queries, queryDataset },
+    catalog: { ...dependencies.catalog, getMetric },
+  })(as, {
+    ...page,
+    csv: false,
+    sections: [
+      { title: "First", blocks: [{ kpi_tiles: { metrics: [gross, gross] } }] },
+      {
+        title: "Second",
+        blocks: [
+          { kpi_tiles: { metrics: [returns, ref, returns] } },
+          { trend: { metrics: [ref, gross] } },
+        ],
+      },
+    ],
+  });
+  expect(most).toBe(lanes);
+  expect(described.sort()).toEqual([
+    "sales.gross_sales",
+    "sales.net_sales",
+    "sales.returns",
+  ]);
+  expect(text.indexOf("## First")).toBeLessThan(text.indexOf("## Second"));
+  expect(text.indexOf("| gross_sales |")).toBeLessThan(
+    text.indexOf("| returns |"),
+  );
+  expect(text.indexOf("### sales.net_sales (Current)")).toBeLessThan(
+    text.indexOf("### sales.gross_sales (Current)"),
+  );
+  expect(
+    [...text.matchAll(/^- (\w+) \(`/gmu)].map((match) => match[1]),
+  ).toEqual(["gross_sales", "returns", "net_sales"]);
+});
+
 it("writes a map as its top points by its first metric through the map's own query", async () => {
   const { markdown, reads, dependencies } = reader();
   const queryDataset = dependencies.queries.queryDataset;
