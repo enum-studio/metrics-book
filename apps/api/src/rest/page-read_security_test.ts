@@ -525,13 +525,13 @@ describe("who may read a page's data", () => {
     const target = app();
     const cookie = await signIn(fixture.built, ["viewer"]);
     const headers = { cookie, origin: BASE };
-    const counts = async () =>
+    const counts = async (id: string) =>
       (
         await pool.query<{ results: string; rows: string }>(
-          "select (select count(*) from query_result) as results, (select count(*) from query_result_row) as rows",
+          "select (select count(*) from query_result where principal_kind='person' and principal_id=$1) as results, (select count(*) from query_result_row where principal_kind='person' and principal_id=$1) as rows",
+          [id],
         )
       ).rows[0];
-    const before = await counts();
     const response = await read(target, "sales/overview", headers, {
       inline_complete: true,
     });
@@ -542,13 +542,20 @@ describe("who may read a page's data", () => {
     });
     expect(writes).not.toHaveBeenCalled();
     expect(rereads).not.toHaveBeenCalled();
-    expect(await counts()).toEqual(before);
+    const owner = (
+      await pool.query<{ principal_id: string }>(
+        "select principal_id from audit_event where request_id=$1 and action='view' and decision='allow' limit 1",
+        [response.headers.get("x-request-id")],
+      )
+    ).rows[0]?.principal_id;
+    if (!owner) throw new Error("Missing page read audit");
+    expect(await counts(owner)).toEqual({ results: "0", rows: "0" });
     const legacy = await ndjson(await read(target, "sales/overview", headers));
     expect(legacy[0]).toMatchObject({
       answer: { result_id: expect.any(String) as unknown, next_cursor: null },
     });
     expect(writes).toHaveBeenCalledTimes(1);
-    expect(await counts()).not.toEqual(before);
+    expect(await counts(owner)).toEqual({ results: "1", rows: "1" });
   });
 
   it("answers a person's plan without running it", async () => {
