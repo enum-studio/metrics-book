@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { countingCerbos } from "../../test/cerbos-counting-proxy.js";
 import { roleUrl } from "../../test/database.js";
+import { datasetAttributes } from "../../test/project-catalog.js";
 import { grantAccess } from "../../test/database-grants.js";
 import {
   assignments,
@@ -73,7 +74,12 @@ it("asks Cerbos again, and refuses, on the next request after a role is revoked"
     [domain],
   );
   const { authorizer, checks } = await countingCerbos(SHARED_MAX_AGE_MS);
-  const profit = { kind: "dataset", id: "ecommerce_profit", attr: {} } as const;
+  // A dataset of the restricted finance domain: its own viewer role reads it.
+  const profit = {
+    kind: "dataset",
+    id: "ecommerce_profit",
+    attr: datasetAttributes(["domain:finance"], ["finance"]),
+  } as const;
   const read = async () => {
     const who = await resolved();
     return {
