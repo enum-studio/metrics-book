@@ -268,6 +268,7 @@ await assertRestrictedClosed(
 ).catch(refuseToStart);
 const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
   "record",
+  "recordAll",
 ]);
 const limiter = timeService(createRateLimiter(limiterPool), "rate_limit");
 const monitoring = createMonitoringClient(config.victoriaMetricsUrl);

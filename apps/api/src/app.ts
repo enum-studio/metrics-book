@@ -1,4 +1,5 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { withDecisionScope } from "./access/decision-scope.js";
 import { teamAlertRoutes } from "./rest/team-alerts.js";
 import { alertEditorRoutes } from "./rest/alert-editors.js";
 import type { TeamAlerts } from "./services/team-alerts.js";
@@ -393,6 +394,8 @@ export function createApp(
   // check itself reads at most 16 KiB of a copy of a declared app's token or
   // revocation form, for its client_id (http/origin-check.ts). Static docs
   // precede the gate; public-paths_security_test.ts checks every route.
+  // Each request asks Cerbos each question once (access/decision-scope.ts).
+  app.use((_c, next) => withDecisionScope(next));
   app.use(
     securityHeaders(
       deps.docs?.contentSecurityPolicy,

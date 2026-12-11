@@ -182,6 +182,41 @@ cannot pass it while the server it ships behaves differently:
 A project path with a comma works: the mount is quoted as docker's CSV syntax
 allows.
 
+## One answer per question in a request
+
+Decided 11 December 2026, for page speed. A page read asked Cerbos the same
+questions again and again: Profit made 22 checks, one per planned query for
+the query's dataset and more for the page, its datasets and its catalog, most
+of them repeats. Each check is a local round trip of about 1 ms, and a query's
+check sits on its lane's path before anfra.
+
+Each HTTP request now opens a decision memo (`apps/api/src/access/decision-scope.ts`,
+opened by the app's first middleware). Inside it `authorize` keeps the answer
+to each question it asked, and a question asked again takes that answer. A
+question is the exact input a check sends for one action: the principal as
+Cerbos sees it (id, roles, attributes, kind), the resource's kind, id and
+attributes, labels taken out as for every check, and the action. Questions not
+yet answered go to Cerbos together, in one check. Every request is still
+decided by Cerbos as the principal it carries, and every audit row is
+written as before.
+
+It is safe because nothing a decision reads can change inside one request
+without changing the question. Cerbos loads its policies once at start
+(`watchForChanges: false`), the request's principal is resolved once when the
+request begins, and a resource's attributes are part of the question. What
+it does not see is the clock: a policy condition on `now()` is read once per
+question, as of its first asking. An answer is kept at most 5 s
+(`MAX_AGE_MS`), so a long stream asks again. A failed check leaves nothing
+behind, and the next asking calls Cerbos. Work no HTTP request started has
+no memo, and the sync lane's own
+check, with its reserved slot and 1 s deadline, never uses one. `decide`,
+which returns the outputs an audit rests on, and `hasAdminPermission` ask
+every time.
+
+This stops being right if Cerbos reloads policies while it runs, or if a
+request can change its principal's roles or attributes without making a new
+principal.
+
 ## Domains
 
 Martin approved access by domain on 29 November 2026
