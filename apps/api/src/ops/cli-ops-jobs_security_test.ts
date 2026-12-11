@@ -214,6 +214,34 @@ async function passingLeaves({
       expect(refused.document?.refusals).toEqual([refusal]);
       expect(await stack.opsSentinel()).toEqual(before);
       await stack.setOpsMartMode(target, 0o640);
+      // A generation from before DuckLake: the agent gets the refusal and
+      // its suggestion, never a generic failure or an uncertain switch.
+      await stack.setOpsCatalogCopy(target, false);
+      const beforeLake = await enqueueAs(stack, person, "rollback", expected);
+      expect(beforeLake.status).toBe(202);
+      const lakeRequest = opsRequest.parse(await beforeLake.json());
+      await expect(stack.runOpsWorkerOnce()).rejects.toThrow(
+        "Worker outcome: RollbackError: rollback_before_upgrade",
+      );
+      const lakeRefused = await stack.run(
+        ["ops", "request", lakeRequest.request_id, "--json"],
+        person,
+      );
+      expect(lakeRefused.exitCode).toBe(1);
+      const lakeRefusal = {
+        code: "rollback_before_upgrade",
+        field: "source_run_id",
+        value: target,
+        rule: "A generation published before marts moved to DuckLake has no catalog copy, and no code serves its layout.",
+        suggestion: "Build and publish a new run, then roll back to it.",
+      };
+      expect(lakeRefused.document?.data).toMatchObject({
+        status: "failed",
+        result: { checks: [{ ...lakeRefusal, passed: false }] },
+      });
+      expect(lakeRefused.document?.refusals).toEqual([lakeRefusal]);
+      expect(await stack.opsSentinel()).toEqual(before);
+      await stack.setOpsCatalogCopy(target, true);
     }
     const queued = accepted(
       await stack.run(["ops", ...args, "--wait", "0", "--json"], person),
