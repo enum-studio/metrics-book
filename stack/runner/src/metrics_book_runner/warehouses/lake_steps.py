@@ -270,6 +270,15 @@ def snapshot_of(marts: Path, run: str, owner: int) -> int | None:
     return snapshot if type(snapshot) is int else None
 
 
+MISSING_RUN_SUGGESTION = (
+    "The anfra config volume names a served run the marts volume does not hold, "
+    "as when build and marts move to fresh volumes and anfra config keeps its old "
+    "one. Give anfra config a fresh volume too, together with build and marts, and "
+    "run the chain again: it starts from an empty lake. Or mount the marts volume "
+    "that holds the run."
+)
+
+
 def unreadable(rule: str, value: object) -> WarehouseRefusal:
     return lake.lake_refused("served_generation", value, rule)
 
@@ -288,6 +297,13 @@ def served_generation(marts: Path, run: str | None, owner: int) -> Iterator[Serv
         try:
             parent = stack.enter_context(directory((marts / run).absolute()))
         except (ArtifactError, OSError) as error:
+            if not os.path.lexists(marts / run):
+                raise lake.lake_refused(
+                    "served_generation",
+                    run,
+                    "The served generation is on the marts volume.",
+                    MISSING_RUN_SUGGESTION,
+                ) from None
             raise unreadable("The served generation is a folder.", str(error)) from None
         try:
             record = lake_generation.read_record(parent, owner)

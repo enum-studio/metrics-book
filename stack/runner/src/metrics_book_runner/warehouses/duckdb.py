@@ -1543,6 +1543,17 @@ class DuckdbWarehouse(PruningWarehouse):
     def refuse_partial_build(self) -> None:
         """The lake keeps the marts a build skips, as the last publish left them."""
 
+    def refuse_unreadable_served_generation(self) -> None:
+        """A chain checks, before it loads anything, that its build can start from
+        what is served: the same check prepare_lake makes (D15), so a refusal costs
+        seconds rather than the chain's loads."""
+        with self.serving_lock():
+            current = self.current_run()
+        with lake_steps.served_generation(
+            self.marts.resolve(), current, identity.current_uid()
+        ):
+            pass
+
     def _lake_step(self, operation: str, context: "JobContext") -> None:
         with self.serving_lock():
             current = self.current_run()

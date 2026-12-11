@@ -198,6 +198,13 @@ The refusal names the field, the value and the rule. What is served stays as it
 was. Fix the model that wrote it, or raise `LAKE_CATALOG_MAX_BYTES` (1 MiB to
 16 GiB) only for a lake that is truly that large, and rerun the chain.
 
+When the field is `served_generation` and the value is a run id, the anfra
+config volume names a served run the marts volume does not hold. That happens
+when build and marts move to fresh volumes and anfra config keeps its old one.
+A chain checks this before it loads any source (D15). Give anfra config a fresh
+volume too, together with build and marts, and run the chain again: it starts
+from an empty lake. Or mount the marts volume that holds the run.
+
 **`lake.location_refused` or `lake.setting_out_of_range`.** `LAKE_URI` is not a
 `file` URI, or names a folder equal to, inside or holding the marts, anfra config,
 build artifacts, load scratch or backups folder; or `LAKE_CATALOG_MAX_BYTES` is
