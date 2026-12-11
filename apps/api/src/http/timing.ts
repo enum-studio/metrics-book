@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MiddlewareHandler, Next } from "hono";
+import type { Context, MiddlewareHandler, Next } from "hono";
 import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTimings } from "../semantic/types.js";
@@ -348,11 +348,26 @@ export function measuredAnswer<T extends object>(
 }
 
 /**
- * Gives every request a recorder, and a signed-in caller's answer a
- * Server-Timing header, unless the answer is a refusal. A streamed answer's header covers the time before
- * its first byte; its last line carries the rest (rest/pages.ts).
+ * The routes whose answer carries a Server-Timing header. Each answers about
+ * one thing the caller names and may see, and refuses one it may not, so a
+ * hidden thing never reaches a timed answer. A search or a list leaves out
+ * what the caller may not see, and its timing would show that something was
+ * left out, so no other route is named here.
  */
-export function requestTiming(): MiddlewareHandler<{
+export const TIMED_ROUTES: ReadonlySet<string> = new Set([
+  "/api/v1/pages/:path{.+}/read",
+  "/api/v1/query",
+]);
+
+/**
+ * Gives every request a recorder, and a signed-in caller's answer on a timed
+ * route a Server-Timing header (`route` names the pattern that answered), unless the answer is a refusal. A streamed
+ * answer's header covers the time before its first byte; its last line
+ * carries the rest (rest/pages.ts).
+ */
+export function requestTiming(
+  route: (c: Context) => string,
+): MiddlewareHandler<{
   Variables: { principal: Principal };
 }> {
   return async (c, next) => {
@@ -361,7 +376,12 @@ export function requestTiming(): MiddlewareHandler<{
     const variables: Partial<{ principal: Principal }> = c.var;
     // A refusal carries none: a hidden thing answers exactly like a missing
     // one, and its stage counts could tell them apart.
-    if (!seesTiming(variables.principal) || c.res.status >= 400) return;
+    if (
+      !seesTiming(variables.principal) ||
+      c.res.status >= 400 ||
+      !TIMED_ROUTES.has(route(c))
+    )
+      return;
     try {
       c.res.headers.set("Server-Timing", serverTiming(timing.summary()));
     } catch {

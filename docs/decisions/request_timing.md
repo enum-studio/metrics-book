@@ -62,15 +62,22 @@ own read already returned, so they show nothing the reader could not see.
 ## Who sees it
 
 A signed-in caller sees the timing of its own request: a `Server-Timing`
-header on every answer that is not a refusal, the `timing` object on a page
-read's last line, and `timing` on an MCP `query` call made with
-`measure: true`. An anonymous
+header on a page read or a `/query` answer that is not a refusal, the
+`timing` object on a page read's last line, and `timing` on an MCP `query`
+call made with `measure: true`. An anonymous
 caller and the holder of a download link see none of it: a link is handed
 to people who are not signed in as its owner.
 
 What the numbers could reveal, and why that is acceptable for a signed-in
 caller:
 
+- Only the routes named in `TIMED_ROUTES` (`apps/api/src/http/timing.ts`)
+  carry the header: the page read and `/query`. Each answers about one thing
+  the caller names and may see, and refuses one it may not. A search or a
+  list answers 200 with what the caller may not see left out, and its stage
+  counts would show that something was left out, so a hidden search hit
+  would no longer answer exactly like a missing one. No search or list is
+  ever named there.
 - A refusal (status 400 and above) carries no timing. A dataset, page or
   metric the caller may not see answers exactly like a missing one, and the
   calls a hidden one makes (a Cerbos decision, a catalog read) would tell
