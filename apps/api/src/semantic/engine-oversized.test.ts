@@ -72,7 +72,7 @@ function memoryKills(container: string): number {
 }
 
 function canalRunning(container: string): boolean {
-  return docker("top", container, "-eo", "args").includes("anfra-canal");
+  return docker("top", container, "-eo", "args").includes("canal");
 }
 
 function running(container: string): string {
@@ -168,7 +168,7 @@ test("the compose health check stops an anfra whose worker died, so it restarts"
       own.container,
       "sh",
       "-c",
-      'for p in /proc/[0-9]*; do case "$(tr "\\0" " " < $p/cmdline)" in *anfra-canal*) kill -9 ${p#/proc/};; esac; done',
+      'for p in /proc/[0-9]*; do case "$(tr "\\0" " " < $p/cmdline)" in *canal*) [ "${p#/proc/}" = "$$" ] || kill -9 ${p#/proc/};; esac; done',
     );
     expect(canalRunning(own.container)).toBe(false);
     // anfra stays up through three failed checks in a row ...
@@ -192,6 +192,10 @@ test("the compose health check stops an anfra whose worker died, so it restarts"
     // The fixture container is removed when it stops (docker run --rm).
     expect(state).not.toBe("true");
   } finally {
-    own.close();
+    try {
+      own.close();
+    } catch {
+      // The container stopped by itself and docker is removing it (--rm).
+    }
   }
 }, 180_000);
