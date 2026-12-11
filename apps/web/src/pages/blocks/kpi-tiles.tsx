@@ -10,7 +10,7 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   createContext,
@@ -19,6 +19,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import {
   hoveredIndex,
@@ -51,6 +52,7 @@ import {
   type PageViewer,
 } from "../viewer";
 import {
+  comparisonSparkQuery,
   tileGroupQuery,
   tileQuery,
   type Point,
@@ -65,6 +67,7 @@ export const tileData = (
   props: BlockProps,
   descriptor?: PageMetricRead,
   source?: PartSource,
+  deferComparisonSpark = false,
 ) =>
   tileQuery(
     metric,
@@ -73,6 +76,7 @@ export const tileData = (
     props.inputs.sparkline === true,
     descriptor,
     source,
+    deferComparisonSpark,
   );
 
 /**
@@ -170,7 +174,17 @@ function Tile({
   waiting?: boolean;
 }) {
   const descriptor = usePageMetricRead(viewer, metric);
-  const query = tileData(metric, props, descriptor ?? undefined, source);
+  const deferComparison =
+    source?.read.deferKpiComparisons === true &&
+    props.inputs.sparkline === true &&
+    props.filters.comparison !== null;
+  const query = tileData(
+    metric,
+    props,
+    descriptor ?? undefined,
+    source,
+    deferComparison,
+  );
   const { data, error } = useQuery(
     descriptor === null || waiting ? { ...query, enabled: false } : query,
   );
@@ -178,6 +192,17 @@ function Tile({
     <TileView
       metric={metric}
       filters={props.filters}
+      comparisonRead={
+        deferComparison && descriptor !== null
+          ? comparisonSparkQuery(
+              metric,
+              props.filters,
+              props.parameter,
+              descriptor,
+              source,
+            )
+          : undefined
+      }
       data={descriptor === null ? undefined : data}
       error={descriptor === null ? null : error}
       brand={brand}
@@ -191,10 +216,12 @@ function TileView({
   data,
   error,
   brand,
+  comparisonRead,
 }: {
   metric: MetricRef;
   filters: PageFilters;
   data?: TileSummary;
+  comparisonRead?: ReturnType<typeof comparisonSparkQuery>;
   error: unknown;
   brand: TileBrand;
 }) {
@@ -214,6 +241,38 @@ function TileView({
   useLayoutEffect(() => {
     if (loaded) arriveMorph(key, link.current);
   }, [key, loaded]);
+  const spark = data?.spark ?? [];
+  const at = hoveredIndex(
+    hover,
+    scope,
+    spark.map((point) => point.date),
+  );
+  const [pointer, setPointer] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const inspecting = pointer || focused || at !== null;
+  // Keep the detail read on this page while the pointer moves between weeks.
+  // Leaving the page cancels it; another focus in this generation reuses it.
+  const comparisons = comparisonRead
+    ? [{ ...comparisonRead, enabled: loaded && inspecting }]
+    : [];
+  const [weekly] = useQueries({ queries: comparisons });
+  const inspectionEvents =
+    comparisonRead === undefined
+      ? {}
+      : {
+          onPointerEnter: () => {
+            setPointer(true);
+          },
+          onPointerLeave: () => {
+            setPointer(false);
+          },
+          onFocus: () => {
+            setFocused(true);
+          },
+          onBlur: () => {
+            setFocused(false);
+          },
+        };
   if (error !== null)
     return (
       <div data-kpi-tile className="mb-kpi">
@@ -222,19 +281,12 @@ function TileView({
     );
   if (data === undefined)
     return (
-      <div data-kpi-tile className="mb-kpi">
+      <div data-kpi-tile className="mb-kpi" {...inspectionEvents}>
         <Loading what="the metric" />
       </div>
     );
-  const { label, format, direction, spark } = data;
-  const previousSpark = data.previousSpark ?? [];
-  // Hovering the trend shows this tile at the same point, when its weekly
-  // series covers the same range; another grain or range leaves it as it is.
-  const at = hoveredIndex(
-    hover,
-    scope,
-    spark.map((point) => point.date),
-  );
+  const { label, format, direction } = data;
+  const previousSpark = weekly?.data ?? data.previousSpark ?? [];
   const atPoint = at === null ? undefined : spark[at];
   const value = atPoint === undefined ? data.value : atPoint.value;
   const comparison =
@@ -289,6 +341,7 @@ function TileView({
       data-hero={data.hero === true ? "" : undefined}
       data-at={atPoint === undefined ? undefined : ""}
       className="mb-kpi relative"
+      {...inspectionEvents}
     >
       <KindLink
         kind="metric"
@@ -406,7 +459,13 @@ function TileView({
           </p>
         ) : null}
         {delta !== null && hint !== null && (
-          <span id={hintId} role="tooltip" aria-hidden="true" data-kpi-hint>
+          <span
+            id={hintId}
+            role="tooltip"
+            aria-hidden="true"
+            aria-busy={weekly?.isFetching || undefined}
+            data-kpi-hint
+          >
             {hint}
           </span>
         )}
@@ -416,6 +475,7 @@ function TileView({
           </span>
         )}
       </KindLink>
+      {weekly?.error != null && <BlockFailure error={weekly.error} />}
       {value === null && <FilteredNoData />}
       {spark.length > 1 && (
         <Sparkline spark={spark} label={label} format={format} brand={brand} />

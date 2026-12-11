@@ -1,3 +1,4 @@
+import { planPage } from "./page-plan.js";
 import { describe, expect, it } from "vitest";
 import {
   mapQuery,
@@ -126,6 +127,36 @@ describe("a page's blocks as asks", () => {
         aql: seriesAql("net_sales", DATE, comparison, "week"),
       }),
     ]);
+  });
+
+  it("defers only built-in tile comparison series and still counts them towards the page limit", async () => {
+    const { asks } = await pageAsks(
+      context([
+        { kpi_tiles: { metrics: [SALES, ORDERS], sparkline: true } },
+        {
+          kpi_tiles: { metrics: [SALES], sparkline: true, draw: "custom_tile" },
+        },
+        { trend: { metrics: [SALES] } },
+      ]),
+      lookups,
+    );
+    const options = { ruled: () => false };
+    const all = planPage(asks, options);
+    const deferred = { ...options, deferKpiComparisons: true };
+    const initial = planPage(asks, deferred);
+    expect(initial).toEqual(
+      all.filter(
+        ({ parts }) =>
+          !parts.some(
+            ({ block, part }) =>
+              block === "0.0" && part.endsWith(":previous_spark"),
+          ),
+      ),
+    );
+    expect(all.length - initial.length).toBe(2);
+    expect(() =>
+      planPage(asks, { ...deferred, maxQueries: all.length - 1 }),
+    ).toThrow(/more queries/);
   });
 
   it("asks a tile group's members as scalars, each its own part, and skips a metric without a date", async () => {

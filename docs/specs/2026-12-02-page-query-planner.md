@@ -105,6 +105,13 @@ The planner turns blocks into asks and merges asks that one explore answers:
   rows nor the values can be told apart exactly. Each series window stays its
   own query, run in page order. Series merge once a test proves bucket
   membership exact for every metric of the example pages.
+- A signed-in interactive reader sends `defer_kpi_comparison_series: true`.
+  A built-in KPI needs its prior weekly series for its change tooltip and for
+  a matching hovered week. It reads the same governed series on inspection.
+  The initial page read still includes the current line and both headline
+  totals. All series count towards the 40-query limit. Anonymous readers,
+  exports, custom drawings and clients that omit the option read every series
+  eagerly.
 - **Tables, statements and custom blocks do not merge.** A table runs its own
   query and pages its result as today. A custom block's script keeps its
   frame and declared datasets.

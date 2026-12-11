@@ -124,6 +124,7 @@ export const tileQuery = (
   sparkline: boolean,
   descriptor?: PageMetricRead,
   source?: PartSource,
+  deferComparisonSpark = false,
 ) =>
   queryOptions({
     ...readKeyed(
@@ -133,6 +134,7 @@ export const tileQuery = (
         ref,
         scope(filters, parameter).key,
         sparkline,
+        ...(deferComparisonSpark ? ["on-inspection"] : []),
         ...(descriptor === undefined ? [] : [descriptor]),
       ],
       source,
@@ -159,7 +161,7 @@ export const tileQuery = (
           ? null
           : scalar(filters.comparison, "comparison"),
         sparkline ? series(filters.range, "spark") : null,
-        sparkline && filters.comparison !== null
+        sparkline && !deferComparisonSpark && filters.comparison !== null
           ? series(filters.comparison, "previous_spark")
           : null,
       ]);
@@ -174,6 +176,47 @@ export const tileQuery = (
         previousSpark: previousSpark?.points ?? [],
       };
       return { ...summary, data: { current: value, comparison, spark } };
+    },
+  });
+
+/** Read exactly the governed weekly series that the eager page planner would run. */
+export const comparisonSparkQuery = (
+  ref: MetricRef,
+  filters: PageFilters,
+  parameter: Parameter,
+  descriptor: PageMetricRead | undefined,
+  source: PartSource | undefined,
+) =>
+  queryOptions({
+    queryKey: [
+      "pages",
+      "tile-comparison-spark",
+      ref,
+      filters.comparison,
+      scope(filters, parameter).input,
+      source?.read.key,
+      source?.read.generation,
+    ],
+    staleTime: Infinity,
+    retry: false,
+    meta: { keep: () => false },
+    queryFn: async ({ client, signal }) => {
+      if (!source || filters.comparison === null) return [];
+      const metric =
+        descriptor?.metric ??
+        (await metricDefinition(client, ref, source.read.key[5] ?? undefined));
+      signal.throwIfAborted();
+      return (
+        await metricSeriesData(
+          client,
+          signal,
+          ref,
+          filters.comparison,
+          "week",
+          scope(filters, parameter).input,
+          metric.values?.date ?? null,
+        )
+      ).points;
     },
   });
 

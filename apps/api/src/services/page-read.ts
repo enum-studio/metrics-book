@@ -53,6 +53,8 @@ export const pageReadInput = z.strictObject({
     .optional(),
   /** The entity an entity page is for; its address's value without it. */
   parameter: z.string().min(1).max(1024).optional(),
+  /** A signed-in interactive page reads a built-in KPI's prior weekly points on inspection. */
+  defer_kpi_comparison_series: z.boolean().optional(),
   /** Answer the plan, run nothing. */
   plan: z.boolean().default(false),
   /**
@@ -260,21 +262,30 @@ export function createPageRead(deps: Deps) {
     const only = input.blocks === undefined ? undefined : new Set(input.blocks);
     const kept = (part: { block: string }) =>
       only === undefined || only.has(part.block);
-    const plan = planPage(asks.filter(kept), {
+    const deferKpiComparisons =
+      input.defer_kpi_comparison_series === true &&
+      principal.kind === "person" &&
+      principal.page_export === undefined;
+    const selectedAsks = asks.filter(kept);
+    const plan = planPage(selectedAsks, {
+      deferKpiComparisons,
       ruled: (dataset) => (deps.datasets.rowRules?.(dataset) ?? []).length > 0,
     });
     const scope = principal.page_export;
     if (scope === undefined)
       return {
         input,
-        asks: asks.filter(kept),
+        asks: selectedAsks.filter(
+          (ask) =>
+            !(deferKpiComparisons && ask.kind === "own" && ask.onKpiInspection),
+        ),
         planned: plan,
         refused: refused.filter(kept),
       };
     const { planned, outside } = exportScoped(scope, plan);
     return {
       input,
-      asks: asks.filter(kept),
+      asks: selectedAsks,
       planned,
       refused: [...refused.filter(kept), ...outside],
     };

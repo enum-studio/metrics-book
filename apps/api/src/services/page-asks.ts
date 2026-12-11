@@ -315,9 +315,10 @@ export async function pageAsks(
         if (inputs.sparkline !== true) continue;
         asks.push(series(part("spark"), ref, date, range, "week"));
         if (comparison !== null)
-          asks.push(
-            series(part("previous_spark"), ref, date, comparison, "week"),
-          );
+          asks.push({
+            ...series(part("previous_spark"), ref, date, comparison, "week"),
+            ...(typeof inputs.draw !== "string" && { onKpiInspection: true }),
+          });
       }
     } else if (kind === "trend") {
       const trend = trendRanges(inputs, context.filters);

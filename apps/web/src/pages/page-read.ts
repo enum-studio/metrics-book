@@ -214,14 +214,19 @@ export const pageReadQuery = (
   caller: "interactive" | "renderer" = "interactive",
   /** Only these blocks, by place, as a block in a person's space reads. */
   blocks?: readonly string[],
-) =>
-  queryOptions({
+) => {
+  const deferKpiComparisons =
+    caller === "interactive" && viewer?.startsWith("person:") === true;
+  return queryOptions({
     queryKey: readKey(path, filters, parameter, viewer, blocks),
     retry: false,
     // The snapshot holds Maps; nothing in it is worth comparing deeply.
     structuralSharing: false,
     // Kept across a reload only once the read has everything.
-    meta: { keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done" },
+    meta: {
+      deferKpiComparisons,
+      keep: (snapshot: PageReadSnapshot) => snapshot.phase === "done",
+    },
     queryFn: async ({ client, signal, queryKey }) => {
       let snapshot = startSnapshot();
       client.setQueryData(queryKey, snapshot);
@@ -234,6 +239,7 @@ export const pageReadQuery = (
               template.replace("{path}", rendererPagePath(path)),
           }),
           body: {
+            ...(deferKpiComparisons && { defer_kpi_comparison_series: true }),
             ...(Object.keys(filters).length > 0 && { filters: { ...filters } }),
             ...(parameter !== null && { parameter }),
             ...(blocks !== undefined && { blocks: [...blocks] }),
@@ -260,6 +266,7 @@ export const pageReadQuery = (
     },
     staleTime: (query) => readStaleTime(query.state.data),
   });
+};
 
 const readStaleTime = (snapshot: PageReadSnapshot | undefined) =>
   snapshot?.phase === "reading" ? 0 : freshWindow();
@@ -323,7 +330,11 @@ export async function readLines(
 }
 
 /** Which fetch of which read a block's data comes from. */
-export type ReadRef = { key: PageReadKey; generation: number };
+export type ReadRef = {
+  key: PageReadKey;
+  generation: number;
+  deferKpiComparisons?: boolean;
+};
 
 /** One block's place in the open page's read. */
 export type BlockRead = { read: ReadRef; block: string };
@@ -354,7 +365,14 @@ export function useBlockRead(): BlockRead | null | undefined {
   }).data;
   if (options === undefined || block === undefined) return undefined;
   if (generation === undefined) return null;
-  return { read: { key: options.queryKey, generation }, block };
+  return {
+    read: {
+      key: options.queryKey,
+      generation,
+      deferKpiComparisons: options.meta?.deferKpiComparisons === true,
+    },
+    block,
+  };
 }
 const NO_READ = pageReadQuery("", {}, null, null);
 

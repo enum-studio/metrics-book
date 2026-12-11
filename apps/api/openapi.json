@@ -40272,6 +40272,9 @@
                     "minItems": 1,
                     "type": "array"
                   },
+                  "defer_kpi_comparison_series": {
+                    "type": "boolean"
+                  },
                   "filters": {
                     "additionalProperties": {
                       "anyOf": [
