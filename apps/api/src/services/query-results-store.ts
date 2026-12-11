@@ -18,9 +18,12 @@ export interface ResultColumn {
 type Cell = string | boolean | null;
 export interface ResultWriter {
   append(rows: readonly (readonly Cell[])[]): Promise<void>;
-  finish(
-    sqlHash: string,
-  ): Promise<{ id: string; totalRows: number; bytes: number }>;
+  finish(sqlHash: string): Promise<{
+    id: string;
+    totalRows: number;
+    bytes: number;
+    completePage?: Cell[][];
+  }>;
   abort(): Promise<void>;
 }
 export interface ResultPage {
@@ -44,6 +47,8 @@ export interface QueryResultStore {
       dataset: string;
       aqlHash: string;
       columns: ResultColumn[];
+      /** Return these rows on commit if the entire unsorted first page fits. */
+      completePageSize?: number;
       rowScope?: string | null;
       /**
        * The masking decision kept with the answer, read when it is finished:
@@ -232,10 +237,17 @@ export function createQueryResultStore(
       let totalRows = 0,
         bytes = 0,
         closed = false;
+      const pageSize = meta.completePageSize ?? 0;
+      let completePage: Cell[][] | undefined =
+        Number.isInteger(pageSize) && pageSize > 0 && pageSize <= MAX_PAGE
+          ? []
+          : undefined;
+      let pageBytes = 0;
       let timer: ReturnType<typeof setTimeout>;
       const abort = async () => {
         if (closed) return;
         closed = true;
+        completePage = undefined;
         clearTimeout(timer);
         await lease.rollback();
       };
@@ -261,6 +273,7 @@ export function createQueryResultStore(
             for (let offset = 0; offset < rows.length; offset += BATCH_ROWS) {
               active();
               const batch = rows.slice(offset, offset + BATCH_ROWS);
+              if (totalRows + batch.length > pageSize) completePage = undefined;
               const added = batch.reduce((count, row) => {
                 const size = Buffer.byteLength(JSON.stringify(row));
                 if (
@@ -277,6 +290,11 @@ export function createQueryResultStore(
                     "A row fits within 2 MiB",
                     "Select narrower columns or aggregate.",
                   );
+                if (completePage !== undefined) {
+                  pageBytes += rowBytes;
+                  if (pageBytes > PAGE_MAX_BYTES) completePage = undefined;
+                  else completePage.push([...row]);
+                }
                 return count + size;
               }, 0);
               if (bytes + added > OWNER_BYTES)
@@ -311,8 +329,17 @@ export function createQueryResultStore(
             await client.query(
               "select pg_advisory_xact_lock(hashtext('metrics_book.query_result_caps'))",
             );
-            await client.query(
-              `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, expires_at, page_export_id,row_scope,masking) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now() + make_interval(secs => $10),$11,$12,$13)`,
+            const ownerCap =
+              owner.kind === "anonymous"
+                ? ANONYMOUS_LIMITS.resultBytes
+                : OWNER_BYTES;
+            // Under the cap lock this statement sees the previous finish. The
+            // subquery sees the rows before this insert, so add its bytes once.
+            const published = await client.query<{ within_caps: boolean }>(
+              `insert into query_result (id, principal_kind, principal_id, dataset, aql_hash, sql_hash, columns, total_rows, bytes, expires_at, page_export_id,row_scope,masking) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now() + make_interval(secs => $10),$11,$12,$13)
+               returning (select coalesce(sum(bytes) filter (where principal_kind = $2 and principal_id = $3), 0) + $9 <= $14
+                             and coalesce(sum(bytes), 0) + $9 <= $15
+                          from query_result where expires_at > now()) as within_caps`,
               [
                 id,
                 owner.kind,
@@ -329,36 +356,40 @@ export function createQueryResultStore(
                 owner.page_export?.id ?? null,
                 meta.rowScope ?? null,
                 masking === null ? null : JSON.stringify(masking),
+                ownerCap,
+                DEPLOYMENT_BYTES,
               ],
             );
             if (owner.kind === "anonymous")
               await client.query(
                 "delete from query_result where principal_kind='anonymous' and expires_at <= now()",
               );
-            await client.query(
-              `delete from query_result where id in (
+            if (published.rows[0]?.within_caps !== true) {
+              await client.query(
+                `delete from query_result where id in (
               select id from (select id, sum(bytes) over (order by (id = $4) desc, created_at desc, id desc) as held
                 from query_result where principal_kind = $1 and principal_id = $2 and expires_at > now()) live where held > $3)`,
-              [
-                owner.kind,
-                owner.id,
-                owner.kind === "anonymous"
-                  ? ANONYMOUS_LIMITS.resultBytes
-                  : OWNER_BYTES,
-                id,
-              ],
-            );
-            await client.query(
-              `delete from query_result where id in (
+                [owner.kind, owner.id, ownerCap, id],
+              );
+              await client.query(
+                `delete from query_result where id in (
               select id from (select id, coalesce(sum(bytes) over (order by (principal_kind = $1 and principal_id = $2) desc, created_at, id
                 rows between unbounded preceding and 1 preceding), 0) as preceding
                 from query_result where id <> $4 and expires_at > now()) owned
               where preceding < (select coalesce(sum(bytes), 0) - $3 from query_result where expires_at > now()))`,
-              [owner.kind, owner.id, DEPLOYMENT_BYTES, id],
-            );
+                [owner.kind, owner.id, DEPLOYMENT_BYTES, id],
+              );
+            }
             await lease.commit();
             closed = true;
-            return { id, totalRows, bytes };
+            const committedPage = completePage;
+            completePage = undefined;
+            return {
+              id,
+              totalRows,
+              bytes,
+              ...(committedPage && { completePage: committedPage }),
+            };
           } catch (error) {
             await abort();
             throw error;

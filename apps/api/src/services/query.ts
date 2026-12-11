@@ -1787,6 +1787,26 @@ export function createQueryService(deps: QueryDeps): QueryService {
       )
     ).rows[0]?.columns;
     if (columns === undefined) throw notFound("not_found");
+    return formatPage(
+      principal,
+      id,
+      result.totalRows,
+      result.nextCursor,
+      columns,
+      result.columns.map((column) => column.name),
+      result.rows,
+    );
+  }
+
+  function formatPage(
+    principal: Principal,
+    id: string,
+    totalRows: number,
+    nextCursor: string | null,
+    columns: StoredColumn[],
+    fields: string[],
+    records: QueryPage["result"]["records"],
+  ): QueryPage {
     const maskedFields = columns.flatMap(
       (column) => column.masked_fields ?? [],
     );
@@ -1794,8 +1814,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       validateQueryRows(
         columns.map((column) => column.query_column),
         {
-          fields: result.columns.map((column) => column.name),
-          records: result.rows,
+          fields,
+          records,
         },
         "stored page",
       );
@@ -1804,12 +1824,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
     }
     return {
       result_id: id,
-      total_rows: result.totalRows,
-      next_cursor: result.nextCursor,
+      total_rows: totalRows,
+      next_cursor: nextCursor,
       columns: columns.map((column) => column.query_column),
       result: {
-        fields: result.columns.map((column) => column.name),
-        records: result.rows,
+        fields,
+        records,
       },
       ...(maskedFields.length > 0 && { masked_fields: maskedFields }),
     };
@@ -2429,6 +2449,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   dataset,
                   aqlHash: requestedHash,
                   columns,
+                  ...(!sort && { completePageSize: page_size ?? 100 }),
                   rowScope,
                   // Read when the answer is finished, after every tag it
                   // touches is decided.
@@ -2743,7 +2764,18 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   isMeasure: column.isMeasure || metrics.has(column.fieldName),
                 }));
               }
-              let first = await page(principal, stored.id, { page_size, sort });
+              let first =
+                stored.completePage === undefined
+                  ? await page(principal, stored.id, { page_size, sort })
+                  : formatPage(
+                      principal,
+                      stored.id,
+                      stored.totalRows,
+                      null,
+                      columns,
+                      columns.map((column) => column.name),
+                      stored.completePage,
+                    );
               const warnings = repeatedTotals({
                 columns: warningColumns,
                 result: {
