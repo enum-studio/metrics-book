@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { NumberBrand } from "@metrics-book/charts";
 import {
   guideRanges,
@@ -8,7 +9,11 @@ import {
   type FilterSearch,
 } from "@metrics-book/charts/page-filters";
 import { mapDataset, mapQuery } from "@metrics-book/charts/page-queries";
-import { scalarsAql } from "@metrics-book/charts/page-queries";
+import {
+  scalarAql,
+  scalarsAql,
+  seriesAql,
+} from "@metrics-book/charts/page-queries";
 import {
   bottomLine,
   ratioChange,
@@ -51,7 +56,8 @@ import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
-import type { QueryService } from "./query.js";
+import type { QueryAnswer, QueryService } from "./query.js";
+import type { PageRead } from "./page-read.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
@@ -303,7 +309,49 @@ type Deps = {
   ui: Ui;
   /** The locale and currency a formatted number is written in. */
   brand: NumberBrand;
+  /**
+   * The page read the screen and the browser use. A signed-in reader's
+   * Markdown takes each query it shares with the read from the read.
+   */
+  pageRead?: Pick<PageRead, "start">;
 };
+
+type MarkdownQuery = Parameters<QueryService["queryDataset"]>[1];
+/** The fields that make a query what it is; a query with any other is never shared. */
+const SHARED_QUERY_FIELDS = new Set([
+  "dataset",
+  "aql",
+  "input",
+  "limit",
+  "page_size",
+]);
+/** A value with its object keys in one order, so equal values print alike. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, entry]) => [key, canonical(entry)]),
+  );
+}
+/** A query's identity: two queries with one key send anfra the same query. */
+function queryKey(query: {
+  dataset: string;
+  aql: string;
+  input?: unknown;
+  limit?: number;
+  page_size?: number;
+}) {
+  return JSON.stringify([
+    query.dataset,
+    query.aql,
+    canonical(query.input ?? null),
+    query.limit ?? null,
+    query.page_size ?? null,
+  ]);
+}
 const object = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
@@ -406,6 +454,10 @@ export function createPageMarkdown(deps: Deps) {
     // A signed-in reader's blocks are read side by side, each kind of read
     // on its own few lanes. An anonymous export reads one thing at a time,
     // so its work allowance and deadline count exactly what it read.
+    const shared =
+      anonymous || deps.pageRead === undefined
+        ? null
+        : sharedRead(deps.pageRead);
     const queryLane = anonymous ? null : lanes(MARKDOWN_QUERY_LANES);
     const readLane = anonymous ? null : lanes(MARKDOWN_READ_LANES);
     function read<T>(operation: () => Promise<T>): Promise<T> {
@@ -442,11 +494,97 @@ export function createPageMarkdown(deps: Deps) {
      * (`linked`) is stored; every other answer is read once and stored
      * nowhere.
      */
-    async function query(
-      input: Parameters<QueryService["queryDataset"]>[1],
-      linked = false,
-    ) {
+    /**
+     * The page read of this page, started beside the Markdown: the planned
+     * queries the screen sends, merged, top of the page first, on the read's
+     * own lanes and prepaid tokens. Each answer is filed under the query its
+     * part stands for, the one its block sends on its own, so a block takes
+     * an answer only when it would send that very query. A part the read
+     * refuses, or does not plan, is the block's own query as before.
+     */
+    function sharedRead(pageRead: Pick<PageRead, "start">) {
+      const stop = new AbortController();
+      const answers = new Map<
+        string,
+        {
+          answer: Promise<QueryAnswer<string | null> | null>;
+          settle: (answer: QueryAnswer<string | null> | null) => void;
+        }
+      >();
+      const keys = new Map<string, string>();
+      const partKey = (block: string, part: string) =>
+        JSON.stringify([block, part]);
+      const started = pageRead
+        .start(
+          principal,
+          page.path,
+          { filters, ...(parameter !== undefined && { parameter }) },
+          context?.requestId ?? randomUUID(),
+        )
+        .then(
+          (read) => {
+            for (const ask of read.asks) {
+              const key = queryKey(
+                ask.kind === "scalar"
+                  ? {
+                      dataset: ask.dataset,
+                      aql: scalarAql(ask.metric, ask.date, ask.range),
+                      input: ask.input,
+                    }
+                  : ask,
+              );
+              keys.set(partKey(ask.block, ask.part), key);
+              if (answers.has(key)) continue;
+              let settle: (
+                answer: QueryAnswer<string | null> | null,
+              ) => void = () => undefined;
+              const answer = new Promise<QueryAnswer<string | null> | null>(
+                (resolve) => (settle = resolve),
+              );
+              answers.set(key, { answer, settle });
+            }
+            void read
+              .run((line) => {
+                if (!("block" in line)) return;
+                const key = keys.get(partKey(line.block, line.part));
+                if (key === undefined) return;
+                answers.get(key)?.settle("answer" in line ? line.answer : null);
+              }, stop.signal)
+              // A read that fails or is stopped leaves its blocks to their
+              // own queries.
+              .catch(() => undefined)
+              .finally(() => {
+                for (const entry of answers.values()) entry.settle(null);
+              });
+            return true;
+          },
+          // A read refused as a whole leaves every block to its own query;
+          // any other failure is raised by the first block that asks.
+          (error: unknown) =>
+            error instanceof ServiceError ? false : { failed: error },
+        );
+      return {
+        /** The read's answer to this very query, or null to send it. */
+        async answer(input: MarkdownQuery) {
+          if (
+            Object.keys(input).some((field) => !SHARED_QUERY_FIELDS.has(field))
+          )
+            return null;
+          const read = await started;
+          if (read === false) return null;
+          if (read !== true) throw read.failed;
+          return (await answers.get(queryKey(input))?.answer) ?? null;
+        },
+        /** Stops what the read still runs once the Markdown is written. */
+        stop: () => {
+          stop.abort();
+        },
+      };
+    }
+    async function query(input: MarkdownQuery, linked = false) {
       reserve();
+      const read = await shared?.answer(input);
+      if (read) return read;
       const run = linked
         ? deps.queries.queryDataset
         : unstoredQuery(deps.queries);
@@ -857,12 +995,21 @@ export function createPageMarkdown(deps: Deps) {
           return mapReads(ranges, async ({ label, range }) => {
             const answer = await query({
               dataset: ref.dataset,
-              aql: `explore { dimensions { period: ${date} | ${grain}() } measures { ${ref.metric} } filters { ${rangeFilter(date, range)} } sorts { period asc } }`,
+              // The series the screen sends, so the page read answers it.
+              aql: seriesAql(ref.metric, date, range, grain),
               input,
               limit: 1000,
               page_size: 1000,
             });
-            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(answer.result.fields, answer.result.records)}`;
+            // Its columns read as the metric's own: the period, then the metric.
+            const columns = answer.result.fields.map((field) =>
+              field === "bucket"
+                ? "period"
+                : field === "value"
+                  ? ref.metric
+                  : field,
+            );
+            const table = `### ${ref.dataset}.${ref.metric} (${label})\n\n${markdownTable(columns, answer.result.records)}`;
             checkPending(table);
             return table;
           });
@@ -1555,6 +1702,8 @@ export function createPageMarkdown(deps: Deps) {
           ),
         );
     if (settled !== null) await Promise.all(settled.flat());
+    // Every block has its answers: what the read still runs, nothing reads.
+    shared?.stop();
     const sections = [];
     for (const [at, section] of page.sections.entries()) {
       const blocks: string[] = [];

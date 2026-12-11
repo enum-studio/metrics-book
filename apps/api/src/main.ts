@@ -620,14 +620,17 @@ const recents = createRecents({
   resolve: targetResolver,
   limiter,
 });
+// One page read for the screen and for Markdown, so an agent's page shares
+// the screen's plan, lanes and caches.
+const pageRead = createPageRead({
+  pages: pageService,
+  catalog: catalogService,
+  queries,
+  datasets: catalog,
+  limiter,
+});
 const app = createApp({
-  pageRead: createPageRead({
-    pages: pageService,
-    catalog: catalogService,
-    queries,
-    datasets: catalog,
-    limiter,
-  }),
+  pageRead,
   goals: createGoalsService({
     pages,
     catalog: catalogService,
@@ -783,6 +786,7 @@ const app = createApp({
       alerts: alertService,
       ui,
       brand,
+      pageRead,
     }),
   }),
   recordService,
