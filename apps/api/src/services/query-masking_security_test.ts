@@ -221,7 +221,10 @@ describe("a note's narrow on a masked dimension", () => {
       );
     }
   };
-  const narrowOf = async (principal: Principal, value: string | null) => {
+  // A decision depends on the principal and the named fields, never on a
+  // value, so each principal is decided once and every value is masked
+  // through that one decision.
+  const narrowerFor = async (principal: Principal) => {
     const masking = await narrowMasking(
       {
         db: pool,
@@ -233,9 +236,8 @@ describe("a note's narrow on a masked dimension", () => {
       new Map([[field, [field]]]),
     );
     if (masking === null) throw new Error("Expected a masking decision");
-    return value === null
-      ? null
-      : masking.apply({ [field]: value }).narrow[field];
+    return (value: string | null) =>
+      value === null ? null : masking.apply({ [field]: value }).narrow[field];
   };
 
   it("masks every value as the query shows it under the same key", async () => {
@@ -244,14 +246,16 @@ describe("a note's narrow on a masked dimension", () => {
       const real = await everyRow(queries, reader(), byCustomer);
       const masked = await everyRow(queries, viewer(), byCustomer);
       expect(real.records.length).toBeGreaterThan(10);
-      const plain = viewer();
-      const narrowed = [];
-      for (const [value, count] of real.records)
-        narrowed.push([await narrowOf(plain, value as string | null), count]);
+      const plain = await narrowerFor(viewer());
+      const narrowed = real.records.map(([value, count]) => [
+        plain(value as string | null),
+        count,
+      ]);
       // Every customer a note could name reads as the chart's value.
       expect(sorted(narrowed)).toEqual(sorted(masked.records));
       const [first] = real.records;
-      expect(await narrowOf(reader(), first?.[0] as string)).toBe(first?.[0]);
+      const unmasked = await narrowerFor(reader());
+      expect(unmasked(first?.[0] as string)).toBe(first?.[0]);
     });
   });
 
