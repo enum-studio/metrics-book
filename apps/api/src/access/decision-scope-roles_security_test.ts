@@ -57,9 +57,16 @@ async function resolved(): Promise<Principal> {
 }
 
 it("asks Cerbos again, and refuses, on the next request after a role is revoked", async () => {
+  // An address rule names a verified person who accepted it.
+  const person = `roles-${tag}`;
   await migrator.query(
-    "insert into access_assignment(email,provider,roles,created_by) values($1,'oidc','{viewer}','store-test')",
-    [email],
+    `insert into "user"(id,name,email,provider,email_verified_at_sign_in,updated_at)
+       values ($1,'Store test',$2,'oidc',true,now())`,
+    [person, email],
+  );
+  await migrator.query(
+    "insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values($1,'oidc','{viewer}','store-test',$2,now())",
+    [email, person],
   );
   await migrator.query(
     "insert into access_assignment(domain,provider,roles,created_by) values($1,'oidc','{finance_viewer}','store-test')",
