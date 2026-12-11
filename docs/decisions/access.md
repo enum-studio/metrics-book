@@ -278,13 +278,20 @@ through a held credential too: `decision-scope-roles_security_test.ts` revokes
 a role and requires the very next request, held session included, to ask
 Cerbos and be refused.
 
-The shipped policies read nothing outside the question and no clock. The same
-test walks every condition, output and variable of the shipped and example
-policies and allows only `P.id`, `P.roles`, `P.attr`, `R.id`, `R.kind` and
-`R.attr` and a short list of pure functions, so a condition that reads the
-request, runtime values, auxiliary data or the clock fails it. A project's own
-policy that reads the clock is read as of the first asking within the 10 s; an
-`mb check` refusal for it is not built.
+The store is on only while the policies read nothing but the question. `mb
+build` walks every condition, output and variable of the project's
+`access/policies` (`project/policy_reads.py`) and bakes the result into the api
+image as `catalog/policy_reads.json`, root's and mode 0644, from the same files
+Cerbos's image is built from. A condition may name `P.id`, `P.roles`,
+`P.attr`, `R.id`, `R.kind` and `R.attr` and call a short list of pure
+functions; the request, runtime values, auxiliary data, the clock and any other
+function are reads. The api reads the file at start (`access/policy-reads.ts`):
+when it names a policy, is missing or does not parse, the authorizer keeps no
+answer and logs once for each file why. Cerbos still decides every question.
+`policy_reads_security_test.py` proves the shipped policies read only the
+question and that each kind of read is found, and `policy-reads_security_test.ts`
+proves the api keeps nothing for each. An `mb check` refusal that shows the
+author the same before deploying is not built yet.
 
 Not built: a policy bundle digest or Postgres change marks in the key. The
 marks add nothing the key lacks, and a digest needs the api to learn the

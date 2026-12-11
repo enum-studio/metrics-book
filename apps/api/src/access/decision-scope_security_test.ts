@@ -626,8 +626,9 @@ it("rests on an api that restarts whenever Cerbos is recreated", () => {
 it("rests on policies that read nothing but the question: no clock", () => {
   // A kept answer is the answer to the same input, so a condition must read
   // nothing outside the input. CEL's time functions are the one way a shipped
-  // policy could (a project's own policy that reads the clock is read as of
-  // the first asking within SHARED_MAX_AGE_MS: docs/decisions/access.md).
+  // policy could. A project's own policy that reads more than the question
+  // turns the store off at start (access/policy-reads.ts), as
+  // apps/cli/tests/project/policy_reads_security_test.py proves.
   const clock =
     /\b(now|timeSince|timestamp|duration|getFullYear|getMonth|getDayOfMonth|getDayOfWeek|getDayOfYear|getDate|getHours|getMinutes|getSeconds|getMilliseconds)\s*\(/;
   const strings = (value: unknown): string[] =>
@@ -653,86 +654,4 @@ it("rests on policies that read nothing but the question: no clock", () => {
     }
   }
   expect(policies).toBeGreaterThanOrEqual(28);
-});
-
-it("rests on policies whose conditions read only the question's principal and resource, through pure functions", () => {
-  // The stricter half of the clock test: a condition may name the question's
-  // own principal (P.id, P.roles, P.attr) and resource (R.id, R.kind, R.attr)
-  // and call functions that depend on their arguments alone. Anything else
-  // (the request, runtime values, auxiliary data, a function this list does
-  // not name) makes a kept answer a guess, so adding one means reading
-  // docs/decisions/access.md first and changing this list on purpose.
-  const pure = new Set([
-    "type",
-    "has",
-    "size",
-    "hasIntersection",
-    "exists",
-    "all",
-    "filter",
-    "map",
-    "substring",
-    "startsWith",
-    "endsWith",
-    "contains",
-    "matches",
-  ]);
-  const fields = new Set([
-    "P.id",
-    "P.roles",
-    "P.attr",
-    "R.id",
-    "R.kind",
-    "R.attr",
-  ]);
-  // Where a policy holds CEL: the strings under these keys, however deep.
-  const holders = new Set([
-    "condition",
-    "output",
-    "variables",
-    "constants",
-    "expr",
-    "ruleActivated",
-    "conditionNotMet",
-  ]);
-  const expressions = (value: unknown, inside = false): string[] => {
-    if (typeof value === "string") return inside ? [value] : [];
-    if (Array.isArray(value))
-      return value.flatMap((each) => expressions(each, inside));
-    if (value === null || typeof value !== "object") return [];
-    return Object.entries(value).flatMap(([key, each]) =>
-      expressions(each, inside || holders.has(key)),
-    );
-  };
-  let seen = 0;
-  for (const folder of [
-    "../../../../examples/ecommerce/access/policies",
-    "../../../cli/src/metrics_book/assets/project/access/policies",
-  ]) {
-    const directory = new URL(`${folder}/`, import.meta.url);
-    for (const name of readdirSync(directory)) {
-      if (!name.endsWith(".yaml")) continue;
-      const where = `${folder}/${name}`;
-      for (const each of expressions(
-        parse(readFileSync(new URL(name, directory), "utf8")),
-      )) {
-        seen++;
-        for (const [, root, field] of each.matchAll(
-          /(?<![\w.])(P|R|request|runtime|globals|G|auxData|aux_data)\.(\w+)/g,
-        ))
-          expect(
-            fields.has(`${root ?? ""}.${field ?? ""}`),
-            `${where}: ${each}`,
-          ).toBe(true);
-        for (const [, call] of each.matchAll(/\b([A-Za-z_]\w*)\s*\(/g))
-          expect(
-            pure.has(call ?? ""),
-            `${where}: ${call ?? ""}( in ${each}`,
-          ).toBe(true);
-        expect(each, where).not.toMatch(/\b(auxData|aux_data|runtime)\b/);
-      }
-    }
-  }
-  // The shipped policies hold conditions: a walk that found none proved nothing.
-  expect(seen).toBeGreaterThan(40);
 });
