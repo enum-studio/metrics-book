@@ -1,7 +1,7 @@
 -- The api holds a signed-in person's verified credential while nothing it was
 -- checked against has changed (auth/credential-hold.ts, docs/decisions/auth.md
 -- "A held credential"). So every statement that writes one of those tables
--- records its transaction in the 'auth' domain of change_record (0125), in
+-- records its transaction in the 'auth' domain of change_record (0126), in
 -- the writer's own transaction: a session (sign-out, an admin ending it), a
 -- role assignment, a connector client, its revocation or its consent, and the
 -- columns of a person's row a credential reads. A cascaded delete is a
