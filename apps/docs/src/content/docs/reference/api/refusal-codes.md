@@ -171,6 +171,8 @@ An ambiguous name lists only visible candidates.
 | `records.type_unknown` | 404 | Write to a record type the project declares. |
 | `report_not_found` | 404 | List reports, then use a returned path including `.html`. |
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
+| `result_pending` | 503 | The answer's first page arrived and its CSV is still being stored. Retry the CSV link after the `Retry-After` interval. |
+| `result_publication_failed` | 409 | Storing the answer failed after its first page was sent. Run the query again for a new CSV link. |
 | `row_scoped_expression` | 403 | Row rules limit the rows you may read on this dataset: the AQL or query input holds something that can fail on a stored value (arithmetic, a cast, a comment or a function off the list), which the warehouse may run on rows outside your rules. `field` names where it sits and `value` the construct. Filter with plain comparisons on fields, or use a governed metric or dimension that computes the value. |
 | `row_scoped_passthrough` | 403 | Row rules limit the rows you may read on this dataset: rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions. `field` names where the call sits and `value` the function. Use AQL's typed functions instead. |
 | `saved.cycle` | 409 | Pick a parent folder outside the folder being moved. |
