@@ -2783,6 +2783,17 @@ We accept that difference because the pinned clients read fixed shell-identifier
 names, and no client reads these non-identifiers today. This is not an empty
 environment boundary. A new client or default-name change must recheck that
 assumption or replace enumeration with a clean environment allowlist.
+From anfra 0.25.1, anfra's DuckDB opens every `duckdb` data source with
+`allow_community_extensions=false`, and DuckDB refuses SQL that sets it back
+while the database is open (the probe's `community_extensions_off`). A
+community extension such as shellfs would let SQL run commands as anfra's
+user. The served views need only `parquet`, `icu` and `core_functions`,
+which are linked into anfra's DuckDB, so no data source the runner
+writes names `allow_community_extensions`, and none may
+(`docs/decisions/anfra/upgrade_0_25_1.md`). Before 0.25.1 the setting was on;
+what kept a community extension out was anfra's internal networks, with no
+route to `community-extensions.duckdb.org`, and the fact that only compiled AQL
+from reviewed AML reaches anfra (rule 4).
 Each image allow-lists only the semantic files it reads. Anfra runs with
 `--no-apps` and admits AML in every letter case plus `metric_tree.schema.json`.
 Jobs admits lowercase AML, HTML and `_meta.yaml` under `apps/`,
@@ -4601,6 +4612,13 @@ DuckDB external access is not a sandbox against a malicious catalog.
   root; its build and marts children remain shared, with dlt state under
   marts. Artifacts stay 0700. Clearing inherited SGID lets new serving state
   retain its required worker-owned mode 0750.
+- On `duckdb` a benchmark builds its own lake at `build/lake` in the scratch
+  root. `LAKE_URI` names the live lake and never reaches the benchmark
+  warehouse, so a benchmark cannot restore, build into or compact the live
+  lake. The lake step creates that folder closed to the worker (0750 by its
+  umask), so the uid 1000 identity removes it, with the same capability-free
+  `remove_as_child` that clears load scratch, before the worker removes the
+  rest of the root.
 - On `postgres`, benchmark isolation is enforced by the server. Provisioning
   gives `benchmark_owner` ownership of only `warehouse_benchmark`. The job
   checks that it has no elevated attribute or role membership and refuses
@@ -4791,8 +4809,10 @@ sealed copies of its files. The boundary moved in five places
 - **The lake's location is configuration.** `LAKE_URI` must be a `file` URI that
   is not, holds or sits inside the marts, anfra config, build artifacts, load
   scratch or backups folder (`lake.location_refused`). A compose test proves only
-  `jobs` mounts the volume it lives in. The pinned extension is baked into the
-  jobs image (B8). Rollback to a run published before the lake is refused with
+  `jobs` mounts the volume it lives in. A benchmark's lake is never `LAKE_URI`'s:
+  it is `<scratch>/build/lake`, which passes the same check and which the step
+  identity removes (`benchmark_lake_scratch_security_test.py`). The pinned
+  extension is baked into the jobs image (B8). Rollback to a run published before the lake is refused with
   `rollback_before_upgrade`.
 
   The build's own settings are hardened the same way: the supervisor never
