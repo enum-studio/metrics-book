@@ -108,6 +108,9 @@ export function createOpsRuntime(deps: {
   // that has loaded no dataset, so its datasets are loaded again in the
   // background, never on a reader's request.
   let anfraInstance: string | undefined;
+  // anfra was down before its first healthy answer, so the boot warm-up's
+  // probes failed and that answer's datasets are cold too.
+  let downAtBoot = false;
   let running: Promise<void> | undefined;
   let closed = false;
   const checkEngine = (retry = true): Promise<void> =>
@@ -119,8 +122,13 @@ export function createOpsRuntime(deps: {
         }
         engineUnhealthy = !answer.ok;
         if (answer.ok) lastHealthy = now();
+        if (!answer.ok && anfraInstance === undefined) downAtBoot = true;
         if (answer.ok && answer.instance !== undefined) {
-          if (anfraInstance !== undefined && answer.instance !== anfraInstance)
+          if (
+            anfraInstance === undefined
+              ? downAtBoot
+              : answer.instance !== anfraInstance
+          )
             void compiledSql.reprobe();
           anfraInstance = answer.instance;
         }
@@ -137,6 +145,7 @@ export function createOpsRuntime(deps: {
             return checkEngine(false);
           }
           engineUnhealthy = true;
+          if (anfraInstance === undefined) downAtBoot = true;
         }
       },
     );
@@ -237,6 +246,7 @@ export function createOpsRuntime(deps: {
       closed = true;
       clearInterval(interval);
       await running;
+      await compiledSql.close();
       await Promise.all(pools.map((pool) => pool.end()));
     },
   };

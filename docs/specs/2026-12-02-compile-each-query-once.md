@@ -242,7 +242,8 @@ for a fresh Profit page.
 - **anfra restarts alone.** A restart by anfra's healthcheck leaves the api
   running and anfra with no dataset loaded. The api's 5-second health check
   reads anfra's `instance_id` from `/core.status`; when a healthy answer
-  carries a new one, the api compiles the probe for every served dataset
+  carries a new one, or anfra answers healthy for the first time after the
+  api saw it down, the api compiles the probe for every served dataset
   again, in the background and the most recently used first. A reader's
   request never starts it, and a restart seen during one probes once more
   after it.

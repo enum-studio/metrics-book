@@ -76,6 +76,8 @@ export function sharedCompiledSql(options: {
 }): CompiledSql & {
   warm(): Promise<WarmReport>;
   reprobe(): Promise<void>;
+  /** Stops a re-probe between datasets and waits for it. */
+  close(): Promise<void>;
 } {
   const { memory, pool, engine, catalog, logger } = options;
   const now = options.now ?? Date.now;
@@ -195,16 +197,19 @@ export function sharedCompiledSql(options: {
   // One re-probe at a time; a restart seen while one runs probes once more after it.
   let reprobing: Promise<void> | undefined;
   let asked = 0;
+  let closed = false;
+  const stopped = () => closed;
   const reprobe = (): Promise<void> => {
     asked += 1;
+    if (closed) return Promise.resolve();
     if (reprobing !== undefined) return reprobing;
-    const started = now();
     reprobing = (async () => {
-      for (let done = 0; done < asked;) {
+      for (let done = 0; done < asked && !stopped();) {
         done = asked;
+        const started = now();
         try {
           const datasets = await probeOrder(pool, catalog);
-          const probed = await probeDatasets(engine, datasets);
+          const probed = await probeDatasets(engine, datasets, stopped);
           logger.info("anfra datasets loaded again", {
             probed,
             datasets: datasets.length,
@@ -225,6 +230,10 @@ export function sharedCompiledSql(options: {
   return {
     ...shared,
     reprobe,
+    close: async () => {
+      closed = true;
+      await reprobing;
+    },
     warm: () =>
       warmCompiledSql(
         { memory, pool, engine, catalog, logger, now },
@@ -275,10 +284,12 @@ async function probeOrder(
 async function probeDatasets(
   engine: Pick<SemanticEngine, "compile">,
   datasets: readonly string[],
+  stop: () => boolean = () => false,
   each: () => void = () => undefined,
 ): Promise<number> {
   let probed = 0;
   for (const dataset of datasets) {
+    if (stop()) break;
     try {
       await engine.compile({ dataset, aql: DATASET_PROBE });
       probed += 1;
@@ -395,7 +406,7 @@ async function warmCompiledSql(
     const probes = await probeOrder(pool, catalog);
     report.left = probes.length + pending.length;
     const compileAll = async () => {
-      report.probed = await probeDatasets(engine, probes, () => {
+      report.probed = await probeDatasets(engine, probes, undefined, () => {
         report.left -= 1;
       });
       for (const request of pending) {

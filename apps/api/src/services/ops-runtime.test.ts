@@ -337,7 +337,7 @@ it.each(["timeout", "transport", "wrapped_timeout"])(
   },
 );
 
-it("loads anfra's datasets again in the background when its instance id changes, never on an unhealthy or first answer", async () => {
+it("loads anfra's datasets again in the background when anfra restarts or comes up after the api, never on an unhealthy answer", async () => {
   const compiled: string[] = [];
   const anfra = createServer((request, response) => {
     let body = "";
@@ -356,7 +356,7 @@ it("loads anfra's datasets again in the background when its instance id changes,
   const root = await mkdtemp(join(STATE, "restart-"));
   const auditPool = deadlinedPool(roleUrl("audit_writer"));
   const limiterPool = deadlinedPool(roleUrl("api_rw"));
-  let answer: { ok: boolean; instance?: string } = { ok: true, instance: "a" };
+  let answer: { ok: boolean; instance?: string } = { ok: false };
   const runtime = createOpsRuntime({
     weekStarts: "monday",
     externalCheckUrl: null,
@@ -379,20 +379,25 @@ it("loads anfra's datasets again in the background when its instance id changes,
   const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
   try {
     await runtime.healthReady;
-    await runtime.refreshHealth();
-    answer = { ok: false, instance: "b" };
-    await runtime.refreshHealth();
-    await settle();
-    expect(compiled).toEqual([]);
-    answer = { ok: true, instance: "b" };
+    answer = { ok: true, instance: "a" };
     await runtime.refreshHealth();
     await vi.waitFor(() => {
       expect(compiled).toHaveLength(1);
     });
     expect(compiled[0]).toContain("restart_probe_dataset");
     await runtime.refreshHealth();
+    answer = { ok: false, instance: "b" };
+    await runtime.refreshHealth();
     await settle();
     expect(compiled).toHaveLength(1);
+    answer = { ok: true, instance: "b" };
+    await runtime.refreshHealth();
+    await vi.waitFor(() => {
+      expect(compiled).toHaveLength(2);
+    });
+    await runtime.refreshHealth();
+    await settle();
+    expect(compiled).toHaveLength(2);
   } finally {
     anfra.closeAllConnections();
     await runtime.close();

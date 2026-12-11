@@ -3594,8 +3594,10 @@ compile instead of two.
 - **After anfra restarts.** The api's health check reads anfra's
   `instance_id` from `/core.status`, the allowlisted status call. When a
   healthy answer carries a new one, anfra restarted while the api kept
-  running, and the api compiles the same fixed probe per served dataset
-  again, in the background, one at a time, without a principal. A reader's
+  running; when the first healthy answer follows a failed one, anfra came up
+  after the api's boot warm-up. Either way the api compiles the same fixed
+  probe per served dataset again, in the background, one at a time, without
+  a principal, and stops between datasets when it shuts down. A reader's
   request never starts it. Something that can answer the api's status call
   as anfra can make the api send these probes, which name no field and read
   no row; that sender can already answer every query.

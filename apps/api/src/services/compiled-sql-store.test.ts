@@ -204,7 +204,7 @@ describe("compiled SQL shared across api processes", () => {
     ]);
   });
 
-  it("loads every dataset again after anfra restarts, the most recently used first, once per overlapping restart", async () => {
+  it("loads every dataset again after anfra restarts, the most recently used first, once per overlapping restart, and never after close", async () => {
     const sales = compile(SALES);
     apiProcess().store.set(sales.key, "select 1", sales);
     await stored(1);
@@ -220,6 +220,9 @@ describe("compiled SQL shared across api processes", () => {
       "probe ecommerce_sales",
       "probe a_dataset",
     ]);
+    await api.store.close();
+    await api.store.reprobe();
+    expect(api.compiles).toHaveLength(4);
   });
 
   it("reads a row-scoped request from this process's memory only", async () => {
