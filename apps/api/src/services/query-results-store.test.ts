@@ -206,7 +206,103 @@ it("stages complete batches only, within the row, UTF-8 byte and process limits"
   expect(stageInlinePage(1, 8)?.take().totalRows).toBe(0);
 });
 
-it("returns the committed first page only when all rows fit its count and byte limits", async () => {
+it("overlaps an MCP batch insert with the producer and publishes only after all writes commit", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const writer = await store.create(who, {
+    dataset: "sales",
+    aqlHash: "aql",
+    columns: columns.slice(0, 1),
+    firstPageSize: 2,
+  });
+  const blocker = await admin.connect();
+  let first: Promise<void> | undefined;
+  try {
+    await blocker.query("begin");
+    await blocker.query("lock table query_result_row in share mode");
+    first = writer.append([["1"]]);
+    // Wait until Postgres is actually holding the insert, independent of CPU speed.
+    await vi.waitFor(async () => {
+      const locks = await admin.query(
+        "select 1 from pg_locks where relation = 'query_result_row'::regclass and not granted",
+      );
+      expect(locks.rowCount).toBeGreaterThan(0);
+    });
+    expect(
+      await Promise.race([
+        first.then(() => "producer"),
+        delay(100, "database"),
+      ]),
+    ).toBe("producer");
+    let secondDone = false;
+    const second = writer.append([["2"]]).then(() => {
+      secondDone = true;
+    });
+    await new Promise<void>((done) => setImmediate(done));
+    expect(secondDone).toBe(false);
+    await blocker.query("rollback");
+    await second;
+    const result = await writer.finish("sql");
+    expect(result.firstPage).toEqual([["1"], ["2"]]);
+    // A separate store sees the full snapshot immediately, without writer-process state.
+    expect(
+      (await createQueryResultStore(pool).page(result.id, who, { pageSize: 2 }))
+        ?.rows,
+    ).toEqual(result.firstPage);
+  } finally {
+    await blocker.query("rollback");
+    blocker.release();
+    await first;
+    await writer.abort();
+  }
+});
+
+it("aborts pending MCP writes and withholds a result if its writer disconnects", async () => {
+  const who = { ...owner, via: "mcp" as const };
+  const writerPool = new pg.Pool({
+    connectionString: roleUrl("api_rw"),
+    max: 1,
+  });
+  writerPool.on("error", () => {});
+  const isolated = createQueryResultStore(writerPool);
+  const meta = {
+    dataset: "pending-mcp",
+    columns: columns.slice(0, 1),
+    aqlHash: "a",
+  };
+  try {
+    const cancelled = await isolated.create(who, meta);
+    await cancelled.append([["1"]]);
+    await cancelled.abort();
+    await expect(cancelled.finish("s")).rejects.toThrow("closed");
+
+    const session = await writerPool.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const interrupted = await isolated.create(who, meta);
+    await interrupted.append([["2"]]);
+    await pool.query("select pg_terminate_backend($1)", [session.rows[0]!.pid]);
+    await expect(interrupted.finish("s")).rejects.toThrow();
+    expect(
+      (
+        await admin.query(
+          "select id from query_result where dataset='pending-mcp'",
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (
+        await admin.query(
+          "select 1 from query_result_row where principal_id=$1",
+          [who.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+  } finally {
+    await writerPool.end();
+  }
+});
+
+it("matches the committed ordinal first page at its count and byte limits", async () => {
   for (const [pageSize, batches, fits] of [
     [2, [], true],
     [2, [[["æ", null]], [["2", true]]], true],
@@ -217,19 +313,14 @@ it("returns the committed first page only when all rows fit its count and byte l
       dataset: "sales",
       aqlHash: "aql",
       columns: columns.slice(0, 2),
-      completePageSize: pageSize,
+      firstPageSize: pageSize,
     });
     for (const batch of batches) await writer.append(batch);
     const result = await writer.finish("sql");
     const page = await store.page(result.id, owner, { pageSize });
     expect(page).toBeDefined();
-    if (fits) {
-      expect(result.completePage).toEqual(page?.rows);
-      expect(page?.nextCursor).toBeNull();
-    } else {
-      expect(result.completePage).toBeUndefined();
-      expect(page?.nextCursor).not.toBeNull();
-    }
+    expect(result.firstPage).toEqual(page?.rows);
+    expect(page?.nextCursor === null).toBe(fits);
   }
 });
 

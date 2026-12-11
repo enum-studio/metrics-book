@@ -118,7 +118,7 @@ async function fresh() {
       id: session.user.id,
       roles: ["viewer"],
       attributes: {},
-      via: "browser",
+      via: "mcp",
       client_id: null,
     },
     { kind: "session", id: session.session.id },
@@ -126,10 +126,22 @@ async function fresh() {
   return { csv_url: minted.url, csv_expires_at: minted.expiresAt };
 }
 
-it("mints a fresh link in every page response", async () => {
-  const first = await pageLink(),
-    second = await pageLink();
-  expect(first.csv_url === second.csv_url).toBe(false);
+it("gives a browser its authenticated CSV route and does not create bearer links", async () => {
+  const first = await pageLink();
+  const second = await pageLink();
+  expect(first.csv_url).toBe(`/api/v1/query-results/${id}.csv`);
+  expect(second).toEqual(first);
+  const stored = await pool.query<{ expires_at: Date; links: number }>(
+    "select r.expires_at, (select count(*)::int from query_result_link where result_id=r.id) as links from query_result r where r.id=$1",
+    [id],
+  );
+  expect(stored.rows).toEqual([
+    { expires_at: new Date(first.csv_expires_at), links: 0 },
+  ]);
+  const download = await from(app, first.csv_url, { headers: { cookie } });
+  await download.text();
+  expect(download.status).toBe(200);
+  expect((await from(app, first.csv_url)).status).toBe(401);
 });
 
 it("retries without a bearer and audits the stored result", async () => {
@@ -277,45 +289,18 @@ it("rate limits tokens and client addresses independently before lookup", async 
   }
 });
 
-it("fails a page answer completely when link storage fails and preserves its stored result", async () => {
-  const before = await pool.query(
-    "select count(*)::int as count from query_result_link where result_id=$1",
-    [id],
-  );
+it("serves the browser page when the bearer-link store cannot accept writes", async () => {
   await migrator.query(
     "revoke insert (connection) on query_result_link from api_rw",
   );
   try {
-    const response = await from(app, `/api/v1/query-results/${id}`, {
-      headers: { cookie },
-    });
-    expect(response.status).toBe(503);
-    const body: unknown = await response.json();
-    expect(body).toMatchObject({ error: "unavailable" });
-    expect(body).not.toHaveProperty("csv_url");
-    expect(body).not.toHaveProperty("csv_expires_at");
-    expect(
-      (
-        await pool.query(
-          "select count(*)::int as count from query_result_link where result_id=$1",
-          [id],
-        )
-      ).rows,
-    ).toEqual(before.rows);
-    expect(
-      (
-        await migrator.query(
-          "select status from audit_event where resource_id=$1 and action='read_query_result' order by id desc limit 1",
-          [id],
-        )
-      ).rows,
-    ).toEqual([{ status: "unavailable" }]);
+    await expect(fresh()).rejects.toThrow();
+    expect((await pageLink()).csv_url).toBe(`/api/v1/query-results/${id}.csv`);
   } finally {
     await migrator.query(
       "grant insert (connection) on query_result_link to api_rw",
     );
   }
-  await pageLink();
 });
 
 it.each([
@@ -643,7 +628,7 @@ it("refuses a removed person's live link before any result audit is written", as
     id: session.user.id,
     roles: ["viewer"],
     attributes: {},
-    via: "browser",
+    via: "mcp",
     client_id: null,
   };
   const writer = await createQueryResultStore(pool).create(principal, {

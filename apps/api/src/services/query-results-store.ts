@@ -22,7 +22,7 @@ export interface ResultWriter {
     id: string;
     totalRows: number;
     bytes: number;
-    completePage?: Cell[][];
+    firstPage?: Cell[][];
   }>;
   abort(): Promise<void>;
 }
@@ -47,8 +47,8 @@ export interface QueryResultStore {
       dataset: string;
       aqlHash: string;
       columns: ResultColumn[];
-      /** Return these rows on commit if the entire unsorted first page fits. */
-      completePageSize?: number;
+      /** Retain the first unsorted page until its rows commit. */
+      firstPageSize?: number;
       rowScope?: string | null;
       /**
        * The masking decision kept with the answer, read when it is finished:
@@ -72,6 +72,8 @@ const OWNER_BYTES = 256 * 1024 * 1024;
 const DEPLOYMENT_BYTES = 2 * 1024 * 1024 * 1024;
 // Bound inserts and cursor fetches independently of the upstream batch size.
 const BATCH_ROWS = 500;
+// Allow one small MCP insert to overlap the next warehouse batch.
+const MCP_IN_FLIGHT_BYTES = 64 * 1024;
 // Bound a page independently of the full stored answer.
 const MAX_PAGE = 1000;
 export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -151,6 +153,10 @@ const SORT_CAST: Record<ResultColumn["type"], (value: SQL) => SQL> = {
   string: (value) => sql`${value} collate "C"`,
 };
 const dialect = new PgDialect();
+export function resultCursor(id: string, sort: string, last: number): string {
+  return Buffer.from(JSON.stringify({ id, sort, last })).toString("base64url");
+}
+
 // Apply the byte cut in Postgres before any row JSON reaches the API process.
 const boundedRows = (
   where: SQL,
@@ -292,18 +298,25 @@ export function createQueryResultStore(
       let totalRows = 0,
         bytes = 0,
         closed = false;
-      const pageSize = meta.completePageSize ?? 0;
-      let completePage: Cell[][] | undefined =
+      const pageSize = meta.firstPageSize ?? 0;
+      let firstPage: Cell[][] | undefined =
         Number.isInteger(pageSize) && pageSize > 0 && pageSize <= MAX_PAGE
           ? []
           : undefined;
       let pageBytes = 0;
+      let pending: Promise<{ error: unknown } | undefined> | undefined;
+      const drain = async () => {
+        const outcome = await pending;
+        pending = undefined;
+        if (outcome) throw outcome.error;
+      };
       let timer: ReturnType<typeof setTimeout>;
       const abort = async () => {
         if (closed) return;
         closed = true;
-        completePage = undefined;
+        firstPage = undefined;
         clearTimeout(timer);
+        await pending;
         await lease.rollback();
       };
       const arm = () => {
@@ -326,9 +339,9 @@ export function createQueryResultStore(
           clearTimeout(timer);
           try {
             for (let offset = 0; offset < rows.length; offset += BATCH_ROWS) {
+              if (pending) await drain();
               active();
               const batch = rows.slice(offset, offset + BATCH_ROWS);
-              if (totalRows + batch.length > pageSize) completePage = undefined;
               const added = batch.reduce((count, row) => {
                 const size = Buffer.byteLength(JSON.stringify(row));
                 if (
@@ -345,10 +358,13 @@ export function createQueryResultStore(
                     "A row fits within 2 MiB",
                     "Select narrower columns or aggregate.",
                   );
-                if (completePage !== undefined) {
+                if (
+                  firstPage !== undefined &&
+                  firstPage.length < pageSize &&
+                  pageBytes <= PAGE_MAX_BYTES
+                ) {
                   pageBytes += rowBytes;
-                  if (pageBytes > PAGE_MAX_BYTES) completePage = undefined;
-                  else completePage.push([...row]);
+                  if (pageBytes <= PAGE_MAX_BYTES) firstPage.push([...row]);
                 }
                 return count + size;
               }, 0);
@@ -361,10 +377,21 @@ export function createQueryResultStore(
                   "Lower limit or aggregate the query.",
                 );
               // Migration 0016 defers the composite foreign key until finish publishes metadata.
-              await client.query(
+              const write = client.query(
                 `insert into query_result_row (result_id,ordinal,cells,principal_kind,principal_id) select $1::uuid, $2::int + ordinal::int - 1, cells, $4, $5 from jsonb_array_elements($3::jsonb) with ordinality as batch(cells, ordinal)`,
                 [id, totalRows, JSON.stringify(batch), owner.kind, owner.id],
               );
+              if (
+                owner.via === "mcp" &&
+                added + batch.length + 1 <= MCP_IN_FLIGHT_BYTES
+              ) {
+                pending = write.then(
+                  () => undefined,
+                  (error: unknown) => ({ error }),
+                );
+              } else {
+                await write;
+              }
               totalRows += batch.length;
               bytes += added;
             }
@@ -379,6 +406,8 @@ export function createQueryResultStore(
           active();
           clearTimeout(timer);
           try {
+            if (pending) await drain();
+            active();
             const masking = meta.masking?.() ?? null;
             // Every finisher sees the previous commit before it measures live storage.
             await client.query(
@@ -437,13 +466,13 @@ export function createQueryResultStore(
             }
             await lease.commit();
             closed = true;
-            const committedPage = completePage;
-            completePage = undefined;
+            const committedPage = firstPage;
+            firstPage = undefined;
             return {
               id,
               totalRows,
               bytes,
-              ...(committedPage && { completePage: committedPage }),
+              ...(committedPage && { firstPage: committedPage }),
             };
           } catch (error) {
             await abort();
@@ -581,11 +610,7 @@ export function createQueryResultStore(
         columns,
         rows: rows.map((row) => row.cells),
         totalRows: current.total_rows,
-        nextCursor: last?.more
-          ? Buffer.from(
-              JSON.stringify({ id, sort, last: last.ordinal }),
-            ).toString("base64url")
-          : null,
+        nextCursor: last?.more ? resultCursor(id, sort, last.ordinal) : null,
       };
     },
     async csv(id, owner) {
