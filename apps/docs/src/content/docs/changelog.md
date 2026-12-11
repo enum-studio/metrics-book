@@ -273,6 +273,14 @@ another path, for example `pages/team/guides.yml`. Pages under
   Both reads now take the tag catalog from one repeatable-read snapshot, and
   the connection is released before Cerbos decides
   ([#346](https://github.com/enum-studio/metrics-book/pull/346)).
+- anfra moves to 0.25.1, whose DuckDB opens data sources with community
+  extensions turned off, so SQL that runs through anfra can no longer install
+  one, such as an extension that runs shell commands. The served marts need
+  only the `parquet`, `icu` and `core_functions` extensions, which are built
+  into anfra's DuckDB, so projects change nothing and no number moves. The
+  serving trust check also refuses a data source path that would turn
+  community extensions back on
+  ([#356](https://github.com/enum-studio/metrics-book/pull/356)).
 
 ### For contributors
 
@@ -282,6 +290,17 @@ another path, for example `pages/team/guides.yml`. Pages under
   symbol, and the OpenAPI contract builder rebuilds a responses map instead of
   deleting from it
   ([#329](https://github.com/enum-studio/metrics-book/pull/329)).
+- The metric values security test expects what the custom frontend work
+  decided: the cross-site rule guards the session cookie, not a bearer token,
+  so an API key's values GET from another site is answered as that key's
+  service account. A cookie sent beside a Basic, bare Bearer or invalid key
+  `Authorization` header is refused with 401 before any query
+  ([#347](https://github.com/enum-studio/metrics-book/pull/347)).
+- The agent eval environment test states the DuckLake extension folder: without
+  `MB_DUCKDB_EXTENSION_DIR` the eval process gets exactly the allowed names, and
+  with it only that one more. It failed on every run since the CLI tests began
+  setting the folder
+  ([#350](https://github.com/enum-studio/metrics-book/pull/350)).
 - The generated `/api/v1` types moved to `packages/client/src/schema.d.ts`.
   `pnpm --filter @metrics-book/client gen:api` writes them, and the web app's
   `gen:api` runs the same command. The warehouse provider is now a literal
