@@ -9,7 +9,6 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
-import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
 import type {
@@ -580,7 +579,7 @@ export function createPageRead(deps: Deps) {
         await send({ block, part, error: refusalOf(error) });
       const work = planned.map(run);
       if (anonymous) await anonymousLanes(principal, work);
-      else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
+      else await inPool(work, PAGE_READ_LANES);
     } finally {
       clearTimeout(deadline);
     }
@@ -591,6 +590,13 @@ export function createPageRead(deps: Deps) {
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;
+
+/**
+ * Queries of one page read in flight at once. Fixed, not the api's anfra query
+ * slots: those grow with the host to serve several readers, and one page sent
+ * 15 queries to anfra at once ran slower than 3 (measured cold, paired).
+ */
+export const PAGE_READ_LANES = 3;
 
 /**
  * Runs work in its order on `size` lanes: each lane takes the next item as

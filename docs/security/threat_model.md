@@ -3061,8 +3061,13 @@ Crossing: semantic queries, on behalf of a principal Cerbos allowed.
   It validates at most the requested rows, never more than 50,000, and
   aborts as soon as that cap is reached. Truncated results set `has_more`
   and report elapsed time with no server timing steps.
-- At most two `/core.query` calls run in flight in the process, shared by
-  JSON and streams across engine instances. A third waits within its own
+- At most `ANFRA_QUERIES_IN_FLIGHT` `/core.query` calls run in flight in the
+  process, shared by JSON and streams across engine instances. `mb sizing`
+  sets it from the api's memory: 2 at the 512 MiB floor, up to 16 on a large
+  host; unset it is 2. The api accepts 1 to 64 and refuses to start with a
+  count its V8 heap cannot hold (60 MiB a build beside 139 MiB), so the bound
+  stays within the api's memory limit. One page read sends at most 3 of its
+  queries at once whatever the count. A query past the count waits within its own
   deadline; expiry before admission sends no request and answers 503
   `unavailable` with a retry suggestion. Other operations are not queued.
   A query or compile can be resent once after 500 `internal_server_error` or

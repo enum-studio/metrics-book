@@ -63,7 +63,7 @@ mb sizing apply --to ../files/mb.sizing.env --env-file .env --project-name <app>
 It reads the server's memory and CPUs from `docker info` and every container outside `<app>`, the platform's own included, keeps a reserve for the OS and Docker, and gives jobs and anfra what the other services leave, never less than they need on an 8 GiB server.
 The file holds no secret, and the command refuses to write over a file it did not write.
 Run it again after each upgrade and after resizing the server, then redeploy.
-Settings in the Environment tab change it: `MB_STACK_MEMORY` and `MB_STACK_CPUS` for the whole stack (`24g`, `50%`), `MB_STACK_CPU_MODE`, and the pins `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS` and `MB_API_CPUS`. `mb sizing show --env-file .env --json` checks them before you redeploy. The API defaults to two CPUs when the stack budget is at least eight CPUs and one on smaller budgets.
+Settings in the Environment tab change it: `MB_STACK_MEMORY` and `MB_STACK_CPUS` for the whole stack (`24g`, `50%`), `MB_STACK_CPU_MODE`, and the pins `MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS`. `mb sizing show --env-file .env --json` checks them before you redeploy. The API defaults to two CPUs when the stack budget is at least eight CPUs and one on smaller budgets, and to a sixteenth of the memory budget, up to 2 GiB; with more memory it runs more warehouse queries at once. Postgres and Cerbos get a quarter of the budget's cores, up to 4 and 2.
 
 Dokploy's custom command fully replaces its default and must begin with `docker`.
 Naming the sized file as an env file stops Compose from reading the tab's `.env` on its own, so name both:
