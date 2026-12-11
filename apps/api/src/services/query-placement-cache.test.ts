@@ -292,6 +292,7 @@ it("validates catalog fields, both edge kinds, policy definitions and run flags 
   const tag = "placement_private";
   const column = `dbt_column:${name}.customer`;
   const dimension = `dimension:${name}.customer`;
+  const templateDimension = `template:demo/dimension:${name}.customer`;
   const policy = `policy_tag:${tag}`;
   const model = `model:${name}`;
   const mart = `dbt_model:${name}`;
@@ -324,6 +325,21 @@ it("validates catalog fields, both edge kinds, policy definitions and run flags 
     expect(tagged.fields.get(`${name}.customer`)).toEqual([tag]);
     expect(tagged.digest).not.toBe(first.digest);
     await db.query(
+      "insert into catalog_node(id,kind,layer,name,attrs) select $1,kind,layer,name,attrs from catalog_node where id=$2",
+      [templateDimension, dimension],
+    );
+    const beforeTemplateEdge = await read();
+    expect(beforeTemplateEdge.marts.get(name)?.get("customer")).toEqual([]);
+    await db.query(
+      "insert into catalog_edge(child_id,parent_id,level,edge_type) values ($1,$2,'column','reads')",
+      [templateDimension, column],
+    );
+    expect((await read()).marts.get(name)?.get("customer")).toEqual([tag]);
+    await db.query("delete from catalog_edge where child_id=$1", [
+      templateDimension,
+    ]);
+    expect((await read()).marts.get(name)?.get("customer")).toEqual([]);
+    await db.query(
       "insert into catalog_edge(child_id,parent_id,level,edge_type) values ($1,$2,'column','reads'), ($3,$4,'table','reads')",
       [dimension, column, model, mart],
     );
@@ -350,7 +366,7 @@ it("validates catalog fields, both edge kinds, policy definitions and run flags 
     expect((await read()).recorded).toBeNull();
   } finally {
     await db.query("delete from catalog_node where id=any($1::text[])", [
-      [dimension, column, policy, model, mart],
+      [dimension, templateDimension, column, policy, model, mart],
     ]);
     await drop();
   }

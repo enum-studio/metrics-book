@@ -382,9 +382,11 @@ async function placementStamp(
               masking, case when kind='policy_tag' then attrs end from catalog_node
         where masking is not null or kind='policy_tag'
        union all
-       select 'edge',child_id,parent_id,null,null,null from catalog_edge where edge_type='reads' and
-          ((child_id like 'model:%' and parent_id like 'dbt_model:%') or
-           (child_id like 'dimension:%' and parent_id like 'dbt_column:%'))
+       select 'edge',child_id,parent_id,null,null,null from catalog_edge
+        where edge_type='reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
+       union all
+       select 'edge',e.child_id,e.parent_id,null,null,null from catalog_edge e join catalog_node n on n.id=e.child_id
+        where n.kind='dimension' and e.edge_type='reads' and e.parent_id like 'dbt_column:%'
        union all
        select 'record',run_id::text,declares_tags::text,null,null,null from policy_tag_lineage where run_id=any($1::uuid[])
        union all
