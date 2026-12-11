@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MiddlewareHandler } from "hono";
+import type { MiddlewareHandler, Next } from "hono";
 import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTimings } from "../semantic/types.js";
@@ -47,6 +47,11 @@ export const STAGES = [
   "serialize",
   /** Handing lines to the response stream, waiting on the client included. */
   "stream",
+  /**
+   * The app's own middleware, which every route passes through: each one's
+   * work before and after the rest of the request, never the rest itself.
+   */
+  "middleware",
 ] as const;
 export type Stage = (typeof STAGES)[number];
 const INDEX = Object.fromEntries(STAGES.map((stage, at) => [stage, at])) as {
@@ -363,6 +368,63 @@ export function requestTiming(): MiddlewareHandler<{
       // A response with immutable headers goes out without it.
     }
   };
+}
+
+type Middleware = (c: unknown, next: Next) => unknown;
+
+/**
+ * Times a middleware as `middleware`: one span until it hands the request on,
+ * one from the rest's return until its own, or one span if it answers itself.
+ * Its answer, its refusal and the rest's are passed through unchanged.
+ */
+export function timedMiddleware<H extends Middleware>(handler: H): H {
+  const wrapped = (c: unknown, next: Next) => {
+    const timing = storage.getStore();
+    if (timing === undefined) return handler(c, next);
+    let start = performance.now();
+    const rest = async () => {
+      timing.record("middleware", start, performance.now());
+      try {
+        await next();
+      } finally {
+        start = performance.now();
+      }
+    };
+    const done = () => {
+      timing.record("middleware", start, performance.now());
+    };
+    let answer: unknown;
+    try {
+      answer = handler(c, rest);
+    } catch (error) {
+      done();
+      throw error;
+    }
+    if (answer instanceof Promise) answer.then(done, done);
+    else done();
+    return answer;
+  };
+  return wrapped as H;
+}
+
+/**
+ * Makes every middleware `app.use` adds from now on a timed one, so the
+ * generic path every route takes is named, not left as unexplained time.
+ */
+export function timeEveryMiddleware<A extends { use: unknown }>(app: A): A {
+  const use = app.use as (...handlers: unknown[]) => unknown;
+  const timedUse = function (this: unknown, ...handlers: unknown[]) {
+    return use.apply(
+      this,
+      handlers.map((handler) =>
+        typeof handler === "function"
+          ? timedMiddleware(handler as Middleware)
+          : handler,
+      ),
+    );
+  };
+  (app as { use: unknown }).use = timedUse;
+  return app;
 }
 
 function grow<T extends Uint8Array | Float64Array>(from: T, to: T): T {

@@ -10,6 +10,8 @@ import {
   requestTiming,
   serverTiming,
   timeEngine,
+  timeEveryMiddleware,
+  timedMiddleware,
   timeMethods,
   timeService,
   timed,
@@ -314,5 +316,73 @@ describe("wrapped calls fail as they did", () => {
       via: "download_link",
     } as Principal;
     expect(measuredAnswer({}, true, link)).toEqual({});
+  });
+});
+
+describe("the middleware path", () => {
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("times a middleware's own work around the rest, never the rest", async () => {
+    const timing = new RequestTiming();
+    const order: string[] = [];
+    const middleware = timedMiddleware(
+      async (_c: unknown, next: () => Promise<void>) => {
+        order.push("before");
+        await next();
+        order.push("after");
+      },
+    );
+    await withTiming(timing, () =>
+      middleware({}, async () => {
+        order.push("rest");
+        await wait(30);
+      }),
+    );
+    expect(order).toEqual(["before", "rest", "after"]);
+    const { stages, total_ms } = timing.summary();
+    expect(stages.middleware?.count).toBe(2);
+    // The rest's 30 ms are not the middleware's.
+    expect(stages.middleware?.wall_ms).toBeLessThan(total_ms - 25);
+  });
+
+  it("passes an answer and a refusal through unchanged", async () => {
+    const answer = new Response("{}", { status: 414 });
+    const answering: (
+      c: unknown,
+      next: () => Promise<void>,
+    ) => Promise<Response> = () => Promise.resolve(answer);
+    const answers = timedMiddleware(answering);
+    const refusal = new Error("refused");
+    const refuses = timedMiddleware(
+      async (_c: unknown, next: () => Promise<void>) => {
+        await next();
+      },
+    );
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await expect(answers({}, () => Promise.resolve())).resolves.toBe(answer);
+      await expect(refuses({}, () => Promise.reject(refusal))).rejects.toBe(
+        refusal,
+      );
+    });
+    expect(timing.summary().stages.middleware?.count).toBe(3);
+  });
+
+  it("wraps what app.use adds and keeps its path", () => {
+    const added: unknown[][] = [];
+    const app = {
+      use(...handlers: unknown[]) {
+        added.push(handlers);
+        return this;
+      },
+    };
+    const handler = () => Promise.resolve();
+    timeEveryMiddleware(app);
+    expect(app.use("/mcp", handler)).toBe(app);
+    const [[path, wrapped]] = added as [[unknown, unknown]];
+    expect(path).toBe("/mcp");
+    expect(wrapped).toBeTypeOf("function");
+    expect(wrapped).not.toBe(handler);
   });
 });
