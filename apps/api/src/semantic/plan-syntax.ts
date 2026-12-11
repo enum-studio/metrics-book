@@ -42,6 +42,13 @@ export const PLAN_SYNTAX_MAX_KEPT_BYTES = 120_000;
  */
 export const PLAN_SYNTAX_BYTES_PER_NODE = 64;
 /**
+ * What each kept plan costs beyond its text and tree: its entry, its map
+ * slot, its lexemes and its planNames record with three sets. 4,000 kept
+ * plans of 60 bytes held about 870 bytes each beyond their count on Node 24
+ * (security review L5), so each plan is counted 2 KiB more.
+ */
+export const PLAN_SYNTAX_BYTES_PER_PLAN = 2048;
+/**
  * The kept plans, in total, counted as above: about the plans of several
  * hundred report queries. A tree counted past it alone is never kept.
  */
@@ -75,8 +82,9 @@ const entryOf = (sql: string): Entry | undefined => {
     entries.set(sql, kept);
     return kept;
   }
-  const bytes = Buffer.byteLength(sql);
-  if (bytes > PLAN_SYNTAX_MAX_KEPT_BYTES) return undefined;
+  const text = Buffer.byteLength(sql);
+  if (text > PLAN_SYNTAX_MAX_KEPT_BYTES) return undefined;
+  const bytes = text + PLAN_SYNTAX_BYTES_PER_PLAN;
   const entry: Entry = { bytes, derived: new Map() };
   entries.set(sql, entry);
   keptBytes += bytes;
