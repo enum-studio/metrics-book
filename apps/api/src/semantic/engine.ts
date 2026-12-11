@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { getHeapStatistics } from "node:v8";
 import { createLogger, type Logger } from "../log.js";
 import type { Principal } from "../access/principal.js";
 import { queryTransforms, type QueryTransforms } from "./query-input.js";
+import {
+  createQueryAdmission,
+  laneOf,
+  QueryAdmissionWait,
+  type QueryLane,
+} from "./query-admission.js";
 import { engineDetail, type EngineDetail } from "./engine-errors.js";
 import type { ResultColumn } from "../services/query-results-store.js";
 import type { paths } from "@holistics/anfra-sdk/api";
@@ -46,6 +53,8 @@ export interface SemanticEngine {
       limit?: number;
       signal?: AbortSignal;
       answerMaxBytes: number;
+      /** The query's page position and page read, when a page asks for it. */
+      place?: { rank?: number; read?: string };
     },
   ): Promise<QueryResult>;
   queryRows(
@@ -57,6 +66,7 @@ export interface SemanticEngine {
       limit: number;
       signal: AbortSignal;
       maxBytes: number;
+      place?: { rank?: number; read?: string };
       verifyPlan?: (sql: string) => Promise<void>;
       /** Sees the stream's column header before any row is passed on. */
       onHeader?: (columns: QueryColumn[], fields: string[]) => Promise<void>;
@@ -91,6 +101,18 @@ export const ROW_CAP = { default: 1000, max: 50000 } as const;
 const ANFRA_JSON_MAX = 10_000;
 // Two 8 MiB builds expanding about 7.5x fit the measured 259 MiB V8 heap.
 export const ANFRA_QUERIES_IN_FLIGHT = 2;
+// The api holds this much heap with no answer being built (measured at its
+// 512 MiB floor); answers in flight share the rest.
+const BASE_HEAP_BYTES = 139 * 1024 * 1024;
+// Parsing expands an answer's wire bytes about 7.5 times on the V8 heap.
+const ANSWER_HEAP_EXPANSION = 7.5;
+const admission = createQueryAdmission({
+  units: ANFRA_QUERIES_IN_FLIGHT,
+  heapBytes: Math.max(
+    60 * 1024 * 1024,
+    getHeapStatistics().heap_size_limit - BASE_HEAP_BYTES,
+  ),
+});
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.
@@ -118,7 +140,28 @@ export type EngineOptions = {
   signal?: AbortSignal;
   answerMaxBytes?: number;
   logger?: Logger;
+  /** Who sends the query, for the order queries reach anfra in. */
+  admission?: QueryAdmissionInput;
 };
+
+/** Where a query stands in line: its reader, lane, page position and read. */
+export type QueryAdmissionInput = {
+  reader: string;
+  lane: QueryLane;
+  rank?: number;
+  read?: string;
+};
+
+export function admissionOf(
+  principal: Principal,
+  place: { rank?: number; read?: string } = {},
+): QueryAdmissionInput {
+  return {
+    reader: `${principal.kind}:${principal.id}`,
+    lane: laneOf(principal),
+    ...place,
+  };
+}
 
 export class SemanticRefusal extends Error {
   constructor(
@@ -152,8 +195,6 @@ export class AnfraQueueTimeout extends Error {
   }
 }
 
-let queriesInFlight = 0;
-const waitingQueries = new Set<() => void>();
 const RETRY_SHAPE_TTL_MS = 10 * 60 * 1000;
 const RETRY_SHAPE_MAX = 1024;
 const RETRY_BURST = 3;
@@ -189,39 +230,27 @@ function retriable(error: AnfraError): boolean {
   );
 }
 
-function releaseQuerySlot(): void {
-  queriesInFlight -= 1;
-  while (queriesInFlight < ANFRA_QUERIES_IN_FLIGHT) {
-    const next = waitingQueries.values().next();
-    if (next.done) break;
-    next.value();
+async function admitQuery(
+  options: EngineOptions,
+  signal: AbortSignal,
+): Promise<() => void> {
+  const place = options.admission;
+  try {
+    return await admission.admit({
+      reader: place?.reader ?? "unknown",
+      lane: place?.lane ?? "agent",
+      rank: place?.rank ?? 0,
+      ...(place?.read !== undefined && { read: place.read }),
+      heapBytes: Math.ceil(
+        anfraResponseCap(options.answerMaxBytes) * ANSWER_HEAP_EXPANSION,
+      ),
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof QueryAdmissionWait)
+      throw new AnfraQueueTimeout(signal);
+    throw error;
   }
-}
-
-function acquireQuerySlot(signal: AbortSignal): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    const expire = () => {
-      waitingQueries.delete(grant);
-      signal.removeEventListener("abort", expire);
-      reject(new AnfraQueueTimeout(signal));
-    };
-    const grant = () => {
-      waitingQueries.delete(grant);
-      signal.removeEventListener("abort", expire);
-      if (signal.aborted) {
-        reject(new AnfraQueueTimeout(signal));
-        return;
-      }
-      queriesInFlight += 1;
-      resolve(releaseQuerySlot);
-    };
-    if (signal.aborted) expire();
-    else if (queriesInFlight < ANFRA_QUERIES_IN_FLIGHT) grant();
-    else {
-      waitingQueries.add(grant);
-      signal.addEventListener("abort", expire, { once: true });
-    }
-  });
 }
 
 /**
@@ -520,7 +549,8 @@ async function withAnfraResponse<T>(
   let retried = false;
   const delivery = { delivered: false };
   try {
-    if (operation === "/core.query") release = await acquireQuerySlot(signal);
+    if (operation === "/core.query")
+      release = await admitQuery(options, signal);
     for (;;) {
       let kind: "http" | "stream" = "http";
       let error: AnfraError;
@@ -1024,7 +1054,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
       }
       return result;
     },
-    async query(_principal, input) {
+    async query(principal, input) {
       const limit = input.limit ?? ROW_CAP.default;
       checkRows(limit, ROW_CAP.max, "row cap");
       const body = {
@@ -1037,6 +1067,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         ...options,
         signal: input.signal,
         answerMaxBytes: input.answerMaxBytes,
+        admission: admissionOf(principal, input.place),
       };
       if (limit > ANFRA_JSON_MAX)
         return createAnfraStreamSender(queryOptions)(
@@ -1052,7 +1083,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         "core.query",
       );
     },
-    async queryRows(_principal, input, onBatch) {
+    async queryRows(principal, input, onBatch) {
       if (!Number.isInteger(input.maxBytes) || input.maxBytes <= 0)
         throw new SemanticRefusal(
           "limit",
@@ -1063,6 +1094,7 @@ export function createSemanticEngine(options: EngineOptions): SemanticEngine {
         ...options,
         signal: input.signal,
         answerMaxBytes: input.maxBytes,
+        admission: admissionOf(principal, input.place),
       })(
         "/core.query",
         {

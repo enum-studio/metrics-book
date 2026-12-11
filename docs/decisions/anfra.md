@@ -5,6 +5,33 @@ digest is `sha256:772daf2519cc09c56f8538d75271dc823f66a2b0e62a4970ed609fac937d55
 Why 0.25.1, and what it changes: [upgrade_0_25_1.md](anfra/upgrade_0_25_1.md).
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
+## Queries take turns for anfra, 11 December 2026
+
+Every query the api sends to anfra passes one admission point in
+`apps/api/src/semantic/query-admission.ts`. It owns two budgets per api
+process:
+- A count of queries in flight, `ANFRA_QUERIES_IN_FLIGHT`, which host sizing
+  sets from what anfra can serve.
+- Heap: the V8 limit less the 139 MiB the api holds with no answer being
+  built. Each query is charged 7.5 times its answer cap, the expansion
+  measured when an answer is parsed.
+
+A caller alone may use both budgets whole. When several wait, the order is:
+- A person's page read first, then an agent or script (MCP, REST, CLI),
+  then work nobody waits on (page exports, alert checks).
+- A waiter two seconds old moves up a lane, so no lane starves.
+- Readers in a lane take turns one query at a time, and a reader's own
+  queries go in page order.
+- While another reader waits, a reader holds at most an equal share of the
+  heap.
+- A page read has at most three queries in flight until its first one
+  settles, so its first figure does not wait behind its wide queries.
+
+Admission changes only when a query reaches anfra. Cerbos still decides each
+query before it runs, and audit and masking are unchanged.
+Stops being right when anfra admits and orders queries itself, or when one
+api process no longer sends all of a host's queries.
+
 ## The pin waits on an upstream golang.org/x/net fix, 9 December 2026
 
 `trivy_image` fails the project anfra image on three fixable HIGH findings in
