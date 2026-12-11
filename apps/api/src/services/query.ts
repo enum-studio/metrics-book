@@ -119,6 +119,7 @@ import type { RateLimiter } from "./rate-limit.js";
 import {
   compiledSqlCache,
   compiledSqlKey,
+  hasIntradayBound,
   type CompiledSqlCache,
   utcDayOf,
 } from "./compiled-sql.js";
@@ -2616,7 +2617,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // anfra compiled the proved SQL again for this run: keep it.
               // Only a fresh compile is kept, so an entry lives at most its
               // TTL from the compile, however often it is read.
+              const sameBoundsThroughoutDay = !hasIntradayBound(streamed.sql);
               if (
+                sameBoundsThroughoutDay &&
                 executionVerified &&
                 stream.matched &&
                 proved?.key &&
@@ -2697,6 +2700,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
               if (
                 recorder !== undefined &&
                 answerKey !== null &&
+                sameBoundsThroughoutDay &&
                 (verifyAll === undefined ||
                   (executionVerified && stream.matched)) &&
                 (await planFunctionOffList(

@@ -2706,6 +2706,30 @@ describe("a governed query compiled once", () => {
 });
 
 describe("a query answer kept in memory", () => {
+  it("recompiles and runs a rolling minute window on every read", async () => {
+    const served = await serveFlaggedRun(migrator);
+    try {
+      const { queries, asked } = services(
+        sha256,
+        [],
+        false,
+        undefined,
+        engine,
+        queryAnswerCache(),
+      );
+      const reader = viewer();
+      const query = {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } filters { ${orders}.order_created_timestamp matches @(last 2 minutes) } }`,
+      };
+      await queries.queryDataset(reader, query);
+      await queries.queryDataset(reader, query);
+      expect(asked).toEqual({ rows: 2, compiles: 2 });
+    } finally {
+      await served.drop();
+    }
+  });
+
   const answering = (inner: SemanticEngine = engine) =>
     services(sha256, [], false, undefined, inner, queryAnswerCache());
   const hashed = (records: readonly unknown[][]) =>

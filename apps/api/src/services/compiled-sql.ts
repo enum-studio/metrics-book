@@ -46,6 +46,14 @@ export function compiledSqlKey(request: CompiledSqlRequest): string {
 /** The UTC calendar day of `at`, as YYYY-MM-DD. */
 export const utcDayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
 
+/** anfra expands rolling hours and minutes into timestamp literals while
+ * compiling. The same AQL can therefore produce new bounds within one UTC
+ * day, even when the relative period is inside a named metric. A fixed
+ * timestamp takes the same path because the SQL cannot distinguish its origin.
+ */
+export const hasIntradayBound = (sql: string): boolean =>
+  /\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/u.test(sql);
+
 export type CompiledSqlCache = ReturnType<typeof compiledSqlCache>;
 
 export function compiledSqlCache(
