@@ -18,11 +18,19 @@ numbers, so compare arms only as alternating pairs on the same stack.
 
 --project names the compose project whose api container a cold round
 restarts; without it, every read is warm.
+
+--browser loads the page in headless Chromium instead and reads the web
+app's own marks (apps/web/src/pages/page-timing.ts): first figure, the
+read's last line, and settled, when every block's data has arrived and
+drawn, each from navigation start. A cold load is a fresh API process and a
+fresh browser context; a warm one reloads the page in the same context, so a
+read kept from the earlier load counts as kept. Filters go in the address.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import statistics
 import subprocess
@@ -50,7 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, help="append every read here as JSON")
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
+    parser.add_argument(
+        "--browser", action="store_true", help="load the page in headless Chromium"
+    )
     options = parser.parse_args(argv)
+    if options.browser:
+        return browser_main(options)
 
     filters: dict[str, Any] = {}
     for each in options.filter:
@@ -245,6 +258,121 @@ def render(summary: dict[str, Any]) -> str:
                 f"    {stage:12} {stats[name]['median']:8.1f} {stats[name]['p95']:8.1f}"
                 + extra
             )
+    return "\n".join(lines)
+
+
+# The web app's marks and the document's own milestones, from navigation start.
+READ_MARKS = """() => {
+  const measure = (name) => performance.getEntriesByName(name, "measure")[0];
+  const [document] = performance.getEntriesByType("navigation");
+  const done = measure("mb:read-done");
+  return {
+    document_ms: document ? document.responseEnd : null,
+    dom_ready_ms: document ? document.domContentLoadedEventEnd : null,
+    first_figure_ms: measure("mb:first-figure")?.duration ?? null,
+    read_done_ms: done?.duration ?? null,
+    settled_ms: measure("mb:settled")?.duration ?? null,
+    read: done?.detail ?? null,
+  };
+}"""
+
+
+def browser_main(options: argparse.Namespace) -> int:
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+    from playwright.sync_api import sync_playwright
+
+    query = "&".join(options.filter)
+    target = f"/pages/{options.page}" + (f"?{query}" if query else "")
+    loads: list[dict[str, Any]] = []
+    with (
+        httpx.Client(base_url=options.url, trust_env=False, timeout=60) as client,
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch()
+        for round_number in range(options.rounds):
+            cold = options.project is not None
+            if cold:
+                restart_api(options.project, options.url, client)
+            context = browser.new_context(base_url=options.url)
+            signed = context.request.post(
+                "/api/auth/dev/sign-in",
+                data={"email": DEV_ADMIN},
+                headers={"Origin": options.url},
+            )
+            if signed.status != 200:
+                sys.exit(f"dev sign-in refused: {signed.status}; is this a dev stack?")
+            page = context.new_page()
+            for at in range(1 + options.warm):
+                if at == 0:
+                    page.goto(target)
+                else:
+                    page.reload()
+                # A load that never settles is recorded with the marks it reached.
+                with contextlib.suppress(PlaywrightTimeout):
+                    page.wait_for_function(
+                        "() => performance.getEntriesByName('mb:settled').length > 0",
+                        timeout=60_000,
+                    )
+                load = page.evaluate(READ_MARKS)
+                load["case"] = "cold" if cold and at == 0 else "warm"
+                load["round"] = round_number
+                loads.append(load)
+                if options.out:
+                    with options.out.open("a") as sink:
+                        sink.write(json.dumps(load) + "\n")
+            context.close()
+        browser.close()
+    summary = summarize_loads(loads)
+    if options.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(render_loads(summary))
+    return 0
+
+
+def summarize_loads(loads: list[dict[str, Any]]) -> dict[str, Any]:
+    cases: dict[str, Any] = {}
+    for case in ("cold", "warm"):
+        chosen = [load for load in loads if load["case"] == case]
+        if not chosen:
+            continue
+        series: dict[str, list[float]] = {}
+        for load in chosen:
+            for name in (
+                "document_ms",
+                "dom_ready_ms",
+                "first_figure_ms",
+                "read_done_ms",
+                "settled_ms",
+            ):
+                add(series, name, load[name])
+            timing = (load["read"] or {}).get("timing")
+            if timing is not None:
+                for name in ("total_ms", "warehouse_ms", "overhead_ms"):
+                    add(series, f"server.{name}", timing[name])
+        cases[case] = {
+            "loads": len(chosen),
+            "settled": sum(load["settled_ms"] is not None for load in chosen),
+            "kept_reads": sum(
+                bool((load["read"] or {}).get("kept")) for load in chosen
+            ),
+            "stats": {
+                name: {"median": percentile(values, 50), "p95": percentile(values, 95)}
+                for name, values in series.items()
+            },
+        }
+    return cases
+
+
+def render_loads(summary: dict[str, Any]) -> str:
+    lines: list[str] = []
+    for case, each in summary.items():
+        lines.append(
+            f"{case}: {each['loads']} loads, {each['settled']} settled, "
+            f"{each['kept_reads']} with a kept read (median / p95, ms from navigation)"
+        )
+        for name, stat in each["stats"].items():
+            lines.append(f"  {name:24} {stat['median']:8.1f} {stat['p95']:8.1f}")
     return "\n".join(lines)
 
 

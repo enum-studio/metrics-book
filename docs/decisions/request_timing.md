@@ -19,6 +19,11 @@ connection waits (`db`), and anfra (`anfra`, with `compile` and `warehouse`
 placed from anfra's own `compiling_query` and `executing_query` steps). The
 masking context of a query records `mask`; the page route records
 `page_plan`, `serialize` and `stream`; credential resolution records `auth`.
+The recorder is the app's first middleware, so a request's total starts
+before any other runs, and every middleware `app.use` adds after it records
+`middleware`: its own work until it hands the request on and after the rest
+returns, never the rest itself. That is the generic path every route takes:
+security headers, the log, CORS, the origin check, limits and the gate.
 A replayed answer carries anfra steps from an earlier run, so warehouse time
 comes from the engine call, never from the answer.
 
@@ -34,6 +39,25 @@ critical path's non-warehouse entries add up to `overhead_ms`.
 Work shared between requests, such as a catalog snapshot one request starts
 and another waits on, is recorded in the request that started it; the other
 sees that wait as its enclosing stage or as `other`.
+
+## In the browser
+
+The web app marks where a page load's time goes as performance entries
+(`apps/web/src/pages/page-timing.ts`). `mb:navigation` marks where a load
+started: the document's start for the first page, the router's navigation
+after that, a filter change included. Three measures run from it:
+`mb:first-figure` (the read's first answer has arrived and two frames have
+drawn), `mb:read-done` (the read's last line has arrived; its detail carries
+the read's query count and the server's timing from that line) and
+`mb:settled` (every block's data has arrived and drawn, as the export
+renderer decides it in `settled.ts`). A read kept from an earlier load made
+no request, so its detail says `kept` and carries no server timing. Any tool
+that drives a browser reads them with
+`performance.getEntriesByType("measure")`;
+`stack/dev/page_timing.py --browser` does that in headless Chromium.
+
+The marks live in the reader's own browser and hold only what that reader's
+own read already returned, so they show nothing the reader could not see.
 
 ## Who sees it
 
@@ -76,3 +100,5 @@ The timing is never stored or logged; it lives as long as its request.
   aggregate per stage in place.
 - If the instrumentation's own cost shows on a profile, record only when the
   caller asks (`measure`), as MCP already does.
+- If the browser marks are sent anywhere (real-user monitoring), that is a
+  new data flow with its own decision: they would leave the reader's browser.
