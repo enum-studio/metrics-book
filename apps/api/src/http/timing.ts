@@ -317,6 +317,21 @@ export function seesTiming(principal: Principal | undefined): boolean {
 }
 
 /**
+ * `answer` with the request's timing so far, when the caller asked to
+ * measure and may see it; otherwise `answer` as it is.
+ */
+export function measuredAnswer<T extends object>(
+  answer: T,
+  measure: boolean | undefined,
+  principal: Principal,
+): T | (T & { timing: TimingSummary }) {
+  const timing = storage.getStore();
+  return measure === true && timing !== undefined && seesTiming(principal)
+    ? { ...answer, timing: timing.summary() }
+    : answer;
+}
+
+/**
  * Gives every request a recorder, and a signed-in caller's answer a
  * Server-Timing header. A streamed answer's header covers the time before
  * its first byte; its last line carries the rest (rest/pages.ts).

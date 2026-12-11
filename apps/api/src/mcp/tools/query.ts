@@ -3,7 +3,7 @@ import { z } from "zod";
 import { queryInput } from "../../rest/validation.js";
 import { ANNOTATIONS, type ToolContext } from "../result.js";
 import { registerTool } from "../register.js";
-import { currentTiming, seesTiming } from "../../http/timing.js";
+import { measuredAnswer } from "../../http/timing.js";
 
 export const queryToolInput = queryInput.extend({
   page_size: z.number().int().min(1).max(1000).optional(),
@@ -30,17 +30,11 @@ export function query(server: McpServer, context: ToolContext) {
       inputSchema: queryToolInput,
       annotations: ANNOTATIONS,
     },
-    async ({ measure, ...input }) => {
-      const answer = await context.services.queries.queryDataset(
+    async ({ measure, ...input }) =>
+      measuredAnswer(
+        await context.services.queries.queryDataset(context.principal, input),
+        measure,
         context.principal,
-        input,
-      );
-      const timing = currentTiming();
-      return measure === true &&
-        timing !== undefined &&
-        seesTiming(context.principal)
-        ? { ...answer, timing: timing.summary() }
-        : answer;
-    },
+      ),
   );
 }

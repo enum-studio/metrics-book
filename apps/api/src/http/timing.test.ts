@@ -4,6 +4,7 @@ import {
   RequestTiming,
   STAGES,
   currentTiming,
+  measuredAnswer,
   recordEngineQuery,
   requestTiming,
   serverTiming,
@@ -182,5 +183,26 @@ describe("the Server-Timing header", () => {
     expect(anonymous.headers.get("server-timing")).toBeNull();
     const none = await served(undefined);
     expect(none.headers.get("server-timing")).toBeNull();
+  });
+});
+
+describe("a measured MCP answer", () => {
+  const person = { kind: "person", id: "p1" } as Principal;
+  const visitor = { kind: "anonymous", id: "a1" } as Principal;
+
+  it("carries timing only when asked, inside a request, for a signed-in caller", async () => {
+    const answer = { rows: 1 };
+    expect(measuredAnswer(answer, true, person)).toBe(answer);
+    const timing = new RequestTiming();
+    await withTiming(timing, async () => {
+      await timed("warehouse", () => Promise.resolve());
+      expect(measuredAnswer(answer, undefined, person)).toBe(answer);
+      expect(measuredAnswer(answer, true, visitor)).toBe(answer);
+      const measured = measuredAnswer(answer, true, person);
+      expect(measured).toMatchObject({
+        rows: 1,
+        timing: { stages: { warehouse: { count: 1 } } },
+      });
+    });
   });
 });
