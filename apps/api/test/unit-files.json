@@ -43,5 +43,6 @@
   "src/services/slots.test.ts",
   "src/services/ui-core.test.ts",
   "src/services/ui.test.ts",
-  "test/unit-project.test.ts"
+  "test/unit-project.test.ts",
+  "src/auth/credential-hold.test.ts"
 ]

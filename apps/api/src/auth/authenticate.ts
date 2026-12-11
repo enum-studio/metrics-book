@@ -39,6 +39,7 @@ import { clientAddress } from "./client-address.js";
 import { CLOCK_TOLERANCE_SECONDS, connectionEnded } from "./revocation.js";
 import { APP_SCOPE_CEILING, appOfClient } from "./client-ids.js";
 import { AUTH_BASE_PATH } from "./routes.js";
+import { type CredentialHold, credentialKey } from "./credential-hold.js";
 import {
   accountOfClient,
   clientIdOf,
@@ -187,6 +188,8 @@ export function createAuthenticate(
   auth: Auth,
   /** Where API keys are looked up and counted (main.ts gives it the pool with a deadline); null takes no API key. */
   apiKeys: ApiKeyRuntime | null,
+  /** Where a person's verified credential is held between requests (credential-hold.ts); without it, none is. */
+  hold?: CredentialHold,
 ) {
   const exportRender = createPageExportRender(auth);
   const issuer = `${auth.baseUrl.origin}${AUTH_BASE_PATH}`;
@@ -415,6 +418,18 @@ export function createAuthenticate(
     )
       throw invalid();
 
+    // A person's token is held under its own digest, checked before it is
+    // resolved (credential-hold.ts); a service account's never is.
+    const key =
+      hold !== undefined && account === null
+        ? credentialKey("token", resource.url, token)
+        : undefined;
+    const checked =
+      key === undefined
+        ? undefined
+        : await hold?.check(key).catch((cause: unknown) => {
+            throw unreachable(cause);
+          });
     const connection: Connection =
       account === null
         ? {
@@ -430,19 +445,29 @@ export function createAuthenticate(
               typeof payload[KEY_CLAIM] === "string" ? payload[KEY_CLAIM] : "",
             expiresAt: exp * 1000,
           };
-    const principal = await credentialPrincipal(
-      auth,
-      {
-        kind: account === null ? "person" : "service_account",
-        id: account ?? sub,
-        via: resource.via,
-      },
-      connection,
-      clientAddress(c, (await auth.$context).options),
-      new Date(),
-      CLOCK_TOLERANCE_SECONDS * 1000,
-    );
+    const principal =
+      checked?.principal ??
+      (await credentialPrincipal(
+        auth,
+        {
+          kind: account === null ? "person" : "service_account",
+          id: account ?? sub,
+          via: resource.via,
+        },
+        connection,
+        clientAddress(c, (await auth.$context).options),
+        new Date(),
+        CLOCK_TOLERANCE_SECONDS * 1000,
+      ));
     if (principal === null) throw invalid();
+    if (key !== undefined && checked !== undefined && !checked.principal)
+      hold?.keep(
+        key,
+        checked.mark,
+        checked.at,
+        principal,
+        (exp + CLOCK_TOLERANCE_SECONDS) * 1000,
+      );
     const role = payload[ROLE_CLAIM];
     if (account !== null && role !== undefined) {
       if (typeof role !== "string" || !principal.roles.includes(role))
@@ -475,6 +500,20 @@ export function createAuthenticate(
     const variables: Partial<AppEnv["Variables"]> = c.var;
     const effective = variables.impersonationPrincipal;
     if (effective) return effective;
+    // A session is held under the digest of the exact cookie that names it,
+    // checked before it is resolved (credential-hold.ts).
+    const cookie = getCookie(c, sessionCookieName(auth));
+    const key =
+      hold === undefined || cookie === undefined
+        ? undefined
+        : credentialKey("session", cookie);
+    const checked =
+      key === undefined
+        ? undefined
+        : await hold?.check(key).catch((cause: unknown) => {
+            throw unreachable(cause);
+          });
+    if (checked?.principal) return checked.principal;
     const session = await auth.api
       .getSession({ headers: c.req.raw.headers })
       .catch(failedRead);
@@ -498,6 +537,14 @@ export function createAuthenticate(
       });
       throw refuse(403, resource);
     }
+    if (key !== undefined && checked !== undefined)
+      hold?.keep(
+        key,
+        checked.mark,
+        checked.at,
+        principal,
+        new Date(session.session.expiresAt).getTime(),
+      );
     return principal;
   }
 
