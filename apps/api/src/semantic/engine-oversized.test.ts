@@ -208,3 +208,74 @@ test("the compose health check stops an anfra whose worker died, so it restarts"
     }
   }
 }, 180_000);
+
+/** One anfra answer read to its end and thrown away, straight to anfra. */
+async function drain(origin: URL, aql: string, stop: AbortSignal) {
+  try {
+    const response = await fetch(new URL("/api/core.query", origin), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/plain" },
+      body: JSON.stringify({
+        dataset: "ecommerce_sales",
+        lang: "aql",
+        input: { weekStartDay: "monday" },
+        query: aql,
+      }),
+      signal: stop,
+    });
+    await response.arrayBuffer();
+  } catch {
+    // Aborted at the end of the test, or refused: the load only has to keep up.
+  }
+}
+
+test("the compose health check passes for a minute while anfra is busy with legitimate queries", async () => {
+  const own = await startAnfraFixture("engine");
+  const stop = new AbortController();
+  try {
+    const check = composeHealthCheck();
+    const run = () => {
+      const started = performance.now();
+      const done = spawnSync("docker", [
+        "exec",
+        own.container,
+        "sh",
+        "-c",
+        check,
+      ]);
+      return {
+        status: done.status,
+        seconds: (performance.now() - started) / 1000,
+      };
+    };
+    expect(run().status).toBe(0);
+    // 24 readers keep anfra busy at once, each asking for a 21,000-row answer
+    // with a 1,000-byte constant on every row (about 21 MB), over and over,
+    // straight to anfra: far more than the api's query slots would let
+    // through, and everything a reader may legitimately ask.
+    const aql = wideQuery(1_000);
+    const load = Array.from({ length: 24 }, async () => {
+      while (!stop.signal.aborted) await drain(own.url, aql, stop.signal);
+    });
+    const checks: { status: number | null; seconds: number }[] = [];
+    // Five checks, 15 seconds apart: longer than the four that stop anfra.
+    for (let round = 0; round < 5; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      checks.push(run());
+      expect(running(own.container)).toBe("true");
+    }
+    stop.abort();
+    await Promise.all(load);
+    expect(checks.map((one) => one.status)).toEqual([0, 0, 0, 0, 0]);
+    // compose gives a check ten seconds.
+    for (const one of checks) expect(one.seconds).toBeLessThan(10);
+    expect(memoryKills(own.container)).toBe(0);
+  } finally {
+    stop.abort();
+    try {
+      own.close();
+    } catch {
+      // Already gone.
+    }
+  }
+}, 240_000);
