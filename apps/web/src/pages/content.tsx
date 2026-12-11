@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
-  Suspense,
   useContext,
   useMemo,
   useId,
@@ -16,7 +15,7 @@ import {
   type ExportFormat,
   type PlacedSection,
 } from "./export-formats";
-import { EmptyState, Loading } from "../shell/states";
+import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { brandFile, brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
@@ -25,6 +24,7 @@ import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
+import { ReportRenderer } from "./blocks/deferred";
 import { DashboardTiles } from "./blocks/kpi-tiles";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
@@ -196,9 +196,9 @@ function PageBlock({
         </p>
       ) : (
         <BlockIdContext.Provider value={id}>
-          <Suspense fallback={<Loading what={readable(name)} />}>
+          <ReportRenderer what={readable(name)}>
             <Block {...shared} inputs={blockInputs} width={width} />
-          </Suspense>
+          </ReportRenderer>
         </BlockIdContext.Provider>
       )}
     </div>

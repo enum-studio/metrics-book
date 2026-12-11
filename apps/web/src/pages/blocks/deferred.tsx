@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentProps } from "react";
+import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import type { Markdown } from "../../catalog/markdown/markdown";
 import type { LineView } from "../../charts/line";
 import { Loading } from "../../shell/states";
@@ -12,19 +12,40 @@ const Text = lazy(() =>
   })),
 );
 
+/** Exports wait for a renderer's code before checking that it has drawn. */
+export function ReportRenderer({
+  what,
+  children,
+}: {
+  what: string;
+  children: ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div data-custom-settled="pending">
+          <Loading what={what} />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
 /** Report figures and tables can paint while a visible line chart loads. */
 export function ReportLine(props: ComponentProps<typeof LineView>) {
   return (
-    <Suspense fallback={<Loading what="chart" />}>
+    <ReportRenderer what="chart">
       <Chart {...props} />
-    </Suspense>
+    </ReportRenderer>
   );
 }
 
 export function ReportMarkdown(props: ComponentProps<typeof Markdown>) {
   return (
-    <Suspense fallback={<Loading what="text" />}>
+    <ReportRenderer what="text">
       <Text {...props} />
-    </Suspense>
+    </ReportRenderer>
   );
 }
