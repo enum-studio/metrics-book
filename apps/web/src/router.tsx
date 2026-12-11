@@ -25,7 +25,8 @@ import {
 import { meQuery } from "./api/account";
 import { treeQuery } from "./api/catalog";
 import { ErrorState, Loading } from "./shell/states";
-import { shellQuery } from "./pages/data";
+import { pageQuery, shellQuery } from "./pages/data";
+import { brandQuery } from "./shell/brand";
 import { pathOn, uiOf } from "./shell/ui";
 import { SettingsPreviewOutlet } from "./settings/admin-preview";
 import {
@@ -272,6 +273,18 @@ const pageRoute = createRoute({
   getParentRoute: () => wideRoute,
   path: "pages/$",
   validateSearch: pagesSearch,
+  loader: ({ context: { queryClient }, params, cause, location }) => {
+    if (cause !== "enter") return;
+    const shell = queryClient.getQueryData(shellQuery.queryKey);
+    if (shell !== undefined && !pathOn(uiOf(shell), location.pathname)) return;
+    // Start the reads this screen uses while its component is downloading.
+    void queryClient.query(brandQuery).catch(() => undefined);
+    void queryClient.query(meQuery).catch(() => undefined);
+    void queryClient.query(shellQuery).catch(() => undefined);
+    void queryClient
+      .query(pageQuery(params._splat ?? ""))
+      .catch(() => undefined);
+  },
   component: lazyRouteComponent(() => import("./pages/page")),
 });
 
