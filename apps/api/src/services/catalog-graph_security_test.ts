@@ -140,3 +140,37 @@ it("never serves a reader a graph newer than its own snapshot", async () => {
   // Its own graph was not kept.
   expect(has(await read(), "late")).toBe(true);
 });
+
+it("never serves a reader a change that committed out of id order after its snapshot", async () => {
+  await add("base");
+  await read();
+  const first = await migrator.connect();
+  const second = await migrator.connect();
+  const reader = await api.connect();
+  const insert = (client: pg.PoolClient, name: string) =>
+    client.query(
+      "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'dbt_model', 'mart', $2, '{}')",
+      [node(name), name],
+    );
+  try {
+    // The first writer takes the lower transaction id, the second commits first.
+    await first.query("begin");
+    await insert(first, "early");
+    await second.query("begin");
+    await insert(second, "quick");
+    await second.query("commit");
+    await reader.query("begin isolation level repeatable read read only");
+    await reader.query("select 1");
+    await first.query("commit");
+    const kept = await read();
+    expect(has(kept, "early")).toBe(true);
+    // The reader sees the second writer's newer id, yet not the first's change.
+    const own = await catalogGraph(reader);
+    expect(own).not.toBe(kept);
+    expect(has(own, "quick")).toBe(true);
+    expect(has(own, "early")).toBe(false);
+  } finally {
+    await reader.query("rollback");
+    for (const client of [reader, second, first]) client.release();
+  }
+});

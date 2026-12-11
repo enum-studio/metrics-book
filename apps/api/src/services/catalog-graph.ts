@@ -52,8 +52,7 @@ export const GRAPH_STATEMENT = `select
   coalesce((select json_agg(json_build_array(child_id, parent_id, level, edge_type))
     from catalog_edge), '[]') as edges,
   pg_current_xact_id_if_assigned() is null as kept,
-  (select max(xid)::text from change_record where domain = 'catalog') as newest,
-  (select horizon::text from change_horizon where domain = 'catalog') as horizon,
+  pg_current_snapshot()::text as snapshot,
   current_database() as database`;
 
 type Row = [
@@ -162,10 +161,8 @@ export function shows(
 type Loaded = {
   graph: CatalogGraph;
   kept: boolean;
-  /** The newest catalog change the graph holds, null once folded away. */
-  newest: string | null;
-  /** Every change below it was folded away, and the graph holds it. */
-  horizon: string | null;
+  /** The snapshot the graph was read in, by the statement that read it. */
+  snapshot: string;
   database: string;
 };
 
@@ -174,8 +171,7 @@ async function loadGraph(db: Queryable): Promise<Loaded> {
     nodes: Row[];
     edges: [string, string, string, string][];
     kept: boolean;
-    newest: string | null;
-    horizon: string | null;
+    snapshot: string;
     database: string;
   }>(GRAPH_STATEMENT);
   const [row] = rows;
@@ -217,8 +213,7 @@ async function loadGraph(db: Queryable): Promise<Loaded> {
       })),
     ),
     kept: row.kept,
-    newest: row.newest,
-    horizon: row.horizon,
+    snapshot: row.snapshot,
     database: row.database,
   };
 }
@@ -229,27 +224,31 @@ let held: (Omit<Loaded, "kept"> & { mark: ChangeMark }) | undefined;
  * The catalog graph as `db` sees it. The process keeps one graph, read in a
  * transaction that wrote nothing, and serves it while its change mark holds
  * (docs/decisions/change_marks.md) to a reader of the same database whose
- * snapshot sees every change the graph holds.
+ * snapshot holds every transaction the graph's snapshot holds.
  *
  * A transaction that wrote to the catalog sees its own change record, so the
  * mark fails for it and it reads its own graph. A graph read by a transaction
  * that has written anything is never kept, so no other reader is served rows
- * that are not committed. A reader whose snapshot began before the kept
- * graph's newest change reads its own graph and keeps nothing, so no reader
- * is served a catalog newer than the rows its other statements see.
+ * that are not committed. A reader whose snapshot does not hold everything the
+ * kept graph's snapshot holds reads its own graph and keeps nothing, so no
+ * reader is served a catalog newer than the rows its other statements see.
  */
 export async function catalogGraph(db: Queryable): Promise<CatalogGraph> {
   const current = held;
   const { mark, unchanged } = await checkChanges(db, "catalog", current?.mark);
   if (current !== undefined && unchanged) {
+    // The reader's snapshot holds every transaction the graph's snapshot
+    // holds: it ends no earlier, and nothing the graph saw committed was
+    // still running for the reader. Transactions commit out of id order, so
+    // comparing one id would not do.
     const { rows } = await db.query<{ sees: boolean }>(
-      // A folded change has no record left to test, so the reader's
-      // snapshot must also have begun after every transaction below the
-      // horizon ended.
       `select current_database() = $1
-          and ($2::xid8 is null or pg_visible_in_snapshot($2::xid8, pg_current_snapshot()))
-          and coalesce($3::xid8 <= pg_snapshot_xmin(pg_current_snapshot()), false) as sees`,
-      [current.database, current.newest, current.horizon],
+          and pg_snapshot_xmax(pg_current_snapshot()) >= pg_snapshot_xmax($2::pg_snapshot)
+          and not exists (
+            select from pg_snapshot_xip(pg_current_snapshot()) running(xid)
+             where running.xid < pg_snapshot_xmax($2::pg_snapshot)
+               and pg_visible_in_snapshot(running.xid, $2::pg_snapshot)) as sees`,
+      [current.database, current.snapshot],
     );
     if (rows[0]?.sees === true) return current.graph;
     return (await loadGraph(db)).graph;
@@ -261,8 +260,7 @@ export async function catalogGraph(db: Queryable): Promise<CatalogGraph> {
     held = {
       mark,
       graph: loaded.graph,
-      newest: loaded.newest,
-      horizon: loaded.horizon,
+      snapshot: loaded.snapshot,
       database: loaded.database,
     };
   return loaded.graph;

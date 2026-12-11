@@ -170,9 +170,8 @@ hostile fixtures and on a catalog of the larger project's shape
 A graph read by a transaction that has written anything is never kept, so
 no reader is served rows that are not committed. A transaction that wrote
 to the catalog sees its own change record, so its mark fails and it reads
-its own graph. A reader whose snapshot cannot see the kept graph's newest
-change, or began before the domain's horizon, reads its own graph and keeps
-nothing: a mark only says nothing changed since the graph, so without this
+its own graph. A reader whose snapshot does not hold every transaction the
+kept graph's snapshot holds reads its own graph and keeps nothing: a mark only says nothing changed since the graph, so without this
 a request could pair a newer graph with older rows and leave a name it
 should redact. The kept graph also names its database.
 
