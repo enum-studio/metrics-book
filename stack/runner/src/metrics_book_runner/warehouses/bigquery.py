@@ -558,7 +558,7 @@ class BigQueryWarehouse(PruningWarehouse):
 
         return monitor_bigquery_child(self, kind)
 
-    def dlt_destination(self) -> Destination[Any, Any]:
+    def dlt_destination(self, held_bytes: int = 0) -> Destination[Any, Any]:
         info = self._login(OWNER_VARIABLE)
         # dlt's own queries are not byte-capped by this wrapper.
         credentials: Any = {

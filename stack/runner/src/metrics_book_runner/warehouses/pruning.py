@@ -201,6 +201,11 @@ class PruningWarehouse(ABC):
         """After the build: a warehouse that builds in a lake compacts it."""
         return None
 
+    def refuse_unreadable_served_generation(self) -> None:
+        """Before a chain loads: a warehouse that builds in a lake refuses when the
+        served generation it would start from cannot be read."""
+        return None
+
     def refuse_partial_build(self) -> None:
         """A build of part of the project needs the marts dbt skips carried into
         the run's generation; a warehouse that cannot do that refuses one."""

@@ -19,6 +19,15 @@ host and bounds:
 - Pins, such as MB_JOBS_MEMORY, MB_ANFRA_CPUS and MB_API_CPUS: an
   operator's fixed value for one service, which must fit inside the budget.
 
+Two limits of a load follow what the jobs container measures instead, so the
+sizing names each and its rule but cannot know its value. A load's scratch
+ceiling, LOAD_SCRATCH_CEILING_BYTES, is half the scratch disk's free space
+above the build floor when each pipeline starts; the Docker host's disks are
+out of the sizing's sight. A duckdb load's DuckDB headroom, the jobs memory it
+leaves outside DuckDB, is at least DUCKDB_HEADROOM_BYTES and grows to the peak
+memory the load's own process reached before it opens DuckDB, plus a margin:
+a Parquet footer pyarrow decodes there can hold gigabytes.
+
 `mb sizing apply` writes the sized values as MB_HOST_* to an env file of its
 own that compose reads after the stack env; compose takes a pin first.
 Why it is sized this way: docs/decisions/runner.md, "The stack's limits follow
@@ -37,6 +46,12 @@ from pathlib import Path
 import yaml
 
 from metrics_book.assets import ASSETS
+from metrics_book.dbt_profile import (
+    DEFAULT_DUCKDB_HEADROOM_BYTES,
+    DUCKDB_HEADROOM_SETTING,
+    HEADROOM_RULE,
+    MIN_DUCKDB_HEADROOM_BYTES,
+)
 
 MIB = 2**20
 # The smallest supported host is an 8 GiB VM; its kernel reports a little less.
@@ -52,6 +67,14 @@ MIN_BUDGET_MIB = MIN_HOST_MEMORY_MIB - DEFAULT_RESERVE_MIB
 MIN_BUDGET_CPUS = 2
 # mb dev up's budget: half the Docker host, leaving the rest to the laptop.
 DEV_PERCENT = 50
+# A load's scratch ceiling: measured by the load, named here
+# (stack/runner/src/metrics_book_runner/jobs/load.py, scratch_ceiling).
+SCRATCH_CEILING = "LOAD_SCRATCH_CEILING_BYTES"
+MIN_SCRATCH_CEILING_BYTES = 8 * 1024**3
+SCRATCH_CEILING_RULE = (
+    "half the scratch disk's free space above BUILD_DISK_FLOOR_BYTES when the "
+    "pipeline starts, at least 8 GiB"
+)
 # anfra's share of what the fixed services leave; jobs takes the rest.
 ANFRA_SHARE = 4
 # Cores jobs leaves to serving in cap mode, shared by Postgres and the api.
@@ -300,6 +323,27 @@ class Sizing:
                 },
             },
             "fixed_services_memory_mib": self.fixed_mib,
+            "memory": {
+                "load_duckdb_headroom_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": HEADROOM_RULE,
+                    "default": DEFAULT_DUCKDB_HEADROOM_BYTES,
+                    "min": MIN_DUCKDB_HEADROOM_BYTES,
+                    "max": None,
+                    "setting": DUCKDB_HEADROOM_SETTING,
+                }
+            },
+            "disk": {
+                "load_scratch_ceiling_bytes": {
+                    "value": None,
+                    "source": "measured by each load",
+                    "rule": SCRATCH_CEILING_RULE,
+                    "min": MIN_SCRATCH_CEILING_BYTES,
+                    "max": None,
+                    "setting": SCRATCH_CEILING,
+                }
+            },
             "services": {
                 name: {key: value.document() for key, value in values.items()}
                 for name, values in self.services.items()
