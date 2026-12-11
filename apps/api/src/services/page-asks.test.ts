@@ -380,6 +380,46 @@ describe("a page's blocks as asks", () => {
     expect(described).toEqual([...datasets, ...datasets]);
   });
 
+  it("plans only the requested blocks in bounded groups and preserves their page priorities", async () => {
+    const datasets = [
+      "skip",
+      "sales",
+      "stock",
+      "orders",
+      "returns",
+      "shipping",
+      "fees",
+    ];
+    const tables = datasets.map((dataset) => ({
+      table: { rows: "orders.channel", dataset },
+    }));
+    const selected = datasets
+      .slice(1)
+      .map((_, index) => `0.${String(index + 1)}`);
+    const started: string[] = [];
+    let active = 0;
+    let peak = 0;
+    const { asks } = await pageAsks(
+      context(tables),
+      {
+        ...lookups,
+        schema: async (dataset) => {
+          started.push(dataset);
+          peak = Math.max(peak, ++active);
+          const schema = await lookups.schema("sales");
+          active--;
+          return schema;
+        },
+      },
+      new Set(selected),
+    );
+    expect(started).toEqual(datasets.slice(1));
+    expect(peak).toBe(4);
+    expect(asks.map(({ block, priority }) => [block, priority])).toEqual(
+      selected.map((block, index) => [block, index + 1]),
+    );
+  });
+
   it("asks nothing for a table whose record key changes its query, which the browser reads itself", async () => {
     const table = {
       table: {
