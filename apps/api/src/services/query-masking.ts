@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { timed, timeMethods } from "../http/timing.js";
+import { checkChanges, type ChangeMark } from "./change-marks.js";
 import { readSnapshot } from "./read-snapshot.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -170,6 +171,10 @@ const splitId = (id: string, kind: string) => {
  * a compiled plan that names a mart outside the dataset still finds its tags.
  * A tag in `policy_tags_unfit` has a mask the node's type cannot take, and is
  * kept apart so it denies the node.
+ *
+ * A kept catalog is served while its change mark holds, so every table read
+ * here needs the change_record_write('catalog') trigger: a new table goes in
+ * migration and in TABLES of change-marks_security_test.ts.
  */
 async function tagCatalog(
   db: Queryable,
@@ -365,92 +370,35 @@ async function tagCatalog(
   return catalog;
 }
 
-/**
- * A stamp of every reader-independent row read by tagCatalog. A row is
- * length-delimited by Postgres's composite binary format. Its fixed-length
- * digest is sorted with the other row digests. Check source lengths before
- * serializing anything. Budget compressed JSONB by a conservative maximum
- * expansion. PGLZ back-references emit at most 273 bytes from at least
- * three bytes. LZ4 extends a match by at most 255 bytes per length byte.
- */
-async function placementStamp(
-  db: Queryable,
-  runs: RunsInForce,
-): Promise<string | null | undefined> {
-  const result = await db
-    .query<{ stamp: string | null }>(
-      `with input(source, first_key, second_key, qualifier, metadata, detail) as (
-       select 'node', id, kind::text, case when kind='policy_tag' then name end,
-              masking, case when kind='policy_tag' then attrs end from catalog_node
-        where masking is not null or kind='policy_tag'
-       union all
-       select 'edge',child_id,parent_id,null,null,null from catalog_edge
-        where edge_type='reads' and child_id like 'model:%' and parent_id like 'dbt_model:%'
-       union all
-       select 'edge',e.child_id,e.parent_id,null,null,null from catalog_edge e join catalog_node n on n.id=e.child_id
-        where n.kind='dimension' and e.edge_type='reads' and e.parent_id like 'dbt_column:%'
-       union all
-       select 'record',run_id::text,declares_tags::text,null,null,null from policy_tag_lineage where run_id=any($1::uuid[])
-       union all
-       select 'flag',run_id::text,node_id,null,tags,detail from policy_tag_lineage_flag where run_id=any($1::uuid[])
-       union all
-       select 'column',run_id::text,node_id,relation,tags,unfit from policy_tag_lineage_column where run_id=any($1::uuid[])
-       union all
-       select 'declares',exists(select from policy_tag_lineage where declares_tags)::text,null,null,null,null
-       limit 8193
-     ), sized as (
-       select *, count(*) over () as n,
-              sum(64::bigint + coalesce(octet_length(first_key),0) + coalesce(octet_length(second_key),0) + coalesce(octet_length(qualifier),0)
-                   + coalesce(pg_column_size(metadata),0)::bigint * case coalesce(pg_column_compression(metadata),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end
-                   + coalesce(pg_column_size(detail),0)::bigint * case coalesce(pg_column_compression(detail),'') when '' then 1 when 'pglz' then 128 when 'lz4' then 256 else 1048577 end) over () as bytes
-         from input
-     ), parts as materialized (
-       select case when n<=8192 and bytes<=1048576 then
-         -- JSONB sends numbers as decimal text. Bound that expansion before record_send.
-         case when not exists (
-           select from (
-             select jsonb_path_query(metadata,'strict $.** ? (@.type() == "number")') as value where metadata not in ('[]','{}')
-             union all
-             select jsonb_path_query(detail,'strict $.** ? (@.type() == "number")') as value where detail not in ('[]','{}')
-           ) numbers where scale(value::numeric)>38 or abs(value::numeric)>=1e38
-         ) then sha256(record_send(row(source,first_key,second_key,qualifier,metadata,detail))) end end as part
-       from sized
-     ) select case when bool_and(part is not null)
-                   then encode(sha256(string_agg(part,''::bytea order by part)),'hex') end as stamp from parts`,
-      [runs.runs],
-    )
-    .catch((error: unknown) => {
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "57014" &&
-        !error.message.includes("statement timeout")
-      )
-        throw error;
-      return undefined;
-    });
-  return result?.rows[0]?.stamp;
-}
+/** What one kept catalog may hold, counted as fitsPlacementCache counts. */
+export const PLACEMENT_CACHE_BYTES = 8 * 1024 * 1024;
 
-// A dimension may put all its tags on many physical columns. Bound that
-// expansion as well as the source bytes and row count checked by the stamp.
+// A kept catalog holds every tagged column, recorded relation and flag of its
+// runs, and a dimension may put its tags on many columns. Count each string
+// where it is held, at two bytes a character, and each slot of a map, set,
+// array or object at 32 bytes, more than V8 spends, and keep the catalog only
+// within the budget.
 function fitsPlacementCache(catalog: TagCatalog): boolean {
-  let assignments = 0;
-  for (const fields of [
-    ...catalog.marts.values(),
-    ...catalog.unfit.values(),
-    catalog.byName,
-    catalog.unfitByName,
-    catalog.fields,
-    catalog.fieldsUnfit,
-    catalog.own,
-  ]) {
-    for (const tags of fields.values()) {
-      assignments += tags.length;
-      if (assignments > 32_768) return false;
-    }
+  let bytes = 0;
+  const seen = new Set<object>();
+  const pending: unknown[] = [catalog];
+  for (let value = pending.pop(); ; value = pending.pop()) {
+    if (typeof value === "string") bytes += 16 + 2 * value.length;
+    else if (typeof value === "object" && value !== null) {
+      if (seen.has(value)) continue;
+      seen.add(value);
+      const items =
+        value instanceof Map
+          ? [...value].flat()
+          : value instanceof Set || Array.isArray(value)
+            ? [...(value as Iterable<unknown>)]
+            : Object.values(value);
+      bytes += 32 + 32 * items.length;
+      for (const item of items) pending.push(item);
+    } else bytes += 8;
+    if (bytes > PLACEMENT_CACHE_BYTES) return false;
+    if (pending.length === 0) return true;
   }
-  return true;
 }
 
 /**
@@ -488,9 +436,16 @@ export function createPlacementReader(pool: Pool) {
   };
 }
 
+/**
+ * Keeps up to four catalogs, each with the mark of the snapshot it was read
+ * in. A kept catalog is served while its mark holds: every committed write to
+ * a table tagCatalog reads records itself in change_record, domain catalog,
+ * in the writer's own transaction. A miss marks the snapshot it reads the catalog
+ * in, so a kept catalog never pairs one catalog state with another's mark.
+ */
 function createValidatedPlacementReader(pool: Pool) {
   type Entry =
-    { stamp: string; catalog: Promise<TagCatalog> } | { skipUntil: number };
+    { mark: ChangeMark; catalog: Promise<TagCatalog> } | { skipUntil: number };
   const cache = new Map<string, Entry>();
   const remember = (key: string, entry: Entry) => {
     const first = cache.keys().next();
@@ -498,38 +453,37 @@ function createValidatedPlacementReader(pool: Pool) {
       cache.delete(first.value);
     cache.set(key, entry);
   };
-  // Large sources continue to read directly. Recheck their size after a minute.
+  // A catalog too large to keep is read directly. Recheck it after a minute.
   const skip = (key: string) => {
     remember(key, { skipUntil: Date.now() + 60_000 });
   };
   return async (dataset: string, runs: RunsInForce): Promise<TagCatalog> => {
     const key = JSON.stringify([dataset, runs.stamp]);
-    const live = () =>
-      readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
-    if (key.length > 4096) return live();
+    if (key.length > 4096)
+      return readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
     const entry = cache.get(key);
     if (entry && "skipUntil" in entry && Date.now() < entry.skipUntil)
-      return live();
-    if (entry && "stamp" in entry) {
-      const current = await placementStamp(pool, runs);
-      if (current == null) {
-        skip(key);
-        return live();
-      }
-      if (entry.stamp === current) return entry.catalog;
-    }
-    const result = await readSnapshot(pool, async (db) => {
-      // A statement timeout aborts this transaction. Roll it back before
-      // using an ordinary snapshot, and never reuse an unvalidated entry.
-      const stamp = await placementStamp(db, runs);
-      if (stamp === undefined) return null;
-      if (stamp === null) {
-        skip(key);
-        return tagCatalog(db, dataset, runs);
-      }
-      const hit = cache.get(key);
-      if (hit && "stamp" in hit && hit.stamp === stamp) return hit.catalog;
-      const filling = { stamp, catalog: tagCatalog(db, dataset, runs) };
+      return readSnapshot(pool, (db) => tagCatalog(db, dataset, runs));
+    if (
+      entry &&
+      "mark" in entry &&
+      (await checkChanges(pool, "catalog", entry.mark)).unchanged
+    )
+      return entry.catalog;
+    return readSnapshot(pool, async (db) => {
+      const { mark } = await checkChanges(db, "catalog");
+      // A concurrent read may have kept this catalog while the mark was
+      // taken. Its catalog is current for this snapshot too when its mark
+      // holds here, so concurrent reads share one catalog.
+      const kept = cache.get(key);
+      if (
+        kept &&
+        kept !== entry &&
+        "mark" in kept &&
+        (await checkChanges(db, "catalog", kept.mark)).unchanged
+      )
+        return kept.catalog;
+      const filling = { mark, catalog: tagCatalog(db, dataset, runs) };
       remember(key, filling);
       try {
         const catalog = await filling.catalog;
@@ -541,9 +495,6 @@ function createValidatedPlacementReader(pool: Pool) {
         throw error;
       }
     });
-    if (result !== null) return result;
-    skip(key);
-    return live();
   };
 }
 
@@ -803,6 +754,9 @@ async function placementDigest(
     .digest("hex");
 }
 
+export const TAG_POLICIES_STATEMENT =
+  "select name, description, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])";
+
 /** The published policies of the named tags, from their `policy_tag` nodes. */
 export function catalogTagPolicies(db: Queryable): TagPolicies {
   return async (tags) => {
@@ -810,10 +764,7 @@ export function catalogTagPolicies(db: Queryable): TagPolicies {
       name: string;
       description: string | null;
       attrs: unknown;
-    }>(
-      "select name, description, attrs from catalog_node where kind = 'policy_tag' and name = any($1::text[])",
-      [[...tags]],
-    );
+    }>(TAG_POLICIES_STATEMENT, [[...tags]]);
     const policies = new Map<string, TagPolicy>();
     for (const row of found.rows)
       policies.set(row.name, tagPolicy(row.name, row.description, row.attrs));

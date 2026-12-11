@@ -29,6 +29,7 @@ import type { MetricAnswer } from "./catalog-shapes.js";
 import type { RecordService } from "./records.js";
 import { csvLine, type ResultColumn } from "./query-results-store.js";
 import { type QueryService, ServiceError } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { ruledRows, ruledViewAql } from "./metric-values-ruled.js";
 
 export const COMPARES = ["last_year", "previous_period", "none"] as const;
@@ -42,7 +43,7 @@ export type ValuesInput = {
 };
 export type ValuesQueries = Pick<
   QueryService,
-  "queryDataset" | "weekStarts" | "rowRuled"
+  "queryDataset" | "queryPageDataset" | "weekStarts" | "rowRuled"
 >;
 type Metric = Pick<
   MetricAnswer,
@@ -209,7 +210,7 @@ export function createMetricValuesService(deps: {
       // One bounded lookup serves both freshness and colours. It has no range
       // filter, so a quiet member keeps its place when the visible range changes.
       const freshnessDate = values.freshness_date ?? values.date;
-      const metadata = await queries.queryDataset(
+      const metadata = await unstoredQuery(queries)(
         principal,
         {
           dataset,
@@ -331,7 +332,7 @@ export function createMetricValuesService(deps: {
               },
             ];
       const ask = async (text: string) => {
-        const page = await queries.queryDataset(
+        const page = await unstoredQuery(queries)(
           principal,
           {
             dataset,

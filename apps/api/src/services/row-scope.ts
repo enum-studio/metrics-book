@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Queryable } from "./freshness.js";
 import type { Principal } from "../access/principal.js";
 import type { DatasetCatalog, QueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { notFound, ServiceError } from "./service-error.js";
 
 const identifier = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/u);
@@ -239,7 +240,7 @@ export function spendRowScopeCheck(
 }
 
 export async function visibleEntityKeys(
-  queries: Pick<QueryService, "queryDataset">,
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
   catalog: DatasetCatalog,
   principal: Principal,
   datasets: readonly string[],
@@ -260,7 +261,7 @@ export async function visibleEntityKeys(
     const aql = `explore { dimensions { entity_key: ${dimension} } }`;
     const rowScopeCheck = Object.freeze({ kind: "row_scope_check" as const });
     rowScopeChecks.set(rowScopeCheck, { principal, dataset, aql });
-    const response = await queries.queryDataset(
+    const response = await unstoredQuery(queries)(
       principal,
       {
         dataset,

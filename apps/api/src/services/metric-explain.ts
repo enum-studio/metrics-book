@@ -9,6 +9,7 @@ import type { CatalogService, MetricEdgeTerm, MetricEdges } from "./catalog.js";
 import type { MetricAnswer } from "./catalog-shapes.js";
 import { numeric } from "./metric-values-data.js";
 import type { QueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 
 /** The page's range, and the range it compares with (null for none). */
@@ -536,7 +537,7 @@ export const rangeValueAql = (ref: Ref, range: Range) =>
  */
 export function createMetricExplain(deps: {
   catalog: Pick<CatalogService, "metricEdges" | "getMetric">;
-  queries: Pick<QueryService, "queryDataset">;
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">;
   now?: () => Date;
 }) {
   /** Without asked dates, a guide's default period (G4). */
@@ -556,7 +557,7 @@ export function createMetricExplain(deps: {
         const aql = rangeValueAql(ref, range);
         if (aql === null) return null;
         // The query service adds a page export's pinned periods itself.
-        const answer = await deps.queries.queryDataset(
+        const answer = await unstoredQuery(deps.queries)(
           principal,
           {
             dataset: ref.dataset,

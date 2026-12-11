@@ -4,7 +4,7 @@ from collections import deque
 from collections.abc import Mapping, Sequence
 
 from metrics_book.project.labels import Label
-from metrics_book.semantic_rules.rules import METRIC_LINK
+from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book_runner.catalog.graph import Graph, Node
 
 

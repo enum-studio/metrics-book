@@ -1730,6 +1730,10 @@ function watchServices() {
     vi.spyOn(services.reports, "getReport"),
     vi.spyOn(services.pageExports, "export"),
     vi.spyOn(services.pageExports, "list"),
+    vi.spyOn(
+      services.queries as Required<typeof services.queries>,
+      "queryPageDataset",
+    ),
   ];
 }
 
@@ -2154,7 +2158,7 @@ it("keeps malformed batch arguments separate from valid calls in the same authen
       });
   }
   expect(calls.map((called) => called.mock.calls.length)).toEqual([
-    0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   ]);
 });
 

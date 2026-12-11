@@ -590,7 +590,7 @@ An agent reads the units, commands, paths and diff with `mb host-metrics install
 
 Sizing is automatic: the stack takes the host it runs on. `mb dev up` sizes its stack on every start; at every deploy and upgrade the operator runs `mb sizing apply --to /etc/metrics-book/NAME.sizing.env --env-file /etc/metrics-book/NAME.env --project-name NAME --json`, and compose reads that file after the stack env.
 See it with `mb sizing show --env-file /etc/metrics-book/NAME.env --json`: the host, the budget, and each limit with its source, rule and bounds. Change it with `mb sizing set NAME VALUE --env-file ... --dry-run`: `MB_STACK_MEMORY` and `MB_STACK_CPUS` (`24g`, `50%`), `MB_STACK_CPU_MODE` (`share` or `cap`), or a pin such as `MB_JOBS_MEMORY`. A value out of bounds refuses with the value that passes.
-`MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS` and `MB_API_CPUS` in the host env file override it; `mb dev up` sizes its own stack on every start.
+`MB_JOBS_MEMORY`, `MB_JOBS_CPUS`, `MB_ANFRA_MEMORY`, `MB_ANFRA_CPUS`, `MB_API_MEMORY`, `MB_API_CPUS`, `MB_POSTGRES_CPUS` and `MB_CERBOS_CPUS` in the host env file override it; `mb dev up` sizes its own stack on every start.
 
 A person runs `mb secrets provision --host-env /etc/metrics-book/NAME.env` once for a new deployment; under `env` it also takes `--compose-override /etc/metrics-book/NAME.override.yml`.
 It adds each missing Postgres role password to that file, mode 0600, places each missing login, and keeps any already there. Under sops a person replaces a kept login with `mb secrets set`; a kept host-file password is changed in the file and in Postgres together.

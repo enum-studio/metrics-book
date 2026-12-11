@@ -54,14 +54,17 @@ export type QueryAnswerRequest = CompiledSqlRequest & {
 
 /**
  * The key of one answer: the compiled query's key (dataset, AQL, the input
- * with the row rules' filters joined, the served AML, the runs in force and
- * the UTC day) with the limits it was read under.
+ * with the row rules' filters joined, the served AML and the UTC day), the
+ * runs in force, since a publish changes the rows, and the limits it was
+ * read under.
  */
 export function queryAnswerKey(request: QueryAnswerRequest): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
         compiledSqlKey(request),
+        request.utcDay,
+        request.runs,
         request.limit,
         request.maxBytes,
       ]),

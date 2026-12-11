@@ -52,6 +52,7 @@ import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryService } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
 import type { RecordAnswer, RecordService } from "./records.js";
@@ -287,7 +288,10 @@ export function renderPageMarkdown(
 }
 
 type Deps = {
-  queries: Pick<QueryService, "queryDataset" | "weekStarts">;
+  queries: Pick<
+    QueryService,
+    "queryDataset" | "queryPageDataset" | "weekStarts"
+  >;
   catalog: Pick<
     CatalogService,
     "getMetric" | "catalogTree" | "getTerm" | "getDataset" | "metricEdges"
@@ -375,14 +379,25 @@ export function createPageMarkdown(deps: Deps) {
       for (const entry of entries) results.push(await operation(entry));
       return results;
     }
-    async function query(input: Parameters<QueryService["queryDataset"]>[1]) {
+    /**
+     * One block's query. Only an answer whose CSV link the Markdown prints
+     * (`linked`) is stored; every other answer is read once and stored
+     * nowhere.
+     */
+    async function query(
+      input: Parameters<QueryService["queryDataset"]>[1],
+      linked = false,
+    ) {
       reserve();
+      const run = linked
+        ? deps.queries.queryDataset
+        : unstoredQuery(deps.queries);
       // Release each child answer's lease after reading it; the next query
       // shares the parent admission but has its own answer and execution ID.
-      if (!deadline) return deps.queries.queryDataset(principal, input);
+      if (!deadline) return run(principal, input, {});
       const child = new AbortController();
       try {
-        return await deps.queries.queryDataset(principal, input, {
+        return await run(principal, input, {
           requestId: context?.requestId,
           responseSignal: AbortSignal.any([deadline, child.signal]),
         });
@@ -476,15 +491,19 @@ export function createPageMarkdown(deps: Deps) {
         anonymous,
       });
       if (built === null) return "";
-      const answer = await query({
-        dataset: mapDataset(inputs, ref),
-        aql: built.aql,
-        input,
-        // The query the map reads, so `total_rows` counts every point it has
-        // and the table holds only the first page.
-        limit: built.limit,
-        page_size: MAP_MARKDOWN_POINTS,
-      });
+      const linked = !anonymous && page.csv && inputs.csv !== false;
+      const answer = await query(
+        {
+          dataset: mapDataset(inputs, ref),
+          aql: built.aql,
+          input,
+          // The query the map reads, so `total_rows` counts every point it has
+          // and the table holds only the first page.
+          limit: built.limit,
+          page_size: MAP_MARKDOWN_POINTS,
+        },
+        linked,
+      );
       const { fields } = built;
       const at = (name: string) => answer.result.fields.indexOf(name);
       // The columns carry the query's output names, as the map's CSV does.
@@ -504,7 +523,7 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${ref.metric}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
     }
     /**
      * A profit and loss statement as one table: each line as a reader sees
@@ -931,14 +950,18 @@ export function createPageMarkdown(deps: Deps) {
             sortAlias === undefined
               ? ""
               : ` sorts { ${sortAlias} ${direction} }`;
-          const answer = await query({
-            dataset,
-            aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
-            input,
-            limit: 50000,
-            page_size:
-              typeof inputs.page_size === "number" ? inputs.page_size : 50,
-          });
+          const linked = !anonymous && page.csv && inputs.csv !== false;
+          const answer = await query(
+            {
+              dataset,
+              aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
+              input,
+              limit: 50000,
+              page_size:
+                typeof inputs.page_size === "number" ? inputs.page_size : 50,
+            },
+            linked,
+          );
           const keys = [
             ...new Set(
               answer.result.records
@@ -992,7 +1015,7 @@ export function createPageMarkdown(deps: Deps) {
             ),
             rows,
           );
-          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          text += `\n\nFirst ${String(answer.result.records.length)} of ${String(answer.total_rows)} rows.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           break;
         }
       } else if (kind === "profit_and_loss") {
@@ -1010,19 +1033,24 @@ export function createPageMarkdown(deps: Deps) {
           const write = (value: unknown) =>
             pivotText(value, detail.format, deps.brand);
           const alias = pivotAliases(pivot, ref.metric);
+          // Only the cells' answer is linked as the pivot's CSV.
+          const linked = !anonymous && page.csv && inputs.csv !== false;
           const read = async (part: PivotPart) => {
-            const answer = await query({
-              dataset,
-              ...pivotQuery(
-                pivot,
-                ref.metric,
-                date ?? null,
-                applied.range,
-                part,
-                { anonymous },
-              ),
-              input,
-            });
+            const answer = await query(
+              {
+                dataset,
+                ...pivotQuery(
+                  pivot,
+                  ref.metric,
+                  date ?? null,
+                  applied.range,
+                  part,
+                  { anonymous },
+                ),
+                input,
+              },
+              linked && part === "cells",
+            );
             const { fields, records } = answer.result;
             const at = (row: readonly unknown[], name: string) =>
               row[fields.indexOf(name)];
@@ -1095,7 +1123,7 @@ export function createPageMarkdown(deps: Deps) {
                     write(totals.grand),
                   ],
                 ],
-          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row and column." : ""}${!anonymous && page.csv && inputs.csv !== false ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+          )}\n\n${String(shownRows.length)} of ${String(rows.length)} rows and ${String(shownColumns.length)} of ${String(columns.length)} columns from the first ${String(answer.result.records.length)} of ${String(answer.total_rows)} cells${cells.length < first.length ? "; the last row, which may be cut partway, is left out" : ""}.${totals !== null && (cut || rows.length > shownRows.length || columns.length > shownColumns.length) ? " Totals cover every row and column." : ""}${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
           checkPending(grid);
           grids.push(grid);
         }
