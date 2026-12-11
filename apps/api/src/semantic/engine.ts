@@ -90,7 +90,20 @@ export const ROW_CAP = { default: 1000, max: 50000 } as const;
 // anfra 0.24.0 accepts at most 10,000 rows in a JSON page.
 const ANFRA_JSON_MAX = 10_000;
 // Two 8 MiB builds expanding about 7.5x fit the measured 259 MiB V8 heap.
-export const ANFRA_QUERIES_IN_FLIGHT = 2;
+// PROTOTYPE, never merged: every anfra instance compose runs answers to the
+// name anfra; the api spreads queries over all of them, three per instance.
+const PROTO_ANFRA: URL[] = await (async () => {
+  try {
+    const { lookup } = await import("node:dns/promises");
+    const found = await lookup("anfra", { all: true, family: 4 });
+    return found.map((a) => new URL(`http://${a.address}:7878`));
+  } catch {
+    return [];
+  }
+})();
+export const ANFRA_QUERIES_IN_FLIGHT =
+  PROTO_ANFRA.length > 0 ? 3 * PROTO_ANFRA.length : 2;
+let protoNext = 0;
 // Two 4 MiB pages charged twice need 16 MiB; the 50,000-row REST/MCP probe peaked at 253.2 MiB without OOM kills.
 export const QUERY_ANSWER_BYTES_HELD = 16 * 1024 * 1024;
 // Parsing expands short strings about 7.5x; REST/CLI keep two builds below the heap.
@@ -421,7 +434,11 @@ function anfraRequest(
   signal: AbortSignal,
   streaming: boolean,
 ): Request {
-  return new Request(new URL(`/api${operation}`, options.anfraUrl), {
+  const base =
+    PROTO_ANFRA.length > 0
+      ? (PROTO_ANFRA[protoNext++ % PROTO_ANFRA.length] ?? options.anfraUrl)
+      : options.anfraUrl;
+  return new Request(new URL(`/api${operation}`, base), {
     method: "POST",
     headers: {
       "content-type": "application/json",
