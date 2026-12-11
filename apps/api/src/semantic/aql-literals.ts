@@ -15,6 +15,8 @@
  * it is about 86 MB in the worker.
  */
 export const AQL_LITERAL_MAX_BYTES = 4096;
+/** The whole AQL text, far above the REST route's 100,000 characters. */
+export const AQL_TEXT_MAX_BYTES = 256 * 1024;
 /** The bytes of every quoted run in one query, which `concat` can join. */
 export const AQL_LITERALS_TOTAL_MAX_BYTES = 16 * 1024;
 
@@ -48,7 +50,7 @@ function parenFollows(aql: string, from: number, reading: Reading): boolean {
     if (/\s/u.test(char) || QUOTES.has(char)) index += 1;
     else if (char === "(") return true;
     else {
-      const after = skipComment(aql, index, reading);
+      const after = skipComment(aql, index, reading, limit);
       if (after === index) return false;
       index = after;
     }
@@ -87,7 +89,7 @@ type Reading = {
   /** Whether a backslash escapes the character after it. */
   backslash: boolean;
   /** A second line-comment opener, besides `//`. */
-  opener: "" | "--" | "#";
+  opener: "" | "--" | "#" | "both";
   /** Whether a line comment ends at a line feed only, or at any line break. */
   lineEnd: "lf" | "any";
 };
@@ -105,6 +107,7 @@ function readingsFor(aql: string): Reading[] {
   const openers: Reading["opener"][] = [""];
   if (aql.includes("--")) openers.push("--");
   if (aql.includes("#")) openers.push("#");
+  if (aql.includes("--") && aql.includes("#")) openers.push("both");
   const ends: Reading["lineEnd"][] = /[\r\u0085\u2028\u2029]/u.test(aql)
     ? ["lf", "any"]
     : ["lf"];
@@ -128,7 +131,7 @@ function readingsFor(aql: string): Reading[] {
 /** Every way of reading comments, for finding a call hidden behind one. */
 function commentReadings(): Reading[] {
   return (["flat", "nested"] as const).flatMap((block) =>
-    (["", "--", "#"] as const).flatMap((opener) =>
+    (["", "--", "#", "both"] as const).flatMap((opener) =>
       (["lf", "any"] as const).map((lineEnd) => ({
         block,
         doubled: false,
@@ -142,11 +145,19 @@ function commentReadings(): Reading[] {
 const LINE_END = /[\r\n\u0085\u2028\u2029]/u;
 
 /** Index just past the comment that starts at `index`, or `index` if none. */
-function skipComment(aql: string, index: number, reading: Reading): number {
+function skipComment(
+  aql: string,
+  index: number,
+  reading: Reading,
+  limit = aql.length,
+): number {
   const opens = (opener: string) => aql.startsWith(opener, index);
-  if (opens("//") || (reading.opener !== "" && opens(reading.opener))) {
+  const opener =
+    (reading.opener !== "#" && reading.opener !== "" && opens("--")) ||
+    (reading.opener !== "--" && reading.opener !== "" && opens("#"));
+  if (opens("//") || opener) {
     let cursor = index;
-    while (cursor < aql.length) {
+    while (cursor < limit) {
       const here = aql[cursor] as string;
       cursor += 1;
       if (reading.lineEnd === "lf" ? here === "\n" : LINE_END.test(here)) break;
@@ -156,7 +167,7 @@ function skipComment(aql: string, index: number, reading: Reading): number {
   if (reading.block !== "none" && opens("/*")) {
     let depth = 1;
     let cursor = index + 2;
-    while (cursor < aql.length && depth > 0) {
+    while (cursor < limit && depth > 0) {
       if (aql.startsWith("*/", cursor)) {
         depth -= 1;
         cursor += 2;
@@ -238,10 +249,17 @@ export function longestAqlLiteral(aql: string): number {
 export function wideAqlConstant(
   aql: string,
 ): { message: string; value: number; rule: string } | undefined {
+  const size = Buffer.byteLength(aql, "utf8");
+  if (size > AQL_TEXT_MAX_BYTES)
+    return {
+      message: `the AQL text is ${String(size)} bytes; a query may carry at most ${String(AQL_TEXT_MAX_BYTES)}`,
+      value: size,
+      rule: `AQL text is at most ${String(AQL_TEXT_MAX_BYTES)} bytes, so reading it for wide constants stays cheap.`,
+    };
   // A text that fits in one constant's budget cannot hold a wider constant,
   // so the many readings are only for the texts that could.
   const { longest, total, widening } =
-    Buffer.byteLength(aql, "utf8") <= AQL_LITERAL_MAX_BYTES
+    size <= AQL_LITERAL_MAX_BYTES
       ? { longest: 0, total: 0, widening: wideningCall(aql) }
       : aqlConstants(aql);
   const refusal = (what: string, value: number, limit: number) => ({

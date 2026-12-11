@@ -101,6 +101,7 @@ test("a call to a function that builds a value of any width is refused", () => {
     "x = repeat # c\n('x', 73000)",
     "x = repeat /* a /* b */ c */ ('x', 73000)",
     `x = repeat${" ".repeat(5000)}('x', 73000)`,
+    "x = repeat -- c\n # d\n ('x', 73000)",
   ];
   for (const aql of shapes) expect(wideAqlConstant(aql), aql).toBeDefined();
   expect(aqlConstants("x = rpad('a', 5, 'b')").widening).toBe("rpad");
@@ -130,12 +131,21 @@ test("a text built to make a pattern backtrack is answered at once", () => {
     `repeat${"/**/".repeat(40)}x`,
     `repeat${"/**/".repeat(4000)}x`,
     "repeat /*".repeat(11_000),
+    `${"repeat// ".repeat(200)}${"x".repeat(1_000_000)}`,
+    `${"repeat/* ".repeat(200)}${"x".repeat(1_000_000)}`,
     "space //\n".repeat(10_000),
     "lpad ".repeat(30_000),
   ])
     wideAqlConstant(aql);
   // The unbounded pattern took a minute on a 167-byte text; this has seconds.
   expect(performance.now() - started).toBeLessThan(5000);
+});
+
+test("a text over 256 KiB is refused without being read", () => {
+  expect(wideAqlConstant("x ".repeat(131_073))).toMatchObject({
+    value: 262_146,
+  });
+  expect(wideAqlConstant("x ".repeat(131_072))).toBeUndefined();
 });
 
 test("a backslash that is not an escape cannot hide a literal", () => {

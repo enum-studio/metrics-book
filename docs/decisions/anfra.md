@@ -1257,7 +1257,9 @@ What the core does:
    be refused by mistake; no template writes one. The pad functions are looked
    for in the raw text, quoted or not, with a quote mark or a comment between
    the name and its parenthesis, so a value that holds `repeat (` is refused
-   too.
+   too. The walk past a name is bounded (2000 characters, 200 names), and a
+   used-up window counts as a hit. An AQL text over 256 KiB is refused
+   unread, so the cost of reading stays about a fifth of a second at worst.
 
    Not covered, bounded only by the answer caps, the query slots and the
    restart: `concat` of a caller's own dimension with itself, level on level
