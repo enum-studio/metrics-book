@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { readable, sentence } from "./text";
+import { readable, sentence, valueText } from "./text";
 
 it("spells a name in words, with acronyms in capitals", () => {
   expect(sentence("total_net_sales_excl_vat")).toBe("Total net sales excl VAT");
@@ -15,4 +15,11 @@ it("reads a table without its layer prefix and a field with its table", () => {
     "Shop: refunds · Refund ID",
   );
   expect(readable("customers")).toBe("Customers");
+});
+
+it("writes a cell as text: plain values as String() does, objects as JSON", () => {
+  expect(valueText("2026-01-01")).toBe("2026-01-01");
+  expect(valueText(12.5)).toBe("12.5");
+  expect(valueText(null)).toBe("null");
+  expect(valueText({ a: 1 })).toBe('{"a":1}');
 });
