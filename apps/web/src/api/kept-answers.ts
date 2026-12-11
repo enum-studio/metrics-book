@@ -10,7 +10,7 @@ import { meQuery } from "./account";
 import type { Account } from "./account-reference";
 import { applyFreshWindow, cacheQuery } from "./answer-cache";
 import { forgetEarlyReads } from "../pages/early-read";
-import { forgetLastView } from "../pages/last-view";
+import { forgetLastView, LAST_VIEW_KEY } from "../pages/last-view";
 
 /**
  * A tab keeps its answers across a reload. Each answer is keyed as its screen
@@ -243,6 +243,8 @@ export async function restoreKept(
   ]);
   if (me.status === "rejected" || ownerOf(me.value) !== kept.owner) {
     storage.removeItem(KEPT_KEY);
+    // The screen drawn from them goes too (pages/last-view.ts).
+    storage.removeItem(LAST_VIEW_KEY);
     return null;
   }
   const version = cache.status === "fulfilled" ? cache.value.version : null;

@@ -158,10 +158,15 @@ try {
  */
 const LAST_VIEW_KEY = "mb-last-view";
 const LAST_VIEW_LAYER = "mb-last-view";
+const LAST_VIEW_ENDED = "data-mb-last-view-ended";
 const KEPT_FOR_MS = 60 * 60 * 1000;
 const LAYER_MOST_MS = 10_000;
 const UNSAFE_ELEMENTS =
-  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog";
+  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal";
+const DROPPED_ATTRIBUTES =
+  " id name for href xlink:href srcset ping poster background action formaction srcdoc style ";
+const UNSAFE_URL = /^(javascript|data|vbscript):/i;
+const URL_SKIPPED = /[\s\u0000-\u001f]/g;
 
 /** The HTML's own scripts: the build that draws (`buildOf`). */
 const build = () =>
@@ -169,7 +174,10 @@ const build = () =>
     .map((script) => script.getAttribute("src"))
     .join(" ");
 
-/** Removes what could load or run; sets moved inline styles through CSSOM. */
+/**
+ * Removes what could load or run, as the app does when it keeps a screen:
+ * storage is not trusted. Moved inline styles are set through CSSOM.
+ */
 function inert(root: DocumentFragment) {
   for (const element of root.querySelectorAll(UNSAFE_ELEMENTS))
     element.remove();
@@ -177,12 +185,10 @@ function inert(root: DocumentFragment) {
     for (const name of element.getAttributeNames())
       if (
         name.startsWith("on") ||
-        name === "style" ||
-        name === "srcdoc" ||
-        name === "formaction" ||
-        ((name === "href" || name === "src" || name === "xlink:href") &&
-          /^\s*(javascript|data|vbscript):/i.test(
-            element.getAttribute(name) ?? "",
+        DROPPED_ATTRIBUTES.includes(` ${name} `) ||
+        (name === "src" &&
+          UNSAFE_URL.test(
+            (element.getAttribute(name) ?? "").replace(URL_SKIPPED, ""),
           ))
       )
         element.removeAttribute(name);
@@ -221,7 +227,11 @@ async function paintLastView() {
     return;
   // The rule kept answers follow: only for the account that kept them.
   const response = await fetch("/api/v1/me", { credentials: "include" });
-  if (!response.ok) return;
+  // An ended session or a failed check drops it, as it drops kept answers.
+  if (!response.ok) {
+    sessionStorage.removeItem(LAST_VIEW_KEY);
+    return;
+  }
   const me: unknown = await response.json();
   if (
     typeof me !== "object" ||
@@ -233,7 +243,11 @@ async function paintLastView() {
     return;
   }
   // The app may have drawn its page or left the account meanwhile.
-  if (sessionStorage.getItem(LAST_VIEW_KEY) === null) return;
+  if (
+    sessionStorage.getItem(LAST_VIEW_KEY) === null ||
+    document.documentElement.hasAttribute(LAST_VIEW_ENDED)
+  )
+    return;
   for (const sheet of sheets)
     if (
       typeof sheet === "string" &&

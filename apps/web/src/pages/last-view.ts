@@ -8,33 +8,58 @@ import { KEPT_FOR_MS, ownerOf } from "../api/kept-answers";
  * tab's kept answers: in this tab's sessionStorage, for the account that drew
  * it, the build that drew it and the address it was at. The boot script
  * (`boot.ts`) paints it into a layer over the app once a fresh
- * `/api/v1/me` names the same account, the rule kept answers follow, and the
- * app removes the layer once its own page has settled or stopped.
+ * `/api/v1/me` names the same account, the rule kept answers follow. A
+ * refused or failed `/api/v1/me` removes it.
+ *
+ * The app removes the layer as its own page settles, fails, is refused or is
+ * left, and marks the document so a layer painted late is never put up; the
+ * boot script removes it after 10 seconds whatever happens.
  *
  * The layer is inert: nothing in it can be clicked, focused or read by a
- * screen reader. Frames, scripts and every other element that could load or
- * run anything are left out when it is kept and again when it is painted.
- * Inline styles travel as `data-mb-style` and are set through the style
- * object, which the SPA's content security policy allows where a parsed
- * `style` attribute is refused.
+ * screen reader. Every element that could load or run anything is left out,
+ * and every attribute that could, or that names an element (`id`, `name`,
+ * `for`), is dropped, when it is kept and again when it is painted, since
+ * storage is not trusted. Inline styles travel as `data-mb-style` and are set
+ * through the style object, which the SPA's content security policy allows
+ * where a parsed `style` attribute is refused.
  *
- * `forgetKept` removes it with the kept answers. `boot.ts` holds its own
- * copy of the key and the limits: `last-view.test.ts` holds them equal.
+ * `forgetKept` removes it with the kept answers, and nothing is kept after
+ * that until the page goes away. `boot.ts` holds its own copy of the key,
+ * the rules and the limits: `last-view_security_test.ts` holds them equal.
  */
 export const LAST_VIEW_KEY = "mb-last-view";
 
 /** The layer's id in the document. */
 export const LAST_VIEW_LAYER = "mb-last-view";
 
+/** Set on the document once the app's page has taken over. */
+export const LAST_VIEW_ENDED = "data-mb-last-view-ended";
+
 /** Pages kept at once; the least recently drawn goes first. */
 export const LAST_VIEWS = 3;
 
-/** A kept screen larger than this is not kept: storage is shared. */
+/** All kept screens together, as stored, stay under this: storage is shared. */
 export const LAST_VIEW_MOST_CHARS = 1_500_000;
 
 /** Elements never kept or painted: each could load or run something. */
 export const UNSAFE_ELEMENTS =
-  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog";
+  "script,iframe,frame,object,embed,link,meta,base,style,template,noscript,form,dialog,audio,video,portal";
+
+/**
+ * Attributes never kept or painted: each could load, navigate or name an
+ * element. Nothing in the layer can be clicked, so no link needs its target.
+ */
+export const DROPPED_ATTRIBUTES =
+  " id name for href xlink:href srcset ping poster background action formaction srcdoc style ";
+
+/** A `src` that is not a plain address, once spaces and controls are gone. */
+export const UNSAFE_URL = /^(javascript|data|vbscript):/i;
+
+/** Spaces and control characters, which a browser skips in a URL's scheme. */
+export const URL_SKIPPED = /[\s\u0000-\u001f]/g;
+
+/** Set once the tab leaves its account: nothing is kept after that. */
+let forgotten = false;
 
 type View = { html: string; sheets: string[]; at: number };
 export type LastView = {
@@ -61,22 +86,18 @@ export function inert(root: ParentNode) {
   for (const element of root.querySelectorAll(UNSAFE_ELEMENTS))
     element.remove();
   for (const element of root.querySelectorAll("*")) {
+    const style = element.getAttribute("style");
     for (const name of element.getAttributeNames())
       if (
         name.startsWith("on") ||
-        name === "srcdoc" ||
-        name === "formaction" ||
-        ((name === "href" || name === "src" || name === "xlink:href") &&
-          /^\s*(javascript|data|vbscript):/i.test(
-            element.getAttribute(name) ?? "",
+        DROPPED_ATTRIBUTES.includes(` ${name} `) ||
+        (name === "src" &&
+          UNSAFE_URL.test(
+            (element.getAttribute(name) ?? "").replace(URL_SKIPPED, ""),
           ))
       )
         element.removeAttribute(name);
-    const style = element.getAttribute("style");
-    if (style !== null) {
-      element.removeAttribute("style");
-      element.setAttribute("data-mb-style", style);
-    }
+    if (style !== null) element.setAttribute("data-mb-style", style);
   }
 }
 
@@ -99,72 +120,99 @@ function read(storage: Storage): LastView | null {
 }
 
 /**
- * Keeps the screen as drawn now for the address the tab is at. Called when a
- * page has settled; does nothing for a tab whose account is not known.
+ * Keeps the screen as drawn now for `address`, the page that settled. Does
+ * nothing once the tab has left it or its account, or when the account is not
+ * known.
  */
 export function keepLastView(
   client: QueryClient,
+  address: string,
   storage: Storage = sessionStorage,
   now = Date.now(),
 ) {
   const me = client.getQueryData(meQuery.queryKey);
   const root = document.getElementById("root");
-  if (me === undefined || root === null) return;
+  if (
+    forgotten ||
+    me === undefined ||
+    root === null ||
+    location.pathname + location.search !== address
+  )
+    return;
   const owner = ownerOf(me);
   const copy = root.cloneNode(true) as HTMLElement;
   inert(copy);
-  const html = copy.innerHTML;
-  const address = location.pathname + location.search;
+  const view: View = {
+    html: copy.innerHTML,
+    sheets: [
+      ...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+    ]
+      .map((link) => link.getAttribute("href") ?? "")
+      .filter((href) => href.startsWith("/assets/")),
+    at: now,
+  };
   let kept = read(storage);
   const build = buildOf(document);
   if (kept === null || kept.owner !== owner || kept.build !== build)
     kept = { owner, build, views: {} };
-  const others = Object.entries(kept.views).filter(
-    ([kept]) => kept !== address,
-  );
-  if (html.length > LAST_VIEW_MOST_CHARS) {
-    write(storage, { ...kept, views: Object.fromEntries(others) });
-    return;
-  }
-  const sheets = [
-    ...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
-  ]
-    .map((link) => link.getAttribute("href") ?? "")
-    .filter((href) => href.startsWith("/assets/"));
-  const views = others
-    .filter(([, view]) => now - view.at <= KEPT_FOR_MS)
+  const others = Object.entries(kept.views)
+    .filter(([kept, view]) => kept !== address && now - view.at <= KEPT_FOR_MS)
     .sort(([, a], [, b]) => b.at - a.at)
     .slice(0, LAST_VIEWS - 1);
-  kept.views = Object.fromEntries([
-    ...views,
-    [address, { html, sheets, at: now }],
-  ]);
-  write(storage, kept);
+  // The newest first: older screens go until all of them fit, and a screen
+  // too large on its own is not kept.
+  for (const views of [
+    ...others.map((_, count) => [
+      [address, view] as const,
+      ...others.slice(0, others.length - count),
+    ]),
+    [[address, view] as const],
+    others,
+  ]) {
+    const text = JSON.stringify({ ...kept, views: Object.fromEntries(views) });
+    if (text.length <= LAST_VIEW_MOST_CHARS) {
+      write(storage, text);
+      return;
+    }
+  }
+  storage.removeItem(LAST_VIEW_KEY);
 }
 
-function write(storage: Storage, kept: LastView) {
+function write(storage: Storage, text: string) {
   try {
-    storage.setItem(LAST_VIEW_KEY, JSON.stringify(kept));
+    storage.setItem(LAST_VIEW_KEY, text);
   } catch {
     // Full: nothing is painted rather than an old screen.
     storage.removeItem(LAST_VIEW_KEY);
   }
 }
 
-/** Removes every kept screen; with the kept answers (`forgetKept`). */
+/**
+ * Removes every kept screen and keeps nothing more until the page goes away;
+ * with the kept answers (`forgetKept`).
+ */
 export function forgetLastView(storage: Storage = sessionStorage) {
+  forgotten = true;
   storage.removeItem(LAST_VIEW_KEY);
   endLastView();
 }
 
-/** Removes the painted layer: the app's own page has taken over. */
+/** Removes the painted layer, and any painted later: the app has taken over. */
 export function endLastView() {
+  document.documentElement.setAttribute(LAST_VIEW_ENDED, "");
   document.getElementById(LAST_VIEW_LAYER)?.remove();
 }
 
 /** Runs `then` once the browser is idle, or soon where it cannot say. */
-export function whenIdle(then: () => void) {
-  if (typeof requestIdleCallback === "function")
-    requestIdleCallback(then, { timeout: 2000 });
-  else setTimeout(then, 200);
+export function whenIdle(then: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(then, { timeout: 2000 });
+    return () => {
+      cancelIdleCallback(id);
+    };
+  }
+  const id = setTimeout(then, 200);
+  return () => {
+    clearTimeout(id);
+  };
 }

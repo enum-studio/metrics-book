@@ -114,14 +114,20 @@ export default function PageScreen() {
     if (!measuring) return;
     // A settled page is kept to paint the next reload; the layer that
     // painted this one goes either way (last-view.ts).
-    return watchPageTiming(client, readKey, (settled) => {
-      // Copied when the browser is idle: a settled page has nothing to wait on.
-      if (settled)
-        whenIdle(() => {
-          keepLastView(client);
-        });
+    let cancel: (() => void) | undefined;
+    const stop = watchPageTiming(client, readKey, (settled) => {
       endLastView();
+      if (!settled) return;
+      // Copied when the browser is idle, for the address that settled.
+      const address = location.pathname + location.search;
+      cancel = whenIdle(() => {
+        keepLastView(client, address);
+      });
     });
+    return () => {
+      stop();
+      cancel?.();
+    };
     // A new key is a new load; the hash names it.
   }, [measuring, client, readHash]);
   useScrollToHash(
@@ -130,6 +136,12 @@ export default function PageScreen() {
   const spaceOn = useSectionOn("saved");
   const viewingAs = useViewing().data;
   const error = page.error ?? shell.error;
+  // A page refused, failed or left never stays under its last view.
+  const failed = error !== null;
+  useEffect(() => {
+    if (failed) endLastView();
+  }, [failed]);
+  useEffect(() => endLastView, []);
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
   if (error instanceof ApiError && error.status === 404)
