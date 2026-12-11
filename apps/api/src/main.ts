@@ -787,6 +787,7 @@ const app = createApp({
       ui,
       brand,
       pageRead,
+      logger,
     }),
   }),
   recordService,

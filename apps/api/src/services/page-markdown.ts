@@ -58,6 +58,7 @@ import type { Ui } from "./ui.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import type { PageRead } from "./page-read.js";
+import type { Logger } from "../log.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { ServiceError } from "./service-error.js";
 import type { CatalogService } from "./catalog.js";
@@ -314,6 +315,8 @@ type Deps = {
    * Markdown takes each query it shares with the read from the read.
    */
   pageRead?: Pick<PageRead, "start">;
+  /** Where a page read that fails is named, so one that always fails is seen. */
+  logger?: Pick<Logger, "warn">;
 };
 
 type MarkdownQuery = Parameters<QueryService["queryDataset"]>[1];
@@ -454,10 +457,7 @@ export function createPageMarkdown(deps: Deps) {
     // A signed-in reader's blocks are read side by side, each kind of read
     // on its own few lanes. An anonymous export reads one thing at a time,
     // so its work allowance and deadline count exactly what it read.
-    const shared =
-      anonymous || deps.pageRead === undefined
-        ? null
-        : sharedRead(deps.pageRead);
+    let shared: ReturnType<typeof sharedRead> | null = null;
     const queryLane = anonymous ? null : lanes(MARKDOWN_QUERY_LANES);
     const readLane = anonymous ? null : lanes(MARKDOWN_READ_LANES);
     function read<T>(operation: () => Promise<T>): Promise<T> {
@@ -504,6 +504,9 @@ export function createPageMarkdown(deps: Deps) {
      */
     function sharedRead(pageRead: Pick<PageRead, "start">) {
       const stop = new AbortController();
+      const signal = context?.responseSignal
+        ? AbortSignal.any([stop.signal, context.responseSignal])
+        : stop.signal;
       const answers = new Map<
         string,
         {
@@ -549,10 +552,20 @@ export function createPageMarkdown(deps: Deps) {
                 const key = keys.get(partKey(line.block, line.part));
                 if (key === undefined) return;
                 answers.get(key)?.settle("answer" in line ? line.answer : null);
-              }, stop.signal)
+              }, signal)
               // A read that fails or is stopped leaves its blocks to their
-              // own queries.
-              .catch(() => undefined)
+              // own queries. A failure is named, without its values, so a
+              // read that always fails is seen rather than doubling the work.
+              .catch((error: unknown) => {
+                if (signal.aborted) return;
+                deps.logger?.warn(
+                  "Markdown's page read failed; blocks query alone",
+                  {
+                    error: error instanceof Error ? error.name : typeof error,
+                    ...(error instanceof ServiceError && { code: error.code }),
+                  },
+                );
+              })
               .finally(() => {
                 for (const entry of answers.values()) entry.settle(null);
               });
@@ -1691,6 +1704,10 @@ export function createPageMarkdown(deps: Deps) {
     // Every block is read before any is kept, and they are kept in page
     // order, so the text, the definitions and a failure are the ones a read
     // of one block after another gives.
+    // The page read starts only once nothing before the blocks can fail, and
+    // stops with the reader's request, so it never runs on for no one.
+    if (!anonymous && deps.pageRead !== undefined)
+      shared = sharedRead(deps.pageRead);
     const settled = anonymous
       ? null
       : page.sections.map((section) =>

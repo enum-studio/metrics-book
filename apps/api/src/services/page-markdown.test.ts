@@ -2034,12 +2034,14 @@ it("writes a statement's section band, its bold bottom line and a rate in points
 /** A page read that plans `asks` and answers each as `answerOf` says. */
 function sharedPageRead(
   asks: PageAsk[],
-  answerOf: (ask: PageAsk) => QueryAnswer | "refused" | "unanswered",
+  answerOf: (ask: PageAsk) => QueryAnswer | "refused" | "unanswered" | "fails",
   start?: () => Promise<void>,
 ) {
   const calls: {
     started: { as: Principal; path: string; input: unknown }[];
     signal?: AbortSignal;
+    /** Whether the read was already stopped when it began to run. */
+    stoppedAtRun?: boolean;
   } = { started: [] };
   const pageRead: Pick<PageRead, "start"> = {
     async start(as, path, input) {
@@ -2050,8 +2052,10 @@ function sharedPageRead(
         asks,
         async run(emit, signal) {
           calls.signal = signal;
+          calls.stoppedAtRun = signal?.aborted;
           for (const ask of asks) {
             const answer = answerOf(ask);
+            if (answer === "fails") throw new TypeError("The read broke.");
             if (answer === "unanswered") continue;
             await emit(
               answer === "refused"
@@ -2263,4 +2267,46 @@ it("writes a trend's series under the period and the metric's own name", async (
     "| period | net_sales |\n| --- | --- |\n| 2026-10 | 1.5 |",
   );
   expect(text).not.toContain("bucket");
+});
+
+it("names a page read that fails and sends every query itself", async () => {
+  const own = await ownQueries();
+  const shared = sharedPageRead(ownAsks(own.queries), () => "fails");
+  const warnings: unknown[][] = [];
+  const { reads, dependencies } = reader();
+  const text = await createPageMarkdown({
+    ...dependencies,
+    pageRead: shared.pageRead,
+    logger: { warn: (...entry: unknown[]) => warnings.push(entry) },
+  })(principal, sharedPage, { country: "DK" }, "P-2");
+  expect(text).toBe(own.text);
+  expect(reads.map((read) => read.input)).toEqual(own.queries);
+  // The failure's kind, never its message or values.
+  expect(warnings).toEqual([
+    ["Markdown's page read failed; blocks query alone", { error: "TypeError" }],
+  ]);
+});
+
+it("stops the page read with the reader's request", async () => {
+  const request = new AbortController();
+  // The reader leaves while the read starts, before the Markdown is written.
+  const shared = sharedPageRead(
+    [],
+    () => "unanswered",
+    () => {
+      request.abort("reader left");
+      return Promise.resolve();
+    },
+  );
+  const { dependencies } = reader();
+  await createPageMarkdown({ ...dependencies, pageRead: shared.pageRead })(
+    principal,
+    sharedPage,
+    { country: "DK" },
+    "P-2",
+    { requestId: "request-1", responseSignal: request.signal },
+  );
+  // The Markdown stops the read only once written, after it ran, so a read
+  // stopped before it ran was stopped by the reader's request.
+  expect(shared.calls.stoppedAtRun).toBe(true);
 });
