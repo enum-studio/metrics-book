@@ -134,6 +134,8 @@ export function createOpsRuntime(deps: {
         }
       },
       async (reason: unknown) => {
+        // Not listening yet (refused or timed out) counts as down too.
+        if (anfraInstance === undefined) downAtBoot = true;
         const timedOut =
           reason instanceof Error &&
           (reason.name === "TimeoutError" ||
@@ -145,7 +147,6 @@ export function createOpsRuntime(deps: {
             return checkEngine(false);
           }
           engineUnhealthy = true;
-          if (anfraInstance === undefined) downAtBoot = true;
         }
       },
     );

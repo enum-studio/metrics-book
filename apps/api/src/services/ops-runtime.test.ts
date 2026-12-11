@@ -356,7 +356,10 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
   const root = await mkdtemp(join(STATE, "restart-"));
   const auditPool = deadlinedPool(roleUrl("audit_writer"));
   const limiterPool = deadlinedPool(roleUrl("api_rw"));
-  let answer: { ok: boolean; instance?: string } = { ok: false };
+  // anfra is not listening yet when the api starts: the call is refused.
+  let answer: { ok: boolean; instance?: string } | Error = new TypeError(
+    "fetch failed",
+  );
   const runtime = createOpsRuntime({
     weekStarts: "monday",
     externalCheckUrl: null,
@@ -374,7 +377,10 @@ it("loads anfra's datasets again in the background when anfra restarts or comes 
       attributes: () => Promise.resolve(null),
     },
     healthIntervalMs: 3_600_000,
-    healthProbe: () => Promise.resolve(answer),
+    healthProbe: () =>
+      answer instanceof Error
+        ? Promise.reject(answer)
+        : Promise.resolve(answer),
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
   try {
