@@ -66,6 +66,15 @@ MONTHLY_SALES = """explore { measures { total_net_sales_excl_vat }
 TOTAL_SALES = "explore { measures { total_net_sales_excl_vat } }"
 COUNT_ORDERS = "select count(*) from marts.fct_orders"
 COUNT_DAILY_SALES = "select count(*) from marts.fct_daily_sales"
+COMMUNITY_SETTING = "select current_setting('allow_community_extensions')"
+LOADED_EXTENSIONS = """
+    select extension_name, install_mode from duckdb_extensions()
+    where loaded order by extension_name
+"""
+# What the served views and anfra's compiled SQL use: read_parquet, the
+# scalar functions, and ICU's time zones. Each must be linked into anfra's
+# DuckDB, because anfra installs nothing (no route out, a read-only home).
+SERVING_EXTENSIONS = ("core_functions", "icu", "parquet")
 
 # One run's marts, as the template's would be; values are parameters.
 RUN_ORDERS = """
@@ -433,6 +442,26 @@ def run_probe(probe: Probe, anfra_image: str, postgres_image: str) -> None:
     probe.answer(
         "duckdb_version", "select version() through anfra names its DuckDB version",
         str(version).startswith("v"), version=version,
+    )  # fmt: skip
+    # anfra 0.25.1 opens every DuckDB data source with community extensions
+    # off; DuckDB refuses to loosen the setting once the database is open.
+    community = value(sql(url, COMMUNITY_SETTING))
+    loosen = error_of(sql(url, "set allow_community_extensions = true"))
+    probe.answer(
+        "community_extensions_off",
+        "anfra opens the served file with community extensions off,"
+        " and SQL cannot turn them on",
+        str(community).lower() == "false" and loosen is not None
+        and str(value(sql(url, COMMUNITY_SETTING))).lower() == "false",
+        criterion=True, setting=community, set_true=loosen,
+    )  # fmt: skip
+    extensions = sql(url, LOADED_EXTENSIONS)
+    loaded = {row[0]: row[1] for row in extensions[1]["result"]["records"]}
+    probe.answer(
+        "serving_extensions_built_in",
+        "every extension the served views need is linked into anfra's DuckDB",
+        all(loaded.get(name) == "STATICALLY_LINKED" for name in SERVING_EXTENSIONS),
+        criterion=True, loaded=loaded,
     )  # fmt: skip
     with duckdb.connect(str(probe.build), read_only=True) as con:
         count_raw = "select count(*) from raw_sample_ecommerce.orders"

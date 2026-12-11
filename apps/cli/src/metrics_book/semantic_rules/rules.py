@@ -18,6 +18,7 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.semantic_roots import terms_folder_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, metric_references
+from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book.semantic_rules.number_format import FormatProblem, parse_format
 from metrics_book.templates.library import MANIFEST, load_template
 from metrics_book.templates.lock import read_lock
@@ -53,7 +54,6 @@ READING_SECTIONS = (
     "Moves with",
 )
 IMPORTANCE = ("critical", "high", "medium", "low")
-METRIC_LINK = re.compile(r"\[\[([^]\n]+)\]\]")
 ENCODED_BRACKET = re.compile(
     r"\\[\[\]]|%5[bd]|&(#0*9[13]|#x0*5[bd]|lbrack|rbrack|lsqb|rsqb);", re.I
 )
