@@ -137,6 +137,11 @@ another path, for example `pages/team/guides.yml`. Pages under
   The default 2,560 MiB still gives 1,536 MiB. A headroom below 512 MiB, or
   one that leaves DuckDB less than 512 MiB, stops the build with
   `build.duckdb_headroom`.
+- The duckdb benchmark (`mb ops bench`) builds in a DuckLake folder of its own
+  inside its scratch space, even when `LAKE_URI` names the live lake, and
+  removes it when it ends. Before, it failed after its work with a permission
+  error on the lake folder
+  ([#361](https://github.com/enum-studio/metrics-book/pull/361)).
 
 ### Pages
 
