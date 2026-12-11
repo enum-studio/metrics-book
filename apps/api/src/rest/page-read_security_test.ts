@@ -522,6 +522,24 @@ describe("who may read a page's data", () => {
     const viewer = await signIn(fixture.built, ["viewer"]);
     const descriptors = vi.spyOn(fixture.catalog, "pageMetricDescriptors");
     const freshness = vi.spyOn(fixture.catalog, "pageDataFreshness");
+    const lookups = { descriptors: 0, freshness: 0 };
+    const scopedCatalog = fixture.catalog.forPrincipal.bind(fixture.catalog);
+    const forPrincipal = vi
+      .spyOn(fixture.catalog, "forPrincipal")
+      .mockImplementation((principal) => {
+        const scoped = scopedCatalog(principal);
+        return {
+          ...scoped,
+          pageMetricDescriptors(...args) {
+            lookups.descriptors++;
+            return scoped.pageMetricDescriptors(...args);
+          },
+          pageDataFreshness(...args) {
+            lookups.freshness++;
+            return scoped.pageDataFreshness(...args);
+          },
+        };
+      });
     try {
       const target = app();
       const headers = { cookie: viewer, origin: BASE };
@@ -540,8 +558,7 @@ describe("who may read a page's data", () => {
       });
       expect(descriptors).toHaveBeenCalledTimes(1);
       expect(freshness).toHaveBeenCalledTimes(1);
-      descriptors.mockClear();
-      freshness.mockClear();
+      forPrincipal.mockClear();
 
       const answer = await read(target, "sales/overview", headers, {
         plan: true,
@@ -563,11 +580,12 @@ describe("who may read a page's data", () => {
       });
       expect(JSON.stringify(plan)).toContain("| where(");
       expect(sql).toEqual([]);
-      expect(descriptors).toHaveBeenCalledTimes(1);
-      expect(freshness).not.toHaveBeenCalled();
+      expect(forPrincipal).toHaveBeenCalledTimes(1);
+      expect(lookups).toEqual({ descriptors: 1, freshness: 0 });
     } finally {
       descriptors.mockRestore();
       freshness.mockRestore();
+      forPrincipal.mockRestore();
     }
   });
 

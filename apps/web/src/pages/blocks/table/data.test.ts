@@ -20,6 +20,62 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("draws a planned table from its authorized column mapping without describing its dataset", async () => {
+  const paths: string[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    const path = new URL(request.url).pathname;
+    paths.push(path);
+    if (!path.endsWith("/read")) throw new Error(`Unexpected request: ${path}`);
+    return new Response(
+      [
+        JSON.stringify({
+          block: "0.0",
+          part: "table",
+          answer: {
+            result_id: "table-result",
+            columns: [{ name: "row", semantic_type: "text" }],
+            result: { fields: ["row"], records: [["web"]] },
+            next_cursor: null,
+            table_layout: {
+              dataset: "sales",
+              key: "orders.channel",
+              fields: [{ name: "orders.channel", alias: "row" }],
+            },
+          },
+        }),
+        JSON.stringify({ done: true, queries: 1 }),
+      ].join("\n"),
+      { headers: { "content-type": "application/x-ndjson" } },
+    );
+  });
+  const client = new QueryClient();
+  const viewer = "person:p-1";
+  const options = pageReadQuery("sales/overview", {}, null, viewer);
+  const { generation } = await client.query(options);
+  const source = partSource(
+    { read: { key: options.queryKey, generation }, block: "0.0" },
+    "table",
+  );
+  const filters = pageFilters(
+    [],
+    {},
+    { today: "2026-11-24", weekStarts: "monday" },
+  );
+  const table = await client.query(
+    tableQuery(
+      { rows: "orders.channel", dataset: "sales" },
+      filters,
+      null,
+      undefined,
+      viewer,
+      undefined,
+      source,
+    ),
+  );
+  expect(table.rows).toEqual([{ "orders.channel": "web" }]);
+  expect(paths).toHaveLength(1);
+});
+
 it("shares the dataset descriptions for tables in one page read only", async () => {
   const datasets = ["sales", "stock", "orders", "returns"];
   const tables = Array.from({ length: 13 }, (_, index) => ({
@@ -147,7 +203,7 @@ it("aborts the shared description when the last table leaves", async () => {
         { rows: "orders.channel", dataset: "sales" },
         filters,
         null,
-        undefined,
+        "orders.id",
         viewer,
         undefined,
         partSource({ read, block }, "table"),

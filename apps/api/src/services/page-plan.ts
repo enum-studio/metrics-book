@@ -1,5 +1,8 @@
 import { rangeFilter, type Range } from "@metrics-book/charts/page-filters";
-import { scalarAql as blockScalarAql } from "@metrics-book/charts/page-queries";
+import {
+  scalarAql as blockScalarAql,
+  type TableLayout,
+} from "@metrics-book/charts/page-queries";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { ServiceError } from "./service-error.js";
 
@@ -40,6 +43,7 @@ export type OwnAsk = AskOrigin & {
   kind: "own";
   /** The prior weekly points of a built-in KPI, used on focus or hover. */
   onKpiInspection?: boolean;
+  tableLayout?: TableLayout;
   dataset: string;
   aql: string;
   input: QueryTransforms | undefined;
@@ -53,6 +57,7 @@ export type PageAsk = ScalarAsk | OwnAsk;
 export type PlannedPart = AskOrigin & {
   /** The column of a merged scalar; null when the answer is the part's own. */
   column: string | null;
+  tableLayout?: TableLayout;
 };
 
 export type PlannedQuery = {
@@ -100,7 +105,13 @@ export function planPage(
         ...(ask.limit !== undefined && { limit: ask.limit }),
         ...(ask.page_size !== undefined && { page_size: ask.page_size }),
         priority: ask.priority,
-        parts: [{ ...origin(ask), column: null }],
+        parts: [
+          {
+            ...origin(ask),
+            column: null,
+            ...(ask.tableLayout && { tableLayout: ask.tableLayout }),
+          },
+        ],
       };
       if (options.deferKpiComparisons && ask.onKpiInspection)
         deferred.add(query);

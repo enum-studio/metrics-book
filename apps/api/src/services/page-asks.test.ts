@@ -327,6 +327,14 @@ describe("a page's blocks as asks", () => {
         input,
         limit: 2001,
         page_size: 1000,
+        tableLayout: {
+          dataset: "sales",
+          key: "orders.channel",
+          fields: [
+            { name: "orders.channel", alias: "channel" },
+            { name: "net_sales", alias: "net_sales" },
+          ],
+        },
       },
     ]);
   });

@@ -1,5 +1,5 @@
 import type { QueryInput } from "@metrics-book/charts/page-filters";
-import { partNames } from "@metrics-book/charts/page-queries";
+import { partNames, type TableLayout } from "@metrics-book/charts/page-queries";
 import {
   queryOptions,
   useQuery,
@@ -24,7 +24,9 @@ import type { PageViewer } from "./viewer";
 
 /** A part's answer: exactly what the block's own query would answer. */
 export type QueryAnswer =
-  operations["query"]["responses"][200]["content"]["application/json"];
+  operations["query"]["responses"][200]["content"]["application/json"] & {
+    table_layout?: TableLayout;
+  };
 
 type DeferredQuery = {
   dataset: string;
@@ -94,7 +96,21 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** The fields every query answer carries that a block reads. */
 function isQueryAnswer(value: unknown): value is QueryAnswer {
   if (!isRecord(value) || !isRecord(value.result)) return false;
-  const { result, columns } = value;
+  const { result, columns, table_layout: layout } = value;
+  if (
+    layout !== undefined &&
+    (!isRecord(layout) ||
+      typeof layout.dataset !== "string" ||
+      typeof layout.key !== "string" ||
+      !Array.isArray(layout.fields) ||
+      !layout.fields.every(
+        (item: unknown) =>
+          isRecord(item) &&
+          typeof item.name === "string" &&
+          typeof item.alias === "string",
+      ))
+  )
+    return false;
   return (
     Array.isArray(result.fields) &&
     Array.isArray(result.records) &&

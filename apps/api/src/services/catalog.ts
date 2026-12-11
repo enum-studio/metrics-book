@@ -1,3 +1,4 @@
+import type { TableSchema } from "@metrics-book/charts/page-queries";
 import { modelProjectPath, modelSourceUrl } from "../access/project-source.js";
 import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
@@ -394,6 +395,11 @@ export interface CatalogService {
     principal: Principal,
     input: { name: string },
   ): Promise<DatasetAnswer>;
+  /** Only the names and keys a table planner reads, in the same visibility and audit scope as getDataset. */
+  tableSchema(
+    principal: Principal,
+    input: { name: string },
+  ): Promise<TableSchema>;
   getTerm(principal: Principal, input: { name: string }): Promise<TermAnswer>;
   traceLineage(
     principal: Principal,
@@ -981,6 +987,235 @@ function catalogService(
     );
   }
 
+  function readDataset(
+    principal: Principal,
+    name: string,
+    mode: "detail",
+  ): Promise<DatasetAnswer>;
+  function readDataset(
+    principal: Principal,
+    name: string,
+    mode: "table",
+  ): Promise<TableSchema>;
+  function readDataset(
+    principal: Principal,
+    name: string,
+    mode: "detail" | "table",
+  ): Promise<DatasetAnswer | TableSchema> {
+    const fallback = named("dataset", name);
+    return serve<DatasetAnswer | TableSchema>(
+      principal,
+      fallback,
+      async (allowed, record) => {
+        if (!validName(name, 128))
+          return {
+            error: notFound("dataset_not_found"),
+            id: fallback,
+            reason: "invalid_name",
+          };
+        return snapshot(async (db) => {
+          const { rows } = await db.query<NodeRow>(CATALOG_STATEMENTS.byId, [
+            ...allowed,
+            `dataset:${name}`,
+          ]);
+          const [row] = rows;
+          if (row === undefined)
+            return {
+              error: notFound("dataset_not_found"),
+              id: fallback,
+              reason: "not_found",
+            };
+          const listed = (kind: string) =>
+            db
+              .query<NodeRow>(CATALOG_STATEMENTS.ofDataset, [
+                ...allowed,
+                name,
+                kind,
+                LIST_LIMIT + 1,
+              ])
+              .then((result) => result.rows);
+          const models = await listed("model");
+          const dimensions = await listed("dimension");
+          const metrics = await listed("metric");
+          const shown = models.slice(0, LIST_LIMIT).map((model) => ({
+            ...model,
+            attrs: nodeAttrs.parse(model.attrs),
+          }));
+          const fields = await db.query<NodeRow & { model_id: string }>(
+            CATALOG_STATEMENTS.fields,
+            [...allowed, shown.map((model) => model.id), FIELD_LIMIT + 1],
+          );
+          const joins = await db.query<NodeRow & { ends: string[] }>(
+            CATALOG_STATEMENTS.relationships,
+            [...allowed, name, LIST_LIMIT + 1],
+          );
+          const attrs = nodeAttrs.parse(row.attrs);
+          const caller = { authorizer, principal, record };
+          const fieldsShown = fields.rows
+            .slice(0, FIELD_LIMIT)
+            .map((field) => ({
+              ...field,
+              attrs: nodeAttrs.parse(field.attrs),
+            }));
+          const notes = await policyTagNotes(
+            db,
+            [
+              // Only the tags the answer shows: a hidden field is left out.
+              ...fieldsShown.flatMap((field) => {
+                return field.attrs.hidden ? [] : field.attrs.policy_tags;
+              }),
+              ...shown.flatMap((model) =>
+                Object.values(model.attrs.measure_policy_tags).flat(),
+              ),
+            ],
+            caller,
+          );
+          const located = new Map<string, RelationshipEnd>();
+          const byModel = Map.groupBy(fieldsShown, (field) => field.model_id);
+          for (const model of shown)
+            for (const field of byModel.get(model.id) ?? [])
+              located.set(field.id, { model: model.name, field: field.name });
+          const relationships = joins.rows
+            .slice(0, LIST_LIMIT)
+            .flatMap((joined): RelationshipAnswer[] => {
+              const [first, second] = joined.ends.map((end) =>
+                located.get(end),
+              );
+              // The statement kept the relationship for fields the caller
+              // sees; one the answer cut at its limit is left out, never
+              // shown half.
+              if (first === undefined || second === undefined) return [];
+              const declared = relationshipAnswer.parse(joined.attrs);
+              // The edges and the attrs come from one relationship in the
+              // graph; a disagreement is a broken graph, not a hidden field.
+              if (!(
+                (sameEnd(declared.from, first) &&
+                  sameEnd(declared.to, second)) ||
+                (sameEnd(declared.from, second) && sameEnd(declared.to, first))
+              ))
+                throw new Error(
+                  `relationship ${joined.id} names fields it does not join`,
+                );
+              return [declared];
+            });
+          const truncated =
+            [models, dimensions, metrics, joins.rows].some(
+              (list) => list.length > LIST_LIMIT,
+            ) || fields.rows.length > FIELD_LIMIT;
+          if (mode === "table") {
+            const names = (nodes: NodeRow[]) =>
+              nodes.slice(0, LIST_LIMIT).map((node) => {
+                // Both projections refuse malformed catalog attributes.
+                nodeAttrs.parse(node.attrs);
+                return { name: node.name };
+              });
+            const answer = {
+              models: shown.map((model) => ({
+                name: model.name,
+                fields: (byModel.get(model.id) ?? [])
+                  .filter((field) => !field.attrs.hidden)
+                  .map((field) => ({
+                    name: field.name,
+                    primary_key: field.attrs.primary_key,
+                  })),
+              })),
+              dimensions: names(dimensions),
+              metrics: names(metrics),
+              truncated,
+            };
+            return { answer, id: row.id, dataset: name, rows: 1 };
+          }
+          // Descriptions, policy annotations, marts and source freshness belong to the catalog detail.
+          const text = await metricText(db, allowed);
+          const anchor = (node: NodeRow) => anchorOf(node, text);
+          const cut = (rows: NodeRow[]) =>
+            rows.slice(0, LIST_LIMIT).map(anchor);
+          const stamp = await catalogSync(db);
+          const served = await servedRun(db);
+          const marts = await db.query<{ id: string; name: string }>(
+            CATALOG_STATEMENTS.marts,
+            [...allowed, shown.map((model) => model.id)],
+          );
+          const modelAnswers = shown.map((model) => {
+            const own = byModel.get(model.id) ?? [];
+            const attrs = model.attrs;
+            const measures = Object.entries(attrs.measure_policy_tags).filter(
+              ([, tags]) => tags.length > 0,
+            );
+            const unfit = Object.entries(
+              attrs.measure_policy_tags_unfit,
+            ).filter(([, tags]) => tags.length > 0);
+            return {
+              ...anchor(model),
+              label: model.label,
+              fields: own
+                .filter((field) => !field.attrs.hidden)
+                .map((field): ModelField => {
+                  const attrs = field.attrs;
+                  return {
+                    name: field.name,
+                    type: attrs.type,
+                    label: field.label,
+                    hidden: attrs.hidden,
+                    primary_key: attrs.primary_key,
+                    policy_tags: notes(
+                      attrs.policy_tags,
+                      attrs.policy_tags_unfit,
+                    ),
+                    ...(attrs.policy_tags.length > 0 && {
+                      masked: anyMasked(
+                        notes(attrs.policy_tags, attrs.policy_tags_unfit),
+                      ),
+                    }),
+                    ...policyTagState(attrs),
+                  };
+                }),
+              ...(measures.length > 0 && {
+                measure_policy_tags: Object.fromEntries(
+                  measures.map(([measure, tags]) => [
+                    measure,
+                    notes(tags, attrs.measure_policy_tags_unfit[measure]) ?? [],
+                  ]),
+                ),
+              }),
+              ...(unfit.length > 0 && {
+                measure_policy_tags_unfit: Object.fromEntries(unfit),
+              }),
+            };
+          });
+          const refresh = await dataFreshnessFor(
+            db,
+            principal,
+            allowed,
+            [row.id],
+            served,
+          );
+          const answer = datasetAnswer.parse({
+            id: row.id,
+            name: row.name,
+            label: row.label,
+            description: text(row.description, row.id),
+            tags: attrs.tags,
+            labels: attrs.labels,
+            models: modelAnswers,
+            relationships,
+            dimensions: cut(dimensions),
+            metrics: cut(metrics),
+            marts: marts.rows.map((mart) => ({ ...mart, freshness: served })),
+            ...(refresh.has(row.id) && {
+              data_freshness: refresh.get(row.id),
+            }),
+            truncated,
+            from_template:
+              row.template !== null || row.id.startsWith("template:"),
+            catalog: stamp,
+          });
+          return { answer, id: row.id, dataset: name, rows: 1 };
+        });
+      },
+    );
+  }
+
   const service: CatalogService = {
     forPrincipal(principal) {
       let allowed: Promise<CatalogVisibility> | undefined;
@@ -1534,196 +1769,8 @@ function catalogService(
         : { ...answer, trust: trustOf(results) };
     },
 
-    getDataset: (principal, { name }) => {
-      const fallback = named("dataset", name);
-      return serve<DatasetAnswer>(
-        principal,
-        fallback,
-        async (allowed, record) => {
-          if (!validName(name, 128))
-            return {
-              error: notFound("dataset_not_found"),
-              id: fallback,
-              reason: "invalid_name",
-            };
-          return snapshot(async (db) => {
-            const text = await metricText(db, allowed);
-            const anchor = (node: NodeRow) => anchorOf(node, text);
-            const { rows } = await db.query<NodeRow>(CATALOG_STATEMENTS.byId, [
-              ...allowed,
-              `dataset:${name}`,
-            ]);
-            const [row] = rows;
-            if (row === undefined)
-              return {
-                error: notFound("dataset_not_found"),
-                id: fallback,
-                reason: "not_found",
-              };
-            const listed = (kind: string) =>
-              db
-                .query<NodeRow>(CATALOG_STATEMENTS.ofDataset, [
-                  ...allowed,
-                  name,
-                  kind,
-                  LIST_LIMIT + 1,
-                ])
-                .then((result) => result.rows);
-            const models = await listed("model");
-            const dimensions = await listed("dimension");
-            const metrics = await listed("metric");
-            const stamp = await catalogSync(db);
-            const served = await servedRun(db);
-            const shown = models.slice(0, LIST_LIMIT);
-            const marts = await db.query<{ id: string; name: string }>(
-              CATALOG_STATEMENTS.marts,
-              [...allowed, shown.map((model) => model.id)],
-            );
-            const fields = await db.query<NodeRow & { model_id: string }>(
-              CATALOG_STATEMENTS.fields,
-              [...allowed, shown.map((model) => model.id), FIELD_LIMIT + 1],
-            );
-            const joins = await db.query<NodeRow & { ends: string[] }>(
-              CATALOG_STATEMENTS.relationships,
-              [...allowed, name, LIST_LIMIT + 1],
-            );
-            const attrs = nodeAttrs.parse(row.attrs);
-            const caller = { authorizer, principal, record };
-            const cut = (rows: NodeRow[]) =>
-              rows.slice(0, LIST_LIMIT).map(anchor);
-            const fieldsShown = fields.rows.slice(0, FIELD_LIMIT);
-            const modelAttrs = new Map(
-              shown.map((model) => [model.id, nodeAttrs.parse(model.attrs)]),
-            );
-            const notes = await policyTagNotes(
-              db,
-              [
-                // Only the tags the answer shows: a hidden field is left out.
-                ...fieldsShown.flatMap((field) => {
-                  const own = nodeAttrs.parse(field.attrs);
-                  return own.hidden ? [] : own.policy_tags;
-                }),
-                ...[...modelAttrs.values()].flatMap((own) =>
-                  Object.values(own.measure_policy_tags).flat(),
-                ),
-              ],
-              caller,
-            );
-            const located = new Map<string, RelationshipEnd>();
-            const modelAnswers = shown.map((model) => {
-              const own = fieldsShown.filter(
-                (field) => field.model_id === model.id,
-              );
-              for (const field of own)
-                located.set(field.id, { model: model.name, field: field.name });
-              const measures = Object.entries(
-                modelAttrs.get(model.id)?.measure_policy_tags ?? {},
-              ).filter(([, tags]) => tags.length > 0);
-              const unfit = Object.entries(
-                modelAttrs.get(model.id)?.measure_policy_tags_unfit ?? {},
-              ).filter(([, tags]) => tags.length > 0);
-              return {
-                ...anchor(model),
-                label: model.label,
-                fields: own
-                  .filter((field) => !nodeAttrs.parse(field.attrs).hidden)
-                  .map((field): ModelField => {
-                    const attrs = nodeAttrs.parse(field.attrs);
-                    return {
-                      name: field.name,
-                      type: attrs.type,
-                      label: field.label,
-                      hidden: attrs.hidden,
-                      primary_key: attrs.primary_key,
-                      policy_tags: notes(
-                        attrs.policy_tags,
-                        attrs.policy_tags_unfit,
-                      ),
-                      ...(attrs.policy_tags.length > 0 && {
-                        masked: anyMasked(
-                          notes(attrs.policy_tags, attrs.policy_tags_unfit),
-                        ),
-                      }),
-                      ...policyTagState(attrs),
-                    };
-                  }),
-                ...(measures.length > 0 && {
-                  measure_policy_tags: Object.fromEntries(
-                    measures.map(([measure, tags]) => [
-                      measure,
-                      notes(
-                        tags,
-                        modelAttrs.get(model.id)?.measure_policy_tags_unfit[
-                          measure
-                        ],
-                      ) ?? [],
-                    ]),
-                  ),
-                }),
-                ...(unfit.length > 0 && {
-                  measure_policy_tags_unfit: Object.fromEntries(unfit),
-                }),
-              };
-            });
-            const relationships = joins.rows
-              .slice(0, LIST_LIMIT)
-              .flatMap((joined): RelationshipAnswer[] => {
-                const [first, second] = joined.ends.map((end) =>
-                  located.get(end),
-                );
-                // The statement kept the relationship for fields the caller
-                // sees; one the answer cut at its limit is left out, never
-                // shown half.
-                if (first === undefined || second === undefined) return [];
-                const declared = relationshipAnswer.parse(joined.attrs);
-                // The edges and the attrs come from one relationship in the
-                // graph; a disagreement is a broken graph, not a hidden field.
-                if (!(
-                  (sameEnd(declared.from, first) &&
-                    sameEnd(declared.to, second)) ||
-                  (sameEnd(declared.from, second) &&
-                    sameEnd(declared.to, first))
-                ))
-                  throw new Error(
-                    `relationship ${joined.id} names fields it does not join`,
-                  );
-                return [declared];
-              });
-            const refresh = await dataFreshnessFor(
-              db,
-              principal,
-              allowed,
-              [row.id],
-              served,
-            );
-            const answer = datasetAnswer.parse({
-              id: row.id,
-              name: row.name,
-              label: row.label,
-              description: text(row.description, row.id),
-              tags: attrs.tags,
-              labels: attrs.labels,
-              models: modelAnswers,
-              relationships,
-              dimensions: cut(dimensions),
-              metrics: cut(metrics),
-              marts: marts.rows.map((mart) => ({ ...mart, freshness: served })),
-              ...(refresh.has(row.id) && {
-                data_freshness: refresh.get(row.id),
-              }),
-              truncated:
-                [models, dimensions, metrics, joins.rows].some(
-                  (list) => list.length > LIST_LIMIT,
-                ) || fields.rows.length > FIELD_LIMIT,
-              from_template:
-                row.template !== null || row.id.startsWith("template:"),
-              catalog: stamp,
-            });
-            return { answer, id: row.id, dataset: name, rows: 1 };
-          });
-        },
-      );
-    },
+    getDataset: (principal, { name }) => readDataset(principal, name, "detail"),
+    tableSchema: (principal, { name }) => readDataset(principal, name, "table"),
 
     listLabels: (principal, liveSyncNames) =>
       serve<LabelsAnswer>(principal, "labels", (allowed) =>

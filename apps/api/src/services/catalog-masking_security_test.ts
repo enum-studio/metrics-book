@@ -137,6 +137,47 @@ const fieldOf = (answer: ReturnType<typeof datasetAnswer.parse>) =>
     .find((field) => field.name === "customer_key");
 
 describe("catalog masking for the caller", () => {
+  it("plans tables with the catalog's visible fields, keys and limits, and audits the same masking decisions", async () => {
+    await tagCustomerKey();
+    await fixture.db.query(
+      `insert into catalog_node (id,kind,layer,name,dataset,datasets)
+       select 'metric:' || $1 || '.measure_' || n, 'metric', 'semantic',
+              'measure_' || n, $1, array[$1::text] from generate_series(1,201) n`,
+      [fixture.sales],
+    );
+    const decisions: number[] = [];
+    const catalog = service(
+      authorizing([fixture.sales], (count) => decisions.push(count)),
+    );
+    const principal = who(["viewer"]);
+    const name = { name: fixture.sales };
+    const full = await catalog.getDataset(principal, name);
+    const projection = await catalog.tableSchema(principal, name);
+    expect(projection.truncated).toBe(true);
+    expect(projection).toEqual({
+      models: full.models.map(({ name, fields }) => ({
+        name,
+        fields: fields.map(({ name, primary_key }) => ({ name, primary_key })),
+      })),
+      dimensions: full.dimensions.map(({ name }) => ({ name })),
+      metrics: full.metrics.map(({ name }) => ({ name })),
+      truncated: full.truncated,
+    });
+    expect(decisions).toEqual([1, 1]);
+    const audit = await migrator.query<{ after: unknown }>(
+      "select after from audit_event where principal_id = $1 and action = 'describe' and decision = 'allow'",
+      [principal.id],
+    );
+    expect(audit.rows.map(({ after }) => after)).toEqual([
+      { unmasked: [], masked: [fixture.prefix] },
+      { unmasked: [], masked: [fixture.prefix] },
+    ]);
+    for (const name of [fixture.finance, "missing_dataset"])
+      await expect(
+        catalog.tableSchema(principal, { name }),
+      ).rejects.toMatchObject({ code: "dataset_not_found" });
+  });
+
   it("tells a viewer a tagged field is masked, with the mask", async () => {
     await tagCustomerKey();
     const catalog = service(authorizing([fixture.sales]));

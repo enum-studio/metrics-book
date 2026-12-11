@@ -562,6 +562,13 @@ export async function pageAsks(
       return {
         dataset,
         aql: built.aql,
+        tableLayout: {
+          dataset,
+          key: built.key,
+          fields: [...built.aliases, ...built.measures].map(
+            ({ name, alias }) => ({ name, alias }),
+          ),
+        },
         limit: built.limit,
         page_size: built.page_size,
       };
