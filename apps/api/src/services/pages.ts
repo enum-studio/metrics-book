@@ -576,11 +576,7 @@ export function createPageService({
           : `page:${found[0].page.path}`,
         async () => {
           const chosen = await resolvePage(principal, path);
-          const datasets = new Set(
-            await visibleDatasets(authorizer, catalog, principal),
-          );
           const { page, value } = chosen;
-          const family = await familyOf(principal, page, value);
           const hasCustom = page.sections.some((section) =>
             section.blocks.some((block) =>
               Object.entries(block).some(
@@ -593,35 +589,49 @@ export function createPageService({
             hasCustom ||
             pages.actions.length > 0 ||
             pages.record_types.some((type) => type.entity !== undefined);
-          const queryable = needsQuery
-            ? new Set(
-                await visibleDatasets(authorizer, catalog, principal, "query"),
-              )
-            : datasets;
-          const actionDecisions = await authorizeInChunks(
-            authorizer,
-            principal,
-            "run",
-            pages.actions.map(actionResource),
-          );
-          const typeDecisions = await authorizeInChunks(
-            authorizer,
-            principal,
-            "read",
-            pages.record_types.map((type) => recordTypeResource(type)),
-          );
           const entities = new Set([
             ...pages.actions.map((action) => action.entity),
             ...pages.record_types.flatMap((type) =>
               type.entity === undefined ? [] : [type.entity],
             ),
           ]);
-          const memberships = await Promise.all(
-            [...entities].map(async (entity) => ({
-              entity,
-              datasets: await recordDatasets(pool, { name: entity, entity }),
-            })),
-          );
+          // Once the page is chosen, none of these reads needs another's
+          // answer: each is asked at once, so the page waits for the
+          // slowest of them rather than for their sum.
+          const [
+            described,
+            family,
+            queried,
+            actionDecisions,
+            typeDecisions,
+            memberships,
+          ] = await Promise.all([
+            visibleDatasets(authorizer, catalog, principal),
+            familyOf(principal, page, value),
+            needsQuery
+              ? visibleDatasets(authorizer, catalog, principal, "query")
+              : undefined,
+            authorizeInChunks(
+              authorizer,
+              principal,
+              "run",
+              pages.actions.map(actionResource),
+            ),
+            authorizeInChunks(
+              authorizer,
+              principal,
+              "read",
+              pages.record_types.map((type) => recordTypeResource(type)),
+            ),
+            Promise.all(
+              [...entities].map(async (entity) => ({
+                entity,
+                datasets: await recordDatasets(pool, { name: entity, entity }),
+              })),
+            ),
+          ]);
+          const datasets = new Set(described);
+          const queryable = queried === undefined ? datasets : new Set(queried);
           const visibleEntities = new Set(
             memberships
               .filter(
@@ -638,16 +648,6 @@ export function createPageService({
             ),
           );
 
-          const tree = needsAreas
-            ? await catalogService.catalogTree(principal)
-            : null;
-          const visibleMetrics = new Set(
-            tree?.domains.flatMap((domain) =>
-              domain.metrics.map(
-                (metric) => `${metric.dataset}.${metric.name}`,
-              ),
-            ),
-          );
           // Planning reads the dates it needs separately. The browser's
           // page definition also describes its metrics and their freshness.
           const displayMetadata =
@@ -659,25 +659,29 @@ export function createPageService({
             displayMetadata && principal.kind !== "service_account"
               ? descriptorMetricNames(sections)
               : [];
-          const descriptors =
-            nativeMetrics.length === 0
-              ? undefined
-              : await catalogService.pageMetricDescriptors(
-                  principal,
-                  nativeMetrics,
-                );
           // Only the metrics of sections this principal may see: the
           // freshness of a hidden block's metric is never asked for.
           const freshnessMetrics = displayMetadata
             ? pageMetricNames(sections)
             : [];
-          const freshness =
+          // Three catalog reads of the sections this principal sees, none
+          // needing another's answer, asked at once.
+          const [tree, descriptors, freshness] = await Promise.all([
+            needsAreas ? catalogService.catalogTree(principal) : null,
+            nativeMetrics.length === 0
+              ? undefined
+              : catalogService.pageMetricDescriptors(principal, nativeMetrics),
             freshnessMetrics.length === 0
               ? undefined
-              : await catalogService.pageDataFreshness(
-                  principal,
-                  freshnessMetrics,
-                );
+              : catalogService.pageDataFreshness(principal, freshnessMetrics),
+          ]);
+          const visibleMetrics = new Set(
+            tree?.domains.flatMap((domain) =>
+              domain.metrics.map(
+                (metric) => `${metric.dataset}.${metric.name}`,
+              ),
+            ),
+          );
           const answer: PageAnswer = {
             ...(freshness !== undefined && { data_freshness: freshness }),
             ...(descriptors !== undefined && {

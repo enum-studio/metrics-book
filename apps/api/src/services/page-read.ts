@@ -9,7 +9,6 @@ import {
   demoRefusal,
   demoResultTooLarge,
 } from "../http/anonymous-refusals.js";
-import { ANFRA_QUERIES_IN_FLIGHT } from "../semantic/engine.js";
 import { engineDetailShape } from "../semantic/engine-errors.js";
 import type { QueryTimings } from "../semantic/types.js";
 import type {
@@ -33,6 +32,7 @@ import {
   type PlannedQuery,
 } from "./page-plan.js";
 import { exportedSections, exportScoped } from "./page-read-export.js";
+import { inPool, priorityGate } from "./priority-gate.js";
 import type { PageAnswer } from "./pages.js";
 import {
   openPrepaidRead,
@@ -50,6 +50,25 @@ import { ServiceError } from "./service-error.js";
 // its blocks become asks, the planner merges them, and each planned query runs
 // through queryDataset, so Cerbos decides it, the audit records it linked to
 // this read, and it is masked for each reader like every other query.
+
+/**
+ * How many of one read's queries anfra works on at once, top of the page
+ * first. Fixed, not ANFRA_QUERIES_IN_FLIGHT + 1: that cap is shared by every
+ * reader and grows with the host, and one read sending more than three at
+ * once made a wide page slower (anfra's compile thread thrashed).
+ */
+export const PAGE_READ_ANFRA_LANES = 3;
+
+/**
+ * How many of a person's planned queries run at once. Most of a warm
+ * query's time is its own checks (Cerbos, masking, the runs in force, the
+ * audit), which need not wait for anfra; anfra itself works on at most
+ * PAGE_READ_ANFRA_LANES of them at a time, through the read's gate. Until
+ * the first query settles only PAGE_READ_ANFRA_LANES run, so the top of the
+ * page arrives as soon as it did with fewer lanes (measured paired: eight
+ * lanes from the start cut the whole read but delayed the first block).
+ */
+export const PAGE_READ_LANES = 8;
 
 export const pageReadInput = z.strictObject({
   /** The page's filter bar, as the page's address holds it. */
@@ -510,6 +529,8 @@ export function createPageRead(deps: Deps) {
       await emit(line);
     };
     const timings: Extract<PageReadLine, { done: true }>["timings"] = [];
+    // The query nearest the top of the page reaches anfra first.
+    const gate = priorityGate(PAGE_READ_ANFRA_LANES);
     const run = (query: PlannedQuery, index: number) => async () => {
       if (sent.overflow) return;
       signal.throwIfAborted();
@@ -541,6 +562,7 @@ export function createPageRead(deps: Deps) {
               requestId,
               responseSignal: AbortSignal.any([child.signal, signal]),
               prepaid,
+              anfraGate: gate(index, signal),
             },
           );
           timings.push({
@@ -580,7 +602,7 @@ export function createPageRead(deps: Deps) {
         await send({ block, part, error: refusalOf(error) });
       const work = planned.map(run);
       if (anonymous) await anonymousLanes(principal, work);
-      else await inPool(work, ANFRA_QUERIES_IN_FLIGHT + 1);
+      else await inPool(work, PAGE_READ_LANES, PAGE_READ_ANFRA_LANES);
     } finally {
       clearTimeout(deadline);
     }
@@ -591,27 +613,3 @@ export function createPageRead(deps: Deps) {
   }
 }
 export type PageRead = ReturnType<typeof createPageRead>;
-
-/**
- * Runs work in its order on `size` lanes: each lane takes the next item as
- * its last one settles. Every item settles before the pool answers or fails.
- */
-async function inPool(work: readonly (() => Promise<void>)[], size: number) {
-  let next = 0;
-  const errors: unknown[] = [];
-  const lane = async () => {
-    while (next < work.length) {
-      const item = work.at(next++);
-      if (item === undefined) return;
-      try {
-        await item();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(size, work.length) }, () => lane()),
-  );
-  if (errors.length > 0) throw errors[0];
-}
