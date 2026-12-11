@@ -7980,7 +7980,10 @@ first. Result heap and TOAST tables use zero autovacuum threshold, scale
 factor and cost delay. PostgreSQL wakes autovacuum every 15 seconds. Four anonymous CSV streams may run together; their
 bounded bodies release database snapshots before streaming, and a slow
 reader loses its stream after 30 seconds. Engine overload and deadline
-failures answer 503 `demo_busy` with `Retry-After`. The shared database query
+failures answer 503 `demo_busy` with `Retry-After`. At the api's anfra
+admission point every anonymous caller is one reader in the agent lane: they
+share one turn among signed-in readers, and a waiter moves up a lane after
+two seconds, so they can neither crowd out signed-in readers nor starve. The shared database query
 bucket is bypassed only for an anonymous request inside verified per-address demo
 admission; the generic limiter keeps its existing 60-read quota outside that scope.
 A restricted daily function
